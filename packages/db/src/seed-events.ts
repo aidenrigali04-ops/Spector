@@ -3,9 +3,9 @@ import { SEED } from "./seed-ids";
 /**
  * The local firm's calendar: about forty invented events from three weeks before the firm's today to three weeks
  * after, densest in the current week, so the week view opens full whenever the demo is run. Dates are counted from
- * the Monday of today's week; times are the firm's wall clock, turned into instants by Postgres in the firm's time
- * zone. Sam has one private event; the Ridgeway acquisition is walled, so Priya sees its events as Busy.
- * Places are invented; video links are on meet.example.
+ * the Monday of today's week, which starts on Sunday as the week on screen does. Times are the firm's wall clock,
+ * turned into instants by Postgres in the firm's time zone. Sam has one private event; the Ridgeway acquisition is
+ * walled, so Priya sees its events as Busy. Places are invented; video links are on meet.example.
  */
 
 export type SeedEventKind = "meeting" | "hearing" | "deposition" | "consultation" | "out_of_office";
@@ -127,7 +127,8 @@ const eventId = (n: number) => `5eed0000-0000-4000-8000-0000e${n.toString(16).pa
 
 /** The firm's calendar around `today` (YYYY-MM-DD on the firm's clock). The same day always gives the same events. */
 export function localEvents(today: string): SeedEvent[] {
-  const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+  // The week on screen starts on Sunday; its working days start the day after.
+  const monday = addDays(today, 1 - new Date(`${today}T00:00:00Z`).getUTCDay());
   const plans = [...CHECK_INS, ...PLANS].sort((a, b) => a.week - b.week || a.weekday - b.weekday || a.start.localeCompare(b.start));
   const timed: SeedEvent[] = plans.map((p, i) => ({
     id: eventId(i + 1),

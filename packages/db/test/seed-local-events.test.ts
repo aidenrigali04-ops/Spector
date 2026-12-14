@@ -19,8 +19,13 @@ const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 describe("localEvents", () => {
-  const today = "2026-12-13"; // a Sunday: its week starts Monday the 7th
+  const today = "2026-12-13"; // a Sunday, which starts the week on screen: its working days are the 14th to the 18th
   const events = localEvents(today);
+
+  it("fills the week on screen, which starts on Sunday, even when today is Saturday", () => {
+    const saturday = localEvents("2026-12-19");
+    expect(saturday.map((e) => (e.allDay ? e.startDate : e.day))).toEqual(events.map((e) => (e.allDay ? e.startDate : e.day)));
+  });
 
   it("is the same for the same day, and moves with the day", () => {
     expect(localEvents(today)).toEqual(events);
@@ -34,10 +39,10 @@ describe("localEvents", () => {
     expect(events.length).toBeLessThanOrEqual(44);
     expect(new Set(events.map((e) => e.id)).size).toBe(events.length);
     const days = events.map((e) => (e.allDay ? e.startDate : e.day)).sort();
-    expect(days[0]! >= "2026-11-16").toBe(true);
-    expect(days.at(-1)! <= "2027-01-03").toBe(true);
+    expect(days[0]! >= "2026-11-22").toBe(true);
+    expect(days.at(-1)! <= "2027-01-09").toBe(true);
     // The week on screen is the fullest.
-    const thisWeek = days.filter((d) => d >= "2026-12-07" && d <= "2026-12-13");
+    const thisWeek = days.filter((d) => d >= "2026-12-13" && d <= "2026-12-19");
     expect(thisWeek.length).toBeGreaterThanOrEqual(12);
   });
 
@@ -103,7 +108,7 @@ describe("localEvents", () => {
   });
 
   it("has side-by-side events in Dana's own week", () => {
-    const danas = events.filter((e) => !e.allDay && e.organizerId === dana && e.day >= "2026-12-07" && e.day <= "2026-12-11");
+    const danas = events.filter((e) => !e.allDay && e.organizerId === dana && e.day >= "2026-12-14" && e.day <= "2026-12-18");
     const overlaps = danas.some((a, i) =>
       danas.some((b, j) => {
         if (i === j || a.allDay || b.allDay || a.day !== b.day) return false;
