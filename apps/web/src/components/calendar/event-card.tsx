@@ -1,14 +1,35 @@
 "use client";
 
-import { eventWhen, timeRange, zoneCity, type CalendarColor, type CalendarId } from "@spector/core";
-import { AlignLeft, Briefcase, Building2, Lock, MapPin, Pencil, Scale, Trash2, UserRound, Video, X, type LucideIcon } from "lucide-react";
+import { countSentence, dueIn, eventWhen, shortDate, timeRange, zonedParts, zoneCity, type CalendarColor, type CalendarId } from "@spector/core";
+import {
+  AlignLeft,
+  Bell,
+  BookOpen,
+  Briefcase,
+  Building2,
+  CalendarClock,
+  Check,
+  CircleCheck,
+  Lock,
+  MapPin,
+  Pencil,
+  RotateCcw,
+  Scale,
+  Trash2,
+  UserRound,
+  UsersRound,
+  Video,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { Popover as RadixPopover } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useShell, type ContextRef } from "@/components/shell/shell-context";
-import { buttonClass, floating, FOCUS_RING, IconButton, PILL_BASE } from "@/components/ui";
+import { Button, buttonClass, floating, FOCUS_RING, IconButton, PILL_BASE } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { BusyBlock, WeekEvent } from "@/server/calendar/week";
-import { calendarColor, KIND } from "./kinds";
+import { DeleteDeadline } from "./delete-deadline";
+import { calendarColor, deadlineDue, KIND } from "./kinds";
 
 /*
  * An event's card, as Google Calendar opens one: beside the event, over the grid, without hiding it. It says
@@ -16,6 +37,9 @@ import { calendarColor, KIND } from "./kinds";
  * that open their records), who organized it, the kind's details and the notes. A busy block's card says only
  * Busy and whose. Esc, or a click away, closes it and focus goes back to the event. The organizer's card has Edit
  * (e) and Delete (Delete) beside Close, as Google Calendar's does.
+ *
+ * A deadline's card says, under its date, how far off it is, then what it counts from, its rule, its people and
+ * its reminders. Its people (and its organizer) can Mark done, and its Delete asks why first.
  */
 
 /** What opens a card in the grid: a click on one while a card is open moves the card there. */
@@ -49,6 +73,9 @@ export function EventCard({
   canEdit,
   onEdit,
   onDelete,
+  today,
+  viewerId,
+  onDone,
 }: {
   /** The event or busy block whose card is open, and the block it opens beside; null when none is. */
   target: CardTarget | null;
@@ -56,10 +83,17 @@ export function EventCard({
   timeZone: string;
   colorOf?: (calendar: CalendarId) => CalendarColor;
   onClose: () => void;
-  /** Whether the person may change an event: they organized it. */
+  /** Whether the person may change an event: they organized it, or it's a deadline of theirs. */
   canEdit?: (event: WeekEvent) => boolean;
   onEdit?: (event: WeekEvent) => void;
-  onDelete?: (event: WeekEvent) => void;
+  /** A deadline comes with the reason the person gave. */
+  onDelete?: (event: WeekEvent, reason?: string) => void;
+  /** The firm's today, which a deadline counts down to. */
+  today?: string;
+  /** The signed-in person: a deadline they marked done says "you". */
+  viewerId?: string;
+  /** Mark done, and Mark not done. */
+  onDone?: (event: WeekEvent, done: boolean) => void;
 }) {
   const titleId = useId();
   const content = useRef<HTMLDivElement>(null);
@@ -71,12 +105,26 @@ export function EventCard({
   const calendar = card ? (card.type === "event" ? card.event.calendar : card.busy.calendar) : null;
   const editable = card?.type === "event" && Boolean(canEdit?.(card.event)) ? card.event : null;
 
-  // A delete takes the event's block away, so the keyboard goes to the next event, the one before, or the week.
+  // A delete takes the event's block away, so the keyboard goes to the next event, the one before, or the week. A
+  // deadline asks why first: the card stays under the question, and Cancel leaves both as they were.
   const afterDelete = useRef<HTMLElement | null>(null);
+  const [asking, setAsking] = useState<WeekEvent | null>(null);
+  const deleted = useRef(false);
   const remove = (event: WeekEvent) => {
+    if (event.kind === "deadline") {
+      deleted.current = false;
+      return setAsking(event);
+    }
     afterDelete.current = focusAfterDelete(from, event.id);
     onDelete?.(event);
   };
+  const removeDeadline = (event: WeekEvent, reason: string) => {
+    deleted.current = true;
+    afterDelete.current = focusAfterDelete(from, event.id);
+    setAsking(null);
+    onDelete?.(event, reason);
+  };
+  if (asking && (!card || card.type !== "event" || card.event.id !== asking.id)) setAsking(null);
 
   // While the organizer's card is open, e edits and Delete deletes, wherever the focus is (the card, or the event
   // it opened from), unless someone is typing or another dialog has the keyboard.
@@ -89,16 +137,13 @@ export function EventCard({
       if (at?.closest("input, textarea, select, [contenteditable='true']")) return;
       if (at?.closest("[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']") && !content.current?.contains(at)) return;
       if (e.key === "e" || e.key === "E") onEdit?.(editable);
-      else if (e.key === "Delete" || e.key === "Backspace") {
-        afterDelete.current = focusAfterDelete(from, editable.id);
-        onDelete?.(editable);
-      }
+      else if (e.key === "Delete" || e.key === "Backspace") remove(editable);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, editable, from, onEdit, onDelete]);
+  });
 
   return (
     <RadixPopover.Root open={target !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -142,10 +187,10 @@ export function EventCard({
             <div className="flex justify-end gap-0.5 px-2 pt-2">
               {editable ? (
                 <>
-                  <IconButton label="Edit event" shortcut="E" size="sm" onClick={() => onEdit?.(editable)}>
+                  <IconButton label={`Edit ${noun(editable)}`} shortcut="E" size="sm" onClick={() => onEdit?.(editable)}>
                     <Pencil />
                   </IconButton>
-                  <IconButton label="Delete event" shortcut="Delete" size="sm" onClick={() => remove(editable)}>
+                  <IconButton label={`Delete ${noun(editable)}`} shortcut="Delete" size="sm" onClick={() => remove(editable)}>
                     <Trash2 />
                   </IconButton>
                 </>
@@ -154,7 +199,38 @@ export function EventCard({
                 <X />
               </IconButton>
             </div>
-            {card.type === "event" ? <EventBody event={card.event} timeZone={timeZone} titleId={titleId} onClose={onClose} /> : <BusyBody busy={card.busy} titleId={titleId} />}
+            {card.type === "event" ? (
+              <EventBody event={card.event} timeZone={timeZone} titleId={titleId} today={today} viewerId={viewerId} onClose={onClose} />
+            ) : (
+              <BusyBody busy={card.busy} titleId={titleId} />
+            )}
+            {editable?.deadline ? (
+              <div className="flex justify-end px-4 pb-4">
+                {editable.deadline.done ? (
+                  <Button variant="secondary" size="sm" onClick={() => onDone?.(editable, false)}>
+                    <RotateCcw aria-hidden />
+                    Mark not done
+                  </Button>
+                ) : (
+                  <Button variant="secondary" size="sm" onClick={() => onDone?.(editable, true)}>
+                    <Check aria-hidden />
+                    Mark done
+                  </Button>
+                )}
+              </div>
+            ) : null}
+            {/* Inside the card, so a click or the keyboard in the question is the card's own and doesn't close it. */}
+            <DeleteDeadline
+              key={asking?.id ?? "none"}
+              title={asking?.title ?? ""}
+              open={asking !== null}
+              onCancel={() => setAsking(null)}
+              onDelete={(reason) => asking && removeDeadline(asking, reason)}
+              onCloseAutoFocus={(e) => {
+                // Once deleted, the card closes too and sends the keyboard on; after Cancel, back where it was.
+                if (deleted.current) e.preventDefault();
+              }}
+            />
           </RadixPopover.Content>
         ) : null}
       </RadixPopover.Portal>
@@ -162,7 +238,25 @@ export function EventCard({
   );
 }
 
-function EventBody({ event, timeZone, titleId, onClose }: { event: WeekEvent; timeZone: string; titleId: string; onClose: () => void }) {
+function noun(event: WeekEvent): string {
+  return event.kind === "deadline" ? "deadline" : "event";
+}
+
+function EventBody({
+  event,
+  timeZone,
+  titleId,
+  today,
+  viewerId,
+  onClose,
+}: {
+  event: WeekEvent;
+  timeZone: string;
+  titleId: string;
+  today?: string;
+  viewerId?: string;
+  onClose: () => void;
+}) {
   const { openRecord } = useShell();
   const kind = KIND[event.kind];
   const ownZone = otherZoneTimes(event, timeZone);
@@ -185,7 +279,10 @@ function EventBody({ event, timeZone, titleId, onClose }: { event: WeekEvent; ti
             {ownZone}
           </p>
         ) : null}
+        {event.deadline ? <DeadlineStatus event={event} timeZone={timeZone} today={today} viewerId={viewerId} /> : null}
       </div>
+
+      {event.deadline ? <DeadlineRows deadline={event.deadline} /> : null}
 
       {event.location ? (
         <Row icon={MapPin}>
@@ -258,6 +355,70 @@ function EventBody({ event, timeZone, titleId, onClose }: { event: WeekEvent; ti
         </Row>
       ) : null}
     </div>
+  );
+}
+
+/** Under a deadline's date: how far off it is, or who marked it done and when. */
+function DeadlineStatus({ event, timeZone, today, viewerId }: { event: WeekEvent; timeZone: string; today?: string; viewerId?: string }) {
+  const done = event.deadline!.done;
+  if (done) {
+    const who = done.by.id === viewerId ? "you" : done.by.name;
+    return (
+      <p data-done className="mt-1 flex items-center gap-1.5 text-ink-2">
+        <CircleCheck aria-hidden className="size-4 shrink-0 text-[var(--cal)]" />
+        Done by {who} on {doneDay(done.at, timeZone, today)}
+      </p>
+    );
+  }
+  if (!today) return null;
+  const due = deadlineDue(event, timeZone);
+  const label = dueIn(due, today);
+  return (
+    <p data-due className={cn("mt-1 font-medium", due < today ? "text-danger" : due === today ? "text-ink" : "text-ink-2")}>
+      {label}
+    </p>
+  );
+}
+
+/** What a deadline counts from, its rule, its people, and, while it's open, its reminders. */
+function DeadlineRows({ deadline }: { deadline: NonNullable<WeekEvent["deadline"]> }) {
+  const counted = deadline.countDays !== null && deadline.triggerEvent && deadline.triggerDate;
+  return (
+    <>
+      {counted ? (
+        <Row icon={CalendarClock}>
+          <span className="[overflow-wrap:anywhere]">{countSentence(deadline.countDays!, deadline.triggerEvent!, deadline.triggerDate!)}</span>
+        </Row>
+      ) : deadline.triggerEvent && deadline.triggerDate ? (
+        <Row icon={CalendarClock}>
+          <span className="[overflow-wrap:anywhere]">
+            Tied to {deadline.triggerEvent} ({shortDate(deadline.triggerDate)})
+          </span>
+        </Row>
+      ) : null}
+      {deadline.rule ? (
+        <Row icon={BookOpen}>
+          <span className="[overflow-wrap:anywhere]">{deadline.rule}</span>
+        </Row>
+      ) : null}
+      <Row icon={UsersRound}>
+        {deadline.responsible.name}, responsible. {deadline.backup ? `${deadline.backup.name}, backup.` : "No backup."}
+      </Row>
+      {deadline.done ? null : (
+        <Row icon={Bell}>
+          <span className="text-ink-2">Reminders 7, 3 and 1 days before, and that morning</span>
+        </Row>
+      )}
+    </>
+  );
+}
+
+/** "Dec 10", or "Dec 10, 2025" in another year than today's. */
+function doneDay(at: string, timeZone: string, today?: string): string {
+  const day = zonedParts(new Date(at), timeZone).date;
+  const sameYear = today ? day.slice(0, 4) === today.slice(0, 4) : true;
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), timeZone: "UTC" }).format(
+    new Date(`${day}T12:00:00Z`),
   );
 }
 

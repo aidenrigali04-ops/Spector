@@ -8,6 +8,7 @@ import { Suspense, use, useCallback, useEffect, useOptimistic, useRef, useState,
 import {
   addMatterCalendar,
   deleteEvent,
+  markDeadlineDone,
   moveEvent,
   removeMatterCalendar,
   restoreEvent,
@@ -23,6 +24,7 @@ import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
 import type { BusyBlock, CalendarEntry, CalendarWeek, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { CalendarList, type ListActions } from "./calendar-list";
 import { EventCard, type CardTarget } from "./event-card";
+import { canChange } from "./kinds";
 import { MiniMonth } from "./mini-month";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { WeekGrid } from "./week-grid";
@@ -35,7 +37,10 @@ import { WeekGrid } from "./week-grid";
 
 type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only: CalendarId };
 /** An event change on its way: drawn at once, and gone again if the save fails. */
-type EventPatch = { id: string; gone: true } | { id: string; startsAt: string; endsAt: string };
+type EventPatch =
+  | { id: string; gone: true }
+  | { id: string; startsAt: string; endsAt: string }
+  | { id: string; done: { at: string; by: { id: string; name: string } } | null };
 
 const NO_TICKS: Record<string, boolean> = {};
 
@@ -272,7 +277,8 @@ function GridFrom({
     : null;
   const colorOf = (id: CalendarId) => byId.get(id)?.color ?? "blue";
   const open = onScreen(card, items);
-  const mine = (event: WeekEvent) => event.organizer.id === viewerId;
+  // The organizer changes an event; a deadline's responsible and backup attorneys change it too.
+  const mine = (event: WeekEvent) => canChange(event, viewerId);
   const edit = (event: WeekEvent) => router.push(`/calendar/event/${event.id}`);
 
   // A move draws at once; if the save fails, the event springs back and the toast says why.
@@ -294,16 +300,38 @@ function GridFrom({
     });
   };
 
-  const remove = (event: WeekEvent) => {
+  // A deadline comes with the reason the person gave, which goes to the audit log.
+  const remove = (event: WeekEvent, reason?: string) => {
+    const deadline = event.kind === "deadline";
     setCard(null);
     startEdit(async () => {
       patchEvent({ id: event.id, gone: true });
-      const result = await deleteEvent(event.id).catch(() => ({ ok: false as const, message: "Couldn't delete the event. Try again." }));
+      const result = await (deadline ? deleteEvent(event.id, reason) : deleteEvent(event.id)).catch(() => ({
+        ok: false as const,
+        message: `Couldn't delete the ${deadline ? "deadline" : "event"}. Try again.`,
+      }));
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
         return;
       }
-      notify("Event deleted", { undo: { run: async () => (await restoreEvent(event.id)).ok, done: "Event restored" } });
+      notify(deadline ? "Deadline deleted" : "Event deleted", {
+        undo: { run: async () => (await restoreEvent(event.id)).ok, done: deadline ? "Deadline restored" : "Event restored" },
+      });
+    });
+  };
+
+  // Mark done draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
+  const markDone = (event: WeekEvent, done: boolean) => {
+    startEdit(async () => {
+      patchEvent({ id: event.id, done: done ? { at: new Date().toISOString(), by: { id: viewerId, name: "you" } } : null });
+      const result = await markDeadlineDone(event.id, done).catch(() => ({ ok: false as const, message: "Couldn't save the deadline. Try again." }));
+      if (!result.ok) {
+        notify(result.message, { tone: "danger" });
+        return;
+      }
+      notify(done ? "Deadline marked done" : "Deadline marked not done", {
+        undo: { run: async () => (await markDeadlineDone(event.id, !done)).ok, done: "Change undone" },
+      });
     });
   };
   return (
@@ -335,7 +363,18 @@ function GridFrom({
         onMove={move}
         onEdit={edit}
       />
-      <EventCard target={open} timeZone={timeZone} colorOf={colorOf} onClose={() => setCard(null)} canEdit={mine} onEdit={edit} onDelete={remove} />
+      <EventCard
+        target={open}
+        timeZone={timeZone}
+        colorOf={colorOf}
+        onClose={() => setCard(null)}
+        canEdit={mine}
+        onEdit={edit}
+        onDelete={remove}
+        today={today}
+        viewerId={viewerId}
+        onDone={markDone}
+      />
       <QuickCreate
         key={draft?.n ?? 0}
         draft={draft?.draft ?? null}
@@ -354,10 +393,11 @@ function GridFrom({
 
 /** The week's events with the changes on their way applied. */
 function patched(events: WeekEvent[], edits: EventPatch[]): WeekEvent[] {
-  return edits.reduce(
-    (list, p) => ("gone" in p ? list.filter((e) => e.id !== p.id) : list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e))),
-    events,
-  );
+  return edits.reduce((list, p) => {
+    if ("gone" in p) return list.filter((e) => e.id !== p.id);
+    if ("done" in p) return list.map((e) => (e.id === p.id && e.deadline ? { ...e, deadline: { ...e.deadline, done: p.done } } : e));
+    return list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e));
+  }, events);
 }
 
 /** The full editor for a new event, filled in with what quick create had. */

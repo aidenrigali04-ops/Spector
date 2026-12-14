@@ -56,6 +56,33 @@ const DEPOSITION: WeekEvent = {
   courtReporter: "Lakeside Reporting Services",
 };
 
+const DEADLINE: WeekEvent = {
+  ...HEARING,
+  id: "e3",
+  kind: "deadline",
+  title: "Opposition due",
+  allDay: true,
+  startsAt: null,
+  endsAt: null,
+  startDate: "2026-12-17",
+  endDate: "2026-12-18",
+  location: null,
+  videoUrl: null,
+  description: null,
+  court: null,
+  judge: null,
+  courtroom: null,
+  deadline: {
+    responsible: { id: DANA, name: "Dana Okafor" },
+    backup: { id: SAM, name: "Sam Reyes" },
+    rule: "CPLR 2214(b)",
+    triggerEvent: "Motion served",
+    triggerDate: "2026-11-26",
+    countDays: 21,
+    done: null,
+  },
+};
+
 const BUSY: BusyBlock = {
   key: "b1",
   calendar: `member:${SAM}`,
@@ -92,8 +119,10 @@ const settle = () => act(async () => {
   await tick();
 });
 
+type CardProps = Partial<Omit<Parameters<typeof EventCard>[0], "target" | "onClose">>;
+
 /** Two event blocks, and the card they open: as the week grid holds them. */
-function Harness({ open }: { open: (from: HTMLElement) => NonNullable<Target> }) {
+function Harness({ open, props }: { open: (from: HTMLElement) => NonNullable<Target>; props?: CardProps }) {
   const [target, setTarget] = useState<Target>(null);
   return (
     <TooltipProvider>
@@ -104,7 +133,7 @@ function Harness({ open }: { open: (from: HTMLElement) => NonNullable<Target> })
         another block
       </button>
       <div data-elsewhere>elsewhere</div>
-      <EventCard target={target} timeZone={NY} onClose={() => setTarget(null)} />
+      <EventCard target={target} timeZone={NY} onClose={() => setTarget(null)} {...props} />
     </TooltipProvider>
   );
 }
@@ -114,11 +143,11 @@ function press(el: Element) {
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) el.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0 }));
 }
 
-async function openCard(open: (from: HTMLElement) => NonNullable<Target>) {
+async function openCard(open: (from: HTMLElement) => NonNullable<Target>, props?: CardProps) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(<Harness open={open} />));
+  await act(async () => root!.render(<Harness open={open} props={props} />));
   const block = host.querySelector<HTMLButtonElement>("[data-event-id='a']")!;
   await act(async () => {
     block.focus();
@@ -218,5 +247,92 @@ describe("EventCard", () => {
     expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)!.textContent).toBe("Busy");
     expect(dialog.textContent!.replace(/\s+/g, "")).toBe("BusySamReyes");
     expect([...dialog.querySelectorAll("a, button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Close"]);
+  });
+});
+
+describe("EventCard, for a deadline", () => {
+  const text = (el: Element) => el.textContent!.replace(/\s+/g, " ");
+  const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
+
+  it("says how far off it is, what it counts from, its rule, its people and its reminders", async () => {
+    const { card } = await openCard(event(DEADLINE), { today: "2026-12-14" });
+    const dialog = text(card()!);
+    expect(dialog).toContain("Thursday, December 17");
+    expect(dialog).toContain("Due in 3 days");
+    expect(dialog).toContain("21 days after Motion served (Nov 26, 2026)");
+    expect(dialog).toContain("CPLR 2214(b)");
+    expect(dialog).toContain("Dana Okafor, responsible. Sam Reyes, backup.");
+    expect(dialog).toContain("Reminders 7, 3 and 1 days before, and that morning");
+    // Read only: no Mark done, no Edit or Delete.
+    expect(button("Mark done")).toBeUndefined();
+    expect([...card()!.querySelectorAll("button")].map((b) => b.getAttribute("aria-label")).filter(Boolean)).toEqual(["Close"]);
+  });
+
+  it("says when it's overdue, and when it has no backup or count", async () => {
+    const lone = { ...DEADLINE, deadline: { ...DEADLINE.deadline!, backup: null, triggerEvent: null, triggerDate: null, countDays: null, rule: null } };
+    const { card } = await openCard(event(lone), { today: "2026-12-19" });
+    const dialog = card()!;
+    expect(dialog.querySelector("[data-due]")!.textContent).toBe("2 days overdue");
+    expect(dialog.querySelector("[data-due]")!.className).toContain("text-danger");
+    expect(text(dialog)).toContain("Dana Okafor, responsible. No backup.");
+    expect(text(dialog)).not.toContain("days after");
+  });
+
+  it("offers Mark done to its people", async () => {
+    const onDone = vi.fn();
+    await openCard(event(DEADLINE), { today: "2026-12-14", canEdit: () => true, onDone });
+    expect(button("Edit deadline")).toBeDefined();
+    await act(async () => button("Mark done")!.click());
+    expect(onDone).toHaveBeenCalledWith(DEADLINE, true);
+  });
+
+  it("says who marked it done and when, with Mark not done, and stops saying it reminds", async () => {
+    const onDone = vi.fn();
+    const done = { ...DEADLINE, deadline: { ...DEADLINE.deadline!, done: { at: "2026-12-10T20:00:00.000Z", by: { id: SAM, name: "Sam Reyes" } } } };
+    const { card } = await openCard(event(done), { today: "2026-12-14", viewerId: DANA, canEdit: () => true, onDone });
+    expect(text(card()!)).toContain("Done by Sam Reyes on Dec 10");
+    expect(card()!.querySelector("[data-due]")).toBeNull();
+    expect(text(card()!)).not.toContain("Reminders");
+    await act(async () => button("Mark not done")!.click());
+    expect(onDone).toHaveBeenCalledWith(done, false);
+  });
+
+  it("says you, when you marked it done", async () => {
+    const done = { ...DEADLINE, deadline: { ...DEADLINE.deadline!, done: { at: "2026-12-10T20:00:00.000Z", by: { id: SAM, name: "Sam Reyes" } } } };
+    const { card } = await openCard(event(done), { today: "2026-12-14", viewerId: SAM });
+    expect(text(card()!)).toContain("Done by you on Dec 10");
+  });
+
+  it("asks why before it deletes, from the button or the Delete key", async () => {
+    const onDelete = vi.fn();
+    const { card } = await openCard(event(DEADLINE), { today: "2026-12-14", canEdit: () => true, onDelete });
+    const ask = () => [...document.querySelectorAll("[role='dialog']")].find((d) => d.textContent!.includes("Delete deadline?")) ?? null;
+
+    await act(async () => button("Delete deadline")!.click());
+    await settle();
+    expect(ask()).not.toBeNull();
+    expect(onDelete).not.toHaveBeenCalled();
+    // Cancel leaves the deadline and its card as they were.
+    await act(async () => button("Cancel")!.click());
+    await settle();
+    expect(ask()).toBeNull();
+    expect(card()).not.toBeNull();
+
+    await act(async () => {
+      card()!.focus();
+      card()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    await settle();
+    const reason = ask()!.querySelector("textarea")!;
+    const confirm = [...ask()!.querySelectorAll("button")].find((b) => b.textContent === "Delete deadline")!;
+    expect(confirm.disabled).toBe(true);
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      set.call(reason, "  Entered twice  ");
+      reason.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(confirm.disabled).toBe(false);
+    await act(async () => confirm.click());
+    expect(onDelete).toHaveBeenCalledWith(DEADLINE, "Entered twice");
   });
 });

@@ -16,7 +16,8 @@ const removeMatterCalendar = vi.fn(async () => ({ ok: true }));
 const setTaskDone = vi.fn(async () => ({ ok: true }));
 type Saved = { ok: true } | { ok: false; message: string };
 const moveEvent = vi.fn<(id: string, to: unknown) => Promise<Saved>>(async () => ({ ok: true }));
-const deleteEvent = vi.fn<(id: string) => Promise<Saved>>(async () => ({ ok: true }));
+const deleteEvent = vi.fn<(id: string, reason?: string) => Promise<Saved>>(async () => ({ ok: true }));
+const markDeadlineDone = vi.fn<(id: string, done: boolean) => Promise<Saved>>(async () => ({ ok: true }));
 const restoreEvent = vi.fn<(id: string) => Promise<Saved>>(async () => ({ ok: true }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useRouter: () => ({ push, refresh }) }));
@@ -30,6 +31,7 @@ vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({
   moveEvent,
   deleteEvent,
   restoreEvent,
+  markDeadlineDone,
 }));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 
@@ -437,5 +439,119 @@ describe("changing events on the week", () => {
     await click(block());
     expect(document.querySelector("[aria-label='Edit event']")).toBeNull();
     expect(document.querySelector("[aria-label='Delete event']")).toBeNull();
+  });
+});
+
+describe("deadlines on the week", () => {
+  const OPEN: CalendarWeek["events"][number] = {
+    ...WEEK.events[0]!,
+    id: "d1",
+    calendar: "deadlines",
+    kind: "deadline",
+    title: "Opposition due",
+    allDay: true,
+    startsAt: null,
+    endsAt: null,
+    startDate: "2026-12-18",
+    endDate: "2026-12-19",
+    location: null,
+    court: null,
+    judge: null,
+    courtroom: null,
+    deadline: {
+      responsible: { id: DANA, name: "Dana Okafor" },
+      backup: { id: SAM, name: "Sam Reyes" },
+      rule: "CPLR 2214(b)",
+      triggerEvent: "Motion served",
+      triggerDate: "2026-11-27",
+      countDays: 21,
+      done: null,
+    },
+  };
+  const DONE = { ...OPEN, id: "d2", title: "Initial disclosures served", deadline: { ...OPEN.deadline!, done: { at: "2026-12-14T17:00:00.000Z", by: { id: DANA, name: "Dana Okafor" } } } };
+  const TIMED_DONE = { ...DONE, id: "d3", title: "Notice filed", allDay: false, startsAt: "2026-12-15T21:00:00.000Z", endsAt: "2026-12-15T21:30:00.000Z", startDate: null, endDate: null };
+  const withDeadlines = { ...WEEK, events: [...WEEK.events, OPEN, DONE, TIMED_DONE] };
+  const chip = (id: string) => document.querySelector<HTMLElement>(`[data-event-id='${id}']`)!;
+  const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
+  const toast = (text: string) => {
+    const call = notify.mock.calls.find((c) => c[0] === text) as [string, { undo: { run: () => Promise<boolean | string>; done: string } }] | undefined;
+    if (!call) throw new Error(`No toast saying ${text}`);
+    return call[1].undo;
+  };
+
+  it("draws a done deadline struck through, with a check in place of its flag", async () => {
+    await render("2026-12-16", withDeadlines);
+    for (const id of ["d2", "d3"]) {
+      expect(chip(id).hasAttribute("data-done")).toBe(true);
+      expect(chip(id).querySelector(".line-through")).not.toBeNull();
+      expect(chip(id).querySelector(".lucide-check")).not.toBeNull();
+      expect(chip(id).querySelector(".lucide-flag")).toBeNull();
+    }
+    expect(chip("d2").getAttribute("aria-label")).toBe("Initial disclosures served, all day, done");
+    expect(chip("d3").textContent).toContain(", done");
+    expect(chip("d1").hasAttribute("data-done")).toBe(false);
+    expect(chip("d1").querySelector(".lucide-flag")).not.toBeNull();
+  });
+
+  it("lets the backup Mark done from the card, and Undo opens it again", async () => {
+    await render("2026-12-16", withDeadlines, SAM);
+    await click(chip("d1"));
+    expect(button("Edit deadline")).toBeDefined();
+    let saved!: (r: Saved) => void;
+    markDeadlineDone.mockImplementationOnce(() => new Promise((r) => (saved = r)));
+    await act(async () => button("Mark done")!.click());
+    expect(markDeadlineDone).toHaveBeenCalledWith("d1", true);
+    // Drawn done at once, while the save is on its way.
+    expect(chip("d1").hasAttribute("data-done")).toBe(true);
+    expect(document.querySelector("[role='dialog']")!.textContent).toContain("Done by you");
+    await act(async () => saved({ ok: true }));
+    const undo = toast("Deadline marked done");
+    expect(undo.done).toBe("Change undone");
+    await act(async () => {
+      await undo.run();
+    });
+    expect(markDeadlineDone).toHaveBeenLastCalledWith("d1", false);
+  });
+
+  it("puts a deadline back as it was when Mark done fails", async () => {
+    markDeadlineDone.mockResolvedValueOnce({ ok: false, message: "Only Dana Okafor or Sam Reyes can change this deadline." });
+    await render("2026-12-16", withDeadlines, SAM);
+    await click(chip("d1"));
+    await act(async () => button("Mark done")!.click());
+    expect(notify).toHaveBeenCalledWith("Only Dana Okafor or Sam Reyes can change this deadline.", { tone: "danger" });
+    expect(chip("d1").hasAttribute("data-done")).toBe(false);
+  });
+
+  it("offers a colleague who isn't on the deadline nothing to change", async () => {
+    await render("2026-12-16", withDeadlines, PRIYA);
+    await click(chip("d1"));
+    expect(button("Edit deadline")).toBeUndefined();
+    expect(button("Mark done")).toBeUndefined();
+    await press("Delete", document.querySelector("[role='dialog']")!);
+    expect(document.body.textContent).not.toContain("Delete deadline?");
+  });
+
+  it("deletes a deadline with the reason given, and Undo restores it", async () => {
+    await render("2026-12-16", withDeadlines);
+    await click(chip("d1"));
+    await press("Delete", document.querySelector("[role='dialog']")!);
+    expect(deleteEvent).not.toHaveBeenCalled();
+    const reason = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(reason, "Entered twice");
+      reason.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const confirm = [...document.querySelectorAll("button")].find((b) => b.textContent === "Delete deadline")!;
+    await act(async () => confirm.click());
+    await act(async () => {
+      await tick();
+    });
+    expect(deleteEvent).toHaveBeenCalledWith("d1", "Entered twice");
+    const undo = toast("Deadline deleted");
+    expect(undo.done).toBe("Deadline restored");
+    await act(async () => {
+      await undo.run();
+    });
+    expect(restoreEvent).toHaveBeenCalledWith("d1");
   });
 });
