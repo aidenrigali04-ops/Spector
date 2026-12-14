@@ -56,6 +56,23 @@ const key = (el: Element, k: string) =>
   });
 const focus = (el: HTMLElement) => act(() => el.focus());
 
+describe("Button", () => {
+  it("keeps its name while it's loading: the label turns see-through, not hidden, so a screen reader still hears it", () => {
+    const host = render(
+      <Button loading onClick={() => undefined}>
+        Review
+      </Button>,
+    );
+    const button = host.querySelector("button")!;
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(button.textContent).toBe("Review");
+    const label = [...button.querySelectorAll("span")].find((s) => s.textContent === "Review")!;
+    // visibility: hidden (Tailwind's invisible) takes the text out of the accessibility tree; opacity doesn't.
+    expect(label.className).not.toMatch(/\binvisible\b/);
+    expect(label.className).toMatch(/\bopacity-0\b/);
+  });
+});
+
 describe("StatusBadge", () => {
   it("uses the five agreed words", () => {
     expect(STATUS_KINDS.map((k) => STATUS_UI[k].label)).toEqual([
