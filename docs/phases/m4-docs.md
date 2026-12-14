@@ -363,7 +363,7 @@ A new migration, `<version>_document_locks.sql`: `document_locks`, `document_edi
   - They come in by Insert > Image > Upload from computer, drag and drop, or paste.
   - An image can be resized from its corners (aspect ratio kept) and aligned with the paragraph, and has alt text.
   - An image pasted into another document is copied to that document, so its access follows the document it's in.
-- **300 pages type without lag.** `longAgreement(pages)` in `@spector/core/docs` makes a deterministic agreement with numbered sections, tables and, from Task 17, footnotes.
+- **300 pages type without lag.** `longAgreement(pages)` in `@spector/core/docs` makes a deterministic agreement with numbered sections and, from Task 15, tables and, from Task 17, footnotes (the editor has neither before then).
   - It opens with its first pages drawn at once.
   - No keystroke runs a pass over the whole document: numbering, the outline, word count, layout and spelling update incrementally or after the frame.
   - `docs-performance.spec.ts` measures this in Chromium with the Event Timing API: typing 100 characters on page 150, the 95th-percentile keydown-to-next-paint time stays under 16 ms, and page 1 paints within 1 s of the editor loading.
