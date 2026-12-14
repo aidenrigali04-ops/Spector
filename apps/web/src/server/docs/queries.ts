@@ -217,7 +217,8 @@ type IndexRow = {
 const INDEX_COLUMNS =
   "i.id, i.title, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title, i.owner_id, i.owner_name, i.updated_at, i.my_last_opened_at";
 
-const filingOf = (
+/** Where a document is filed, from its index row's client and matter columns. */
+export const filingOf = (
   r: Pick<IndexRow, "client_id" | "client_name" | "matter_id" | "matter_number" | "matter_title">,
 ): DocFiling => ({
   client: { id: r.client_id, name: r.client_name ?? "" },

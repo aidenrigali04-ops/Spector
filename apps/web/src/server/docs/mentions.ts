@@ -8,6 +8,7 @@ import { ROLE_LABELS, type FirmRole } from "@/server/viewer";
 import {
   docsSearchPattern,
   docTime,
+  filingOf,
   previewColumns,
   previewOf,
   UUID,
@@ -155,12 +156,7 @@ export async function searchMentionsOn(
     document: documents.map((d) => ({
       id: d.id,
       label: d.title || "Untitled document",
-      detail: filingLabel({
-        client: { id: d.client_id, name: d.client_name ?? "" },
-        matter: d.matter_id
-          ? { id: d.matter_id, number: d.matter_number ?? "", title: d.matter_title ?? "" }
-          : null,
-      }),
+      detail: filingLabel(filingOf(d)),
     })),
   };
 }
@@ -206,12 +202,7 @@ export async function documentChipOn(
   return {
     id: r.id,
     title: r.title || "Untitled document",
-    filing: {
-      client: { id: r.client_id, name: r.client_name ?? "" },
-      matter: r.matter_id
-        ? { id: r.matter_id, number: r.matter_number ?? "", title: r.matter_title ?? "" }
-        : null,
-    },
+    filing: filingOf(r),
     owner: r.owner_name,
     when: docTime(at, new Date(), zone),
     exact: exactTime(at, zone),
