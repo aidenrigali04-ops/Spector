@@ -214,6 +214,10 @@ describe("clauses", () => {
     });
     expect(await saveClause({ title: "", category: "fees", contentJson: JSON.stringify(doc) })).toMatchObject({ ok: false, error: "invalid" });
 
+    // A search's % and _ are the characters themselves, not wildcards.
+    expect((await findClauses({ q: "1%" })).map((c) => c.title)).toEqual(["Late payment interest"]);
+    expect(await findClauses({ q: "60_days" })).toEqual([]);
+
     const chat = await runAgreementAction("create_agreement_clause", { title: "Venue", category: "disputes", markup: "Disputes are heard in Cook County." }, "chat");
     expect(chat.ok).toBe(true);
     expect((await findClauses({ q: "cook county" })).map((c) => c.title)).toEqual(["Venue"]);

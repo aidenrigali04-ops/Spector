@@ -127,7 +127,11 @@ describe("starter templates", () => {
     expect(anon).toBe("42501");
     const write = await refused(
       asUser(db, RACHEL, (tx) =>
-        tx.query("insert into public.agreement_templates (workspace_id, name, category, roles, body, source) values ($1, 'Mine', 'other', '[]', 'x', 'firm')", [firm]),
+        // The firm's own templates are members' to add (agreement-templates.test.ts); a starter never is.
+        tx.query(
+          `insert into public.agreement_templates (workspace_id, name, category, roles, body, source)
+           values (null, 'Mine', 'other', '[{"key":"client","label":"Client","kind":"signer"}]', 'x', 'spector')`,
+        ),
       ),
     );
     expect(write.code).toBe("42501");

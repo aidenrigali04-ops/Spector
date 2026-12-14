@@ -112,6 +112,11 @@ export function TemplateView({ template: saved, timeZone }: { template: Template
   };
 
   const duplicate = async () => {
+    // The copy is of the saved text, so what's still being saved goes in first.
+    if (editable && !(await settle())) {
+      notify("The latest text isn't saved yet. Try again in a moment.");
+      return;
+    }
     const r = await agreementAction("duplicate_agreement_template", { template_id: saved.id });
     if (!r.ok) {
       notify(r.message);

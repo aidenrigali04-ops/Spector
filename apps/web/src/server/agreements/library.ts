@@ -183,7 +183,8 @@ export async function updateTemplateOn(
   reader: AgreementReader,
   input: { template_id: string; name?: string; category?: TemplateCategory; description?: string; roles?: TemplateRole[]; markup?: string },
 ): Promise<void> {
-  const t = await editableTemplate(q, reader, input.template_id);
+  // Locked, so a text save from another tab can't land between this read and the write below.
+  const t = await editableTemplate(q, reader, input.template_id, true);
   const content = input.markup !== undefined ? checkedDoc(markupToDoc(input.markup || `# ${input.name ?? t.name}`)) : t.content;
   const roles = input.roles ?? t.roles;
   if (input.roles !== undefined || input.markup !== undefined) partiesNamed(roles, content);
@@ -257,10 +258,10 @@ export async function listClausesOn(
     `select c.id, c.title, c.category, c.source, c.content, c.body, c.updated_at, coalesce(nullif(p.display_name, ''), p.email) as created_by_name
      from public.agreement_clauses c left join public.profiles p on p.id = c.created_by
      where (c.workspace_id is null or c.workspace_id = $1)
-       and ($2::text is null or c.search_text like '%' || private.fold($2) || '%')
+       and ($2::text is null or c.search_text like private.fold($2))
        and ($3::text is null or c.category = $3)
      order by c.source = 'spector', c.title, c.id limit $4`,
-    [reader.firm.id, query.q?.trim() || null, query.category ?? null, query.limit],
+    [reader.firm.id, query.q?.trim() ? `%${query.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null, query.category ?? null, query.limit],
   );
   return found.map(({ body, content, ...c }) => ({ ...c, content: docOf(content, body), editable: c.source === "firm" }));
 }
@@ -355,5 +356,6 @@ export async function insertClauseOn(q: Queryable, reader: AgreementReader, agre
   const a = await draftBodyFor(q, reader, agreementId);
   const next = insertDoc(a.content, clause, after);
   if (!next.found) throw new AgreementInvalid(`No paragraph or heading says “${after}”.`);
+  if (next.problem) throw new AgreementInvalid(next.problem);
   return writeBody(q, reader, agreementId, next.doc, a.variables);
 }
