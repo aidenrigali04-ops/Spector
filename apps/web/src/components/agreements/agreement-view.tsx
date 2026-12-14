@@ -5,6 +5,7 @@ import {
   EVENT_LABELS,
   FIELD_INFO,
   fieldsIn,
+  inPersonText,
   missingVariables,
   variablesIn,
   type PMDoc,
@@ -32,6 +33,7 @@ import { AgreementBody, type BodyValue } from "./agreement-body";
 import { AgreementMenu } from "./agreement-menu";
 import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
 import { canChangeRecipient, ChangeRecipient } from "./change-recipient";
+import { canSignInPerson, SignInPerson } from "./in-person";
 import { partiesOf, roleName } from "./parties";
 import { HandledNote, MessageActions } from "./outbox";
 import { RecipientDot } from "./recipients";
@@ -550,8 +552,15 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
                   </div>
                 ) : !r.in_app && link(r.id) ? (
                   <div className="mt-2 flex flex-col gap-1.5">
-                    <MessageActions message={link(r.id)!} size="xs" />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <MessageActions message={link(r.id)!} size="xs" />
+                      {canSignInPerson(a, r) ? <SignInPerson agreementId={a.id} recipient={r} /> : null}
+                    </div>
                     <HandledNote message={link(r.id)!} timeZone={timeZone} />
+                  </div>
+                ) : canSignInPerson(a, r) ? (
+                  <div className="mt-2">
+                    <SignInPerson agreementId={a.id} recipient={r} />
                   </div>
                 ) : null}
                 {changing === r.id ? <ChangeRecipient agreementId={a.id} recipient={r} onDone={() => setChanging(null)} /> : null}
@@ -787,6 +796,7 @@ function History({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZ
             </p>
           ) : null}
           {e.kind === "reassigned" && reassignedText(e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{reassignedText(e.details)}</p> : null}
+          {inPersonText(e.kind, e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{inPersonText(e.kind, e.details)}</p> : null}
           {e.kind === "reverted" && typeof e.details.signatures_cleared === "number" && e.details.signatures_cleared > 0 ? (
             <p className="mt-1 text-xs text-ink-2">
               {e.details.signatures_cleared === 1 ? "1 signature cleared" : `${e.details.signatures_cleared} signatures cleared`}

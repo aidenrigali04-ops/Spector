@@ -53,6 +53,7 @@ they were built in; the inventory above groups features by PandaDoc's screens, s
 | 12 | `agreements/slice12-system-actor` | What Spector does is Spector's: the sweep's expiries and automatic reminders, and a decline, completion or expiry in the audit log, credited to Spector, not the member whose page load ran the sweep or the sender | 20261224002800 |
 | 13 | `agreements/slice13-change-recipient` | Change a recipient once it's sent, without a revert: signatures given stay, the old link closes, the new person gets theirs now or at their turn, the old one is told; a name corrected on the same email keeps the link; `change_agreement_recipient` | 20261224002900 |
 | 14 | `agreements/slice14-signature-styles` | The signing dialog as PandaDoc's: a typed signature in one of three hands (script, formal, casual), drawn, or a picture of their own uploaded (its paper taken out, cropped to the ink, kept as a PNG); the hand and the method shown on the page and the signed copy | 20261224003000 |
+| 15 | `agreements/slice15-in-person` | Sign in person, as PandaDoc's: a lawyer opens the agreement on their own device for a client at the office whose turn it is (not a colleague, not a CC), through a link of its own that opens for two hours; the signing page says who is hosting and asks for the device back; the emailed link keeps working; the history, the certificate and the audit log say what was done in person and who hosted it; `start_in_person_signing` for the chat | 20261224003100 |
 
 **Whose turn it is** has one rule, `private.agreement_can_act`: the agreement is open and not past its
 expiry, the person signs or approves, their link is open, and no one ahead of them in signing order is
@@ -68,6 +69,9 @@ all read it, and a trigger refuses to open anyone's link out of turn.
 - Email delivery: links go through the outbox, Copy link and mailto until an email service is added.
 - Binding an in-app signing link to the signed-in member: today the link is a bearer token, masked from
   colleagues in the outbox.
+- Ending an in-person sitting early: it closes after two hours, when another starts, or when the recipient's
+  link changes; an *End* beside it would close it at once. And a view in person within ten minutes of one by
+  link is logged once (the signature still says in person).
 
 ## PandaDoc, inventoried
 
@@ -134,8 +138,9 @@ What PandaDoc has, sized, and the slice that builds it. *Later* means after this
 
 ### Later
 - Reassign to another signer: built (slice 13, "Change" beside a recipient on a sent agreement).
-- Recipient verification (email or SMS code), comments, internal approval workflows, in-person signing,
-  collect files, notarization, folders, Word and PDF upload.
+- In-person signing: built (slice 15, "Sign in person" beside the recipient whose turn it is).
+- Recipient verification (email or SMS code), comments, internal approval workflows, collect files,
+  notarization, folders, Word and PDF upload.
 
 ## Slice 1: the documents list, templates and the data core
 

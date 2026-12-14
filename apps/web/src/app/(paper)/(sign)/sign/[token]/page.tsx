@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import Link from "next/link";
 import { Suspense } from "react";
 import { SpectorWordmark } from "@/components/brand/logos";
 import { SigningPage, SigningPageSkeleton } from "@/components/agreements/signing/signing-page";
-import { signingView } from "@/server/agreements/signing";
+import { signingHost, signingView } from "@/server/agreements/signing";
 
 /*
  * Where a recipient signs, from the link the firm sent them: no account, the link is who they are. Kept out of
@@ -28,7 +29,10 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/sign/[token]">,
   // Every opening is read fresh (an agreement may have expired since): never prerendered.
   await connection();
   const view = await signingView(token);
-  if (!view) return <NotALink />;
+  if (!view) {
+    const sitting = await signingHost(token);
+    return sitting ? <SittingOver host={sitting.name} agreementId={sitting.agreementId} /> : <NotALink />;
+  }
   // Opened from the agreement's page in Spector (someone at the firm signing): the way back to it.
   const back = from === "spector" ? `/agreements/${view.agreement.id}` : null;
   return <SigningPage token={token} view={view} back={back} />;
@@ -44,6 +48,26 @@ function NotALink() {
         Check you opened the whole link from the message you were sent. If it still doesn&apos;t open, ask whoever sent it for a
         new one.
       </p>
+    </main>
+  );
+}
+
+/**
+ * A sitting to sign in person that has closed (its two hours are up, or the agreement or the person changed): on
+ * the firm's device, so it speaks to the host and takes them back to the agreement.
+ */
+function SittingOver({ host, agreementId }: { host: string; agreementId: string }) {
+  return (
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+      <SpectorWordmark size={22} />
+      <h1 className="text-lg font-semibold text-ink">This in-person signing has closed</h1>
+      <p className="text-sm text-muted">
+        Please hand the device back to {host}. To sign in person again, start it from the agreement&apos;s page; the link sent by
+        message still works.
+      </p>
+      <Link href={`/agreements/${agreementId}`} className="text-sm font-medium text-cta hover:underline">
+        Back to the agreement
+      </Link>
     </main>
   );
 }
