@@ -235,6 +235,7 @@ describe("saving events", () => {
   it("Priya can't put an event on the walled Ridgeway matter", async () => {
     expect(await as(priya, () => actions.createEvent(meeting("Ridgeway sync", { matterId: SEED.matters.ridgewayAcquisition })))).toEqual({
       ok: false,
+      field: "matterId",
       message: "That matter can't be found.",
     });
   });

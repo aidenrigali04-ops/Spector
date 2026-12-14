@@ -12,7 +12,10 @@ export interface FoundMatter {
   clientName: string;
 }
 
-/** A matter the person may read, found by name, number or client. */
+/**
+ * A matter the person may read, found by name, number or client. A combobox: the arrow keys move through the
+ * matters, Enter picks one (and never sends the form around it), Esc closes the list and nothing else.
+ */
 export function MatterField({
   matter,
   onChange,
@@ -26,9 +29,36 @@ export function MatterField({
 }) {
   const [search, setSearch] = useState("");
   const [result, setResult] = useState<{ search: string; matters: FoundMatter[] } | null>(null);
+  const [open, setOpen] = useState(true);
+  const [active, setActive] = useState(0);
   const list = useId();
+  const errorId = useId();
   const box = useRef<HTMLInputElement>(null);
-  const found = search.trim() && result?.search === search ? result.matters : null;
+  const found = open && search.trim() && result?.search === search ? result.matters : null;
+  const at = found?.length ? Math.min(active, found.length - 1) : -1;
+  const optionId = (i: number) => `${list}-${i}`;
+
+  const choose = (m: FoundMatter) => {
+    onChange(m);
+    setSearch("");
+  };
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!found?.length) return;
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActive((at + step + found.length) % found.length);
+    } else if (e.key === "Enter") {
+      // A search typed and not yet picked isn't a reason to save without the matter.
+      if (!search.trim()) return;
+      e.preventDefault();
+      if (found && at >= 0) choose(found[at]!);
+    } else if (e.key === "Escape" && found !== null) {
+      // Closes the list only: the editor and quick create see a handled Esc and stay open.
+      e.preventDefault();
+      setOpen(false);
+    }
+  };
 
   useEffect(() => {
     if (!search.trim()) return;
@@ -86,35 +116,53 @@ export function MatterField({
           aria-label="Matter"
           placeholder="Add a matter"
           role="combobox"
-          aria-expanded={found !== null}
+          aria-autocomplete="list"
+          aria-expanded={Boolean(found?.length)}
           aria-controls={list}
+          aria-activedescendant={at >= 0 ? optionId(at) : undefined}
           aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          // Its list, or "No matters match.", is showing: an Esc here is the field's (popovers check this).
+          data-list-open={found !== null || undefined}
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setOpen(true);
+            setActive(0);
+          }}
+          onKeyDown={onKeyDown}
+          onBlur={() => setOpen(false)}
+          onFocus={() => setOpen(true)}
         />
       </label>
-      {error ? <p className="mt-1 text-xs text-danger">{error}</p> : null}
-      {found !== null ? (
+      {error ? (
+        <p id={errorId} className="mt-1 text-xs text-danger">
+          {error}
+        </p>
+      ) : null}
+      {found?.length === 0 ? (
+        <p role="status" className={cn(floating, "absolute inset-x-0 top-full z-10 mt-1 px-3 py-2 text-xs text-muted")}>
+          No matters match.
+        </p>
+      ) : null}
+      {found?.length ? (
         <ul id={list} role="listbox" aria-label="Matters" className={cn(floating, "absolute inset-x-0 top-full z-10 mt-1 grid max-h-56 overflow-y-auto p-1")}>
-          {found.length === 0 ? (
-            <li className="px-2 py-1.5 text-xs text-muted">No matters match.</li>
-          ) : (
-            found.map((m) => (
-              <li key={m.id} role="option" aria-selected={false}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange(m);
-                    setSearch("");
-                  }}
-                  className="grid w-full rounded-md px-2 py-1.5 text-left hover:bg-surface"
-                >
-                  <span className="truncate text-sm text-ink">{m.name}</span>
-                  <span className="truncate text-xs text-muted">{m.clientName}</span>
-                </button>
-              </li>
-            ))
-          )}
+          {found.map((m, i) => (
+            <li
+              key={m.id}
+              id={optionId(i)}
+              role="option"
+              aria-selected={i === at}
+              // The box keeps focus, so the list stays open until the click picks.
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => choose(m)}
+              className={cn("grid cursor-pointer rounded-md px-2 py-1.5", i === at && "bg-surface")}
+            >
+              <span className="truncate text-sm text-ink">{m.name}</span>
+              <span className="truncate text-xs text-muted">{m.clientName}</span>
+            </li>
+          ))}
         </ul>
       ) : null}
     </div>
