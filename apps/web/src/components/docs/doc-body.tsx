@@ -16,12 +16,14 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ChipDatePicker } from "./chip-date";
 import { ChipMenu, ChipMenuStore } from "./chip-menu";
 import { runFromKeys, type DocUi } from "./commands";
+import { DocumentAttributes } from "./extensions/document";
 import { FindHighlight } from "./extensions/find-highlight";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
 import { LastEscape } from "./extensions/last-escape";
 import { LineSpacingExtension } from "./extensions/line-spacing";
 import { DocChips } from "./extensions/mention";
 import { NamedStyle } from "./extensions/named-style";
+import { NumberedList, Numbering } from "./extensions/numbering";
 import { PageBreak } from "./extensions/page-break";
 import { isPainting, PaintFormat } from "./extensions/paint-format";
 import { PastePlain } from "./extensions/paste-plain";
@@ -33,9 +35,11 @@ import { detectPlatform } from "./platform";
  * links, undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font,
  * size, color), highlight, alignment, checklists, superscript and subscript, plus three of our own
  * (indent, line spacing, Title and Subtitle), paint format, find's highlights, smart chips (@, with
- * its menu and a date chip's picker), page breaks and paste without formatting. Keys come from the
- * one shortcut table. This is the only module that makes an editor, and the editor loads it on its
- * route alone (see doc-editor.tsx), so no other page carries Tiptap.
+ * its menu and a date chip's picker), page breaks, paste without formatting, and legal numbering
+ * (numbered lists by scheme and numbered headings, their labels computed, with the document's own
+ * settings on its top node). Keys come from the one shortcut table. This is the only module that
+ * makes an editor, and the editor loads it on its route alone (see doc-editor.tsx), so no other
+ * page carries Tiptap.
  */
 
 const BLOCKS = ["paragraph", "heading"];
@@ -45,7 +49,12 @@ const EXTENSIONS = [
     heading: { levels: [1, 2, 3] },
     // A click in the text puts the caret there, as in Google Docs; links open from their own menu (Slice 2).
     link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
+    // Numbered lists number by scheme, their labels computed (extensions/numbering.ts).
+    orderedList: false,
   }),
+  NumberedList,
+  Numbering,
+  DocumentAttributes,
   TextStyle,
   FontFamily,
   FontSize,
@@ -84,6 +93,11 @@ const TEXT = clsx(
   "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-[16pt] [&_h2]:leading-snug [&_h2]:font-semibold",
   "[&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:text-[14pt] [&_h3]:leading-snug [&_h3]:font-semibold",
   "[&_ol]:mb-3 [&_ol]:list-decimal [&_ol]:pl-8 [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-8 [&_ul_ul]:list-[circle] [&_li:not([data-type=taskItem])]:pl-1 [&_li>p]:mb-1",
+  // A numbered item's label (extensions/numbering.ts) is its list marker's text; a numbered heading's
+  // leads it. Plain declarations, not before: utilities: those add `content: var(--tw-content)` to
+  // every rule, which made each restyle and layout of a 300-page document a third to a half slower.
+  "[&_ol>li[data-label]::marker]:[content:attr(data-label)_'_']",
+  "[&_:is(h1,h2,h3)>[data-label]]:mr-[0.5em] [&_:is(h1,h2,h3)>[data-label]::before]:[content:attr(data-label)]",
   "[&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:pl-0",
   "[&_li[data-type=taskItem]]:flex [&_li[data-type=taskItem]]:items-start [&_li[data-type=taskItem]]:gap-1 [&_li[data-type=taskItem]]:pl-0",
   "[&_li[data-type=taskItem]>div]:min-w-0 [&_li[data-type=taskItem]>div]:flex-1",
