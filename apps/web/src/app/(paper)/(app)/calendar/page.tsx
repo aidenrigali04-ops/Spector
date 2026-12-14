@@ -1,5 +1,6 @@
 import { parseCalendarQuery, zonedParts } from "@spector/core";
 import type { Metadata } from "next";
+import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { ProductLogo } from "@/components/brand/logos";
 import { CalendarView } from "@/components/calendar/calendar-page";
@@ -27,7 +28,14 @@ async function Calendar({ searchParams }: { searchParams: PageProps<"/calendar">
   const timeZone = viewer.firm.timezone;
   const today = zonedParts(now, timeZone).date;
   const { date } = parseCalendarQuery(params, today);
-  return <CalendarView key={viewer.id} date={date} today={today} timeZone={timeZone} now={now.toISOString()} week={calendarWeek(date)} />;
+  return <CalendarView key={viewer.id} date={date} today={today} timeZone={timeZone} now={now.toISOString()} week={calendarWeek(date).catch(unread)} />;
+}
+
+/** A week that can't be read is null: the frame stays, and the grid offers to try again. */
+function unread(error: unknown): null {
+  unstable_rethrow(error);
+  console.error("[spector] Couldn't read the calendar week", error);
+  return null;
 }
 
 /** Until the session is read: the frame's shape, so nothing moves when the week arrives. */

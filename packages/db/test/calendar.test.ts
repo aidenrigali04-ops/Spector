@@ -280,6 +280,36 @@ describe("events", () => {
     expect(got).toEqual([]);
   });
 });
+  it("busy_blocks matches all-day events on the range's own dates, and a deadline is nobody's busy time", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const allDay = (title: string, start: string, end: string, kind = "out_of_office") =>
+        tx.query(
+          `insert into public.events (workspace_id, kind, title, all_day, start_date, end_date, time_zone, visibility)
+           values ($1, $2::public.event_kind, $3, true, $4, $5, 'America/New_York', 'private')`,
+          [firm, kind, title, start, end],
+        );
+      // The week Dec 6–12: its range ends at midnight as the 13th begins.
+      await allDay("Last day", "2026-12-12", "2026-12-13");
+      await allDay("Day after", "2026-12-13", "2026-12-14");
+      await allDay("Filing due", "2026-12-09", "2026-12-10", "deadline");
+      await tx.query(
+        `insert into public.events (workspace_id, kind, title, all_day, starts_at, ends_at, time_zone, visibility)
+         values ($1, 'deadline', 'Reply due', false, '2026-12-08T21:00:00Z', '2026-12-08T22:00:00Z', 'America/New_York', 'private')`,
+        [firm],
+      );
+      await actAs(tx, DEV);
+      return (
+        await tx.query<{ start_date: string }>("select to_json(start_date) #>> '{}' as start_date from public.busy_blocks($1, $2::uuid[], $3, $4)", [
+          firm,
+          [SAM],
+          "2026-12-06T05:00:00Z",
+          "2026-12-13T05:00:00Z",
+        ])
+      ).rows.map((r) => r.start_date);
+    });
+    expect(got).toEqual(["2026-12-12"]);
+  });
+
 
 describe("calendar_list", () => {
   it("rows are each person's own", async () => {

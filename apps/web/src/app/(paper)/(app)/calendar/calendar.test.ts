@@ -153,6 +153,16 @@ describe("calendarWeek", () => {
     await expect(actions.setCalendarShown("someone" as never, true)).resolves.toMatchObject({ ok: false });
   });
 
+  it("shows or colours only a calendar in the person's list: never a matter they can't read, or someone outside the firm", async () => {
+    const walled = `matter:${SEED.matters.ridgewayAcquisition}` as const;
+    const stranger = "member:5eed0000-0000-4000-8000-00000000beef" as const;
+    await expect(as(priya, () => actions.setCalendarShown(walled, true))).resolves.toEqual({ ok: false, message: "That calendar isn't in your list." });
+    await expect(as(priya, () => actions.setCalendarColor(walled, "pink"))).resolves.toEqual({ ok: false, message: "That calendar isn't in your list." });
+    await expect(actions.setCalendarShown(stranger, true)).resolves.toEqual({ ok: false, message: "That calendar isn't in your list." });
+    expect(await q("select calendar from public.calendar_list")).toEqual([]);
+    await expect(actions.setCalendarShown(`member:${sam}`, true)).resolves.toEqual({ ok: true });
+  });
+
   it("adds a matter's calendar for someone who may read the matter, and removes it again", async () => {
     await expect(actions.addMatterCalendar(SEED.matters.leaseRenewal)).resolves.toEqual({ ok: true });
     const week = await calendarWeek(today);

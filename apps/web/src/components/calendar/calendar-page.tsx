@@ -23,6 +23,8 @@ import { WeekGrid } from "./week-grid";
 
 type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only: CalendarId };
 
+const NO_TICKS: Record<string, boolean> = {};
+
 const TYPING = "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']";
 
 export function CalendarView({
@@ -38,7 +40,8 @@ export function CalendarView({
   today: string;
   timeZone: string;
   now?: string | null;
-  week: Promise<CalendarWeek>;
+  /** Null when the week couldn't be read: the frame stays, with a way to try again. */
+  week: Promise<CalendarWeek | null>;
 }) {
   const router = useRouter();
   const { notify } = useShell();
@@ -46,7 +49,9 @@ export function CalendarView({
   const [shownDate, setShownDate] = useOptimistic(date);
   const [, startChange] = useTransition();
   const [patches, addPatch] = useOptimistic<Patch[], Patch>([], (all, p) => [...all, p]);
-  const [taskDone, setTaskDoneLocal] = useState<Record<string, boolean>>({});
+  // A ticked task shows ticked until the week is read again; then the week says what it is.
+  const [ticked, setTicked] = useState<{ week: Promise<CalendarWeek | null>; done: Record<string, boolean> }>({ week, done: {} });
+  const taskDone = ticked.week === week ? ticked.done : NO_TICKS;
   const [sheet, setSheet] = useState(false);
   const days = weekDays(shownDate, CALENDAR_WEEK_START);
 
@@ -91,13 +96,14 @@ export function CalendarView({
   };
 
   const toggleTask = (task: WeekTask, done: boolean) => {
-    setTaskDoneLocal((t) => ({ ...t, [task.id]: done }));
+    setTicked((t) => ({ week, done: { ...(t.week === week ? t.done : {}), [task.id]: done } }));
     void setTaskDone(task.id, done).then((result) => {
       if (result.ok) {
         router.refresh();
         return;
       }
-      setTaskDoneLocal((t) => ({ ...t, [task.id]: !done }));
+      // Back to what the week says.
+      setTicked((t) => (t.week === week ? { week, done: Object.fromEntries(Object.entries(t.done).filter(([id]) => id !== task.id)) } : t));
       notify(result.message, { tone: "danger" });
     });
   };
@@ -159,7 +165,17 @@ export function CalendarView({
       <div className="flex min-h-0 flex-1">
         <aside className="scroll-quiet hidden w-64 shrink-0 overflow-y-auto border-r border-line px-3 py-3 md:block">{side}</aside>
         <Suspense fallback={<WeekGrid days={days} today={today} timeZone={timeZone} now={now} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />}>
-          <GridFrom week={week} days={days} today={today} timeZone={timeZone} now={now} patches={patches} taskDone={taskDone} onToggleTask={toggleTask} />
+          <GridFrom
+            week={week}
+            days={days}
+            today={today}
+            timeZone={timeZone}
+            now={now}
+            patches={patches}
+            taskDone={taskDone}
+            onToggleTask={toggleTask}
+            onRetry={() => startMove(() => router.refresh())}
+          />
         </Suspense>
       </div>
     </div>
@@ -177,8 +193,9 @@ function applied(calendars: CalendarEntry[], patches: Patch[]): CalendarEntry[] 
   );
 }
 
-function ListFrom({ week, patches, actions }: { week: Promise<CalendarWeek>; patches: Patch[]; actions: ListActions }) {
+function ListFrom({ week, patches, actions }: { week: Promise<CalendarWeek | null>; patches: Patch[]; actions: ListActions }) {
   const data = use(week);
+  if (!data) return null;
   return <CalendarList calendars={applied(data.calendars, patches)} actions={actions} />;
 }
 
@@ -191,8 +208,9 @@ function GridFrom({
   patches,
   taskDone,
   onToggleTask,
+  onRetry,
 }: {
-  week: Promise<CalendarWeek>;
+  week: Promise<CalendarWeek | null>;
   days: string[];
   today: string;
   timeZone: string;
@@ -200,9 +218,11 @@ function GridFrom({
   patches: Patch[];
   taskDone: Record<string, boolean>;
   onToggleTask: (task: WeekTask, done: boolean) => void;
+  onRetry: () => void;
 }) {
   const data = use(week);
   const [card, setCard] = useState<CardTarget | null>(null);
+  if (!data) return <Unread days={days} today={today} timeZone={timeZone} now={now} onRetry={onRetry} />;
   const calendars = applied(data.calendars, patches);
   const byId = new Map(calendars.map((c) => [c.id, c]));
   const shown = (id: CalendarId) => byId.get(id)?.shown ?? false;
@@ -248,6 +268,21 @@ function onScreen(card: CardTarget | null, items: { events: WeekEvent[]; busy: B
   }
   const busy = items.busy.find((b) => b.key === card.busy.key);
   return busy ? (busy === card.busy ? card : { ...card, busy }) : null;
+}
+
+/** The week couldn't be read: its frame, and a way to try again. */
+function Unread({ days, today, timeZone, now, onRetry }: { days: string[]; today: string; timeZone: string; now: string | null; onRetry: () => void }) {
+  return (
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      <WeekGrid days={days} today={today} timeZone={timeZone} now={now} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />
+      <div role="alert" className="absolute inset-x-0 top-28 mx-auto flex w-fit items-center gap-3 surface-menu px-4 py-2.5 text-sm text-ink">
+        Couldn&apos;t load this week.
+        <Button variant="secondary" size="sm" onClick={onRetry}>
+          Try again
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 function ListSkeleton() {

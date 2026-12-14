@@ -21,6 +21,7 @@ vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ setCalendarShown, showO
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 
 const { CalendarView } = await import("./calendar-page");
+const { WeekGrid } = await import("./week-grid");
 
 const DANA = "5eed0000-0000-4000-8000-00000000da7a";
 const SAM = "5eed0000-0000-4000-8000-000000005a77";
@@ -83,7 +84,6 @@ const WEEK: CalendarWeek = {
   ],
 };
 
-const resolved = (week: CalendarWeek) => Object.assign(Promise.resolve(week), { status: "fulfilled", value: week });
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -117,14 +117,17 @@ afterEach(() => {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-async function render(date = "2026-12-16", week = WEEK) {
-  host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
+async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK) {
+  if (!root) {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  }
+  const data = week && { ...week, date };
   await act(async () => {
     root!.render(
       <TooltipProvider>
-        <CalendarView date={date} today="2026-12-16" timeZone={NY} week={resolved({ ...week, date })} />
+        <CalendarView date={date} today="2026-12-16" timeZone={NY} week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })} />
       </TooltipProvider>,
     );
     await tick();
@@ -166,6 +169,7 @@ describe("the calendar's week", () => {
     await press("ArrowRight");
     expect(push).toHaveBeenCalledTimes(4);
     await act(async () => root!.unmount());
+    root = undefined;
     await render("2027-01-06");
     await press("t");
     expect(push).toHaveBeenLastCalledWith("/calendar", { scroll: false });
@@ -228,6 +232,45 @@ describe("the calendar's week", () => {
     await render();
     await click(byLabel("Complete Send Bellhaven the hearing summary"));
     expect(setTaskDone).toHaveBeenCalledWith("t1", true);
+  });
+
+  it("takes a task's state from the week once it's read again", async () => {
+    await render();
+    await click(byLabel("Complete Send Bellhaven the hearing summary"));
+    expect(document.querySelector("[aria-label='Reopen Send Bellhaven the hearing summary']")).not.toBeNull();
+    // Reopened elsewhere: the next read of the week says so, and the chip follows.
+    await render("2026-12-16", { ...WEEK, tasks: WEEK.tasks.map((t) => ({ ...t, done: false })) });
+    expect(document.querySelector("[aria-label='Complete Send Bellhaven the hearing summary']")).not.toBeNull();
+  });
+
+  it("puts a task back as it was when completing it fails", async () => {
+    setTaskDone.mockResolvedValueOnce({ ok: false, message: "Couldn't complete the task." } as never);
+    await render();
+    await click(byLabel("Complete Send Bellhaven the hearing summary"));
+    await act(tick);
+    expect(document.querySelector("[aria-label='Complete Send Bellhaven the hearing summary']")).not.toBeNull();
+    expect(notify).toHaveBeenCalledWith("Couldn't complete the task.", { tone: "danger" });
+  });
+
+  it("keeps the frame when the week can't be read, and offers to try again", async () => {
+    await render("2026-12-16", null);
+    expect(document.querySelector("h2")?.textContent).toBe("December 13 – 19, 2026");
+    expect(document.body.textContent).toContain("Couldn't load this week.");
+    const retry = [...document.querySelectorAll("button")].find((b) => b.textContent === "Try again")!;
+    await click(retry);
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("names each day's column by its own date, whichever day the week starts on", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const monday = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"];
+    await act(async () =>
+      root!.render(<WeekGrid days={monday} today="2026-12-16" timeZone={NY} now={null} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />),
+    );
+    const labels = [...document.querySelectorAll("[data-week-grid] [aria-label]")].slice(0, 7).map((el) => el.textContent!.replace(/\d+/g, ""));
+    expect(labels).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
   });
 
   it("jumps to a day picked in the mini month", async () => {

@@ -136,7 +136,8 @@ create policy events_update on public.events for update to authenticated
 -- ───────────────────────────── 2. busy blocks ─────────────────────────────
 -- For a firm's members, the times of their live events in a range that the person asking can't read: a
 -- colleague's private event, or one behind a wall. Times only. Another firm gets nothing. All-day events
--- are matched on the firm's dates.
+-- run from midnight to midnight on the firm's clocks. A deadline is a date something is due, not
+-- time someone is taken up, so it's nobody's busy time.
 create or replace function public.busy_blocks(ws uuid, members uuid[], range_from timestamptz, range_to timestamptz)
 returns table (organizer_id uuid, all_day boolean, starts_at timestamptz, ends_at timestamptz, start_date date, end_date date)
 language sql stable security definer set search_path = '' as $$
@@ -147,8 +148,9 @@ language sql stable security definer set search_path = '' as $$
     and e.workspace_id = ws
     and e.organizer_id = any (members)
     and e.deleted_at is null
+    and e.kind <> 'deadline'
     and case
-      when e.all_day then e.start_date <= (range_to at time zone w.timezone)::date and e.end_date > (range_from at time zone w.timezone)::date
+      when e.all_day then (e.start_date::timestamp at time zone w.timezone) < range_to and (e.end_date::timestamp at time zone w.timezone) > range_from
       else e.starts_at < range_to and e.ends_at > range_from
     end
     and not private.can_read_event(e.workspace_id, e.client_id, e.matter_id, e.visibility, e.organizer_id)

@@ -80,11 +80,11 @@ export function WeekGrid({
       <div className="shrink-0 overflow-y-hidden border-b border-line [scrollbar-gutter:stable]">
         <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] md:grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]">
           <div />
-          {days.map((day, i) => {
+          {days.map((day) => {
             const isToday = day === today;
             return (
               <div key={day} className="flex flex-col items-center gap-0.5 pt-2 pb-1.5" data-today={isToday || undefined} aria-label={longDay(day)}>
-                <span className={cn("text-[11px] font-medium", isToday ? "text-cta-ink" : "text-muted")}>{SHORT[i]}</span>
+                <span className={cn("text-[11px] font-medium", isToday ? "text-cta-ink" : "text-muted")}>{SHORT[new Date(`${day}T00:00:00Z`).getUTCDay()]}</span>
                 <span
                   className={cn(
                     "grid size-8 place-items-center rounded-full text-base tabular-nums",
