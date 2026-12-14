@@ -1275,3 +1275,29 @@ HubSpot's notification center, as a firm's lawyers need it: you hear when someon
 
 - A settings page with the three switches and what each covers, saved as they're flipped.
 - **Tests:** a switch saves, and a member sees only their own.
+
+## Slice 7, second pull request: shortcuts and the return path (Tasks 44 and 45)
+
+What a lawyer moving fast through the lists needs: every shortcut in one place, and Back that returns to the list as they left it. The phone layout and sorting by a custom property come in the next pull request.
+
+### Calls made for this pull request
+
+- **`?` opens Keyboard shortcuts anywhere**, except while typing in a field, as in HubSpot, Linear and Gmail. It's also in the account menu. One list in the code (`components/shell/shortcuts.ts`) is what the sheet shows, so the sheet can't drift from the keys. The group for the page you're on comes first (a list, the board), then Anywhere. ⌘ shows as Ctrl off a Mac.
+- **What Back already does.** Next 16 (`cacheComponents`) keeps the last 3 pages in React's `<Activity>`. Back shows the list with its filters, view, page and selection as they were, and a record opened from it doesn't reload the list.
+- **What it didn't:**
+  - **Scroll.** The table scrolls inside its own box, and a hidden box loses its place. The table now keeps its place while hidden and goes back to it when shown.
+  - **A fresh visit kept the old selection.** Coming back by the rail or a link (not Back) kept rows selected from before, with Delete one click away. A fresh visit now starts with nothing selected and the table at the top. Back still restores both. Next's `useRouter().bfcacheId` tells the two apart: it changes on a fresh visit and stays on Back.
+- **The board keeps its place too**, across its columns, by the same rule.
+- **Review leftovers:**
+  - The rail's unread count isn't asked for when no one is signed in (#26's re-review, N1).
+  - Advanced filters (#52's review): a group whose only conditions are hidden (on archived properties) isn't drawn as an empty card. They filter nothing, and the address keeps them. The 10-condition cap still counts hidden conditions, because the address keeps at most 10 a group, hidden ones too. An 11th shown condition would be dropped without a word. Instead, the group says what takes the room: "1 more condition is on an archived property and filters nothing."
+
+### Task 44: Keyboard shortcuts
+
+- `components/shell/shortcuts.ts`: `SHORTCUTS`, each group with where it applies and its keys; `components/shell/shortcuts-dialog.tsx` shows them. The shell opens it on `?`, and the account menu has Keyboard shortcuts.
+- **Tests (jsdom):** `?` opens it, listing every group; `?` typed in a field doesn't; on a list, Lists comes first; Ctrl shows off a Mac; the account menu opens it.
+
+### Task 45: The return path
+
+- `components/crm/kept-scroll.ts`: `useKeptScroll(ref)` keeps a scroller's place across a hide and show of the same visit. The index table and the board use it. `IndexStateProvider` lets go of the selection when `bfcacheId` changes.
+- **Tests (jsdom, with React's `<Activity>`):** the table hidden and shown again returns to where it was scrolled; a new visit starts at the top. The selection stays across a hide and show and is gone after a new visit. The board keeps its place across its columns. The unread count isn't asked for without a member. A hidden-only group isn't drawn, and a group says when hidden conditions take room.

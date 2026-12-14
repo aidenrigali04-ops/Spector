@@ -4,6 +4,7 @@ import {
   fold,
   groupsParam,
   MATTER_STATUS_OPTIONS,
+  MAX_CONDITIONS,
   normalizeCondition,
   OPS_BY_TYPE,
   type Condition,
@@ -678,6 +679,8 @@ export function AdvancedFilters({
   // With no groups, Group 1 waits for its first condition.
   const shown = local.length ? local : [[]];
   const at = (g: number, change: (group: Condition[]) => Condition[]) => update(shown.map((group, i) => (i === g ? change(group) : group)));
+  // A group whose only conditions are hidden filters nothing and isn't drawn; it stays in the address, as they do.
+  const drawn = shown.map((group, g) => ({ group, g })).filter(({ group }) => !group.length || group.some((c) => byKey.has(c.property)));
 
   return (
     <Sheet
@@ -735,9 +738,9 @@ export function AdvancedFilters({
       }
     >
       <div className="flex flex-col gap-3">
-        {shown.map((group, g) => (
+        {drawn.map(({ group, g }, n) => (
           <div key={g} className="flex flex-col gap-3">
-            {g > 0 ? (
+            {n > 0 ? (
               <div className="flex items-center gap-3 text-xs font-medium text-muted" aria-hidden={false}>
                 <span className="h-px flex-1 bg-line" />
                 <span>or</span>
@@ -747,10 +750,10 @@ export function AdvancedFilters({
             <section aria-labelledby={`${headingId}-${g}`} className="rounded-lg border border-line bg-paper p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 id={`${headingId}-${g}`} className="text-sm font-semibold text-ink">
-                  Group {g + 1}
+                  Group {n + 1}
                 </h3>
-                {group.length || shown.length > 1 ? (
-                  <Button variant="ghost" size="sm" aria-label={`Remove group ${g + 1}`} onClick={() => update(shown.filter((_, i) => i !== g))}>
+                {group.length || drawn.length > 1 ? (
+                  <Button variant="ghost" size="sm" aria-label={`Remove group ${n + 1}`} onClick={() => update(shown.filter((_, i) => i !== g))}>
                     <X aria-hidden />
                     Remove group
                   </Button>
@@ -781,7 +784,9 @@ export function AdvancedFilters({
                     </div>
                   );
                 })}
-                {group.length < 10 ? (
+                <HiddenNote count={group.filter((c) => !byKey.has(c.property)).length} />
+                {/* The address keeps at most 10 conditions a group, hidden ones too. */}
+                {group.length < MAX_CONDITIONS ? (
                   <PropertyPicker
                     label="Add a condition"
                     properties={properties}
@@ -867,5 +872,15 @@ function SaveSegmentForm({ note, onCancel, onSave }: { note: string | null; onCa
         </p>
       ) : null}
     </form>
+  );
+}
+
+/** Conditions on archived properties take room in a group without filtering: said, so its cap of 10 is plain. */
+function HiddenNote({ count }: { count: number }) {
+  if (!count) return null;
+  return (
+    <p className="text-xs text-muted">
+      {count === 1 ? "1 more condition is on an archived property and filters nothing." : `${count} more conditions are on archived properties and filter nothing.`}
+    </p>
   );
 }

@@ -5,6 +5,7 @@ import { clsx } from "clsx";
 import {
   Check,
   ChevronsUpDown,
+  Keyboard,
   LogIn,
   LogOut,
   PanelLeftClose,
@@ -426,7 +427,7 @@ function SignInRows({ narrow }: { narrow: boolean }) {
 }
 
 function UserMenu({ narrow }: { narrow: boolean }) {
-  const { openPalette, signOut } = useShell();
+  const { openPalette, openShortcuts, signOut } = useShell();
   const me = useViewerOrNull();
   if (!me) return <SignInRows narrow={narrow} />;
   const subtitle = me.title ?? me.roleLabel;
@@ -467,8 +468,13 @@ function UserMenu({ narrow }: { narrow: boolean }) {
           </DropdownMenu.Item>
           <DropdownMenu.Item className={menuItem} onSelect={openPalette}>
             <Search aria-hidden />
-            <span className="flex-1">Commands and shortcuts</span>
+            <span className="flex-1">Search and commands</span>
             <Kbd>⌘K</Kbd>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={menuItem} onSelect={openShortcuts}>
+            <Keyboard aria-hidden />
+            <span className="flex-1">Keyboard shortcuts</span>
+            <Kbd>?</Kbd>
           </DropdownMenu.Item>
           <ThemeMenuItem />
           <DropdownMenu.Separator className={menuSeparator} />

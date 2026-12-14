@@ -17,6 +17,7 @@ import { ArrowRightLeft, Briefcase, CalendarCheck, Check, FileSignature, Landmar
 import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { useKeptScroll } from "./kept-scroll";
 import { moreCards, moveMatter, type MoveResult } from "@/app/(paper)/(app)/matters/actions";
 import type { Board, BoardStage, Card } from "@/server/crm/board";
 import { useShell } from "../shell/shell-context";
@@ -116,6 +117,8 @@ function BoardView({ board, now, timeZone, choices }: { board: Board; now: strin
   const [moving, startMove] = useTransition();
   const [, startMore] = useTransition();
   const root = useRef<HTMLElement>(null);
+  // Back returns to where the board was scrolled across its stages (Task 45).
+  useKeptScroll(root);
   /** The card the keyboard stays on while it moves between columns. */
   const keep = useRef<string | null>(null);
   /** A card the keyboard goes to once it's on the board: the first that "Show more" brought. */
@@ -399,6 +402,9 @@ function Column({
 }) {
   const heading = useId();
   const left = Math.max(0, column.count - column.cards.length);
+  // And each stage to where it was scrolled down.
+  const cardsBox = useRef<HTMLDivElement>(null);
+  useKeptScroll(cardsBox);
   return (
     <section
       aria-labelledby={heading}
@@ -414,7 +420,7 @@ function Column({
         <span className="truncate">{column.stage.name}</span>
         <span className="text-xs font-normal text-muted tabular-nums"> {column.count}</span>
       </h2>
-      <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div ref={cardsBox} className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {column.cards.length ? (
           <ol className="flex flex-col gap-2">{children}</ol>
         ) : (
