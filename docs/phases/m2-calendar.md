@@ -250,18 +250,184 @@ Booking pages and portal sharing (Phase 3), the court-rule engine, time capture 
 
 Slice 1 is done when the done gate passes, the demo shows the week for Dana and the Busy block for Priya, and the pull request is open.
 
-## Slices 2 to 6 (outlined; each gets its tasks when it starts)
+## Slice 2: create and edit
 
-**2. Create and edit:**
-- **Creating:** clicking a slot creates an event of the default length (60 minutes); dragging across slots sets the length, and Esc cancels the drag.
-- **Quick create:** opens beside the slot, with tabs for Event and Deadline (Task opens Clients' task form). It has the title, date and time, client or matter, and location, plus Save and More options.
-- **The full editor:** at `/calendar/event/[id]`, with every field for the kind.
-- **Move and resize:** drag to move an event, drag its bottom edge to resize it, both snapping to 15 minutes.
-- **Undo:** every move, resize and delete shows it.
-- **Failures:** a failed save springs back with "Couldn't move" and Retry.
-- **Delete:** a soft delete, restorable from Trash for 30 days.
-- **Keys:** c, e, Delete and Esc.
-- **Also:** the event card gets Edit and Delete, and a double-click opens the editor.
+Events can be created, moved, resized, edited and deleted, by mouse and by keyboard, each change with Undo. The data needs nothing new: Slice 1's `events` already takes inserts and the organizer's updates, and a delete is `deleted_at`.
+
+### Task 1: Editing, pure
+
+**Files:**
+- Create: `packages/core/src/calendar/edit.ts` and its test.
+- Create: `packages/core/src/calendar/event-input.ts` and its test.
+
+**Interfaces:**
+- `DEFAULT_MINUTES = 60`; `SNAP = 15`.
+- `slotAt(offsetPx: number, hourPx: number): number`: the minutes after midnight under a point, snapped down to 15 and clamped to 0–1425.
+- `dragSpan(from: number, to: number): { start: number; end: number }`: either direction, at least 15 minutes, never past midnight (1440).
+- `timedAt(date: string, start: number, end: number, timeZone: string): { startsAt: string; endsAt: string }`, on the firm's clocks (`zonedTime`). An end of 1440 is the next midnight.
+- `moveTimed(e: { startsAt; endsAt }, to: { date: string; start: number }, timeZone): { startsAt; endsAt }`: keeps the length in minutes, across a DST change too.
+- `resizeTimed(e, end: number, timeZone)`: the end on the same day as the start, at least 15 minutes after it.
+- `moveAllDay(e: { startDate; endDate }, days: number)`.
+- `EventInput`: kind, title, all-day with dates or times, time zone, location, video URL, client or matter, visibility, description, and the kind's details.
+- `parseEventInput(raw: unknown): { ok: true; value: EventInput } | { ok: false; field: keyof EventInput | "when"; message: string }`, with the database's own limits. It trims text, turns blank text into null, and accepts only https video links. The kind's details are cleared for other kinds (a meeting has no judge).
+
+- [x] **Step 1: Write the failing tests:**
+  - snapping;
+  - a drag up and a drag down give the same span;
+  - the 15-minute floor;
+  - moving across the Mar 8, 2026 DST change keeps 60 minutes;
+  - a resize can't end before the start;
+  - parse errors name their field: "Add a title", "Ends before it starts", "Use an https link".
+- [x] **Step 2–4: Run** them and see them fail, implement, then run them again.
+- [x] **Step 5: Commit** `feat(core): event editing: slots, drags, moves and the event form's rules`.
+
+### Task 2: Saving events
+
+**Files:**
+- Modify: `apps/web/src/app/(paper)/(app)/calendar/actions.ts`.
+- Create: `apps/web/src/server/calendar/event.ts` (reads one event for the editor).
+- Test: the PGlite calendar test.
+
+**Interfaces:**
+- `createEvent(input): Promise<{ ok: true; id: string } | { ok: false; message: string; field? }>`.
+- `updateEvent(id, input)`; `moveEvent(id, { startsAt, endsAt } | { startDate, endDate })`.
+- `deleteEvent(id)`, `restoreEvent(id)`: a restore refuses an event deleted more than 30 days ago.
+- `eventForEdit(id): Promise<EditableEvent | null>`.
+- Errors in the person's words:
+  - 23503: "That matter can't be found."
+  - No row updated: "Only the organizer can change this event."
+  - The `check_violation` messages pass through.
+
+- [x] **Step 1: Write the failing tests:**
+  - Dana creates a meeting on the contract dispute, and its client is filled in.
+  - Sam can't move Dana's event.
+  - Priya can't create one on the walled Ridgeway matter, and gets "That matter can't be found."
+  - A deleted event leaves the week, and a restore brings it back.
+  - A restore after 31 days is refused.
+- [x] **Step 2–4.** **Step 5: Commit** `feat(web): create, change, delete and restore events`.
+
+### Task 3: Creating from the grid, and quick create
+
+**Files:**
+- Create: `apps/web/src/components/calendar/quick-create.tsx` and its test.
+- Modify: `week-grid.tsx` and `calendar-page.tsx`.
+
+**Behavior:**
+- **On the grid:**
+  - A click on a slot draws a 60-minute draft there; a drag sets its length.
+  - Esc, or a click away, drops the draft.
+  - A click in the all-day row makes an all-day draft.
+- **The popover:** opens beside the draft, with tabs for Event, Deadline and Task.
+  - Event and Deadline:
+    - fields: the title (focused), the date and times, the client or matter (the matter search from the calendar list), and the location;
+    - Save, and More options, which opens the full editor with what was typed;
+    - Enter saves.
+  - Task opens Clients' task sheet, with the date as its due date.
+- **Saving:** the event draws at once, in your colour, and the toast says "Event saved". If the save fails, the draft stays and the field says why.
+
+- [x] **Step 1: Write the failing jsdom tests:** a slot click opens quick create at that time; a drag from 2 PM to 3:30 PM gives 2 – 3:30 PM; Esc drops the draft; Save calls `createEvent` with the times on the firm's clocks; a failure keeps the draft.
+- [x] **Step 2–4.** **Step 5: Commit** `feat(web): create an event from the week, with quick create`.
+
+### Task 4: The full editor
+
+**Files:**
+- Create: `apps/web/src/app/(paper)/(app)/calendar/event/[id]/page.tsx` and `apps/web/src/app/(paper)/(app)/calendar/event/new/page.tsx`.
+- Create: `apps/web/src/components/calendar/event-editor.tsx` and its test.
+
+**Behavior:**
+- **Fields:** every field for the kind (court, judge and courtroom for a hearing; deponent and court reporter for a deposition), visibility, the event's own time zone, and the notes.
+- **The new-event page** reads `?start=&end=&allDay=&title=&kind=`, so More options and the c key land there filled in.
+- **Saving:**
+  - Save goes back to the week the event is on (`/calendar?date=`) with "Event saved".
+  - Cancel and Esc go back without saving; with unsaved changes, they ask first.
+- **Delete** is in the editor too.
+- **Someone else's event:** the editor opens read-only, saying "Only Dana Okafor can change this event."
+
+- [x] **Step 1: Write the failing tests:** the kind's fields follow the kind; Save sends the parsed input; a parse error marks its field; read-only for someone else's event.
+- [x] **Step 2–4.** **Step 5: Commit** `feat(web): the event editor`.
+
+### Task 5: Move, resize, delete and Undo
+
+**Files:**
+- Modify: `week-grid.tsx`, `event-card.tsx` and `calendar-page.tsx`.
+- Create: `apps/web/src/app/(paper)/(app)/calendar/trash/page.tsx` and `apps/web/src/components/calendar/calendar-trash.tsx`.
+
+**Behavior:**
+- **Moving and resizing:**
+  - Drag an event to move it, across days too; drag its bottom edge to resize it. Both snap to 15 minutes, and the times show while you drag.
+  - Esc cancels a drag.
+  - A drop moves the block at once, and the toast says "Event moved", with Undo.
+  - If the save fails, the block springs back, and the toast says "Couldn't move" with Retry.
+  - Only your own events drag. Busy blocks and colleagues' events don't.
+- **The card:**
+  - Edit and Delete, for the organizer.
+  - A double-click on an event opens the editor.
+- **Keys:**
+  - c opens the editor for a new event at the next half hour.
+  - With a card open, e edits and Delete deletes.
+  - Esc closes the card.
+- **Deleting:** a delete takes the event off at once, and the toast says "Event deleted", with Undo.
+- **Trash:** `/calendar/trash` lists your events deleted in the last 30 days, each with Restore, as Docs' trash does.
+
+- [x] **Step 1: Write the failing tests:**
+  - a drag of 2 slots calls `moveEvent` 30 minutes later;
+  - a failed move springs back, with the reason in the toast;
+  - Undo after a move restores the old times;
+  - Delete with the card open calls `deleteEvent`, and its Undo calls `restoreEvent`;
+  - a colleague's event doesn't drag;
+  - the trash lists and restores.
+- [x] **Step 2–4,** then demo on PGlite. **Step 5: Commit** `feat(web): move, resize and delete events, with undo and a trash`.
+
+**As built (Slice 2):**
+- **Quick create** (`quick-create.tsx`) is a non-modal Radix popover anchored to the draft block. Clicks on the grid while it's open make the next draft rather than closing it. The matter search moved to `matter-field.tsx`, shared with the editor.
+- **The editor** (`event-editor.tsx`, with the pure `event-form.ts`) edits dates and clock times in the event's own zone, as Google Calendar's does: a new zone keeps the clock times and moves the moment. Moving the start moves the end with it. An all-day event shows its last day though it's stored as the day after. The fields sit in a `<fieldset>` that is disabled for someone else's event. Save, Delete and Close replace the editor with the week (`router.replace`), so Back from the week doesn't reopen a finished form. `/calendar/event/new` reads quick create's fields, `?matter=` included (`matterLink`, read as the viewer).
+- **Moving** listens on the window once a press on your own event has gone 4px, so a drag crosses days. The day under the pointer comes from the columns' boxes. Moves round to the nearest 15 minutes; a drop calls `onMove` and the page applies it through `useOptimistic`, so a failed save springs back by itself. Resizing is the event's bottom 6px. Only your own timed events drag, and not the parts of one that crosses midnight.
+- **The card** now has a toolbar row: Edit and Delete (the organizer's), then Close. e and Delete work while the card is open, c opens `/calendar/event/new` (the next half hour), and a double-click opens the editor (read-only for others). The keys are in the shortcuts sheet.
+- **Trash:** `/calendar/trash` (`calendar-trash.tsx`, `deletedEvents`) lists your own events deleted in the last 30 days, as Docs' trash does, with a Trash link under the calendar list.
+
+**Rulings (Slice 2):**
+- *Task tab in quick create: deferred.* Clients' task sheet takes no due date and needs a TaskProvider on Calendar. Cost if wrong: a task is made from Clients instead, one extra step.
+- *Retry after a failed move: not built.* The shell's toasts offer only Undo, so a failed move springs back and the toast gives the reason; the person drags again. Cost: one extra drag.
+- *All-day events don't drag on the grid:* the editor moves them. Cost: Google allows it; it's a Slice 5 polish item.
+- *The editor links one matter:* its client comes from the database. A client-only link shows and can be removed, but can't be picked in the editor yet. Cost: an event for a client with no matter needs Clients' record for now.
+- *Time zones offered:* the event's, the firm's, the US zones, London, Paris, Tokyo and UTC, rather than all 400. Cost: a rare zone needs a database edit.
+- *A resize's toast says "End time changed"; a move's says "Event moved".* Both have Undo.
+- *Touch screens: tap to create, swipe to scroll.* On touch, a tap on a slot makes a one-hour draft, and events move in the editor. Drags that create, move or resize are for a mouse or pen. Cost if wrong: Google moves events on touch with a long press; that's a Slice 5 item.
+- *The card's e and Delete keys listen on the window while your own event's card is open.* Otherwise they would stop working once focus is back on the grid. They skip text fields and any other open dialog or menu.
+
+**Review (Slice 2, 2026-12-14).** A fresh reviewer read the whole branch. Fixed, each with a test that failed first:
+- the week couldn't scroll on touch;
+- a Ctrl-click (a Mac's right-click) left a drag armed, so the next click moved the event;
+- a move, delete or save that threw (offline, mid-deploy) broke the page or left Save disabled;
+- after a drag, the next click on an event was swallowed;
+- quick create's kind tabs pointed at panels that don't exist (now a toggle group).
+
+Found in the demo and fixed, each with a test that failed first:
+- the card's keys stopped once focus left the card;
+- an event's name was its aria-label, not its text (axe: label-content-name-mismatch);
+- the not-found page for an event threw on the server;
+- on a phone, a tap's own mouse events closed quick create as it opened;
+- on a phone, quick create ran off the left edge (it now opens above or below the draft);
+- the editor's dates and times stacked full width instead of sitting on one line.
+
+Deferred minors (Slice 6, keyboard and accessibility, unless noted):
+- The matter search has no arrow keys. Enter in it submits the form, and Esc doesn't close its list. Its options hold buttons (axe: nested-interactive).
+- A server refusal (23503, matter not found) shows at the top of the form, not on the Matter field.
+- Clearing the start time or date before retyping it loses the event's length (`withStart` sees a blank).
+- On the spring-forward day, a click in the 2 AM row makes an event with no length (Slice 5, time zones).
+- The unsaved-changes check misses a new event from More options, and Back or reload (no `beforeunload`).
+- Focus falls to the page after a delete from the card, and after quick create closes.
+- The mini month's grey dates for other months are 3.1:1 against white (axe color-contrast; predates this slice).
+- Not Calendar's: the kit's `Input` joins classes with `clsx`, so a caller's width or size loses to its own `w-full` (brand kit `w-32`, the stage editor, CRM's `size-4` boxes). Switching it to `cn` is a kit change to check page by page; the editor sizes its When fields with boxes instead.
+
+Slice 2 is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
+- create from a slot and from c;
+- move, resize, edit;
+- delete and restore.
+
+The pull request is then open.
+
+## Slices 3 to 6 (outlined; each gets its tasks when it starts)
 
 **3. Deadlines:**
 - **Data:** a migration adds `responsible_id`, `backup_id`, `rule`, `trigger_event` and `trigger_date`, `done_at` and `done_by` to deadline events, plus a `deadline_reminders` schedule.

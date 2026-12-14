@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addDays, weekDays } from "@spector/core";
+import { addDays, timedAt, weekDays } from "@spector/core";
 import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,6 +31,7 @@ vi.mock("@/server/viewer", () => ({
 
 const { calendarWeek } = await import("@/server/calendar/week");
 const actions = await import("./actions");
+const { deletedEvents, eventForEdit, matterLink } = await import("@/server/calendar/event");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 let dir: string;
@@ -182,5 +183,117 @@ describe("calendarWeek", () => {
     const next = await calendarWeek(addDays(today, 7));
     expect(next.days).toEqual(weekDays(addDays(today, 7), 0));
     expect(next.events.every((e) => e.allDay || (e.startsAt! >= next.range.from && e.startsAt! < next.range.to) || (e.endsAt! > next.range.from && e.startsAt! < next.range.to))).toBe(true);
+  });
+});
+
+describe("saving events", () => {
+  const NY = "America/New_York";
+  const meeting = (title: string, extra: Record<string, unknown> = {}) => ({
+    kind: "meeting",
+    title,
+    allDay: false,
+    ...timedAt(today, 14 * 60, 15 * 60, NY),
+    timeZone: NY,
+    ...extra,
+  });
+  const created = async (title: string, extra: Record<string, unknown> = {}) => {
+    const r = await actions.createEvent(meeting(title, extra));
+    if (!r.ok) throw new Error(r.message);
+    return r.id;
+  };
+
+  it("Dana creates a meeting on the contract dispute, and its client is filled in", async () => {
+    const id = await created("Contract dispute: strategy", { matterId: SEED.matters.contractDispute });
+    const [row] = await q<{ client_id: string; matter_client: string; organizer_id: string }>(
+      `select e.client_id, m.client_id as matter_client, e.organizer_id
+       from public.events e join public.matters m on m.id = e.matter_id where e.id = $1`,
+      [id],
+    );
+    expect(row?.client_id).toBe(row?.matter_client);
+    expect(row?.organizer_id).toBe(dana);
+    expect(titles(await calendarWeek(today))).toContain("Contract dispute: strategy");
+  });
+
+  it("names the field when the form is wrong, and saves nothing", async () => {
+    expect(await actions.createEvent(meeting("   "))).toEqual({ ok: false, field: "title", message: "Add a title" });
+  });
+
+  it("changes an event's fields for its organizer", async () => {
+    const id = await created("Draft review");
+    expect(await actions.updateEvent(id, meeting("Draft review with Sam", { location: "Room 4" }))).toEqual({ ok: true });
+    expect(await eventForEdit(id)).toMatchObject({ title: "Draft review with Sam", location: "Room 4", canEdit: true, organizer: { name: "Dana Okafor" } });
+  });
+
+  it("Sam can't move or change Dana's event, and sees it read-only", async () => {
+    const id = await created("Dana's call");
+    const later = timedAt(today, 16 * 60, 17 * 60, NY);
+    expect(await as(sam, () => actions.moveEvent(id, later))).toEqual({ ok: false, message: "Only Dana Okafor can change this event." });
+    expect(await as(sam, () => actions.updateEvent(id, meeting("Sam's now")))).toEqual({ ok: false, message: "Only Dana Okafor can change this event." });
+    expect(await as(sam, () => eventForEdit(id))).toMatchObject({ title: "Dana's call", canEdit: false });
+  });
+
+  it("Priya can't put an event on the walled Ridgeway matter", async () => {
+    expect(await as(priya, () => actions.createEvent(meeting("Ridgeway sync", { matterId: SEED.matters.ridgewayAcquisition })))).toEqual({
+      ok: false,
+      message: "That matter can't be found.",
+    });
+  });
+
+  it("moves an event, and an all-day one by its dates", async () => {
+    const id = await created("Move me");
+    const later = timedAt(today, 16 * 60 + 30, 17 * 60 + 30, NY);
+    expect(await actions.moveEvent(id, later)).toEqual({ ok: true });
+    expect(await eventForEdit(id)).toMatchObject(later);
+
+    const allDay = await actions.createEvent({ ...meeting("Offsite"), allDay: true, startsAt: null, endsAt: null, startDate: today, endDate: addDays(today, 1) });
+    if (!allDay.ok) throw new Error(allDay.message);
+    const moved = { startDate: addDays(today, 2), endDate: addDays(today, 3) };
+    expect(await actions.moveEvent(allDay.id, moved)).toEqual({ ok: true });
+    expect(await eventForEdit(allDay.id)).toMatchObject(moved);
+  });
+
+  it("a deleted event leaves the week, and a restore brings it back", async () => {
+    const id = await created("Delete me");
+    expect(await actions.deleteEvent(id)).toEqual({ ok: true });
+    expect(titles(await calendarWeek(today))).not.toContain("Delete me");
+    expect(await actions.restoreEvent(id)).toEqual({ ok: true });
+    expect(titles(await calendarWeek(today))).toContain("Delete me");
+  });
+
+  it("won't restore an event deleted more than 30 days ago", async () => {
+    const id = await created("Long gone");
+    expect(await actions.deleteEvent(id)).toEqual({ ok: true });
+    await q("update public.events set deleted_at = now() - interval '31 days' where id = $1", [id]);
+    expect(await actions.restoreEvent(id)).toEqual({ ok: false, message: "This event was deleted more than 30 days ago, so it can't be restored." });
+  });
+
+  it("finds nothing to edit for an event someone can't read", async () => {
+    const id = await created("Private one", { visibility: "private" });
+    expect(await as(sam, () => eventForEdit(id))).toBeNull();
+    expect(await as(sam, () => actions.deleteEvent(id))).toEqual({ ok: false, message: "That event can't be found." });
+  });
+
+  it("keeps your events deleted in the last 30 days in the trash, newest first, until they're restored", async () => {
+    const [older, newer, gone] = [await created("Trash: older"), await created("Trash: newer"), await created("Trash: gone")];
+    for (const id of [older, newer, gone]) expect(await actions.deleteEvent(id)).toEqual({ ok: true });
+    await q("update public.events set deleted_at = now() - interval '2 hours' where id = $1", [older]);
+    await q("update public.events set deleted_at = now() - interval '31 days' where id = $1", [gone]);
+    const trash = (await deletedEvents()).map((e) => e.title);
+    expect(trash).toContain("Trash: newer");
+    expect(trash.indexOf("Trash: newer")).toBeLessThan(trash.indexOf("Trash: older"));
+    expect(trash).not.toContain("Trash: gone");
+    expect(await actions.restoreEvent(newer)).toEqual({ ok: true });
+    expect((await deletedEvents()).map((e) => e.title)).not.toContain("Trash: newer");
+    // Only the organizer's own: Sam doesn't see Dana's.
+    expect((await as(sam, () => deletedEvents())).map((e) => e.title)).not.toContain("Trash: older");
+  });
+
+  it("starts a new event on a matter the person can read, with its client, and on none behind a wall", async () => {
+    expect(await matterLink(SEED.matters.contractDispute)).toEqual({
+      matter: { id: SEED.matters.contractDispute, name: "Bellhaven contract dispute" },
+      client: { id: SEED.clients.bellhaven, name: expect.any(String) },
+    });
+    expect(await as(priya, () => matterLink(SEED.matters.ridgewayAcquisition))).toBeNull();
+    expect(await matterLink("not-a-matter")).toBeNull();
   });
 });

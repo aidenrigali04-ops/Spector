@@ -1,10 +1,21 @@
 "use client";
 
 import { CALENDAR_WEEK_START, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId } from "@spector/core";
-import { ChevronLeft, ChevronRight, PanelLeft } from "lucide-react";
+import { ChevronLeft, ChevronRight, PanelLeft, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Suspense, use, useCallback, useEffect, useOptimistic, useState, useTransition } from "react";
-import { addMatterCalendar, removeMatterCalendar, setCalendarColor, setCalendarShown, showOnly, type CalendarResult } from "@/app/(paper)/(app)/calendar/actions";
+import { Suspense, use, useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import {
+  addMatterCalendar,
+  deleteEvent,
+  moveEvent,
+  removeMatterCalendar,
+  restoreEvent,
+  setCalendarColor,
+  setCalendarShown,
+  showOnly,
+  type CalendarResult,
+} from "@/app/(paper)/(app)/calendar/actions";
 import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { ProductLogo } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
@@ -13,6 +24,7 @@ import type { BusyBlock, CalendarEntry, CalendarWeek, WeekEvent, WeekTask } from
 import { CalendarList, type ListActions } from "./calendar-list";
 import { EventCard, type CardTarget } from "./event-card";
 import { MiniMonth } from "./mini-month";
+import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { WeekGrid } from "./week-grid";
 
 /*
@@ -22,6 +34,8 @@ import { WeekGrid } from "./week-grid";
  */
 
 type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only: CalendarId };
+/** An event change on its way: drawn at once, and gone again if the save fails. */
+type EventPatch = { id: string; gone: true } | { id: string; startsAt: string; endsAt: string };
 
 const NO_TICKS: Record<string, boolean> = {};
 
@@ -31,6 +45,7 @@ export function CalendarView({
   date,
   today,
   timeZone,
+  viewerId,
   now = null,
   week,
 }: {
@@ -39,6 +54,8 @@ export function CalendarView({
   /** The firm's today. */
   today: string;
   timeZone: string;
+  /** The signed-in person: their own events drag, and their cards offer Edit and Delete. */
+  viewerId: string;
   now?: string | null;
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
@@ -73,12 +90,13 @@ export function CalendarView({
       if (key === "t") go(today);
       else if (key === "j" || key === "ArrowRight") go(shiftWeek(shownDate, 1));
       else if (key === "k" || key === "ArrowLeft") go(shiftWeek(shownDate, -1));
+      else if (key === "c") router.push("/calendar/event/new");
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, shownDate, today]);
+  }, [go, router, shownDate, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -123,6 +141,10 @@ export function CalendarView({
       <Suspense fallback={<ListSkeleton />}>
         <ListFrom week={week} patches={patches} actions={actions} />
       </Suspense>
+      <Link href="/calendar/trash" className="flex h-8 w-fit items-center gap-2 rounded-md px-2 text-sm text-ink-2 transition-colors hover:bg-surface hover:text-ink">
+        <Trash2 aria-hidden className="size-4 text-icon" />
+        Trash
+      </Link>
     </div>
   );
 
@@ -170,6 +192,7 @@ export function CalendarView({
             days={days}
             today={today}
             timeZone={timeZone}
+            viewerId={viewerId}
             now={now}
             patches={patches}
             taskDone={taskDone}
@@ -204,6 +227,7 @@ function GridFrom({
   days,
   today,
   timeZone,
+  viewerId,
   now,
   patches,
   taskDone,
@@ -214,6 +238,7 @@ function GridFrom({
   days: string[];
   today: string;
   timeZone: string;
+  viewerId: string;
   now: string | null;
   patches: Patch[];
   taskDone: Record<string, boolean>;
@@ -221,7 +246,14 @@ function GridFrom({
   onRetry: () => void;
 }) {
   const data = use(week);
+  const router = useRouter();
+  const { notify } = useShell();
   const [card, setCard] = useState<CardTarget | null>(null);
+  // The event being made on the grid, and how many have been, so each draft opens a fresh quick create.
+  const [draft, setDraft] = useState<{ n: number; draft: Draft } | null>(null);
+  const draftBlock = useRef<HTMLDivElement>(null);
+  const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
+  const [, startEdit] = useTransition();
   if (!data) return <Unread days={days} today={today} timeZone={timeZone} now={now} onRetry={onRetry} />;
   const calendars = applied(data.calendars, patches);
   const byId = new Map(calendars.map((c) => [c.id, c]));
@@ -230,13 +262,50 @@ function GridFrom({
   const current = data.days[0] === days[0];
   const items = current
     ? {
-        events: data.events.filter((e) => shown(e.calendar)),
+        events: patched(
+          data.events.filter((e) => shown(e.calendar)),
+          edits,
+        ),
         busy: data.busy.filter((b) => shown(b.calendar)),
         tasks: shown("tasks") ? data.tasks.map((t) => (t.id in taskDone ? { ...t, done: taskDone[t.id]! } : t)) : [],
       }
     : null;
   const colorOf = (id: CalendarId) => byId.get(id)?.color ?? "blue";
   const open = onScreen(card, items);
+  const mine = (event: WeekEvent) => event.organizer.id === viewerId;
+  const edit = (event: WeekEvent) => router.push(`/calendar/event/${event.id}`);
+
+  // A move draws at once; if the save fails, the event springs back and the toast says why.
+  const move = (event: WeekEvent, to: { startsAt: string; endsAt: string }) => {
+    setCard(null);
+    startEdit(async () => {
+      patchEvent({ id: event.id, ...to });
+      // Offline or mid-deploy the action throws: that's a failed move too, and the event springs back.
+      const result = await moveEvent(event.id, to).catch(() => ({ ok: false as const, message: "Couldn't move the event. Try again." }));
+      if (!result.ok) {
+        notify(result.message, { tone: "danger" });
+        return;
+      }
+      const was = { startsAt: event.startsAt!, endsAt: event.endsAt! };
+      const moved = to.startsAt !== was.startsAt;
+      notify(moved ? "Event moved" : "End time changed", {
+        undo: { run: async () => (await moveEvent(event.id, was)).ok, done: moved ? "Move undone" : "Change undone" },
+      });
+    });
+  };
+
+  const remove = (event: WeekEvent) => {
+    setCard(null);
+    startEdit(async () => {
+      patchEvent({ id: event.id, gone: true });
+      const result = await deleteEvent(event.id).catch(() => ({ ok: false as const, message: "Couldn't delete the event. Try again." }));
+      if (!result.ok) {
+        notify(result.message, { tone: "danger" });
+        return;
+      }
+      notify("Event deleted", { undo: { run: async () => (await restoreEvent(event.id)).ok, done: "Event restored" } });
+    });
+  };
   return (
     <>
       <WeekGrid
@@ -248,12 +317,58 @@ function GridFrom({
         colorOf={colorOf}
         taskColor={byId.get("tasks")?.color ?? "slate"}
         onToggleTask={onToggleTask}
-        onOpenEvent={(event, from) => setCard({ type: "event", event, from })}
-        onOpenBusy={(busy, from) => setCard({ type: "busy", busy, from })}
+        onOpenEvent={(event, from) => {
+          setDraft(null);
+          setCard({ type: "event", event, from });
+        }}
+        onOpenBusy={(busy, from) => {
+          setDraft(null);
+          setCard({ type: "busy", busy, from });
+        }}
+        draft={draft?.draft ?? null}
+        draftRef={draftBlock}
+        onCreate={(next) => {
+          setCard(null);
+          setDraft((d) => ({ n: (d?.n ?? 0) + 1, draft: next }));
+        }}
+        canMove={mine}
+        onMove={move}
+        onEdit={edit}
       />
-      <EventCard target={open} timeZone={timeZone} colorOf={colorOf} onClose={() => setCard(null)} />
+      <EventCard target={open} timeZone={timeZone} colorOf={colorOf} onClose={() => setCard(null)} canEdit={mine} onEdit={edit} onDelete={remove} />
+      <QuickCreate
+        key={draft?.n ?? 0}
+        draft={draft?.draft ?? null}
+        anchor={draftBlock}
+        timeZone={timeZone}
+        onClose={() => setDraft(null)}
+        onSaved={() => {
+          setDraft(null);
+          notify("Event saved");
+        }}
+        onMore={(fields) => router.push(newEventHref(fields))}
+      />
     </>
   );
+}
+
+/** The week's events with the changes on their way applied. */
+function patched(events: WeekEvent[], edits: EventPatch[]): WeekEvent[] {
+  return edits.reduce(
+    (list, p) => ("gone" in p ? list.filter((e) => e.id !== p.id) : list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e))),
+    events,
+  );
+}
+
+/** The full editor for a new event, filled in with what quick create had. */
+export function newEventHref(f: QuickFields): string {
+  const params = new URLSearchParams({ kind: f.kind, allDay: String(f.allDay) });
+  if (f.title) params.set("title", f.title);
+  params.set("start", (f.allDay ? f.startDate : f.startsAt)!);
+  params.set("end", (f.allDay ? f.endDate : f.endsAt)!);
+  if (f.location) params.set("location", f.location);
+  if (f.matterId) params.set("matter", f.matterId);
+  return `/calendar/event/new?${params}`;
 }
 
 /**
