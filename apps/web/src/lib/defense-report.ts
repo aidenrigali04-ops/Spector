@@ -9,6 +9,7 @@ import {
   recordSpanLabel,
   type Answer,
   type ChatEvent,
+  type CheckResult,
   type CitationView,
   type QuoteResult,
   type SourceRef,
@@ -18,7 +19,7 @@ import {
  * The Defense Report of one chat answer (PLAN §0): each statement with its source, the check run on it, its
  * status and any approval, and the AI used. Pure and browser-safe; the print page reads from here. A status is
  * never better than what was checked: a source nothing checked is Unverified, and a record quote found on its
- * page in code is Needs review until its support is checked.
+ * page in code is Needs review until a support review passes it.
  */
 
 export type DefenseStatus = "Verified" | "Needs review" | "Fails" | "Unverified";
@@ -147,6 +148,27 @@ function citationStatus(c: CitationView | null): { status: DefenseStatus; reason
   }
 }
 
+const RECORD_PLACED = "The quote is on this page word for word, found in code.";
+
+/** A placed record quote's status from its support review. Without one it stays Needs review, never better. */
+function recordSupport(support: CheckResult | null | undefined, final: boolean): { status: DefenseStatus; reason: string } {
+  if (!support) {
+    const pending = support === undefined && !final;
+    return { status: "Needs review", reason: `${RECORD_PLACED} ${pending ? "Its support is still being checked." : "Whether it supports the point hasn't been checked."}` };
+  }
+  switch (support.outcome) {
+    case "pass":
+      return { status: "Verified", reason: `${RECORD_PLACED} ${support.reason}` };
+    case "fail":
+      return { status: "Fails", reason: support.reason };
+    case "warn":
+    case "uncertain":
+      return { status: "Needs review", reason: support.reason };
+    default:
+      return { status: "Needs review", reason: `${RECORD_PLACED} Whether it supports the point hasn't been checked.` };
+  }
+}
+
 const UNCHECKED = (reason: string) => ({ status: "Unverified" as const, reason });
 
 function sourceRow(
@@ -162,9 +184,8 @@ function sourceRow(
       if (!source.span) return { ...none, ...UNCHECKED(`${NOT_IN_RECORD_COPY}: the quote wasn't found on the page.`) };
       return {
         source: { label: recordSpanLabel(source.span), quote: source.quote, href: `${origin}${recordSpanHref(source.span)}` },
-        status: "Needs review",
-        reason: "The quote is on this page word for word, found in code. Whether it supports the point hasn't been checked.",
         approval: null,
+        ...recordSupport(check?.support, final),
       };
     case "document": {
       const src = { label: "The chat's document", quote: source.quote, href: null };

@@ -53,6 +53,25 @@ describe("the Defense Report", () => {
     ]);
   });
 
+  it("takes a placed record quote's status from its support review", () => {
+    const withSupport = (outcome: string, reason: string) =>
+      buildDefenseReport(
+        input(
+          content({
+            sources: [
+              { type: "source", item: "why", index: 0, citation: null, quote: null, support: { kind: "proposition_support", outcome, performedBy: "auditor_model", reason } },
+            ],
+          }),
+        ),
+      )!.statements.find((s) => s.text === "The ER note records the visit.")!;
+    expect(withSupport("pass", "An independent reviewer confirmed the source supports this.")).toMatchObject({
+      status: "Verified",
+      reason: "The quote is on this page word for word, found in code. An independent reviewer confirmed the source supports this.",
+    });
+    expect(withSupport("fail", "The cited source does not support this: wrong date.")).toMatchObject({ status: "Fails", reason: "The cited source does not support this: wrong date." });
+    expect(withSupport("uncertain", "Reviewers disagreed.")).toMatchObject({ status: "Needs review", reason: "Reviewers disagreed." });
+  });
+
   it("fails a case that wasn't found and leaves an unfinished check Unverified", () => {
     const failed = buildDefenseReport(input(content({ sources: [{ type: "source", item: "why", index: 1, citation: citation("unverified"), quote: null }] })))!;
     expect(failed.statements.find((s) => s.section === "Why" && s.text === "The case allows it.")?.status).toBe("Fails");

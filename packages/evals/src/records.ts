@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
+  checkRecordSupport,
   createRecordsClient,
+  RECORD_SUPPORT_PROMPT_VERSION,
   emptyConversationContext,
   enforceGrounding,
   recordExcerpts,
@@ -15,6 +20,7 @@ import {
 } from "@spector/brain";
 import { z } from "zod";
 import { loadJsonl } from "./datasets";
+import { RecordedModel, type RecordedCall } from "./run-store";
 import { LabelBasis } from "./schema";
 
 /**
@@ -67,13 +73,15 @@ export type RecordPagesGateId =
   | "records.span_contains_quote"
   | "records.span_good_kept"
   | "records.span_bad_kept"
-  | "records.span_support";
+  | "records.span_support"
+  | "records.span_unsupported_passed";
 
 export interface RecordPagesGateResult {
   id: RecordPagesGateId;
   label: string;
   requirement: string;
-  status: "passed" | "failed" | "awaiting live run";
+  /** `provisional`: measured, but a proposition-support label no lawyer has confirmed yet (PLAN §3.7); never fails a run. */
+  status: "passed" | "failed" | "awaiting live run" | "provisional";
   value: number | null;
   hits: number;
   cases: number;
@@ -167,7 +175,7 @@ export function drawRecord(c: RecordPagesCase): Buffer {
 // ───────────────────────────── a stand-in for storage ─────────────────────────────
 
 /** Serves the drawn records and takes the page images, on 127.0.0.1 (the verify service allows it in development). */
-async function startStorage(): Promise<{ origin: string; records: Map<string, Buffer>; images: Map<string, Buffer>; stop(): Promise<void> }> {
+export async function startStorage(): Promise<{ origin: string; records: Map<string, Buffer>; images: Map<string, Buffer>; stop(): Promise<void> }> {
   const records = new Map<string, Buffer>();
   const images = new Map<string, Buffer>();
   const server: Server = createServer((req, res) => {
@@ -302,7 +310,8 @@ export function recordPagesRunFails(gates: readonly RecordPagesGateResult[]): bo
   return gates.some((g) => g.status === "failed");
 }
 
-const shown = (g: RecordPagesGateResult) => (g.value === null ? "awaiting live run" : g.requirement.startsWith("100%") ? `${(g.value * 100).toFixed(1)}%` : String(g.value));
+const shown = (g: RecordPagesGateResult) =>
+  g.value === null ? "awaiting live run" : /^(100%|≥)/.test(g.requirement) ? `${(g.value * 100).toFixed(1)}%` : String(g.value);
 
 export function recordPagesGateLine(g: RecordPagesGateResult): string {
   return `${g.id}: ${shown(g)} (${g.hits}/${g.cases}) ${g.status}`;
@@ -315,6 +324,8 @@ export function renderRecordPagesMarkdown(gates: readonly RecordPagesGateResult[
     "# Record page-quality gate report",
     "",
     `Mode: **fixtures**. ${RECORD_PAGES_FIXTURE_NOTE}`,
+    "",
+    RECORD_SUPPORT_NOTE,
     "",
     `Pages: ${outcomes.length} (${outcomes.filter((o) => o.counted).length} reviewed, construction-verified), in ${new Set(outcomes.map((o) => o.pageId.split("#")[0])).size} mock records.`,
     "",
@@ -405,15 +416,98 @@ export function evaluateRecordSpanGates(outcomes: readonly SpanOutcome[]): Recor
       cases: bad.length,
       failing: wrong.map((o) => o.caseId),
     },
-    {
-      id: "records.span_support",
-      label: "Cited spans that support their statement (auditor)",
-      requirement: "≥98% (provisional, cr-case-review.md §4)",
-      status: "awaiting live run",
-      value: null,
-      hits: 0,
-      cases: 0,
-      failing: [],
-    },
+  ];
+}
+
+// ───────────────────────────── record support (slice 2) ─────────────────────────────
+
+export const RECORD_SUPPORT_DATASET = "case-review.support.jsonl";
+/** The live run's recorded reviewer answers, replayed free by `pnpm evals` (`pnpm record:support` writes it). */
+export const RECORD_SUPPORT_FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "records", "support.json");
+export const RECORD_SUPPORT_NOTE =
+  "Support gates replay the reviewers' answers from one recorded live run (fixtures/records/support.json), so they measure the reviewers " +
+  "as recorded, free. Labels are constructed and stay provisional until a lawyer or law student labels them (PLAN §3.7).";
+
+export const RecordSupportCase = z.object({
+  id: z.string().min(1),
+  labelBasis: LabelBasis,
+  source: z.string().min(1),
+  reviewed: z.boolean(),
+  reviewer: z.string().optional(),
+  fileName: z.string(),
+  page: z.number().int().positive(),
+  pageText: z.string(),
+  quote: z.string().min(1),
+  statement: z.string().min(1),
+  expectedSupported: z.boolean(),
+});
+export type RecordSupportCase = z.infer<typeof RecordSupportCase>;
+
+export interface RecordSupportFixture {
+  promptVersion: string;
+  recordedAt: string;
+  usd: number;
+  calls: RecordedCall[];
+}
+
+export interface SupportOutcome {
+  caseId: string;
+  counted: boolean;
+  expectedSupported: boolean;
+  /** The check's outcome; null when the recording has no answer for one of its requests. */
+  outcome: string | null;
+  reason: string;
+}
+
+/** The check's input for a case: the quote's span on its page, the statement, and the page as context. */
+export function recordSupportInput(c: RecordSupportCase) {
+  const at = c.pageText.indexOf(c.quote);
+  const start = Math.max(at, 0);
+  return {
+    claimId: c.id,
+    statement: c.statement,
+    quote: c.quote,
+    span: { matterId: "eval", fileId: `file-${c.fileName}`, fileName: c.fileName, page: c.page, start, end: start + c.quote.length },
+    page: c.pageText,
+  };
+}
+
+export function loadRecordSupportCases(): RecordSupportCase[] {
+  return loadJsonl(RECORD_SUPPORT_DATASET, RecordSupportCase).cases;
+}
+
+/** Replays the recorded live answers through the real check. No recording, or one for another prompt: awaiting a live run. */
+export async function runRecordSupportEvals(opts: { fixture?: string; outcomes?: SupportOutcome[] } = {}): Promise<RecordPagesGateResult[]> {
+  const file = opts.fixture ?? RECORD_SUPPORT_FIXTURE;
+  const saved = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as RecordSupportFixture) : null;
+  if (!saved || saved.promptVersion !== RECORD_SUPPORT_PROMPT_VERSION) return evaluateRecordSupportGates(null);
+  const outcomes: SupportOutcome[] = [];
+  for (const c of loadRecordSupportCases()) {
+    const model = new RecordedModel(saved.calls.filter((x) => x.caseId === c.id));
+    const result = await checkRecordSupport(recordSupportInput(c), model);
+    outcomes.push({ caseId: c.id, counted: c.reviewed, expectedSupported: c.expectedSupported, outcome: model.misses ? null : result.outcome, reason: result.reason });
+  }
+  opts.outcomes?.push(...outcomes);
+  return evaluateRecordSupportGates(outcomes);
+}
+
+/**
+ * Supported statements the check passes, and unsupported ones it passes anyway. Provisional while the labels are
+ * constructed; a request the recording can't answer (a prompt or case changed without a new live run) fails.
+ */
+export function evaluateRecordSupportGates(outcomes: readonly SupportOutcome[] | null): RecordPagesGateResult[] {
+  const SUPPORTED = { id: "records.span_support" as const, label: "Cited spans that support their statement, passed (reviewers)", requirement: "≥98% (provisional, cr-case-review.md §4)" };
+  const FALSE_PASS = { id: "records.span_unsupported_passed" as const, label: "Cited spans that don't support their statement, passed anyway", requirement: "0 (provisional)" };
+  if (!outcomes) return [SUPPORTED, FALSE_PASS].map((g) => ({ ...g, status: "awaiting live run" as const, value: null, hits: 0, cases: 0, failing: [] }));
+  const counted = outcomes.filter((o) => o.counted);
+  const missed = counted.filter((o) => o.outcome === null);
+  const status: RecordPagesGateResult["status"] = missed.length ? "failed" : "provisional";
+  const good = counted.filter((o) => o.expectedSupported);
+  const bad = counted.filter((o) => !o.expectedSupported);
+  const passedGood = good.filter((o) => o.outcome === "pass");
+  const passedBad = bad.filter((o) => o.outcome === "pass");
+  return [
+    { ...SUPPORTED, status, value: good.length ? passedGood.length / good.length : null, hits: passedGood.length, cases: good.length, failing: good.filter((o) => o.outcome !== "pass").map((o) => o.caseId) },
+    { ...FALSE_PASS, status, value: passedBad.length, hits: passedBad.length, cases: bad.length, failing: bad.filter((o) => o.outcome === "pass" || o.outcome === null).map((o) => o.caseId) },
   ];
 }

@@ -14,8 +14,9 @@ import {
 import { runCiteCheck, type CiteCheckDeps } from "../citecheck/pipeline";
 import { MemorySink } from "../events";
 import type { FoundCitation, FoundCitationRaw, VerifyClient } from "../citecheck/types";
-import type { StructuredModel } from "../providers/types";
+import { BrainError, type StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
+import { checkRecordSupport } from "./record-support";
 
 type SourceEvent = Extract<ChatEvent, { type: "source" }>;
 type MentionEvent = Extract<ChatEvent, { type: "mention" }>;
@@ -188,6 +189,17 @@ async function runWithin(input: Parameters<typeof runCiteCheck>[0], deps: CiteCh
  * requests in flight are cancelled), so the run ends at once. A rate-limited treatment check is never waited on
  * (ANSWER_TREATMENT_WAIT_CAP_SECONDS). The pipeline itself is unchanged. Extracted citations are kept in `raws`.
  */
+/** A model whose calls don't start after `signal` aborts, and are cancelled when it does. */
+function stopAware(inner: StructuredModel, signal: AbortSignal | undefined): StructuredModel {
+  return {
+    async generate(req) {
+      if (signal?.aborted) throw abortError();
+      const s = signal && req.signal ? AbortSignal.any([signal, req.signal]) : (signal ?? req.signal);
+      return inner.generate({ ...req, ...(s ? { signal: s } : {}) });
+    },
+  };
+}
+
 function guardedDeps(
   deps: CiteCheckDeps,
   raws: FoundCitationRaw[],
@@ -215,13 +227,7 @@ function guardedDeps(
       return deps.verify.matchQuote(quote, pages, text);
     },
   };
-  const model: StructuredModel = {
-    async generate(req) {
-      guard();
-      const s = signal && req.signal ? AbortSignal.any([signal, req.signal]) : (signal ?? req.signal);
-      return deps.model.generate({ ...req, ...(s ? { signal: s } : {}) });
-    },
-  };
+  const model = stopAware(deps.model, signal);
   const fetch = (async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
     guard();
     const s = signal && init?.signal ? AbortSignal.any([signal, init.signal]) : (signal ?? init?.signal ?? undefined);
@@ -385,8 +391,26 @@ export async function checkAnswer(
   // QUOTE_CHECKS_AT_ONCE at a time; each is still emitted in answer order below.
   const quoteChecks = new Map<string, Promise<QuoteResult | null>>();
   const limit = limiter(QUOTE_CHECKS_AT_ONCE);
-  for (const { item, index, source } of items(a)) {
+  // Record quotes that grounding placed on their page: each gets a support review, alongside the rest.
+  const supportChecks = new Map<string, Promise<CheckResult | null>>();
+  const pages = new Map((ctx.records ?? []).map((r) => [r.ref, r.text]));
+  // A stop or the deadline cancels a running review and keeps a second one from starting.
+  const supportModel = stopAware(deps.model, stop);
+  for (const { item, index, text, source } of items(a)) {
     if (source.kind === "document") quoteChecks.set(`${item}:${index}`, limit(() => checkQuote(source.quote, ctx, deps.verify, stop)));
+    if (source.kind === "record" && source.span) {
+      const span = source.span;
+      const input = { claimId: `${item}-${index}`, statement: text, quote: source.quote, span, page: pages.get(source.recordRef) ?? source.quote };
+      supportChecks.set(
+        `${item}:${index}`,
+        limit(() => (stop?.aborted ? Promise.resolve(null) : checkRecordSupport(input, supportModel))).catch((err: unknown) => {
+          // A spend stop, a stop by the member or the deadline: the point is left without a review, as any unfinished
+          // check. Never rethrown: the turn may have ended without waiting for this promise.
+          if (!(err instanceof BrainError) && !stop?.aborted) console.error("Record support review failed", err);
+          return null;
+        }),
+      );
+    }
   }
   const brief = answerAsBrief(a);
   const raws: FoundCitationRaw[] = [];
@@ -433,6 +457,11 @@ export async function checkAnswer(
       const quote = await quoteChecks.get(`${item}:${index}`)!;
       if (signal?.aborted) return;
       emit({ type: "source", item, index, citation: null, quote });
+    } else if (source.kind === "record" && source.span) {
+      // Past the deadline (or a stop) a review still running is left unfinished: support is null, shown as Unchecked.
+      const support = await untilStopped(supportChecks.get(`${item}:${index}`)!, stop);
+      if (signal?.aborted) return;
+      emit({ type: "source", item, index, citation: null, quote: null, support });
     }
   }
 
@@ -451,6 +480,20 @@ export async function checkAnswer(
     }
   }
   if (brief.text && !extracted.ok) emit({ type: "text_unchecked" });
+}
+
+/** The promise's value, or null as soon as `stop` aborts. */
+function untilStopped<T>(p: Promise<T | null>, stop: AbortSignal | undefined): Promise<T | null> {
+  if (!stop) return p;
+  if (stop.aborted) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const onStop = () => resolve(null);
+    stop.addEventListener("abort", onStop, { once: true });
+    p.then(
+      (v) => (stop.removeEventListener("abort", onStop), resolve(v)),
+      (e: unknown) => (stop.removeEventListener("abort", onStop), reject(e)),
+    );
+  });
 }
 
 /**

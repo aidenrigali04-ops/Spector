@@ -198,6 +198,28 @@ describe("ChatAnswerCard", () => {
     ]);
   });
 
+  it("gives a record quote the support review's status, with its reason when it isn't a pass", () => {
+    const span = { matterId: "m1", fileId: "f1", fileName: "ER notes.pdf", page: 4, start: 10, end: 52 };
+    const answer: ChatAnswer = {
+      ...ANSWER,
+      why: [{ point: "Seen the same day.", source: { kind: "record", recordRef: "r1", quote: "seen in the emergency department", span } }],
+    };
+    const status = () => rows()[0]!.querySelector("[data-testid=source-status]")!.textContent;
+    const support = (outcome: "pass" | "warn" | "fail", reason: string) => ({
+      [sourceKey("why", 0)]: { citation: null, quote: null, support: { kind: "proposition_support" as const, outcome, performedBy: "auditor_model" as const, reason } },
+    });
+    render({ answer });
+    expect(status()).toBe("Checking");
+    render({ answer, sources: support("pass", "Confirmed.") });
+    expect(status()).toBe("Verified");
+    expect(rows()[0]!.textContent).not.toContain("Confirmed.");
+    render({ answer, sources: support("fail", "The passage is about a different visit."), final: true });
+    expect(status()).toBe("Mismatch");
+    expect(rows()[0]!.textContent).toContain("The passage is about a different visit.");
+    render({ answer, sources: { [sourceKey("why", 0)]: { citation: null, quote: null, support: null } }, final: true });
+    expect(status()).toBe("Needs review");
+  });
+
   it("shows three flags and the rest under More (1)", () => {
     render({});
     const flags = document.querySelectorAll("[data-testid=missing] > li");

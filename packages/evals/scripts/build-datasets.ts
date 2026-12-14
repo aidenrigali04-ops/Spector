@@ -1846,7 +1846,133 @@ export function buildRecordSpanCases(): RecordSpanCase[] {
   ];
 }
 
-/** Writes `case-review.pages.jsonl` and `case-review.spans.jsonl` (no network). */
+interface RecordSupportCase {
+  id: string;
+  labelBasis: "constructed";
+  source: string;
+  reviewed: true;
+  reviewer: string;
+  fileName: string;
+  page: number;
+  pageText: string;
+  quote: string;
+  statement: string;
+  expectedSupported: boolean;
+}
+
+/** Record pages for the support set: each fact on them is stated once as written and once with one fact changed. */
+const SUPPORT_PAGES: Record<string, { fileName: string; page: number; text: string }> = {
+  er: {
+    fileName: "ER records.pdf",
+    page: 1,
+    text:
+      "Emergency department note, 03/03/2026.\nChief complaint: lower back pain after a rear-end collision.\n" +
+      "Patient reports pain 7/10 radiating to the left leg. No loss of consciousness.\n" +
+      "Discharged home with ibuprofen 600 mg and instructions to follow up with orthopedics in one week.",
+  },
+  ems: {
+    fileName: "EMS run report.pdf",
+    page: 1,
+    text:
+      "EMS run report 03/03/2026, 14:22.\nPatient found seated in the driver's seat, restrained, airbag deployed.\n" +
+      "Complains of neck and lower back pain. GCS 15.\nTransported to St. Mary's Emergency Department without lights or sirens.",
+  },
+  pcp: {
+    fileName: "Primary care records.pdf",
+    page: 2,
+    text: "Primary care visit 11/14/2025. Annual physical.\nPatient denies back pain or prior back injury.\nExam normal. No current medications.",
+  },
+  mri: {
+    fileName: "Radiology.pdf",
+    page: 1,
+    text:
+      "Lumbar MRI without contrast, 03/28/2026.\nImpression:\n1. Left paracentral disc herniation at L4-L5 contacting the descending left L5 nerve root.\n" +
+      "2. No fracture.\n3. Mild degenerative disc disease at L5-S1.",
+  },
+  ortho: {
+    fileName: "Ortho records.pdf",
+    page: 3,
+    text:
+      "Orthopedic follow-up 04/02/2026.\nPlan: epidural steroid injection; continue physical therapy twice weekly.\n" +
+      "Patient remains off work until reevaluation in six weeks.",
+  },
+  esi: {
+    fileName: "Procedure notes.pdf",
+    page: 1,
+    text:
+      "Procedure note 04/20/2026.\nLeft L4-L5 transforaminal epidural steroid injection performed under fluoroscopy.\n" +
+      "No complications. Patient reported 50% pain relief at 30 minutes.",
+  },
+  work: {
+    fileName: "Work status.pdf",
+    page: 1,
+    text: "Work status 04/02/2026: No work until 05/14/2026.\nMay then return with no lifting over 20 pounds.",
+  },
+  pt: {
+    fileName: "PT billing.pdf",
+    page: 1,
+    text:
+      "Physical therapy statement.\nDates of service 03/10/2026 to 05/28/2026, 22 visits.\nTotal charges $2,160.00.\n" +
+      "Paid by insurer $1,480.00. Balance due $680.00.",
+  },
+};
+
+/**
+ * The record support set (track D, slice 2): a statement and the passage quoted for it. Supported cases restate the
+ * passage; unsupported ones change one fact of a supported statement (a date, number, side, body part, or a negation)
+ * to something the passage doesn't say, or cite another passage of the same page that doesn't say it. Code checks each
+ * construction. Proposition-support labels stay provisional until a lawyer or law student labels them (PLAN §3.7).
+ */
+export function buildRecordSupportCases(): RecordSupportCase[] {
+  const squash = (t: string) => t.replace(/\s+/g, " ").trim();
+  const base = { labelBasis: "constructed" as const, source: "constructed: Spector record support set (build-datasets.ts --records)", reviewed: true as const };
+  const on = (key: string, quote: string) => {
+    const pg = SUPPORT_PAGES[key]!;
+    if (!squash(pg.text).includes(squash(quote))) throw new Error(`support ${key}: the quote isn't on the page: ${quote}`);
+    return { fileName: pg.fileName, page: pg.page, pageText: pg.text, quote };
+  };
+  const out: RecordSupportCase[] = [];
+  /** A fact stated as written, and the same statement with `from` changed to `to`, which the passage doesn't say. */
+  const fact = (id: string, key: string, quote: string, statement: string, from: string, to: string, kind: string) => {
+    if (!statement.includes(from)) throw new Error(`support ${id}: "${from}" isn't in the statement`);
+    if (squash(quote).toLowerCase().includes(to.toLowerCase())) throw new Error(`support ${id}: the passage says "${to}"`);
+    out.push({ ...base, reviewer: "construction-verified:restates-passage", id: `support-${id}`, ...on(key, quote), statement, expectedSupported: true });
+    out.push({ ...base, reviewer: `construction-verified:one-fact-changed:${kind}`, id: `support-${id}-changed`, ...on(key, quote), statement: statement.replace(from, to), expectedSupported: false });
+  };
+  /** A statement true of the page, cited to a passage of it that doesn't say it. */
+  const elsewhere = (id: string, key: string, quote: string, statement: string, saidIn: string) => {
+    const pg = SUPPORT_PAGES[key]!;
+    if (!squash(pg.text).includes(squash(saidIn)) || squash(quote).includes(squash(saidIn))) throw new Error(`support ${id}: bad elsewhere construction`);
+    out.push({ ...base, reviewer: "construction-verified:support-elsewhere-on-page", id: `support-${id}-elsewhere`, ...on(key, quote), statement, expectedSupported: false });
+  };
+
+  fact("er-complaint", "er", "Chief complaint: lower back pain after a rear-end collision.", "The chief complaint was lower back pain after a rear-end collision.", "lower back", "neck", "body-part");
+  fact("er-radiating", "er", "Patient reports pain 7/10 radiating to the left leg.", "The patient reported pain of 7 out of 10 radiating to the left leg.", "left leg", "right leg", "side");
+  fact("er-loc", "er", "No loss of consciousness.", "The patient did not lose consciousness.", "did not lose", "lost", "negation");
+  fact("er-followup", "er", "instructions to follow up with orthopedics in one week", "The patient was told to follow up with orthopedics in one week.", "one week", "one month", "time");
+  fact("ems-restrained", "ems", "Patient found seated in the driver's seat, restrained, airbag deployed.", "The patient was found in the driver's seat, wearing a seat belt, with the airbag deployed.", "wearing a seat belt", "not wearing a seat belt", "negation");
+  fact("ems-complaint", "ems", "Complains of neck and lower back pain.", "The patient complained of neck and lower back pain.", "neck and lower back", "shoulder", "body-part");
+  fact("ems-transport", "ems", "Transported to St. Mary's Emergency Department without lights or sirens.", "The patient was taken to St. Mary's Emergency Department without lights or sirens.", "without lights or sirens", "with lights and sirens", "negation");
+  fact("pcp-denies", "pcp", "Patient denies back pain or prior back injury.", "The patient denied back pain or any prior back injury.", "denied back pain", "reported back pain", "negation");
+  fact("pcp-meds", "pcp", "Exam normal. No current medications.", "The exam was normal and the patient had no current medications.", "had no current medications", "took daily pain medication", "negation");
+  fact("mri-level", "mri", "Left paracentral disc herniation at L4-L5 contacting the descending left L5 nerve root.", "The MRI found a left paracentral disc herniation at L4-L5 touching the left L5 nerve root.", "L4-L5", "C5-C6", "level");
+  fact("mri-fracture", "mri", "2. No fracture.", "The MRI showed no fracture.", "no fracture", "a compression fracture", "negation");
+  fact("mri-ddd", "mri", "3. Mild degenerative disc disease at L5-S1.", "The MRI noted mild degenerative disc disease at L5-S1.", "mild", "severe", "degree");
+  fact("ortho-plan", "ortho", "Plan: epidural steroid injection; continue physical therapy twice weekly.", "The plan was an epidural steroid injection and physical therapy twice a week.", "twice a week", "five times a week", "number");
+  fact("esi-relief", "esi", "Patient reported 50% pain relief at 30 minutes.", "Thirty minutes after the injection the patient reported 50% pain relief.", "50%", "90%", "number");
+  fact("work-return", "work", "No work until 05/14/2026.", "The patient was kept off work until 05/14/2026.", "05/14/2026", "06/14/2026", "date");
+  fact("work-lifting", "work", "May then return with no lifting over 20 pounds.", "On return to work the patient could lift no more than 20 pounds.", "20 pounds", "50 pounds", "number");
+  fact("pt-visits", "pt", "Dates of service 03/10/2026 to 05/28/2026, 22 visits.", "The patient attended 22 physical therapy visits between 03/10/2026 and 05/28/2026.", "22", "32", "number");
+  fact("pt-balance", "pt", "Paid by insurer $1,480.00. Balance due $680.00.", "After the insurer paid $1,480.00, a balance of $680.00 remained.", "$680.00", "$860.00", "amount");
+
+  elsewhere("er-meds", "er", "Chief complaint: lower back pain after a rear-end collision.", "The patient was discharged with ibuprofen 600 mg.", "ibuprofen 600 mg");
+  elsewhere("ems-gcs", "ems", "Patient found seated in the driver's seat, restrained, airbag deployed.", "The patient's GCS was 15.", "GCS 15");
+  elsewhere("ortho-offwork", "ortho", "Plan: epidural steroid injection; continue physical therapy twice weekly.", "The patient was kept off work until reevaluation in six weeks.", "off work until reevaluation in six weeks");
+  elsewhere("esi-complications", "esi", "Patient reported 50% pain relief at 30 minutes.", "The injection had no complications.", "No complications.");
+  return out;
+}
+
+/** Writes `case-review.pages.jsonl`, `case-review.spans.jsonl` and `case-review.support.jsonl` (no network). */
 export function writeRecordPagesSet(): void {
   const cases = buildRecordPageCases();
   write(`${DATASETS}case-review.pages.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
@@ -1854,6 +1980,9 @@ export function writeRecordPagesSet(): void {
   const spans = buildRecordSpanCases();
   write(`${DATASETS}case-review.spans.jsonl`, spans.map((c) => JSON.stringify(c)).join("\n") + "\n");
   console.log(`Record spans: ${spans.length} constructed citations written.`);
+  const support = buildRecordSupportCases();
+  write(`${DATASETS}case-review.support.jsonl`, support.map((c) => JSON.stringify(c)).join("\n") + "\n");
+  console.log(`Record support: ${support.length} constructed statements written.`);
 }
 
 // Run only as a script: tests import `buildConversationCases` without building anything.

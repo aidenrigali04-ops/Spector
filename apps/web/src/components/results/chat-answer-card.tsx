@@ -16,6 +16,7 @@ import {
   recordSpanLabel,
   TEXT_NOT_CHECKED_COPY,
   type AnswerField,
+  type CheckResult,
   type ChatAnswer,
   type GeneralAnswer,
   type QuoteResult,
@@ -65,6 +66,27 @@ const QUOTE_STATUS: Record<QuoteResult, ResultStatus> = {
   mismatch: { kind: "mismatch", word: "Mismatch" },
   not_found: { kind: "not_found", word: "Not found" },
 };
+
+/** What the support review found for a record quote: pass is Verified, warn or uncertain needs a look, fail is a finding. */
+const SUPPORT_STATUS: Record<CheckResult["outcome"], ResultStatus> = {
+  pass: { kind: "verified", word: "Verified" },
+  warn: { kind: "review", word: "Needs review" },
+  uncertain: { kind: "review", word: "Needs review" },
+  fail: { kind: "mismatch", word: "Mismatch" },
+  not_applicable: { kind: "unchecked", word: "Unchecked" },
+  out_of_coverage: { kind: "unchecked", word: "Unchecked" },
+};
+
+/**
+ * A record quote's status: Checking while the answer streams, then what the support review found. A quote with no
+ * review (it didn't finish, or the answer predates it) is Needs review, as in the Defense Report: code placed it on
+ * its page word for word, but nothing checked that it supports the point.
+ */
+export function recordSupportStatus(state: SourceState | undefined, final: boolean): ResultStatus {
+  if (state?.support) return SUPPORT_STATUS[state.support.outcome];
+  if (state || final) return { kind: "review", word: "Needs review" };
+  return { kind: "pending", word: PENDING_WORD };
+}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -346,7 +368,15 @@ export function recordCitationText(source: Extract<SourceRef, { kind: "record" }
  * anyone who can read the matter), and a copy of the citation with its link. A quote code couldn't place is
  * never shown as one (grounding made it "Not from the record").
  */
-function RecordSourceLine({ source }: { source: Extract<SourceRef, { kind: "record" }> }) {
+function RecordSourceLine({
+  source,
+  state,
+  final,
+}: {
+  source: Extract<SourceRef, { kind: "record" }>;
+  state: SourceState | undefined;
+  final: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   if (!source.span) {
     return (
@@ -367,8 +397,12 @@ function RecordSourceLine({ source }: { source: Extract<SourceRef, { kind: "reco
       // No clipboard: the link is still there to open or copy by hand.
     }
   }
+  const reason = state?.support && state.support.outcome !== "pass" ? state.support.reason : null;
   return (
     <div data-testid="source-line" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <span data-testid="source-status" className="shrink-0">
+        <ResultBadge status={recordSupportStatus(state, final)} live={!final} />
+      </span>
       <Link
         href={recordSpanHref(source.span)}
         className={cn("tap-target min-w-0 truncate underline decoration-current/40 underline-offset-4", FOCUS_RING)}
@@ -379,6 +413,7 @@ function RecordSourceLine({ source }: { source: Extract<SourceRef, { kind: "reco
         {copied ? "Copied" : "Copy citation"}
         <span className="sr-only"> {label}</span>
       </Button>
+      {reason ? <p className="basis-full text-muted">{reason}</p> : null}
     </div>
   );
 }
@@ -396,7 +431,7 @@ function SourceLine({
   onOpenQuote?: (quote: string) => void;
 }) {
   const preview = usePreview();
-  if (source.kind === "record") return <RecordSourceLine source={source} />;
+  if (source.kind === "record") return <RecordSourceLine source={source} state={state} final={final} />;
   if (source.kind !== "case" && source.kind !== "document") {
     return (
       <p data-testid="source-line" className="text-sm text-muted">
