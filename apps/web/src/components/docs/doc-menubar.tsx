@@ -252,8 +252,7 @@ function Item({ id, editor, ui, platform }: { id: ShortcutId } & Omit<EntriesPro
       ) : null}
     </>
   );
-  // Insert > Link opens the link box; it isn't a toggle in a menu.
-  if (isToggle(id) && id !== "link")
+  if (isToggle(id))
     return (
       <Menubar.CheckboxItem {...props} checked={isActive(id, editor, ui)}>
         <span aria-hidden className="inline-flex size-4 shrink-0">

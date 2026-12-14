@@ -94,6 +94,11 @@ export interface DocCommand {
   edits?: boolean;
   /** Its keys are the browser's own (⌘C, ⌘V, ⌘A): a key press is left to the browser and ProseMirror. */
   browserKeys?: boolean;
+  /**
+   * False when `isActive` lights the toolbar's button but the menu item isn't a check (Insert > Link
+   * opens the link box, on a link or not).
+   */
+  menuCheck?: false;
 }
 
 /* ───────────────────────────── readers ───────────────────────────── */
@@ -426,6 +431,7 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       return true;
     },
     isActive: (editor) => editor.isActive("link"),
+    menuCheck: false,
   },
   page_setup: {
     run: (_editor, ui) => {
@@ -593,7 +599,9 @@ export function isActive(id: ShortcutId, editor: Editor | null, ui?: DocUi): boo
 }
 
 /** A toggle's state, for a menu's check: those without one are plain items. */
-export const isToggle = (id: ShortcutId) => Boolean(COMMANDS[id]?.isActive);
+/** Shown in a menu with a check when it's on (Bold, Show ruler). */
+export const isToggle = (id: ShortcutId) =>
+  Boolean(COMMANDS[id]?.isActive) && COMMANDS[id]?.menuCheck !== false;
 
 /** Runs a command; false when there's none, it can't run now, or it had nothing to do. */
 export function runCommand(id: ShortcutId, editor: Editor | null, ui: DocUi): boolean {

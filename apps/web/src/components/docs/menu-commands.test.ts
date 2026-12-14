@@ -9,6 +9,7 @@ import {
   hasCommand,
   isActive,
   isEnabled,
+  isToggle,
   runCommand,
   runFromKeys,
   type DocUi,
@@ -81,6 +82,13 @@ describe("the menus' commands", () => {
   it("has a command for every menu item: only what works is shown", () => {
     const missing = MENUS.flatMap((m) => menuCommands(m.items)).filter((id) => !hasCommand(id));
     expect(missing).toEqual([]);
+  });
+
+  it("shows a check for a toggle, but not for Insert > Link, which opens the link box", () => {
+    for (const id of ["bold", "show_ruler", "paint_format"] as ShortcutId[])
+      expect(isToggle(id), id).toBe(true);
+    for (const id of ["link", "full_screen", "undo", "word_count"] as ShortcutId[])
+      expect(isToggle(id), id).toBe(false);
   });
 
   it("leaves the clipboard's keys and Select all's to the browser", () => {
