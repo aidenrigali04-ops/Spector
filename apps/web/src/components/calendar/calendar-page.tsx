@@ -1,0 +1,239 @@
+"use client";
+
+import { CALENDAR_WEEK_START, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId } from "@spector/core";
+import { ChevronLeft, ChevronRight, PanelLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Suspense, use, useCallback, useEffect, useOptimistic, useState, useTransition } from "react";
+import { addMatterCalendar, removeMatterCalendar, setCalendarColor, setCalendarShown, showOnly, type CalendarResult } from "@/app/(paper)/(app)/calendar/actions";
+import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
+import { ProductLogo } from "@/components/brand/logos";
+import { useShell } from "@/components/shell/shell-context";
+import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
+import type { CalendarEntry, CalendarWeek, WeekTask } from "@/server/calendar/week";
+import { CalendarList, type ListActions } from "./calendar-list";
+import { MiniMonth } from "./mini-month";
+import { WeekGrid } from "./week-grid";
+
+/*
+ * Calendar, modeled on Google Calendar's week. The frame (the range, the mini month, the grid's days and hours)
+ * draws at once from the address; the week's events stream in. Moving a week changes the heading and the days at
+ * once and fills the events when they arrive; the address keeps the week, so Back and a shared link work.
+ */
+
+type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only: CalendarId };
+
+const TYPING = "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']";
+
+export function CalendarView({
+  date,
+  today,
+  timeZone,
+  now = null,
+  week,
+}: {
+  /** The day the address asks for. */
+  date: string;
+  /** The firm's today. */
+  today: string;
+  timeZone: string;
+  now?: string | null;
+  week: Promise<CalendarWeek>;
+}) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const [moving, startMove] = useTransition();
+  const [shownDate, setShownDate] = useOptimistic(date);
+  const [, startChange] = useTransition();
+  const [patches, addPatch] = useOptimistic<Patch[], Patch>([], (all, p) => [...all, p]);
+  const [taskDone, setTaskDoneLocal] = useState<Record<string, boolean>>({});
+  const [sheet, setSheet] = useState(false);
+  const days = weekDays(shownDate, CALENDAR_WEEK_START);
+
+  const go = useCallback(
+    (next: string) =>
+      startMove(() => {
+        setShownDate(next);
+        // Today is the plain address; any other day keeps its date there.
+        router.push(next === today ? "/calendar" : `/calendar?date=${next}`, { scroll: false });
+      }),
+    [router, setShownDate, today],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if ((e.target as HTMLElement | null)?.closest?.(TYPING)) return;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (key === "t") go(today);
+      else if (key === "j" || key === "ArrowRight") go(shiftWeek(shownDate, 1));
+      else if (key === "k" || key === "ArrowLeft") go(shiftWeek(shownDate, -1));
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [go, shownDate, today]);
+
+  const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
+    startChange(async () => {
+      addPatch(patch);
+      const result = await run();
+      if (!result.ok) notify(result.message, { tone: "danger" });
+    });
+
+  const actions: ListActions = {
+    onShown: (id, shown) => change({ id, shown }, () => setCalendarShown(id, shown)),
+    onOnly: (id) => change({ only: id }, () => showOnly(id)),
+    onColor: (id, color) => change({ id, color }, () => setCalendarColor(id, color)),
+    onAddMatter: (matterId) => change({ id: `matter:${matterId}`, shown: true }, () => addMatterCalendar(matterId)),
+    onRemoveMatter: (matterId) => change({ id: `matter:${matterId}`, shown: false }, () => removeMatterCalendar(matterId)),
+  };
+
+  const toggleTask = (task: WeekTask, done: boolean) => {
+    setTaskDoneLocal((t) => ({ ...t, [task.id]: done }));
+    void setTaskDone(task.id, done).then((result) => {
+      if (result.ok) {
+        router.refresh();
+        return;
+      }
+      setTaskDoneLocal((t) => ({ ...t, [task.id]: !done }));
+      notify(result.message, { tone: "danger" });
+    });
+  };
+
+  const side = (
+    <div className="grid gap-5">
+      <MiniMonth
+        date={shownDate}
+        today={today}
+        shown={days}
+        weekStart={CALENDAR_WEEK_START}
+        onPick={(d) => {
+          setSheet(false);
+          go(d);
+        }}
+      />
+      <Suspense fallback={<ListSkeleton />}>
+        <ListFrom week={week} patches={patches} actions={actions} />
+      </Suspense>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-line px-4 py-2.5 md:px-6">
+        <ProductLogo product="calendar" size={28} />
+        <h1 className="mr-2 text-xl font-semibold text-ink max-sm:sr-only">Calendar</h1>
+        <Button variant="secondary" size="sm" onClick={() => go(today)} aria-keyshortcuts="t">
+          Today
+        </Button>
+        <div className="flex">
+          <IconButton label="Previous week" shortcut="K" size="sm" onClick={() => go(shiftWeek(shownDate, -1))}>
+            <ChevronLeft />
+          </IconButton>
+          <IconButton label="Next week" shortcut="J" size="sm" onClick={() => go(shiftWeek(shownDate, 1))}>
+            <ChevronRight />
+          </IconButton>
+        </div>
+        <h2 className="min-w-0 truncate text-base font-medium text-ink md:text-lg" aria-live="polite">
+          {weekLabel(days)}
+        </h2>
+        {moving ? <Spinner aria-label="Loading the week" className="size-4 text-muted" /> : null}
+        <div className="ml-auto md:hidden">
+          <Sheet
+            open={sheet}
+            onOpenChange={setSheet}
+            title="Calendars"
+            width={320}
+            trigger={
+              <IconButton label="Calendars" size="sm">
+                <PanelLeft />
+              </IconButton>
+            }
+          >
+            {sheet ? side : null}
+          </Sheet>
+        </div>
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <aside className="scroll-quiet hidden w-64 shrink-0 overflow-y-auto border-r border-line px-3 py-3 md:block">{side}</aside>
+        <Suspense fallback={<WeekGrid days={days} today={today} timeZone={timeZone} now={now} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />}>
+          <GridFrom week={week} days={days} today={today} timeZone={timeZone} now={now} patches={patches} taskDone={taskDone} onToggleTask={toggleTask} />
+        </Suspense>
+      </div>
+    </div>
+  );
+}
+
+/** The list with the changes still on their way applied, so a tick or a colour shows at once. */
+function applied(calendars: CalendarEntry[], patches: Patch[]): CalendarEntry[] {
+  return patches.reduce<CalendarEntry[]>(
+    (list, p) =>
+      "only" in p
+        ? list.map((c) => ({ ...c, shown: c.id === p.only }))
+        : list.map((c) => (c.id === p.id ? { ...c, ...(p.shown === undefined ? {} : { shown: p.shown }), ...(p.color ? { color: p.color } : {}) } : c)),
+    calendars,
+  );
+}
+
+function ListFrom({ week, patches, actions }: { week: Promise<CalendarWeek>; patches: Patch[]; actions: ListActions }) {
+  const data = use(week);
+  return <CalendarList calendars={applied(data.calendars, patches)} actions={actions} />;
+}
+
+function GridFrom({
+  week,
+  days,
+  today,
+  timeZone,
+  now,
+  patches,
+  taskDone,
+  onToggleTask,
+}: {
+  week: Promise<CalendarWeek>;
+  days: string[];
+  today: string;
+  timeZone: string;
+  now: string | null;
+  patches: Patch[];
+  taskDone: Record<string, boolean>;
+  onToggleTask: (task: WeekTask, done: boolean) => void;
+}) {
+  const data = use(week);
+  const calendars = applied(data.calendars, patches);
+  const byId = new Map(calendars.map((c) => [c.id, c]));
+  const shown = (id: CalendarId) => byId.get(id)?.shown ?? false;
+  // While another week loads, its days draw empty rather than under this week's events.
+  const current = data.days[0] === days[0];
+  const items = current
+    ? {
+        events: data.events.filter((e) => shown(e.calendar)),
+        busy: data.busy.filter((b) => shown(b.calendar)),
+        tasks: shown("tasks") ? data.tasks.map((t) => (t.id in taskDone ? { ...t, done: taskDone[t.id]! } : t)) : [],
+      }
+    : null;
+  return (
+    <WeekGrid
+      days={days}
+      today={today}
+      timeZone={timeZone}
+      now={now ?? data.now}
+      items={items}
+      colorOf={(id) => byId.get(id)?.color ?? "blue"}
+      taskColor={byId.get("tasks")?.color ?? "slate"}
+      onToggleTask={onToggleTask}
+    />
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div className="grid gap-2 px-2" aria-hidden>
+      <Skeleton className="h-3 w-24" />
+      {Array.from({ length: 4 }, (_, i) => (
+        <Skeleton key={i} className="h-5 w-full" />
+      ))}
+    </div>
+  );
+}

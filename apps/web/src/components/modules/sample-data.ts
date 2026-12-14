@@ -287,29 +287,6 @@ export const PAYMENTS: { number: string; client: string; amount: string; status:
   { number: "INV-0139", client: "Brightwater Foods", amount: "$3,150.00", status: "paid", note: "Paid Nov 19 by card" },
 ];
 
-// ── Calendar ─────────────────────────────────────────────────────────────────
-
-export type EventKind = "court" | "deadline" | "meeting" | "consultation";
-
-/** December 2026. Day numbers; the month starts on a Tuesday. */
-export const CALENDAR_EVENTS: { day: number; time: string; title: string; kind: EventKind; matter: string }[] = [
-  { day: 3, time: "11:00 AM", title: "Consultation: Mira Castell", kind: "consultation", matter: "New inquiry" },
-  { day: 8, time: "9:30 AM", title: "Hearing on motion to dismiss", kind: "court", matter: MATTERS.acmeBeta.name },
-  { day: 11, time: "5:00 PM", title: "Reply brief due", kind: "deadline", matter: MATTERS.acmeBeta.name },
-  { day: 15, time: "2:00 PM", title: "Renewal call with Acme", kind: "meeting", matter: MATTERS.acmeLease.name },
-  { day: 17, time: "10:00 AM", title: "Deposition of Jordan Park", kind: "court", matter: MATTERS.acmeBeta.name },
-  { day: 22, time: "5:00 PM", title: "Estate inventory due", kind: "deadline", matter: MATTERS.harlow.name },
-];
-
-export const BOOKING = {
-  title: "Consultation with Dana Okafor",
-  link: "marrowlisle.spector.example/book/dana",
-  length: "30 minutes",
-  hours: "Mon to Thu, 9:00 AM to 4:00 PM",
-  buffer: "15 minutes between calls",
-  slots: ["Tue, Dec 8, 2:00 PM", "Wed, Dec 9, 10:30 AM", "Thu, Dec 10, 3:00 PM"],
-};
-
 // ── Email ────────────────────────────────────────────────────────────────────
 
 export const MAILBOX = [

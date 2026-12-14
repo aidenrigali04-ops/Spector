@@ -189,7 +189,10 @@ Booking pages and portal sharing (Phase 3), the court-rule engine, time capture 
   - `tasks`: the viewer's open tasks due in the range, when Tasks is shown.
   - `calendars`: the list, with defaults (me, deadlines and tasks shown; colleagues hidden; matters as added).
   - `timeZone`, `now`.
-- Server actions: `setCalendarShown(calendar, shown)`, `showOnly(calendar)`, `setCalendarColor(calendar, color)` and `addMatterCalendar(matterId)`.
+- Server actions: `setCalendarShown(calendar, shown)`, `showOnly(calendar)`, `setCalendarColor(calendar, color)`, `addMatterCalendar(matterId)` and `removeMatterCalendar(matterId)` (a list you can add to needs a way out).
+- Core: `packages/core/src/calendar/{calendars,format}.ts`: the calendar ids, palette and defaults, and how times read ("9:30 – 10 AM", the gutter, the mini month's grid).
+- The calendar palette: `--color-cal-{blue,teal,green,amber,red,pink,violet,slate}` in light and dark, each at least 3:1 on paper (`lib/contrast.test.ts`), and a `calendar-busy` stripe.
+- Each event is drawn in one shown calendar's colour: Deadlines for a deadline, then yours, then its matter's, then its organizer's.
 
 **Behavior:**
 - **Header:** Today, previous and next, and the range ("December 6 – 12, 2026").
@@ -208,13 +211,15 @@ Booking pages and portal sharing (Phase 3), the court-rule engine, time capture 
   - Opens scrolled to 8 AM.
 - **Keys:** t, j or k, and the arrows.
 - **URL:** `?date=` keeps the week, so Back and a shared link work.
-- **Loading:** the frame and grid draw at once, and events stream in through `<Suspense>`.
+- **Loading:** the frame and grid draw at once, and events stream in through `<Suspense>`. Moving a week changes the heading and days at once; the old week's events never draw under the new days.
+- **Phone:** the list moves into a Calendars sheet; a day's events drop the icon and time and wrap their titles (Slice 5's day view is the phone's real view).
+- The static calendar screen and its sample data are gone; the keys are in the shortcuts sheet.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - PGlite: `calendarWeek` returns the week's events with names; Priya gets the walled event as busy only; a hidden calendar's events are left out; tasks appear only when Tasks is shown.
   - jsdom: the range heading; t, j and k move the week and the URL; a colleague's checkbox calls `setCalendarShown`; Display this only calls `showOnly`; a busy block has no title.
-- [ ] **Step 2: Run** them and see them fail. **Step 3: Implement.** **Step 4: Run** them, then demo on PGlite at 1440px and 390px.
-- [ ] **Step 5: Commit** `feat(web): the calendar's week grid, mini month and calendar list`.
+- [x] **Step 2: Run** them and see them fail. **Step 3: Implement.** **Step 4: Run** them, then demo on PGlite at 1440px and 390px.
+- [x] **Step 5: Commit** `feat(web): the calendar's week grid, mini month and calendar list`.
 
 ### Task 5: The event card
 

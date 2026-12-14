@@ -56,6 +56,15 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: [["⇧", "←"], ["⇧", "→"]], does: "Move the matter one stage" },
     ],
   },
+  {
+    title: "Calendar",
+    where: (path) => path === "/calendar",
+    items: [
+      { keys: [["T"]], does: "Today" },
+      { keys: [["J"], ["→"]], does: "Next week" },
+      { keys: [["K"], ["←"]], does: "Previous week" },
+    ],
+  },
 ];
 
 /** The page's own group first, then Anywhere, then the rest as listed. */
