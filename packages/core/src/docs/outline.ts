@@ -35,13 +35,11 @@ function levelOf(node: DocJSON): OutlineLevel | null {
  */
 export function outlineOf(content: DocJSON): OutlineItem[] {
   const items: OutlineItem[] = [];
-  // Each heading's number, in document order: the outline meets the headings in the same order.
-  const labels = parseScheme(content.attrs?.headingNumbering)
-    ? numberDocument(content)
-        .filter((block) => block.kind === "heading")
-        .map((block) => block.label)
-    : [];
-  let heading = 0;
+  // Each numbered heading's number, by its node (a heading in a table cell has none).
+  const labels = new Map<DocJSON, string>();
+  if (parseScheme(content.attrs?.headingNumbering))
+    for (const block of numberDocument(content))
+      if (block.kind === "heading") labels.set(block.at, block.label);
   let index = 0;
   const visit = (node: DocJSON) => {
     if (!TEXT_BLOCK_TYPES.has(node.type ?? "")) {
@@ -50,7 +48,7 @@ export function outlineOf(content: DocJSON): OutlineItem[] {
     }
     const level = levelOf(node);
     if (level !== null) {
-      const label = node.type === "heading" ? labels[heading++] : undefined;
+      const label = labels.get(node);
       const text = inlineText(node).replace(/\s+/g, " ").trim();
       if (text) items.push(label ? { level, text, index, label } : { level, text, index });
     }

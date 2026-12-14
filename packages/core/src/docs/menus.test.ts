@@ -8,6 +8,7 @@ import {
   type MenuId,
 } from "./menus";
 import { NUMBERING_SCHEMES } from "./numbering";
+import { STYLE_IDS } from "./styles";
 import { SHORTCUTS, matchShortcut, parseKeys, shortcut, type KeyLike } from "./shortcuts";
 
 /*
@@ -81,6 +82,7 @@ describe("the menus", () => {
     expect(outline(menu("insert").items)).toEqual([
       "link",
       "—",
+      "table",
       "horizontal_line",
       "page_break",
       "—",
@@ -118,12 +120,12 @@ describe("the menus", () => {
       },
       {
         "Paragraph styles": [
-          "style.normal",
-          "style.title",
-          "style.subtitle",
-          "style.heading1",
-          "style.heading2",
-          "style.heading3",
+          { "Normal text": ["style_apply.normal", "style_update.normal"] },
+          { Title: ["style_apply.title", "style_update.title"] },
+          { Subtitle: ["style_apply.subtitle", "style_update.subtitle"] },
+          { "Heading 1": ["style_apply.heading1", "style_update.heading1"] },
+          { "Heading 2": ["style_apply.heading2", "style_update.heading2"] },
+          { "Heading 3": ["style_apply.heading3", "style_update.heading3"] },
           "—",
           {
             "Heading numbering": [
@@ -133,6 +135,9 @@ describe("the menus", () => {
               "heading_numbering.multilevel",
               "heading_numbering.outline",
             ],
+          },
+          {
+            Options: ["styles.save_firm_defaults", "styles.use_firm_defaults", "styles.reset"],
           },
         ],
       },
@@ -172,6 +177,23 @@ describe("the menus", () => {
           "numbering.continue",
         ],
       },
+      {
+        Table: [
+          "table.insert_row_above",
+          "table.insert_row_below",
+          "table.insert_column_left",
+          "table.insert_column_right",
+          "—",
+          "table.delete_row",
+          "table.delete_column",
+          "table.delete_table",
+          "—",
+          "table.merge_cells",
+          "table.unmerge_cells",
+          "—",
+          "table.header_row",
+        ],
+      },
       "—",
       "clear_formatting",
     ]);
@@ -197,10 +219,16 @@ describe("the menus", () => {
       .flatMap((e) => ("items" in e ? [e.label] : []));
     expect(names).toContain(shortcut("special_characters").label);
     expect(names).toContain(shortcut("line_spacing").label);
+    expect(names).toContain(shortcut("table").label);
     const inner = menu("format").items.flatMap((e) =>
       "items" in e ? e.items.flatMap((i) => ("items" in i ? [i.label] : [])) : [],
     );
-    expect(inner).toEqual([shortcut("heading_numbering").label, shortcut("list.numbered").label]);
+    expect(inner).toEqual([
+      ...STYLE_IDS.map((id) => shortcut(`style.${id}`).label),
+      shortcut("heading_numbering").label,
+      "Options",
+      shortcut("list.numbered").label,
+    ]);
   });
 
   it("call each numbering scheme by its sample, as Google Docs does", () => {

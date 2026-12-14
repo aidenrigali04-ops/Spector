@@ -233,6 +233,8 @@ export interface NumberingTree<Node, At> {
 const ORDERED_LIST = "orderedList";
 const LIST_ITEM = "listItem";
 const HEADING = "heading";
+/** A table's cells: each numbers on its own (below). */
+const CELLS = new Set(["tableCell", "tableHeader"]);
 
 /** Every numbered block of a document, in document order, with its label. */
 export function numberTree<Node, At>(
@@ -246,12 +248,27 @@ export function numberTree<Node, At>(
   // The lists in the headings' scheme under the last numbered heading: its counters, and theirs.
   let section: { prefix: number[]; counters: number[] } | null = null;
   // Where each scheme's last list of its own left off, for a list that continues it.
-  const last = new Map<NumberingScheme, number[]>();
+  let last = new Map<NumberingScheme, number[]>();
+  // How many table cells the walk is inside.
+  let cells = 0;
 
   const visit = (node: Node, at: At): void => {
     const type = tree.type(node);
+    if (type && CELLS.has(type)) {
+      // A cell's lists number on their own: no heading's section reaches in, no sequence runs into a
+      // cell or out of one, and after the table everything goes on as if it weren't there. A heading
+      // in a cell isn't numbered.
+      const outside = { section, last };
+      section = null;
+      last = new Map();
+      cells++;
+      tree.children(node, at, visit);
+      cells--;
+      ({ section, last } = outside);
+      return;
+    }
     if (type === HEADING) {
-      if (!headingScheme) return;
+      if (!headingScheme || cells > 0) return;
       const level = headingLevelOf(tree.attr(node, "level"));
       // The lists under the last heading went on in its sequence: this heading goes on from them.
       if (section) headingCounters.splice(0, Infinity, ...section.prefix, ...section.counters);

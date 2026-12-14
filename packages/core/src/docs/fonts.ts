@@ -1,8 +1,8 @@
 /*
- * The fonts and colors the toolbar offers. Fonts: Google Docs' everyday list, kept to what renders
- * with nothing new to load: the app's own two (Source Serif 4 is the page's font, so choosing it
- * takes any other font off) and the fonts every computer has. Colors: Google Docs' palette, by its
- * names.
+ * The fonts and colors the toolbar offers, and the only ones a paragraph style may hold (styles.ts).
+ * Fonts: Google Docs' everyday list, kept to what renders with nothing new to load: the app's own two
+ * (Source Serif 4 is the page's font, so choosing it takes any other font off) and the fonts every
+ * computer has. Colors: Google Docs' palette, by its names.
  */
 
 export interface DocFont {

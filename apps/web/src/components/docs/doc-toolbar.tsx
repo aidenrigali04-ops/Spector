@@ -1,11 +1,13 @@
 "use client";
 
 import {
+  FONTS,
   NUMBERING_SCHEMES,
   STYLE_SIZES,
   TOOLBAR_GROUPS,
   ZOOM_LEVELS,
   ariaKeyShortcuts,
+  fontLabel,
   keysFor,
   shortcut,
   zoomLabel,
@@ -71,7 +73,6 @@ import {
 import { TOOLBAR_PILL, TOOLBAR_STRIP } from "./doc-page";
 import { LINE_SPACINGS, type LineSpacing } from "./extensions/line-spacing";
 import { currentListScheme } from "./extensions/numbering";
-import { FONTS, fontLabel } from "./fonts";
 import { detectPlatform } from "./platform";
 import {
   ArrowMenuTool,

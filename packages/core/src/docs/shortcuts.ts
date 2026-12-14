@@ -35,6 +35,11 @@ export interface Shortcut {
   keys: ShortcutKeys | null;
   /** Where the shortcut list shows it. */
   group: ShortcutGroup;
+  /**
+   * Another command whose keys this one shows in a menu, because it does the same: Apply "Heading 1"
+   * shows ⌘⌥1. The keys stay the other command's, so a press and the shortcut list name it once.
+   */
+  showsKeysOf?: string;
 }
 
 const k = (mac: string, other: string): ShortcutKeys => ({ mac, other });
@@ -91,6 +96,7 @@ const TABLE = [
   { id: "delete", label: "Delete", keys: null, group: "Common actions" },
   { id: "paint_format", label: "Paint format", keys: null, group: "Common actions" },
   { id: "page_setup", label: "Page setup", keys: null, group: "Common actions" },
+  { id: "table", label: "Table", keys: null, group: "Common actions" },
   { id: "horizontal_line", label: "Horizontal line", keys: null, group: "Common actions" },
   { id: "insert_date", label: "Date", keys: null, group: "Common actions" },
   { id: "smart_chips", label: "Smart chips", keys: null, group: "Common actions" },
@@ -203,6 +209,99 @@ const TABLE = [
     keys: k("⌘⌥3", "Ctrl+Alt+3"),
     group: "Paragraph formatting",
   },
+  // Format > Paragraph styles > each style: Apply it, or Update it to match the selected text.
+  {
+    id: "style_apply.normal",
+    label: 'Apply "Normal text"',
+    keys: null,
+    group: "Paragraph formatting",
+    showsKeysOf: "style.normal",
+  },
+  {
+    id: "style_update.normal",
+    label: 'Update "Normal text" to match',
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "style_apply.title",
+    label: 'Apply "Title"',
+    keys: null,
+    group: "Paragraph formatting",
+    showsKeysOf: "style.title",
+  },
+  {
+    id: "style_update.title",
+    label: 'Update "Title" to match',
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "style_apply.subtitle",
+    label: 'Apply "Subtitle"',
+    keys: null,
+    group: "Paragraph formatting",
+    showsKeysOf: "style.subtitle",
+  },
+  {
+    id: "style_update.subtitle",
+    label: 'Update "Subtitle" to match',
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "style_apply.heading1",
+    label: 'Apply "Heading 1"',
+    keys: null,
+    group: "Paragraph formatting",
+    showsKeysOf: "style.heading1",
+  },
+  {
+    id: "style_update.heading1",
+    label: 'Update "Heading 1" to match',
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "style_apply.heading2",
+    label: 'Apply "Heading 2"',
+    keys: null,
+    group: "Paragraph formatting",
+    showsKeysOf: "style.heading2",
+  },
+  {
+    id: "style_update.heading2",
+    label: 'Update "Heading 2" to match',
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "style_apply.heading3",
+    label: 'Apply "Heading 3"',
+    keys: null,
+    group: "Paragraph formatting",
+    showsKeysOf: "style.heading3",
+  },
+  {
+    id: "style_update.heading3",
+    label: 'Update "Heading 3" to match',
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  // Format > Paragraph styles > Options.
+  {
+    id: "styles.save_firm_defaults",
+    label: "Save as the firm's default styles",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "styles.use_firm_defaults",
+    label: "Use the firm's default styles",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  { id: "styles.reset", label: "Reset styles", keys: null, group: "Paragraph formatting" },
   // Format > Paragraph styles > Heading numbering: off, or a scheme, each called by its sample.
   {
     id: "heading_numbering",
@@ -310,6 +409,37 @@ const TABLE = [
     keys: null,
     group: "Paragraph formatting",
   },
+  // Format > Table (Insert > Table is its grid picker).
+  {
+    id: "table.insert_row_above",
+    label: "Insert row above",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "table.insert_row_below",
+    label: "Insert row below",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "table.insert_column_left",
+    label: "Insert column left",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "table.insert_column_right",
+    label: "Insert column right",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  { id: "table.delete_row", label: "Delete row", keys: null, group: "Paragraph formatting" },
+  { id: "table.delete_column", label: "Delete column", keys: null, group: "Paragraph formatting" },
+  { id: "table.delete_table", label: "Delete table", keys: null, group: "Paragraph formatting" },
+  { id: "table.merge_cells", label: "Merge cells", keys: null, group: "Paragraph formatting" },
+  { id: "table.unmerge_cells", label: "Unmerge cells", keys: null, group: "Paragraph formatting" },
+  { id: "table.header_row", label: "Header row", keys: null, group: "Paragraph formatting" },
   {
     id: "indent.decrease",
     label: "Decrease indent",
@@ -360,7 +490,9 @@ export function shortcut(id: ShortcutId): Shortcut & { id: ShortcutId } {
 
 /** The keys as this platform writes them ("⌘B", "Ctrl+B"), or null when the command has none. */
 export function keysFor(id: ShortcutId, platform: Platform): string | null {
-  return shortcut(id).keys?.[platform] ?? null;
+  const s: Shortcut = shortcut(id);
+  const keys = s.keys ?? (s.showsKeysOf ? BY_ID.get(s.showsKeysOf)?.keys : null);
+  return keys?.[platform] ?? null;
 }
 
 /** A key combination, read from how the table writes it. */
