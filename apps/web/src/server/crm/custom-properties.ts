@@ -1,5 +1,5 @@
 import "server-only";
-import { customColumns, customKey, type ColumnSpec, type CustomProperty } from "@spector/core";
+import { customColumns, customKey, customName, type ColumnSpec, type CustomProperty } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, row, rows } from "@/server/sql";
@@ -37,6 +37,45 @@ export const firmProperties = cache(async (object: RecordObject): Promise<Proper
  *  held to ^[a-z][a-z0-9_]{0,39}$ by the database and by customKey, so it can't leave the literal naming it. */
 export function customValuesSql(keys: readonly string[]): string {
   return keys.length ? `jsonb_build_object(${keys.map((k) => `'${k}', properties -> '${k}'`).join(", ")}) as custom` : "'{}'::jsonb as custom";
+}
+
+/** An option's value, as the database holds it (`^[a-z0-9][a-z0-9_]{0,59}$`): safe inside a quoted literal. */
+const OPTION_VALUE = /^[a-z0-9][a-z0-9_]{0,59}$/;
+
+/**
+ * How a live property's values sort, as SQL over an index row's `properties`. Text sorts folded, as names do; numbers
+ * and money by value; a date as its day; a choice in its options' order, archived ones in their places; a person by
+ * their name, as the firm's people read. Anything that isn't a value of its type sorts as empty.
+ */
+function customSortSql(def: Pick<CustomProperty, "key" | "type" | "options">): string {
+  const value = `properties ->> '${def.key}'`;
+  switch (def.type) {
+    case "text":
+      return `private.fold(${value})`;
+    case "number":
+    case "money":
+      return `case when jsonb_typeof(properties -> '${def.key}') = 'number' then (${value})::numeric end`;
+    case "date":
+      return `case when ${value} ~ '^\\d{4}-\\d{2}-\\d{2}$' then ${value} collate "C" end`;
+    case "choice": {
+      const values = def.options.map((o) => o.value).filter((v) => OPTION_VALUE.test(v));
+      return values.length ? `array_position(array[${values.map((v) => `'${v}'`).join(", ")}]::text[], ${value})` : "null::int";
+    }
+    case "person":
+      return `case when ${value} ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+        (select private.fold(coalesce(nullif(p.display_name, ''), p.email)) from public.profiles p where p.id = (${value})::uuid) end`;
+  }
+}
+
+/**
+ * How each of the firm's own properties in a sort orders, by its name in the address ("properties.tier"): the live
+ * ones of this kind alone. A sort on one archived since, or one the firm doesn't have, isn't in it, so it sorts nothing.
+ */
+export async function customOrderSql(q: Queryable, viewer: Viewer, object: RecordObject, sort: readonly { key: string }[]): Promise<ReadonlyMap<string, string>> {
+  const asked = new Set(sort.map((s) => customKey(s.key)).filter((k): k is string => k !== null));
+  if (!asked.size) return new Map();
+  const live = (await propertiesIn(q, viewer, object)).filter((d) => !d.archived && asked.has(d.key) && customKey(customName(d.key)) === d.key);
+  return new Map(live.map((d) => [customName(d.key), customSortSql(d)]));
 }
 
 /**

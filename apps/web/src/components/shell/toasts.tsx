@@ -26,9 +26,10 @@ const UNDO_MS = 5000;
 /** Where a key press is someone typing, or choosing in a list or menu, rather than a shortcut. */
 const busyTarget = (target: EventTarget | null) =>
   target instanceof Element &&
-  target.closest(
-    "input, textarea, select, [contenteditable='true'], [role='textbox'], [role='listbox'], [role='menu'], [role='dialog']",
-  ) !== null;
+  ((target instanceof HTMLElement && target.isContentEditable) ||
+    target.closest(
+      "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], [role='listbox'], [role='menu'], [role='dialog']",
+    ) !== null);
 
 /**
  * Quiet confirmations at the bottom of the screen. They never carry the only copy of anything

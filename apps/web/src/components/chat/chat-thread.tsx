@@ -35,6 +35,7 @@ import { peekHandOff, removeChatDocument, startChat, StartChatError, takeHandOff
 import { emptyRunView, type CitationView, type RecallSource, type RunView } from "@spector/core";
 import { RotateCcw } from "lucide-react";
 import Link from "next/link";
+import { cn } from "@/lib/cn";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 
@@ -439,6 +440,15 @@ function ChatTurn({
       !turn.error &&
       !reply.interrupted ? (
         <AnswerFeedback key={reply.messageId} chatId={chatId} messageId={reply.messageId} />
+      ) : null}
+      {/* The answer's Defense Report: each statement with its source, check and status, to print or copy. */}
+      {chatId && reply.kind === "answer" && reply.final && reply.messageId && !turn.error ? (
+        <Link
+          href={`/chats/${encodeURIComponent(chatId)}/report/${encodeURIComponent(reply.messageId)}`}
+          className={cn("tap-target self-start text-sm text-muted underline decoration-current/40 underline-offset-4", FOCUS_RING)}
+        >
+          Defense Report
+        </Link>
       ) : null}
       {onPick && reply.kind === "answer" && reply.final && !turn.error && !reply.interrupted && turn.suggestions?.length ? (
         <NextPrompts suggestions={turn.suggestions} onPick={onPick} />

@@ -113,22 +113,22 @@ export function ClientRecordView({
   const layout = (
     <RecordFrame
       banner={client.deleted ? <DeletedBanner target={{ object: "client", id: client.id }} name={client.name} deleted={client.deleted} now={now} timeZone={timeZone} onRestored={reread} /> : null}
-      side={
-        <>
-          <Identity
-            client={client}
-            choices={known}
-            timeZone={timeZone}
-            taskContext={taskContext}
-            following={record.following}
-            matterCount={matters.length}
-            readOnly={readOnly}
-            onSaved={reread}
-          />
-          <Section title="About this client">
-            <About client={client} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
-          </Section>
-        </>
+      identity={
+        <Identity
+          client={client}
+          choices={known}
+          timeZone={timeZone}
+          taskContext={taskContext}
+          following={record.following}
+          matterCount={matters.length}
+          readOnly={readOnly}
+          onSaved={reread}
+        />
+      }
+      details={
+        <Section title="About this client">
+          <About client={client} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+        </Section>
       }
       connected={connected}
     >

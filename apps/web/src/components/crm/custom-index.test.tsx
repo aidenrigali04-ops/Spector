@@ -13,8 +13,16 @@ import { TooltipProvider } from "@/components/ui";
 const saveProperty = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(paper)/(app)/clients/property-actions", () => ({ saveProperty }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }) }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 
 const { FirmPropertiesProvider, useBulkProperties, useCustomCells, useCustomTable, useFilterProperties } = await import("./custom-index");
+const { IndexTable } = await import("./index-table");
 
 const def = (p: Partial<CustomProperty> & Pick<CustomProperty, "key" | "label" | "type">): CustomProperty => ({
   id: `def-${p.key}`,
@@ -58,14 +66,14 @@ afterEach(() => {
   container.remove();
 });
 
-function render(node: React.ReactNode) {
+function render(node: React.ReactNode, defs: CustomProperty[] = [tier, partner, fax]) {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   act(() =>
     root.render(
       <TooltipProvider>
-        <FirmPropertiesProvider defs={[tier, partner, fax]} members={MEMBERS}>
+        <FirmPropertiesProvider defs={defs} members={MEMBERS}>
           {node}
         </FirmPropertiesProvider>
       </TooltipProvider>,
@@ -121,6 +129,39 @@ describe("a firm's own properties in an index", () => {
     expect(jo!.querySelector('[data-key="tier"]')!.textContent).toBe("—");
     // Each value edits where it is, named for its row.
     expect(acme!.querySelector('[data-key="tier"] button')?.getAttribute("aria-label")).toMatch(/Tier.*Acme Corp|Acme Corp.*Tier/);
+  });
+
+  it("sort from their headers: a choice A to Z first, money largest first, and Shift adds one as the second sort", () => {
+    const fee = def({ key: "fee", label: "Fee cap", type: "money" });
+    const onSort = vi.fn();
+    function Table() {
+      const cells = useCustomCells<Row>("client", (r) => r.name, "America/New_York");
+      return (
+        <IndexTable<Row>
+          label="Clients"
+          rows={ROWS}
+          name={{ header: "Name", width: 240, render: (r) => r.name, text: (r) => r.name, href: (r) => `/clients/${r.id}` }}
+          columns={[
+            { key: "properties.tier", header: "Tier", width: 160, ...cells["properties.tier"]! },
+            { key: "properties.fee", header: "Fee cap", width: 160, ...cells["properties.fee"]! },
+          ]}
+          sort={[{ key: "name", dir: "asc" }]}
+          onSort={onSort}
+          selected={new Set()}
+          onSelectedChange={() => {}}
+          onPreview={() => {}}
+        />
+      );
+    }
+    render(<Table />, [tier, fee]);
+    const header = (label: string) => [...container.querySelectorAll<HTMLButtonElement>("th button")].find((b) => b.textContent?.startsWith(label))!;
+    act(() => header("Tier").click());
+    expect(onSort).toHaveBeenLastCalledWith([{ key: "properties.tier", dir: "asc" }]);
+    act(() => header("Fee cap").dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })));
+    expect(onSort).toHaveBeenLastCalledWith([
+      { key: "name", dir: "asc" },
+      { key: "properties.fee", dir: "desc" },
+    ]);
   });
 
   it("are offered to bulk Edit with their live options and Not set, a person as anyone at the firm", () => {

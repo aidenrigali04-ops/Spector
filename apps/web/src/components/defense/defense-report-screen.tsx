@@ -1,0 +1,63 @@
+import { connection } from "next/server";
+import { notFound } from "next/navigation";
+import { chatWorkPurposes, getConversation, isUuid, listFacts } from "@spector/db";
+import { chatOn } from "@/lib/chat-server";
+import { firmDbFromEnv } from "@/lib/db";
+import { answerWork, buildDefenseReport, START_GRACE_MS } from "@/lib/defense-report";
+import { siteUrl } from "@/lib/env";
+import { errorSummary } from "@/lib/error-summary";
+import { currentMember } from "@/lib/member";
+import { DefenseReportView } from "./defense-report-view";
+
+type Env = Record<string, string | undefined>;
+
+const latest = (a: string, b: string | undefined) => (b !== undefined && Date.parse(b) > Date.parse(a) ? b : a);
+
+/**
+ * `/chats/<id>/report/<messageId>` (server, request-time): a member, then the chat as they may read it, then the
+ * answer in it. A visitor, an unknown id, a chat they can't read (another member's, or behind a matter's wall) and
+ * a message that isn't an answer all read the same: not found. The AI used is the work log's rows for this chat
+ * from the question until the next one (`answerWork`): for a chat shared with the member too, as times and
+ * purposes only (`chatWorkPurposes`).
+ */
+export async function DefenseReportScreen({ params, env = process.env }: { params: Promise<{ id: string; messageId: string }>; env?: Env }) {
+  await connection();
+  if (!chatOn(env)) notFound();
+  const member = await currentMember();
+  if (!member) notFound();
+  const { id, messageId } = await params;
+  if (!isUuid(id) || !isUuid(messageId)) notFound();
+  const db = await firmDbFromEnv(env);
+  if (!db) notFound();
+  const chat = await getConversation(db, member, id);
+  if (!chat) notFound();
+  const at = chat.messages.findIndex((m) => m.id === messageId && m.role === "assistant");
+  if (at < 0) notFound();
+  const asked = chat.messages.slice(0, at).findLast((m) => m.role === "user");
+  const next = chat.messages.slice(at + 1).find((m) => m.role === "user");
+  const question = (asked?.content as { text?: unknown } | undefined)?.text;
+  // A call's time is when it started, and reading the question can start before the question is saved: so the
+  // window opens a little before it, never before the message ahead of it.
+  const before = asked ? chat.messages[chat.messages.indexOf(asked) - 1] : undefined;
+  const since = asked ? latest(new Date(Date.parse(asked.createdAt) - START_GRACE_MS).toISOString(), before?.createdAt) : undefined;
+
+  const [facts, work] = await Promise.all([
+    chat.matterId ? listFacts(db, member, chat.matterId).catch(() => []) : [],
+    // A failed read is said as one, never as "no AI calls" (the chat itself was readable just above).
+    chatWorkPurposes(db, member, id, { ...(since ? { since } : {}), ...(next ? { until: next.createdAt } : {}) }).catch((err: unknown) => {
+      console.error("Reading a chat's AI calls for its Defense Report failed", errorSummary(err));
+      return null;
+    }),
+  ]);
+  const report = buildDefenseReport({
+    question: typeof question === "string" ? question : "",
+    matterName: chat.matterName,
+    askedAt: asked?.createdAt ?? null,
+    content: chat.messages[at]!.content,
+    facts,
+    work: work === null ? null : answerWork(work, asked?.createdAt ?? null, next?.createdAt ?? null),
+    origin: siteUrl(env) ?? "",
+  });
+  if (!report) notFound();
+  return <DefenseReportView report={report} chatId={id} />;
+}

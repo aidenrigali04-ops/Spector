@@ -39,6 +39,8 @@ const HEAD = "sticky top-0 h-9 border-b border-line bg-paper px-3 text-left text
 const EDGE =
   "after:pointer-events-none after:absolute after:inset-y-0 after:-right-3 after:w-3 after:opacity-0 after:shadow-[inset_6px_0_6px_-6px_rgb(14_20_34/0.14)] after:transition-opacity group-data-[scrolled]/table:after:opacity-100";
 const SELECT_WIDTH = 40;
+/** On a phone the table is a list: the name, with its facts under it (PhoneFacts), and nothing else. */
+const PHONE_HIDDEN = "max-sm:hidden";
 /** The last cell's least width: room for Edit columns. Wider when the columns leave room. */
 const END_WIDTH = 48;
 /** A step of the arrow keys on a header's edge. */
@@ -46,9 +48,11 @@ const RESIZE_STEP = 16;
 
 /**
  * The index table. The header row and the first columns (select, an optional lead column such as a
- * matter's number, and the name) stay in place while the rest scrolls under them. As in HubSpot, a name is a link to the record and Preview beside it
- * opens the panel. Keys: j and k (or the arrows) move, x selects, Space previews, Enter opens the
- * record. With the preview open, moving follows along in it.
+ * matter's number, and the name) stay in place while the rest scrolls under them. As in HubSpot, a
+ * name is a link to the record and Preview beside it opens the panel. Keys: j and k (or the arrows)
+ * move, x selects, Space previews, Enter opens the record. With the preview open, moving follows along
+ * in it. On a phone (a window under 640px) it's a list of 56-pixel rows: the name and two facts, no
+ * checkboxes or Preview, and the header kept so a column still sorts.
  */
 export function IndexTable<R extends { id: string }>({
   label,
@@ -195,10 +199,10 @@ export function IndexTable<R extends { id: string }>({
       data-scrolled={scrolled || undefined}
       className="group/table scroll-quiet @container min-h-0 flex-1 overflow-auto"
     >
-      <table aria-label={label} aria-busy={pending || undefined} style={{ width, minWidth: "100%" }} className="table-fixed border-separate border-spacing-0">
+      <table aria-label={label} aria-busy={pending || undefined} style={{ width, minWidth: "100%" }} className="table-fixed border-separate border-spacing-0 max-sm:w-full!">
         <thead>
           <tr>
-            <th scope="col" style={{ width: SELECT_WIDTH }} className={clsx(HEAD, "left-0 z-[4] pr-0 pl-4")}>
+            <th scope="col" style={{ width: SELECT_WIDTH }} className={clsx(HEAD, PHONE_HIDDEN, "left-0 z-[4] pr-0 pl-4")}>
               <Checkbox
                 aria-label="Select all on this page"
                 data-select-all
@@ -217,7 +221,7 @@ export function IndexTable<R extends { id: string }>({
                 sort={sort}
                 onSort={onHeaderSort}
                 resize={resizer(lead.key, lead.header, lead.width)}
-                className="z-[4]"
+                className={clsx("z-[4]", PHONE_HIDDEN)}
               />
             ) : null}
             <SortHeader
@@ -228,7 +232,7 @@ export function IndexTable<R extends { id: string }>({
               sort={sort}
               onSort={onHeaderSort}
               resize={resizer("name", name.header, name.width)}
-              className={clsx("z-[4]", EDGE)}
+              className={clsx("z-[4] max-sm:left-0! max-sm:w-auto! max-sm:pl-4", EDGE)}
             />
             {sizedColumns.map((c) => (
               <SortHeader
@@ -240,11 +244,11 @@ export function IndexTable<R extends { id: string }>({
                 sort={sort}
                 onSort={onHeaderSort}
                 resize={resizer(c.key, c.header, columns.find((k) => k.key === c.key)!.width)}
-                className="z-[3]"
+                className={clsx("z-[3]", PHONE_HIDDEN)}
               />
             ))}
             {end ? (
-              <th scope="col" className={clsx(HEAD, "z-[3] py-0 pr-2 pl-1")}>
+              <th scope="col" className={clsx(HEAD, PHONE_HIDDEN, "z-[3] py-0 pr-2 pl-1")}>
                 {end}
               </th>
             ) : null}
@@ -273,15 +277,15 @@ export function IndexTable<R extends { id: string }>({
                     onFocus={() => setActive(i)}
                     className={ROW}
                   >
-                    <td className={clsx(CELL, "sticky left-0 z-[2] pr-0 pl-4 group-data-[open]/row:shadow-[inset_2px_0_0_var(--cta)]")}>
+                    <td className={clsx(CELL, PHONE_HIDDEN, "sticky left-0 z-[2] pr-0 pl-4 group-data-[open]/row:shadow-[inset_2px_0_0_var(--cta)]")}>
                       <Checkbox aria-label={`Select ${text}`} checked={isSelected} tabIndex={isActive ? 0 : -1} onCheckedChange={() => toggle(row.id)} />
                     </td>
                     {lead ? (
-                      <td data-col={lead.key} style={{ left: SELECT_WIDTH }} className={clsx(CELL, DATA, "sticky z-[2] text-ink-2", lead.align === "right" && "text-right tabular-nums")}>
+                      <td data-col={lead.key} style={{ left: SELECT_WIDTH }} className={clsx(CELL, DATA, PHONE_HIDDEN, "sticky z-[2] text-ink-2", lead.align === "right" && "text-right tabular-nums")}>
                         {lead.render(row)}
                       </td>
                     ) : null}
-                    <td data-col="name" style={{ left: nameLeft }} className={clsx(CELL, "sticky z-[2] py-0", EDGE)}>
+                    <td data-col="name" style={{ left: nameLeft }} className={clsx(CELL, "sticky z-[2] py-0 max-sm:left-0! max-sm:h-14 max-sm:pl-4", EDGE)}>
                       <Link
                         href={name.href(row)}
                         data-row-focus
@@ -292,7 +296,7 @@ export function IndexTable<R extends { id: string }>({
                           e.preventDefault();
                           onPreview(row);
                         }}
-                        className="flex h-10 w-full min-w-0 items-center rounded-sm text-left outline-offset-[-2px] hover:text-cta-ink hover:underline hover:decoration-cta-line hover:underline-offset-2"
+                        className="flex h-10 w-full min-w-0 items-center rounded-sm text-left outline-offset-[-2px] hover:text-cta-ink hover:underline hover:decoration-cta-line hover:underline-offset-2 max-sm:h-14 max-sm:hover:no-underline"
                       >
                         {name.render(row)}
                       </Link>
@@ -303,7 +307,7 @@ export function IndexTable<R extends { id: string }>({
                         tabIndex={isActive ? 0 : -1}
                         onClick={() => onPreview(row)}
                         className={clsx(
-                          "absolute top-1/2 right-2 h-6 -translate-y-1/2 rounded-sm border border-line bg-paper px-2 text-xs font-medium text-ink-2 shadow-xs transition-opacity duration-[var(--dur-fast)] hover:bg-surface hover:text-ink focus-visible:opacity-100",
+                          "absolute top-1/2 right-2 h-6 -translate-y-1/2 rounded-sm border border-line bg-paper px-2 text-xs font-medium text-ink-2 shadow-xs transition-opacity duration-[var(--dur-fast)] hover:bg-surface hover:text-ink focus-visible:opacity-100 max-sm:hidden",
                           isOpen ? "opacity-100" : "opacity-0 group-hover/row:opacity-100",
                         )}
                       >
@@ -311,11 +315,11 @@ export function IndexTable<R extends { id: string }>({
                       </button>
                     </td>
                     {columns.map((c) => (
-                      <td key={c.key} data-col={c.key} className={clsx(CELL, DATA, "group/cell text-ink-2", c.align === "right" && "text-right tabular-nums")}>
+                      <td key={c.key} data-col={c.key} className={clsx(CELL, DATA, PHONE_HIDDEN, "group/cell text-ink-2", c.align === "right" && "text-right tabular-nums")}>
                         {c.render(row)}
                       </td>
                     ))}
-                    {end ? <td aria-hidden className={CELL} /> : null}
+                    {end ? <td aria-hidden className={clsx(CELL, PHONE_HIDDEN)} /> : null}
                   </tr>
                 </RowContext.Provider>
               );

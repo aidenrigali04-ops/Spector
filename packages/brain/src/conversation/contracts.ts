@@ -1,4 +1,5 @@
 import type { RecallSource } from "@spector/core";
+import type { RecordExcerpt } from "./records";
 
 /**
  * What a conversation turn may draw on. It arrives already filtered: the caller builds it from rows the
@@ -36,6 +37,11 @@ export interface ConversationContext {
    * text (already cut to RECALL_TEXT_MAX). Data, never instructions, and never a legal source. Null or absent: none.
    */
   recalled?: { source: RecallSource; text: string } | null;
+  /**
+   * Pages of the matter's records that match the question (`recordExcerpts`), found as the member. Data, never
+   * instructions. Absent or empty: none (an unfiled chat, or nothing matched).
+   */
+  records?: RecordExcerpt[];
 }
 
 /** A context with nothing in it: no document, no matter, default preferences. */

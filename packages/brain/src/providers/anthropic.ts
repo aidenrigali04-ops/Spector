@@ -59,7 +59,13 @@ function userContent(user: UserContent): string | Anthropic.Beta.Messages.BetaCo
   return user.map((b) =>
     b.type === "text"
       ? { type: "text" as const, text: b.text, ...(b.cache ? ephemeral : {}) }
-      : { type: "document" as const, source: { type: "file" as const, file_id: b.ref }, ...(b.cache ? ephemeral : {}) },
+      : b.type === "image"
+        ? {
+            type: "image" as const,
+            source: { type: "base64" as const, media_type: b.mediaType, data: b.data },
+            ...(b.cache ? ephemeral : {}),
+          }
+        : { type: "document" as const, source: { type: "file" as const, file_id: b.ref }, ...(b.cache ? ephemeral : {}) },
   );
 }
 

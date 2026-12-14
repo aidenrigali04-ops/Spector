@@ -132,7 +132,8 @@ export function Shell({
       } else if (e.key === "/" && !mod && !e.altKey) {
         const target = e.target as HTMLElement | null;
         if (
-          !target?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")
+          !target?.isContentEditable &&
+          !target?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='dialog']")
         ) {
           e.preventDefault();
           document.getElementById("composer-input")?.focus({ preventScroll: true });

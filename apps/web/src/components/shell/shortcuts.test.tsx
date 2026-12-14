@@ -57,6 +57,25 @@ describe("Keyboard shortcuts", () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
+  it("doesn't open while typing in anything editable, however it's marked", () => {
+    const onOpen = vi.fn();
+    const container = mount(<KeyProbe onOpen={onOpen} />);
+    for (const value of ["", "true", "plaintext-only"]) {
+      const editor = document.createElement("div");
+      editor.setAttribute("contenteditable", value);
+      const inside = document.createElement("span");
+      editor.append(inside);
+      container.append(editor);
+      press(inside, { key: "?", shiftKey: true });
+    }
+    expect(onOpen).not.toHaveBeenCalled();
+    const off = document.createElement("div");
+    off.setAttribute("contenteditable", "false");
+    container.append(off);
+    press(off, { key: "?", shiftKey: true });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
   it("lists every group, with the page's own first", () => {
     pathname = "/clients";
     mount(<ShortcutsDialog open onOpenChange={() => {}} />);

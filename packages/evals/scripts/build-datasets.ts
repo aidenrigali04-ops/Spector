@@ -25,6 +25,10 @@
  * Treatment cases (`treatment.jsonl`) and the treatment searches' derived fixtures are built by
  * `writeTreatmentSet()` with no network: `-- --treatment` writes only those.
  *
+ * Record page-quality cases (`case-review.pages.jsonl`, track D slice 1) are built by `writeRecordPagesSet()` with
+ * no network: `-- --records` writes only that file. Each case is a mock record described page by page; the eval
+ * draws the PDF from it, so each page's label (blank, rotated, a repeat, legible or not) is true by construction.
+ *
  * Network discipline (controller rulings):
  * - CAP static data has no limit; requests are serial anyway.
  * - CourtListener: at most 40 requests per build (hard stop), at least 13 s apart, and citation lookups
@@ -1714,10 +1718,149 @@ export function writeTreatmentSet(): void {
   console.log(`Treatment: ${cases.length} cases written; ${derived} search fixtures derived.`);
 }
 
+// ───────────────────────────── record page quality (track D, slice 1) ─────────────────────────────
+
+type PageReading = { text: string; legibility: "clear" | "partial" | "illegible"; reason?: string } | "fail";
+type PageDraw =
+  | { kind: "text"; lines: string[]; x?: number; y?: number; rotate?: 0 | 90 | 180 | 270 }
+  | { kind: "blank" }
+  | { kind: "scan"; seed: number; reading: PageReading; rotate?: 0 | 90 | 180 | 270 };
+type PageQualityLabel = "ok" | "low_confidence" | "unreadable" | "blank" | "duplicate";
+interface RecordPageCase {
+  id: string;
+  labelBasis: "constructed";
+  source: string;
+  reviewed: true;
+  reviewer: string;
+  name: string;
+  /** Pages per verify request: small, so a repeat can fall in a later batch than the page it repeats. */
+  batchSize: number;
+  pages: (PageDraw & { copyOf?: number; expected: { quality: PageQualityLabel; rotation: 0 | 90 | 180 | 270; duplicateOf?: number } })[];
+}
+
+const ER_NOTE = [
+  "Emergency department note, 03/03/2026. Chief complaint: lower back pain after a rear-end collision.",
+  "Patient reports pain 7/10 radiating to the left leg. No loss of consciousness.",
+];
+const BILL = (n: number) => [`Itemized statement, line ${n}: CPT 99284 emergency visit, moderate severity.`, `Charge $1,${200 + n * 7}.00, adjusted $0.00, balance due $1,${200 + n * 7}.00.`];
+const CLEAR = (what: string): PageReading => ({ text: `${what} Assessment: lumbar strain. Plan: physical therapy twice weekly for six weeks.`, legibility: "clear" });
+
+/** One constructed page, with its label. A copy repeats an earlier page's drawing exactly. */
+function page(draw: PageDraw, expected: RecordPageCase["pages"][number]["expected"]): RecordPageCase["pages"][number] {
+  return { ...draw, expected };
+}
+
+export function buildRecordPageCases(): RecordPageCase[] {
+  const base = {
+    labelBasis: "constructed" as const,
+    source: "constructed: Spector record page-quality set (build-datasets.ts --records)",
+    reviewed: true as const,
+    reviewer: "construction-verified:constructed-pdf-pages",
+  };
+  const copy = (pages: RecordPageCase["pages"], of: number): RecordPageCase["pages"][number] => ({
+    ...pages[of - 1]!,
+    copyOf: of,
+    expected: { ...pages[of - 1]!.expected, quality: "duplicate", duplicateOf: of },
+  });
+  const er: RecordPageCase["pages"] = [
+    page({ kind: "text", lines: ER_NOTE }, { quality: "ok", rotation: 0 }),
+    page({ kind: "text", lines: ["Radiology report: lumbar spine X-ray, three views, no acute fracture seen."], rotate: 90 }, { quality: "ok", rotation: 90 }),
+    page({ kind: "blank" }, { quality: "blank", rotation: 0 }),
+  ];
+  er.push(copy(er, 1));
+  // The same words drawn elsewhere on the page: a different image, so not a repeat.
+  er.push(page({ kind: "text", lines: ER_NOTE, x: 90, y: 400 }, { quality: "ok", rotation: 0 }));
+  er.push(page({ kind: "text", lines: ["Discharge instructions: ice, rest, ibuprofen 600 mg as needed; follow up in one week."] }, { quality: "ok", rotation: 0 }));
+
+  const scans: RecordPageCase["pages"] = [
+    page({ kind: "scan", seed: 11, reading: CLEAR("Clinic visit 03/10/2026.") }, { quality: "ok", rotation: 0 }),
+    page({ kind: "scan", seed: 12, reading: { text: "Clinic visit 03/17/2026. Patient reports improvement, pain 4/10. Continue therapy.", legibility: "partial", reason: "The bottom third is faded." } }, { quality: "low_confidence", rotation: 0 }),
+    page({ kind: "scan", seed: 13, reading: { text: "", legibility: "illegible", reason: "The page is too faint to read." } }, { quality: "unreadable", rotation: 0 }),
+    page({ kind: "scan", seed: 14, reading: "fail" }, { quality: "unreadable", rotation: 0 }),
+    page({ kind: "scan", seed: 15, reading: { text: "Clinic visit 03/24/2026. Range of motion [illegible] degrees. Continue home exercises daily.", legibility: "clear" } }, { quality: "low_confidence", rotation: 0 }),
+    page({ kind: "blank" }, { quality: "blank", rotation: 0 }),
+    page({ kind: "scan", seed: 16, reading: { text: "Handwritten note, mostly illegible", legibility: "illegible" } }, { quality: "unreadable", rotation: 0 }),
+  ];
+
+  const billing: RecordPageCase["pages"] = [1, 2, 3, 4].map((n) => page({ kind: "text", lines: BILL(n) }, { quality: "ok", rotation: 0 }));
+  billing.push(copy(billing, 2)); // page 5 repeats page 2, a batch later
+  billing.push(page({ kind: "scan", seed: 21, reading: CLEAR("Physical therapy intake 03/12/2026.") }, { quality: "ok", rotation: 0 }));
+  billing.push(copy(billing, 6)); // a scanned page faxed twice
+  billing.push(page({ kind: "text", lines: BILL(9), rotate: 180 }, { quality: "ok", rotation: 180 }));
+  billing.push(page({ kind: "scan", seed: 22, reading: { text: "", legibility: "illegible", reason: "Fax noise covers the page." } }, { quality: "unreadable", rotation: 0 }));
+
+  return [
+    { ...base, id: "pages-er-visit", name: "ER visit with a repeat, a blank and a turned page", batchSize: 50, pages: er },
+    { ...base, id: "pages-clinic-scans", name: "Scanned clinic notes, some hard to read", batchSize: 50, pages: scans },
+    { ...base, id: "pages-billing-batches", name: "Billing with repeats across batches", batchSize: 4, pages: billing },
+  ];
+}
+
+/**
+ * A cited span (track D, slice 2): a record page, a citation a model might write of it, and whether code must keep it.
+ * Kept by construction: the quote is copied from the page (any whitespace may differ). Dropped by construction:
+ * one word changed (confirmed absent from the page), two passages joined, the wrong ref, or under four words.
+ */
+interface RecordSpanCase {
+  id: string;
+  labelBasis: "constructed";
+  source: string;
+  reviewed: true;
+  reviewer: string;
+  pages: { fileName: string; page: number; text: string }[];
+  question: string;
+  citation: { recordRef: string; quote: string };
+  expectedKept: boolean;
+}
+
+const SPAN_PAGES = [
+  { fileName: "ER records.pdf", page: 1, text: "Emergency department note, 03/03/2026.\nChief complaint: lower back pain after a rear-end collision.\nPatient reports pain 7/10 radiating to the left leg. No loss of consciousness." },
+  { fileName: "Ortho records.pdf", page: 3, text: "Orthopedic follow-up 04/02/2026. MRI shows a herniated disc at L4-L5 with mild foraminal narrowing.\nPlan: epidural steroid injection; continue physical therapy twice weekly." },
+  { fileName: "PT billing.pdf", page: 2, text: "Statement of charges. Physical therapy, 12 sessions, $2,160.00. Paid by insurer $1,480.00. Balance due $680.00." },
+];
+
+export function buildRecordSpanCases(): RecordSpanCase[] {
+  const base = {
+    labelBasis: "constructed" as const,
+    source: "constructed: Spector record span set (build-datasets.ts --records)",
+    reviewed: true as const,
+  };
+  const kept = (id: string, ref: string, quote: string, question: string): RecordSpanCase => ({
+    ...base, reviewer: "construction-verified:quote-copied-from-page", id, pages: SPAN_PAGES, question, citation: { recordRef: ref, quote }, expectedKept: true,
+  });
+  const dropped = (id: string, ref: string, quote: string, question: string, method: string): RecordSpanCase => {
+    if (SPAN_PAGES.some((p) => p.text.replace(/\s+/g, " ").includes(quote.replace(/\s+/g, " ")))) throw new Error(`${id}: the altered quote is on a page`);
+    return { ...base, reviewer: `construction-verified:${method}`, id, pages: SPAN_PAGES, question, citation: { recordRef: ref, quote }, expectedKept: false };
+  };
+  return [
+    kept("span-er-complaint", "r1", "Chief complaint: lower back pain after a rear-end collision.", "What was the chief complaint at the ER?"),
+    kept("span-er-whitespace", "r1", "Patient reports pain 7/10\n radiating to the left leg.", "How bad was the pain?"),
+    kept("span-ortho-mri", "r2", "MRI shows a herniated disc at L4-L5", "What did the MRI show?"),
+    kept("span-billing-balance", "r3", "Paid by insurer $1,480.00. Balance due $680.00.", "What is the balance on the PT bill?"),
+    dropped("span-er-word-changed", "r1", "Chief complaint: upper back pain after a rear-end collision.", "What was the chief complaint?", "one-word-change-absent-from-page"),
+    dropped("span-ortho-number-changed", "r2", "MRI shows a herniated disc at L5-S1", "What did the MRI show?", "one-word-change-absent-from-page"),
+    dropped("span-billing-amount-changed", "r3", "Balance due $860.00.", "What is the balance?", "one-word-change-absent-from-page"),
+    dropped("span-joined-passages", "r1", "Chief complaint: lower back pain. No loss of consciousness.", "Summarize the ER note.", "two-passages-joined"),
+    { ...kept("span-wrong-ref", "r2", "Chief complaint: lower back pain after a rear-end collision.", "What was the chief complaint?"), reviewer: "construction-verified:quote-on-another-page", expectedKept: false },
+    { ...kept("span-too-short", "r2", "herniated disc", "What did the MRI show?"), reviewer: "construction-verified:under-four-words", expectedKept: false },
+  ];
+}
+
+/** Writes `case-review.pages.jsonl` and `case-review.spans.jsonl` (no network). */
+export function writeRecordPagesSet(): void {
+  const cases = buildRecordPageCases();
+  write(`${DATASETS}case-review.pages.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
+  console.log(`Record pages: ${cases.length} records, ${cases.reduce((n, c) => n + c.pages.length, 0)} labelled pages written.`);
+  const spans = buildRecordSpanCases();
+  write(`${DATASETS}case-review.spans.jsonl`, spans.map((c) => JSON.stringify(c)).join("\n") + "\n");
+  console.log(`Record spans: ${spans.length} constructed citations written.`);
+}
+
 // Run only as a script: tests import `buildConversationCases` without building anything.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (args.includes("--conversation")) writeConversationSeed();
   else if (args.includes("--treatment")) writeTreatmentSet();
+  else if (args.includes("--records")) writeRecordPagesSet();
   else {
     await main();
     writeConversationSeed();

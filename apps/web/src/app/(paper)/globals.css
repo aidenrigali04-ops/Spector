@@ -536,6 +536,17 @@
 }
 
 /* Thin, quiet scrollbars that appear only where there is something to scroll. */
+/* A row that scrolls sideways fades at an edge with more past it; useOverflowEdges marks those edges. */
+@utility edge-fade {
+  mask-image: linear-gradient(to right, var(--fade-start, #000), #000 24px, #000 calc(100% - 24px), var(--fade-end, #000));
+  &[data-more-start] {
+    --fade-start: transparent;
+  }
+  &[data-more-end] {
+    --fade-end: transparent;
+  }
+}
+
 @utility scroll-quiet {
   scrollbar-width: thin;
   scrollbar-color: rgb(14 20 34 / 0.18) transparent;

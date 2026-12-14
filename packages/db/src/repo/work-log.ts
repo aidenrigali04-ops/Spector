@@ -1,5 +1,6 @@
 import type { SpectorDb } from "../types";
-import type { Actor } from "./errors";
+import { isUuid } from "./clients";
+import { isRlsRefusal, type Actor } from "./errors";
 
 /**
  * The AI work log (`ai_work_log`): one row per model call. The same shape as `@spector/brain`'s
@@ -95,19 +96,22 @@ const COLUMNS = `id::text as id, at, purpose, workspace_id::text as "firmId", me
 /**
  * Newest first, of one matter when `matterId` is given, from `since` on. `scope` "mine" (the default): the
  * actor's own rows. "firm": every row of the firm that passes the wall, for an owner or admin only (anyone
- * else is refused, 42501), with a chat's or check's id blank wherever the actor couldn't open it.
+ * else is refused, 42501), with a chat's or check's id blank wherever the actor couldn't open it. `conversationId`
+ * and `until` (scope "mine" only): one chat's rows, and those before a time.
  */
 export async function listWork(
   db: SpectorDb,
   a: Actor,
-  opts: { scope?: "mine" | "firm"; matterId?: string; since?: string; limit: number },
+  opts: { scope?: "mine" | "firm"; matterId?: string; conversationId?: string; since?: string; until?: string; limit: number },
 ): Promise<WorkRow[]> {
-  const params = [a.firmId, opts.matterId ?? null, opts.since ?? null, Math.max(1, Math.min(500, Math.floor(opts.limit)))];
+  const params: unknown[] = [a.firmId, opts.matterId ?? null, opts.since ?? null, Math.max(1, Math.min(500, Math.floor(opts.limit)))];
+  if (opts.scope !== "firm") params.push(opts.conversationId ?? null, opts.until ?? null);
   const sql =
     opts.scope === "firm"
       ? `select ${COLUMNS} from private.firm_work_log($1::uuid, $2::uuid, $3::timestamptz, $4::integer)`
       : `select ${COLUMNS} from public.ai_work_log
          where workspace_id = $1 and ($2::uuid is null or matter_id = $2::uuid) and ($3::timestamptz is null or at >= $3::timestamptz)
+           and ($5::uuid is null or conversation_id = $5::uuid) and ($6::timestamptz is null or at < $6::timestamptz)
          order by at desc, id desc limit $4`;
   const r = await db.asMember(a.userId, (q) => q.query<RawRow>(sql, params));
   return r.rows.map((x) => ({
@@ -115,6 +119,31 @@ export async function listWork(
     at: (x.at instanceof Date ? x.at : new Date(x.at)).toISOString(),
     costUsd: Number(x.costUsd),
   }));
+}
+
+/**
+ * One chat's AI calls, when each started and what it was for, for anyone who can open the chat (its owner, or a member
+ * it is shared with): its Defense Report's "AI used". Nothing else of a row. Null when the member can't open the chat.
+ */
+export async function chatWorkPurposes(
+  db: SpectorDb,
+  a: Actor,
+  conversationId: string,
+  opts: { since?: string; until?: string } = {},
+): Promise<{ at: string; purpose: string }[] | null> {
+  if (!isUuid(conversationId)) return null;
+  try {
+    const r = await db.asMember(a.userId, (q) =>
+      q.query<{ at: Date | string; purpose: string }>(
+        "select at, purpose from private.chat_work_purposes($1::uuid, $2::timestamptz, $3::timestamptz)",
+        [conversationId, opts.since ?? null, opts.until ?? null],
+      ),
+    );
+    return r.rows.map((x) => ({ at: (x.at instanceof Date ? x.at : new Date(x.at)).toISOString(), purpose: x.purpose }));
+  } catch (err) {
+    if (isRlsRefusal(err)) return null;
+    throw err;
+  }
 }
 
 /** A work log sink over the firm database (structurally `@spector/brain`'s `WorkLogSink`). */
