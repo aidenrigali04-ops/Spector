@@ -1,20 +1,26 @@
 "use client";
 
-import { EVENT_KINDS, parseEventInput, zoneCity, zoneLabel, type EventInputField, type EventKind } from "@spector/core";
+import { EVENT_KINDS, isCalendarDate, parseEventInput, zoneCity, zoneLabel, type EventInput, type EventInputField, type EventKind } from "@spector/core";
 import { Building2, CircleAlert, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { createEvent, deleteEvent, restoreEvent, updateEvent } from "@/app/(paper)/(app)/calendar/actions";
+import { createEvent, deadlineMoves, deleteEvent, restoreEvent, updateEvent, type TriggerMoveOption } from "@/app/(paper)/(app)/calendar/actions";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, Callout, Checkbox, Dialog, Field, IconButton, Input, Select, Textarea } from "@/components/ui";
-import { formOf, inputOf, returnDay, withStart, type EditorEvent, type EventForm } from "./event-form";
+import { DeleteDeadline } from "./delete-deadline";
+import { countHint, formOf, inputOf, returnDay, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
 import { KIND } from "./kinds";
 import { MatterField } from "./matter-field";
+import { TriggerReview } from "./trigger-review";
 
 /*
  * The full event editor (M2, Slice 2), as Google Calendar's: the title across the top with Save, the dates and
  * times in the event's own zone, then every field the kind has. Save, Delete and Close all go back to the week the
  * event is on; Close asks first when something changed. Someone else's event opens read-only.
+ *
+ * A deadline (Slice 3) adds its people, its rule, the trigger it counts from and the count, which works its date
+ * out. Delete asks why. Saving a deadline whose trigger moved first lists the other deadlines on that trigger, and
+ * they move only once the person has looked.
  */
 
 /** Zones offered besides the firm's and the event's own: the US's, and the few a US firm's matters reach most. */
@@ -42,7 +48,27 @@ type Problem = { field?: EventInputField; message: string };
 /** Which field's note shows a problem: the matter's for either link, the times' for "when". */
 const AT: Partial<Record<EventInputField, string>> = { clientId: "matterId", startsAt: "when", endsAt: "when", startDate: "when", endDate: "when" };
 
-export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The firm's zone, the week's. */ timeZone: string }) {
+/** A person the editor offers as a deadline's responsible or backup attorney. */
+type Person = { id: string; name: string };
+
+/** "A", "A or B", "A, B or C". */
+function either(names: string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+}
+
+export function EventEditor({
+  event,
+  timeZone,
+  members = [],
+  viewerId,
+}: {
+  event: EditorEvent;
+  /** The firm's zone, the week's. */
+  timeZone: string;
+  /** The firm's members, you first: a deadline's people are chosen from them. */
+  members?: Person[];
+  viewerId?: string;
+}) {
   const router = useRouter();
   const { notify } = useShell();
   const [initial] = useState(() => formOf(event));
@@ -50,12 +76,16 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [askingWhy, setAskingWhy] = useState(false);
+  const [review, setReview] = useState<{ value: EventInput; moves: TriggerMoveOption[] } | null>(null);
   const root = useRef<HTMLFormElement>(null);
   const titleNote = useId();
   const whenNote = useId();
   const allDayId = useId();
 
   const readOnly = !event.canEdit;
+  const isDeadline = form.kind === "deadline";
+  const noun = event.kind === "deadline" ? "deadline" : "event";
   // A new event's title, place and matter count as typed, wherever they were typed (quick create's More options
   // brings them here); its times and kind don't.
   const [pristine] = useState(() => (event.id ? initial : { ...initial, title: "", location: "", matter: null }));
@@ -99,28 +129,60 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
     if (saving || readOnly) return;
     const parsed = parseEventInput(inputOf(form));
     if (!parsed.ok) return setProblem(parsed);
-    setSaving(true);
-    // Offline or mid-deploy the action throws: the edits stay, and Save can try again.
-    const result = await (event.id ? updateEvent(event.id, parsed.value) : createEvent(parsed.value)).catch(() => ({
-      ok: false as const,
-      message: "Couldn't save the event. Try again.",
-    }));
-    setSaving(false);
-    if (!result.ok) return setProblem(result);
-    notify("Event saved");
-    router.replace(`/calendar?date=${returnDay(parsed.value, timeZone)}`);
+    // A saved deadline's trigger moved: the other deadlines that count from it are listed before anything saves.
+    const saved = event.deadline;
+    if (event.id && isDeadline && saved?.triggerEvent && saved.triggerDate && isCalendarDate(form.triggerDate) && form.triggerDate !== saved.triggerDate) {
+      setSaving(true);
+      const found = await deadlineMoves(event.id, form.triggerDate).catch(() => ({
+        ok: false as const,
+        message: "Couldn't check the deadlines on this trigger. Try again.",
+      }));
+      setSaving(false);
+      if (!found.ok) return setProblem({ message: found.message });
+      if (found.moves.length) return setReview({ value: parsed.value, moves: found.moves });
+    }
+    return commit(parsed.value);
   };
 
-  const remove = async () => {
+  /** Saves the event, and with it the other deadlines on its trigger the person chose to move. */
+  const commit = async (value: EventInput, move?: string[]) => {
+    setSaving(true);
+    const what = value.kind === "deadline" ? "deadline" : "event";
+    // Offline or mid-deploy the action throws: the edits stay, and Save can try again.
+    const result = await (event.id ? (move ? updateEvent(event.id, value, { move }) : updateEvent(event.id, value)) : createEvent(value)).catch(() => ({
+      ok: false as const,
+      message: `Couldn't save the ${what}. Try again.`,
+    }));
+    setSaving(false);
+    setReview(null);
+    if (!result.ok) return setProblem(result);
+    notify(move?.length ? `Deadline saved, and ${move.length} more moved` : value.kind === "deadline" ? "Deadline saved" : "Event saved");
+    router.replace(`/calendar?date=${returnDay(value, timeZone)}`);
+  };
+
+  /** A deadline comes with the reason the person gave, which goes to the audit log. */
+  const remove = async (reason?: string) => {
     if (!event.id || saving) return;
     const id = event.id;
     setSaving(true);
-    const result = await deleteEvent(id).catch(() => ({ ok: false as const, message: "Couldn't delete the event. Try again." }));
+    const result = await (reason === undefined ? deleteEvent(id) : deleteEvent(id, reason)).catch(() => ({
+      ok: false as const,
+      message: `Couldn't delete the ${noun}. Try again.`,
+    }));
     setSaving(false);
+    setAskingWhy(false);
     if (!result.ok) return setProblem({ message: result.message });
-    notify("Event deleted", { undo: { run: async () => (await restoreEvent(id)).ok, done: "Event restored" } });
+    const deadline = noun === "deadline";
+    notify(deadline ? "Deadline deleted" : "Event deleted", {
+      undo: { run: async () => (await restoreEvent(id)).ok, done: deadline ? "Deadline restored" : "Event restored" },
+    });
     router.replace(back);
   };
+
+  // Who may change it, for the read-only notice: the organizer, and a deadline's responsible and backup attorneys.
+  const changers = [
+    ...new Set([event.organizer.name, ...(event.deadline ? [event.deadline.responsible.name, event.deadline.backup?.name ?? ""] : [])].filter(Boolean)),
+  ];
 
   const zones = [...new Set([form.timeZone, timeZone, ...ZONES])].map((z) => {
     const label = zoneLabel(form.startDay || initial.startDay, z);
@@ -144,7 +206,7 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
         <h1 className="sr-only">{readOnly ? "Event" : event.id ? "Edit event" : "New event"}</h1>
         <div className="flex-1" />
         {!readOnly && event.id ? (
-          <Button type="button" variant="ghost" onClick={() => void remove()} disabled={saving}>
+          <Button type="button" variant="ghost" onClick={() => (event.kind === "deadline" ? setAskingWhy(true) : void remove())} disabled={saving}>
             <Trash2 aria-hidden />
             Delete
           </Button>
@@ -158,7 +220,11 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <fieldset disabled={readOnly} className="mx-auto grid w-full max-w-2xl min-w-0 gap-5 px-4 py-6 md:px-6">
-          {readOnly ? <Callout>Only {event.organizer.name} can change this event.</Callout> : null}
+          {readOnly ? (
+            <Callout>
+              Only {either(changers)} can change this {noun}.
+            </Callout>
+          ) : null}
           {at === "form" ? (
             <p role="alert" className="flex items-start gap-1.5 text-sm text-danger">
               <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -186,6 +252,11 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
           </div>
 
           <When form={form} set={set} setForm={setForm} invalid={at === "when"} noteId={whenNote} note={note("when")} allDayId={allDayId} />
+          {isDeadline && countHint(form) ? (
+            <p data-count-hint className="-mt-3 text-sm text-ink-2">
+              {countHint(form)}
+            </p>
+          ) : null}
 
           <Field label="Time zone" error={note("timeZone")}>
             {({ id, describedBy, invalid }) => (
@@ -206,6 +277,8 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
               />
             )}
           </Field>
+
+          {isDeadline ? <DeadlineFields form={form} set={set} setForm={setForm} note={note} members={members} viewerId={viewerId} readOnly={readOnly} /> : null}
 
           {form.kind === "hearing" ? (
             <div className="grid gap-4 sm:grid-cols-3">
@@ -273,6 +346,19 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
         </fieldset>
       </div>
 
+      {event.id && event.kind === "deadline" ? (
+        <DeleteDeadline title={event.title} open={askingWhy} busy={saving} onCancel={() => setAskingWhy(false)} onDelete={(reason) => void remove(reason)} />
+      ) : null}
+      {review ? (
+        <TriggerReview
+          open
+          trigger={{ name: event.deadline!.triggerEvent!, from: event.deadline!.triggerDate!, to: form.triggerDate }}
+          moves={review.moves}
+          busy={saving}
+          onCancel={() => setReview(null)}
+          onSave={(move) => void commit(review.value, move)}
+        />
+      ) : null}
       <Dialog
         open={asking}
         onOpenChange={setAsking}
@@ -318,7 +404,8 @@ function When({
 }) {
   const shared = { "aria-invalid": invalid || undefined, "aria-describedby": note ? noteId : undefined, inputSize: "md" as const };
   const moveStart = (day: string, time: string) => {
-    setForm((f) => withStart(f, day, time));
+    // A deadline's date typed by hand is no longer the count's: the count goes, and the date stands as typed.
+    setForm((f) => ({ ...withStart(f, day, time), ...(f.kind === "deadline" && day !== f.startDay ? { countDays: "" } : {}) }));
     set({});
   };
   return (
@@ -353,6 +440,125 @@ function When({
         <Checkbox id={allDayId} checked={form.allDay} onCheckedChange={(v) => set({ allDay: v === true })} />
         All day
       </label>
+    </div>
+  );
+}
+
+const COUNT_DIRECTION = [
+  { value: "after", label: "after" },
+  { value: "before", label: "before" },
+];
+const NO_BACKUP = "none";
+
+/**
+ * A deadline's people, rule, trigger and count. The responsible attorney is the organizer until someone else is
+ * chosen; the backup is asked for, not required, and is never the responsible attorney. A count, with a trigger
+ * date, works the deadline's date out.
+ */
+function DeadlineFields({
+  form,
+  set,
+  setForm,
+  note,
+  members,
+  viewerId,
+  readOnly,
+}: {
+  form: EventForm;
+  set: (patch: Partial<EventForm>) => void;
+  setForm: (f: (f: EventForm) => EventForm) => void;
+  note: (field: string) => string | undefined;
+  members: Person[];
+  viewerId?: string;
+  readOnly: boolean;
+}) {
+  const named = (p: Person) => ({ value: p.id, label: p.id === viewerId ? `${p.name} (you)` : p.name });
+  const people = members.map(named);
+  // Someone no longer in the firm stays shown as they are until changed.
+  const keep = (id: string) => (id && !members.some((m) => m.id === id) ? [{ value: id, label: "Former member" }] : []);
+  const responsible = [...keep(form.responsibleId), ...people];
+  const backups = [{ value: NO_BACKUP, label: "No backup" }, ...keep(form.backupId), ...people.filter((p) => p.value !== form.responsibleId)];
+  // A change to the count or what it counts from moves the date to the counted day.
+  const recount = (patch: Partial<EventForm>) => {
+    setForm((f) => withCount({ ...f, ...patch }));
+    set({});
+  };
+  return (
+    <div className="grid gap-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Responsible" error={note("responsibleId")}>
+          {({ id, describedBy, invalid }) => (
+            <Select
+              id={id}
+              aria-describedby={describedBy}
+              invalid={invalid}
+              disabled={readOnly}
+              value={form.responsibleId}
+              onValueChange={(v) => set({ responsibleId: v, ...(v === form.backupId ? { backupId: "" } : {}) })}
+              options={responsible}
+            />
+          )}
+        </Field>
+        <Field label="Backup" error={note("backupId")}>
+          {({ id, describedBy, invalid }) => (
+            <Select
+              id={id}
+              aria-describedby={describedBy}
+              invalid={invalid}
+              disabled={readOnly}
+              value={form.backupId || NO_BACKUP}
+              onValueChange={(v) => set({ backupId: v === NO_BACKUP ? "" : v })}
+              options={backups}
+            />
+          )}
+        </Field>
+      </div>
+      <TextField label="Rule" placeholder="CPLR 3212(a)" value={form.rule} onChange={(rule) => set({ rule })} error={note("rule")} max={500} />
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
+        <TextField
+          label="Counts from"
+          placeholder="Motion served"
+          value={form.triggerEvent}
+          onChange={(triggerEvent) => set({ triggerEvent })}
+          error={note("triggerEvent")}
+          max={200}
+        />
+        <Field label="Trigger date" error={note("triggerDate")}>
+          {({ id, describedBy, invalid }) => (
+            <Input id={id} type="date" aria-describedby={describedBy} invalid={invalid} value={form.triggerDate} onChange={(e) => recount({ triggerDate: e.target.value })} />
+          )}
+        </Field>
+      </div>
+      <Field label="Count" error={note("countDays")}>
+        {({ id, describedBy, invalid }) => (
+          <div className="flex items-center gap-2">
+            <div className="w-24">
+              <Input
+                id={id}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={999}
+                aria-describedby={describedBy}
+                invalid={invalid}
+                value={form.countDays}
+                onChange={(e) => recount({ countDays: e.target.value })}
+              />
+            </div>
+            <span className="text-sm text-ink-2">days</span>
+            <div className="w-28">
+              <Select
+                aria-label="Count direction"
+                disabled={readOnly}
+                value={form.countBefore ? "before" : "after"}
+                onValueChange={(v) => recount({ countBefore: v === "before" })}
+                options={COUNT_DIRECTION}
+              />
+            </div>
+            <span className="min-w-0 truncate text-sm text-ink-2">{form.triggerEvent.trim() || "the trigger"}</span>
+          </div>
+        )}
+      </Field>
     </div>
   );
 }

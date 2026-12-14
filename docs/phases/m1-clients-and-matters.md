@@ -1230,7 +1230,7 @@ HubSpot's Manage duplicates and merge, for a firm's clients and people: the firm
 
 #### Task 33a: Merge in the database
 
-- Create `supabase/migrations/20261223002400_merge_records.sql` and `packages/db/test/merge.test.ts`.
+- Create `supabase/migrations/20261224001100_merge_records.sql (first named 20261223002400)` and `packages/db/test/merge.test.ts`.
 - **Produces:**
   - `public.record_merges`: workspace_id, object (`client` or `person`), kept_id, merged_id, merged_name, took (the keys picked from the merged record), moved (counts), merged_by, merged_at, and the transaction it ran in. Read by members who can see the kept record. No one writes it directly.
   - `public.duplicate_dismissals`: object and the pair (lower id first), who and when. Members who can see both records read, add and remove them.
@@ -1284,7 +1284,7 @@ HubSpot's data quality tools, for a firm's clients and people: what's badly writ
 #### Files and tests
 
 - `packages/core/src/crm/data-quality.ts` (`formatFixes`, `capitalized`, `usPhone`) with tests for each rule and their combination.
-- `supabase/migrations/20261223002500_data_quality.sql`: `public.data_quality_dismissals` (workspace, object, record, issue, the value dismissed, who and when; one per record and issue), read, added and removed by members who can see the record, added only in their own name. `packages/db/test/data-quality.test.ts`.
+- `supabase/migrations/20261224001200_data_quality.sql (first named 20261223002500)`: `public.data_quality_dismissals` (workspace, object, record, issue, the value dismissed, who and when; one per record and issue), read, added and removed by members who can see the record, added only in their own name. `packages/db/test/data-quality.test.ts`.
 - `apps/web/src/server/crm/data-quality.ts` (`dataQuality()`, read as the viewer, minus dismissals whose value still matches) and `clients/data-quality-actions.ts` (`dismissIssue`, `undoDismissIssue`). Accept, Add role and Mark as Former call `saveProperty`.
 - `components/crm/data-quality.tsx`, the page, and the index menus.
 - **Tests:** on PGlite, each tab finds its rows, a dismissal hides a row until the value changes, and another firm or a walled record isn't listed. In jsdom: Accept, Accept all with Undo, Add role, Mark as Former, Dismiss with Undo, and a fixed name renaming its record across the list.

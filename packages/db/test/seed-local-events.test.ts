@@ -5,9 +5,10 @@ import { seedLocalFirm } from "../src/seed";
 import { asUser, createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /*
- * The local firm's calendar (seed-events.ts): about forty events from three weeks before the firm's today to three
- * weeks after, so the week view opens full wherever the demo is run. Sam has one private event; the Ridgeway
- * acquisition is walled, so Priya sees its events as Busy.
+ * The local firm's calendar (seed-events.ts): about forty events and six deadlines from three weeks before the
+ * firm's today to three weeks after, so the week view opens full wherever the demo is run. Sam has one private
+ * event; the Ridgeway acquisition is walled, so Priya sees its events as Busy (and its deadline not at all: a
+ * deadline isn't busy time).
  */
 const { dana, sam, priya } = SEED.people;
 const MATTER_CLIENT: Record<string, string> = {
@@ -34,9 +35,11 @@ describe("localEvents", () => {
     expect(nextWeek.map((e) => (e.allDay ? e.startDate : e.day))).toEqual(events.map((e) => addDays(e.allDay ? e.startDate : e.day, 7)));
   });
 
-  it("is about forty events with unique ids, from three weeks before to three weeks after", () => {
-    expect(events.length).toBeGreaterThanOrEqual(36);
-    expect(events.length).toBeLessThanOrEqual(44);
+  it("is about forty events and six deadlines with unique ids, from three weeks before to three weeks after", () => {
+    const deadlines = events.filter((e) => e.kind === "deadline");
+    expect(deadlines).toHaveLength(6);
+    expect(events.length - deadlines.length).toBeGreaterThanOrEqual(36);
+    expect(events.length - deadlines.length).toBeLessThanOrEqual(44);
     expect(new Set(events.map((e) => e.id)).size).toBe(events.length);
     const days = events.map((e) => (e.allDay ? e.startDate : e.day)).sort();
     expect(days[0]! >= "2026-11-22").toBe(true);
@@ -72,9 +75,9 @@ describe("localEvents", () => {
     expect(events.filter((e) => e.matterId === SEED.matters.ridgewayAcquisition).length).toBeGreaterThanOrEqual(3);
   });
 
-  it("has every kind but deadlines, and exactly one out-of-office, all day, over a weekend", () => {
+  it("has every kind, and exactly one out-of-office, all day, over a weekend", () => {
     const kinds = new Set(events.map((e) => e.kind));
-    expect([...kinds].sort()).toEqual(["consultation", "deposition", "hearing", "meeting", "out_of_office"]);
+    expect([...kinds].sort()).toEqual(["consultation", "deadline", "deposition", "hearing", "meeting", "out_of_office"]);
     const away = events.filter((e) => e.kind === "out_of_office");
     expect(away).toHaveLength(1);
     const [ooo] = away;
@@ -164,6 +167,8 @@ describe("the local firm's seeded calendar", () => {
         ])
       ).rows[0]!.n,
     );
-    expect(Number(busy)).toBe(unseen.length);
+    // A deadline is never busy time, walled or not.
+    const unseenBusy = all.filter((e) => unseen.includes(e.id) && e.kind !== "deadline");
+    expect(Number(busy)).toBe(unseenBusy.length);
   });
 });

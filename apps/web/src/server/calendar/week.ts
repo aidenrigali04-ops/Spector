@@ -30,6 +30,55 @@ export interface Named {
   name: string;
 }
 
+/** A deadline's own fields (Slice 3): who answers for it, what it comes from, and whether it's done. */
+export interface DeadlineInfo {
+  responsible: Named;
+  backup: Named | null;
+  rule: string | null;
+  triggerEvent: string | null;
+  /** YYYY-MM-DD. */
+  triggerDate: string | null;
+  /** Calendar days from the trigger, when it was counted. */
+  countDays: number | null;
+  done: { at: string; by: Named } | null;
+}
+
+/** The columns `deadlineOf` reads, from events `e`. */
+export const DEADLINE_COLUMNS = `e.responsible_id as "responsibleId", e.backup_id as "backupId", e.rule, e.trigger_event as "triggerEvent",
+  to_char(e.trigger_date, 'YYYY-MM-DD') as "triggerDate", e.count_days as "countDays",
+  to_char(e.done_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "doneAt", e.done_by as "doneBy"`;
+
+export interface DeadlineColumns {
+  responsibleId: string | null;
+  backupId: string | null;
+  rule: string | null;
+  triggerEvent: string | null;
+  triggerDate: string | null;
+  countDays: number | null;
+  doneAt: string | null;
+  doneBy: string | null;
+}
+
+/** A deadline's fields from its columns, with names from `nameOf`; null for every other kind. */
+export function deadlineOf(kind: string, c: DeadlineColumns, nameOf: (id: string) => string): DeadlineInfo | null {
+  if (kind !== "deadline" || !c.responsibleId) return null;
+  const named = (id: string): Named => ({ id, name: nameOf(id) });
+  return {
+    responsible: named(c.responsibleId),
+    backup: c.backupId ? named(c.backupId) : null,
+    rule: c.rule,
+    triggerEvent: c.triggerEvent,
+    triggerDate: c.triggerDate,
+    countDays: c.countDays,
+    done: c.doneAt && c.doneBy ? { at: c.doneAt, by: named(c.doneBy) } : null,
+  };
+}
+
+/** Whether a person may change an event: its organizer, or a deadline's responsible or backup attorney. */
+export function mayChange(viewerId: string, e: { kind: string; organizerId: string; responsibleId: string | null; backupId: string | null }): boolean {
+  return e.organizerId === viewerId || (e.kind === "deadline" && (e.responsibleId === viewerId || e.backupId === viewerId));
+}
+
 export interface CalendarEntry {
   id: CalendarId;
   group: CalendarGroup;
@@ -65,6 +114,7 @@ export interface WeekEvent {
   client: Named | null;
   matter: Named | null;
   organizer: Named;
+  deadline: DeadlineInfo | null;
 }
 
 /** A shown colleague's event the person may not read: when, and whose. Never what. */
@@ -154,7 +204,7 @@ export async function listCalendars(q: Queryable, viewer: Pick<Viewer, "id" | "f
   ];
 }
 
-type EventRow = Omit<WeekEvent, "calendar" | "organizer"> & { organizerId: string; matterId: string | null };
+type EventRow = Omit<WeekEvent, "calendar" | "organizer" | "deadline"> & DeadlineColumns & { organizerId: string; matterId: string | null };
 
 /** The week holding `date` (YYYY-MM-DD), from the calendars the person shows. */
 export async function calendarWeek(date: string): Promise<CalendarWeek> {
@@ -181,7 +231,7 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
             `select e.id, e.kind::text as kind, e.title, e.all_day as "allDay", e.starts_at as "startsAt", e.ends_at as "endsAt",
                e.start_date as "startDate", e.end_date as "endDate", e.time_zone as "timeZone", e.location, e.video_url as "videoUrl",
                e.description, e.court, e.judge, e.courtroom, e.deponent, e.court_reporter as "courtReporter", e.visibility,
-               e.organizer_id as "organizerId", e.matter_id as "matterId",
+               e.organizer_id as "organizerId", e.matter_id as "matterId", ${DEADLINE_COLUMNS},
                case when c.id is null then null else json_build_object('id', c.id, 'name', c.name) end as client,
                case when m.id is null then null else json_build_object('id', m.id, 'name', m.name) end as matter
              from public.events e
@@ -192,7 +242,7 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
                  or (e.all_day and e.start_date < $5::date and e.end_date > $4::date))
                and ((e.kind <> 'deadline' and e.organizer_id = any($6::uuid[]))
                  or e.matter_id = any($7::uuid[])
-                 or ($8 and e.kind = 'deadline' and (e.organizer_id = $9
+                 or ($8 and e.kind = 'deadline' and (e.organizer_id = $9 or e.responsible_id = $9 or e.backup_id = $9
                    or exists (select 1 from public.matter_team t where t.matter_id = e.matter_id and t.user_id = $9))))
              order by e.all_day desc, e.starts_at, e.start_date, e.id
              limit 2000`,
@@ -223,19 +273,24 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
         : Promise.resolve([] as WeekTask[]),
     ]);
 
-    const calendarOf = (e: EventRow): CalendarId => {
-      if (e.kind === "deadline" && deadlines) return "deadlines";
-      if (e.organizerId === viewer.id && e.kind !== "deadline" && shown.has("me")) return "me";
-      if (e.matterId && shown.has(`matter:${e.matterId}`)) return `matter:${e.matterId}`;
-      return `member:${e.organizerId}`;
+    const calendarOf = (kind: EventKind, organizerId: string, matterId: string | null): CalendarId => {
+      if (kind === "deadline" && deadlines) return "deadlines";
+      if (organizerId === viewer.id && kind !== "deadline" && shown.has("me")) return "me";
+      if (matterId && shown.has(`matter:${matterId}`)) return `matter:${matterId}`;
+      return `member:${organizerId}`;
     };
-    const events: WeekEvent[] = eventRows.map(({ organizerId, matterId, ...e }) => ({
-      ...e,
-      calendar: calendarOf({ ...e, organizerId, matterId }),
-      startsAt: iso(e.startsAt),
-      endsAt: iso(e.endsAt),
-      organizer: { id: organizerId, name: names.get(organizerId) ?? "Former member" },
-    }));
+    const nameOf = (id: string) => names.get(id) ?? "Former member";
+    const events: WeekEvent[] = eventRows.map((r) => {
+      const { organizerId, matterId, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, ...e } = r;
+      return {
+        ...e,
+        calendar: calendarOf(e.kind, organizerId, matterId),
+        startsAt: iso(e.startsAt),
+        endsAt: iso(e.endsAt),
+        organizer: { id: organizerId, name: nameOf(organizerId) },
+        deadline: deadlineOf(e.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, nameOf),
+      };
+    });
     const busy: BusyBlock[] = busyRows.map((b, i) => ({
       key: `${b.organizer_id}:${b.starts_at ?? b.start_date}:${i}`,
       calendar: `member:${b.organizer_id}`,

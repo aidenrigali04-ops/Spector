@@ -8,16 +8,18 @@ import { asViewer, rows } from "@/server/sql";
  * The signed-in person's notices in this firm, as the rail's Notifications shows them (Slice 7, Task 41).
  * Row-level security keeps each to its recipient and to records they can still see. The rows one change
  * made (same kind, same person, same moment: a bulk change) read as one notice, its group; tasks group
- * whatever records they're on, so one change that hands out tasks is one notice.
+ * whatever records they're on, so one change that hands out tasks is one notice. A deadline's reminder (M2,
+ * Slice 3) groups by its deadline: the job reminds about many at one moment, and each is its own notice.
  */
 
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage";
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline";
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
 export interface NoticeKey {
   kind: NoticeKind;
-  object: NoticeObject | null;
+  /** The kind of record; a deadline's id for a deadline's reminder; null for tasks. */
+  object: NoticeObject | string | null;
   actor: string | null;
   at: string;
 }
@@ -36,6 +38,8 @@ export interface Notice {
   /** The note, call or meeting, by its first line. */
   activity: { kind: "note" | "call" | "meeting"; excerpt: string } | null;
   task: { title: string } | null;
+  /** A deadline's reminder: the deadline by its title now, and how many days were left when it was sent. */
+  deadline: { title: string; daysLeft: number } | null;
   /** The stage a followed matter moved to, as it was named then. */
   stage: string | null;
   /** When it happened, exactly. */
@@ -51,8 +55,8 @@ const WINDOW = "interval '90 days'";
 const EXCERPT = 140;
 
 export const NoticeKeySchema = z.object({
-  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage"]),
-  object: z.enum(["client", "person", "matter"]).nullable(),
+  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline"]),
+  object: z.union([z.enum(["client", "person", "matter"]), z.uuid()]).nullable(),
   actor: z.uuid().nullable(),
   at: z.iso.datetime({ offset: true }),
 });
@@ -77,7 +81,7 @@ export function keyOfCursor(cursor: string): NoticeKey | null {
  * that groups made at one moment have an order too. Every row of a group shares these, so a row comes after a
  * group exactly when its group does.
  */
-const GROUP_OBJECT = "(case when n.kind = 'task' then null else n.object end)";
+const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind = 'deadline' then n.event_id::text else n.object end)";
 const ORDER = `n.created_at desc, n.kind, coalesce(${GROUP_OBJECT}, ''), coalesce(n.actor_id::text, '')`;
 
 /** Rows in the window, of groups after the one whose key is at $p…$p+3 (all four null: from the start). */
@@ -97,6 +101,8 @@ const groupParams = (key: NoticeKey) => [key.kind, key.object, key.actor, key.at
 
 type Row = {
   kind: NoticeKind;
+  /** The group's object, as its key names it. */
+  grp: string | null;
   object: NoticeObject | null;
   record_id: string | null;
   actor_id: string | null;
@@ -109,6 +115,10 @@ type Row = {
   activity_title: string | null;
   body: string | null;
   task_title: string | null;
+  event_id: string | null;
+  event_title: string | null;
+  due: string | null;
+  days_left: number | null;
 };
 
 const RECORD_PATH: Record<NoticeObject, string> = { client: "/clients", person: "/clients/people", matter: "/matters" };
@@ -119,6 +129,8 @@ const RECORD_PATH: Record<NoticeObject, string> = { client: "/clients", person: 
  */
 function hrefOf(r: Row): string {
   if (r.kind === "task") return "/clients/tasks";
+  // A deadline's reminder opens its week with its card open.
+  if (r.kind === "deadline") return r.event_id && r.due ? `/calendar?date=${r.due}&event=${r.event_id}` : "/calendar";
   if (r.count > 1) {
     if (!r.object) return "/clients";
     return r.kind === "assigned" && r.object !== "person" ? `${RECORD_PATH[r.object]}?view=mine` : RECORD_PATH[r.object];
@@ -139,12 +151,15 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
       rows<Row>(
         q,
         `with g as (
-           select n.kind, ${GROUP_OBJECT} as object, n.actor_id, n.created_at,
+           select n.kind, ${GROUP_OBJECT} as grp, n.actor_id, n.created_at,
+             case when n.kind = 'task' then null else (array_agg(n.object))[1] end as object,
              count(*)::int as count,
              bool_and(n.read_at is not null) as read,
              (array_agg(n.record_id))[1] as record_id,
              (array_agg(n.activity_id))[1] as activity_id,
              (array_agg(n.task_id))[1] as task_id,
+             (array_agg(n.event_id))[1] as event_id,
+             (array_agg(n.days_left))[1] as days_left,
              (array_agg(n.detail))[1] as detail
            from public.notifications n
            where n.workspace_id = $1 and ${afterSql(4)}
@@ -153,16 +168,18 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
            order by ${ORDER}
            limit $3
          )
-         select g.kind, g.object, g.record_id, g.actor_id, to_jsonb(g.created_at) #>> '{}' as at, g.count, g.read, g.detail,
+         select g.kind, g.grp, g.object, g.record_id, g.actor_id, to_jsonb(g.created_at) #>> '{}' as at, g.count, g.read, g.detail,
            case when g.count = 1 then coalesce(c.name, nullif(btrim(concat_ws(' ', p.first_name, p.last_name)), ''), m.name) end as record_name,
-           a.kind::text as activity_kind, a.title as activity_title, a.body, t.title as task_title
+           a.kind::text as activity_kind, a.title as activity_title, a.body, t.title as task_title,
+           g.event_id, e.title as event_title, to_char(private.deadline_due(e), 'YYYY-MM-DD') as due, g.days_left
          from g
          left join public.clients c on g.object = 'client' and c.id = g.record_id
          left join public.people p on g.object = 'person' and p.id = g.record_id
          left join public.matters m on g.object = 'matter' and m.id = g.record_id
          left join public.activities a on a.id = g.activity_id
          left join public.tasks t on t.id = g.task_id
-         order by g.created_at desc, g.kind, coalesce(g.object, ''), coalesce(g.actor_id::text, '')`,
+         left join public.events e on e.id = g.event_id
+         order by g.created_at desc, g.kind, coalesce(g.grp, ''), coalesce(g.actor_id::text, '')`,
         [viewer.firm.id, unread, limit, ...afterParams(after)],
       ),
     ),
@@ -170,7 +187,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
   ]);
   const nameOf = new Map(members.map((m) => [m.id, m.name]));
   return found.map((r) => ({
-    key: { kind: r.kind, object: r.object, actor: r.actor_id, at: r.at },
+    key: { kind: r.kind, object: r.grp, actor: r.actor_id, at: r.at },
     kind: r.kind,
     count: r.count,
     object: r.object,
@@ -179,6 +196,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
     actorName: (r.actor_id && nameOf.get(r.actor_id)) || "Former member",
     activity: r.activity_kind ? { kind: r.activity_kind, excerpt: excerptOf(r.body, r.activity_title) } : null,
     task: r.task_title ? { title: r.task_title } : null,
+    deadline: r.kind === "deadline" ? { title: r.event_title ?? "A deadline", daysLeft: r.days_left ?? 0 } : null,
     stage: r.kind === "stage" ? r.detail : null,
     at: r.at,
     read: r.read,

@@ -50,7 +50,8 @@ export function QuickCreate({
   anchor: RefObject<HTMLElement | null>;
   timeZone: string;
   onClose: () => void;
-  onSaved: (id: string) => void;
+  /** The new event's id, and whether it was a meeting or a deadline. */
+  onSaved: (id: string, kind: "meeting" | "deadline") => void;
   onMore: (fields: QuickFields) => void;
 }) {
   const titleId = useId();
@@ -86,7 +87,7 @@ export function QuickCreate({
       setError({ field: result.field, message: result.message });
       return;
     }
-    onSaved(result.id);
+    onSaved(result.id, kind);
   };
 
   const when = eventWhen(fields(), timeZone);

@@ -250,11 +250,14 @@ async function seedLocalEvents(db: SpectorDb): Promise<void> {
       await q.query(
         `insert into public.events (id, workspace_id, kind, title, description, location, video_url, client_id, matter_id,
            organizer_id, created_by, visibility, court, judge, courtroom, deponent, court_reporter,
-           all_day, starts_at, ends_at, start_date, end_date, time_zone)
+           all_day, starts_at, ends_at, start_date, end_date, time_zone,
+           responsible_id, backup_id, rule, trigger_event, trigger_date, count_days, done_at, done_by)
          select $1, w.id, $3::public.event_kind, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17,
            case when $17 then null else ($18::date + $19::time) at time zone w.timezone end,
            case when $17 then null else ($18::date + $19::time) at time zone w.timezone + make_interval(mins => $20) end,
-           case when $17 then $21::date end, case when $17 then $22::date end, w.timezone
+           case when $17 then $21::date end, case when $17 then $22::date end, w.timezone,
+           $23, $24, $25, $26, $27::date, $28,
+           case when $29 then ($21::date + time '12:00') at time zone w.timezone end, case when $29 then $23::uuid end
          from public.workspaces w
          where w.id = $2
            and exists (select 1 from public.workspace_members where workspace_id = $2 and user_id = $10)
@@ -284,6 +287,13 @@ async function seedLocalEvents(db: SpectorDb): Promise<void> {
           e.allDay ? 0 : e.minutes,
           e.allDay ? e.startDate : null,
           e.allDay ? e.endDate : null,
+          e.deadline?.responsibleId ?? null,
+          e.deadline?.backupId ?? null,
+          e.deadline?.rule ?? null,
+          e.deadline?.triggerEvent ?? null,
+          e.deadline?.triggerDate ?? null,
+          e.deadline?.countDays ?? null,
+          e.deadline?.done ?? false,
         ],
       );
     }

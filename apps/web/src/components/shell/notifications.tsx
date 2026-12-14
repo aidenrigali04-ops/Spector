@@ -2,7 +2,7 @@
 
 import { exactTime, relativeTime } from "@spector/core";
 import { clsx } from "clsx";
-import { Bell, Circle, CircleCheck, Settings } from "lucide-react";
+import { Bell, Circle, CircleCheck, Flag, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Popover as RadixPopover } from "radix-ui";
@@ -19,7 +19,8 @@ import { useShell } from "./shell-context";
  * with how many are unread, and a panel of mentions, assignments and changes to followed records. Each notice
  * is a link that reads itself as it opens. The count is fetched as the rail mounts, on each page, when the
  * window comes back, and every minute; the database decides what a person may see (walls included).
- * A notice is named by its group's key, however many records one change touched.
+ * A notice is named by its group's key, however many records one change touched. A deadline's reminder (M2,
+ * Slice 3) comes from no one: it reads as the deadline and how far off it is, with its matter under it.
  */
 
 type Tab = "unread" | "all";
@@ -39,21 +40,27 @@ const countText = (n: number) => (n > 99 ? "99+" : String(n));
 const idOf = (k: NoticeKey) => `${k.kind}|${k.object ?? ""}|${k.actor ?? ""}|${k.at}`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const RECORDS = { client: ["client", "clients"], person: ["person", "people"], matter: ["matter", "matters"] } as const;
+const isRecord = (object: Notice["object"]): object is keyof typeof RECORDS => object !== null && object in RECORDS;
 
 /** What a notice is about: its record by name, or how many when one change touched several. */
 function about(n: Notice): string {
-  if (n.count > 1 && n.object) {
+  if (n.count > 1 && isRecord(n.object)) {
     const [one, many] = RECORDS[n.object];
     return plural(n.count, one, many);
   }
-  return n.recordName ?? (n.object ? `a ${RECORDS[n.object][0]}` : "a record");
+  return n.recordName ?? (isRecord(n.object) ? `a ${RECORDS[n.object][0]}` : "a record");
 }
 
 const LOGGED = { note: "added a note on", call: "logged a call on", meeting: "logged a meeting on" } as const;
 
-/** The notice in words, after the actor's name. */
+/** The notice in words, after the actor's name; a deadline's reminder, which no one sent, in words of its own. */
 export function noticeText(n: Notice): string {
   switch (n.kind) {
+    case "deadline": {
+      const left = n.deadline?.daysLeft ?? 0;
+      const when = left === 0 ? "today" : left === 1 ? "tomorrow" : `in ${left} days`;
+      return `Deadline ${when}: ${n.deadline?.title ?? "a deadline"}`;
+    }
     case "mention":
       return `mentioned you in a ${n.activity?.kind ?? "note"} on ${about(n)}`;
     case "activity":
@@ -320,11 +327,24 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                       }}
                       className="flex gap-2.5 py-2.5 pr-9 pl-3 outline-none hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-cta"
                     >
-                      <Avatar name={n.actorName} size="md" className="mt-0.5 shrink-0" />
-                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className={clsx("text-sm leading-snug", n.read ? "text-ink-2" : "text-ink")}>
-                          <span className="font-medium text-ink">{n.actorName}</span> {noticeText(n)}
+                      {n.kind === "deadline" ? (
+                        <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger">
+                          <Flag className="size-3.5" />
                         </span>
+                      ) : (
+                        <Avatar name={n.actorName} size="md" className="mt-0.5 shrink-0" />
+                      )}
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        {n.kind === "deadline" ? (
+                          <>
+                            <span className={clsx("text-sm leading-snug [overflow-wrap:anywhere]", n.read ? "text-ink-2" : "font-medium text-ink")}>{noticeText(n)}</span>
+                            {n.recordName ? <span className="truncate text-xs text-muted">{n.recordName}</span> : null}
+                          </>
+                        ) : (
+                          <span className={clsx("text-sm leading-snug", n.read ? "text-ink-2" : "text-ink")}>
+                            <span className="font-medium text-ink">{n.actorName}</span> {noticeText(n)}
+                          </span>
+                        )}
                         {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (
                           <span className="line-clamp-2 text-xs text-muted">“{n.activity.excerpt}”</span>
                         ) : null}
@@ -355,11 +375,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
               </ul>
             ) : tab === "unread" ? (
               <EmptyState title="You're all caught up." className="py-10">
-                New mentions, assignments and changes to records you follow show up here.
+                New mentions, assignments, deadline reminders and changes to records you follow show up here.
               </EmptyState>
             ) : (
               <EmptyState title="No notifications yet." className="py-10">
-                You&apos;ll hear here when someone mentions you, assigns you something, or changes a record you follow.
+                You&apos;ll hear here when someone mentions you, assigns you something or changes a record you follow, and as your deadlines come due.
               </EmptyState>
             )}
           </div>
