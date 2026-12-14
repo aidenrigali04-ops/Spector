@@ -38,6 +38,7 @@ const HEARING: WeekEvent = {
   client: { id: "c1", name: "Bellhaven Marine Supply Inc." },
   matter: { id: "m1", name: "Bellhaven contract dispute" },
   organizer: { id: DANA, name: "Dana Okafor" },
+  deadline: null,
 };
 
 const DEPOSITION: WeekEvent = {

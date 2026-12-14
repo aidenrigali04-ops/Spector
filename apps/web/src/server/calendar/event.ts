@@ -2,7 +2,7 @@ import "server-only";
 import type { EventKind, EventVisibility } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
-import type { Named } from "./week";
+import { DEADLINE_COLUMNS, type DeadlineColumns, type DeadlineInfo, deadlineOf, mayChange, type Named } from "./week";
 
 /*
  * One event as the editor reads it (M2, Slice 2): every field, the names of its client, matter and organizer, and
@@ -32,19 +32,21 @@ export interface EditableEvent {
   client: Named | null;
   matter: Named | null;
   organizer: Named;
-  /** Only the organizer changes an event. */
+  deadline: DeadlineInfo | null;
+  /** Its organizer changes an event, and a deadline's responsible and backup attorneys change it too. */
   canEdit: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type EventRow = Omit<EditableEvent, "client" | "matter" | "organizer" | "canEdit"> & {
+type EventRow = Omit<EditableEvent, "client" | "matter" | "organizer" | "deadline" | "canEdit"> & DeadlineColumns & {
   clientId: string | null;
   clientName: string | null;
   matterId: string | null;
   matterName: string | null;
   organizerId: string;
   organizerName: string;
+  deadlineNames: Record<string, string>;
 };
 
 /** A live event the person may read, by id, or null. */
@@ -59,7 +61,10 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
             e.court, e.judge, e.courtroom, e.deponent, e.court_reporter as "courtReporter", e.visibility,
             e.client_id as "clientId", c.name as "clientName", e.matter_id as "matterId", m.name as "matterName",
             e.organizer_id as "organizerId",
-            coalesce(nullif(p.display_name, ''), p.email, 'Former member') as "organizerName"
+            coalesce(nullif(p.display_name, ''), p.email, 'Former member') as "organizerName",
+            ${DEADLINE_COLUMNS},
+            (select coalesce(json_object_agg(x.id, coalesce(nullif(x.display_name, ''), x.email, 'Former member')), '{}'::json)
+             from public.profiles x where x.id in (e.responsible_id, e.backup_id, e.done_by)) as "deadlineNames"
      from public.events e
      left join public.clients c on c.id = e.client_id
      left join public.matters m on m.id = e.matter_id
@@ -68,13 +73,14 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
     [id, firmId],
   );
   if (!r) return null;
-  const { clientId, clientName, matterId, matterName, organizerId, organizerName, ...event } = r;
+  const { clientId, clientName, matterId, matterName, organizerId, organizerName, deadlineNames, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, ...event } = r;
   return {
     ...event,
     client: clientId ? { id: clientId, name: clientName ?? "Client" } : null,
     matter: matterId ? { id: matterId, name: matterName ?? "Matter" } : null,
     organizer: { id: organizerId, name: organizerName },
-    canEdit: organizerId === viewerId,
+    deadline: deadlineOf(event.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, (id) => deadlineNames[id] ?? "Former member"),
+    canEdit: mayChange(viewerId, { kind: event.kind, organizerId, responsibleId, backupId }),
   };
 }
 
@@ -118,7 +124,10 @@ export interface TrashEvent {
 /** How many the trash lists: plenty for 30 days of one person's deletions. */
 export const TRASH_LIMIT = 200;
 
-/** The signed-in person's own events deleted in the last 30 days, the latest first: the ones a restore still takes. */
+/**
+ * The signed-in person's own events deleted in the last 30 days, and deadlines they're responsible or backup for, the
+ * latest first: the ones a restore still takes.
+ */
 export async function deletedEvents(): Promise<TrashEvent[]> {
   return asViewer((q, viewer) =>
     rows<TrashEvent>(
@@ -129,7 +138,7 @@ export async function deletedEvents(): Promise<TrashEvent[]> {
               to_char(e.start_date, 'YYYY-MM-DD') as "startDate", to_char(e.end_date, 'YYYY-MM-DD') as "endDate",
               to_char(e.deleted_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "deletedAt"
        from public.events e
-       where e.workspace_id = $1 and e.organizer_id = $2
+       where e.workspace_id = $1 and (e.organizer_id = $2 or (e.kind = 'deadline' and $2 in (e.responsible_id, e.backup_id)))
          and e.deleted_at is not null and e.deleted_at > now() - interval '30 days'
        order by e.deleted_at desc
        limit ${TRASH_LIMIT}`,

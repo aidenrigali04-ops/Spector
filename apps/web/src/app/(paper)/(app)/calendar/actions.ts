@@ -6,6 +6,8 @@ import {
   isCalendarDate,
   isCalendarId,
   parseEventInput,
+  triggerMoves,
+  type TriggerMove,
   type CalendarColor,
   type CalendarId,
   type EventInput,
@@ -138,8 +140,10 @@ const RESTORE_DAYS = 30;
 export async function createEvent(raw: unknown): Promise<{ ok: true; id: string } | { ok: false; message: string; field?: EventInputField }> {
   const parsed = parseEventInput(raw);
   if (!parsed.ok) return parsed;
-  const v = parsed.value;
   const { data, error } = await tryAsViewer(async (q, viewer) => {
+    // A deadline's responsible attorney is the person making it, unless they chose someone.
+    const v = parsed.value.kind === "deadline" ? { ...parsed.value, responsibleId: parsed.value.responsibleId ?? viewer.id } : parsed.value;
+    if (v.backupId && v.backupId === v.responsibleId) return SAME_BACKUP;
     const r = await q.query<{ id: string }>(
       `insert into public.events (workspace_id, ${COLUMNS.join(", ")})
        values ($1, ${COLUMNS.map((_, i) => `$${i + 2}`).join(", ")}) returning id`,
@@ -148,21 +152,133 @@ export async function createEvent(raw: unknown): Promise<{ ok: true; id: string 
     return r.rows[0]!.id;
   });
   if (error) return refused(error, "create an event");
+  if (typeof data !== "string") return data;
   refresh();
   return { ok: true, id: data };
 }
 
-/** Changes every field of an event its organizer opened in the editor. */
-export async function updateEvent(id: string, raw: unknown): Promise<EventResult> {
+const SAME_BACKUP = { ok: false as const, field: "backupId" as const, message: "Choose a different backup" };
+
+/**
+ * Changes every field of an event opened in the editor. For a deadline whose trigger date changed, `move` names the
+ * other deadlines on the trigger to move with it (as `deadlineMoves` listed them): each is worked out again here and
+ * moved in the same transaction, if the person may change it.
+ */
+export async function updateEvent(id: string, raw: unknown, options: { move?: string[] } = {}): Promise<EventResult> {
   if (!EVENT_ID.safeParse(id).success) return { ok: false, message: NOT_FOUND };
   const parsed = parseEventInput(raw);
   if (!parsed.ok) return parsed;
+  const v = parsed.value;
+  if (v.backupId && v.backupId === v.responsibleId) return SAME_BACKUP;
+  const move = Array.isArray(options?.move) ? options.move.filter((m) => EVENT_ID.safeParse(m).success && m !== id).slice(0, 200) : [];
   return change(
     id,
     `update public.events set ${COLUMNS.map((c, i) => `${c} = $${i + 3}`).join(", ")}
      where id = $1 and workspace_id = $2 and deleted_at is null returning id`,
-    values(parsed.value),
+    values(v),
     "change an event",
+    {
+      after:
+        move.length && v.kind === "deadline" && v.triggerDate
+      ? async (q, viewer, before) => {
+          if (!before?.triggerDate || before.triggerDate === v.triggerDate || !before.matterId) return;
+          const listed = await onTrigger(q, viewer.firm.id, id, before);
+          const chosen = listed.filter((d) => move.includes(d.id));
+          for (const m of triggerMoves(chosen, before.triggerDate, v.triggerDate!)) {
+            await q.query(
+              `update public.events set trigger_date = $3::date,
+                 start_date = case when all_day then $4::date end, end_date = case when all_day then end_date + ($4::date - start_date) end,
+                 starts_at = case when all_day then null else starts_at + make_interval(days => $4::date - $5::date) end,
+                 ends_at = case when all_day then null else ends_at + make_interval(days => $4::date - $5::date) end
+               where id = $1 and workspace_id = $2 and deleted_at is null and kind = 'deadline'`,
+              [m.id, viewer.firm.id, v.triggerDate, m.to, m.from],
+            );
+          }
+        }
+      : undefined,
+    },
+  );
+}
+
+/** One of the other deadlines on a trigger, where it would go, and whether the person may move it (else, who can). */
+export interface TriggerMoveOption extends TriggerMove {
+  canMove: boolean;
+  who: string | null;
+}
+
+/**
+ * The other live deadlines that count from this deadline's trigger (the same matter, the trigger's name and date),
+ * each with where it goes if the trigger moves to `triggerDate`. None for a deadline with no trigger or no matter.
+ */
+export async function deadlineMoves(id: string, triggerDate: string): Promise<{ ok: true; moves: TriggerMoveOption[] } | { ok: false; message: string }> {
+  if (!EVENT_ID.safeParse(id).success) return { ok: false, message: DEADLINE_NOT_FOUND };
+  if (!isCalendarDate(triggerDate)) return { ok: false, message: "Choose the trigger date" };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const before = await triggerOf(q, viewer.firm.id, id);
+    if (!before) return null;
+    if (!before.triggerDate || !before.matterId) return [];
+    const listed = await onTrigger(q, viewer.firm.id, id, before);
+    const byId = new Map(listed.map((d) => [d.id, d]));
+    return triggerMoves(listed, before.triggerDate, triggerDate).map((m) => {
+      const d = byId.get(m.id)!;
+      return { ...m, canMove: d.canMove, who: d.canMove ? null : d.organizerName };
+    });
+  });
+  if (error) {
+    console.error("[spector] Couldn't list a trigger's deadlines", error);
+    return { ok: false, message: "Couldn't read the deadlines on this trigger. Try again." };
+  }
+  if (data === null) return { ok: false, message: DEADLINE_NOT_FOUND };
+  return { ok: true, moves: data };
+}
+
+interface TriggerOf {
+  matterId: string | null;
+  triggerEvent: string | null;
+  triggerDate: string | null;
+}
+
+/** A live deadline's matter and trigger as saved, or null. */
+async function triggerOf(q: Queryable, firm: string, id: string): Promise<TriggerOf | null> {
+  const r = await q.query<TriggerOf>(
+    `select matter_id as "matterId", trigger_event as "triggerEvent", to_char(trigger_date, 'YYYY-MM-DD') as "triggerDate"
+     from public.events where id = $1 and workspace_id = $2 and deleted_at is null and kind = 'deadline'`,
+    [id, firm],
+  );
+  return r.rows[0] ?? null;
+}
+
+/** The other live deadlines on a trigger: the same matter, the same name (case and spaces aside) and date. */
+async function onTrigger(q: Queryable, firm: string, id: string, t: TriggerOf) {
+  const r = await q.query<{ id: string; title: string; date: string; countDays: number | null; canMove: boolean; organizerName: string }>(
+    `select e.id, e.title, to_char(coalesce(e.start_date, (e.starts_at at time zone w.timezone)::date), 'YYYY-MM-DD') as date,
+            e.count_days as "countDays",
+            coalesce(e.organizer_id = auth.uid() or auth.uid() in (e.responsible_id, e.backup_id), false) as "canMove",
+            coalesce(nullif(p.display_name, ''), p.email, 'its organizer') as "organizerName"
+     from public.events e
+     join public.workspaces w on w.id = e.workspace_id
+     left join public.profiles p on p.id = e.responsible_id
+     where e.workspace_id = $1 and e.id <> $2 and e.kind = 'deadline' and e.deleted_at is null
+       and e.matter_id = $3 and e.trigger_date = $4::date and lower(btrim(e.trigger_event)) = lower(btrim($5))
+     order by date, e.title, e.id
+     limit 200`,
+    [firm, id, t.matterId, t.triggerDate, t.triggerEvent ?? ""],
+  );
+  return r.rows;
+}
+
+const DEADLINE_NOT_FOUND = "That deadline can't be found.";
+
+/** Marks a deadline done, or not: the database stamps who and when. */
+export async function markDeadlineDone(id: string, done: boolean): Promise<EventResult> {
+  if (!EVENT_ID.safeParse(id).success || typeof done !== "boolean") return { ok: false, message: DEADLINE_NOT_FOUND };
+  return change(
+    id,
+    `update public.events set done_at = ${done ? "coalesce(done_at, now())" : "null"}
+     where id = $1 and workspace_id = $2 and deleted_at is null and kind = 'deadline' returning id`,
+    [],
+    "mark a deadline done",
+    { only: "deadline" },
   );
 }
 
@@ -194,13 +310,14 @@ export async function moveEvent(
   );
 }
 
-/** Deletes an event: it leaves the calendar and waits in the trash for 30 days. */
-export async function deleteEvent(id: string): Promise<EventResult> {
+/** Deletes an event: it leaves the calendar and waits in the trash for 30 days. A deadline needs a reason. */
+export async function deleteEvent(id: string, reason?: string): Promise<EventResult> {
   if (!EVENT_ID.safeParse(id).success) return { ok: false, message: NOT_FOUND };
+  const why = typeof reason === "string" ? reason.trim().slice(0, 500) : "";
   return change(
     id,
-    "update public.events set deleted_at = now() where id = $1 and workspace_id = $2 and deleted_at is null returning id",
-    [],
+    "update public.events set deleted_at = now(), deleted_reason = nullif($3, '') where id = $1 and workspace_id = $2 and deleted_at is null returning id",
+    [why],
     "delete an event",
   );
 }
@@ -216,16 +333,14 @@ export async function restoreEvent(id: string): Promise<EventResult> {
     );
     if (r.rows.length > 0) return null;
     const [gone] = (
-      await q.query<{ organizer_id: string; name: string; old: boolean | null }>(
-        `select e.organizer_id, coalesce(nullif(p.display_name, ''), p.email, 'its organizer') as name,
-                e.deleted_at <= now() - make_interval(days => $3) as old
-         from public.events e left join public.profiles p on p.id = e.organizer_id
-         where e.id = $1 and e.workspace_id = $2`,
+      await q.query<Changers & { old: boolean | null }>(
+        `select ${CHANGERS}, e.deleted_at <= now() - make_interval(days => $3) as old
+         from public.events e where e.id = $1 and e.workspace_id = $2`,
         [id, viewer.firm.id, RESTORE_DAYS],
       )
     ).rows;
     if (!gone) return NOT_FOUND;
-    if (gone.organizer_id !== viewer.id) return organizerOnly(gone.name);
+    if (!gone.may) return onlyThey(gone);
     if (gone.old) return `This event was deleted more than ${RESTORE_DAYS} days ago, so it can't be restored.`;
     return null;
   });
@@ -256,6 +371,12 @@ const COLUMNS = [
   "courtroom",
   "deponent",
   "court_reporter",
+  "responsible_id",
+  "backup_id",
+  "rule",
+  "trigger_event",
+  "trigger_date",
+  "count_days",
 ] as const;
 
 function values(v: EventInput): unknown[] {
@@ -279,29 +400,67 @@ function values(v: EventInput): unknown[] {
     v.courtroom,
     v.deponent,
     v.courtReporter,
+    v.responsibleId,
+    v.backupId,
+    v.rule,
+    v.triggerEvent,
+    v.triggerDate,
+    v.countDays,
   ];
 }
 
-const organizerOnly = (name: string) => `Only ${name} can change this event.`;
+/** Who may change an event, by name, and whether the person asking is one of them: its organizer, and a deadline's attorneys. */
+interface Changers {
+  kind: string;
+  may: boolean;
+  names: string[];
+}
+const CHANGERS = `e.kind::text as kind,
+  coalesce(e.organizer_id = auth.uid() or (e.kind = 'deadline' and auth.uid() in (e.responsible_id, e.backup_id)), false) as may,
+  array(select coalesce(nullif(p.display_name, ''), p.email, 'its organizer')
+        from unnest(array[e.organizer_id] || case when e.kind = 'deadline' then array[e.responsible_id, e.backup_id] else '{}'::uuid[] end)
+          with ordinality as u (who, n)
+        join public.profiles p on p.id = u.who
+        group by p.id, p.display_name, p.email order by min(u.n)) as names`;
+
+/** "Only Dana Okafor can change this event." "Only Dana Okafor or Sam Reyes can change this deadline." */
+function onlyThey(c: Changers): string {
+  const names = c.names.length ? c.names : ["its organizer"];
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+  return `Only ${list} can change this ${c.kind === "deadline" ? "deadline" : "event"}.`;
+}
 
 /**
- * Runs one update of a live event ($1 its id, $2 the firm, then `params`). When no row changes, says why: someone
- * else organizes it, or there's no such event the person can read.
+ * Runs one update of a live event ($1 its id, $2 the firm, then `params`), then `after` in the same transaction. When
+ * no row changes, says why: someone else may change it, or there's no such event (of that kind) the person can read.
  */
-async function change(id: string, sql: string, params: unknown[], what: string): Promise<EventResult> {
+async function change(
+  id: string,
+  sql: string,
+  params: unknown[],
+  what: string,
+  {
+    after,
+    only,
+  }: {
+    /** Runs after the update, with the deadline's trigger as it was. */
+    after?: (q: Queryable, viewer: Viewer, before: TriggerOf | null) => Promise<void>;
+    /** The kind the update is for: any other is "can't be found". */
+    only?: "deadline";
+  } = {},
+): Promise<EventResult> {
   const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const before = after ? await triggerOf(q, viewer.firm.id, id) : null;
     const r = await q.query(sql, [id, viewer.firm.id, ...params]);
-    if (r.rows.length > 0) return null;
+    if (r.rows.length > 0) {
+      await after?.(q, viewer, before);
+      return null;
+    }
     const [live] = (
-      await q.query<{ organizer_id: string; name: string }>(
-        `select e.organizer_id, coalesce(nullif(p.display_name, ''), p.email, 'its organizer') as name
-         from public.events e left join public.profiles p on p.id = e.organizer_id
-         where e.id = $1 and e.workspace_id = $2 and e.deleted_at is null`,
-        [id, viewer.firm.id],
-      )
+      await q.query<Changers>(`select ${CHANGERS} from public.events e where e.id = $1 and e.workspace_id = $2 and e.deleted_at is null`, [id, viewer.firm.id])
     ).rows;
-    if (!live) return NOT_FOUND;
-    return live.organizer_id === viewer.id ? EVENT_FAILED : organizerOnly(live.name);
+    if (!live || (only && live.kind !== only)) return only === "deadline" ? DEADLINE_NOT_FOUND : NOT_FOUND;
+    return live.may ? EVENT_FAILED : onlyThey(live);
   });
   if (error) return refused(error, what);
   if (data) return { ok: false, message: data };

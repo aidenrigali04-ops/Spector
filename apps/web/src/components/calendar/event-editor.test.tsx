@@ -51,6 +51,7 @@ const event: EditorEvent = {
   client: null,
   matter: null,
   organizer: { id: "u1", name: "Dana Okafor" },
+  deadline: null,
   canEdit: true,
 };
 

@@ -298,3 +298,119 @@ describe("saving events", () => {
     expect(await matterLink("not-a-matter")).toBeNull();
   });
 });
+
+describe("deadlines", () => {
+  const NY = "America/New_York";
+  const due = (title: string, date: string, extra: Record<string, unknown> = {}) => ({
+    kind: "deadline",
+    title,
+    allDay: true,
+    startsAt: null,
+    endsAt: null,
+    startDate: date,
+    endDate: addDays(date, 1),
+    timeZone: NY,
+    matterId: SEED.matters.contractDispute,
+    ...extra,
+  });
+  const created = async (title: string, date: string, extra: Record<string, unknown> = {}) => {
+    const r = await actions.createEvent(due(title, date, extra));
+    if (!r.ok) throw new Error(r.message);
+    return r.id;
+  };
+  const dueOn = async (id: string) => (await q<{ d: string; t: string | null }>("select to_char(start_date, 'YYYY-MM-DD') as d, to_char(trigger_date, 'YYYY-MM-DD') as t from public.events where id = $1", [id]))[0];
+
+  it("the week reads a deadline's people, rule and count on the Deadlines calendar; Priya sees no walled one", async () => {
+    const week = await calendarWeek(addDays(today, 7));
+    expect(week.events.find((e) => e.title === "Expert disclosure due")).toMatchObject({
+      calendar: "deadlines",
+      kind: "deadline",
+      allDay: true,
+      deadline: {
+        responsible: { id: dana, name: "Dana Okafor" },
+        backup: { id: sam, name: "Sam Reyes" },
+        rule: "Preliminary conference order, paragraph 6",
+        triggerEvent: "Preliminary conference order",
+        countDays: 16,
+        done: null,
+      },
+    });
+    expect(week.events.find((e) => e.kind !== "deadline")?.deadline).toBeNull();
+    expect(titles(await as(priya, () => calendarWeek(addDays(today, 7))))).not.toContain("Ridgeway: HSR filing due");
+    // Sam is the HSR filing's responsible attorney: it's on his Deadlines.
+    expect(titles(await as(sam, () => calendarWeek(addDays(today, 7))))).toContain("Ridgeway: HSR filing due");
+  });
+
+  it("a done deadline says who and when", async () => {
+    const week = await calendarWeek(addDays(today, -14));
+    expect(week.events.find((e) => e.title === "Initial disclosures served")?.deadline?.done).toEqual({ at: expect.any(String), by: { id: dana, name: "Dana Okafor" } });
+  });
+
+  it("Dana saves a deadline with a backup, rule and count, and is responsible when no one else is chosen", async () => {
+    const id = await created("Answer due", "2027-03-26", { backupId: sam, rule: "CPLR 3012(a)", triggerEvent: "Complaint served", triggerDate: "2027-03-05", countDays: 21 });
+    expect(await eventForEdit(id)).toMatchObject({
+      canEdit: true,
+      deadline: { responsible: { id: dana, name: "Dana Okafor" }, backup: { id: sam, name: "Sam Reyes" }, rule: "CPLR 3012(a)", triggerEvent: "Complaint served", triggerDate: "2027-03-05", countDays: 21, done: null },
+    });
+    expect(await actions.createEvent(due("Same person twice", "2027-03-26", { backupId: dana }))).toEqual({ ok: false, field: "backupId", message: "Choose a different backup" });
+  });
+
+  it("the backup marks it done and reopens it; Priya, who is neither, is told who can", async () => {
+    const id = await created("Interrogatory answers due", "2027-03-19", { backupId: sam });
+    expect(await as(sam, () => eventForEdit(id))).toMatchObject({ canEdit: true });
+    expect(await as(sam, () => actions.markDeadlineDone(id, true))).toEqual({ ok: true });
+    expect((await eventForEdit(id))?.deadline?.done).toEqual({ at: expect.any(String), by: { id: sam, name: "Sam Reyes" } });
+    expect(await as(priya, () => actions.markDeadlineDone(id, false))).toEqual({ ok: false, message: "Only Dana Okafor or Sam Reyes can change this deadline." });
+    expect(await as(dana, () => actions.markDeadlineDone(id, false))).toEqual({ ok: true });
+    expect((await eventForEdit(id))?.deadline?.done).toBeNull();
+    // A meeting isn't a deadline to mark.
+    const meeting = await actions.createEvent({ kind: "meeting", title: "Not a deadline", allDay: false, ...timedAt(today, 9 * 60, 10 * 60, NY), timeZone: NY });
+    if (!meeting.ok) throw new Error(meeting.message);
+    expect(await actions.markDeadlineDone(meeting.id, true)).toEqual({ ok: false, message: "That deadline can't be found." });
+  });
+
+  it("deleting a deadline asks why; with a reason it goes to its people's trash, and a restore brings it back", async () => {
+    const id = await created("Bill of particulars due", "2027-03-12", { backupId: sam });
+    expect(await actions.deleteEvent(id)).toEqual({ ok: false, message: "Say why the deadline is being deleted." });
+    expect(await as(sam, () => actions.deleteEvent(id, "The court vacated the date"))).toEqual({ ok: true });
+    expect((await as(sam, () => deletedEvents())).map((e) => e.title)).toContain("Bill of particulars due");
+    who = dana;
+    const [log] = await q<{ summary: string }>("select summary from public.audit_events where target_id = $1 and action = 'event.deadline_deleted'", [id]);
+    expect(log?.summary).toBe("Deleted the deadline Bill of particulars due: The court vacated the date");
+    expect(await actions.restoreEvent(id)).toEqual({ ok: true });
+  });
+
+  it("moving a trigger lists the deadlines on it, and saving moves the chosen ones with it", async () => {
+    const trigger = { triggerEvent: "Order to show cause", triggerDate: "2027-03-05" };
+    const a = await created("Opposition due", "2027-03-26", { ...trigger, countDays: 21 });
+    const b = await created("Cross-motion due", "2027-03-19", { ...trigger, countDays: 14 });
+    const c = await created("Exhibit list due", "2027-03-31", { ...trigger, triggerEvent: "order to show cause " });
+    const d = await as(sam, () => created("Sam's reply due", "2027-03-31", { ...trigger }));
+    await as(dana, () => created("Another matter's", "2027-03-31", { ...trigger, matterId: SEED.matters.leaseRenewal }));
+
+    const listed = await actions.deadlineMoves(a, "2027-03-08");
+    expect(listed).toEqual({
+      ok: true,
+      moves: [
+        { id: b, title: "Cross-motion due", from: "2027-03-19", to: "2027-03-22", rolled: false, canMove: true, who: null },
+        { id: c, title: "Exhibit list due", from: "2027-03-31", to: "2027-04-02", rolled: true, canMove: true, who: null },
+        { id: d, title: "Sam's reply due", from: "2027-03-31", to: "2027-04-02", rolled: true, canMove: false, who: "Sam Reyes" },
+      ],
+    });
+
+    const moved = due("Opposition due", "2027-03-29", { ...trigger, triggerDate: "2027-03-08", countDays: 21 });
+    expect(await actions.updateEvent(a, moved, { move: [b, c, d] })).toEqual({ ok: true });
+    expect(await dueOn(a)).toEqual({ d: "2027-03-29", t: "2027-03-08" });
+    expect(await dueOn(b)).toEqual({ d: "2027-03-22", t: "2027-03-08" });
+    expect(await dueOn(c)).toEqual({ d: "2027-04-02", t: "2027-03-08" });
+    // Sam's isn't Dana's to move.
+    expect(await dueOn(d)).toEqual({ d: "2027-03-31", t: "2027-03-05" });
+  });
+
+  it("a deadline with no trigger, or none on a matter, has nothing to move with it", async () => {
+    const alone = await created("Standalone", "2027-03-26");
+    expect(await actions.deadlineMoves(alone, "2027-03-08")).toEqual({ ok: true, moves: [] });
+    expect(await actions.deadlineMoves("not-an-id", "2027-03-08")).toEqual({ ok: false, message: "That deadline can't be found." });
+    expect(await actions.deadlineMoves(alone, "soon")).toEqual({ ok: false, message: "Choose the trigger date" });
+  });
+});

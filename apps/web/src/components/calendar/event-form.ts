@@ -1,4 +1,4 @@
-import { addDays, EVENT_KINDS, isCalendarDate, zonedParts, zonedTime, type EventInput, type EventKind } from "@spector/core";
+import { addDays, countFrom, EVENT_KINDS, isCalendarDate, zonedParts, zonedTime, type EventInput, type EventKind } from "@spector/core";
 import type { EditableEvent } from "@/server/calendar/event";
 import type { Named } from "@/server/calendar/week";
 
@@ -34,6 +34,15 @@ export interface EventForm {
   matter: { id: string; name: string; clientName: string } | null;
   /** A client the event is for when it has no matter. */
   client: Named | null;
+  /** A deadline's (Slice 3): its responsible attorney (the organizer until changed) and backup ("" for none). */
+  responsibleId: string;
+  backupId: string;
+  rule: string;
+  triggerEvent: string;
+  triggerDate: string;
+  /** The count as typed, in days; `countBefore` counts back from the trigger. */
+  countDays: string;
+  countBefore: boolean;
   /** The start as it last was whole, while the start field is blank on its way to a new value. */
   lastStart?: { day: string; time: string };
 }
@@ -76,7 +85,35 @@ export function formOf(e: EditorEvent): EventForm {
     visibility: e.visibility,
     matter: e.matter ? { id: e.matter.id, name: e.matter.name, clientName: e.client?.name ?? "" } : null,
     client: e.matter ? null : e.client,
+    responsibleId: e.deadline?.responsible.id ?? e.organizer.id,
+    backupId: e.deadline?.backup?.id ?? "",
+    rule: e.deadline?.rule ?? "",
+    triggerEvent: e.deadline?.triggerEvent ?? "",
+    triggerDate: e.deadline?.triggerDate ?? "",
+    countDays: e.deadline?.countDays ? String(Math.abs(e.deadline.countDays)) : "",
+    countBefore: (e.deadline?.countDays ?? 0) < 0,
   };
+}
+
+/** The count as the form has it, signed, or null when there's none. Whatever doesn't read goes to the parser as it is. */
+function signedCount(f: EventForm): number | null {
+  const typed = f.countDays.trim();
+  if (!typed) return null;
+  const n = Number(typed);
+  return Number.isNaN(n) ? Number.NaN : f.countBefore ? -n : n;
+}
+
+/** Where the count from the trigger lands, when both read: the date and whether it was moved off a weekend. */
+export function countedDue(f: EventForm): { date: string; rolled: boolean } | null {
+  const n = signedCount(f);
+  if (n === null || !Number.isInteger(n) || n === 0 || Math.abs(n) > 999 || !isCalendarDate(f.triggerDate)) return null;
+  return countFrom(f.triggerDate, n);
+}
+
+/** The form with its count from the trigger applied: the deadline moves to the counted day, keeping its length. */
+export function withCount(f: EventForm): EventForm {
+  const due = countedDue(f);
+  return due && due.date !== f.startDay ? withStart(f, due.date, f.startTime) : f;
 }
 
 /** A moment from a date and a clock time in a zone, or null when either is blank. */
@@ -106,6 +143,12 @@ export function inputOf(f: EventForm): RawEventInput {
     matterId: f.matter?.id ?? null,
     // The database fills a matter's client in; a client on its own is sent as it is.
     clientId: f.matter ? null : (f.client?.id ?? null),
+    responsibleId: f.responsibleId || null,
+    backupId: f.backupId || null,
+    rule: blank(f.rule),
+    triggerEvent: blank(f.triggerEvent),
+    triggerDate: f.triggerDate || null,
+    countDays: signedCount(f),
   };
 }
 
@@ -180,6 +223,7 @@ export function newEvent(params: Record<string, string | string[] | undefined>, 
     client: null,
     matter: null,
     organizer,
+    deadline: null,
     canEdit: true,
   };
 }
