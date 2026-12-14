@@ -1319,9 +1319,9 @@ A lawyer between hearings opens Clients on a phone: a list they can search, with
 
 ### Task 46: The phone layout
 
-- `IndexTable` takes `name.sub(row)`, the row's two facts. Under 640 pixels (`max-sm`), only the name column shows, with the facts under the name. `useOverflowEdges(ref)` marks a sideways scroller's edges for the fade. The view tabs and the quick filters use it.
+- Each index's name cell carries the row's two facts in `PhoneFacts` (`clientFacts`, `personFacts`, `matterFacts`), shown only under 640 pixels (`max-sm`), where `IndexTable` shows only the name column. `useOverflowEdges(ref)` marks a sideways scroller's edges for the fade (`edge-fade`). The view tabs and the quick filters (`FilterChips`) use it.
 - `RecordFrame` takes `identity` and `details` in place of `side`. Its order is identity, main, details with the connected cards, and the connected cards' wide copy. From 760 pixels a grid places identity and details in the left column, with only the details scrolling.
-- **Tests (jsdom):** the facts render under each name; a scroller's edges are marked only when there's more past them; a record's identity comes before its tabs and its tabs before About, for clients, people and matters.
+- **Tests (jsdom):** the facts for each kind of row; a scroller's edges are marked only when there's more past them; `RecordFrame`, which the client, person and matter records all use, puts identity before the tabs and the tabs before the details and connected cards. A guard test fails any Tailwind class built by joining a variant onto a utility, which Tailwind can't see (the first cut of the grid did this and stacked at every width).
 
 ### Task 47: Sorting by a custom property
 
