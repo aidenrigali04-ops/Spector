@@ -206,7 +206,8 @@ export default function AgreementEditor({ doc, facts, onChange, onReady }: Agree
           required: field.kind !== "checkbox",
           label: null,
         });
-        view.dispatch(view.state.tr.insert(at.pos, node).scrollIntoView());
+        // Dropped where the pointer is, so already in view: no scroll, which would move the page under the app.
+        view.dispatch(view.state.tr.insert(at.pos, node));
         view.focus();
         return true;
       },
