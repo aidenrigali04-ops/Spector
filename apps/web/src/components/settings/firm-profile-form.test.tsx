@@ -137,6 +137,12 @@ describe("the firm profile form", () => {
     expect(chips()).toEqual(["California", "New York"]);
   });
 
+  it("renders no options until a list opens, so the server's clock never meets the browser's", () => {
+    render();
+    // Each time zone's offset depends on the moment and the runtime; drawn closed on the server, it wouldn't match.
+    expect(document.querySelectorAll("[role=option]")).toHaveLength(0);
+  });
+
   it("finds a time zone by its city", () => {
     render();
     const zone = byLabel("Time zone");

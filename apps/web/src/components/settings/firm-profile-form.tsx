@@ -181,7 +181,7 @@ function ProfileEditor({ initial }: { initial: FirmProfile }) {
         </div>
       </Section>
 
-      <Section title="Practice" description="Where the firm practises and how it bills. Spector ranks templates and suggestions by these.">
+      <Section title="Practice" description="Where the firm practices and how it bills. Spector ranks templates and suggestions by these.">
         <div className="flex flex-col gap-5">
           <StatesField
             value={draft.states}
@@ -400,7 +400,9 @@ function PickInput({
         hidden={!expanded}
         className={clsx(floating, "absolute inset-x-0 top-full z-10 mt-1 max-h-64 overflow-y-auto")}
       >
-        {shown.map((o, i) => (
+        {/* Options exist only while the list is open: the server never draws them, so nothing that depends on its clock
+            (a time zone's offset) has to match the browser's. */}
+        {(expanded ? shown : []).map((o, i) => (
           <li
             key={o.value}
             id={`${listId}-${i}`}
@@ -507,7 +509,7 @@ function StatesField({
   const options = useMemo(() => STATE_OPTIONS.filter((o) => !value.includes(o.value)), [value]);
   const inOrder = (codes: Set<string>) => US_STATES.map((s) => s.code).filter((c) => codes.has(c));
   return (
-    <Field label="States" error={error} hint={error ? undefined : "Where the firm's lawyers are admitted to practise."}>
+    <Field label="States" error={error} hint={error ? undefined : "Where the firm's lawyers are admitted to practice."}>
       {(ids) => (
         <div className="flex flex-col gap-2">
           {value.length > 0 ? (

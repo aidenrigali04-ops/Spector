@@ -1,4 +1,4 @@
--- The firm profile (Phase 1, Slice 1): the firm's size, the states it practises in, its practice areas and fee
+-- The firm profile (Phase 1, Slice 1): the firm's size, the states it practices in, its practice areas and fee
 -- models, and who sees a new matter. The plan's guided setup starts here, and the profile drives its
 -- recommendations (the template gallery, the new-matter form).
 --

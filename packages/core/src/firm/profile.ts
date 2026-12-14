@@ -1,5 +1,5 @@
 /*
- * The firm profile (Phase 1, Slice 1): who the firm is, where it practises and how it bills. The plan's guided
+ * The firm profile (Phase 1, Slice 1): who the firm is, where it practices and how it bills. The plan's guided
  * setup starts here, and the profile drives every recommendation (the template gallery, the new-matter form).
  * The lists are fixed: the database checks the same ids (supabase/migrations/20261224000600_firm_profile.sql),
  * and packages/db/test/firm-profile.test.ts tries every id here against it, so the two can't drift.

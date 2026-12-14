@@ -11,7 +11,7 @@ export default function FirmSettingsPage() {
   return (
     <>
       <SettingsHeader title="Firm">
-        Who the firm is, where it practises and how it bills. Owners and admins change it for everyone.
+        Who the firm is, where it practices and how it bills. Owners and admins change it for everyone.
       </SettingsHeader>
       <Suspense fallback={<ProfileSkeleton />}>
         <FirmProfile />
