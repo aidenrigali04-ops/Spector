@@ -191,3 +191,45 @@ Each card carries a "Powered by Spector" mark. Only `brandTheme()` variables sty
   - As Sam: the published kit is read-only.
 - axe has no violations in either view; keyboard only through every control.
 - Write "As built (Slice 2)", then run the full gate and open the PR.
+
+---
+
+## As built (Slice 2)
+
+**What shipped**
+
+- **Core (`packages/core/src/brand/`):** the colour rule with the nearest readable shade, six fonts, the portal address rules and suggestion, `parseBrandKit` with one message per field, and `brandTheme()`.
+- **Database (`20261224000700_brand_kit.sql`):** `brand_assets` and `brand_kits`, with one draft row and one published row per firm. Every core rule is repeated as a check constraint. A locked claim refuses a portal address another firm already holds, and each publish writes one audit line naming the fields that changed.
+- **Server:** save the draft against what the page showed; upload a logo (PNG by signature, SVG only when it is plain); publish. Logos are served from `/api/brand/assets/[id]`, only to members of the firm, with a sandbox CSP and `nosniff`.
+- **Settings → Brand:** an editor with a live preview beside it, and a review that shows the portal, an email and an invoice side by side before publishing. Readers see the published brand and are told who can change it.
+
+**Calls made while building**
+
+- **Dark mode.** Main now has a dark theme. The editor follows the app's theme, but the previews and the light logo's tile stay white, because they show what a client sees.
+- **Matching the database on links.** The privacy link must start with lowercase `https://` and have a host with a dot, the same rule as the database's check, so the page never accepts a link that the save would then refuse.
+- **One size limit.** The 512 KB logo limit lives in core (`BRAND_LOGO_MAX_BYTES`), so the page, the upload action and the database's check use the same number.
+- **Focus after the review closes.** It goes back to Review and publish. After a publish it goes to the status line, because the button turns off once the page refreshes.
+
+**Acceptance (127.0.0.1:3400, its own PGlite data)**
+
+- As Dana:
+  - A hostile SVG (`onload`) was refused with "This SVG has scripts or links to other files…".
+  - Both synthetic logos uploaded and showed in all three previews.
+  - `#ffd400` was refused, with "Use #8c7500" offered (4.5:1). One click applied it.
+  - Libre Baskerville restyled every preview, and "Marrow Lisle" became `marrow-lisle`.
+  - Save draft showed "Draft saved". Publish brand showed "Brand published", and the status line read "Published Dec 14, 2026 by Dana Okafor" (firm time zone).
+  - The audit log has "Published the brand kit" (`brand.published`).
+- As Sam: the published brand is read-only, the logos load, and the page says "Only owners and admins can change the brand."
+- axe found no violations in the editor, the review or the reader, in light or dark.
+- Keyboard: Tab reaches every control, the arrow keys move between fonts, Enter opens the review, and Escape closes it and returns focus. No console errors.
+- Fixed during acceptance, each with a test written first:
+  - The light tile was dark in dark mode.
+  - The two publish buttons weren't primary.
+  - Two preview colours were below 4.5:1: "Powered by Spector" and the avatar overlay.
+  - Focus was lost when the review closed.
+
+**Deferred**
+
+- In the reader's three-up grid at about 650px wide, the portal preview's tab row clips "Messages".
+- The sticky bar's status line wraps to two lines when both buttons show in a narrow column.
+- Logos move from the database to storage when the portal goes public (planned above).
