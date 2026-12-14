@@ -11,7 +11,8 @@ import {
   type SigningValues,
 } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { ArrowDown, Ellipsis, PenLine, Printer, ShieldCheck, XCircle } from "lucide-react";
+import { ArrowDown, ChevronLeft, Ellipsis, PenLine, Printer, ShieldCheck, XCircle } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { declineSigning, finishSigning, signingPageOpened } from "@/app/(paper)/(sign)/sign/[token]/actions";
@@ -41,7 +42,11 @@ function useToday(timeZone: string): string | null {
   );
 }
 
-export function SigningPage({ token, view }: { token: string; view: SigningView }) {
+/**
+ * `back` is the agreement's page in Spector, when someone at the firm opened it from there ("Sign now"): a way back
+ * in the header, and back there, saying so, once they've signed.
+ */
+export function SigningPage({ token, view, back = null }: { token: string; view: SigningView; back?: string | null }) {
   const router = useRouter();
   const { agreement: a, me, firm } = view;
   const tz = firm.timezone;
@@ -112,7 +117,8 @@ export function SigningPage({ token, view }: { token: string; view: SigningView 
         setError(r.message);
         return;
       }
-      router.refresh();
+      if (back) router.push(`${back}?signed=1`);
+      else router.refresh();
     });
   };
 
@@ -208,6 +214,15 @@ export function SigningPage({ token, view }: { token: string; view: SigningView 
     <>
       <header className="sticky top-0 z-20 border-b border-line bg-paper/95 backdrop-blur print:hidden">
         <div className="mx-auto flex max-w-[960px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 md:px-6">
+          {back ? (
+            <>
+              <Link href={back} className="inline-flex shrink-0 items-center gap-1 text-sm text-muted hover:text-ink">
+                <ChevronLeft aria-hidden className="size-4" />
+                Back to the agreement
+              </Link>
+              <span aria-hidden className="h-5 w-px bg-line" />
+            </>
+          ) : null}
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-ink">{firm.name}</p>
             <h1 className="truncate text-xs text-muted">{a.title}</h1>
@@ -270,7 +285,7 @@ export function SigningPage({ token, view }: { token: string; view: SigningView 
             />
           ) : null}
           {!canAct ? (
-            <Standing view={view} signedOrApproved={signedOrApproved} waitingFor={waitingFor?.name ?? null} />
+            <Standing view={view} signedOrApproved={signedOrApproved} waitingFor={waitingFor?.name ?? null} back={back} />
           ) : null}
         </div>
 
@@ -404,7 +419,33 @@ function Intro({
 }
 
 /** Where the agreement stands when there's nothing (more) for this recipient to do. */
-function Standing({ view, signedOrApproved, waitingFor }: { view: SigningView; signedOrApproved: boolean; waitingFor: string | null }) {
+function Standing(props: { view: SigningView; signedOrApproved: boolean; waitingFor: string | null; back: string | null }) {
+  const said = <StandingNote {...props} />;
+  if (!props.back) return said;
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {said}
+      <Button variant="secondary" size="sm" asChild>
+        <Link href={props.back}>
+          <ChevronLeft aria-hidden />
+          Back to the agreement
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
+function StandingNote({
+  view,
+  signedOrApproved,
+  waitingFor,
+  back,
+}: {
+  view: SigningView;
+  signedOrApproved: boolean;
+  waitingFor: string | null;
+  back: string | null;
+}) {
   const { agreement: a, firm, me } = view;
   const tz = firm.timezone;
   const sender = view.sender ?? firm.name;
@@ -444,7 +485,8 @@ function Standing({ view, signedOrApproved, waitingFor }: { view: SigningView; s
   if (signedOrApproved) {
     return (
       <Callout tone="ok" title={me.status === "approved" ? "You approved this agreement" : "You signed this agreement"}>
-        {done} of {signers} done. {sender} will send you the finished copy once everyone has signed.
+        {done} of {signers} done.{" "}
+        {back ? "The signed copy is on the agreement's page once everyone has signed." : `${sender} will send you the finished copy once everyone has signed.`}
       </Callout>
     );
   }
@@ -458,7 +500,8 @@ function Standing({ view, signedOrApproved, waitingFor }: { view: SigningView; s
   if (!me.turn) {
     return (
       <Callout tone="info" title="Not your turn yet">
-        {waitingFor ? `${waitingFor} signs first.` : "Someone signs before you."} You&apos;ll get a message when it&apos;s yours.
+        {waitingFor ? `${waitingFor} signs first.` : "Someone signs before you."}{" "}
+        {back ? "It shows as your turn in Agreements when it's yours." : "You'll get a message when it's yours."}
       </Callout>
     );
   }

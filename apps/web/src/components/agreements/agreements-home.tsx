@@ -19,6 +19,7 @@ import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementRow, AgreementTemplate, StatusCounts } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
 import {
+  Badge,
   Button,
   buttonClass,
   Callout,
@@ -60,8 +61,10 @@ export function AgreementsHome({
   templates,
   clientName,
   viewerId,
+  viewerEmail = "",
   timeZone,
   waiting = 0,
+  yourTurn = 0,
 }: {
   query: AgreementsQuery;
   agreements: AgreementRow[];
@@ -70,9 +73,13 @@ export function AgreementsHome({
   templates: AgreementTemplate[];
   clientName: string | null;
   viewerId: string;
+  /** The reader's email: a recipient with it is them, so "Your turn" shows where they sign next. */
+  viewerEmail?: string;
   timeZone: string;
   /** Messages in the outbox still to be sent on. */
   waiting?: number;
+  /** Agreements waiting on the reader to sign or approve now. */
+  yourTurn?: number;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -160,17 +167,23 @@ export function AgreementsHome({
                   />
                 </div>
                 <div role="group" aria-label="Owner" className="flex items-center gap-1.5">
-                  {(["anyone", "me"] as const).map((o) => (
-                    <button
-                      key={o}
-                      type="button"
-                      aria-pressed={query.owner === o}
-                      className={pillClasses({ selected: query.owner === o })}
-                      onClick={() => go({ owner: o })}
-                    >
-                      {o === "anyone" ? "Anyone's" : "Mine"}
-                    </button>
-                  ))}
+                  {(["anyone", "me", "turn"] as const)
+                    // "Your turn" shows while something waits on the reader, or while it's the filter.
+                    .filter((o) => o !== "turn" || yourTurn > 0 || query.owner === "turn")
+                    .map((o) => (
+                      <button
+                        key={o}
+                        type="button"
+                        aria-pressed={query.owner === o}
+                        className={pillClasses({ selected: query.owner === o })}
+                        onClick={() => go({ owner: o })}
+                      >
+                        {o === "anyone" ? "Anyone's" : o === "me" ? "Mine" : "Your turn"}
+                        {o === "turn" && yourTurn > 0 ? (
+                          <span className="ml-1 rounded-full bg-cta px-1.5 text-[11px] leading-4 font-semibold text-cta-fg tabular-nums">{yourTurn}</span>
+                        ) : null}
+                      </button>
+                    ))}
                 </div>
                 {query.client ? (
                   <span className={clsx(pillClasses({ selected: true }), "pr-1")}>
@@ -219,7 +232,7 @@ export function AgreementsHome({
                     </EmptyState>
                   </div>
                 ) : (
-                  <AgreementTable agreements={agreements} timeZone={timeZone} />
+                  <AgreementTable agreements={agreements} timeZone={timeZone} viewerEmail={viewerEmail} />
                 )}
                 {more ? <p className="mt-3 text-xs text-muted">Showing the first 200. Search or filter to find others.</p> : null}
               </div>
@@ -274,7 +287,15 @@ function StatusList({ query, counts }: { query: AgreementsQuery; counts: StatusC
   );
 }
 
-function AgreementTable({ agreements, timeZone }: { agreements: AgreementRow[]; timeZone: string }) {
+/** It's the reader's to sign or approve now: out for signature, their own link open. */
+const yourTurnOn = (a: AgreementRow, email: string) =>
+  email !== "" &&
+  (a.status === "sent" || a.status === "viewed") &&
+  a.recipients.some(
+    (r) => r.role !== "cc" && r.email.toLowerCase() === email.toLowerCase() && (r.status === "sent" || r.status === "viewed"),
+  );
+
+function AgreementTable({ agreements, timeZone, viewerEmail }: { agreements: AgreementRow[]; timeZone: string; viewerEmail: string }) {
   const router = useRouter();
   const now = new Date();
   return (
@@ -318,7 +339,10 @@ function AgreementTable({ agreements, timeZone }: { agreements: AgreementRow[]; 
               </td>
               <td className="border-b border-line px-3">
                 <div className="flex flex-col items-start gap-0.5">
-                  <StatusPill status={a.status} />
+                  <span className="flex items-center gap-1.5">
+                    <StatusPill status={a.status} />
+                    {yourTurnOn(a, viewerEmail) ? <Badge tone="blue">Your turn</Badge> : null}
+                  </span>
                   {a.expires_at && (a.status === "sent" || a.status === "viewed") ? (
                     <span className="text-[11px] text-muted">Expires {until(a.expires_at, now, timeZone)}</span>
                   ) : null}

@@ -1,0 +1,278 @@
+import { markupToDoc } from "@spector/core/agreements";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Queryable } from "../src/types";
+import { asAnon, createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
+
+/*
+ * The firm signs in Spector (Agreements, slice 6): a recipient who is a member signs from the agreement's page, so
+ * their request is kept as "signs in Spector" and nothing else is queued for them; a lawyer who signs can sign
+ * first as they send, and the client's link opens only once they have. Hale & Ortiz LLP is synthetic; every name
+ * is invented.
+ */
+const RACHEL = "00000000-0000-4000-8000-0000000000c1"; // owner
+const PRIYA = "00000000-0000-4000-8000-0000000000c2"; // paralegal, off the walled matter
+const SAM = "00000000-0000-4000-8000-0000000000c3"; // attorney
+
+let db: TestPg;
+let firm: string;
+let acme: string;
+let bluefin: string;
+let walledMatter: string;
+
+async function one<T>(sql: string, params: unknown[] = [], on: Queryable = db): Promise<T> {
+  const r = await on.query<T>(sql, params);
+  return r.rows[0]!;
+}
+const id = async (sql: string, params: unknown[], on: Queryable = db) => (await one<{ id: string }>(sql, params, on)).id;
+const asUser = <T>(user: string, fn: (tx: Queryable) => Promise<T>) => testSpectorDb(db).asMember(user, fn);
+
+async function refused(p: Promise<unknown>): Promise<Error & { code?: string; hint?: string }> {
+  return p.then(
+    () => {
+      throw new Error("expected a refusal");
+    },
+    (e: Error & { code?: string; hint?: string }) => e,
+  );
+}
+
+const BODY = "# Engagement\n\nFor {{Client.Name}}.\n\n[[signature:client]] [[date:client]]\n\n[[signature:firm]] [[text:firm:Bar number]]";
+const WITH_GUARANTOR = `${BODY}\n\n[[signature:guarantor]]`;
+const ADA: [string, string, string, string] = ["Ada Moss", "ada@acme.example", "client", "signer"];
+const SAM_SIGNS: [string, string, string, string] = ["Sam Ortiz", "Sam.Ortiz@haleortiz.example", "firm", "signer"];
+const RACHEL_SIGNS: [string, string, string, string] = ["Rachel Lee", "rachel.lee@haleortiz.example", "firm", "signer"];
+const BO: [string, string, string, string] = ["Bo Reyes", "bo@acme.example", "guarantor", "signer"];
+
+/** A draft ready to send, made as `user`, with its recipients in the order given. */
+async function ready(
+  user: string,
+  opts: { order?: boolean; matter?: string; client?: string; body?: string; recipients?: [string, string, string, string][] } = {},
+) {
+  return asUser(user, async (tx) => {
+    const ag = await id(
+      `insert into public.agreements (workspace_id, client_id, matter_id, title, content, variables, signing_order)
+       values ($1, $2, $3, 'Engagement letter', $4::jsonb, '{"Client.Name": "Acme Corp"}'::jsonb, $5) returning id`,
+      [firm, opts.client ?? acme, opts.matter ?? null, JSON.stringify(markupToDoc(opts.body ?? BODY)), opts.order ?? true],
+      tx,
+    );
+    let n = 0;
+    for (const [name, email, roleKey, role] of opts.recipients ?? [ADA, SAM_SIGNS]) {
+      n += 1;
+      await tx.query(
+        `insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, role_key, signing_order)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [ag, firm, name, email, role, roleKey, n],
+      );
+    }
+    return ag;
+  });
+}
+
+type Sent = { status: string; opened: number; hash: string; expires_at: string; sign_path?: string };
+const send = (user: string, ag: string, signFirst = false) =>
+  asUser(user, (tx) => one<{ r: Sent }>("select public.send_agreement($1, p_sign_first => $2) as r", [ag, signFirst], tx)).then((x) => x.r);
+const signInApp = (user: string, ag: string) =>
+  asUser(user, (tx) => one<{ r: { link_path: string; recipient_id: string; role: string } }>("select public.agreement_sign_in_app($1) as r", [ag], tx)).then(
+    (x) => x.r,
+  );
+
+const requests = (ag: string) =>
+  db
+    .query<{ to_email: string; link_path: string; handled_at: string | null; handled_how: string | null; handled_by: string | null }>(
+      "select to_email, link_path, handled_at, handled_how, handled_by from public.agreement_outbox where agreement_id = $1 and kind = 'request' order by created_at, to_email",
+      [ag],
+    )
+    .then((r) => r.rows);
+const notices = (ag: string, kind: string) =>
+  db
+    .query<{ to_email: string }>("select to_email from public.agreement_outbox where agreement_id = $1 and kind = $2 order by to_email", [ag, kind])
+    .then((r) => r.rows.map((m) => m.to_email));
+const order = (ag: string) =>
+  db
+    .query<{ email: string; signing_order: number; status: string }>(
+      "select email, signing_order, status from public.agreement_recipients where agreement_id = $1 order by signing_order, email",
+      [ag],
+    )
+    .then((r) => r.rows.map((x) => [x.email.toLowerCase(), x.signing_order, x.status]));
+const tokenOf = (path: string) => path.replace("/sign/", "");
+
+const server = {
+  sign: (token: string, values: object) =>
+    db.query("select public.agreement_sign($1, $2::jsonb, true, '203.0.113.9', 'Test browser') as r", [token, JSON.stringify(values)]),
+};
+const adaSigns = async (ag: string) => {
+  const ada = (await requests(ag)).find((m) => m.to_email === "ada@acme.example")!;
+  return server.sign(tokenOf(ada.link_path), { "signature-client-1": { method: "typed", text: "Ada Moss" } });
+};
+const firmSigns = (path: string, name: string) =>
+  server.sign(tokenOf(path), { "signature-firm-1": { method: "typed", text: name }, "text-firm-1": "BAR-12345" });
+
+beforeAll(async () => {
+  db = await createTestDb();
+  await createUser(db, RACHEL, "rachel.lee@haleortiz.example");
+  await createUser(db, PRIYA, "priya.shah@haleortiz.example");
+  await createUser(db, SAM, "sam.ortiz@haleortiz.example");
+  firm = await id("insert into public.workspaces (kind, name, created_by) values ('org', 'Hale & Ortiz LLP', $1) returning id", [RACHEL]);
+  await db.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'paralegal'), ($1, $3, 'attorney')", [firm, PRIYA, SAM]);
+  const client = (name: string) =>
+    id("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', $2, $3) returning id", [firm, name, RACHEL]);
+  acme = await client("Acme Corp");
+  bluefin = await client("Bluefin Ltd");
+  walledMatter = await id(
+    "insert into public.matters (workspace_id, client_id, number, name, access, lead_id, created_by) values ($1, $2, '4004.001', 'Bluefin acquisition', 'walled', $3, $3) returning id",
+    [firm, bluefin, RACHEL],
+  );
+}, 60_000);
+
+describe("someone at the firm signs in Spector", () => {
+  it("keeps their request as signing in Spector, so it never waits to be passed on", async () => {
+    const ag = await ready(SAM, { order: false });
+    expect((await send(SAM, ag)).opened).toBe(2);
+    expect(await requests(ag)).toEqual([
+      expect.objectContaining({ to_email: "Sam.Ortiz@haleortiz.example", handled_how: "in_app", handled_by: SAM }),
+      expect.objectContaining({ to_email: "ada@acme.example", handled_at: null, handled_how: null }),
+    ]);
+    expect((await requests(ag))[0]!.handled_at).not.toBeNull();
+  });
+
+  it("queues no reminder, void notice or signed copy for them", async () => {
+    const ag = await ready(SAM, { order: false, recipients: [ADA, RACHEL_SIGNS] });
+    await send(SAM, ag);
+    expect(await asUser(SAM, (tx) => one<{ n: number }>("select public.remind_agreement($1) as n", [ag], tx))).toEqual({ n: 1 });
+    expect(await notices(ag, "reminder")).toEqual(["ada@acme.example"]);
+    // Even a notice written straight to them isn't queued.
+    await db.query(
+      "insert into public.agreement_outbox (agreement_id, workspace_id, recipient_id, kind, to_name, to_email, subject, body) select $1, $2, id, 'voided', name, email, 'Voided', 'Withdrawn' from public.agreement_recipients where agreement_id = $1",
+      [ag, firm],
+    );
+    expect(await notices(ag, "voided")).toEqual(["ada@acme.example"]);
+
+    const done = await ready(SAM, { order: false, recipients: [ADA, RACHEL_SIGNS] });
+    await send(SAM, done);
+    await adaSigns(done);
+    await firmSigns((await signInApp(RACHEL, done)).link_path, "Rachel Lee");
+    expect((await one<{ status: string }>("select status from public.agreements where id = $1", [done])).status).toBe("completed");
+    expect(await notices(done, "completed")).toEqual(["ada@acme.example"]);
+  });
+
+  it("knows a member by their email, whatever its case, and only inside their own firm", async () => {
+    const other = await id("insert into public.workspaces (kind, name, created_by) values ('org', 'Elsewhere LLP', $1) returning id", [PRIYA]);
+    const member = (ws: string, email: string) =>
+      one<{ m: string | null }>("select private.agreement_recipient_member($1, $2) as m", [ws, email]).then((x) => x.m);
+    expect(await member(firm, "SAM.ORTIZ@haleortiz.example")).toBe(SAM);
+    expect(await member(firm, "ada@acme.example")).toBeNull();
+    expect(await member(other, "sam.ortiz@haleortiz.example")).toBeNull();
+  });
+
+  it("the helpers are the database's own: a member can't ask who's at a firm, or who signs", async () => {
+    const ag = await ready(SAM);
+    expect((await refused(asUser(SAM, (tx) => tx.query("select private.agreement_recipient_member($1, 'x@y.example')", [firm])))).code).toBe("42501");
+    expect(
+      (await refused(asUser(SAM, (tx) => tx.query("select private.agreement_my_recipient(a, $2) from public.agreements a where a.id = $1", [ag, SAM])))).code,
+    ).toBe("42501");
+  });
+});
+
+describe("signing first", () => {
+  it("puts the lawyer first and opens only their link; the client's opens once they've signed", async () => {
+    const ag = await ready(SAM);
+    const r = await send(SAM, ag, true);
+    expect(r).toMatchObject({ status: "sent", opened: 1 });
+    expect(r.sign_path).toMatch(/^\/sign\/[A-Za-z0-9_-]+$/);
+    expect(await order(ag)).toEqual([
+      ["sam.ortiz@haleortiz.example", 1, "sent"],
+      ["ada@acme.example", 2, "pending"],
+    ]);
+    expect((await requests(ag)).map((m) => [m.to_email, m.handled_how, m.link_path])).toEqual([["Sam.Ortiz@haleortiz.example", "in_app", r.sign_path]]);
+    const sent = await one<{ details: Record<string, unknown> }>("select details from public.agreement_events where agreement_id = $1 and kind = 'sent'", [ag]);
+    expect(sent.details).toMatchObject({ sign_first: true, opened: 1 });
+
+    await firmSigns(r.sign_path!, "Sam Ortiz");
+    // The client's link opens now, waiting to be passed on, on a copy the firm has signed.
+    expect((await requests(ag)).map((m) => [m.to_email, m.handled_at])).toEqual([
+      ["Sam.Ortiz@haleortiz.example", expect.anything()],
+      ["ada@acme.example", null],
+    ]);
+    expect(await order(ag)).toEqual([
+      ["sam.ortiz@haleortiz.example", 1, "signed"],
+      ["ada@acme.example", 2, "sent"],
+    ]);
+    await adaSigns(ag);
+    expect((await one<{ status: string }>("select status from public.agreements where id = $1", [ag])).status).toBe("completed");
+  });
+
+  it("turns signing order on, the rest signing together after the lawyer", async () => {
+    const ag = await ready(SAM, { order: false, body: WITH_GUARANTOR, recipients: [ADA, BO, SAM_SIGNS] });
+    await send(SAM, ag, true);
+    expect((await one<{ signing_order: boolean }>("select signing_order from public.agreements where id = $1", [ag])).signing_order).toBe(true);
+    expect(await order(ag)).toEqual([
+      ["sam.ortiz@haleortiz.example", 1, "sent"],
+      ["ada@acme.example", 2, "pending"],
+      ["bo@acme.example", 2, "pending"],
+    ]);
+  });
+
+  it("keeps the others' order behind the lawyer", async () => {
+    const ag = await ready(SAM, { body: WITH_GUARANTOR, recipients: [ADA, BO, SAM_SIGNS] });
+    await send(SAM, ag, true);
+    expect(await order(ag)).toEqual([
+      ["sam.ortiz@haleortiz.example", 1, "sent"],
+      ["ada@acme.example", 2, "pending"],
+      ["bo@acme.example", 3, "pending"],
+    ]);
+  });
+
+  it("is refused to a lawyer who doesn't sign it, and the draft stays as it was", async () => {
+    const ag = await ready(SAM, { recipients: [ADA, RACHEL_SIGNS] });
+    const e = await refused(send(SAM, ag, true));
+    expect(e.hint).toBe("agreement_not_signer");
+    expect((await one<{ status: string }>("select status from public.agreements where id = $1", [ag])).status).toBe("draft");
+    expect(await order(ag)).toEqual([
+      ["ada@acme.example", 1, "pending"],
+      ["rachel.lee@haleortiz.example", 2, "pending"],
+    ]);
+    expect((await refused(send(PRIYA, await ready(PRIYA, { recipients: [ADA, ["Priya Shah", "priya.shah@haleortiz.example", "firm", "signer"]] }), true))).code).toBe(
+      "42501",
+    );
+  });
+
+  it("without it, sending is as before: no sign_path", async () => {
+    const r = await send(SAM, await ready(SAM));
+    expect(r).not.toHaveProperty("sign_path");
+    expect(r.opened).toBe(1);
+  });
+});
+
+describe("a member's own link", () => {
+  it("is theirs when it's their turn, and says why when it isn't", async () => {
+    const ag = await ready(SAM);
+    expect((await refused(signInApp(SAM, ag))).hint).toBe("agreement_not_open");
+    await send(SAM, ag);
+    const early = await refused(signInApp(SAM, ag));
+    expect(early.hint).toBe("signing_not_turn");
+    expect(early.message).toBe("It isn't your turn yet: Ada Moss signs first.");
+    expect((await refused(signInApp(PRIYA, ag))).hint).toBe("agreement_not_signer");
+
+    await adaSigns(ag);
+    const mine = await signInApp(SAM, ag);
+    expect(mine).toMatchObject({ role: "signer", link_path: expect.stringMatching(/^\/sign\//) });
+    expect(mine.link_path).toBe((await requests(ag)).find((m) => m.to_email.toLowerCase() === "sam.ortiz@haleortiz.example")!.link_path);
+
+    await firmSigns(mine.link_path, "Sam Ortiz");
+    const done = await refused(signInApp(SAM, ag));
+    expect(done.hint).toBe("signing_done");
+    expect(done.message).toBe("You've already signed it.");
+  });
+
+  it("names everyone ahead of them", async () => {
+    const ag = await ready(SAM, { body: WITH_GUARANTOR, recipients: [ADA, BO, SAM_SIGNS] });
+    await send(SAM, ag);
+    expect((await refused(signInApp(SAM, ag))).message).toBe("It isn't your turn yet: Ada Moss and Bo Reyes sign first.");
+  });
+
+  it("isn't found behind a wall, or without signing in", async () => {
+    const walled = await ready(RACHEL, { matter: walledMatter, client: bluefin, recipients: [ADA, RACHEL_SIGNS] });
+    await send(RACHEL, walled);
+    expect((await refused(signInApp(PRIYA, walled))).hint).toBe("agreement_not_found");
+    expect((await refused(asAnon(db, (tx) => tx.query("select public.agreement_sign_in_app($1)", [walled])))).code).toBe("42501");
+  });
+});

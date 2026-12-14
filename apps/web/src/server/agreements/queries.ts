@@ -111,6 +111,15 @@ export async function listAgreementsOn(
     params.push(reader.id);
     where.push(`owner_id = $${params.length}`);
   }
+  if (query.owner === "turn") {
+    // Out for signature, the reader's own link open: theirs to sign or approve now.
+    params.push(reader.email);
+    where.push(
+      `status in ('sent', 'viewed') and exists (select 1 from public.agreement_recipients r
+         where r.agreement_id = agreement_index.id and lower(r.email) = lower($${params.length})
+           and r.role in ('signer', 'approver') and r.status in ('sent', 'viewed'))`,
+    );
+  }
   if (query.client) {
     params.push(query.client);
     where.push(`client_id = $${params.length}`);
@@ -241,7 +250,11 @@ export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | 
     viewed_at: string | null;
     completed_at: string | null;
     decline_reason: string | null;
+    /** Someone at the firm: they sign in Spector, from this page, and nothing is passed on to them. */
+    in_app: boolean;
   })[];
+  /** The reader's own place on it, when they sign or approve it. */
+  me: MyPlace | null;
   /** The text's fingerprint: the sent text's once it's out, the signed copy's once complete. */
   content_hash: string | null;
   voided_at: string | null;
@@ -259,11 +272,48 @@ export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | 
   canSend: boolean;
 }
 
+/** The reader's own place on an agreement they sign or approve. */
+export interface MyPlace {
+  recipient_id: string;
+  role: "signer" | "approver";
+  status: RecipientStatus;
+  /** It's out and waiting on them now: their link is open. */
+  turn: boolean;
+  /** Their own signing page, once their link has opened. */
+  link_path: string | null;
+  /** Who signs before them and hasn't yet. */
+  ahead: string[];
+  /** Who signs after them, whose links open once they've signed. */
+  after: string[];
+}
+
+/** The reader's place among an agreement's signers: the first row that's theirs by email, in signing order. */
+export function myPlaceIn(
+  a: Pick<AgreementDetail, "status" | "recipients" | "outbox">,
+  email: string,
+): MyPlace | null {
+  const signers = a.recipients.filter((r) => r.role !== "cc");
+  const mine = signers.find((r) => r.email.toLowerCase() === email.toLowerCase());
+  if (!mine || mine.role === "cc") return null;
+  const open = a.status === "sent" || a.status === "viewed";
+  const link = a.outbox.find((m) => m.kind === "request" && m.recipient_id === mine.id && m.link_path)?.link_path ?? null;
+  const unsigned = (r: (typeof signers)[number]) => r.status === "pending" || r.status === "sent" || r.status === "viewed";
+  return {
+    recipient_id: mine.id,
+    role: mine.role,
+    status: mine.status,
+    turn: open && (mine.status === "sent" || mine.status === "viewed") && link !== null,
+    link_path: link,
+    ahead: signers.filter((r) => r.id !== mine.id && r.signing_order < mine.signing_order && unsigned(r)).map((r) => r.name),
+    after: signers.filter((r) => r.id !== mine.id && r.signing_order > mine.signing_order && r.status === "pending").map((r) => r.name),
+  };
+}
+
 /** One agreement with everything its page and the chat need, or null when the reader can't see it. */
 export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: string): Promise<AgreementDetail | null> {
   if (!UUID.test(id)) return null;
   const a = await row<
-    Omit<AgreementDetail, "events" | "recipients" | "values" | "outbox" | "missing" | "usedVariables" | "fields" | "exclusions" | "canSend">
+    Omit<AgreementDetail, "events" | "recipients" | "values" | "outbox" | "missing" | "usedVariables" | "fields" | "exclusions" | "canSend" | "me">
   >(
     q,
     `select i.id, i.title, i.status, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title,
@@ -283,8 +333,11 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
   const [recipients, events, values, outbox] = await Promise.all([
     rows<AgreementDetail["recipients"][number]>(
       q,
-      `select id, name, email, role, status, signing_order, color, role_key, person_id, viewed_at, completed_at, decline_reason
-       from public.agreement_recipients where agreement_id = $1 order by signing_order, created_at, id`,
+      `select r.id, r.name, r.email, r.role, r.status, r.signing_order, r.color, r.role_key, r.person_id, r.viewed_at, r.completed_at,
+         r.decline_reason,
+         exists (select 1 from public.workspace_members m join public.profiles p on p.id = m.user_id
+                 where m.workspace_id = r.workspace_id and lower(p.email) = lower(r.email)) as in_app
+       from public.agreement_recipients r where r.agreement_id = $1 order by r.signing_order, r.created_at, r.id`,
       [id],
     ),
     rows<AgreementEvent>(
@@ -302,6 +355,7 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
     events,
     values,
     outbox,
+    me: myPlaceIn({ status: a.status, recipients, outbox }, reader.email),
     missing: missingVariables(a.content, a.variables),
     usedVariables: variablesIn(a.content),
     fields: fieldsIn(a.content),
@@ -620,6 +674,8 @@ export interface SendInput {
   message?: string;
   expires_in_days: number;
   remind_every_days: number | null;
+  /** The lawyer sending it signs first: the others' links open once they have. */
+  sign_first?: boolean;
 }
 
 export interface SendResult {
@@ -628,6 +684,8 @@ export interface SendResult {
   opened: number;
   hash: string;
   expires_at: string;
+  /** With sign_first, the lawyer's own signing page ('/sign/<token>'). */
+  sign_path?: string;
 }
 
 /**
@@ -636,13 +694,30 @@ export interface SendResult {
  */
 export async function sendAgreementOn(q: Queryable, _reader: AgreementReader, input: SendInput): Promise<SendResult> {
   if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
-  return call<SendResult>(q, "public.send_agreement($1, $2, $3, $4, $5)", [
+  return call<SendResult>(q, "public.send_agreement($1, $2, $3, $4, $5, $6)", [
     input.agreement_id,
     input.subject ?? null,
     input.message ?? null,
     input.expires_in_days,
     input.remind_every_days,
+    input.sign_first ?? false,
   ]);
+}
+
+export interface MySigningLink {
+  /** '/sign/<token>': the member's own signing page. */
+  link_path: string;
+  recipient_id: string;
+  role: "signer" | "approver";
+}
+
+/**
+ * The signed-in member's own signing page for an agreement they sign, when it's their turn. The database refuses,
+ * saying why, when they aren't on it, it isn't their turn (naming who's first), they've signed, or it isn't open.
+ */
+export async function mySigningLinkOn(q: Queryable, _reader: AgreementReader, agreementId: string): Promise<MySigningLink> {
+  if (!UUID.test(agreementId)) throw new AgreementNotFound();
+  return call<MySigningLink>(q, "public.agreement_sign_in_app($1)", [agreementId]);
 }
 
 export type OutboxKind = "request" | "reminder" | "completed" | "declined" | "voided";
@@ -662,7 +737,7 @@ export interface OutboxMessage {
   link_path: string | null;
   created_at: string;
   handled_at: string | null;
-  handled_how: "copied" | "mailed" | "marked" | null;
+  handled_how: "copied" | "mailed" | "marked" | "in_app" | null;
   handled_by_name: string | null;
 }
 
@@ -696,6 +771,20 @@ export async function waitingInOutboxOn(q: Queryable, reader: AgreementReader): 
      join public.agreements a on a.id = o.agreement_id and a.workspace_id = o.workspace_id and a.deleted_at is null
      where o.workspace_id = $1 and o.handled_at is null`,
     [reader.firm.id],
+  );
+  return r?.n ?? 0;
+}
+
+/** How many agreements wait on the reader to sign or approve now: the home's "Your turn". */
+export async function yourTurnCountOn(q: Queryable, reader: AgreementReader): Promise<number> {
+  const r = await row<{ n: number }>(
+    q,
+    `select count(*)::int as n from public.agreements a
+     where a.workspace_id = $1 and a.deleted_at is null and a.status in ('sent', 'viewed')
+       and exists (select 1 from public.agreement_recipients r
+                   where r.agreement_id = a.id and lower(r.email) = lower($2)
+                     and r.role in ('signer', 'approver') and r.status in ('sent', 'viewed'))`,
+    [reader.firm.id, reader.email],
   );
   return r?.n ?? 0;
 }

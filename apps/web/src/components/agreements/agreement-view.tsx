@@ -18,7 +18,7 @@ import {
 } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
-import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, Link2, Plus, Send, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, Link2, PenLine, Plus, Send, TriangleAlert, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,14 +26,14 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
-import { Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
+import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
 import { AgreementBody, type BodyValue } from "./agreement-body";
 import { AgreementMenu } from "./agreement-menu";
 import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
 import { partiesOf, roleName } from "./parties";
 import { HandledNote, MessageActions } from "./outbox";
 import { RecipientDot } from "./recipients";
-import { PassItOnDialog, SendDialog } from "./send-dialog";
+import { names, PassItOnDialog, SendDialog } from "./send-dialog";
 import { StatusPill } from "./status-pill";
 
 /*
@@ -54,7 +54,16 @@ type Mode = "edit" | "preview";
 /** "Signs as" with no party: a recipient with no fields (a CC, say). */
 const NO_ROLE = "none";
 
-export function AgreementView({ agreement: saved, timeZone }: { agreement: AgreementDetail; timeZone: string }) {
+export function AgreementView({
+  agreement: saved,
+  timeZone,
+  justSigned = false,
+}: {
+  agreement: AgreementDetail;
+  timeZone: string;
+  /** Back from signing it in Spector: say so, and hand over the links that opened. */
+  justSigned?: boolean;
+}) {
   const draft = saved.status === "draft";
   // A draft's text is the editor's from the moment it opens; what's derived from it (fields, empty values) follows it.
   const [doc, setDoc] = useState<PMDoc>(saved.content);
@@ -75,9 +84,24 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
   const values = useMemo(() => Object.fromEntries(saved.values.map((v) => [v.field_id, v as BodyValue])), [saved.values]);
   const waiting = useMemo(() => saved.outbox.filter((m) => m.link_path && !m.handled_at && m.kind !== "completed"), [saved.outbox]);
   const [sending, setSending] = useState(false);
-  const [passing, setPassing] = useState(false);
+  const [passing, setPassing] = useState(justSigned && waiting.length > 0);
   const { change, flush, settle } = saves;
   const { notify } = useShell();
+  const router = useRouter();
+
+  // Back from signing it in Spector (?signed=1): said once, and the address loses it, so a reload doesn't say it again.
+  useEffect(() => {
+    if (!justSigned) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("signed");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    const verb = saved.me?.status === "approved" ? "approved" : "signed";
+    if (saved.status === "completed") notify(`You've ${verb} it. Everyone has signed: it's complete.`);
+    else if (waiting.length > 0) notify(`You've ${verb} it. ${waiting.length === 1 ? `${waiting[0]!.to_name}'s link is` : "Their links are"} ready to pass on.`);
+    else notify(`You've ${verb} it.`);
+    // Once, as the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ⌘S saves now, as everywhere else text is typed.
   useEffect(() => {
@@ -127,12 +151,17 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
                 </span>
               </Tip>
             )
-          ) : waiting.length > 0 ? (
-            <Button variant="secondary" onClick={() => setPassing(true)}>
-              <Link2 aria-hidden />
-              {waiting.length === 1 ? "1 link to pass on" : `${waiting.length} links to pass on`}
-            </Button>
-          ) : null}
+          ) : (
+            <>
+              {waiting.length > 0 ? (
+                <Button variant="secondary" onClick={() => setPassing(true)}>
+                  <Link2 aria-hidden />
+                  {waiting.length === 1 ? "1 link to pass on" : `${waiting.length} links to pass on`}
+                </Button>
+              ) : null}
+              {a.me?.turn && a.me.link_path ? <SignNow me={a.me} /> : null}
+            </>
+          )}
           <AgreementMenu agreement={a} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
         </div>
       </header>
@@ -247,9 +276,13 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
         <SendDialog
           agreement={a}
           onClose={() => setSending(false)}
-          onSent={() => {
+          onSent={(signPath) => {
             setSending(false);
-            setPassing(true);
+            if (signPath) {
+              // Straight to their own signing page; the others' links open once they've signed.
+              notify("Sent. Sign it now: the others get their links after you.");
+              router.push(`${signPath}?from=spector`);
+            } else setPassing(true);
           }}
         />
       ) : null}
@@ -258,13 +291,28 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
           // Out for signature, every request (and whatever else waits); after, only what still waits: a voided
           // agreement's requests are dead links, its notices aren't.
           messages={saved.outbox.filter(
-            (m) => m.link_path && (!m.handled_at || ((saved.status === "sent" || saved.status === "viewed") && m.kind === "request")),
+            (m) =>
+              m.link_path &&
+              m.handled_how !== "in_app" &&
+              (!m.handled_at || ((saved.status === "sent" || saved.status === "viewed") && m.kind === "request")),
           )}
           timeZone={timeZone}
           onClose={() => setPassing(false)}
         />
       ) : null}
     </div>
+  );
+}
+
+/** The reader's own signing page, opened in Spector; it brings them back here when they're done. */
+function SignNow({ me, size = "md" }: { me: NonNullable<AgreementDetail["me"]>; size?: "xs" | "sm" | "md" }) {
+  return (
+    <Button variant="primary" size={size} asChild>
+      <Link href={`${me.link_path}?from=spector`}>
+        <PenLine aria-hidden />
+        {me.role === "approver" ? "Approve now" : "Sign now"}
+      </Link>
+    </Button>
   );
 }
 
@@ -333,8 +381,25 @@ function Title({ agreement: a }: { agreement: AgreementDetail }) {
 
 function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDetail; timeZone: string; onFill: () => void }) {
   if (a.status !== "draft") {
+    const me = a.me;
+    const open = a.status === "sent" || a.status === "viewed";
     return (
       <div className="border-b border-line px-4 py-3 text-xs text-muted">
+        {open && me?.turn && me.link_path ? (
+          <div className="mb-3 flex flex-col gap-2 rounded-md border border-cta-line bg-cta-soft px-3 py-2.5">
+            <p className="text-sm font-medium text-ink">Waiting for you to {me.role === "approver" ? "approve" : "sign"}</p>
+            <p className="text-xs text-ink-2">
+              {me.after.length > 0
+                ? `${names(me.after.map((name) => ({ name })))} ${me.after.length === 1 ? "gets the link" : "get their links"} after you.`
+                : "You're the last one: it's complete once you have."}
+            </p>
+            <SignNow me={me} size="sm" />
+          </div>
+        ) : open && me && me.status === "pending" && me.ahead.length > 0 ? (
+          <p className="mb-2 text-ink-2">
+            You {me.role === "approver" ? "approve" : "sign"} after {names(me.ahead.map((name) => ({ name })))}.
+          </p>
+        ) : null}
         {a.status === "completed" && a.completed_at
           ? `Completed ${stampText(a.completed_at, timeZone)}.`
           : a.sent_at
@@ -438,7 +503,10 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
               {a.signing_order ? <span className="mt-1 w-4 text-xs text-muted tabular-nums">{i + 1}</span> : null}
               <RecipientDot r={r} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-ink">{r.name}</p>
+                <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-ink">
+                  <span className="truncate">{r.name}</span>
+                  {r.id === a.me?.recipient_id ? <Badge tone="blue">You</Badge> : null}
+                </p>
                 <p className="truncate text-xs text-muted">{r.email}</p>
                 <p className="mt-1 text-xs text-ink-2">
                   {RECIPIENT_ROLE_LABELS[r.role]}
@@ -447,11 +515,20 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
                   {!draft && r.completed_at && (r.status === "signed" || r.status === "approved") ? ` ${stampText(r.completed_at, timeZone)}` : ""}
                 </p>
                 {r.decline_reason ? <p className="mt-1 text-xs text-ink-2">“{r.decline_reason}”</p> : null}
+                {r.in_app && draft ? <p className="mt-1 text-xs text-muted">Signs in Spector</p> : null}
                 {link(r.id) ? (
-                  <div className="mt-2 flex flex-col gap-1.5">
-                    <MessageActions message={link(r.id)!} size="xs" />
-                    <HandledNote message={link(r.id)!} timeZone={timeZone} />
-                  </div>
+                  r.in_app ? (
+                    // Someone at the firm: nothing to pass on. Their own turn is a button; anyone else's, a note.
+                    <div className="mt-2 flex flex-col items-start gap-1.5">
+                      {r.id === a.me?.recipient_id && a.me.turn ? <SignNow me={a.me} size="xs" /> : null}
+                      <HandledNote message={link(r.id)!} timeZone={timeZone} />
+                    </div>
+                  ) : (
+                    <div className="mt-2 flex flex-col gap-1.5">
+                      <MessageActions message={link(r.id)!} size="xs" />
+                      <HandledNote message={link(r.id)!} timeZone={timeZone} />
+                    </div>
+                  )
                 ) : null}
               </div>
               {draft ? (

@@ -1,0 +1,191 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fieldsIn, fieldsToFill, type SigningValues } from "@spector/core/agreements";
+import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+/**
+ * The firm signs in Spector: a lawyer who signs can sign first as they send, and is taken to their own signing
+ * page; the client's link opens once they've signed. Anyone at the firm on an agreement signs from its page, never
+ * by a link passed on, and sees where it's their turn. Against a local Postgres with the real migrations.
+ */
+
+let db: LocalDb;
+let member: MemberRow | null = null;
+vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
+vi.mock("@/lib/member", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/member")>();
+  return {
+    ...actual,
+    currentMember: async () => member,
+    requireMember: async () => {
+      if (!member) throw new Error("redirect:/sign-in");
+      return member;
+    },
+  };
+});
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": "203.0.113.5, 10.0.0.1", "user-agent": "Vitest browser" }),
+}));
+
+const { runAgreementAction } = await import("./run");
+const { agreementAction } = await import("@/app/(paper)/(app)/agreements/actions");
+const { finishSigning } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
+const { signingView } = await import("./signing");
+type Detail = import("./queries").AgreementDetail;
+
+const ENGAGEMENT = "a9ee0000-0000-4000-8000-000000000001";
+const { dana, sam, priya } = SEED.people;
+let dir: string;
+let people: Record<"dana" | "sam" | "priya", MemberRow>;
+const as = (who: keyof typeof people) => {
+  member = people[who];
+};
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "spector-sign-first-"));
+  db = await openLocalDb(join(dir, "db"), resolve(process.cwd(), "..", "..", "supabase", "migrations"));
+  await seedLocalFirm(db);
+  people = {
+    dana: (await memberOf(db, dana, SEED.firmId))!,
+    sam: (await memberOf(db, sam, SEED.firmId))!,
+    priya: (await memberOf(db, priya, SEED.firmId))!,
+  };
+}, 180_000);
+
+afterAll(async () => {
+  await db?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+afterEach(() => {
+  member = null;
+});
+
+const detail = async (id: string) => ((await runAgreementAction("get_agreement", { agreement_id: id })) as { data: Detail }).data;
+const tokenOf = (path: string | null | undefined) => path!.replace("/sign/", "");
+
+/** The engagement letter for Bellhaven, every value filled, in order: Marcus (the client) first, then Sam. */
+async function readyDraft(): Promise<string> {
+  as("sam");
+  const made = await agreementAction("create_agreement", { template_id: ENGAGEMENT, client_id: SEED.clients.bellhaven, matter_id: SEED.matters.contractDispute });
+  const id = (made as { data: { agreement_id: string } }).data.agreement_id;
+  const a = await detail(id);
+  await agreementAction("set_agreement_variables", {
+    agreement_id: id,
+    values: Object.fromEntries(a.missing.map((k) => [k, k === "Fee.Retainer" ? "$5,000" : `Value for ${k}`])),
+  });
+  await agreementAction("set_agreement_signing_order", { agreement_id: id, on: true });
+  return id;
+}
+
+function fill(content: Parameters<typeof fieldsIn>[0], roleKey: string, name: string): SigningValues {
+  const out: SigningValues = {};
+  for (const f of fieldsToFill(fieldsIn(content), roleKey)) {
+    out[f.id] = f.kind === "signature" || f.kind === "initials" ? { method: "typed", text: name } : f.kind === "checkbox" ? "true" : "Answer";
+  }
+  return out;
+}
+
+describe("signing first", () => {
+  it("knows who's at the firm, and the reader's own place, before it's sent", async () => {
+    const id = await readyDraft();
+    const a = await detail(id);
+    expect(a.recipients.map((r) => [r.name, r.in_app])).toEqual([
+      ["Marcus Hale", false],
+      ["Sam Reyes", true],
+    ]);
+    expect(a.me).toMatchObject({ role: "signer", status: "pending", turn: false, link_path: null, ahead: ["Marcus Hale"], after: [] });
+    as("priya");
+    expect((await detail(id)).me).toBeNull();
+  });
+
+  it("puts the lawyer first, takes them to their own page, and opens the client's link once they've signed", async () => {
+    const id = await readyDraft();
+    // The chat only proposes sending, signing first or not.
+    expect(await runAgreementAction("send_agreement", { agreement_id: id, sign_first: true }, "chat")).toMatchObject({ ok: false, error: "approval_required" });
+
+    const sent = await agreementAction("send_agreement", { agreement_id: id, sign_first: true });
+    expect(sent).toMatchObject({ ok: true, data: { status: "sent", opened: 1, sign_path: expect.stringMatching(/^\/sign\//) } });
+    const signPath = (sent as { data: { sign_path: string } }).data.sign_path;
+
+    const a = await detail(id);
+    expect(a.recipients.map((r) => [r.name, r.status])).toEqual([
+      ["Sam Reyes", "sent"],
+      ["Marcus Hale", "pending"],
+    ]);
+    expect(a.me).toMatchObject({ turn: true, link_path: signPath, ahead: [], after: ["Marcus Hale"] });
+    // Nothing waits to be passed on: Sam signs here, and Marcus's link isn't open yet.
+    expect(a.outbox.map((m) => [m.to_name, m.handled_how])).toEqual([["Sam Reyes", "in_app"]]);
+
+    // The chat can hand Sam his page; it never signs.
+    expect(await runAgreementAction("get_my_signing_link", { agreement_id: id }, "chat")).toMatchObject({
+      ok: true,
+      data: { link_path: signPath, role: "signer" },
+    });
+    // It's on his list as his turn.
+    const turn = (await runAgreementAction("list_agreements", { owner: "turn", limit: 50 })) as { data: { agreements: { id: string }[] } };
+    expect(turn.data.agreements.map((x) => x.id)).toContain(id);
+
+    const view = await signingView(tokenOf(signPath));
+    expect(view!.me).toMatchObject({ name: "Sam Reyes", turn: true });
+    expect(await finishSigning(tokenOf(signPath), fill(view!.agreement.content, "firm", "Sam Reyes"), true)).toMatchObject({ ok: true, data: { opened: 1 } });
+
+    as("sam");
+    const after = await detail(id);
+    expect(after.me).toMatchObject({ status: "signed", turn: false });
+    const marcus = after.outbox.find((m) => m.to_name === "Marcus Hale" && m.kind === "request");
+    expect(marcus).toMatchObject({ handled_at: null, handled_how: null });
+    expect(await runAgreementAction("get_my_signing_link", { agreement_id: id })).toMatchObject({
+      ok: false,
+      error: "conflict",
+      message: "You've already signed it.",
+    });
+    const listed = (await runAgreementAction("list_agreements", { owner: "turn", limit: 50 })) as { data: { agreements: { id: string }[] } };
+    expect(listed.data.agreements.map((x) => x.id)).not.toContain(id);
+
+    // Marcus signs on a copy Sam already signed, and it completes: the signed copy goes to Marcus alone.
+    const client = await signingView(tokenOf(marcus!.link_path));
+    expect(client!.recipients.find((r) => r.name === "Sam Reyes")?.status).toBe("signed");
+    expect(await finishSigning(tokenOf(marcus!.link_path), fill(client!.agreement.content, "client", "Marcus Hale"), true)).toMatchObject({
+      ok: true,
+      data: { status: "completed" },
+    });
+    as("sam");
+    expect((await detail(id)).outbox.filter((m) => m.kind === "completed").map((m) => m.to_name)).toEqual(["Marcus Hale"]);
+  });
+
+  it("is refused, saying why, to someone who doesn't sign it", async () => {
+    const id = await readyDraft();
+    as("dana");
+    expect(await agreementAction("send_agreement", { agreement_id: id, sign_first: true })).toMatchObject({
+      ok: false,
+      error: "conflict",
+      message: "You aren't one of the people who sign it, so you can't sign it first.",
+    });
+    as("sam");
+    expect((await detail(id)).status).toBe("draft");
+  });
+});
+
+describe("a member's own turn", () => {
+  it("waits for those before them, naming them", async () => {
+    const id = await readyDraft();
+    await agreementAction("send_agreement", { agreement_id: id });
+    const a = await detail(id);
+    expect(a.me).toMatchObject({ turn: false, ahead: ["Marcus Hale"] });
+    expect(await runAgreementAction("get_my_signing_link", { agreement_id: id })).toMatchObject({
+      ok: false,
+      error: "conflict",
+      message: "It isn't your turn yet: Marcus Hale signs first.",
+    });
+    as("priya");
+    expect(await runAgreementAction("get_my_signing_link", { agreement_id: id })).toMatchObject({
+      ok: false,
+      error: "conflict",
+      message: "You aren't one of the people who sign it.",
+    });
+  });
+});

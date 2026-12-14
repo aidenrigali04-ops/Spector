@@ -15,21 +15,23 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
-export default function SignPage({ params }: PageProps<"/sign/[token]">) {
+export default function SignPage({ params, searchParams }: PageProps<"/sign/[token]">) {
   return (
     <Suspense fallback={<SigningPageSkeleton />}>
-      <Loader params={params} />
+      <Loader params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Loader({ params }: Pick<PageProps<"/sign/[token]">, "params">) {
-  const { token } = await params;
+async function Loader({ params, searchParams }: Pick<PageProps<"/sign/[token]">, "params" | "searchParams">) {
+  const [{ token }, { from }] = await Promise.all([params, searchParams]);
   // Every opening is read fresh (an agreement may have expired since): never prerendered.
   await connection();
   const view = await signingView(token);
   if (!view) return <NotALink />;
-  return <SigningPage token={token} view={view} />;
+  // Opened from the agreement's page in Spector (someone at the firm signing): the way back to it.
+  const back = from === "spector" ? `/agreements/${view.agreement.id}` : null;
+  return <SigningPage token={token} view={view} back={back} />;
 }
 
 /** A link that isn't one (mistyped, or from an agreement since removed): said plainly, nothing else shown. */

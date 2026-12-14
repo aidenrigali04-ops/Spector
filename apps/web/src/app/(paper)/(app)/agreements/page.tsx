@@ -4,7 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { AgreementsHome, AgreementsHomeError, AgreementsHomeSkeleton } from "@/components/agreements/agreements-home";
 import { toSearchParams } from "@/lib/search-params";
-import { listAgreementsOn, listAgreementTemplatesOn, waitingInOutboxOn } from "@/server/agreements/queries";
+import { listAgreementsOn, listAgreementTemplatesOn, waitingInOutboxOn, yourTurnCountOn } from "@/server/agreements/queries";
 import { sweepAgreements } from "@/server/agreements/run";
 import { asViewer } from "@/server/sql";
 
@@ -28,22 +28,23 @@ async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchPa
   let loaded;
   try {
     loaded = await asViewer(async (q, v) => {
-      const [list, templates, client, waiting] = await Promise.all([
+      const [list, templates, client, waiting, yourTurn] = await Promise.all([
         listAgreementsOn(q, v, query),
         listAgreementTemplatesOn(q, v),
         query.client
           ? q.query<{ name: string }>("select name from public.clients where workspace_id = $1 and id = $2", [v.firm.id, query.client])
           : Promise.resolve({ rows: [] as { name: string }[] }),
         waitingInOutboxOn(q, v),
+        yourTurnCountOn(q, v),
       ]);
-      return { list, templates, clientName: client.rows[0]?.name ?? null, viewer: v, waiting };
+      return { list, templates, clientName: client.rows[0]?.name ?? null, viewer: v, waiting, yourTurn };
     });
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load Agreements:", error);
     return <AgreementsHomeError />;
   }
-  const { list, templates, clientName, viewer, waiting } = loaded;
+  const { list, templates, clientName, viewer, waiting, yourTurn } = loaded;
   return (
     <AgreementsHome
       query={query}
@@ -53,8 +54,10 @@ async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchPa
       templates={templates}
       clientName={clientName}
       viewerId={viewer.id}
+      viewerEmail={viewer.email}
       timeZone={viewer.firm.timezone}
       waiting={waiting}
+      yourTurn={yourTurn}
     />
   );
 }

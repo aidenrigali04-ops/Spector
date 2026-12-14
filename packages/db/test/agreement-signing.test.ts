@@ -269,9 +269,9 @@ describe("signing", () => {
       "select to_email, link_path from public.agreement_outbox where agreement_id = $1 and kind = 'completed' order by to_email",
       [ag],
     );
-    expect(completed.rows.map((m) => m.to_email)).toEqual(["ada@acme.example", "rachel.lee@haleortiz.example"]);
-    // Each signer's own link opens the signed copy.
-    expect(completed.rows.map((m) => m.link_path)).toEqual([`/sign/${ada}`, `/sign/${rachel}`]);
+    // Ada's own link opens the signed copy. Rachel is a member: she sees it in Spector, so nothing is queued for her.
+    expect(completed.rows.map((m) => m.to_email)).toEqual(["ada@acme.example"]);
+    expect(completed.rows.map((m) => m.link_path)).toEqual([`/sign/${ada}`]);
     const finished = await one<{ details: { hash: string; sent_hash: string } }>(
       "select details from public.agreement_events where agreement_id = $1 and kind = 'completed'",
       [ag],
