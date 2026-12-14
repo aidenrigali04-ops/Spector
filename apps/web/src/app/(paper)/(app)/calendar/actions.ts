@@ -316,7 +316,7 @@ export interface FindTimePerson extends DayOf {
 }
 
 /** The most people Find a time lays side by side. */
-export const FIND_TIME_MAX = 20;
+const FIND_TIME_MAX = 20;
 
 /**
  * Each firm member's working hours and busy times on a day (the firm's day, midnight to midnight), in the order
