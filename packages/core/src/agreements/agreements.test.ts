@@ -1,0 +1,186 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import * as root from "../index";
+import * as agreements from "./index";
+import {
+  agreementText,
+  agreementToolDefinitions,
+  agreementsHref,
+  AGREEMENT_ACTION_NAMES,
+  esignExclusions,
+  fieldsIn,
+  fillVariables,
+  markupToDoc,
+  missingVariables,
+  parseAgreementAction,
+  parseAgreementsQuery,
+  recordVariables,
+  signedCount,
+  VARIABLES,
+  variablesIn,
+  walk,
+} from "./index";
+
+const MIGRATION = fileURLToPath(new URL("../../../../supabase/migrations/20261224001000_agreements.sql", import.meta.url));
+
+/** The starters as the migration ships them: name, roles and body. */
+function starters(): { name: string; roles: { key: string }[]; body: string }[] {
+  const sql = readFileSync(MIGRATION, "utf8");
+  const out: { name: string; roles: { key: string }[]; body: string }[] = [];
+  const re = /\('a9ee[^']*', null, '([^']+)', '[a-z]+',\s*'(?:[^']|'')*',\s*'(\[[^']*\])',\s*\$body\$([\s\S]*?)\$body\$/g;
+  for (const m of sql.matchAll(re)) out.push({ name: m[1]!, roles: JSON.parse(m[2]!), body: m[3]! });
+  return out;
+}
+
+describe("@spector/core/agreements", () => {
+  it("keeps its names off the root", () => {
+    const fromRoot = root as Record<string, unknown>;
+    const names = Object.keys(agreements).filter((n) => n in fromRoot && fromRoot[n] === (agreements as Record<string, unknown>)[n]);
+    expect(names).toEqual([]);
+  });
+
+  it("never mentions a model provider (browser-safe)", () => {
+    const PROVIDER_TERMS = /claude|anthropic|gemini|google|openai|gpt|opus|sonnet|haiku|fable|mythos/i;
+    for (const f of ["actions.ts", "status.ts", "variables.ts", "markup.ts", "fields.ts", "exclusions.ts", "list-query.ts"]) {
+      expect(readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url)), "utf8"), f).not.toMatch(PROVIDER_TERMS);
+    }
+  });
+});
+
+describe("the template markup", () => {
+  it("reads headings, lists, bold, breaks, variables and fields", () => {
+    const doc = markupToDoc("# Title\n\nDear {{Contact.Name}}:\nLine two\n\n- one\n- **two**\n\n[[signature:client]] [[checkbox:client:I agree]]");
+    expect(doc.content.map((n) => n.type)).toEqual(["heading", "paragraph", "bulletList", "paragraph"]);
+    expect(doc.content[1]!.content!.map((n) => n.type)).toEqual(["text", "agreementVariable", "text", "hardBreak", "text"]);
+    expect(doc.content[2]!.content![1]!.content![0]!.content![0]!.marks).toEqual([{ type: "bold" }]);
+    expect(fieldsIn(doc)).toEqual([
+      { id: "signature-client-1", kind: "signature", role: "client", required: true, label: null },
+      { id: "checkbox-client-1", kind: "checkbox", role: "client", required: false, label: "I agree" },
+    ]);
+  });
+
+  it("leaves an unknown field kind as text, and an empty body as one paragraph", () => {
+    expect(markupToDoc("[[stamp:client]]").content[0]!.content).toEqual([{ type: "text", text: "[[stamp:client]]" }]);
+    expect(markupToDoc("  \n ")).toEqual({ type: "doc", content: [{ type: "paragraph" }] });
+  });
+
+  it("every starter in the migration reads cleanly: a signature for each party, known variables, no stray tokens", () => {
+    const list = starters();
+    expect(list.map((s) => s.name)).toEqual([
+      "Engagement letter",
+      "Hourly fee agreement",
+      "Flat fee agreement",
+      "Contingency fee agreement",
+      "Mutual NDA",
+      "Conflict waiver",
+    ]);
+    const known = new Set(VARIABLES.map((v) => v.key));
+    for (const s of list) {
+      const doc = markupToDoc(s.body);
+      const fields = fieldsIn(doc);
+      for (const r of s.roles) expect(fields.some((f) => f.kind === "signature" && f.role === r.key), `${s.name} ${r.key}`).toBe(true);
+      for (const f of fields) expect(s.roles.map((r) => r.key), `${s.name} ${f.id}`).toContain(f.role);
+      for (const v of variablesIn(doc)) expect(known.has(v), `${s.name} ${v}`).toBe(true);
+      const texts = [...walk(doc)].filter((n) => n.type === "text").map((n) => n.text).join("");
+      expect(texts, s.name).not.toMatch(/\{\{|\}\}|\[\[|\]\]|\*\*/);
+      expect(new Set(fields.map((f) => f.id)).size, s.name).toBe(fields.length);
+    }
+  });
+});
+
+describe("variables", () => {
+  const doc = markupToDoc("{{Client.Name}} pays {{Fee.Retainer}}.\n\nAgain {{Client.Name}}. [[signature:client]]");
+
+  it("lists each once, finds the empty ones, and fills them for sending", () => {
+    expect(variablesIn(doc)).toEqual(["Client.Name", "Fee.Retainer"]);
+    expect(missingVariables(doc, { "Client.Name": "Acme", "Fee.Retainer": "  " })).toEqual(["Fee.Retainer"]);
+    const filled = fillVariables(doc, { "Client.Name": "Acme", "Fee.Retainer": "$5,000" });
+    expect(filled.content[0]!.content).toEqual([{ type: "text", text: "Acme pays $5,000." }]);
+    expect(variablesIn(filled)).toEqual([]);
+  });
+
+  it("writes plain text with values, [Key] for empty ones and [Label] for fields", () => {
+    expect(agreementText(doc, { "Client.Name": "Acme" })).toBe("Acme pays [Fee.Retainer].\nAgain Acme. [signature]");
+  });
+
+  it("takes the record's values, leaving out what the record doesn't have", () => {
+    const v = recordVariables({
+      clientName: "Acme Corp",
+      clientAddress: " ",
+      firmName: "Hale & Ortiz LLP",
+      lawyerName: "Rachel Lee",
+      today: new Date("2026-12-13T12:00:00Z"),
+    });
+    expect(v).toEqual({
+      "Client.Name": "Acme Corp",
+      "Firm.Name": "Hale & Ortiz LLP",
+      "Lawyer.Name": "Rachel Lee",
+      "Agreement.Date": "December 13, 2026",
+    });
+  });
+});
+
+describe("e-sign exclusions", () => {
+  it("flags wills, family-law decrees and court orders, and passes an engagement letter", () => {
+    expect(esignExclusions("Last Will and Testament", "").map((e) => e.kind)).toEqual(["wills"]);
+    expect(esignExclusions("Decree", "This decree of divorce… IT IS ORDERED that").map((e) => e.kind)).toEqual(["family", "court"]);
+    expect(esignExclusions("Engagement letter", "We will represent you in your divorce.")).toEqual([]);
+  });
+});
+
+describe("the home's address", () => {
+  it("round-trips, writing only what differs from the defaults", () => {
+    const client = "5eed0000-0000-4000-8000-0000000c11e1";
+    const q = parseAgreementsQuery(new URLSearchParams(`status=viewed&q=lease&owner=me&client=${client}&sort=value`));
+    expect(q).toEqual({ status: "viewed", q: "lease", owner: "me", client, sort: "value" });
+    expect(agreementsHref(q)).toBe(`/agreements?status=viewed&q=lease&owner=me&client=${client}&sort=value`);
+    expect(agreementsHref({})).toBe("/agreements");
+    expect(parseAgreementsQuery(new URLSearchParams("status=signed&sort=x&client=nope"))).toMatchObject({ status: "all", sort: "activity", client: null });
+  });
+});
+
+describe("the action registry", () => {
+  it("gives every action a JSON Schema the chat can call it with", () => {
+    const tools = agreementToolDefinitions();
+    expect(tools.map((t) => t.name)).toEqual(AGREEMENT_ACTION_NAMES);
+    for (const t of tools) expect((t.input_schema as { type: string }).type, t.name).toBe("object");
+  });
+
+  it("checks input and fills defaults", () => {
+    expect(parseAgreementAction("list_agreements", {})).toEqual({
+      ok: true,
+      value: { status: "all", owner: "anyone", q: "", limit: 20 },
+    });
+    const bad = parseAgreementAction("set_agreement_variables", { agreement_id: "x", values: { "not a key": "1" } });
+    expect(bad.ok).toBe(false);
+  });
+});
+
+describe("signed counts", () => {
+  it("counts signers and approvers, never CCs", () => {
+    expect(
+      signedCount([
+        { role: "signer", status: "signed" },
+        { role: "signer", status: "viewed" },
+        { role: "cc", status: "sent" },
+      ]),
+    ).toEqual({ signed: 1, of: 2 });
+  });
+});
+
+describe("formatting", () => {
+  const now = new Date("2026-12-13T18:00:00Z");
+  it("writes money, times and the last step", async () => {
+    const { money, ago, until, lastStepText } = await import("./format");
+    expect([money(500000), money(250050), money(null)]).toEqual(["$5,000", "$2,500.50", ""]);
+    expect(ago("2026-12-13T17:59:30Z", now)).toBe("Just now");
+    expect(ago("2026-12-13T15:00:00Z", now)).toBe("3h ago");
+    expect(ago("2026-12-12T12:00:00Z", now)).toBe("Yesterday");
+    expect(ago("2026-11-02T12:00:00Z", now)).toBe("Nov 2");
+    expect(ago("2025-11-02T12:00:00Z", now)).toBe("Nov 2, 2025");
+    expect(until("2026-12-16T19:00:00Z", now)).toBe("in 3 days");
+    expect(lastStepText("viewed", "Jordan Pike (jordan.pike@example.com)")).toBe("Viewed by Jordan Pike");
+    expect(lastStepText("completed", null)).toBe("Completed");
+  });
+});

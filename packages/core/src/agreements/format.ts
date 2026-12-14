@@ -1,0 +1,70 @@
+/* How Agreements writes money, times and the last step, on the list and the agreement's page. */
+import { EVENT_LABELS } from "./status";
+
+/** "$5,000" or "$5,000.50": cents as the firm's currency, whole amounts without cents. */
+export function money(cents: number | null, currency = "USD"): string {
+  if (cents === null) return "";
+  const whole = cents % 100 === 0;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2,
+  }).format(cents / 100);
+}
+
+/** "Just now", "5m ago", "3h ago", "Yesterday", "4 days ago", then the date ("Nov 2", "Nov 2, 2025"). */
+export function ago(iso: string, now: Date = new Date(), timeZone = "UTC"): string {
+  const at = new Date(iso);
+  const s = Math.round((now.getTime() - at.getTime()) / 1000);
+  if (s < 0) return until(iso, now, timeZone);
+  if (s < 60) return "Just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  const days = Math.floor(s / 86400);
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  return dateText(at, now, timeZone);
+}
+
+/** "in 3 days", "in 5h", "tomorrow", for a time ahead (an expiry). */
+export function until(iso: string, now: Date = new Date(), timeZone = "UTC"): string {
+  const s = Math.round((new Date(iso).getTime() - now.getTime()) / 1000);
+  if (s <= 0) return ago(iso, now, timeZone);
+  if (s < 3600) return `in ${Math.max(1, Math.floor(s / 60))}m`;
+  if (s < 86400) return `in ${Math.floor(s / 3600)}h`;
+  const days = Math.floor(s / 86400);
+  return days === 1 ? "tomorrow" : `in ${days} days`;
+}
+
+export function dateText(at: Date, now: Date = new Date(), timeZone = "UTC"): string {
+  const sameYear =
+    new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone }).format(at) ===
+    new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone }).format(now);
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+    timeZone,
+  }).format(at);
+}
+
+/** "Dec 13, 2026, 2:05 PM": a trail line's time, in full. */
+export function stampText(iso: string, timeZone = "UTC"): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone,
+  }).format(new Date(iso));
+}
+
+/** The list's last step: "Viewed by Jordan Pike", "Created by Dana Okafor", "Completed". */
+export function lastStepText(kind: string | null, actor: string | null): string {
+  if (!kind) return "";
+  const label = EVENT_LABELS[kind] ?? kind;
+  const who = actor?.replace(/\s*\([^)]*@[^)]*\)\s*$/, "").trim();
+  return who ? `${label} by ${who}` : label;
+}

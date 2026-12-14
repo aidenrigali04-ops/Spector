@@ -181,6 +181,18 @@ export function testSpectorDb(db: TestPg): SpectorDb {
   return sql ? spectorDbOverSql(sql) : spectorDbOver(db as PGlite);
 }
 
+/**
+ * Spector's six agreement starters, as their migration inserts them: on a real Postgres every table is emptied
+ * before a file runs, the starters with them, so a test that needs their bodies puts them back.
+ */
+export async function restoreAgreementStarters(db: TestPg): Promise<void> {
+  const sql = readFileSync(join(MIGRATIONS_DIR, "20261224001000_agreements.sql"), "utf8");
+  const at = sql.indexOf("insert into public.agreement_templates");
+  const end = sql.indexOf("$body$, 'spector');", at);
+  if (at < 0 || end < 0) throw new Error("The agreement starters' insert wasn't found in its migration");
+  await db.exec(`${sql.slice(at, end)}$body$, 'spector') on conflict (id) do nothing;`);
+}
+
 /** Seeds the fictional firm (`SEED`) into a test database. */
 export async function seedTestFirm(db: TestPg): Promise<void> {
   await seedLocalFirm(testSpectorDb(db));

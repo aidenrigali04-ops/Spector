@@ -11,7 +11,6 @@ const SLUGS = [
   "templates",
   "agents",
   "review-tables",
-  "agreements",
   "invoicing",
   "email",
   "messages",
@@ -142,15 +141,6 @@ describe("shown module screens", () => {
     expect(unread[0]!.querySelector(".font-semibold")).not.toBeNull();
     for (const r of rows.filter((x) => !unread.includes(x)))
       expect(r.querySelector(".font-semibold, .font-medium")).toBeNull();
-  });
-
-  it("agreements cards don't repeat their column's status", () => {
-    const root = render("agreements");
-    for (const col of root.querySelectorAll("section[aria-label]")) {
-      expect(col.querySelectorAll("li [data-tone]"), col.getAttribute("aria-label")!).toHaveLength(
-        0,
-      );
-    }
   });
 
   it("templates mark no card as selected", () => {
