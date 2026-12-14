@@ -38,6 +38,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     actorName: "Sam Reyes",
     activity: null,
     task: null,
+    deadline: null,
     stage: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
@@ -70,6 +71,13 @@ const STAGE = notice({
   href: "/matters/m2",
 });
 
+/** A deadline's reminder: no one sent it, and it's its deadline's own notice. */
+const reminder = (title: string, daysLeft: number, recordName: string | null): Notice => {
+  const n = notice({ actor: "", kind: "deadline", deadline: { title, daysLeft }, recordName, object: recordName ? "matter" : null, href: "/calendar?date=2026-12-11&event=d1", at: "2026-12-08T12:00:00+00:00" });
+  return { ...n, actorName: "Former member", key: { kind: "deadline", object: `d-${title}`, actor: null, at: n.at } };
+};
+let reminders: Notice[] = [];
+
 /** What the route answers, by address. A count asked for while `holdCount` is set waits until `release`. */
 let unread = 2;
 let next: string | null = null;
@@ -81,7 +89,7 @@ const fetchMock = vi.fn(async (url: string) => {
   const body = params.get("cursor")
     ? { notices: [STAGE], next: null, unread }
     : tab === "unread"
-      ? { notices: [MENTION, BULK], next, unread }
+      ? { notices: [...reminders, MENTION, BULK], next, unread }
       : tab === "all"
         ? { notices: [MENTION, BULK, STAGE], next, unread }
         : { unread };
@@ -106,6 +114,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-08T15:00:00Z"));
   unread = 2;
+  reminders = [];
   next = null;
   holdCount = false;
   release = null;
@@ -180,6 +189,20 @@ describe("Notifications in the rail", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/notifications?tab=all", expect.anything());
     expect(items()).toHaveLength(3);
     expect(items()[2]!.textContent).toContain("Priya Natarajan moved Bellhaven lease renewal to Engagement");
+  });
+
+  it("a deadline's reminder says how far off it is and on which matter, and opens its week with its card", async () => {
+    reminders = [reminder("Opposition due", 3, "Bellhaven contract dispute"), reminder("Notice of claim due", 0, null), reminder("Answer due", 1, null)];
+    await render();
+    await click(row());
+    const [inThree, today, tomorrow] = items();
+    expect(inThree!.textContent).toContain("Deadline in 3 days: Opposition due");
+    expect(inThree!.textContent).toContain("Bellhaven contract dispute");
+    // No one sent it: no name, no avatar of a "Former member".
+    expect(inThree!.textContent).not.toContain("Former member");
+    expect(inThree!.getAttribute("href")).toBe("/calendar?date=2026-12-11&event=d1");
+    expect(today!.textContent).toContain("Deadline today: Notice of claim due");
+    expect(tomorrow!.textContent).toContain("Deadline tomorrow: Answer due");
   });
 
   it("opening a notice reads it, and the count drops", async () => {

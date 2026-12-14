@@ -444,6 +444,10 @@ A deadline is the one kind of event that can't slip quietly. It has a responsibl
 - *Reminders can't be turned off,* unlike mentions and assignments. Each one names its deadline. They go to the responsible and backup attorneys only while they are in the firm and the deadline is open; a done or deleted deadline stops reminding.
 - *A reminder missed is sent late, once.* The job runs every hour and sends the most urgent reminder not yet sent: a deadline made two days before it is due reminds at once ("due in 2 days"), not at 7 or 3 days. Moving the date starts its reminders again.
 - *Reminders are sent from 7 AM on the firm's clock.* "The morning itself" is that day's 7 AM run.
+- *A deadline with no count moves with its trigger by the same number of days, and off a weekend to the Friday before.* Without a count there is no direction of counting to follow, so it takes the earlier, safe side; the review shows the move.
+- *Typing a deadline's date by hand drops its count.* The date then stands as typed, and the card stops saying it was counted; a count put back works the date out again.
+- *A reminder reads "Deadline in 3 days: Expert disclosure due"* ("today", "tomorrow"), with the matter under it, not "Expert disclosure due in 3 days": deadline titles usually end in "due" already.
+- *A deadline the person marked done says "Done by you".* Anyone else's says the name.
 
 ### Task 1: Deadlines in the database
 

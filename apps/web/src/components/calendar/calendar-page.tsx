@@ -1,7 +1,7 @@
 "use client";
 
 import { CALENDAR_WEEK_START, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId } from "@spector/core";
-import { ChevronLeft, ChevronRight, PanelLeft, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
@@ -52,6 +52,7 @@ export function CalendarView({
   timeZone,
   viewerId,
   now = null,
+  openEvent = null,
   week,
 }: {
   /** The day the address asks for. */
@@ -62,6 +63,8 @@ export function CalendarView({
   /** The signed-in person: their own events drag, and their cards offer Edit and Delete. */
   viewerId: string;
   now?: string | null;
+  /** An event whose card opens once the week is on screen (`?event=`, as a deadline's reminder links). */
+  openEvent?: string | null;
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
@@ -199,9 +202,11 @@ export function CalendarView({
             timeZone={timeZone}
             viewerId={viewerId}
             now={now}
+            openEvent={openEvent}
             patches={patches}
             taskDone={taskDone}
             onToggleTask={toggleTask}
+            onShowDeadlines={() => actions.onShown("deadlines", true)}
             onRetry={() => startMove(() => router.refresh())}
           />
         </Suspense>
@@ -234,9 +239,11 @@ function GridFrom({
   timeZone,
   viewerId,
   now,
+  openEvent,
   patches,
   taskDone,
   onToggleTask,
+  onShowDeadlines,
   onRetry,
 }: {
   week: Promise<CalendarWeek | null>;
@@ -245,9 +252,11 @@ function GridFrom({
   timeZone: string;
   viewerId: string;
   now: string | null;
+  openEvent: string | null;
   patches: Patch[];
   taskDone: Record<string, boolean>;
   onToggleTask: (task: WeekTask, done: boolean) => void;
+  onShowDeadlines: () => void;
   onRetry: () => void;
 }) {
   const data = use(week);
@@ -259,6 +268,20 @@ function GridFrom({
   const draftBlock = useRef<HTMLDivElement>(null);
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
   const [, startEdit] = useTransition();
+  // The event the address names opens its card once, when its block is on the week (a hidden calendar's isn't).
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openEvent || opened.current === openEvent || !data || data.days[0] !== days[0]) return;
+    // Once the grid has drawn, so the card has its block to open beside.
+    const timer = window.setTimeout(() => {
+      const event = data.events.find((e) => e.id === openEvent);
+      const from = document.querySelector<HTMLElement>(`[data-week-grid] [data-event-id="${openEvent}"]`);
+      if (!event || !from) return;
+      opened.current = openEvent;
+      setCard({ type: "event", event, from });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  });
   if (!data) return <Unread days={days} today={today} timeZone={timeZone} now={now} onRetry={onRetry} />;
   const calendars = applied(data.calendars, patches);
   const byId = new Map(calendars.map((c) => [c.id, c]));
@@ -334,8 +357,21 @@ function GridFrom({
       });
     });
   };
+  // A deadline can't slip quietly, so a hidden Deadlines calendar says so above the week until it's shown again.
+  const deadlinesHidden = byId.has("deadlines") && !shown("deadlines");
   return (
-    <>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div role="status">
+        {deadlinesHidden ? (
+          <div className="flex items-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">
+            <EyeOff aria-hidden className="size-4 shrink-0 text-warn-mark" />
+            <span className="min-w-0 flex-1">Deadlines are hidden</span>
+            <Button variant="secondary" size="sm" onClick={onShowDeadlines}>
+              Show
+            </Button>
+          </div>
+        ) : null}
+      </div>
       <WeekGrid
         days={days}
         today={today}
@@ -387,7 +423,7 @@ function GridFrom({
         }}
         onMore={(fields) => router.push(newEventHref(fields))}
       />
-    </>
+    </div>
   );
 }
 

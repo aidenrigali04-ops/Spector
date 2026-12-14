@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCalendarQuery } from "./query";
+import { openEventOf, parseCalendarQuery } from "./query";
 import { addDays, nowLine, rangeFor, shiftWeek, snapMinutes, weekDays, weekLabel } from "./week";
 
 const NY = "America/New_York";
@@ -15,6 +15,13 @@ describe("parseCalendarQuery", () => {
     }
     expect(parseCalendarQuery({ view: "secret" }, "2026-12-13").view).toBe("week");
     expect(parseCalendarQuery({}, "2026-12-13")).toEqual({ view: "week", date: "2026-12-13" });
+  });
+
+  it("reads the event whose card opens with the week, and nothing that isn't an id", () => {
+    expect(openEventOf({ event: "5df98d68-5fe1-4223-bb43-d345906442a4" })).toBe("5df98d68-5fe1-4223-bb43-d345906442a4");
+    for (const event of [undefined, "", "d1", "5df98d68-5fe1-4223-bb43-d345906442a4'] [x", ["5df98d68-5fe1-4223-bb43-d345906442a4"]]) {
+      expect(openEventOf({ event })).toBeNull();
+    }
   });
 
   it("takes Feb 29 in a leap year", () => {

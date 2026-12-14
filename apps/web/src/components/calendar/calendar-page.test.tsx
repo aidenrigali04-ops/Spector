@@ -133,7 +133,7 @@ afterEach(() => {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA) {
+async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA, openEvent: string | null = null) {
   if (!root) {
     host = document.createElement("div");
     document.body.append(host);
@@ -143,7 +143,14 @@ async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, vie
   await act(async () => {
     root!.render(
       <TooltipProvider>
-        <CalendarView date={date} today="2026-12-16" timeZone={NY} viewerId={viewerId} week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })} />
+        <CalendarView
+          date={date}
+          today="2026-12-16"
+          timeZone={NY}
+          viewerId={viewerId}
+          openEvent={openEvent}
+          week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })}
+        />
       </TooltipProvider>,
     );
     await tick();
@@ -225,6 +232,29 @@ describe("the calendar's week", () => {
     await click(document.querySelector("[data-busy]")!);
     expect(title()).toBe("Busy");
     expect(document.querySelector("[role='dialog']")!.textContent).toContain("Sam Reyes");
+  });
+
+  it("says above the week when Deadlines are hidden, and Show shows them again", async () => {
+    const notice = () => [...document.querySelectorAll("[role='status']")].find((n) => n.textContent!.includes("Deadlines are hidden")) ?? null;
+    await render();
+    expect(notice()).toBeNull();
+    // Clearing the box brings the notice at once.
+    let saved!: (r: { ok: true }) => void;
+    setCalendarShown.mockImplementationOnce(() => new Promise((r) => (saved = r)));
+    await click(byLabel("Deadlines"));
+    expect(setCalendarShown).toHaveBeenLastCalledWith("deadlines", false);
+    expect(notice()).not.toBeNull();
+    await act(async () => saved({ ok: true }));
+
+    act(() => root?.unmount());
+    root = undefined;
+    const hidden = { ...WEEK, calendars: WEEK.calendars.map((c) => (c.id === "deadlines" ? { ...c, shown: false } : c)) };
+    await render("2026-12-16", hidden);
+    setCalendarShown.mockImplementationOnce(() => new Promise((r) => (saved = r)));
+    await click([...notice()!.querySelectorAll("button")].find((b) => b.textContent === "Show")!);
+    expect(setCalendarShown).toHaveBeenLastCalledWith("deadlines", true);
+    expect(notice()).toBeNull();
+    await act(async () => saved({ ok: true }));
   });
 
   it("shows a colleague's calendar when its box is ticked", async () => {
@@ -478,6 +508,25 @@ describe("deadlines on the week", () => {
     if (!call) throw new Error(`No toast saying ${text}`);
     return call[1].undo;
   };
+
+  it("opens the card of the event the address names, as a reminder links to it", async () => {
+    await render("2026-12-16", withDeadlines, DANA, "d1");
+    // It opens once the grid has drawn.
+    await act(async () => {
+      await tick();
+    });
+    const card = document.querySelector<HTMLElement>("[role='dialog']")!;
+    expect(document.getElementById(card.getAttribute("aria-labelledby")!)!.textContent).toBe("Opposition due");
+    expect(card.contains(document.activeElement)).toBe(true);
+    // An event that isn't on the week opens nothing.
+    act(() => root?.unmount());
+    root = undefined;
+    await render("2026-12-16", withDeadlines, DANA, "5df98d68-5fe1-4223-bb43-d345906442a4");
+    await act(async () => {
+      await tick();
+    });
+    expect(document.querySelector("[role='dialog']")).toBeNull();
+  });
 
   it("draws a done deadline struck through, with a check in place of its flag", async () => {
     await render("2026-12-16", withDeadlines);

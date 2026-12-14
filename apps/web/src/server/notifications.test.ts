@@ -30,7 +30,7 @@ vi.mock("@/server/viewer", async () => {
   };
 });
 
-const { cursorOf, inbox, notificationPreferences, unreadCount } = await import("./notifications");
+const { cursorOf, inbox, keyOfCursor, notificationPreferences, unreadCount } = await import("./notifications");
 const actions = await import("@/app/(paper)/(app)/notification-actions");
 const preferences = await import("@/app/(paper)/(app)/settings/notifications/actions");
 const { GET } = await import("@/app/api/notifications/route");
@@ -253,6 +253,49 @@ describe("notifications", () => {
     await expect(as(sam, () => actions.markRead(notice!.key))).resolves.toEqual({ ok: true });
     expect(await as(sam, unreadCount)).toBe(0);
   }, 60_000);
+});
+
+describe("deadline reminders", () => {
+  /** A deadline Dana is responsible for and Sam backs up, on a matter or on nothing. */
+  const deadline = (title: string, due: string, matter: string | null) =>
+    db!.asMember(dana, async (q) => {
+      const { rows: made } = await q.query<{ id: string }>(
+        `insert into public.events (workspace_id, kind, title, client_id, matter_id, all_day, start_date, end_date, time_zone, responsible_id, backup_id)
+         values ($1, 'deadline', $2, $3, $4, true, $5::date, $5::date + 1, 'America/New_York', $6, $7) returning id`,
+        [SEED.firmId, title, matter ? bellhaven : null, matter, due, dana, sam],
+      );
+      return made[0]!.id;
+    });
+
+  it("each deadline is its own notice, says how far off it is with its matter, and opens its week with its card", async () => {
+    const opposition = await deadline("Opposition due", "2031-03-05", contractDispute);
+    const answer = await deadline("Answer due", "2031-03-03", contractDispute);
+    const notice = await deadline("Notice of claim due", "2031-03-02", null);
+    // 7 AM in New York: one run, one moment, no one who did it, two on one matter. Each still reads as its own notice.
+    await db!.asServer((q) => q.query("select public.send_deadline_reminders($1)", ["2031-03-02T12:00:00Z"]));
+
+    const notices = await inbox({ unread: true });
+    expect(notices).toHaveLength(3);
+    const matter = { object: "matter", recordName: "Bellhaven contract dispute" };
+    expect(notices).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "deadline", count: 1, deadline: { title: "Opposition due", daysLeft: 3 }, ...matter, href: `/calendar?date=2031-03-05&event=${opposition}` }),
+        expect.objectContaining({ kind: "deadline", count: 1, deadline: { title: "Answer due", daysLeft: 1 }, ...matter, href: `/calendar?date=2031-03-03&event=${answer}` }),
+        expect.objectContaining({ kind: "deadline", deadline: { title: "Notice of claim due", daysLeft: 0 }, object: null, recordName: null, href: `/calendar?date=2031-03-02&event=${notice}` }),
+      ]),
+    );
+    expect(await unreadCount()).toBe(3);
+
+    // Read one, and only that one is read; its key, the deadline's, goes through a cursor whole.
+    const first = notices[0]!;
+    expect(keyOfCursor(cursorOf(first.key))).toEqual(first.key);
+    await expect(actions.markRead(first.key)).resolves.toEqual({ ok: true });
+    expect(await unreadCount()).toBe(2);
+
+    // Sam, the backup, has his own.
+    expect(await as(sam, () => inbox({ unread: true }))).toHaveLength(3);
+    expect(await as(priya, () => inbox({ unread: false }))).toEqual([]);
+  });
 });
 
 describe("notification preferences", () => {
