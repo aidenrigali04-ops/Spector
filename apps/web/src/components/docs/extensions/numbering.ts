@@ -122,14 +122,17 @@ function sliceHasStructure(fragment: Fragment): boolean {
   return found;
 }
 
-/** Whether a structural node starts or ends in [from, to) of `doc`: a step that removes those tokens changes its shape. */
+/**
+ * Whether a structural node starts or ends in [from, to) of `doc`: a step that removes those tokens
+ * changes its shape. A heading is a textblock too, so it's checked before the walk stops at one.
+ */
 function cutsStructure(doc: ProseMirrorNode, from: number, to: number): boolean {
   if (from >= to) return false;
   let found = false;
   doc.nodesBetween(from, to, (node, pos) => {
-    if (found || node.isTextblock) return false;
+    if (found) return false;
     if (STRUCTURE.has(node.type.name) && (pos >= from || pos + node.nodeSize <= to)) found = true;
-    return !found;
+    return !found && !node.isTextblock;
   });
   return found;
 }

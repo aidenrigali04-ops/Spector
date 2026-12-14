@@ -6,7 +6,9 @@ import { TextSelection } from "@tiptap/pm/state";
 import type { Decoration } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { setStyle } from "./commands";
 import { DocumentAttributes, replaceDocument } from "./extensions/document";
+import { NamedStyle } from "./extensions/named-style";
 import {
   NumberedList,
   Numbering,
@@ -43,6 +45,7 @@ function open(content: JSONContent | DocJSON): Editor {
       NumberedList,
       Numbering,
       DocumentAttributes,
+      NamedStyle,
     ],
     content: content as JSONContent,
   });
@@ -229,6 +232,103 @@ describe("which changes renumber", () => {
     expect(touchesNumbering(e.state.tr.setNodeAttribute(heading, "level", 2))).toBe(true);
     expect(touchesNumbering(e.state.tr.setDocAttribute("headingNumbering", "legal"))).toBe(true);
     expect(touchesNumbering(e.state.tr.delete(at - 2, at + 5))).toBe(true); // the first item, whole
+    // Typing in a heading, and taking a letter out of one, leave it a heading.
+    expect(touchesNumbering(e.state.tr.insertText("x", heading + 2))).toBe(false);
+    expect(touchesNumbering(e.state.tr.delete(heading + 2, heading + 3))).toBe(false);
+  });
+});
+
+describe("a heading put in or taken out", () => {
+  const h1 = (text: string): JSONContent => ({
+    type: "heading",
+    attrs: { level: 1 },
+    content: [{ type: "text", text }],
+  });
+  /** Numbered headings, with a legal list under the second, which numbers on from it. */
+  const open3 = () =>
+    open({
+      ...doc(
+        h1("Alpha"),
+        p("one"),
+        h1("Beta"),
+        p("after"),
+        ol({ scheme: "legal" }, li("clause")),
+        h1("Gamma"),
+      ),
+      attrs: { headingNumbering: "legal" },
+    });
+  /** The labels drawn are the document's as it is now, worked out once more for the change. */
+  function expectRelabelled(e: Editor, builds: number, labels: string[]) {
+    expect(drawn(e)).toEqual(labels);
+    expect(labelsOf(e.state.doc).map((l) => l.label)).toEqual(labels);
+    expect(state(e).builds).toBe(builds + 1);
+  }
+  const BEFORE = ["1.", "2.", "2.1", "3."];
+  const WITHOUT_BETA = ["1.", "1.1", "2."];
+
+  it.each(["normal", "title", "subtitle"] as const)(
+    "renumbers when a heading becomes %s text",
+    (style) => {
+      const e = open3();
+      expect(drawn(e)).toEqual(BEFORE);
+      caret(e, "Beta");
+      setStyle(e, style);
+      expectRelabelled(e, 1, WITHOUT_BETA);
+      e.commands.undo();
+      expect(drawn(e)).toEqual(BEFORE);
+    },
+  );
+
+  it("renumbers when Backspace or Delete joins a heading to the paragraph before it", () => {
+    const e = open3();
+    caret(e, "Beta");
+    e.commands.keyboardShortcut("Backspace");
+    expect(e.state.doc.textContent).toContain("oneBeta");
+    expectRelabelled(e, 1, WITHOUT_BETA);
+
+    const d = open3();
+    caret(d, "one", "one".length);
+    d.commands.keyboardShortcut("Delete");
+    expect(d.state.doc.textContent).toContain("oneBeta");
+    expectRelabelled(d, 1, WITHOUT_BETA);
+  });
+
+  it("renumbers when a selection across a heading is deleted", () => {
+    const e = open3();
+    const from = inside(e, "one") + 1;
+    e.view.dispatch(
+      e.state.tr.setSelection(TextSelection.create(e.state.doc, from, inside(e, "after") + 1)),
+    );
+    e.view.dispatch(e.state.tr.deleteSelection());
+    expect(e.state.doc.textContent).toContain("ofter");
+    expectRelabelled(e, 1, WITHOUT_BETA);
+  });
+
+  it("renumbers when a paragraph becomes a heading, or an item of a list", () => {
+    const e = open3();
+    caret(e, "after");
+    setStyle(e, "heading1");
+    expectRelabelled(e, 1, ["1.", "2.", "3.", "3.1", "4."]);
+
+    const list = open(doc(ol({}, li("one")), p("between"), ol({ continues: true }, li("two"))));
+    expect(drawn(list)).toEqual(["1.", "2."]);
+    caret(list, "between");
+    list.commands.wrapInList("orderedList");
+    expectRelabelled(list, 1, ["1.", "1.", "2."]);
+  });
+
+  it("doesn't renumber for typing in a heading", () => {
+    const e = open3();
+    const specs = new Set(
+      state(e)
+        .decorations.find()
+        .map((d) => d.spec),
+    );
+    e.view.dispatch(e.state.tr.insertText("The ", inside(e, "Beta")));
+    e.view.dispatch(e.state.tr.delete(inside(e, "The Beta"), inside(e, "The Beta") + 1));
+    expect(state(e).builds).toBe(1);
+    expect(drawn(e)).toEqual(BEFORE);
+    for (const d of state(e).decorations.find()) expect(specs.has(d.spec)).toBe(true);
   });
 });
 
