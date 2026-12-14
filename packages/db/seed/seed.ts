@@ -44,6 +44,25 @@ export interface SeedAccount {
 /** Finds the person's sign-in account or makes it, and gives its auth user id. */
 export type AccountMaker = (person: SeedAccount) => Promise<{ id: string; created: boolean }>;
 
+/**
+ * Accounts in a local database (PGlite's stand-in for Supabase Auth, `auth.users`): found by email, or made with
+ * a fresh id. Hosted seeding makes them through Supabase Auth instead (scripts/seed.ts).
+ */
+export function localAccounts(db: SpectorDb): AccountMaker {
+  return ({ email, name, title }) =>
+    db.asServer(async (q) => {
+      const found = await q.query<{ id: string }>("select id from auth.users where email = $1", [email]);
+      if (found.rows[0]) return { id: found.rows[0].id, created: false };
+      const made = await q.query<{ id: string }>(
+        `insert into auth.users (id, email, raw_user_meta_data)
+         values (gen_random_uuid(), $1, jsonb_build_object('display_name', $2::text, 'title', $3::text))
+         returning id`,
+        [email, name, title],
+      );
+      return { id: made.rows[0]!.id, created: true };
+    });
+}
+
 export interface SeedResult {
   firmId: string;
   secondFirmId: string;

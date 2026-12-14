@@ -13,6 +13,10 @@ import { join } from "node:path";
  * database with the seeded firm and "Sign in as". `SPECTOR_E2E_PORT=3200 pnpm e2e:docs` runs them on port 3200.
  * Main's projects (setup, chromium) and the docs projects need different servers (the local stack against local
  * mode), so run them apart: `pnpm e2e` is main's, `pnpm e2e:docs` is Docs'.
+ *
+ * The acceptance list (acceptance-*.spec.ts, M1 Slice 7) runs on local mode too: its setup plants Hale & Ortiz LLP
+ * and Northgate Law PLLC through the Clients test-data route (/api/crm/e2e) and signs their people in.
+ * `SPECTOR_E2E_PORT=3400 pnpm e2e:acceptance` runs it on port 3400.
  */
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -49,12 +53,12 @@ export default defineConfig({
     {
       name: "setup",
       testMatch: /.*\.setup\.ts/,
-      testIgnore: /\/docs-[^/]*$/,
+      testIgnore: /\/(docs|acceptance)-[^/]*$/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "chromium",
-      testIgnore: /\/docs-[^/]*$/,
+      testIgnore: /\/(docs|acceptance)-[^/]*$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["setup"],
     },
@@ -69,6 +73,20 @@ export default defineConfig({
       testMatch: /\/docs-[^/]*\.spec\.ts$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["docs-setup"],
+    },
+    // The acceptance list: plants the seeded firms and signs Rachel, Marcus and Avery in, once, then runs acceptance-*.spec.ts.
+    {
+      name: "acceptance-setup",
+      testMatch: /\/acceptance-[^/]*\.setup\.ts$/,
+      use: { ...devices["Desktop Chrome"] },
+      // Planting 150 clients with their matters, people and activity takes a while on PGlite.
+      timeout: 300_000,
+    },
+    {
+      name: "acceptance",
+      testMatch: /\/acceptance-[^/]*\.spec\.ts$/,
+      use: { ...devices["Desktop Chrome"] },
+      dependencies: ["acceptance-setup"],
     },
   ],
   webServer: {
@@ -85,7 +103,8 @@ export default defineConfig({
       SPECTOR_DEV_SIGN_IN_AS: "",
       // The same: this puts the run's database (and its session secret) here, not where .env.local points.
       SPECTOR_DATA_DIR: dataDir,
-      // Turns on Docs' test-data route (/api/docs/e2e), which only this server serves: never set it in an .env file.
+      // Turns on the test-data routes (Docs' /api/docs/e2e, Clients' /api/crm/e2e), which only this server serves:
+      // never set it in an .env file.
       SPECTOR_E2E_DATA: "1",
     },
   },
