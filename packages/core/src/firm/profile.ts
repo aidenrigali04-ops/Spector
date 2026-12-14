@@ -147,3 +147,16 @@ export function parseFirmProfile(
     },
   };
 }
+
+/**
+ * The practice areas a client or matter can be given: those already on the firm's records, plus the profile's,
+ * each once (case aside, keeping the spelling records already use), alphabetically.
+ */
+export function practiceChoices(inUse: readonly string[], profile: readonly PracticeAreaId[]): string[] {
+  const byKey = new Map<string, string>();
+  for (const p of inUse) if (!byKey.has(p.toLowerCase())) byKey.set(p.toLowerCase(), p);
+  for (const a of PRACTICE_AREAS) {
+    if (profile.includes(a.id) && !byKey.has(a.label.toLowerCase())) byKey.set(a.label.toLowerCase(), a.label);
+  }
+  return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+}

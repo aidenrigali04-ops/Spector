@@ -7,6 +7,7 @@ import {
   US_STATES,
   isTimeZone,
   parseFirmProfile,
+  practiceChoices,
 } from "./profile";
 
 const FULL = {
@@ -113,5 +114,19 @@ describe("parseFirmProfile", () => {
   it("refuses something that isn't a profile at all", () => {
     expect(parseFirmProfile(null).ok).toBe(false);
     expect(parseFirmProfile("profile").ok).toBe(false);
+  });
+});
+
+describe("practiceChoices", () => {
+  it("adds the profile's practice areas to those in use, once each, alphabetically", () => {
+    expect(practiceChoices(["Real estate", "Corporate"], ["litigation", "real_estate"])).toEqual(["Corporate", "Litigation", "Real estate"]);
+  });
+
+  it("keeps the spelling records already use when only the case differs", () => {
+    expect(practiceChoices(["litigation"], ["litigation", "tax"])).toEqual(["litigation", "Tax"]);
+  });
+
+  it("is the profile's areas alone for a firm with no records yet", () => {
+    expect(practiceChoices([], ["family", "business"])).toEqual(["Business law", "Family law"]);
   });
 });

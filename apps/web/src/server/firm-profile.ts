@@ -1,6 +1,7 @@
 import "server-only";
-import type { FirmProfile } from "@spector/core";
+import { practiceChoices, type FirmProfile, type PracticeAreaId } from "@spector/core";
 import type { Queryable } from "@spector/db";
+import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import { asViewer, row } from "@/server/sql";
 import { administers } from "@/server/viewer";
@@ -28,3 +29,19 @@ export const firmProfile = cache(async (): Promise<{ profile: FirmProfile; canEd
     return { profile, canEdit: administers(viewer.role) };
   }),
 );
+
+/** The profile's practice areas; none when the profile can't be read, so a choice list still works without them. */
+export async function profileAreas(): Promise<PracticeAreaId[]> {
+  try {
+    return (await firmProfile()).profile.practiceAreas;
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[spector] Couldn't read the firm's practice areas", err);
+    return [];
+  }
+}
+
+/** The practice areas a client or matter can be given: `inUse` (those on the firm's records) and the profile's. */
+export async function withProfileAreas(inUse: readonly string[]): Promise<string[]> {
+  return practiceChoices(inUse, await profileAreas());
+}
