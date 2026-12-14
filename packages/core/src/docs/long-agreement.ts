@@ -4,7 +4,7 @@ import { bullets, heading, para, type DocJSON } from "./build";
  * A long agreement for measuring the editor: `longAgreement(pages, seed)` is a master services
  * agreement about `pages` Letter pages long as the editor sets it (12pt serif, 1-inch margins), with
  * numbered articles and sections (heading numbering, `legal`), clauses in legal lists with
- * sub-clauses, the odd bullet list, and every fifth page a schedule table (a header row and three
+ * sub-clauses, the odd bullet list, and every fifth page a schedule table (a header row and four
  * rows) in place of its closing paragraph, about as tall. The same pages and seed always give the
  * same document. Footnotes join it with their extension (Task 17). The parties are made up, on
  * `.example` domains.
@@ -121,7 +121,7 @@ function schedule(page: number): DocJSON {
     type: "table",
     content: [
       row("tableHeader", ["Deliverable", "Due", "Fee"]),
-      ...[0, 1, 2].map((i) =>
+      ...[0, 1, 2, 3].map((i) =>
         row("tableCell", [
           DELIVERABLES[(page + i) % DELIVERABLES.length]!,
           DUE[(page + i) % DUE.length]!,

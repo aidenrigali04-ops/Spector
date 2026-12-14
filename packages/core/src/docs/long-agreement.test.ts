@@ -48,13 +48,14 @@ describe("longAgreement", () => {
     expect(labels).toContain("2.");
   });
 
-  it("has a schedule table every fifth page: a header row and three rows", () => {
+  it("has a schedule table every fifth page: a header row and four rows", () => {
     const tables = (longAgreement(300).content ?? []).filter((b) => b.type === "table");
     expect(tables).toHaveLength(60);
     for (const table of tables) {
       const rows = table.content ?? [];
       expect(rows.map((r) => r.content?.map((c) => c.type))).toEqual([
         ["tableHeader", "tableHeader", "tableHeader"],
+        ["tableCell", "tableCell", "tableCell"],
         ["tableCell", "tableCell", "tableCell"],
         ["tableCell", "tableCell", "tableCell"],
         ["tableCell", "tableCell", "tableCell"],
