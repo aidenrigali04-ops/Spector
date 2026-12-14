@@ -61,6 +61,9 @@ all read it, and a trigger refuses to open anyone's link out of turn.
   The actions are ready for it.
 - Fee tables and a retainer request on the envelope (waits on M5 Invoicing's payments).
 - Forms (a public link anyone fills and signs).
+- Dropdown choices: the `dropdown` field exists but is typed like a text line. Choices want a `choices` attribute
+  on the field (body.ts, fields.ts, the editor's node and its field settings, markup), a select on the signing
+  page, and `public.agreement_sign` (only in 20261224002100) refusing a value that isn't one of them.
 - Email delivery: links go through the outbox, Copy link and mailto until an email service is added.
 - Binding an in-app signing link to the signed-in member: today the link is a bearer token, masked from
   colleagues in the outbox.
