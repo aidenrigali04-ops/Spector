@@ -5,10 +5,13 @@ Internal service: called only by the Spector web app, authenticated with a share
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
 from typing import Annotated
+from urllib.parse import urlsplit
 
+import httpx
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field, model_validator
 
@@ -23,6 +26,13 @@ from .documents import (
 from .extract import ExtractedCitation, extract_citations
 from .isolation import IsolatedCrash, IsolatedTimeout, ServiceBusy, run_isolated
 from .limits import BodyLimitMiddleware
+from .pages import (
+    MAX_BATCH_PAGES,
+    MAX_RECORD_PAGES,
+    PageReading,
+    UnreadableRecord,
+    read_pages,
+)
 from .quotes import Page, QuoteMatch, match_quote, match_quote_in_pages
 
 # Briefs and opinions are long, but a single request above this is almost certainly a mistake.
@@ -138,3 +148,145 @@ async def documents_text(file: Annotated[UploadFile, File()]) -> DocumentText:
         ) from e
     except IsolatedCrash as e:
         raise HTTPException(422, "This file could not be read.") from e
+
+
+# ───────────────────────────── a matter's records, page by page ─────────────────────────────
+
+MAX_RECORD_BYTES = 200 * 1024 * 1024
+"""Matches the database's limit for a record."""
+
+RECORD_TIMEOUT_SECONDS = 120.0
+"""Hard limit for reading one batch of pages."""
+
+read_record_pages = read_pages
+"""The reader run in the worker process (module-level so it can be swapped in tests)."""
+
+
+def _storage_origins() -> set[str]:
+    raw = os.environ.get("SPECTOR_STORAGE_ORIGINS", "")
+    return {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+
+
+def _in_storage(url: str) -> bool:
+    """Only the firm's own storage: the service never fetches from or writes to anywhere else."""
+    parts = urlsplit(url)
+    origin = f"{parts.scheme}://{parts.netloc}"
+    if origin in _storage_origins():
+        return True
+    # Local development only: the Supabase CLI stack on this machine.
+    return (
+        os.environ.get("SPECTOR_ENV", "development") != "production"
+        and not _storage_origins()
+        and parts.scheme == "http"
+        and parts.hostname in ("127.0.0.1", "localhost")
+    )
+
+
+async def fetch_record(url: str, max_bytes: int) -> bytes:
+    """Downloads a record's original from storage, refusing anything larger than a record may be."""
+    async with (
+        httpx.AsyncClient(timeout=60.0, follow_redirects=False) as client,
+        client.stream("GET", url) as res,
+    ):
+        if res.status_code >= 500:
+            res.raise_for_status()  # storage is down: the caller retries, the record isn't failed
+        if res.status_code != 200:
+            raise UnreadableRecord(
+                "The record wasn't found in storage. Remove it and add it again."
+            )
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in res.aiter_bytes():
+            size += len(chunk)
+            if size > max_bytes:
+                raise UnreadableRecord("The record is larger than 200 MB.")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+
+async def put_page_image(url: str, png: bytes) -> None:
+    """Uploads one page image to a signed storage upload URL."""
+    async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
+        res = await client.put(
+            url, content=png, headers={"content-type": "image/png", "x-upsert": "true"}
+        )
+        res.raise_for_status()
+
+
+class RecordPagesRequest(BaseModel):
+    source_url: str = Field(min_length=1, max_length=4000)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    first_page: int = Field(ge=1, le=MAX_RECORD_PAGES)
+    last_page: int = Field(ge=1, le=MAX_RECORD_PAGES)
+    image_upload_urls: dict[int, str] = Field(
+        default_factory=dict, max_length=MAX_BATCH_PAGES
+    )
+
+    @model_validator(mode="after")
+    def _bounded(self) -> RecordPagesRequest:
+        if (
+            self.last_page < self.first_page
+            or self.last_page - self.first_page + 1 > MAX_BATCH_PAGES
+        ):
+            raise ValueError(f"a batch is 1 to {MAX_BATCH_PAGES} pages")
+        return self
+
+
+class RecordPage(PageReading):
+    image_uploaded: bool
+
+
+class RecordPagesResponse(BaseModel):
+    page_count: int
+    pages: list[RecordPage]
+
+
+@app.post("/v1/records/pages", dependencies=[Depends(require_internal_key)])
+async def records_pages(req: RecordPagesRequest) -> RecordPagesResponse:
+    urls = [req.source_url, *req.image_upload_urls.values()]
+    if not all(_in_storage(u) for u in urls):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Records are read from and written to storage only.",
+        )
+    try:
+        data = await fetch_record(req.source_url, MAX_RECORD_BYTES)
+        if hashlib.sha256(data).hexdigest() != req.sha256:
+            raise UnreadableRecord(
+                "The uploaded file doesn't match the record that was filed."
+            )
+        reading, images = await run_isolated(
+            read_record_pages,
+            data,
+            req.first_page,
+            req.last_page,
+            timeout=RECORD_TIMEOUT_SECONDS,
+        )
+    except UnreadableRecord as e:
+        raise HTTPException(422, str(e)) from e
+    except IsolatedTimeout as e:
+        # Busy or slow, not a bad file: 503 so the caller retries the batch.
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "These pages took too long to read."
+        ) from e
+    except ServiceBusy as e:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The service is busy. Try again in a moment.",
+            headers={"Retry-After": "5"},
+        ) from e
+    except IsolatedCrash as e:
+        raise HTTPException(422, "These pages could not be read.") from e
+
+    pages: list[RecordPage] = []
+    for p in reading.pages:
+        url = req.image_upload_urls.get(p.page_no)
+        uploaded = False
+        if url and p.page_no in images:
+            try:
+                await put_page_image(url, images[p.page_no])
+                uploaded = True
+            except httpx.HTTPError:
+                uploaded = False
+        pages.append(RecordPage(**p.model_dump(), image_uploaded=uploaded))
+    return RecordPagesResponse(page_count=reading.page_count, pages=pages)
