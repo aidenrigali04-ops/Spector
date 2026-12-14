@@ -310,7 +310,7 @@ A new migration, `<version>_document_locks.sql`: `document_locks`, `document_edi
 
 - **Numbers are computed, never typed.** A list item's or a heading's number is never stored in its text. `numbering.ts` in `@spector/core/docs` computes every label from the document's structure, and the editor shows the labels through decorations. So adding, removing, moving or re-levelling an item renumbers everything after it in the same frame, and undo puts every number back. Copying as plain text includes the labels, as Google Docs does. Find, search and the word count don't.
 - **Four numbering schemes:**
-  - `decimal`: 1. a. i., Google Docs' default and today's look;
+  - `decimal`: 1. a. i., Google Docs' default, and the scheme of a list that has none set. Its nested levels read a. and i., as in Google Docs, where before Task 14 every level read 1., 2. A list saved before Task 14 carries `start: 1`, which reads as a restart at 1 and looks as it did;
   - `legal`: 1. 1.1 (a) (i) (A) (1);
   - `multilevel`: 1. 1.1. 1.1.1. …;
   - `outline`: I. A. 1. a. (1) (a).
@@ -372,7 +372,7 @@ A new migration, `<version>_document_locks.sql`: `document_locks`, `document_edi
 ### Review focus (Slice 3)
 
 1. **Renumbering under edits.** Delete item 2 of 5, indent or outdent an item, cut a section with its sub-items and paste it elsewhere, then undo: every label after the change is right in the same frame, and undo restores them. Pinned by `numbering.test.ts` and `docs-numbering.spec.ts`.
-2. **Pasting lists from Word or Google Docs.** A pasted `<ol>` becomes a numbered list whose numbers are computed, never "1." typed into the text twice. Typed text that starts with "1." stays text. Pinned in Task 14's e2e.
+2. **Pasting lists from Word or Google Docs.** A pasted `<ol>` becomes a numbered list whose numbers are computed, never "1." typed into the text twice. Typing "1. " at a paragraph's start still starts a list, as Google Docs' autodetect does. Text like "1.5 per cent", typed or pasted, is never a list. Pinned in Task 14's e2e and `docs-editor.spec.ts`.
 3. **A page boundary in a paragraph, a table, a heading or by a footnote reference.** The split follows the calls above. Typing near a boundary never makes the text jump back and forth: the same text always gives the same pages. Pinned by `paginate.test.ts` and the Task 16 and 17 e2e.
 4. **300 pages.** Typing, Enter, and Backspace across a page boundary stay under budget, and so does scrolling. Pinned by `docs-performance.spec.ts`, run in every Slice 3 pull request.
 5. **Firm words, firm styles and images across firms and walls.** Another firm never reads or writes them. A member who isn't an owner or admin can add a word but can't remove one or save the firm's styles. An image in a document behind a wall answers like a missing one. Pinned by the db tests in Tasks 15, 18 and 19 and the image route's tests.
