@@ -12,7 +12,7 @@ import type { EditorState } from "@tiptap/pm/state";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { clsx } from "clsx";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ChipDatePicker } from "./chip-date";
 import { ChipMenu, ChipMenuStore } from "./chip-menu";
 import { runCommand, type DocUi } from "./commands";
@@ -121,6 +121,7 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
   // The @ menu, and the date chip whose picker is open (a new picker each time one opens).
   const [chipMenu] = useState(() => new ChipMenuStore());
   const [datePicker, setDatePicker] = useState<{ pos: number; key: number } | null>(null);
+  const closeDatePicker = useCallback(() => setDatePicker(null), []);
   const [extensions] = useState(() => [
     ...EXTENSIONS,
     Indent.configure({ types: BLOCKS }),
@@ -192,7 +193,8 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
           key={datePicker.key}
           editor={editor}
           pos={datePicker.pos}
-          onClose={() => setDatePicker(null)}
+          editable={editable}
+          onClose={closeDatePicker}
         />
       ) : null}
     </>
