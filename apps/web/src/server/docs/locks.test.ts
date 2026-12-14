@@ -152,6 +152,21 @@ describe("the lease route", () => {
     expect((await save(id, 1, text("Sam's words"))).status).toBe(200);
   });
 
+  it("acquire brings the document's text only when it's newer than the revision the editor shows", async () => {
+    const id = await newDoc();
+    as("dana");
+    await lock(id, { op: "acquire" });
+    expect((await save(id, 0, text("Saved once"))).status).toBe(200);
+    expect((await lock(id, { op: "acquire", text: true, after: 1 })).body).toEqual({
+      lock: { kind: "held", asks: [] },
+    });
+    // A page kept for Back shows revision 0: taking the lease brings revision 1.
+    expect((await lock(id, { op: "acquire", text: true, after: 0 })).body).toEqual({
+      lock: { kind: "held", asks: [], text: { revision: 1, content: text("Saved once") } },
+    });
+    expect((await lock(id, { op: "acquire", text: true, after: -1 })).status).toBe(400);
+  });
+
   it("renew keeps the holder's lease; a lost one answers as acquire does", async () => {
     const id = await newDoc();
     as("dana");

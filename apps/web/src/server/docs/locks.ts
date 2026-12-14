@@ -23,7 +23,8 @@ export type LockView =
   | { kind: "off" }
   /**
    * This person holds it. `asks`: who asks to edit, oldest first. `text`: the document as it is now, when the
-   * editor asked for it (taking the lease after reading: it mustn't edit an older revision).
+   * editor asked for it and it's newer than the revision the editor shows (taking the lease after reading, or
+   * opening a page kept for Back: it mustn't edit an older revision).
    */
   | { kind: "held"; asks: EditAsk[]; text?: { revision: number; content: DocJSON } }
   /** Someone else holds it, since then. `asking`: this person has asked them to hand over. */
@@ -35,9 +36,12 @@ export type LockResult =
   | { error: "missing" | "removed" | "invalid" | "failed" };
 
 /** What an editor asks of the lease. */
+/** The revision the editor shows: the document's text comes back only when it's newer. */
+const after = z.number().int().min(0).optional();
+
 export const LockOp = z.discriminatedUnion("op", [
   /** Take it if it's free or lapsed, renew it if it's this person's; `text` asks for the document as it is now. */
-  z.object({ op: z.literal("acquire"), text: z.boolean().optional() }),
+  z.object({ op: z.literal("acquire"), text: z.boolean().optional(), after }),
   /** The holder's heartbeat. Lost (it lapsed and someone took it, or another tab let it go): as acquire. */
   z.object({ op: z.literal("renew") }),
   /** The holder's poll between heartbeats: who asks to edit. No longer theirs: as acquire. */
@@ -68,7 +72,12 @@ const asksOf = (q: Queryable, doc: string) =>
     [doc, LOCK_LEASE_MS / 1000],
   );
 
-async function acquire(q: Queryable, doc: string, withText: boolean): Promise<LockView> {
+async function acquire(
+  q: Queryable,
+  doc: string,
+  withText: boolean,
+  shown?: number,
+): Promise<LockView> {
   const got = await row<{ held: boolean; holder_name: string | null; since: string | null }>(
     q,
     "select held, holder_name, since from public.document_lock_acquire(doc => $1)",
@@ -79,8 +88,8 @@ async function acquire(q: Queryable, doc: string, withText: boolean): Promise<Lo
     if (withText) {
       const text = await row<{ revision: number; content: DocJSON }>(
         q,
-        "select revision, content from public.documents where id = $1",
-        [doc],
+        "select revision, content from public.documents where id = $1 and revision > $2",
+        [doc, shown ?? -1],
       );
       if (text) view.text = text;
     }
@@ -103,7 +112,7 @@ async function acquire(q: Queryable, doc: string, withText: boolean): Promise<Lo
 async function run(q: Queryable, doc: string, op: LockOp): Promise<LockResult> {
   switch (op.op) {
     case "acquire":
-      return { lock: await acquire(q, doc, op.text === true) };
+      return { lock: await acquire(q, doc, op.text === true, op.after) };
     case "renew": {
       const kept = await call<boolean>(q, "public.document_lock_renew(doc => $1)", [doc]);
       return {
