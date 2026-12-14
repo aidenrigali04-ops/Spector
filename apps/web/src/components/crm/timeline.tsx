@@ -110,11 +110,13 @@ function describe(item: TimelineItem, subject: RecordRef | null): Described {
       const value = money(item.valueCents, item.currency);
       return {
         Icon: FileSignature,
+        // "Agreement signed by Ada Moss and Dana Okafor", as a task reads "Task completed by …"; who sent it
+        // goes with its value underneath.
         what: "Agreement signed",
-        who: item.by && `sent by ${item.by}`,
+        who: item.signers.length ? `by ${andList(item.signers)}` : null,
         title: item.title,
         body: "",
-        detail: [item.signers.length ? `Signed by ${andList(item.signers)}` : null, value || null].filter(Boolean).join(" · ") || null,
+        detail: [value || null, item.by ? `Sent by ${item.by}` : null].filter(Boolean).join(" · ") || null,
       };
     }
   }

@@ -124,11 +124,17 @@ language sql stable security invoker set search_path = '' as $$
              'currency', ag.currency,
              'hash', ag.content_hash)
     from public.agreements ag
-    where ag.status = 'completed' and ag.completed_at is not null and ag.deleted_at is null
-      and ((target_object = 'client' and ag.client_id = target_id)
-        or (target_object = 'matter' and ag.matter_id = target_id)
-        or (target_object = 'person' and exists (
-              select 1 from public.agreement_recipients r where r.agreement_id = ag.id and r.person_id = target_id)))
+    -- Found through the record's own index (client, matter, or the person's place on it), not by scanning
+    -- every completed agreement. A person shows it only if they were asked to sign or approve it: a copy
+    -- sent to them isn't something they did.
+    where ag.id in (
+            select x.id from public.agreements x where target_object = 'client' and x.client_id = target_id
+            union all
+            select x.id from public.agreements x where target_object = 'matter' and x.matter_id = target_id
+            union all
+            select r.agreement_id from public.agreement_recipients r
+            where target_object = 'person' and r.person_id = target_id and r.role in ('signer', 'approver'))
+      and ag.status = 'completed' and ag.completed_at is not null and ag.deleted_at is null
   ),
   keyed as (
     select i.kind || ':' || i.ref as key, i.* from items i

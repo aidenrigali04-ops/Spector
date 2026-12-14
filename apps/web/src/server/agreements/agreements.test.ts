@@ -88,6 +88,12 @@ describe("the list", () => {
     const mine = (await runAgreementAction("list_agreements", { owner: "me" })) as { data: Listed };
     expect(mine.data.agreements.length).toBe(3);
   });
+
+  it("narrows to one matter's agreements", async () => {
+    as("dana");
+    const lease = (await runAgreementAction("list_agreements", { matter_id: SEED.matters.leaseRenewal })) as { data: Listed };
+    expect(lease.data.agreements.map((a) => a.id).sort()).toEqual([SEED_AGREEMENTS.engagementDraft, SEED_AGREEMENTS.hourlyViewed].sort());
+  });
 });
 
 describe("creating from a template", () => {

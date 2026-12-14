@@ -60,6 +60,7 @@ export function AgreementsHome({
   more,
   templates,
   clientName,
+  matterName = null,
   viewerId,
   timeZone,
   waiting = 0,
@@ -71,6 +72,8 @@ export function AgreementsHome({
   more: boolean;
   templates: AgreementTemplate[];
   clientName: string | null;
+  /** The matter the list is narrowed to, by number and name. */
+  matterName?: string | null;
   viewerId: string;
   timeZone: string;
   /** Messages in the outbox still to be sent on. */
@@ -99,7 +102,7 @@ export function AgreementsHome({
     timer.current = window.setTimeout(() => go({ q: value }), SEARCH_DELAY);
   };
 
-  const filtered = query.q !== "" || query.owner !== "anyone" || query.client !== null;
+  const filtered = query.q !== "" || query.owner !== "anyone" || query.client !== null || query.matter !== null;
   const empty = counts.all === 0 && !filtered;
   void viewerId;
 
@@ -195,6 +198,19 @@ export function AgreementsHome({
                     </button>
                   </span>
                 ) : null}
+                {query.matter ? (
+                  <span className={clsx(pillClasses({ selected: true }), "pr-1")}>
+                    {matterName ?? "A matter"}
+                    <button
+                      type="button"
+                      aria-label="Show every matter"
+                      className="ml-0.5 inline-flex size-5 items-center justify-center rounded-full hover:bg-surface-strong"
+                      onClick={() => go({ matter: null })}
+                    >
+                      <X aria-hidden className="size-3.5" />
+                    </button>
+                  </span>
+                ) : null}
                 <Menu>
                   <MenuTrigger asChild>
                     <Button variant="ghost" size="md" aria-label={`Sort: ${SORTS.find((s) => s.value === query.sort)!.label}`}>
@@ -221,7 +237,7 @@ export function AgreementsHome({
                       title={filtered ? "No agreements match" : `No ${STATUS_INFO[query.status as keyof typeof STATUS_INFO]?.label.toLowerCase() ?? ""} agreements`}
                       action={
                         filtered ? (
-                          <Button onClick={() => go({ q: "", owner: "anyone", client: null })}>Clear filters</Button>
+                          <Button onClick={() => go({ q: "", owner: "anyone", client: null, matter: null })}>Clear filters</Button>
                         ) : undefined
                       }
                     >

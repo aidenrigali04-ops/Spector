@@ -131,6 +131,10 @@ export async function listAgreementsOn(
     params.push(query.client);
     where.push(`client_id = $${params.length}`);
   }
+  if (query.matter) {
+    params.push(query.matter);
+    where.push(`matter_id = $${params.length}`);
+  }
   const base = where.join(" and ");
   const counted = await rows<{ status: string; n: number }>(
     q,

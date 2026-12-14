@@ -92,7 +92,8 @@ export function RecordAgreements({ kind, id }: { kind: "client" | "matter"; id: 
   };
 
   const pending = loaded ? pendingText(loaded.out, loaded.drafts) : null;
-  const seeAll = loaded?.client ? agreementsHref({ client: loaded.client.id }) : "/agreements";
+  // The same agreements the counts beside it are of: the matter's, or the client's.
+  const seeAll = kind === "matter" ? agreementsHref({ matter: id }) : loaded?.client ? agreementsHref({ client: loaded.client.id }) : "/agreements";
 
   return (
     <Section

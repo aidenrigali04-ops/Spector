@@ -20,12 +20,13 @@ export const AGREEMENT_ACTIONS = {
   list_agreements: {
     title: "Find agreements",
     description:
-      "List agreements the member can see, newest activity first. Filter by status, client, owner (me: the member's own; turn: waiting on the member to sign or approve now) or words in the title and body.",
+      "List agreements the member can see, newest activity first. Filter by status, client, matter, owner (me: the member's own; turn: waiting on the member to sign or approve now) or words in the title and body.",
     effect: "read",
     approval: "none",
     input: z.object({
       status: z.enum([...AGREEMENT_STATUSES, "all"]).default("all"),
       client_id: id.optional(),
+      matter_id: id.optional(),
       owner: z.enum(["anyone", "me", "turn"]).default("anyone"),
       q: z.string().max(200).default(""),
       limit: z.number().int().min(1).max(50).default(20),

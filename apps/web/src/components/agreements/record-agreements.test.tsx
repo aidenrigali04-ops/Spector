@@ -112,6 +112,8 @@ describe("a record's Agreements", () => {
     templates.mockResolvedValue([]);
     await render("matter", MATTER);
     expect(templates).not.toHaveBeenCalled();
+    // See all opens the matter's own agreements, the ones counted here, not the whole client's.
+    expect([...host.querySelectorAll("a")].find((a) => a.textContent === "See all")?.getAttribute("href")).toBe(`/agreements?matter=${MATTER}`);
     await act(async () => button("New agreement").click());
     await settle();
     expect(templates).toHaveBeenCalledTimes(1);

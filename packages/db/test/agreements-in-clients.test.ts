@@ -15,6 +15,7 @@ let db: TestPg;
 let firm: string;
 let acme: string;
 let ada: string;
+let ben: string;
 let general: string;
 let walled: string;
 
@@ -28,7 +29,7 @@ const asUser = <T>(user: string, fn: (tx: Queryable) => Promise<T>) => testSpect
 const BODY = "# Engagement\n\nFor {{Client.Name}}.\n\n[[signature:client]]";
 
 /** An agreement Rachel sends to Ada, on `matter`, signed by Ada when `sign` is set. */
-async function agreement(opts: { matter: string | null; sign: boolean; send?: boolean; title?: string }): Promise<string> {
+async function agreement(opts: { matter: string | null; sign: boolean; send?: boolean; title?: string; cc?: string }): Promise<string> {
   const ag = await asUser(RACHEL, async (tx) => {
     const made = await id(
       `insert into public.agreements (workspace_id, client_id, matter_id, title, content, variables, value_cents, currency)
@@ -41,6 +42,12 @@ async function agreement(opts: { matter: string | null; sign: boolean; send?: bo
        values ($1, $2, 'Ada Moss', 'ada@acme.example', 'signer', 'client', 1, $3)`,
       [made, firm, ada],
     );
+    if (opts.cc)
+      await tx.query(
+        `insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, signing_order, person_id)
+         values ($1, $2, 'Ben Ruiz', 'ben@acme.example', 'cc', 2, $3)`,
+        [made, firm, opts.cc],
+      );
     if (opts.send !== false) await tx.query("select public.send_agreement($1)", [made]);
     return made;
   });
@@ -80,6 +87,10 @@ beforeAll(async () => {
       "insert into public.matters (workspace_id, client_id, number, name, access, lead_id, created_by) values ($1, $2, $3, $4, $5, $6, $6) returning id",
       [firm, acme, number, name, access, RACHEL],
     );
+  ben = await id(
+    "insert into public.people (workspace_id, client_id, first_name, last_name, email, created_by) values ($1, $2, 'Ben', 'Ruiz', 'ben@acme.example', $3) returning id",
+    [firm, acme, RACHEL],
+  );
   general = await matter("5001.001", "Acme general", "open");
   walled = await matter("5001.002", "Acme investigation", "walled");
 }, 60_000);
@@ -104,6 +115,12 @@ describe("a signed agreement in Clients", () => {
       person_id: ada,
       data: { signers: ["Ada Moss"], value_cents: 500000, currency: "USD", hash: completed.content_hash },
     });
+  });
+
+  it("isn't on the timeline of someone who was only sent a copy", async () => {
+    const ag = await agreement({ matter: general, sign: true, title: "Copied engagement", cc: ben });
+    expect(await agreementsOn(RACHEL, "person", ada)).toContain(`agreement:${ag}`);
+    expect(await agreementsOn(RACHEL, "person", ben)).not.toContain(`agreement:${ag}`);
   });
 
   it("isn't there before everyone has signed", async () => {
