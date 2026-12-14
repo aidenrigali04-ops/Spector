@@ -1,4 +1,4 @@
-import { paginate, type LaidOutPage, type PageBlock } from "@spector/core/docs";
+import { paginate, type LaidOutPage, type PageBlock, type PageStart } from "@spector/core/docs";
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
@@ -340,6 +340,31 @@ function lineStart(
   return lo;
 }
 
+/** Which line of a text block starts at `pos` (it's drawn there): -1 if none does. */
+function lineIndexAt(
+  view: EditorView,
+  blockPos: number,
+  pos: number,
+  y: (v: number) => number,
+): number {
+  const el = view.nodeDOM(blockPos);
+  if (!(el instanceof HTMLElement)) return -1;
+  const c = view.coordsAtPos(pos, 1);
+  const mid = y((c.top + c.bottom) / 2);
+  return linesOf(el, y).findIndex((line) => mid >= line.top - 0.5 && mid <= line.bottom + 0.5);
+}
+
+/** Which row of a table starts at `pos`: -1 if none does. */
+function rowIndexAt(table: ProseMirrorNode, tablePos: number, pos: number): number {
+  if (!isTable(table)) return -1;
+  let at = tablePos + 1;
+  for (let r = 0; r < table.childCount; r++) {
+    if (at === pos) return r;
+    at += table.child(r).nodeSize;
+  }
+  return -1;
+}
+
 interface LaidOut {
   pages: PageMark[];
   decorations: DecorationSet;
@@ -363,8 +388,15 @@ export function layOut(
   const old = layout.pages;
   const first = old.length === 0;
 
-  // The page to start from: the one before the change's page, at a block's top.
+  const scale = geometry.scale > 0 ? geometry.scale : 1;
+  const rootTop = view.dom.getBoundingClientRect().top;
+  const y = (v: number) => (v - rootTop) / scale;
+
+  // The page to start from: the one before the change's page. Its start, and the text above it, are as
+  // they were: a block's top, or a line or a table row inside one, from which paginate goes on.
   let r = 0;
+  let from: PageStart | undefined;
+  let startPos = 0;
   if (!first) {
     let lo = 0;
     let hi = old.length - 1;
@@ -373,10 +405,28 @@ export function layOut(
       if (old[mid]!.pos <= todo.from) lo = mid;
       else hi = mid - 1;
     }
-    r = Math.max(0, lo - 1);
-    while (r > 0 && old[r]!.kind !== "block") r--;
+    for (r = Math.max(0, lo - 1); r > 0; r--) {
+      const page = old[r]!;
+      if (page.kind === "block") {
+        startPos = page.pos;
+        break;
+      }
+      const $page = doc.resolve(page.pos);
+      if (page.kind === "within" || $page.depth === 0) continue;
+      const blockPos = $page.before();
+      const at =
+        page.kind === "row"
+          ? rowIndexAt($page.parent, blockPos, page.pos)
+          : $page.parent.isTextblock
+            ? lineIndexAt(view, blockPos, page.pos, y)
+            : -1;
+      if (at >= 1) {
+        startPos = blockPos;
+        from = page.kind === "row" ? { block: 0, row: at } : { block: 0, line: at };
+        break;
+      }
+    }
   }
-  const startPos = r === 0 ? 0 : old[r]!.pos;
   const walk = blocksFrom(doc, startPos);
   const entries: Entry[] = [];
   const pull = (i: number): Entry | undefined => {
@@ -388,13 +438,9 @@ export function layOut(
     return entries[i];
   };
   const start = pull(0);
-  // A page that no longer starts a block (it shouldn't happen): lay out the whole document.
+  // A page that no longer starts at a block (it shouldn't happen): lay out the whole document.
   if (!start || (r > 0 && start.pos !== startPos))
     return r > 0 ? layOut(view, { ...layout, pages: [] }, until) : null;
-
-  const scale = geometry.scale > 0 ? geometry.scale : 1;
-  const rootTop = view.dom.getBoundingClientRect().top;
-  const y = (v: number) => (v - rootTop) / scale;
 
   // The block gaps drawn after the start, in order: measuring takes them back out.
   const drawn = layout.decorations
@@ -508,6 +554,7 @@ export function layOut(
   try {
     paginate((i) => measure(i), geometry.textHeight, {
       gap: geometry.gap,
+      ...(from ? { from } : {}),
       until: (page, index) => {
         if (index === 0) return false;
         const mark = markOf(page) ?? { pos: doc.content.size, kind: "block" as const, gap: 0 };
@@ -520,7 +567,8 @@ export function layOut(
           }
           matched = j;
         } else matched = -1;
-        if ((first && index >= FIRST_PAGES) || until()) {
+        // A turn out of time stops once it has laid out a page past where the last one stopped.
+        if ((first && index >= FIRST_PAGES) || (until() && mark.pos > todo.from)) {
           stop = { budget: true };
           return true;
         }
