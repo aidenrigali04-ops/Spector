@@ -68,6 +68,16 @@ const VARIABLE: Record<NamedStyle, string> = {
   heading3: "h3",
 };
 
+/** A style with no colour of its own is drawn in the page's ink: Subtitle in its muted ink. */
+const PAGE_INK: Record<NamedStyle, string> = {
+  normal: "var(--ink)",
+  title: "var(--ink)",
+  subtitle: "var(--muted)",
+  heading1: "var(--ink)",
+  heading2: "var(--ink)",
+  heading3: "var(--ink)",
+};
+
 /** How the page writes a style's font: its CSS, or the page's own serif. */
 function fontCss(font: string | null): string {
   return FONTS.find((f) => f.value === font)?.css ?? "var(--font-serif)";
@@ -91,7 +101,7 @@ export function styleVariables(styles: Readonly<DocStyles>): string {
         `${v}-size: ${style.size}pt`,
         `${v}-weight: ${style.bold ? 600 : 400}`,
         `${v}-style: ${style.italic ? "italic" : "normal"}`,
-        `${v}-color: ${style.color ?? "var(--ink)"}`,
+        `${v}-color: ${style.color ?? PAGE_INK[id]}`,
       ].join("; ");
     }).join("; ");
     variables.set(styles, css);

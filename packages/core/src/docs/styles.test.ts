@@ -25,11 +25,12 @@ describe("the styles", () => {
     expect(STYLE_IDS).toEqual(["normal", "title", "subtitle", "heading1", "heading2", "heading3"]);
   });
 
-  it("are today's look as Spector's: the page's serif, Google Docs' sizes, headings bold, a grey Subtitle", () => {
+  it("are today's look as Spector's: the page's serif, Google Docs' sizes, headings bold, Subtitle in the page's muted ink", () => {
     expect(SPECTOR_STYLES).toEqual({
       normal: { font: null, size: 12, bold: false, italic: false, color: null },
       title: { font: null, size: 26, bold: false, italic: false, color: null },
-      subtitle: { font: null, size: 15, bold: false, italic: false, color: "#666666" },
+      // No colour of its own: the page draws it in its muted ink, which suits light and dark paper.
+      subtitle: { font: null, size: 15, bold: false, italic: false, color: null },
       heading1: { font: null, size: 20, bold: true, italic: false, color: null },
       heading2: { font: null, size: 16, bold: true, italic: false, color: null },
       heading3: { font: null, size: 14, bold: true, italic: false, color: null },

@@ -145,8 +145,13 @@ describe("a document's styles", () => {
     expect(css).toContain("--doc-style-h1-size: 20pt");
     expect(css).toContain("--doc-style-h1-weight: 600");
     expect(css).toContain("--doc-style-h1-style: normal");
-    expect(css).toContain("--doc-style-subtitle-color: #666666");
+    // Spector's Subtitle has no colour of its own: the page's muted ink, light or dark.
+    expect(css).toContain("--doc-style-subtitle-color: var(--muted)");
     expect(styleVariables(stylesOf(e.state.doc))).toBe(css);
+    // A grey someone picks is that grey.
+    const grey = parseStyles(null);
+    grey.subtitle = { ...grey.subtitle, color: "#666666" };
+    expect(styleVariables(grey)).toContain("--doc-style-subtitle-color: #666666");
     const firm = styleVariables(FIRM);
     expect(firm).toContain("--doc-style-normal-font: 'Times New Roman', serif");
     expect(firm).toContain("--doc-style-normal-size: 11pt");

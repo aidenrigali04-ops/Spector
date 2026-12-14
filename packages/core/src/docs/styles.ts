@@ -50,11 +50,15 @@ const plain = (id: NamedStyle, extra: Partial<DocStyle> = {}): DocStyle =>
     ...extra,
   });
 
-/** Spector's styles: the page's serif at Google Docs' sizes, headings bold, Subtitle in grey. */
+/**
+ * Spector's styles: the page's serif at Google Docs' sizes, headings bold. None has a colour of its
+ * own (null): the page draws text in its ink and Subtitle in its muted ink, each suited to light and
+ * dark paper. A colour someone picks is that colour.
+ */
 export const SPECTOR_STYLES: Readonly<Record<NamedStyle, Readonly<DocStyle>>> = Object.freeze({
   normal: plain("normal"),
   title: plain("title"),
-  subtitle: plain("subtitle", { color: "#666666" }),
+  subtitle: plain("subtitle"),
   heading1: plain("heading1", { bold: true }),
   heading2: plain("heading2", { bold: true }),
   heading3: plain("heading3", { bold: true }),
