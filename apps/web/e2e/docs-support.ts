@@ -128,6 +128,17 @@ export async function expectAccessible(page: Page): Promise<void> {
   expect(found).toEqual([]);
 }
 
+/**
+ * Waits until the editor knows who edits the document: until the lease's first answer comes (at most 3 seconds) it
+ * reads, and its text says aria-busy. Keys typed into a document just opened would go nowhere before then.
+ */
+export async function expectLeaseSettled(page: Page): Promise<void> {
+  await expect(page.getByRole("textbox", { name: "Document text" })).not.toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+}
+
 /** Presses Tab until the locator has the keyboard, as a person would, at most `max` times. */
 export async function tabTo(page: Page, target: Locator, max = 8): Promise<void> {
   for (let i = 0; i < max; i++) {

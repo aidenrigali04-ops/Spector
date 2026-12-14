@@ -8,6 +8,7 @@ import {
   documentRow,
   expectAccessible,
   expectHydrated,
+  expectLeaseSettled,
   tabTo,
   type TestDocContent,
 } from "./docs-support";
@@ -59,6 +60,7 @@ async function openDocument(page: Page, id: string) {
   await expect(body(page)).toBeVisible();
   await expectHydrated(page.getByRole("button", { name: "Star", exact: true }));
   await expect(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+  await expectLeaseSettled(page);
   // The cursor at the start of the text, where find starts from.
   await paragraphs(page)
     .first()

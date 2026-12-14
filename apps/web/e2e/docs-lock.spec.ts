@@ -11,6 +11,7 @@ import {
   documentRow,
   expectAccessible,
   expectHydrated,
+  expectLeaseSettled,
   leaseOf,
   matterIdByNumber,
   saveAs,
@@ -56,6 +57,7 @@ async function openDocument(page: Page, id: string) {
   await page.goto(`/docs/${id}`);
   await expect(body(page)).toBeVisible();
   await expectHydrated(star(page));
+  await expectLeaseSettled(page);
 }
 
 /** Puts the caret at the end of a line of the document. */
@@ -206,6 +208,72 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     await expect.poll(async () => (await leaseOf(id)).holder).toBeNull();
   });
 
+  test("two tabs as Dana: one falling behind, then closing, leaves the lease with the other while Sam polls", async ({
+    page,
+    context,
+  }) => {
+    const id = await make("two tabs", text("Opening text."));
+    await openDocument(page, id);
+    const second = await context.newPage();
+    await openDocument(second, id);
+    await expect.poll(async () => (await leaseOf(id)).holder).toBe("Dana Okafor");
+
+    // The second tab falls behind: the first saves, and the second's save is refused as stale.
+    await page.bringToFront();
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" From the first tab.");
+    await expect(status(page)).toHaveText("Saved");
+    await second.bringToFront();
+    await caretAfter(second, "Opening text.");
+    await second.keyboard.type(" From the second tab.");
+    await expect(staleNotice(second)).toBeVisible();
+
+    // Saving stopped there, but the first tab still edits: Sam's poll doesn't get the lease.
+    await page.waitForTimeout(1_000);
+    expect(await takeLease(id, "sam")).toMatchObject({ held: false, holder_name: "Dana Okafor" });
+    // Nor once the second tab closes.
+    second.on("dialog", (dialog) => void dialog.accept());
+    await second.close({ runBeforeUnload: true });
+    await page.waitForTimeout(1_000);
+    expect(await takeLease(id, "sam")).toMatchObject({ held: false, holder_name: "Dana Okafor" });
+
+    // The first tab edits on.
+    await page.bringToFront();
+    await caretAfter(page, "Opening text. From the first tab.");
+    await page.keyboard.type(" Still editing.");
+    await expect(status(page)).toHaveText("Saved");
+    expect((await documentRow(id)).body_text).toBe(
+      "Opening text. From the first tab. Still editing.",
+    );
+    // The last tab closing lets it go.
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(async () => (await leaseOf(id)).holder).toBeNull();
+  });
+
+  test("until the lease's first answer the editor reads; with none in 3 seconds it edits as before", async ({
+    page,
+  }) => {
+    const id = await make("first answer", text("Opening text."));
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(`**/api/docs/${id}/lock`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(`/docs/${id}`);
+    await expect(body(page)).toHaveAttribute("aria-busy", "true");
+    await expect(body(page)).toHaveAttribute("contenteditable", "false");
+    // No answer: after 3 seconds it edits as before, and keeps asking.
+    await expect(body(page)).toHaveAttribute("contenteditable", "true", { timeout: 10_000 });
+    await expect(body(page)).toHaveAttribute("aria-busy", "false");
+    answer();
+    await expect.poll(async () => (await leaseOf(id)).holder, NEXT_POLL).toBe("Dana Okafor");
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Typed after the answer.");
+    await expect(status(page)).toHaveText("Saved");
+    expect((await documentRow(id)).body_text).toBe("Opening text. Typed after the answer.");
+  });
+
   test("a tab closed without letting go: its lease lapses a minute after its last heartbeat, and the reader takes it with the newest text", async ({
     page,
   }) => {
@@ -285,6 +353,87 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     await expect(status(again)).toHaveText("Saved");
     expect((await documentRow(id)).body_text).toBe("Opening text. Kept in this browser.");
     await expect.poll(() => keptCopies(again, id)).toBe(0);
+  });
+
+  test("kept text offered, then the document opened again after Sam saved: the offer goes, and typing saves on Sam's text", async ({
+    page,
+    context,
+  }) => {
+    const title = `${PREFIX} kept, then newer`;
+    const id = await make("kept, then newer", text("Opening text."));
+    await openDocument(page, id);
+    await expect(status(page)).toHaveText("Saved");
+    await context.setOffline(true);
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Kept in this browser.");
+    await expect(status(page)).toHaveText("Offline");
+    await expect.poll(() => keptCopies(page, id)).toBe(1);
+    await page.close();
+    await context.setOffline(false);
+
+    const again = await context.newPage();
+    await openDocument(again, id);
+    const offer = again.getByRole("region", { name: "Unsaved changes" });
+    await expect(offer).toBeVisible();
+
+    // Dana goes to another page (this one is kept for Back), and Sam saves meanwhile.
+    await sidebarLink(again, "Clients").click();
+    await expect(again).toHaveURL(/\/clients(\?|$)/);
+    await expect.poll(async () => (await leaseOf(id)).holder).toBeNull();
+    await saveAs(id, "sam", text("Opening text. Sam's newer text."));
+
+    // She opens it again from the Docs home: Sam's text, and nothing offered to put on top of it.
+    await again.getByRole("link", { name: "Docs", exact: true }).first().click();
+    await again.getByRole("main").getByRole("link", { name: title, exact: true }).first().click();
+    await expect(again).toHaveURL(`/docs/${id}`);
+    await expect(body(again)).toHaveText("Opening text. Sam's newer text.");
+    await expectLeaseSettled(again);
+    await expect(body(again)).toHaveAttribute("contenteditable", "true");
+    await expect(offer).toHaveCount(0);
+    await expect.poll(() => keptCopies(again, id)).toBe(0);
+
+    // What she types next goes on Sam's text, never on what she first read.
+    await caretAfter(again, "Opening text. Sam's newer text.");
+    await again.keyboard.type(" Dana's reply.");
+    await expect(status(again)).toHaveText("Saved");
+    await expect(staleNotice(again)).toHaveCount(0);
+    expect((await documentRow(id)).body_text).toBe("Opening text. Sam's newer text. Dana's reply.");
+  });
+
+  test("kept text, while Sam edits and then hands over: no offer, and Sam's text stays", async ({
+    page,
+    context,
+  }) => {
+    const id = await make("kept, handed over", text("Opening text."));
+    await openDocument(page, id);
+    await expect(status(page)).toHaveText("Saved");
+    await context.setOffline(true);
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Kept in this browser.");
+    await expect(status(page)).toHaveText("Offline");
+    await expect.poll(() => keptCopies(page, id)).toBe(1);
+    await page.close();
+    await context.setOffline(false);
+
+    // Sam has the lease when Dana opens it again: she reads, and isn't offered what she kept.
+    await ageLease(id, 61);
+    expect(await takeLease(id, "sam")).toMatchObject({ held: true });
+    const again = await context.newPage();
+    await openDocument(again, id);
+    await expect(editing(again)).toContainText("Sam Reyes is editing");
+    const offer = again.getByRole("region", { name: "Unsaved changes" });
+    await expect(offer).toHaveCount(0);
+
+    // Sam saves, and hands over to Dana: her editor takes his text, and still offers nothing.
+    await saveAs(id, "sam", text("Opening text. Sam's newer text."));
+    await editing(again).getByRole("button", { name: "Ask to edit" }).click();
+    await expect(editing(again)).toContainText("Asked to edit");
+    expect(await answerEditRequest(id, "sam", true)).toBe(true);
+    await expect(body(again)).toHaveAttribute("contenteditable", "true", NEXT_POLL);
+    await expect(body(again)).toHaveText("Opening text. Sam's newer text.");
+    await expect(offer).toHaveCount(0);
+    await expect.poll(() => keptCopies(again, id)).toBe(0);
+    expect((await documentRow(id)).body_text).toBe("Opening text. Sam's newer text.");
   });
 
   test("offline while someone else saved: the stale notice, the text kept to copy, and Reload never sends it", async ({
