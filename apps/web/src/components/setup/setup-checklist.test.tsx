@@ -66,6 +66,19 @@ describe("the setup checklist", () => {
     expect(notify).toHaveBeenCalledWith("Checklist hidden. Settings → Firm opens the setup guide.");
   });
 
+  it("hands focus to the composer when it goes, so the keyboard isn't dropped on the page", async () => {
+    const dock = document.createElement("div");
+    dock.setAttribute("data-composer-dock", "");
+    const composer = document.createElement("textarea");
+    dock.append(composer);
+    document.body.append(dock);
+    mount(<SetupChecklist firmName="Marrow & Lisle LLP" progress={SOME} />);
+    const hide = document.querySelector<HTMLButtonElement>("button[aria-label='Hide the setup checklist']")!;
+    hide.focus();
+    await act(async () => hide.click());
+    expect(document.activeElement).toBe(composer);
+  });
+
   it("stays when hiding fails, and says so", async () => {
     actions.setChecklistHidden.mockResolvedValueOnce({ ok: false, message: "Couldn't hide the checklist. Try again." });
     mount(<SetupChecklist firmName="Marrow & Lisle LLP" progress={SOME} />);

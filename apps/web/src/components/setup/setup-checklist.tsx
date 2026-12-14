@@ -5,6 +5,7 @@ import { Check, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { setChecklistHidden } from "@/app/(paper)/(app)/setup/actions";
+import { focusComposer } from "@/components/shell/focus-composer";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, IconButton } from "@/components/ui";
 
@@ -27,6 +28,8 @@ export function SetupChecklist({ firmName, progress }: { firmName: string; progr
       notify(done.message);
       return;
     }
+    // The Hide button goes with the checklist: the composer takes the keyboard before it does.
+    focusComposer();
     setHidden(true);
     notify("Checklist hidden. Settings → Firm opens the setup guide.");
   }

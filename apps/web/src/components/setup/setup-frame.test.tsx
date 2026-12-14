@@ -11,6 +11,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const actions = vi.hoisted(() => ({ startSetup: vi.fn(async () => ({ ok: true })), setChecklistHidden: vi.fn(async () => ({ ok: true })) }));
 vi.mock("@/app/(paper)/(app)/setup/actions", () => actions);
+const notify = vi.hoisted(() => vi.fn());
+vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify }) }));
 
 const { SetupFooter, SetupRail, MarkSetupStarted } = await import("./setup-frame");
 
@@ -25,6 +27,7 @@ afterEach(() => {
   root = null;
   document.body.innerHTML = "";
   actions.startSetup.mockClear();
+  notify.mockClear();
 });
 
 function mount(ui: React.ReactNode) {
@@ -100,8 +103,12 @@ describe("a hidden checklist", () => {
   it("is offered back from the rail", async () => {
     mount(<SetupRail firmName="Marrow & Lisle LLP" progress={SOME} current="brand" hidden />);
     const show = [...document.querySelectorAll("button")].find((b) => b.textContent === "Show it on Home")!;
+    show.focus();
     await act(async () => show.click());
     expect(actions.setChecklistHidden).toHaveBeenCalledWith(false);
+    expect(notify).toHaveBeenCalledWith("The checklist is back on Home.");
+    // The note goes once the page refreshes; focus waits on the step you're on, not on the page.
+    expect(document.activeElement?.getAttribute("aria-current")).toBe("step");
   });
 
   it("isn't mentioned while it shows", () => {

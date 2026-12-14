@@ -81,7 +81,7 @@ export function TeamStep({
         </h2>
         <p className="mt-1 max-w-[60ch] text-sm text-muted">
           {ACCESS_USES[access]} A matter&apos;s team can change it for that matter.{" "}
-          <Link href="/setup/profile" className="text-cta-ink underline-offset-[3px] hover:underline">
+          <Link href="/setup/profile" className="text-cta-ink underline decoration-1 underline-offset-[3px]">
             Change it in the firm profile
           </Link>
         </p>

@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { setChecklistHidden, startSetup } from "@/app/(paper)/(app)/setup/actions";
+import { useShell } from "@/components/shell/shell-context";
 import { Button } from "@/components/ui";
 
 /*
@@ -144,10 +145,12 @@ export function MarkSetupStarted({ started }: { started: boolean }) {
 
 /** Brings the hidden checklist back to Home, for the whole firm. */
 function ShowChecklist() {
+  const { notify } = useShell();
   const [pending, start] = useTransition();
   const [failed, setFailed] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   return (
-    <div className="mt-4 px-2">
+    <div ref={box} className="mt-4 px-2">
       <p className="text-xs text-muted">The checklist is hidden from Home.</p>
       <Button
         variant="link"
@@ -157,6 +160,10 @@ function ShowChecklist() {
           start(async () => {
             const done = await setChecklistHidden(false);
             setFailed(done.ok ? null : done.message);
+            if (!done.ok) return;
+            // This note goes when the page refreshes: the step you're on keeps the keyboard.
+            box.current?.closest("aside")?.querySelector<HTMLElement>("a[aria-current='step']")?.focus({ preventScroll: true });
+            notify("The checklist is back on Home.");
           })
         }
       >
