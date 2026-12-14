@@ -259,8 +259,9 @@ export function parseBrandKit(
   };
 }
 
+/** An https link to a dotted host, written as the database checks it (lowercase scheme, no spaces). */
 function isHttps(url: string): boolean {
-  if (url.length > 500) return false;
+  if (url.length > 500 || !/^https:\/\/[^\s/?#]+\.[^\s/?#]+([/?#]\S*)?$/.test(url)) return false;
   try {
     const u = new URL(url);
     return u.protocol === "https:" && u.hostname.includes(".");

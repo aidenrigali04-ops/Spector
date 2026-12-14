@@ -161,6 +161,12 @@ describe("parseBrandKit", () => {
     });
   });
 
+  it("takes a privacy link only as the database does: https://, lowercase, to a dotted host", () => {
+    expect(errorsOf({ ...KIT, privacyUrl: "HTTPS://marrowlisle.example/privacy" }).privacyUrl).toBe("Use a link that starts with https://");
+    expect(errorsOf({ ...KIT, privacyUrl: "https://localhost/privacy" }).privacyUrl).toBe("Use a link that starts with https://");
+    expect(parseBrandKit({ ...KIT, privacyUrl: "https://marrowlisle.example" }).ok).toBe(true);
+  });
+
   it("caps the sender name and footer in characters", () => {
     expect(errorsOf({ ...KIT, senderName: "𝔐".repeat(81) }).senderName).toBe("Keep the sender name to 80 characters");
     expect(parseBrandKit({ ...KIT, senderName: "𝔐".repeat(80) }).ok).toBe(true);
