@@ -277,6 +277,7 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
           {canAct && !started ? (
             <Intro
               view={view}
+              inSpector={back !== null}
               approving={approving}
               consent={consent}
               onConsent={setConsent}
@@ -361,6 +362,7 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
 /** Before signing: who sent it and why, who signs, and consent to sign electronically (ESIGN). */
 function Intro({
   view,
+  inSpector,
   approving,
   consent,
   onConsent,
@@ -368,6 +370,8 @@ function Intro({
   onDecline,
 }: {
   view: SigningView;
+  /** Someone at the firm, signing from Spector: it's theirs to sign, not something sent to them. */
+  inSpector: boolean;
   approving: boolean;
   consent: boolean;
   onConsent: (v: boolean) => void;
@@ -376,11 +380,20 @@ function Intro({
 }) {
   const { agreement: a, firm, me } = view;
   const signers = view.recipients.filter((r) => r.role === "signer" || r.role === "approver");
+  const myOrder = signers.find((r) => r.id === me.id)?.signing_order ?? 0;
+  const next = signers.filter((r) => r.id !== me.id && r.status === "pending" && r.signing_order > myOrder);
   return (
     <section aria-label="Before you sign" className="rounded-lg border border-line bg-paper p-5 shadow-[0_1px_2px_rgb(14_20_34/0.06)]">
       <p className="text-base font-semibold text-ink">
-        {view.sender ?? firm.name} sent you {a.title} to {approving ? "review and approve" : "review and sign"}.
+        {inSpector
+          ? `${approving ? "Approve" : "Sign"} ${a.title} for ${firm.name}.`
+          : `${view.sender ?? firm.name} sent you ${a.title} to ${approving ? "review and approve" : "review and sign"}.`}
       </p>
+      {inSpector && next.length > 0 ? (
+        <p className="mt-1 text-sm text-ink-2">
+          {next.map((r) => r.name).join(" and ")} {next.length === 1 ? "gets the link" : "get their links"} once you have.
+        </p>
+      ) : null}
       {a.message ? <p className="mt-2 border-l-2 border-line pl-3 text-sm whitespace-pre-line text-ink-2">{a.message}</p> : null}
       {signers.length > 1 ? (
         <ol className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
