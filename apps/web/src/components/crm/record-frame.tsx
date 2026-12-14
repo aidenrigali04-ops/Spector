@@ -45,22 +45,17 @@ export function RecordFrame({
 }) {
   // The page's order is the phone's at every width (who they are, the tabs, the details, the connected cards), so a
   // screen reader hears the main content before the details; from 760px a grid places them in columns.
-  const wide = "@min-[760px]/record:";
   return (
     <div className="@container/record flex min-h-0 flex-1 flex-col">
       {banner}
       <div
-        className={clsx(
-          "scroll-quiet min-h-0 flex-1 overflow-y-auto",
-          `${wide}grid ${wide}grid-cols-[300px_minmax(0,1fr)] ${wide}grid-rows-[auto_minmax(0,1fr)] ${wide}overflow-hidden`,
-          "@min-[1120px]/record:grid-cols-[300px_minmax(0,1fr)_300px]",
-        )}
+        className="scroll-quiet min-h-0 flex-1 overflow-y-auto @min-[760px]/record:grid @min-[760px]/record:grid-cols-[300px_minmax(0,1fr)] @min-[760px]/record:grid-rows-[auto_minmax(0,1fr)] @min-[760px]/record:overflow-hidden @min-[1120px]/record:grid-cols-[300px_minmax(0,1fr)_300px]"
       >
-        <div className={clsx("min-w-0 border-line", `${wide}col-start-1 ${wide}row-start-1 ${wide}border-r`)}>{identity}</div>
-        <div className={clsx("scroll-quiet @container min-w-0 px-4 pt-2 pb-6 md:px-6", `${wide}col-start-2 ${wide}row-span-2 ${wide}row-start-1 ${wide}overflow-y-auto ${wide}pb-10`)}>
+        <div className="min-w-0 border-line @min-[760px]/record:col-start-1 @min-[760px]/record:row-start-1 @min-[760px]/record:border-r">{identity}</div>
+        <div className="scroll-quiet @container min-w-0 px-4 pt-2 pb-6 md:px-6 @min-[760px]/record:col-start-2 @min-[760px]/record:row-span-2 @min-[760px]/record:row-start-1 @min-[760px]/record:overflow-y-auto @min-[760px]/record:pb-10">
           {children}
         </div>
-        <div className={clsx("scroll-quiet min-w-0 border-t border-line", `${wide}col-start-1 ${wide}row-start-2 ${wide}overflow-y-auto ${wide}border-t-0 ${wide}border-r`)}>
+        <div className="scroll-quiet min-w-0 border-t border-line @min-[760px]/record:col-start-1 @min-[760px]/record:row-start-2 @min-[760px]/record:overflow-y-auto @min-[760px]/record:border-t-0 @min-[760px]/record:border-r">
           {details}
           <div className="@min-[1120px]/record:hidden">{connected}</div>
         </div>
@@ -276,14 +271,13 @@ export function RecentActivity({
 /** A record's shape while it loads, in the same columns as the record it stands for. */
 export function RecordSkeleton({ tabs = 3 }: { tabs?: number }) {
   // The frame's shape and order: who they are, the tabs, then the details; columns from 760px.
-  const wide = "@min-[760px]/record:";
   return (
     <div aria-busy="true" className="@container/record flex min-h-0 flex-1 flex-col">
       <span role="status" className="sr-only">
         Loading
       </span>
-      <div className={clsx("min-h-0 flex-1 overflow-hidden", `${wide}grid ${wide}grid-cols-[300px_minmax(0,1fr)] ${wide}grid-rows-[auto_minmax(0,1fr)]`)}>
-        <div className={clsx("border-line px-4 pt-4 pb-4", `${wide}col-start-1 ${wide}row-start-1 ${wide}border-r`)}>
+      <div className="min-h-0 flex-1 overflow-hidden @min-[760px]/record:grid @min-[760px]/record:grid-cols-[300px_minmax(0,1fr)] @min-[760px]/record:grid-rows-[auto_minmax(0,1fr)]">
+        <div className="border-line px-4 pt-4 pb-4 @min-[760px]/record:col-start-1 @min-[760px]/record:row-start-1 @min-[760px]/record:border-r">
           <Skeleton className="h-4 w-16" />
           <div className="mt-5 flex items-start gap-3">
             <Skeleton className="size-12 rounded-md" />
@@ -300,7 +294,7 @@ export function RecordSkeleton({ tabs = 3 }: { tabs?: number }) {
             ))}
           </div>
         </div>
-        <div className={clsx("@container min-w-0 px-4 pt-3 md:px-6", `${wide}col-start-2 ${wide}row-span-2 ${wide}row-start-1`)}>
+        <div className="@container min-w-0 px-4 pt-3 md:px-6 @min-[760px]/record:col-start-2 @min-[760px]/record:row-span-2 @min-[760px]/record:row-start-1">
           <div className="flex gap-5 border-b border-line pb-3">
             {["w-16", "w-16", "w-14"].slice(0, tabs).map((w, i) => (
               <Skeleton key={i} className={clsx("h-4", w)} />
@@ -316,7 +310,7 @@ export function RecordSkeleton({ tabs = 3 }: { tabs?: number }) {
           <Skeleton className="mt-8 h-4 w-28" />
           <Skeleton className="mt-3 h-28 rounded-md" />
         </div>
-        <div className={clsx("hidden flex-col gap-4 border-t border-line px-4 pt-4", `${wide}col-start-1 ${wide}row-start-2 ${wide}flex ${wide}border-r`)}>
+        <div className="hidden flex-col gap-4 border-t border-line px-4 pt-4 @min-[760px]/record:col-start-1 @min-[760px]/record:row-start-2 @min-[760px]/record:flex @min-[760px]/record:border-r">
           {[0, 1, 2, 3, 4].map((i) => (
             <div key={i}>
               <Skeleton className="h-3 w-24" />
