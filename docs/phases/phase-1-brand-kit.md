@@ -228,7 +228,21 @@ Each card carries a "Powered by Spector" mark. Only `brandTheme()` variables sty
   - Two preview colours were below 4.5:1: "Powered by Spector" and the avatar overlay.
   - Focus was lost when the review closed.
 
+**Code review (medium), fixed with tests written first**
+
+- A suggested portal address another firm held blocked a firm's first upload or publish. The firm is now offered the nearest free address (`smith-2`) from `private.free_portal_address`, and the claim still decides.
+- An upload refused over the address put "Check the fields marked below." on the logo tile. It now goes under the address.
+- Publishing handed back only `changed`, so another admin's saved change didn't show. It now returns the published kit.
+- The address was shown under a literal `localhost:3000`. It now sits under this site's own host (`SPECTOR_SITE_URL`).
+- A colour typed without `#` drew a false error. Save could also store the last good colour while the field showed a bad one.
+- In a personal workspace the page was editable but every save failed. It now says "Only a firm has a brand."
+- The SVG check missed `<svg/onload=…>`, `<svg:script>` and `<x:foreignObject>`.
+
 **Deferred**
+
+- "Brand published" still shows when another admin had already published the same kit (`changed: false`).
+- Before anything is published, readers see the draft, under a line saying clients will see it.
+- The upload action reads the file before the owner/admin check. The database still refuses the write.
 
 - In the reader's three-up grid at about 650px wide, the portal preview's tab row clips "Messages".
 - The sticky bar's status line wraps to two lines when both buttons show in a narrow column.
