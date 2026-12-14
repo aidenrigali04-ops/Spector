@@ -12,13 +12,15 @@ import {
   updateColumnsOnResize,
 } from "@tiptap/pm/tables";
 import type { NodeView, ViewMutationRecord } from "@tiptap/pm/view";
+import { tableFit } from "./table-fit";
 
 /*
  * Tables (Task 15): Tiptap's MIT table extension. Insert > Table puts one in from the grid picker
  * (table-picker.tsx); Format > Table adds and deletes rows and columns, merges and unmerges cells and
  * makes the first row a header row (`tableHeader` cells). Tab and Shift+Tab move between cells, and
  * Tab in the last cell adds a row. Columns are resized by dragging a border. A table fits the text
- * width (doc-body.tsx), and one pasted from Google Docs or Word stays a table.
+ * width (doc-body.tsx), and a drag never takes it past the text's edge (table-fit.ts). One pasted from
+ * Google Docs or Word stays a table.
  *
  * Tiptap's table adds column resizing only to an editor that's editable when it's made, and the
  * document's editor is made read-only until the lease answers (doc-body.tsx). So resizing is always
@@ -66,7 +68,7 @@ export class DocTableView implements NodeView {
 
 const DocTable = Table.extend({
   addProseMirrorPlugins() {
-    const plugins = this.parent?.() ?? [];
+    const plugins = [...(this.parent?.() ?? []), tableFit(this.options.cellMinWidth)];
     if (!this.options.resizable || plugins.some((p) => p.spec.key === columnResizingPluginKey))
       return plugins;
     return [

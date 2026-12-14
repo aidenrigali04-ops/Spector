@@ -112,6 +112,24 @@ async function caretAfter(page: Page, text: string) {
   await page.keyboard.press(LINE_END);
 }
 
+/**
+ * Drags the right border of the cell `box` is `by` px to the right, as a person does: onto the border
+ * until the handle shows, then across.
+ */
+async function dragBorder(
+  page: Page,
+  box: { x: number; y: number; width: number; height: number },
+  by: number,
+) {
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.move(box.x + box.width - 2, y, { steps: 4 });
+  await expect(body(page).locator(".column-resize-handle").first()).toBeAttached();
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 2 + by, y, { steps: 8 });
+  await page.mouse.up();
+}
+
 /** Format > Table > `name`, by pointer. */
 async function tableMenu(page: Page, name: string) {
   await trigger(page, "Format").click();
@@ -204,7 +222,7 @@ test.describe("tables, as Dana Okafor", () => {
       .toEqual([...typed.slice(0, 3), ["R4C1", "R4C2", "R4C3!"], ["Added", "", ""]]);
   });
 
-  test("Format > Table adds and deletes rows and columns, merges cells and makes a header row; a column's border drags wider; a reload keeps it", async ({
+  test("Format > Table adds and deletes rows and columns, merges cells and makes a header row; a column's border drags wider within the text; a reload keeps it", async ({
     page,
   }) => {
     const id = await make(
@@ -249,6 +267,8 @@ test.describe("tables, as Dana Okafor", () => {
         ["A2", "B2", "C2"],
         ["", "", ""],
       ]);
+    // The columns as drawn follow: no empty one is left beside the cells.
+    await expect(body(page).locator("table").first().locator("colgroup > col")).toHaveCount(3);
 
     // Two cells selected by keyboard, then merged; then split again.
     await caretAfter(page, "A2");
@@ -277,21 +297,31 @@ test.describe("tables, as Dana Okafor", () => {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
 
-    // A column's right border, dragged 80px wider.
+    // A column's right border, dragged 80px wider: the next column gives the width, as in Google Docs.
     const first = cell(page, "A1");
+    const second = cell(page, "B1");
+    const text = (await body(page).boundingBox())!;
+    const tableBox = () => body(page).locator("table").first().boundingBox();
     const before = (await first.boundingBox())!;
-    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
-    await page.mouse.move(before.x + before.width - 2, before.y + before.height / 2, { steps: 4 });
-    // The handle shows down the whole column's border.
-    await expect(body(page).locator(".column-resize-handle").first()).toBeAttached();
-    await page.mouse.down();
-    await page.mouse.move(before.x + before.width + 78, before.y + before.height / 2, {
-      steps: 8,
-    });
-    await page.mouse.up();
+    const secondBefore = (await second.boundingBox())!.width;
+    await dragBorder(page, before, 80);
     await expect
       .poll(async () => Math.round((await first.boundingBox())!.width - before.width))
       .toBeGreaterThanOrEqual(70);
+    await expect
+      .poll(async () => Math.round(secondBefore - (await second.boundingBox())!.width))
+      .toBeGreaterThanOrEqual(70);
+    // The table is still the text's width: it never runs into the margin.
+    expect(Math.abs((await tableBox())!.width - text.width)).toBeLessThan(2);
+
+    // The table's right edge, dragged far past the page: it stops at the text's edge.
+    await dragBorder(page, (await cell(page, "C1").boundingBox())!, 400);
+    await expect
+      .poll(async () => {
+        const box = (await tableBox())!;
+        return Math.round(box.x + box.width - (text.x + text.width));
+      })
+      .toBeLessThanOrEqual(1);
 
     // All of it saved, and the same after a reload.
     await expect
