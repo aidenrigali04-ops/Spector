@@ -3,6 +3,7 @@ export * from "./find";
 export * from "./format";
 export * from "./home-query";
 export * from "./indent";
+export * from "./menus";
 export * from "./outline";
 export * from "./page";
 export * from "./recents";

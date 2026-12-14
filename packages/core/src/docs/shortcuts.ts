@@ -1,9 +1,13 @@
 /*
  * The document editor's commands and their keys, as Google Docs has them on a Mac (⌘), with Ctrl on
  * other systems. One table feeds the toolbar's tooltips, the menus, the shortcut list and the
- * editor's key handler, so they never disagree. A command without keys (the font, the zoom) is here
- * too: the table is the one list of what the editor can do and what each thing is called.
+ * editor's key handler, so they never disagree. A command without keys (the font, the zoom, File >
+ * Rename, each special character) is here too: the table is the one list of what the editor can do
+ * and what each thing is called. Some keys are the browser's own (⌘C, ⌘V, ⌘A): the table names them
+ * for the menus and the shortcut list, and the editor leaves them to the browser (commands.ts).
  */
+
+import { fold } from "../crm/search";
 
 export type Platform = "mac" | "other";
 
@@ -13,7 +17,15 @@ export interface ShortcutKeys {
   other: string;
 }
 
-export type ShortcutGroup = "Common actions" | "Text formatting" | "Paragraph formatting" | "View";
+/** The shortcut list's groups, in Google Docs' order. */
+export const SHORTCUT_GROUPS = [
+  "Common actions",
+  "Text formatting",
+  "Paragraph formatting",
+  "View",
+] as const;
+
+export type ShortcutGroup = (typeof SHORTCUT_GROUPS)[number];
 
 export interface Shortcut {
   id: string;
@@ -28,17 +40,41 @@ export interface Shortcut {
 const k = (mac: string, other: string): ShortcutKeys => ({ mac, other });
 
 const TABLE = [
-  // Common actions.
-  { id: "undo", label: "Undo", keys: k("⌘Z", "Ctrl+Z"), group: "Common actions" },
-  { id: "redo", label: "Redo", keys: k("⌘⇧Z", "Ctrl+Y"), group: "Common actions" },
-  { id: "print", label: "Print", keys: k("⌘P", "Ctrl+P"), group: "Common actions" },
-  { id: "link", label: "Insert link", keys: k("⌘K", "Ctrl+K"), group: "Common actions" },
-  { id: "find", label: "Find", keys: k("⌘F", "Ctrl+F"), group: "Common actions" },
-  { id: "replace", label: "Find and replace", keys: k("⌘⇧H", "Ctrl+H"), group: "Common actions" },
+  // Common actions, keyed ones in Google Docs' order; then what the File, Edit and Insert menus do
+  // without keys.
+  { id: "copy", label: "Copy", keys: k("⌘C", "Ctrl+C"), group: "Common actions" },
+  { id: "cut", label: "Cut", keys: k("⌘X", "Ctrl+X"), group: "Common actions" },
+  { id: "paste", label: "Paste", keys: k("⌘V", "Ctrl+V"), group: "Common actions" },
   {
     id: "paste_plain",
     label: "Paste without formatting",
     keys: k("⌘⇧V", "Ctrl+Shift+V"),
+    group: "Common actions",
+  },
+  { id: "select_all", label: "Select all", keys: k("⌘A", "Ctrl+A"), group: "Common actions" },
+  { id: "undo", label: "Undo", keys: k("⌘Z", "Ctrl+Z"), group: "Common actions" },
+  { id: "redo", label: "Redo", keys: k("⌘⇧Z", "Ctrl+Y"), group: "Common actions" },
+  { id: "link", label: "Insert link", keys: k("⌘K", "Ctrl+K"), group: "Common actions" },
+  {
+    id: "shortcuts",
+    label: "Keyboard shortcuts",
+    keys: k("⌘/", "Ctrl+/"),
+    group: "Common actions",
+  },
+  { id: "print", label: "Print", keys: k("⌘P", "Ctrl+P"), group: "Common actions" },
+  { id: "open", label: "Open", keys: k("⌘O", "Ctrl+O"), group: "Common actions" },
+  { id: "find", label: "Find", keys: k("⌘F", "Ctrl+F"), group: "Common actions" },
+  { id: "replace", label: "Find and replace", keys: k("⌘⇧H", "Ctrl+H"), group: "Common actions" },
+  {
+    id: "page_break",
+    label: "Page break",
+    keys: k("⌘Enter", "Ctrl+Enter"),
+    group: "Common actions",
+  },
+  {
+    id: "menu_search",
+    label: "Search the menus",
+    keys: k("⌥/", "Alt+/"),
     group: "Common actions",
   },
   {
@@ -47,14 +83,62 @@ const TABLE = [
     keys: k("⌘⇧C", "Ctrl+Shift+C"),
     group: "Common actions",
   },
-  {
-    id: "shortcuts",
-    label: "Keyboard shortcuts",
-    keys: k("⌘/", "Ctrl+/"),
-    group: "Common actions",
-  },
+  { id: "new_document", label: "New document", keys: null, group: "Common actions" },
+  { id: "make_copy", label: "Make a copy", keys: null, group: "Common actions" },
+  { id: "rename", label: "Rename", keys: null, group: "Common actions" },
+  { id: "move", label: "Move", keys: null, group: "Common actions" },
+  { id: "trash", label: "Move to trash", keys: null, group: "Common actions" },
+  { id: "delete", label: "Delete", keys: null, group: "Common actions" },
   { id: "paint_format", label: "Paint format", keys: null, group: "Common actions" },
   { id: "page_setup", label: "Page setup", keys: null, group: "Common actions" },
+  { id: "horizontal_line", label: "Horizontal line", keys: null, group: "Common actions" },
+  { id: "insert_date", label: "Date", keys: null, group: "Common actions" },
+  { id: "smart_chips", label: "Smart chips", keys: null, group: "Common actions" },
+  { id: "special_characters", label: "Special characters", keys: null, group: "Common actions" },
+  {
+    id: "special_characters.section",
+    label: "Section sign",
+    keys: null,
+    group: "Common actions",
+  },
+  {
+    id: "special_characters.paragraph",
+    label: "Paragraph sign",
+    keys: null,
+    group: "Common actions",
+  },
+  {
+    id: "special_characters.copyright",
+    label: "Copyright sign",
+    keys: null,
+    group: "Common actions",
+  },
+  {
+    id: "special_characters.registered",
+    label: "Registered sign",
+    keys: null,
+    group: "Common actions",
+  },
+  {
+    id: "special_characters.trademark",
+    label: "Trademark sign",
+    keys: null,
+    group: "Common actions",
+  },
+  { id: "special_characters.em_dash", label: "Em dash", keys: null, group: "Common actions" },
+  { id: "special_characters.en_dash", label: "En dash", keys: null, group: "Common actions" },
+  {
+    id: "special_characters.open_quote",
+    label: "Opening quotation mark",
+    keys: null,
+    group: "Common actions",
+  },
+  {
+    id: "special_characters.close_quote",
+    label: "Closing quotation mark",
+    keys: null,
+    group: "Common actions",
+  },
 
   // Text formatting.
   { id: "bold", label: "Bold", keys: k("⌘B", "Ctrl+B"), group: "Text formatting" },
@@ -187,6 +271,10 @@ const TABLE = [
 
   // View.
   { id: "zoom", label: "Zoom", keys: null, group: "View" },
+  { id: "show_ruler", label: "Show ruler", keys: null, group: "View" },
+  { id: "show_outline", label: "Show outline", keys: null, group: "View" },
+  { id: "show_word_count", label: "Show word count", keys: null, group: "View" },
+  { id: "full_screen", label: "Full screen", keys: null, group: "View" },
 ] as const satisfies readonly Shortcut[];
 
 export type ShortcutId = (typeof TABLE)[number]["id"];
@@ -195,6 +283,21 @@ export type ShortcutId = (typeof TABLE)[number]["id"];
 export const SHORTCUTS: readonly (Shortcut & { id: ShortcutId })[] = TABLE;
 
 const BY_ID = new Map<string, Shortcut & { id: ShortcutId }>(SHORTCUTS.map((s) => [s.id, s]));
+
+/** The character each of Insert > Special characters puts in at the caret. */
+export const SPECIAL_CHARACTERS = {
+  "special_characters.section": "§",
+  "special_characters.paragraph": "¶",
+  "special_characters.copyright": "©",
+  "special_characters.registered": "®",
+  "special_characters.trademark": "™",
+  "special_characters.em_dash": "—",
+  "special_characters.en_dash": "–",
+  "special_characters.open_quote": "\u201C",
+  "special_characters.close_quote": "\u201D",
+} as const satisfies Partial<Record<ShortcutId, string>>;
+
+export type SpecialCharacterId = keyof typeof SPECIAL_CHARACTERS;
 
 /** One command's entry. */
 export function shortcut(id: ShortcutId): Shortcut & { id: ShortcutId } {
@@ -263,7 +366,7 @@ export function ariaKeyShortcuts(id: ShortcutId, platform: Platform): string | u
   return parts.join("+");
 }
 
-/** A key press, as much of a KeyboardEvent as matching needs. */
+/** A key press, as much of a KeyboardEvent as matching needs (a menu's letter too, menus.ts). */
 export interface KeyLike {
   key: string;
   code: string;
@@ -288,7 +391,18 @@ const PUNCTUATION_CODE: Record<string, string> = {
   "`": "Backquote",
 };
 
-function keyMatches(token: string, event: KeyLike): boolean {
+/**
+ * Whether a press is the table's key. `byPlace` reads the key's place on the keyboard alone: ⌥ on a Mac
+ * changes the character typed (⌥/ types ÷, ⌥F ƒ), so there the place is all a press says.
+ */
+function keyMatches(token: string, event: KeyLike, byPlace: boolean): boolean {
+  if (byPlace) {
+    if (/^[A-Z]$/.test(token)) return event.code === `Key${token}`;
+    if (/^[0-9]$/.test(token)) return event.code === `Digit${token}`;
+    const code = PUNCTUATION_CODE[token];
+    if (code) return event.code === code;
+    return event.key === token;
+  }
   if (/^[A-Z]$/.test(token)) {
     const typed = event.key.length === 1 ? event.key.toUpperCase() : "";
     // A Latin letter typed counts as itself, whatever the layout (Dvorak's B is where QWERTY's N is).
@@ -329,7 +443,22 @@ export function matchShortcut(event: KeyLike, platform: Platform): ShortcutId | 
       event.shiftKey !== combo.shift
     )
       continue;
-    if (keyMatches(combo.key, event)) return id;
+    if (keyMatches(combo.key, event, platform === "mac" && combo.alt)) return id;
   }
   return null;
+}
+
+/**
+ * The shortcut list (⌘/): every command with keys, by the table's groups in Google Docs' order, and
+ * within a group as the table has them. `query` keeps those whose label holds it, case and accent
+ * blind ("indent" finds both indents). Groups left empty are left out.
+ */
+export function shortcutList(
+  query: string,
+): { group: ShortcutGroup; items: (Shortcut & { id: ShortcutId })[] }[] {
+  const needle = fold(query.trim());
+  return SHORTCUT_GROUPS.map((group) => ({
+    group,
+    items: SHORTCUTS.filter((s) => s.group === group && s.keys && fold(s.label).includes(needle)),
+  })).filter((g) => g.items.length > 0);
 }

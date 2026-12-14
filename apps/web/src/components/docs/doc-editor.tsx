@@ -34,6 +34,9 @@ import { TopBarCrumbs } from "../shell/top-bar-crumbs";
 import { Button, buttonClass } from "../ui";
 import { useViewer } from "../viewer";
 import { DOC_COMMAND_EVENT, runCommand, type DocUi } from "./commands";
+import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
+import { useDocFileActions } from "./doc-file-actions";
+import { DocMenubar } from "./doc-menubar";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
 import {
   DESK_PADDING,
@@ -48,12 +51,14 @@ import { DocRuler } from "./doc-ruler";
 import { savesFor, type Newer, type Snapshot } from "./doc-saves";
 import { DocTitleBar, type DocFiling } from "./doc-title-bar";
 import { endFind } from "./extensions/find-highlight";
+import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
 import { FindReplaceDialog } from "./find-replace-dialog";
+import { usePageBreakFill } from "./page-break-fill";
 import { PageSetupDialog } from "./page-setup-dialog";
-import { usePersonSetting } from "./person-setting";
 import { setSaveNavigator } from "./save-alerts";
 import { useAutosave } from "./use-autosave";
+import { useDocView } from "./use-doc-view";
 import { WordCountChip, WordCountDialog } from "./word-count";
 import { useZoom } from "./zoom";
 
@@ -85,7 +90,9 @@ const tidyTitle = (title: string) => title.trim().slice(0, 200).trimEnd() || UNT
  * Restore; one moved to the trash while open says so, and Restore saves what was typed. Google Docs'
  * toolbar sits under the title bar (doc-toolbar.tsx); its zoom is the person's, kept in this browser.
  * The page follows the document's page setup, with the ruler over it (doc-ruler.tsx); Page setup
- * saves on its own, as rename does, not with the text.
+ * saves on its own, as rename does, not with the text. The menus sit between the title bar and the
+ * toolbar (doc-menubar.tsx); what their commands ask of the page (File's dialogs, View's toggles,
+ * Help's lists) is the `ui` below.
  */
 export function DocEditor({ doc }: { doc: EditorDoc }) {
   const { openRecord, notify } = useShell();
@@ -161,6 +168,17 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     setLiveEditor(next);
   }, []);
 
+  // Where it's filed: the server's, or where File > Move just put it, until the server says so too.
+  const serverFiling = useMemo<Filing>(
+    () => ({ client: doc.client, matter: doc.matter }),
+    [doc.client, doc.matter],
+  );
+  const filedKey = `${doc.client.id}/${doc.matter?.id ?? ""}`;
+  const [moved, setMoved] = useState<{ from: string; to: Filing } | null>(null);
+  const filedAs = moved && moved.from === filedKey ? moved.to : serverFiling;
+  const onMoved = useCallback((to: Filing) => setMoved({ from: filedKey, to }), [filedKey]);
+  const files = useDocFileActions({ docId: doc.id, saves, filing: filedAs, onMoved });
+
   // Insert link (⌘K or the toolbar): each opening is a new box, read from the selection then.
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkRequest, setLinkRequest] = useState(0);
@@ -174,13 +192,26 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const [findOpen, setFindOpen] = useState(false);
   const [findRequest, setFindRequest] = useState(0);
   const [replaceOpen, setReplaceOpen] = useState(false);
-  // Word count (⌘⇧C), and its count on the page while typing, which the person keeps.
+  // Word count (⌘⇧C). View's toggles (the word count while typing among them) and Full screen.
   const [countOpen, setCountOpen] = useState(false);
-  const [countSetting, setCountSetting] = usePersonSetting("word-count", viewer.id);
-  const showCount = countSetting === "on";
+  const { shown: viewShown, show } = useDocView(viewer.id);
+  const { ruler: showRuler, wordCount: showCount, fullScreen } = viewShown;
+  // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
+  const [renameRequest, setRenameRequest] = useState(0);
+  const dialogs = useRef<DocDialogsHandle>(null);
+  // What the commands read of the page now: the editor reads `ui` once, so it can't hold state.
+  const now = useRef({ inTrash: false, shown: viewShown });
+  useEffect(() => {
+    now.current = { inTrash: removed || lost, shown: viewShown };
+  });
+  const { makeCopy, trash } = files;
   const ui = useMemo<DocUi>(
     () => ({
-      openLink: () => openLink(true),
+      // The link box hangs from the toolbar: full screen gives way to it.
+      openLink: () => {
+        show("fullScreen", false);
+        openLink(true);
+      },
       openPageSetup: () => setSetupOpen(true),
       openFind: () => {
         setFindOpen(true);
@@ -197,8 +228,24 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         const kind = chip.kind === "person" ? "member" : chip.kind;
         openRecord({ kind, id: chip.id, label: chip.label });
       },
+      newDocument: () => dialogs.current?.open("new"),
+      openDocument: () => dialogs.current?.open("open"),
+      makeCopy: () => void makeCopy(),
+      rename: () => {
+        show("fullScreen", false);
+        setRenameRequest((n) => n + 1);
+      },
+      move: () => dialogs.current?.open("move"),
+      trash: () => void trash(),
+      inTrash: () => now.current.inTrash,
+      isShown: (view) => now.current.shown[view] ?? false,
+      show,
+      openShortcuts: () => dialogs.current?.open("shortcuts"),
+      openMenuSearch: () => dialogs.current?.open("menuSearch"),
+      clipboardRefused: (id, from = "menu") =>
+        dialogs.current?.clipboardRefused({ command: id, from }),
     }),
-    [openLink, openRecord],
+    [openLink, openRecord, makeCopy, trash, show],
   );
 
   // The page: its size and margins, how wide its text is in inches, and Pageless.
@@ -239,6 +286,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     return () => observer.disconnect();
   }, [liveEditor, scale, pageless]);
   const pages = pageless ? 1 : pageCount(textHeight, box);
+  // A page break pushes what follows to the next page.
+  usePageBreakFill({ sheet, editor: liveEditor, pageless, pageHeight: box.textHeightPx, scale });
 
   // The outline sits beside the page when the desk has room for both, and is an icon with less; in a
   // window too narrow for the whole page it's hidden, as the ruler is.
@@ -443,17 +492,21 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
 
   const filing = useMemo<DocFiling>(
     () =>
-      doc.matter
+      filedAs.matter
         ? {
             kind: "matter",
-            id: doc.matter.id,
-            label: doc.matter.title,
-            text: `${doc.matter.number} · ${doc.matter.title}`,
+            id: filedAs.matter.id,
+            label: filedAs.matter.title,
+            text: `${filedAs.matter.number} · ${filedAs.matter.title}`,
           }
-        : { kind: "client", id: doc.client.id, label: doc.client.name, text: doc.client.name },
-    [doc.matter, doc.client],
+        : {
+            kind: "client",
+            id: filedAs.client.id,
+            label: filedAs.client.name,
+            text: filedAs.client.name,
+          },
+    [filedAs],
   );
-
   const readOnly = removed || lost;
   const readOnlyReason = readOnly
     ? "This document is in the trash. Restore it to make changes."
@@ -465,29 +518,34 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <title>{tabTitle(title)}</title>
       <DocCrumbs title={title} />
-      <DocTitleBar
-        title={title}
-        onRename={readOnly ? undefined : rename}
-        onRenameEnd={focusText}
-        starred={starred}
-        onStar={readOnly ? undefined : toggleStar}
-        filing={filing}
-        onOpenFiling={() => openRecord({ kind: filing.kind, id: filing.id, label: filing.label })}
-        status={status}
-        tooLarge={saves.tooLarge}
-        onRetry={() => void saves.flush()}
-      />
-      <DocToolbar
-        editor={liveEditor}
-        editable={!readOnly && !stale}
-        zoom={zoom}
-        onZoom={setZoom}
-        linkOpen={linkOpen}
-        linkRequest={linkRequest}
-        onLinkOpenChange={openLink}
-        onReturn={focusText}
-        ui={ui}
-      />
+      {/* Full screen hides the chrome without unmounting it, so nothing in it is lost. */}
+      <div className={fullScreen ? "hidden" : "contents"}>
+        <DocTitleBar
+          title={title}
+          onRename={readOnly ? undefined : rename}
+          renameRequest={renameRequest}
+          onRenameEnd={focusText}
+          starred={starred}
+          onStar={readOnly ? undefined : toggleStar}
+          filing={filing}
+          onOpenFiling={() => openRecord({ kind: filing.kind, id: filing.id, label: filing.label })}
+          status={status}
+          tooLarge={saves.tooLarge}
+          onRetry={() => void saves.flush()}
+        />
+        <DocMenubar editor={liveEditor} ui={ui} active={!fullScreen} onReturn={focusText} />
+        <DocToolbar
+          editor={liveEditor}
+          editable={!readOnly && !stale}
+          zoom={zoom}
+          onZoom={setZoom}
+          linkOpen={linkOpen}
+          linkRequest={linkRequest}
+          onLinkOpenChange={openLink}
+          onReturn={focusText}
+          ui={ui}
+        />
+      </div>
       {removed ? (
         <section
           aria-label="In the trash"
@@ -521,7 +579,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
               />
             </DocSheet>
             {/* Drawn above the page, reached after the text. */}
-            {pageless ? null : (
+            {pageless || !showRuler ? null : (
               <DocRuler
                 editor={liveEditor}
                 box={box}
@@ -571,8 +629,19 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         editor={liveEditor}
         pages={pageless ? null : pages}
         showWhileTyping={showCount}
-        onShowWhileTyping={(on) => setCountSetting(on ? "on" : "off")}
+        onShowWhileTyping={(on) => show("wordCount", on)}
         onCloseAutoFocus={returnToText}
+      />
+      <DocDialogs
+        ref={dialogs}
+        title={title}
+        filing={filedAs}
+        onCreate={files.create}
+        onMove={files.move}
+        editor={liveEditor}
+        ui={ui}
+        onRun={(id) => runCommand(id, editor.current, ui)}
+        onReturn={returnToText}
       />
     </div>
   );

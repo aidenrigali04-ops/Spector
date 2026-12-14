@@ -7,13 +7,13 @@ import { Plus, Search, Sparkles, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, use, useEffect, useMemo, useRef, useState } from "react";
-import { createDocument } from "@/app/(paper)/(app)/docs/actions";
 import type { HomeTemplate } from "@/server/docs/queries";
 import { ProductLogo } from "../brand/logos";
 import { useIndexState } from "../crm/record-index";
 import { useShell } from "../shell/shell-context";
 import { Button, buttonClass, Dialog, DialogClose, EmptyState, Skeleton } from "../ui";
 import type { PickedClient } from "./client-combobox";
+import { createWithNotice } from "./file-calls";
 import { FileUnderDialog } from "./file-under-dialog";
 import type { DocFiling } from "./filing";
 import { TemplateGallery } from "./template-gallery";
@@ -125,28 +125,9 @@ export function DocsHome({
 
   const create = async (filing: DocFiling) => {
     const template = starting?.template ?? null;
-    let result: Awaited<ReturnType<typeof createDocument>>;
-    try {
-      result = await createDocument({
-        clientId: filing.client.id,
-        matterId: filing.matter?.id ?? null,
-        templateId: template?.id ?? null,
-      });
-    } catch {
-      result = { error: "failed" };
-    }
-    if ("error" in result) {
-      notify(
-        result.error === "missing"
-          ? "That template isn't there any more. Pick another."
-          : result.error === "invalid"
-            ? "A document can't be filed there. Pick another client or matter."
-            : "Couldn't create the document. Try again.",
-        { tone: "danger" },
-      );
-      return false;
-    }
-    router.push(`/docs/${result.id}`);
+    const id = await createWithNotice(filing, template?.id ?? null, notify);
+    if (!id) return false;
+    router.push(`/docs/${id}`);
     return true;
   };
 

@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   SHORTCUTS,
+  SHORTCUT_GROUPS,
+  SPECIAL_CHARACTERS,
   ariaKeyShortcuts,
   keysFor,
   matchShortcut,
   parseKeys,
   shortcut,
+  shortcutList,
   type KeyLike,
   type Platform,
   type ShortcutId,
@@ -80,7 +83,8 @@ describe("the shortcut table", () => {
   it("writes keys as Google Docs does: ⌘ first on a Mac, Ctrl+ elsewhere", () => {
     for (const s of SHORTCUTS) {
       if (!s.keys) continue;
-      expect(s.keys.mac).toMatch(/^⌘⌥?⇧?\S+$/);
+      // ⌘ first, or ⌥ alone for Search the menus (⌥/), as Google Docs has it.
+      expect(s.keys.mac).toMatch(/^(⌘⌥?|⌥)⇧?\S+$/);
       expect(s.keys.other).toMatch(/^(Ctrl\+|Alt\+)(Alt\+)?(Shift\+)?\S+$/);
     }
     expect(keysFor("bold", "mac")).toBe("⌘B");
@@ -122,6 +126,64 @@ describe("the shortcut table", () => {
     expect(mac("shortcuts")).toBe("⌘/");
     expect(mac("print")).toBe("⌘P");
     expect([mac("undo"), mac("redo")]).toEqual(["⌘Z", "⌘⇧Z"]);
+  });
+
+  it("has the menus' commands, with Google Docs' keys where it has them", () => {
+    const keys = (id: ShortcutId) => shortcut(id).keys;
+    expect(keys("open")).toEqual({ mac: "⌘O", other: "Ctrl+O" });
+    expect(keys("cut")).toEqual({ mac: "⌘X", other: "Ctrl+X" });
+    expect(keys("copy")).toEqual({ mac: "⌘C", other: "Ctrl+C" });
+    expect(keys("paste")).toEqual({ mac: "⌘V", other: "Ctrl+V" });
+    expect(keys("select_all")).toEqual({ mac: "⌘A", other: "Ctrl+A" });
+    expect(keys("page_break")).toEqual({ mac: "⌘Enter", other: "Ctrl+Enter" });
+    expect(keys("menu_search")).toEqual({ mac: "⌥/", other: "Alt+/" });
+    for (const id of [
+      "new_document",
+      "make_copy",
+      "rename",
+      "move",
+      "trash",
+      "delete",
+      "show_ruler",
+      "show_outline",
+      "show_word_count",
+      "full_screen",
+      "horizontal_line",
+      "insert_date",
+      "smart_chips",
+      "special_characters",
+    ] as const)
+      expect(keys(id), id).toBeNull();
+    expect(shortcut("trash").label).toBe("Move to trash");
+    expect(shortcut("menu_search").label).toBe("Search the menus");
+    expect(shortcut("insert_date").label).toBe("Date");
+  });
+
+  it("puts each command in a group the shortcut list knows, the view's under View", () => {
+    for (const s of SHORTCUTS) expect(SHORTCUT_GROUPS).toContain(s.group);
+    for (const id of ["show_ruler", "show_outline", "show_word_count", "full_screen"] as const)
+      expect(shortcut(id).group).toBe("View");
+    for (const id of ["open", "cut", "copy", "paste", "page_break", "menu_search"] as const)
+      expect(shortcut(id).group).toBe("Common actions");
+  });
+
+  it("has the special characters, each with the character it puts in", () => {
+    expect(Object.values(SPECIAL_CHARACTERS)).toEqual([
+      "§",
+      "¶",
+      "©",
+      "®",
+      "™",
+      "—",
+      "–",
+      "“",
+      "”",
+    ]);
+    for (const id of Object.keys(SPECIAL_CHARACTERS) as ShortcutId[]) {
+      expect(id.startsWith("special_characters.")).toBe(true);
+      expect(shortcut(id).keys).toBeNull();
+    }
+    expect(shortcut("special_characters.section").label).toBe("Section sign");
   });
 
   it("has an entry for every toolbar control, in Google Docs' order", () => {
@@ -220,7 +282,7 @@ describe("matchShortcut", () => {
     ).toBe("bold");
     expect(
       matchShortcut(
-        { key: "x", code: "KeyB", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false },
+        { key: "q", code: "KeyB", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false },
         "mac",
       ),
     ).toBeNull();
@@ -237,6 +299,43 @@ describe("matchShortcut", () => {
         "mac",
       ),
     ).toBe("font_size.increase");
+  });
+
+  it("reads ⌥ on a Mac by the key's place: ⌥/ types ÷", () => {
+    const alt = { metaKey: false, ctrlKey: false, altKey: true, shiftKey: false };
+    expect(matchShortcut({ key: "÷", code: "Slash", ...alt }, "mac")).toBe("menu_search");
+    expect(matchShortcut({ key: "/", code: "Slash", ...alt }, "other")).toBe("menu_search");
+    // Another key that happens to type a slash with ⌥ isn't ⌥/.
+    expect(matchShortcut({ key: "/", code: "Digit7", ...alt }, "mac")).toBeNull();
+  });
+
+  it("finds ⌘Enter, a named key", () => {
+    expect(
+      matchShortcut(
+        {
+          key: "Enter",
+          code: "Enter",
+          metaKey: true,
+          ctrlKey: false,
+          altKey: false,
+          shiftKey: false,
+        },
+        "mac",
+      ),
+    ).toBe("page_break");
+    expect(
+      matchShortcut(
+        {
+          key: "Enter",
+          code: "Enter",
+          metaKey: false,
+          ctrlKey: true,
+          altKey: false,
+          shiftKey: false,
+        },
+        "other",
+      ),
+    ).toBe("page_break");
   });
 
   it("ignores keys that aren't in the table, and bare keys", () => {
@@ -267,3 +366,37 @@ describe("matchShortcut", () => {
     ).toBeNull();
   });
 });
+
+describe("shortcutList", () => {
+  it("is every row with keys, grouped in Google Docs' order", () => {
+    const list = shortcutList("");
+    expect(list.map((g) => g.group)).toEqual(
+      SHORTCUT_GROUPS.filter((group) => SHORTCUTS.some((s) => s.group === group && s.keys)),
+    );
+    const listed = list.flatMap((g) => g.items.map((s) => s.id));
+    expect(listed).toEqual(
+      SHORTCUTS.filter((s) => s.keys)
+        .map((s) => s.id)
+        .sort(byGroup),
+    );
+    for (const g of list) for (const s of g.items) expect(s.group).toBe(g.group);
+  });
+
+  it("filters by label as you type, case and accent blind", () => {
+    const ids = (query: string) => shortcutList(query).flatMap((g) => g.items.map((s) => s.id));
+    expect(ids("indent")).toEqual(["indent.decrease", "indent.increase"]);
+    expect(ids("  INDENT ")).toEqual(["indent.decrease", "indent.increase"]);
+    expect(ids("héading 1")).toEqual(["style.heading1"]);
+    expect(ids("paste")).toEqual(["paste", "paste_plain"]);
+    expect(ids("no such command")).toEqual([]);
+    // Rows without keys aren't in the list, whatever is typed.
+    expect(ids("zoom")).toEqual([]);
+  });
+});
+
+/** Orders ids as the shortcut list does: by group, then as the table has them. */
+function byGroup(a: string, b: string): number {
+  const at = (id: string) => SHORTCUTS.findIndex((s) => s.id === id);
+  const group = (id: string) => SHORTCUT_GROUPS.indexOf(SHORTCUTS[at(id)]!.group);
+  return group(a) - group(b) || at(a) - at(b);
+}

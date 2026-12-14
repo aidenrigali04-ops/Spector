@@ -22,11 +22,13 @@ export interface DocFiling {
 /**
  * Google Docs' title bar, on one line: the Docs icon (back to the home), the title (click it, or
  * Enter on it, to rename in place), the star, where the document is filed (it opens in the preview),
- * and whether it's saved. Slice 2 adds the menus beneath and History, Comments and Share at the right.
+ * and whether it's saved. The menus are beneath it (doc-menubar.tsx); History, Comments and Share come
+ * with their slices.
  */
 export function DocTitleBar({
   title,
   onRename,
+  renameRequest = 0,
   onRenameEnd,
   starred,
   onStar,
@@ -39,6 +41,8 @@ export function DocTitleBar({
   title: string;
   /** Renames it; absent when it can't be renamed (in the trash). */
   onRename?: (title: string) => void;
+  /** Goes up by one for each File > Rename: the title becomes its field, selected. */
+  renameRequest?: number;
   /** After Enter or Escape in the title: back to the text. */
   onRenameEnd: () => void;
   starred: boolean;
@@ -63,7 +67,7 @@ export function DocTitleBar({
         </Link>
       </Tip>
       <div className="flex min-w-0 items-center gap-1">
-        <DocTitle title={title} onRename={onRename} onEnd={onRenameEnd} />
+        <DocTitle title={title} onRename={onRename} request={renameRequest} onEnd={onRenameEnd} />
         {onStar ? (
           <Tip label={starred ? "Starred" : "Star"}>
             <button
@@ -98,25 +102,35 @@ export function DocTitleBar({
 }
 
 /**
- * The title, renamed in place as in Google Docs. Click it (or Enter on it) and it becomes a field with
- * the title selected; Enter or clicking away keeps what's typed, Escape leaves it as it was.
+ * The title, renamed in place as in Google Docs. Click it (or Enter on it, or File > Rename) and it
+ * becomes a field with the title selected; Enter or clicking away keeps what's typed, Escape leaves it
+ * as it was.
  */
 function DocTitle({
   title,
   onRename,
+  request,
   onEnd,
 }: {
   title: string;
   onRename?: (title: string) => void;
+  request: number;
   onEnd: () => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const editing = draft !== null;
   const open = useRef(false);
   const input = useRef<HTMLInputElement>(null);
+  // File > Rename asked again: the field opens, as a click on the title opens it.
+  const [asked, setAsked] = useState(request);
+  if (request !== asked) {
+    setAsked(request);
+    if (onRename && draft === null) setDraft(title);
+  }
 
   useLayoutEffect(() => {
     if (!editing) return;
+    open.current = true;
     input.current?.focus();
     input.current?.select();
   }, [editing]);

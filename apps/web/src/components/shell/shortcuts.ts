@@ -3,9 +3,13 @@
  * the sheet says what the keys do. Keys are written as on a Mac (⌘, ⇧); the sheet names them as this computer does.
  */
 
+import { DOCUMENT_SHORTCUTS } from "../docs/sheet-shortcuts";
+
 export interface Shortcut {
   /** Each way to press it, key by key: [["J"], ["↓"]] is J or ↓; [["⌘", "K"]] is ⌘ and K together. */
   keys: string[][];
+  /** Off a Mac, when it isn't `keys` with each key renamed (a document's Redo is Ctrl+Y). */
+  other?: string[][];
   does: string;
 }
 
@@ -58,10 +62,13 @@ export const SHORTCUTS: ShortcutGroup[] = [
   },
 ];
 
+/** Groups shown on their own pages only, never with the rest: a document's keys (Docs' shortcut table). */
+const PAGE_ONLY: ShortcutGroup[] = [DOCUMENT_SHORTCUTS];
+
 /** The page's own group first, then Anywhere, then the rest as listed. */
 export function shortcutGroupsFor(path: string): ShortcutGroup[] {
   const [anywhere, ...rest] = SHORTCUTS;
-  const own = rest.filter((g) => g.where(path));
+  const own = [...PAGE_ONLY, ...rest].filter((g) => g.where(path));
   return [...own, anywhere!, ...rest.filter((g) => !own.includes(g))];
 }
 
