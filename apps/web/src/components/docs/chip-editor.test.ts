@@ -142,13 +142,11 @@ describe("keys on a chip", () => {
     expect(e.getJSON().content).toHaveLength(2);
   });
 
-  it("in read-only text, a chip takes the keyboard as a button, and Enter on it opens it", () => {
+  it("in read-only text, a chip takes the keyboard as a button, and Enter or Space on it opens it", () => {
     const e = open(doc(text("To "), chip(ACME)));
     const chips = () => [...e.view.dom.querySelectorAll<HTMLElement>('span[data-type="mention"]')];
-    const enter = (target: HTMLElement) =>
-      target.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
-      );
+    const enter = (target: HTMLElement, key = "Enter") =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     expect(chips()[0]!.hasAttribute("tabindex")).toBe(false);
 
     e.setEditable(false, false);
@@ -160,10 +158,12 @@ describe("keys on a chip", () => {
     enter(e.view.dom);
     expect(onOpen).toHaveBeenCalledTimes(1);
 
-    // Text replaced while read-only (a newer revision) keeps its chips reachable.
+    // Text replaced while read-only (a newer revision) keeps its chips reachable. A date chip opens
+    // nothing in read-only text, so it isn't a button there.
     e.commands.setContent(doc(chip(DUE), text(" and "), chip(ACME)));
-    expect(chips().map((c) => c.tabIndex)).toEqual([0, 0]);
-    enter(chips()[1]!);
+    expect(chips().map((c) => c.getAttribute("role"))).toEqual([null, "button"]);
+    expect(chips()[0]!.hasAttribute("tabindex")).toBe(false);
+    enter(chips()[1]!, " ");
     expect(onOpen).toHaveBeenLastCalledWith(ACME, 7, e);
 
     e.setEditable(true, false);

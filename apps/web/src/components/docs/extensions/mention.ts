@@ -101,10 +101,14 @@ const CHIP_CLASS = [
 
 const CHIP_SELECTOR = 'span[data-type="mention"]';
 
-/** In read-only text each chip is a button the keyboard reaches; in text being edited, part of the text. */
+/**
+ * In read-only text each chip that opens something is a button the keyboard reaches; in text being
+ * edited, part of the text. A date chip (its picker needs editable text) or one without a record opens
+ * nothing there, so it stays plain text rather than a button that does nothing.
+ */
 function chipsTakeKeys(view: EditorView, readOnly: boolean) {
   for (const chip of view.dom.querySelectorAll<HTMLElement>(CHIP_SELECTOR)) {
-    if (readOnly) {
+    if (readOnly && chip.dataset.kind !== "date" && chip.dataset.id) {
       chip.tabIndex = 0;
       chip.setAttribute("role", "button");
     } else {
@@ -318,12 +322,12 @@ export function DocChips(hooks: ChipHooks) {
             // down and runs no click handler for a plain click, so the click is read here, on the chip
             // that's selected.) A shift-click extends the selection instead.
             handleDOMEvents: {
-              // Enter on a chip in read-only text (ProseMirror runs no key handlers while text can't be
-              // edited, but it does run these).
+              // Enter or Space on a chip in read-only text, as on any button (ProseMirror runs no key
+              // handlers while text can't be edited, but it does run these).
               keydown: (view, event) => {
                 if (
                   view.editable ||
-                  event.key !== "Enter" ||
+                  (event.key !== "Enter" && event.key !== " ") ||
                   event.shiftKey ||
                   event.metaKey ||
                   event.ctrlKey ||
