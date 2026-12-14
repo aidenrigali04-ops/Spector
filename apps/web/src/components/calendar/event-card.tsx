@@ -1,7 +1,7 @@
 "use client";
 
 import { eventWhen, timeRange, zoneCity, type CalendarColor, type CalendarId } from "@spector/core";
-import { AlignLeft, Briefcase, Building2, Lock, MapPin, Scale, UserRound, Video, X, type LucideIcon } from "lucide-react";
+import { AlignLeft, Briefcase, Building2, Lock, MapPin, Pencil, Scale, Trash2, UserRound, Video, X, type LucideIcon } from "lucide-react";
 import { Popover as RadixPopover } from "radix-ui";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useShell, type ContextRef } from "@/components/shell/shell-context";
@@ -14,8 +14,8 @@ import { calendarColor, KIND } from "./kinds";
  * An event's card, as Google Calendar opens one: beside the event, over the grid, without hiding it. It says
  * what, when (and when in the event's own zone, if that's another), where, for which matter and client (chips
  * that open their records), who organized it, the kind's details and the notes. A busy block's card says only
- * Busy and whose. Esc, or a click away, closes it and focus goes back to the event; Edit and Delete come with
- * creating and editing.
+ * Busy and whose. Esc, or a click away, closes it and focus goes back to the event. The organizer's card has Edit
+ * (e) and Delete (Delete) beside Close, as Google Calendar's does.
  */
 
 /** What opens a card in the grid: a click on one while a card is open moves the card there. */
@@ -38,6 +38,9 @@ export function EventCard({
   timeZone,
   colorOf,
   onClose,
+  canEdit,
+  onEdit,
+  onDelete,
 }: {
   /** The event or busy block whose card is open, and the block it opens beside; null when none is. */
   target: CardTarget | null;
@@ -45,6 +48,10 @@ export function EventCard({
   timeZone: string;
   colorOf?: (calendar: CalendarId) => CalendarColor;
   onClose: () => void;
+  /** Whether the person may change an event: they organized it. */
+  canEdit?: (event: WeekEvent) => boolean;
+  onEdit?: (event: WeekEvent) => void;
+  onDelete?: (event: WeekEvent) => void;
 }) {
   const titleId = useId();
   const content = useRef<HTMLDivElement>(null);
@@ -54,6 +61,7 @@ export function EventCard({
   const card = target ?? last;
   const from = card?.from ?? null;
   const calendar = card ? (card.type === "event" ? card.event.calendar : card.busy.calendar) : null;
+  const editable = card?.type === "event" && Boolean(canEdit?.(card.event)) ? card.event : null;
 
   return (
     <RadixPopover.Root open={target !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -90,8 +98,25 @@ export function EventCard({
               // A click on an event (this one, or another the card moves to) is the event's to answer.
               if ((e.target as Element | null)?.closest?.(OPENS_CARD)) e.preventDefault();
             }}
+            onKeyDown={(e) => {
+              if (!editable || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea")) return;
+              if (e.key === "e" || e.key === "E") onEdit?.(editable);
+              else if (e.key === "Delete" || e.key === "Backspace") onDelete?.(editable);
+              else return;
+              e.preventDefault();
+            }}
           >
-            <div className="absolute top-2 right-2">
+            <div className="flex justify-end gap-0.5 px-2 pt-2">
+              {editable ? (
+                <>
+                  <IconButton label="Edit event" shortcut="E" size="sm" onClick={() => onEdit?.(editable)}>
+                    <Pencil />
+                  </IconButton>
+                  <IconButton label="Delete event" shortcut="Delete" size="sm" onClick={() => onDelete?.(editable)}>
+                    <Trash2 />
+                  </IconButton>
+                </>
+              ) : null}
               <IconButton label="Close" size="sm" onClick={onClose}>
                 <X />
               </IconButton>
@@ -114,9 +139,9 @@ function EventBody({ event, timeZone, titleId, onClose }: { event: WeekEvent; ti
     ...(event.client ? [{ kind: "client" as const, id: event.client.id, label: event.client.name }] : []),
   ];
   return (
-    <div className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 gap-y-3 px-4 pt-4 pb-4 text-sm text-ink">
+    <div className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 gap-y-3 px-4 pt-0 pb-4 text-sm text-ink">
       <kind.icon aria-hidden className="mt-[22px] size-4 text-[var(--cal)]" />
-      <div className="min-w-0 pr-7">
+      <div className="min-w-0">
         <p className="text-xs font-medium text-ink-2">{kind.label}</p>
         <h2 id={titleId} className="mt-0.5 text-lg leading-snug font-semibold [overflow-wrap:anywhere]">
           {event.title}
@@ -205,9 +230,9 @@ function EventBody({ event, timeZone, titleId, onClose }: { event: WeekEvent; ti
 
 function BusyBody({ busy, titleId }: { busy: BusyBlock; titleId: string }) {
   return (
-    <div className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 gap-y-3 px-4 py-4 text-sm text-ink">
+    <div className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 gap-y-3 px-4 pt-0 pb-4 text-sm text-ink">
       <span aria-hidden className="calendar-busy mt-1.5 size-4 rounded-sm border border-dashed border-[color-mix(in_srgb,var(--cal)_55%,transparent)]" />
-      <h2 id={titleId} className="pr-7 text-lg leading-snug font-semibold">
+      <h2 id={titleId} className="text-lg leading-snug font-semibold">
         Busy
       </h2>
       <Row icon={UserRound}>

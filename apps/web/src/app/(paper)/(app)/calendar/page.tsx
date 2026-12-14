@@ -28,7 +28,9 @@ async function Calendar({ searchParams }: { searchParams: PageProps<"/calendar">
   const timeZone = viewer.firm.timezone;
   const today = zonedParts(now, timeZone).date;
   const { date } = parseCalendarQuery(params, today);
-  return <CalendarView key={viewer.id} date={date} today={today} timeZone={timeZone} now={now.toISOString()} week={calendarWeek(date).catch(unread)} />;
+  return (
+    <CalendarView key={viewer.id} date={date} today={today} timeZone={timeZone} viewerId={viewer.id} now={now.toISOString()} week={calendarWeek(date).catch(unread)} />
+  );
 }
 
 /** A week that can't be read is null: the frame stays, and the grid offers to try again. */

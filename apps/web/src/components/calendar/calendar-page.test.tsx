@@ -14,14 +14,27 @@ const setCalendarColor = vi.fn(async () => ({ ok: true }));
 const addMatterCalendar = vi.fn(async () => ({ ok: true }));
 const removeMatterCalendar = vi.fn(async () => ({ ok: true }));
 const setTaskDone = vi.fn(async () => ({ ok: true }));
+type Saved = { ok: true } | { ok: false; message: string };
+const moveEvent = vi.fn<(id: string, to: unknown) => Promise<Saved>>(async () => ({ ok: true }));
+const deleteEvent = vi.fn<(id: string) => Promise<Saved>>(async () => ({ ok: true }));
+const restoreEvent = vi.fn<(id: string) => Promise<Saved>>(async () => ({ ok: true }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useRouter: () => ({ push, refresh }) }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify, openRecord: vi.fn() }) }));
-vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ setCalendarShown, showOnly, setCalendarColor, addMatterCalendar, removeMatterCalendar }));
+vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({
+  setCalendarShown,
+  showOnly,
+  setCalendarColor,
+  addMatterCalendar,
+  removeMatterCalendar,
+  moveEvent,
+  deleteEvent,
+  restoreEvent,
+}));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 
 const { CalendarView } = await import("./calendar-page");
-const { WeekGrid } = await import("./week-grid");
+const { WeekGrid, HOUR } = await import("./week-grid");
 
 const DANA = "5eed0000-0000-4000-8000-00000000da7a";
 const SAM = "5eed0000-0000-4000-8000-000000005a77";
@@ -117,7 +130,7 @@ afterEach(() => {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK) {
+async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA) {
   if (!root) {
     host = document.createElement("div");
     document.body.append(host);
@@ -127,7 +140,7 @@ async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK) {
   await act(async () => {
     root!.render(
       <TooltipProvider>
-        <CalendarView date={date} today="2026-12-16" timeZone={NY} week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })} />
+        <CalendarView date={date} today="2026-12-16" timeZone={NY} viewerId={viewerId} week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })} />
       </TooltipProvider>,
     );
     await tick();
@@ -277,5 +290,76 @@ describe("the calendar's week", () => {
     await render();
     await click(byLabel("December 29, 2026"));
     expect(push).toHaveBeenLastCalledWith("/calendar?date=2026-12-29", { scroll: false });
+  });
+});
+
+describe("changing events on the week", () => {
+  const block = () => document.querySelector<HTMLElement>("[data-event-id='e1']")!;
+  /** Drags the hearing (9:30 AM) two slots down. */
+  const dragDown = async () => {
+    // One event at a time, as a browser renders between them.
+    for (const [type, y] of [["pointerdown", 9.5 * HOUR + 5], ["pointermove", 10 * HOUR + 5], ["pointerup", 10 * HOUR + 5]] as const) {
+      await act(async () => {
+        block().dispatchEvent(new MouseEvent(type, { bubbles: true, clientY: y, button: 0 }));
+        await tick();
+      });
+    }
+  };
+  const undoOf = (text: string) => {
+    const call = notify.mock.calls.find((c) => c[0] === text) as [string, { undo: { run: () => Promise<boolean | string> } }] | undefined;
+    if (!call) throw new Error(`No toast saying ${text}`);
+    return call[1].undo;
+  };
+
+  it("moves your event, and Undo moves it back", async () => {
+    await render();
+    await dragDown();
+    expect(moveEvent).toHaveBeenCalledWith("e1", { startsAt: "2026-12-16T15:00:00.000Z", endsAt: "2026-12-16T16:00:00.000Z" });
+    await act(async () => {
+      await undoOf("Event moved").run();
+    });
+    expect(moveEvent).toHaveBeenLastCalledWith("e1", { startsAt: "2026-12-16T14:30:00.000Z", endsAt: "2026-12-16T15:30:00.000Z" });
+  });
+
+  it("puts the event back where it was when the move fails", async () => {
+    moveEvent.mockResolvedValueOnce({ ok: false, message: "Couldn't save the event. Try again." });
+    await render();
+    await dragDown();
+    expect(notify).toHaveBeenCalledWith("Couldn't save the event. Try again.", { tone: "danger" });
+    expect(block().getAttribute("aria-label")).toContain("9:30 – 10:30 AM");
+  });
+
+  it("deletes the open card's event with Delete, and Undo restores it", async () => {
+    await render();
+    await click(block());
+    await press("Delete", document.querySelector("[role='dialog']")!);
+    expect(deleteEvent).toHaveBeenCalledWith("e1");
+    await act(async () => {
+      await undoOf("Event deleted").run();
+    });
+    expect(restoreEvent).toHaveBeenCalledWith("e1");
+  });
+
+  it("opens the open card's event in the editor with e, and a new event with c", async () => {
+    await render();
+    await click(block());
+    await press("e", document.querySelector("[role='dialog']")!);
+    expect(push).toHaveBeenLastCalledWith("/calendar/event/e1");
+    await press("Escape", document.querySelector("[role='dialog']")!);
+    await press("c");
+    expect(push).toHaveBeenLastCalledWith("/calendar/event/new");
+  });
+
+  it("offers Edit and Delete on your own event's card only", async () => {
+    await render();
+    await click(block());
+    expect(document.querySelector("[aria-label='Edit event']")).not.toBeNull();
+    expect(document.querySelector("[aria-label='Delete event']")).not.toBeNull();
+    act(() => root?.unmount());
+    root = undefined;
+    await render("2026-12-16", WEEK, SAM);
+    await click(block());
+    expect(document.querySelector("[aria-label='Edit event']")).toBeNull();
+    expect(document.querySelector("[aria-label='Delete event']")).toBeNull();
   });
 });

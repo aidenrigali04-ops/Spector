@@ -31,7 +31,7 @@ vi.mock("@/server/viewer", () => ({
 
 const { calendarWeek } = await import("@/server/calendar/week");
 const actions = await import("./actions");
-const { eventForEdit, matterLink } = await import("@/server/calendar/event");
+const { deletedEvents, eventForEdit, matterLink } = await import("@/server/calendar/event");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 let dir: string;
@@ -271,6 +271,21 @@ describe("saving events", () => {
     const id = await created("Private one", { visibility: "private" });
     expect(await as(sam, () => eventForEdit(id))).toBeNull();
     expect(await as(sam, () => actions.deleteEvent(id))).toEqual({ ok: false, message: "That event can't be found." });
+  });
+
+  it("keeps your events deleted in the last 30 days in the trash, newest first, until they're restored", async () => {
+    const [older, newer, gone] = [await created("Trash: older"), await created("Trash: newer"), await created("Trash: gone")];
+    for (const id of [older, newer, gone]) expect(await actions.deleteEvent(id)).toEqual({ ok: true });
+    await q("update public.events set deleted_at = now() - interval '2 hours' where id = $1", [older]);
+    await q("update public.events set deleted_at = now() - interval '31 days' where id = $1", [gone]);
+    const trash = (await deletedEvents()).map((e) => e.title);
+    expect(trash).toContain("Trash: newer");
+    expect(trash.indexOf("Trash: newer")).toBeLessThan(trash.indexOf("Trash: older"));
+    expect(trash).not.toContain("Trash: gone");
+    expect(await actions.restoreEvent(newer)).toEqual({ ok: true });
+    expect((await deletedEvents()).map((e) => e.title)).not.toContain("Trash: newer");
+    // Only the organizer's own: Sam doesn't see Dana's.
+    expect((await as(sam, () => deletedEvents())).map((e) => e.title)).not.toContain("Trash: older");
   });
 
   it("starts a new event on a matter the person can read, with its client, and on none behind a wall", async () => {

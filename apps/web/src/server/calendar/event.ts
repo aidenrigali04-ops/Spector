@@ -1,7 +1,7 @@
 import "server-only";
 import type { EventKind, EventVisibility } from "@spector/core";
 import type { Queryable } from "@spector/db";
-import { asViewer, row } from "@/server/sql";
+import { asViewer, row, rows } from "@/server/sql";
 import type { Named } from "./week";
 
 /*
@@ -100,4 +100,40 @@ export async function matterLink(id: unknown): Promise<{ matter: Named; client: 
     );
     return r ? { matter: { id: r.id, name: r.name }, client: { id: r.clientId, name: r.clientName } } : null;
   });
+}
+
+/** An event in the trash: what it was, when, and when it was deleted. */
+export interface TrashEvent {
+  id: string;
+  kind: EventKind;
+  title: string;
+  allDay: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  deletedAt: string;
+}
+
+/** How many the trash lists: plenty for 30 days of one person's deletions. */
+export const TRASH_LIMIT = 200;
+
+/** The signed-in person's own events deleted in the last 30 days, the latest first: the ones a restore still takes. */
+export async function deletedEvents(): Promise<TrashEvent[]> {
+  return asViewer((q, viewer) =>
+    rows<TrashEvent>(
+      q,
+      `select e.id, e.kind, e.title, e.all_day as "allDay",
+              to_char(e.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "startsAt",
+              to_char(e.ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "endsAt",
+              to_char(e.start_date, 'YYYY-MM-DD') as "startDate", to_char(e.end_date, 'YYYY-MM-DD') as "endDate",
+              to_char(e.deleted_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "deletedAt"
+       from public.events e
+       where e.workspace_id = $1 and e.organizer_id = $2
+         and e.deleted_at is not null and e.deleted_at > now() - interval '30 days'
+       order by e.deleted_at desc
+       limit ${TRASH_LIMIT}`,
+      [viewer.firm.id, viewer.id],
+    ),
+  );
 }

@@ -5,11 +5,16 @@ import {
   DEFAULT_MINUTES,
   dragSpan,
   longDay,
+  moveTimed,
   nowLine,
   packAllDay,
   placeTimed,
+  resizeTimed,
   slotAt,
+  SNAP,
+  timedAt,
   timeRange,
+  wallMinutes,
   zoneLabel,
   zonedParts,
   type AllDayItem,
@@ -36,6 +41,29 @@ export const HOUR = 48;
 const ALL_DAY_ROWS = 3;
 const SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+/** A drag on one of your events: moving it by its body, or its end by the bottom edge. */
+interface Gesture {
+  kind: "move" | "resize";
+  event: WeekEvent;
+  x0: number;
+  y0: number;
+  /** Minutes from the event's start to the point that was grabbed. */
+  grab: number;
+  /** The event's day, start and length on the grid, in minutes. */
+  day: string;
+  start: number;
+  length: number;
+  /** Past a few pixels it's a drag, not a click. */
+  moved: boolean;
+  /** Where it lands if dropped now. */
+  to: { day: string; start: number; end: number };
+}
+
+const DAY_MINUTES = 24 * 60;
+/** How far a pointer goes before a press on an event is a drag. */
+const DRAG_PX = 4;
+const snapRound = (minutes: number) => Math.round(minutes / SNAP) * SNAP;
+
 export interface WeekItems {
   events: WeekEvent[];
   busy: BusyBlock[];
@@ -56,6 +84,9 @@ export function WeekGrid({
   draft = null,
   draftRef,
   onCreate,
+  canMove,
+  onMove,
+  onEdit,
 }: {
   days: string[];
   today: string;
@@ -74,12 +105,93 @@ export function WeekGrid({
   draftRef?: Ref<HTMLDivElement>;
   /** A click or a drag on an empty slot, or a click in the all-day row, made a draft. Off when absent. */
   onCreate?: (draft: Draft) => void;
+  /** Whether the person may drag an event: their own. */
+  canMove?: (event: WeekEvent) => boolean;
+  /** An event dropped somewhere new, or with a new end. */
+  onMove?: (event: WeekEvent, to: { startsAt: string; endsAt: string }) => void;
+  /** A double-click on an event: its editor. */
+  onEdit?: (event: WeekEvent) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const clock = useNow(now);
   const [expanded, setExpanded] = useState(false);
   // A drag on a day's empty slots: where it began and the slot under the pointer now.
   const [drag, setDrag] = useState<{ day: string; from: number; to: number; moved: boolean } | null>(null);
+
+  const [gesture, setGesture] = useState<Gesture | null>(null);
+  // A drag just ended on an event: the click it makes isn't a click on the event.
+  const dragged = useRef(false);
+
+  /** The day column under a point across the page, or the given day's when the point is off the grid. */
+  const columnAt = (x: number, fallback: string): { day: string; top: number } => {
+    const cols = [...(scroller.current?.querySelectorAll<HTMLElement>("[data-day]") ?? [])];
+    for (const col of cols) {
+      const r = col.getBoundingClientRect();
+      if (r.width && x >= r.left && x < r.right) return { day: col.dataset.day!, top: r.top };
+    }
+    return { day: fallback, top: cols.find((c) => c.dataset.day === fallback)?.getBoundingClientRect().top ?? 0 };
+  };
+  const minutesAt = (y: number, top: number) => ((y - top) / HOUR) * 60;
+
+  // An event's drag follows the pointer anywhere on the page, across days too, until it's dropped or Esc.
+  useEffect(() => {
+    if (!gesture) return;
+    const onMovePointer = (e: PointerEvent | MouseEvent) => {
+      const dx = e.clientX - gesture.x0;
+      const dy = e.clientY - gesture.y0;
+      if (!gesture.moved && Math.abs(dx) < DRAG_PX && Math.abs(dy) < DRAG_PX) return;
+      if (gesture.kind === "move") {
+        const col = columnAt(e.clientX, gesture.to.day);
+        const start = Math.min(Math.max(snapRound(minutesAt(e.clientY, col.top) - gesture.grab), 0), DAY_MINUTES - gesture.length);
+        setGesture({ ...gesture, moved: true, to: { day: col.day, start, end: start + gesture.length } });
+      } else {
+        const col = columnAt(Number.NaN, gesture.day);
+        const end = Math.min(Math.max(snapRound(minutesAt(e.clientY, col.top)), gesture.start + SNAP), DAY_MINUTES);
+        setGesture({ ...gesture, moved: true, to: { day: gesture.day, start: gesture.start, end } });
+      }
+    };
+    const onUp = () => {
+      setGesture(null);
+      if (!gesture.moved) return;
+      dragged.current = true;
+      const { event, to } = gesture;
+      const next =
+        gesture.kind === "move"
+          ? moveTimed({ startsAt: event.startsAt!, endsAt: event.endsAt! }, { date: to.day, start: to.start }, timeZone)
+          : resizeTimed({ startsAt: event.startsAt!, endsAt: event.endsAt! }, to.end, timeZone);
+      if (next.startsAt !== event.startsAt || next.endsAt !== event.endsAt) onMove?.(event, next);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      if (gesture.moved) dragged.current = true;
+      setGesture(null);
+    };
+    const onCancel = () => setGesture(null);
+    window.addEventListener("pointermove", onMovePointer);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointermove", onMovePointer);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey);
+    };
+  });
+
+  const grab = (event: WeekEvent, e: React.PointerEvent<HTMLElement>) => {
+    dragged.current = false;
+    if (!onMove || !canMove?.(event) || e.button !== 0 || !event.startsAt || !event.endsAt) return;
+    const at = new Date(event.startsAt);
+    const day = zonedParts(at, timeZone).date;
+    const start = wallMinutes(at, timeZone);
+    const length = Math.round((Date.parse(event.endsAt) - at.getTime()) / 60_000);
+    const kind = (e.target as HTMLElement).closest("[data-resize]") ? "resize" : "move";
+    const pointed = minutesAt(e.clientY, columnAt(e.clientX, day).top);
+    setGesture({ kind, event, x0: e.clientX, y0: e.clientY, grab: pointed - start, day, start, length, moved: false, to: { day, start, end: start + length } });
+  };
+  const moving = gesture?.moved ? gesture : null;
 
   // Esc drops a drag before it ends.
   useEffect(() => {
@@ -191,13 +303,33 @@ export function WeekGrid({
               <div className="absolute inset-y-0 right-0.5 left-0 md:right-3">
                 {placeTimed(timed, day, timeZone).map((placed) => {
                   const item = timed.find((t) => t.id === placed.id)!;
-                  return item.event ? (
-                    <EventBlock key={placed.id} placed={placed} event={item.event} color={colorOf(item.event.calendar)} timeZone={timeZone} onOpen={onOpenEvent} />
+                  const event = item.event;
+                  return event ? (
+                    <EventBlock
+                      key={placed.id}
+                      placed={placed}
+                      event={event}
+                      color={colorOf(event.calendar)}
+                      timeZone={timeZone}
+                      // One part of an event over midnight doesn't drag; its editor moves it.
+                      movable={Boolean(onMove && canMove?.(event)) && !placed.continuesBefore && !placed.continuesAfter}
+                      moving={moving?.event.id === event.id}
+                      onGrab={grab}
+                      onOpen={(ev, from) => {
+                        if (dragged.current) {
+                          dragged.current = false;
+                          return;
+                        }
+                        onOpenEvent?.(ev, from);
+                      }}
+                      onEdit={onEdit}
+                    />
                   ) : (
                     <BusyBlockView key={placed.id} placed={placed} busy={item.busy!} color={colorOf(item.busy!.calendar)} timeZone={timeZone} onOpen={onOpenBusy} />
                   );
                 })}
               </div>
+              {moving && moving.to.day === day ? <MovingBlock gesture={moving} color={colorOf(moving.event.calendar)} timeZone={timeZone} /> : null}
               {made ? (
                 <div
                   ref={made.live ? undefined : draftRef}
@@ -252,18 +384,45 @@ function position(placed: Placed) {
   };
 }
 
+/** Where a dragged event lands if dropped now, with its new times. */
+function MovingBlock({ gesture, color, timeZone }: { gesture: Gesture; color: CalendarColor; timeZone: string }) {
+  const { to, event } = gesture;
+  const at = timedAt(to.day, to.start, to.end, timeZone);
+  return (
+    <div
+      data-moving
+      aria-hidden
+      className="pointer-events-none absolute right-0.5 left-0 z-30 flex flex-col overflow-hidden rounded-sm border-l-[3px] border-[var(--cal)] bg-[color-mix(in_srgb,var(--cal)_24%,var(--paper))] px-1.5 py-1 text-xs leading-tight text-ink shadow-md md:right-3"
+      style={{ ...calendarColor(color), top: px(to.start), height: Math.max(px(to.end - to.start) - 1, 14) }}
+    >
+      <span className="truncate font-medium">{event.title}</span>
+      <span className="tabular-nums text-ink-2">{timeRange(at.startsAt, at.endsAt, timeZone)}</span>
+    </div>
+  );
+}
+
 function EventBlock({
   placed,
   event,
   color,
   timeZone,
+  movable = false,
+  moving = false,
+  onGrab,
   onOpen,
+  onEdit,
 }: {
   placed: Placed;
   event: WeekEvent;
   color: CalendarColor;
   timeZone: string;
+  /** Your own event: its body drags to move it and its bottom edge to change the end. */
+  movable?: boolean;
+  /** It's being dragged: the original stays, faded, under the drag. */
+  moving?: boolean;
+  onGrab?: (event: WeekEvent, e: React.PointerEvent<HTMLElement>) => void;
   onOpen?: (event: WeekEvent, from: HTMLElement) => void;
+  onEdit?: (event: WeekEvent) => void;
 }) {
   const Icon = KIND[event.kind].icon;
   const when = timeRange(event.startsAt!, event.endsAt!, timeZone);
@@ -276,8 +435,12 @@ function EventBlock({
       data-event-id={event.id}
       aria-label={`${event.title}, ${when}, ${longDay(day)}`}
       onClick={(e) => onOpen?.(event, e.currentTarget)}
+      onDoubleClick={() => onEdit?.(event)}
+      onPointerDown={movable ? (e) => onGrab?.(event, e) : undefined}
       style={{ ...position(placed), ...calendarColor(color), zIndex: 1 + placed.column }}
       className={cn(
+        movable && "cursor-grab touch-none active:cursor-grabbing",
+        moving && "opacity-40",
         "absolute flex flex-col overflow-hidden border-l-[3px] border-[var(--cal)] bg-[color-mix(in_srgb,var(--cal)_13%,var(--paper))] px-1 text-left text-[11px] leading-tight text-ink md:px-1.5 md:text-xs",
         "shadow-[0_0_0_1px_var(--paper)] transition-colors duration-[var(--dur-fast)] hover:bg-[color-mix(in_srgb,var(--cal)_21%,var(--paper))]",
         "outline-none focus-visible:ring-2 focus-visible:ring-cta",
@@ -294,6 +457,7 @@ function EventBlock({
       </span>
       {compact ? null : <span className="truncate text-ink-2 tabular-nums max-md:hidden">{when}</span>}
       {height >= 60 && (event.location || event.videoUrl) ? <span className="truncate text-muted max-md:hidden">{event.location ?? "Video call"}</span> : null}
+      {movable ? <span data-resize aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize" /> : null}
     </button>
   );
 }
