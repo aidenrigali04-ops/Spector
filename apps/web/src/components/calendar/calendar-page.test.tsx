@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import { TooltipProvider } from "@/components/ui";
 import type { CalendarWeek, WeekEvent } from "@/server/calendar/week";
 
@@ -793,6 +794,8 @@ describe("meet with", () => {
   beforeEach(() => {
     setCalendarShown.mockClear();
     push.mockClear();
+    sessionStorage.clear();
+    forgetPersistentStateForTests();
   });
 
   it("shows a colleague's calendar and lists them as Meeting with", async () => {
@@ -812,6 +815,21 @@ describe("meet with", () => {
     await press("Escape", document.querySelector("input[aria-label='Title']")!);
     await press("c");
     expect(push).toHaveBeenCalledWith(`/calendar/event/new?guest=${PRIYA}&guest=${SAM}`);
+  });
+
+  it("keeps the people it's meeting with after a trip to the editor, until they're cleared", async () => {
+    await render();
+    await meetWith("pri", "Priya Natarajan");
+    // The editor is its own page: coming back mounts the week afresh.
+    act(() => root?.unmount());
+    root = undefined;
+    host.remove();
+    await render();
+    expect(meeting()).toEqual(["Priya Natarajan"]);
+    await press("c");
+    expect(push).toHaveBeenCalledWith(`/calendar/event/new?guest=${PRIYA}`);
+    await click(byLabel("Stop meeting with Priya Natarajan"));
+    expect(setCalendarShown).toHaveBeenCalledWith(`member:${PRIYA}`, false);
   });
 
   it("stops when the chips are cleared, hiding only the calendars it showed", async () => {

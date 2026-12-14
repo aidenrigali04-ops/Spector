@@ -1,10 +1,10 @@
 "use client";
 
-import { CALENDAR_WEEK_START, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId, type GuestResponse } from "@spector/core";
+import { CALENDAR_WEEK_START, MAX_GUESTS, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId, type GuestResponse } from "@spector/core";
 import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Suspense, use, useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { Suspense, use, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import {
   addMatterCalendar,
   deleteEvent,
@@ -22,6 +22,7 @@ import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { ProductLogo } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
+import { usePersistentState } from "@/lib/use-persistent-state";
 import type { BusyBlock, CalendarEntry, CalendarWeek, Named, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { CalendarList, type ListActions, type MeetWithList } from "./calendar-list";
 import { EventCard, type CardTarget } from "./event-card";
@@ -85,7 +86,10 @@ export function CalendarView({
   const taskDone = ticked.week === week ? ticked.done : NO_TICKS;
   const [sheet, setSheet] = useState(false);
   // Meet with: who's picked, and whether Meet with turned their calendar on (so clearing them turns it off again).
-  const [meeting, setMeeting] = useState<(Named & { showed: boolean })[]>([]);
+  // Kept for this tab, so the editor and back (its own page) doesn't drop them while their calendars stay on.
+  const [storedMeeting, storeMeeting] = usePersistentState(`spector:calendar:meeting:${viewerId}`, "", { session: true });
+  const meeting = useMemo(() => meetingFrom(storedMeeting), [storedMeeting]);
+  const setMeeting = (next: Meeting[]) => storeMeeting(next.length ? JSON.stringify(next) : "");
   const days = weekDays(shownDate, CALENDAR_WEEK_START);
 
   const go = useCallback(
@@ -133,12 +137,12 @@ export function CalendarView({
     meeting,
     onPick: (m, shown) => {
       if (meeting.some((x) => x.id === m.id)) return;
-      setMeeting((all) => [...all, { ...m, showed: !shown }]);
+      setMeeting([...meeting, { id: m.id, name: m.name, showed: !shown }]);
       if (!shown) actions.onShown(`member:${m.id}`, true);
     },
     onRemove: (m) => {
       const was = meeting.find((x) => x.id === m.id);
-      setMeeting((all) => all.filter((x) => x.id !== m.id));
+      setMeeting(meeting.filter((x) => x.id !== m.id));
       if (was?.showed) actions.onShown(`member:${m.id}`, false);
     },
   };
@@ -524,6 +528,23 @@ function patched(events: WeekEvent[], edits: EventPatch[], viewerId: string): We
 }
 
 /** The full editor for a new event, with Meet with's colleagues as its guests. */
+type Meeting = Named & { showed: boolean };
+
+/** Meet with's people as this tab kept them; anything that isn't a list of them reads as no one. */
+function meetingFrom(stored: string): Meeting[] {
+  if (!stored) return [];
+  try {
+    const list: unknown = JSON.parse(stored);
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((m): m is Meeting => typeof m?.id === "string" && typeof m?.name === "string" && typeof m?.showed === "boolean")
+      .slice(0, MAX_GUESTS)
+      .map(({ id, name, showed }) => ({ id, name, showed }));
+  } catch {
+    return [];
+  }
+}
+
 function newEventWith(meeting: Named[]): string {
   const params = new URLSearchParams(meeting.map((m) => ["guest", m.id]));
   return meeting.length ? `/calendar/event/new?${params}` : "/calendar/event/new";

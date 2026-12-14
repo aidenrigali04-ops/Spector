@@ -228,6 +228,7 @@ export function EventEditor({
     const at = inputOf(form);
     return at.startsAt && at.endsAt && Date.parse(at.endsAt) > Date.parse(at.startsAt) ? { startsAt: at.startsAt, endsAt: at.endsAt } : null;
   })();
+  const findLength = span ? (Date.parse(span.endsAt) - Date.parse(span.startsAt)) / 60_000 : 60;
 
   const details = (
     <fieldset disabled={readOnly} className={cn("grid w-full min-w-0 gap-5 py-6", !showTabs && "mx-auto max-w-2xl px-4 md:px-6")}>
@@ -446,10 +447,12 @@ export function EventEditor({
                 guests={form.guests}
                 eventId={event.id}
                 slot={span}
-                length={span ? (Date.parse(span.endsAt) - Date.parse(span.startsAt)) / 60_000 : 60}
+                length={findLength}
                 onPick={(startsAt) => {
+                  // The time picked runs as long as the event did, or an hour for an all-day one (as suggested).
                   const at = zonedParts(new Date(startsAt), form.timeZone);
-                  setForm((f) => withStart({ ...f, allDay: false }, at.date, at.time));
+                  const end = zonedParts(new Date(Date.parse(startsAt) + findLength * 60_000), form.timeZone);
+                  setForm((f) => ({ ...withStart({ ...f, allDay: false }, at.date, at.time), endDay: end.date, endTime: end.time }));
                   if (problem) setProblem(null);
                   setTab("details");
                 }}

@@ -573,4 +573,32 @@ describe("the event editor's Find a time", () => {
     actions.findTime.mockReset();
     actions.findTime.mockImplementation(async () => ({ ok: true, people: [] }));
   });
+
+  it("gives a multi-day all-day event the hour picked, not a timed run across its days", async () => {
+    actions.findTime.mockResolvedValue({
+      ok: true,
+      people: [
+        { id: U1, name: "Dana Okafor", hours: NINE_TO_FIVE, busy: [] },
+        { id: PRIYA, name: "Priya Natarajan", hours: NINE_TO_FIVE, busy: [] },
+      ],
+    });
+    mount({
+      ...event,
+      allDay: true,
+      startsAt: null,
+      endsAt: null,
+      startDate: "2026-12-16",
+      endDate: "2026-12-18",
+      guests: [{ id: PRIYA, name: "Priya Natarajan", response: "yes", note: null }],
+    });
+    await choose(tab("Find a time"));
+    const column = document.querySelectorAll<HTMLElement>("[data-person-column]")[1]!;
+    await act(async () => {
+      column.dispatchEvent(new MouseEvent("click", { bubbles: true, clientY: 14 * 40 + 3 }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect([field("Start date").value, field("Start time").value, field("End time").value, field("End date").value]).toEqual(["2026-12-16", "14:00", "15:00", "2026-12-16"]);
+    actions.findTime.mockReset();
+    actions.findTime.mockImplementation(async () => ({ ok: true, people: [] }));
+  });
 });

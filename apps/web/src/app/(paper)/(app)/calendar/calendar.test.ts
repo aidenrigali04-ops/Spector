@@ -474,6 +474,20 @@ describe("people", () => {
     expect((await as(dana, () => eventForEdit(id)))?.guests).toEqual([{ id: priya, name: "Priya Natarajan", response: "yes", note: null }]);
   });
 
+  it("a guest who has left the firm stays on the list and doesn't stop the event being changed", async () => {
+    const gone = "5eed0000-0000-4000-8000-0000000002c1";
+    await q("insert into auth.users (id, email) values ($1, 'rowan.ellis@marrowlisle.example')", [gone]);
+    await q("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [SEED.firmId, gone]);
+    const id = await created(lunch("Weekly docket review", 17, { guestIds: [gone, sam] }));
+    await q("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [SEED.firmId, gone]);
+    expect(await actions.updateEvent(id, lunch("Docket review", 17, { guestIds: [gone, sam] }))).toEqual({ ok: true });
+    expect((await eventForEdit(id))?.guests.map((g) => g.id).sort()).toEqual([gone, sam].sort());
+    // They can't be invited to anything new, and taking them off still works.
+    expect(await actions.createEvent(lunch("Docket follow-up", 17, { guestIds: [gone] }))).toEqual({ ok: false, field: "guestIds", message: "Choose guests from the firm" });
+    expect(await actions.updateEvent(id, lunch("Docket review", 17, { guestIds: [sam] }))).toEqual({ ok: true });
+    expect((await eventForEdit(id))?.guests.map((g) => g.id)).toEqual([sam]);
+  });
+
   it("a meeting a shown colleague is invited to is drawn in their calendar; one they declined isn't on it", async () => {
     const id = await as(sam, () => created(lunch("Coastline exhibits review", 15, { guestIds: [priya] })));
     const passed = await as(sam, () => created(lunch("Coastline privilege log", 15, { guestIds: [priya], ...timedAt(addDays(today, 15), 16 * 60, 17 * 60, NY) })));

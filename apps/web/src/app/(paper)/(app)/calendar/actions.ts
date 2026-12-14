@@ -191,7 +191,7 @@ export async function updateEvent(id: string, raw: unknown, options: { move?: st
     values(v),
     "change an event",
     {
-      check: (q, viewer) => guestRefusal(q, viewer.firm.id, guestsFor(v, viewer), v),
+      check: (q, viewer) => guestRefusal(q, viewer.firm.id, guestsFor(v, viewer), v, id),
       after: async (q, viewer, before) => {
           await saveGuests(q, viewer.firm.id, id, guestsFor(v, viewer));
           if (!moving || !before?.triggerDate || before.triggerDate === v.triggerDate || !before.matterId) return;
@@ -219,22 +219,24 @@ const guestsFor = (v: EventInput, viewer: Viewer) => v.guestIds.filter((g) => g 
  * Why a guest list can't be saved, said by the Guests field: someone outside the firm, or someone who can't open the
  * event's matter (or its client, when it has no matter), since an invitation would show them what's behind the wall.
  * A matter or client the person can't read themselves is left for the save to refuse, so this says nothing about it.
+ * A guest already on the event (`eventId`) who has since left the firm stays on it: only new guests must be members.
  */
-async function guestRefusal(q: Queryable, firmId: string, guests: string[], v: EventInput): Promise<EventFailure | null> {
+async function guestRefusal(q: Queryable, firmId: string, guests: string[], v: EventInput, eventId?: string): Promise<EventFailure | null> {
   if (guests.length === 0) return null;
   const linked = v.matterId ? { sql: "select 1 from public.matters where id = $1 and deleted_at is null", id: v.matterId } : v.clientId ? { sql: "select 1 from public.clients where id = $1", id: v.clientId } : null;
   if (linked && (await q.query(linked.sql, [linked.id])).rows.length === 0) return null;
-  const r = await q.query<{ name: string | null; member: boolean; can: boolean }>(
+  const r = await q.query<{ name: string | null; member: boolean; invited: boolean; can: boolean }>(
     `select coalesce(nullif(p.display_name, ''), p.email) as name, m.user_id is not null as member,
+            exists (select 1 from public.event_guests eg where eg.event_id = $5 and eg.user_id = g.id) as invited,
             private.linked_visible_to(g.id, $1, $2, $3) as can
      from unnest($4::uuid[]) with ordinality as g (id, n)
      left join public.workspace_members m on m.workspace_id = $1 and m.user_id = g.id
      left join public.profiles p on p.id = g.id
      order by g.n`,
-    [firmId, v.matterId ? null : v.clientId, v.matterId, guests],
+    [firmId, v.matterId ? null : v.clientId, v.matterId, guests, eventId ?? null],
   );
-  if (r.rows.some((g) => !g.member)) return { ok: false, field: "guestIds", message: OUTSIDE_FIRM };
-  const walled = r.rows.filter((g) => !g.can).map((g) => g.name ?? "A guest");
+  if (r.rows.some((g) => !g.member && !g.invited)) return { ok: false, field: "guestIds", message: OUTSIDE_FIRM };
+  const walled = r.rows.filter((g) => g.member && !g.can).map((g) => g.name ?? "A guest");
   if (walled.length === 0) return null;
   const who = walled.length === 1 ? walled[0] : `${walled.slice(0, -1).join(", ")} and ${walled.at(-1)}`;
   return { ok: false, field: "guestIds", message: `${who} can't open this ${v.matterId ? "matter" : "client"}, so they can't be invited.` };
@@ -242,13 +244,17 @@ async function guestRefusal(q: Queryable, firmId: string, guests: string[], v: E
 
 const OUTSIDE_FIRM = "Choose guests from the firm";
 
-/** Makes an event's guest list this one: new guests are invited, removed ones taken off, and everyone else's answer kept. */
+/**
+ * Makes an event's guest list this one: new guests are invited, removed ones taken off, and everyone else's answer kept.
+ * Only the new rows are written, so the insert checks (which a guest who has left the firm would fail) skip the rest.
+ */
 async function saveGuests(q: Queryable, firmId: string, eventId: string, guests: string[]): Promise<void> {
   await q.query("delete from public.event_guests where event_id = $1 and workspace_id = $2 and user_id <> all($3::uuid[])", [eventId, firmId, guests]);
   if (guests.length === 0) return;
   await q.query(
     `insert into public.event_guests (event_id, workspace_id, user_id)
      select $1, $2, g from unnest($3::uuid[]) as g
+     where not exists (select 1 from public.event_guests eg where eg.event_id = $1 and eg.user_id = g)
      on conflict (event_id, user_id) do nothing`,
     [eventId, firmId, guests],
   );
