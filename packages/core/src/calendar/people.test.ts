@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { defaultHours, guestSummary, hoursLabel, outsideHours, responseLabel, suggestSlots, type WorkingHours } from "./people";
+
+const NY = defaultHours("America/New_York");
+const LONDON: WorkingHours = { timeZone: "Europe/London", days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" };
+const TOKYO: WorkingHours = { timeZone: "Asia/Tokyo", days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" };
+/** Tue Dec 15, 2026, at a time on New York's clock (UTC−5 in December). */
+const ny = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number) as [number, number];
+  return new Date(Date.UTC(2026, 11, 15, h + 5, m)).toISOString();
+};
+
+describe("hoursLabel", () => {
+  it("says the hours and the days, short", () => {
+    expect(hoursLabel(NY)).toBe("9 AM – 5 PM, Mon–Fri");
+    expect(hoursLabel({ ...NY, days: [1, 3, 5], start: "08:30", end: "16:30" })).toBe("8:30 AM – 4:30 PM, Mon, Wed, Fri");
+    expect(hoursLabel({ ...NY, days: [1, 2], start: "13:00", end: "17:00" })).toBe("1 – 5 PM, Mon, Tue");
+    expect(hoursLabel({ ...NY, days: [6, 1, 2, 3, 4, 5] })).toBe("9 AM – 5 PM, Mon–Sat");
+    expect(hoursLabel({ ...NY, days: [0, 1, 2, 3, 4, 5, 6] })).toBe("9 AM – 5 PM, every day");
+    expect(hoursLabel({ ...NY, days: [] })).toBe("Off");
+  });
+});
+
+describe("outsideHours", () => {
+  it("reads the event on the person's own clock, whatever zone it was set in", () => {
+    expect(outsideHours(NY, ny("09:00"), ny("10:00"))).toBe(false);
+    expect(outsideHours(NY, ny("08:30"), ny("09:30"))).toBe(true);
+    expect(outsideHours(NY, ny("16:00"), ny("17:00"))).toBe(false);
+    expect(outsideHours(NY, ny("16:30"), ny("17:30"))).toBe(true);
+    // 4 PM in London is 11 AM in New York.
+    expect(outsideHours(NY, "2026-12-15T16:00:00.000Z", "2026-12-15T17:00:00.000Z")).toBe(false);
+    expect(outsideHours(LONDON, ny("13:00"), ny("14:00"))).toBe(true);
+  });
+
+  it("is outside on a day off, across midnight, and never when hours are off", () => {
+    expect(outsideHours(NY, "2026-12-19T15:00:00.000Z", "2026-12-19T16:00:00.000Z")).toBe(true);
+    expect(outsideHours(NY, "2026-12-16T04:00:00.000Z", "2026-12-16T06:00:00.000Z")).toBe(true);
+    expect(outsideHours({ ...NY, days: [] }, "2026-12-19T15:00:00.000Z", "2026-12-19T16:00:00.000Z")).toBe(false);
+  });
+});
+
+describe("suggestSlots", () => {
+  const day = "2026-12-15";
+  const timeZone = "America/New_York";
+
+  it("offers the first free hours inside everyone's hours, one after another; a slot may end as a meeting starts", () => {
+    const got = suggestSlots({ day, timeZone, length: 60, people: [{ hours: NY, busy: [{ from: ny("10:00"), to: ny("11:00") }] }, { hours: NY, busy: [] }] });
+    expect(got).toEqual([
+      { startsAt: ny("09:00"), endsAt: ny("10:00") },
+      { startsAt: ny("11:00"), endsAt: ny("12:00") },
+      { startsAt: ny("12:00"), endsAt: ny("13:00") },
+    ]);
+  });
+
+  it("keeps to the hours everyone shares across zones", () => {
+    // London's 9 to 5 is New York's 4 AM to noon.
+    const got = suggestSlots({ day, timeZone, length: 60, people: [{ hours: NY, busy: [{ from: ny("09:00"), to: ny("10:00") }] }, { hours: LONDON, busy: [] }] });
+    expect(got).toEqual([
+      { startsAt: ny("10:00"), endsAt: ny("11:00") },
+      { startsAt: ny("11:00"), endsAt: ny("12:00") },
+    ]);
+  });
+
+  it("finds nothing when no hours overlap, on a day off, or when the day is full", () => {
+    expect(suggestSlots({ day, timeZone, length: 60, people: [{ hours: NY, busy: [] }, { hours: TOKYO, busy: [] }] })).toEqual([]);
+    expect(suggestSlots({ day: "2026-12-19", timeZone, length: 30, people: [{ hours: NY, busy: [] }] })).toEqual([]);
+    expect(suggestSlots({ day, timeZone, length: 30, people: [{ hours: NY, busy: [{ from: ny("08:00"), to: ny("18:00") }] }] })).toEqual([]);
+  });
+
+  it("starts no earlier than asked, on a 15-minute line", () => {
+    const got = suggestSlots({ day, timeZone, length: 45, people: [{ hours: NY, busy: [] }], after: ny("11:20") });
+    expect(got[0]).toEqual({ startsAt: ny("11:30"), endsAt: ny("12:15") });
+  });
+
+  it("uses 9 to 5 on the day's clock when nobody keeps hours", () => {
+    const got = suggestSlots({ day, timeZone, length: 60, people: [{ hours: { ...NY, days: [] }, busy: [] }] });
+    expect(got[0]).toEqual({ startsAt: ny("09:00"), endsAt: ny("10:00") });
+  });
+});
+
+describe("answers", () => {
+  it("names each answer and counts them", () => {
+    expect([responseLabel("yes"), responseLabel("no"), responseLabel("maybe"), responseLabel("needs_action")]).toEqual(["Going", "Not going", "Maybe", "Awaiting"]);
+    expect(guestSummary([{ response: "yes" }, { response: "maybe" }, { response: "yes" }, { response: "needs_action" }])).toBe("2 yes, 1 maybe, 1 awaiting");
+    expect(guestSummary([{ response: "no" }, { response: "yes" }])).toBe("1 yes, 1 no");
+    expect(guestSummary([])).toBe("");
+  });
+});

@@ -1,0 +1,128 @@
+import { zonedParts, zonedTime } from "../crm/time";
+import { clockLabel } from "./format";
+
+/*
+ * People on an event (M2, Slice 4a): guests' answers, working hours, and the free slots Find a time suggests.
+ * Working hours are read on the person's own clock, whatever zone an event was set in.
+ */
+
+export const GUEST_RESPONSES = ["needs_action", "yes", "no", "maybe"] as const;
+export type GuestResponse = (typeof GUEST_RESPONSES)[number];
+
+/** The most guests one event takes. */
+export const MAX_GUESTS = 50;
+
+/** A member's working hours: days of the week (0 is Sunday) and a start and end on their own clock ("09:00"). */
+export interface WorkingHours {
+  timeZone: string;
+  days: number[];
+  start: string;
+  end: string;
+}
+
+/** 9 to 5, Monday to Friday, on the given clock: anyone who hasn't set their own. */
+export const defaultHours = (timeZone: string): WorkingHours => ({ timeZone, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" });
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** Monday first, as a working week reads. */
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const minutesOf = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number) as [number, number];
+  return h * 60 + m;
+};
+
+function daysLabel(days: number[]): string {
+  if (days.length === 7) return "every day";
+  const order = WEEK_ORDER.filter((d) => days.includes(d));
+  const runs: number[][] = [];
+  for (const d of order) {
+    const run = runs.at(-1);
+    if (run && WEEK_ORDER.indexOf(d) === WEEK_ORDER.indexOf(run.at(-1)!) + 1) run.push(d);
+    else runs.push([d]);
+  }
+  return runs
+    .flatMap((run) => (run.length >= 3 ? [`${DAY_NAMES[run[0]!]}–${DAY_NAMES[run.at(-1)!]}`] : run.map((d) => DAY_NAMES[d]!)))
+    .join(", ");
+}
+
+/** "9 AM – 5 PM, Mon–Fri", "1 – 5 PM, Mon, Tue"; "Off" with no days. */
+export function hoursLabel(h: WorkingHours): string {
+  if (h.days.length === 0) return "Off";
+  const a = clockLabel(minutesOf(h.start));
+  const b = clockLabel(minutesOf(h.end));
+  const sameHalf = a.slice(-2) === b.slice(-2);
+  return `${sameHalf ? a.slice(0, -3) : a} – ${b}, ${daysLabel(h.days)}`;
+}
+
+const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+
+/** Whether a timed event falls outside someone's hours on their clock: a day off, before or after, or across midnight. */
+export function outsideHours(h: WorkingHours, startsAt: string, endsAt: string): boolean {
+  if (h.days.length === 0) return false;
+  const start = zonedParts(new Date(startsAt), h.timeZone);
+  const end = zonedParts(new Date(endsAt), h.timeZone);
+  if (!h.days.includes(weekday(start.date))) return true;
+  // An end at midnight is the end of the start's day.
+  const endMinutes = end.date === start.date ? minutesOf(end.time) : end.time === "00:00" && end.date > start.date ? 24 * 60 : Number.POSITIVE_INFINITY;
+  return minutesOf(start.time) < minutesOf(h.start) || endMinutes > minutesOf(h.end);
+}
+
+const STEP = 15 * 60_000;
+
+/**
+ * Up to `count` free slots of `length` minutes on `day` (read on `timeZone`), at 15-minute steps, when every person
+ * is inside their hours and busy with nothing; one after another, never overlapping. A slot may end as a meeting
+ * starts. When nobody keeps hours, the day's 9 to 5 stands in.
+ */
+export function suggestSlots(input: {
+  day: string;
+  timeZone: string;
+  length: number;
+  people: { busy: { from: string; to: string }[]; hours: WorkingHours }[];
+  after?: string;
+  count?: number;
+}): { startsAt: string; endsAt: string }[] {
+  const { day, timeZone, length, people, after, count = 3 } = input;
+  const keepers = people.filter((p) => p.hours.days.length > 0);
+  const fallback = keepers.length === 0 ? [defaultHours(timeZone)] : [];
+  const busy = people.flatMap((p) => p.busy.map((b) => [Date.parse(b.from), Date.parse(b.to)] as const));
+  const dayStart = Date.parse(zonedTime(day, "00:00", timeZone));
+  const nextDay = new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const dayEnd = Date.parse(zonedTime(nextDay, "00:00", timeZone));
+  const floor = after === undefined ? dayStart : Math.max(dayStart, Math.ceil((Date.parse(after) - dayStart) / STEP) * STEP + dayStart);
+  const out: { startsAt: string; endsAt: string }[] = [];
+  for (let s = floor; s + length * 60_000 <= dayEnd && out.length < count; s += STEP) {
+    const e = s + length * 60_000;
+    const startsAt = new Date(s).toISOString();
+    const endsAt = new Date(e).toISOString();
+    if ([...keepers.map((p) => p.hours), ...fallback].some((h) => outsideHours(h, startsAt, endsAt))) continue;
+    if (busy.some(([from, to]) => from < e && to > s)) continue;
+    out.push({ startsAt, endsAt });
+    s = e - STEP;
+  }
+  return out;
+}
+
+const RESPONSE_LABELS: Record<GuestResponse, string> = { yes: "Going", no: "Not going", maybe: "Maybe", needs_action: "Awaiting" };
+
+/** "Going", "Not going", "Maybe", "Awaiting". */
+export function responseLabel(r: GuestResponse): string {
+  return RESPONSE_LABELS[r];
+}
+
+/** "2 yes, 1 maybe, 1 awaiting": the answers so far, none left out but the ones nobody gave. */
+export function guestSummary(guests: { response: GuestResponse }[]): string {
+  const counts = { yes: 0, no: 0, maybe: 0, needs_action: 0 };
+  for (const g of guests) counts[g.response] += 1;
+  return (
+    [
+      [counts.yes, "yes"],
+      [counts.no, "no"],
+      [counts.maybe, "maybe"],
+      [counts.needs_action, "awaiting"],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, word]) => `${n} ${word}`)
+    .join(", ");
+}
