@@ -45,8 +45,11 @@ export interface Notice {
   event: { title: string; answer: "yes" | "no" | "maybe" | null; note: string | null } | null;
   /** The stage a followed matter moved to, as it was named then. */
   stage: string | null;
-  /** The agreement it's their turn to sign or approve, and who signed just before them, when someone did. */
-  agreement: { title: string; role: "signer" | "approver"; after: string | null } | null;
+  /**
+   * The agreement it's their turn to sign or approve, who signed or approved just before them, when someone did,
+   * and which of the two that was.
+   */
+  agreement: { title: string; role: "signer" | "approver"; after: string | null; afterApproved: boolean } | null;
   /** When it happened, exactly. */
   at: string;
   read: boolean;
@@ -128,6 +131,7 @@ type Row = {
   agreement_id: string | null;
   agreement_title: string | null;
   agreement_role: "signer" | "approver" | null;
+  after_approved: boolean;
 };
 
 const RECORD_PATH: Record<NoticeObject, string> = { client: "/clients", person: "/clients/people", matter: "/matters" };
@@ -188,7 +192,9 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
            g.agreement_id, ag.title as agreement_title,
            (select r.role from public.agreement_recipients r join public.profiles me on me.id = auth.uid()
             where r.agreement_id = ag.id and lower(r.email) = lower(me.email) and r.role in ('signer', 'approver')
-            order by r.signing_order, r.created_at limit 1) as agreement_role
+            order by r.signing_order, r.created_at limit 1) as agreement_role,
+           coalesce(g.count = 1 and exists (select 1 from public.agreement_recipients r
+             where r.agreement_id = ag.id and r.name = g.detail and r.status = 'approved'), false) as after_approved
          from g
          left join public.clients c on g.object = 'client' and c.id = g.record_id
          left join public.people p on g.object = 'person' and p.id = g.record_id
@@ -224,7 +230,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
     stage: r.kind === "stage" ? r.detail : null,
     agreement:
       r.kind === "sign" && r.agreement_title
-        ? { title: r.agreement_title, role: r.agreement_role ?? "signer", after: r.count === 1 ? r.detail : null }
+        ? { title: r.agreement_title, role: r.agreement_role ?? "signer", after: r.count === 1 ? r.detail : null, afterApproved: r.after_approved }
         : null,
     at: r.at,
     read: r.read,

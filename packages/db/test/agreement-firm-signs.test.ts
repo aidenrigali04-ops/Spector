@@ -461,6 +461,27 @@ describe("whose turn it is", () => {
     expect((await refused(signInApp(SAM, ag))).hint).toBe("agreement_not_open");
   });
 
+  it("lets those with the same number sign together, and the next waits for all of them", async () => {
+    const ag = await ready(SAM, { body: WITH_GUARANTOR, recipients: [ADA, BO, SAM_SIGNS] });
+    await db.query("update public.agreement_recipients set signing_order = 1 where agreement_id = $1 and role_key = 'guarantor'", [ag]);
+    await send(SAM, ag);
+    expect(await canAct(ag, "ada@acme.example")).toBe(true);
+    expect(await canAct(ag, "bo@acme.example")).toBe(true);
+    expect(await canAct(ag, "sam.ortiz@haleortiz.example")).toBe(false);
+    await adaSigns(ag);
+    expect(await canAct(ag, "bo@acme.example")).toBe(true);
+    expect(await canAct(ag, "sam.ortiz@haleortiz.example")).toBe(false);
+    expect((await refused(signInApp(SAM, ag))).message).toBe("It isn't your turn yet: Bo Reyes signs first.");
+    const bo = (await requests(ag)).find((m) => m.to_email === "bo@acme.example")!;
+    await server.sign(tokenOf(bo.link_path), { "signature-guarantor-1": { method: "typed", text: "Bo Reyes" } });
+    expect(await canAct(ag, "sam.ortiz@haleortiz.example")).toBe(true);
+    expect(await order(ag)).toEqual([
+      ["ada@acme.example", 1, "signed"],
+      ["bo@acme.example", 1, "signed"],
+      ["sam.ortiz@haleortiz.example", 3, "sent"],
+    ]);
+  });
+
   it("a link forced open out of turn still isn't theirs to sign in Spector", async () => {
     const ag = await ready(SAM, { recipients: [ADA, SAM_SIGNS] });
     await send(SAM, ag);

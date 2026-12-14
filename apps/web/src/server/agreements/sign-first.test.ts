@@ -209,7 +209,7 @@ describe("someone else sends it to a lawyer who signs", () => {
     const notices = await inbox({ unread: true });
     expect(notices.find((n) => n.kind === "sign")).toMatchObject({
       actorName: "Dana Okafor",
-      agreement: { title: a.title, role: "signer", after: null },
+      agreement: { title: a.title, role: "signer", after: null, afterApproved: false },
       href: `/agreements/${id}`,
     });
   });
@@ -253,6 +253,6 @@ describe("whose turn it is, everywhere it's shown", () => {
     // And the signing page agrees.
     expect((await signingView(tokenOf(link.data.link_path)))!.me).toMatchObject({ name: "Dana Okafor", turn: true });
     const notice = (await inbox({ unread: true })).find((n) => n.kind === "sign" && n.href === `/agreements/${id}`);
-    expect(notice).toMatchObject({ agreement: { after: "Jordan Pike", role: "signer" } });
+    expect(notice).toMatchObject({ agreement: { after: "Jordan Pike", role: "signer", afterApproved: false } });
   });
 });

@@ -318,10 +318,13 @@ describe("a turn to sign", () => {
     notice({ actor: "u-sam", kind: "sign", count, agreement, href: "/agreements/a1" });
 
   it("says who asked, or who signed just before, and what to do", () => {
-    const asked = turn({ title: "Engagement letter", role: "signer", after: null });
+    const asked = turn({ title: "Engagement letter", role: "signer", after: null, afterApproved: false });
     expect(`${noticeBy(asked)} ${noticeText(asked)}`).toBe("Sam Reyes asked you to sign Engagement letter");
-    const after = turn({ title: "Engagement letter", role: "approver", after: "Ada Moss" });
+    const after = turn({ title: "Engagement letter", role: "approver", after: "Ada Moss", afterApproved: false });
     expect(`${noticeBy(after)} ${noticeText(after)}`).toBe("Ada Moss signed Engagement letter. It's your turn to approve");
+    // After an approver, it says so.
+    const approved = turn({ title: "Engagement letter", role: "signer", after: "Lee Park", afterApproved: true });
+    expect(`${noticeBy(approved)} ${noticeText(approved)}`).toBe("Lee Park approved Engagement letter. It's your turn to sign");
     expect(noticeText(turn(null, 2))).toBe("asked you to sign 2 agreements");
   });
 });

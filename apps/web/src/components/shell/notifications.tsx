@@ -88,7 +88,8 @@ export function noticeText(n: Notice): string {
       if (n.count > 1) return `asked you to sign ${n.count} agreements`;
       const verb = n.agreement?.role === "approver" ? "approve" : "sign";
       const title = n.agreement?.title ?? "an agreement";
-      return n.agreement?.after ? `signed ${title}. It's your turn to ${verb}` : `asked you to ${verb} ${title}`;
+      if (!n.agreement?.after) return `asked you to ${verb} ${title}`;
+      return `${n.agreement.afterApproved ? "approved" : "signed"} ${title}. It's your turn to ${verb}`;
     }
   }
 }
