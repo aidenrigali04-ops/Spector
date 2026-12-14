@@ -298,10 +298,10 @@ async function seedPeople(db: SpectorDb): Promise<void> {
     }
     const owner = SEED_PEOPLE.find((p) => p.role === "owner")!;
     // The owner trigger makes the creator the firm's owner. The profile comes with the firm, so the log's first
-    // line is its creation, not a change.
+    // line is its creation, not a change. It is an established firm: its owner isn't sent through the guided setup.
     await q.query(
-      `insert into public.workspaces (id, kind, name, created_by, size, states, practice_areas, fee_models)
-       values ($1, 'org', $2, $3, $4, $5, $6, $7)`,
+      `insert into public.workspaces (id, kind, name, created_by, size, states, practice_areas, fee_models, setup_started_at)
+       values ($1, 'org', $2, $3, $4, $5, $6, $7, now())`,
       [SEED.firmId, SEED.firmName, owner.userId, SEED.profile.size, SEED.profile.states, SEED.profile.practiceAreas, SEED.profile.feeModels],
     );
     for (const p of SEED_PEOPLE) {

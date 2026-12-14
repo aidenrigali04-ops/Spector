@@ -23,6 +23,8 @@ export interface ChatColumnProps {
   pending?: boolean;
   /** Under the composer: start errors, hints. Announced politely. */
   notice?: ReactNode;
+  /** Under the composer on the first screen only (Home's setup checklist); gone once a conversation starts. */
+  below?: ReactNode;
   className?: string;
 }
 
@@ -73,6 +75,7 @@ export function ChatColumn({
   intro,
   pending = false,
   notice,
+  below,
   className,
 }: ChatColumnProps) {
   const dock = useRef<HTMLDivElement>(null);
@@ -117,6 +120,7 @@ export function ChatColumn({
             {notice}
           </div>
         </div>
+        {empty && below ? <div className="w-full max-w-[760px]">{below}</div> : null}
       </div>
     </div>
   );
