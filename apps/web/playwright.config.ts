@@ -58,7 +58,7 @@ export default defineConfig({
     },
     {
       name: "chromium",
-      testIgnore: /\/(docs|acceptance)-[^/]*$/,
+      testIgnore: /\/(docs|acceptance|local)-[^/]*$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["setup"],
     },
@@ -70,7 +70,8 @@ export default defineConfig({
     },
     {
       name: "docs",
-      testMatch: /\/docs-[^/]*\.spec\.ts$/,
+      // Records (local-*.spec.ts) run on the same local-mode server and sign-ins.
+      testMatch: /\/(docs|local)-[^/]*\.spec\.ts$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["docs-setup"],
     },

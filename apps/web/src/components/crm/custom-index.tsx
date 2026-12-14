@@ -62,7 +62,8 @@ const peopleChoices = (members: readonly Person[]): PropertyChoices => ({ attorn
 /**
  * Each custom column's cell: the row's value, edited where it is, checked as its type and kept with its history,
  * as the record edits it. A row `fixed` says can't hold the firm's properties of this kind (an individual client
- * among People) shows nothing to edit. Custom columns don't sort yet (Slice 7).
+ * among People) shows nothing to edit. Each sorts from its header: money, numbers and dates largest or newest first,
+ * as Last activity does; text, a choice and a person A to Z first. The server sorts by it while it's live.
  */
 export function useCustomCells<R extends { id: string; custom: Record<string, unknown> }>(
   object: EditableObject,
@@ -77,6 +78,7 @@ export function useCustomCells<R extends { id: string; custom: Record<string, un
     for (const d of defs) {
       const def = customDef(d);
       cells[def.key] = {
+        sort: { key: def.key, first: d.type === "money" || d.type === "number" || d.type === "date" ? "desc" : "asc" },
         render: (r) =>
           fixed?.(r) ? (
             <span className="text-muted" aria-label="Not used for this record">

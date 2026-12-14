@@ -1,0 +1,17 @@
+/** What each model call was for, in words: the AI work log and the Defense Report read them from here. */
+const PURPOSES: Record<string, string> = {
+  route: "Reading the question",
+  compose: "Writing an answer",
+  chat_general: "Chat",
+  summarize: "Summary",
+  propose_facts: "Suggesting matter facts",
+  suggest_next: "Suggesting next prompts",
+  support_audit: "Checking support",
+  support_tiebreak: "Second look at support",
+  treatment_classify: "Checking later treatment",
+  unspecified: "Other",
+};
+
+/** A purpose not listed shows its name in words. */
+export const purposeLabel = (name: string): string =>
+  PURPOSES[name] ?? name.replaceAll("_", " ").replace(/^\w/, (c) => c.toUpperCase());

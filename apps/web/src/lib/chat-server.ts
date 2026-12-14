@@ -15,6 +15,7 @@ import {
   type ConversationModel,
   type DocumentFileStore,
   type StructuredModel,
+  recordExcerpts,
 } from "@spector/brain";
 import { RunMode, type ChatEvent, type RecallSource } from "@spector/core";
 import {
@@ -25,6 +26,7 @@ import {
   clearChatDocument,
   deleteConversationWithFiles,
   findRecall,
+  searchRecordPages,
   getConversation,
   MEMORY_TEXT_MAX,
   saveChatDocument,
@@ -522,6 +524,22 @@ export function scheduleSummary(
 }
 
 /**
+ * A matter chat's turn with the matter's record pages that match the question (track D, slice 2), found as the
+ * member so the matter wall decides. A failed search costs the answer its records, never the turn.
+ */
+async function withRecords(db: SpectorDb, member: Actor, ctx: TurnContext, question: string): Promise<TurnContext> {
+  if (!ctx.matterId) return ctx;
+  const matterId = ctx.matterId;
+  try {
+    const hits = await searchRecordPages(db, member, matterId, question);
+    return hits.length > 0 ? { ...ctx, records: recordExcerpts(hits.map((h) => ({ ...h, matterId })), question) } : ctx;
+  } catch (err) {
+    console.error("A matter chat couldn't search the matter's records", errorSummary(err));
+    return ctx;
+  }
+}
+
+/**
  * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
  * (built before the question was stored, so it isn't in its own history). The answer is stored when it
  * arrives and settled with its check results on `final`; a clarifying question and an error are stored as
@@ -586,7 +604,7 @@ export async function* runTurn(opts: {
         text: turn.text,
         slash: turn.slash,
         mode: turn.mode,
-        ctx,
+        ctx: await withRecords(db, member, ctx, turn.text),
         messageId: "pending",
         ...(opts.documentGone ? { documentGone: true } : {}),
         ...(turn.recall && turn.recall.length > 0 ? { recallPick: turn.recall } : {}),

@@ -1313,3 +1313,31 @@ What a lawyer moving fast through the lists needs: every shortcut in one place, 
 
 - `components/crm/kept-scroll.ts`: `useKeptScroll(ref)` keeps a scroller's place across a hide and show of the same visit. The index table and the board use it. `IndexStateProvider` lets go of the selection when `bfcacheId` changes.
 - **Tests (jsdom, with React's `<Activity>`):** the table hidden and shown again returns to where it was scrolled; a new visit starts at the top. The selection stays across a hide and show and is gone after a new visit. The board keeps its place across its columns. The unread count isn't asked for without a member. A hidden-only group isn't drawn, and a group says when hidden conditions take room.
+
+## Slice 7, third pull request: the phone layout and sorting by a custom property (Tasks 46 and 47)
+
+A lawyer between hearings opens Clients on a phone: a list they can search, with their tabs, and a record that leads with what's going on. Back at a desk, a firm's own properties sort like any other column.
+
+### Calls made for this pull request
+
+- **A phone is the window, not the pane.** The list turns into a phone list when the window is narrower than 640 pixels. The preview taking half a laptop's window keeps the table and its checkboxes.
+- **The phone list is HubSpot's mobile list:** each row is the name and, under it, two facts that say who it is (a client's status and attorney; a person's title and client; a matter's number and client). A row is 56 pixels tall, enough for a thumb, and opens the record when tapped. There are no checkboxes or Preview: bulk work and the side panel wait for a wider screen. The header keeps Name, so the list still sorts.
+- **Tabs and quick filters scroll sideways** in one row each, with the search above them. An edge fades while there's more past it, and the open tab is scrolled into view.
+- **The record stacks with what's going on first.** Under 760 pixels a record reads: who they are with the quick actions, then the tabs (Overview first), then About, then the connected cards. The Spector brief that will lead Overview is Slice 6's, which needs the live model. The page's order is that same order at every width, so a screen reader hears the main content before the details. From 760 pixels the left column keeps who they are pinned at its top while About scrolls under it, so Note, Email and Call stay in reach.
+- **A custom column sorts like the others.** Its header sorts, a second key comes with Shift, and a saved view or a link keeps it (`sort=properties.<key>`, kept by its shape as a custom filter is). The live property decides how it sorts. Text sorts folded, as names do. Numbers, money and dates sort by value and start newest or largest first, like Last activity. A choice sorts in its options' order, as Status does, and a person by their name. Empty values sort last either way. A sort on a property archived since sorts nothing until it's restored.
+- **Review leftovers (#55):**
+  - When every Advanced filters group is hidden, the empty Group 1 is still drawn, and Clear all is offered while the address holds conditions, so nothing is stuck.
+  - The `?` and `/` keys check `isContentEditable`, which covers every editable element.
+
+### Task 46: The phone layout
+
+- Each index's name cell carries the row's two facts in `PhoneFacts` (`clientFacts`, `personFacts`, `matterFacts`), shown only under 640 pixels (`max-sm`), where `IndexTable` shows only the name column. `useOverflowEdges(ref)` marks a sideways scroller's edges for the fade (`edge-fade`). The view tabs and the quick filters (`FilterChips`) use it.
+- `RecordFrame` takes `identity` and `details` in place of `side`. Its order is identity, main, details with the connected cards, and the connected cards' wide copy. From 760 pixels a grid places identity and details in the left column, with only the details scrolling.
+- **Tests (jsdom):** the facts for each kind of row; a scroller's edges are marked only when there's more past them; `RecordFrame`, which the client, person and matter records all use, puts identity before the tabs and the tabs before the details and connected cards. A guard test fails any Tailwind class built by joining a variant onto a utility, which Tailwind can't see (the first cut of the grid did this and stacked at every width).
+
+### Task 47: Sorting by a custom property
+
+- core: `parseSort` keeps a `properties.<key>` token by its shape; `CustomSortKey`.
+- server: `customOrderSql(q, viewer, object, sort)` gives each live custom key in the sort its order expression, by type. Clients, people and matters order by it.
+- custom-index: a live custom column's header sorts (`first: desc` for number, money and date).
+- **Tests:** core, a custom sort token kept by its shape, a bad one dropped, two keys at most. Server on PGlite, sorted by each type with empty values last, plus a choice in option order, a person by name, and an archived property's sort dropped. jsdom, a custom header sorts and Shift-click adds it second.

@@ -681,6 +681,8 @@ export function AdvancedFilters({
   const at = (g: number, change: (group: Condition[]) => Condition[]) => update(shown.map((group, i) => (i === g ? change(group) : group)));
   // A group whose only conditions are hidden filters nothing and isn't drawn; it stays in the address, as they do.
   const drawn = shown.map((group, g) => ({ group, g })).filter(({ group }) => !group.length || group.some((c) => byKey.has(c.property)));
+  // Clear all takes hidden conditions away too, so a list whose every group is hidden is never stuck.
+  const held = groups.some((g) => g.length > 0);
 
   return (
     <Sheet
@@ -710,9 +712,9 @@ export function AdvancedFilters({
               return failed;
             }}
           />
-        ) : count || keep ? (
+        ) : held || keep ? (
           <>
-            {count ? (
+            {held ? (
               <Button variant="ghost" size="sm" className={keep ? "mr-auto" : undefined} onClick={() => update([])}>
                 Clear all
               </Button>
@@ -738,6 +740,7 @@ export function AdvancedFilters({
       }
     >
       <div className="flex flex-col gap-3">
+        {drawn.length === 0 ? <p className="text-sm text-muted">The conditions here are on archived properties and filter nothing.</p> : null}
         {drawn.map(({ group, g }, n) => (
           <div key={g} className="flex flex-col gap-3">
             {n > 0 ? (

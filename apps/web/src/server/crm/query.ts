@@ -39,6 +39,24 @@ export class Where {
 export const orderBy = (column: string, dir: "asc" | "desc") => `${column} ${dir} nulls last`;
 
 /**
+ * The order an index reads in: the address's sorts (a built-in column's, or a live custom property's from
+ * customOrderSql), then `tieBreak` unless its key is already sorted on, then by id, so pages never overlap.
+ * A sort with no SQL (a custom property archived since) sorts nothing.
+ */
+export function indexOrder<K extends string>(
+  sort: readonly { key: string; dir: "asc" | "desc" }[],
+  columns: Readonly<Record<K, string>>,
+  custom: ReadonlyMap<string, string>,
+  tieBreak: { key: K; sql: string },
+): string {
+  const sorted = sort.flatMap((s) => {
+    const column = Object.hasOwn(columns, s.key) ? columns[s.key as K] : custom.get(s.key);
+    return column ? [orderBy(column, s.dir)] : [];
+  });
+  return [...sorted, ...(sort.some((s) => s.key === tieBreak.key) ? [] : [tieBreak.sql]), "id asc"].join(", ");
+}
+
+/**
  * One page of `from`'s rows that match `where`, in `order`, and how many match. A page past the end (a hand-edited
  * URL, or a filter that shrank the list) is the last page instead.
  */

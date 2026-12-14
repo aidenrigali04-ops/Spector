@@ -40,6 +40,7 @@ import { FilterMenu, SearchBox } from "./quick-filters";
 import { rememberClientList } from "./list-memory";
 import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
 import { useSaveAsSegment } from "./segments";
+import { clientFacts, FilterChips, PhoneFacts } from "./phone-list";
 import { IndexToolbar, useIndexSelection, useIndexState, useShownRows } from "./record-index";
 import { TabLinks } from "./tab-links";
 import { ViewChanges, ViewTabs, type ViewIndex } from "./view-tabs";
@@ -147,43 +148,45 @@ export function ClientToolbar({
           value={query.q}
           onSearch={(q) => update({ q })}
         />
-        <FilterMenu
-          label="Attorney"
-          options={attorneys}
-          selected={query.attorney}
-          onChange={(attorney) => update({ attorney })}
-          emptyText="No attorneys yet"
-        />
-        <FilterMenu
-          label="Status"
-          options={STATUS_OPTIONS}
-          selected={query.status}
-          onChange={(status) => update({ status: status as ClientStatus[] })}
-        />
-        <FilterMenu
-          label="Practice area"
-          options={practices.map((p) => ({ value: p, label: p }))}
-          selected={query.practice}
-          onChange={(practice) => update({ practice })}
-          emptyText="No practice areas yet"
-        />
-        <FilterMenu
-          label="Last activity"
-          single
-          options={ACTIVITY_OPTIONS}
-          selected={query.activity ? [query.activity] : []}
-          onChange={([activity]) =>
-            update({ activity: (activity as ActivityWindow | undefined) ?? null })
-          }
-        />
-        <MoreFilters properties={properties} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
-        <AdvancedFilters properties={properties} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
-        {isFiltered(query) ? (
-          <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
-            Clear filters
-          </Button>
-        ) : null}
-        <ViewChanges index={CLIENT_INDEX} />
+        <FilterChips>
+          <FilterMenu
+            label="Attorney"
+            options={attorneys}
+            selected={query.attorney}
+            onChange={(attorney) => update({ attorney })}
+            emptyText="No attorneys yet"
+          />
+          <FilterMenu
+            label="Status"
+            options={STATUS_OPTIONS}
+            selected={query.status}
+            onChange={(status) => update({ status: status as ClientStatus[] })}
+          />
+          <FilterMenu
+            label="Practice area"
+            options={practices.map((p) => ({ value: p, label: p }))}
+            selected={query.practice}
+            onChange={(practice) => update({ practice })}
+            emptyText="No practice areas yet"
+          />
+          <FilterMenu
+            label="Last activity"
+            single
+            options={ACTIVITY_OPTIONS}
+            selected={query.activity ? [query.activity] : []}
+            onChange={([activity]) =>
+              update({ activity: (activity as ActivityWindow | undefined) ?? null })
+            }
+          />
+          <MoreFilters properties={properties} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
+          <AdvancedFilters properties={properties} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
+          {isFiltered(query) ? (
+            <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
+              Clear filters
+            </Button>
+          ) : null}
+          <ViewChanges index={CLIENT_INDEX} />
+        </FilterChips>
       </div>
     </IndexToolbar>
   );
@@ -313,8 +316,11 @@ export function ClientsTable({
               ) : (
                 <Monogram name={r.name} />
               )}
-              <span className="truncate font-medium text-ink" title={r.name}>
-                {r.name}
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate font-medium text-ink" title={r.name}>
+                  {r.name}
+                </span>
+                <PhoneFacts>{clientFacts(r)}</PhoneFacts>
               </span>
             </span>
           ),
@@ -485,16 +491,18 @@ export function ClientsIndexFallback() {
             onSearch={() => {}}
             disabled
           />
-          {["Attorney", "Status", "Practice area", "Last activity"].map((label) => (
-            <FilterMenu
-              key={label}
-              label={label}
-              options={[]}
-              selected={[]}
-              onChange={() => {}}
-              disabled
-            />
-          ))}
+          <FilterChips>
+            {["Attorney", "Status", "Practice area", "Last activity"].map((label) => (
+              <FilterMenu
+                key={label}
+                label={label}
+                options={[]}
+                selected={[]}
+                onChange={() => {}}
+                disabled
+              />
+            ))}
+          </FilterChips>
         </div>
       </IndexToolbar>
       <ClientResultsSkeleton />

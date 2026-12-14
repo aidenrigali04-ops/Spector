@@ -69,11 +69,14 @@ export type StatusBadgeProps = Omit<ComponentProps<"span">, "children"> & {
   status: StatusKind;
   /** Extra words for screen readers only, e.g. why, read after the status word. */
   detail?: string;
+  /** The word shown in place of the status's own, for a surface with its own words (the Defense Report). */
+  word?: string;
 };
 
 /** A citation's status: icon and word, never colour alone. */
-export function StatusBadge({ status, detail, className, ...props }: StatusBadgeProps) {
-  const { label, Icon, tone } = STATUS_UI[status];
+export function StatusBadge({ status, detail, word, className, ...props }: StatusBadgeProps) {
+  const { label: own, Icon, tone } = STATUS_UI[status];
+  const label = word ?? own;
   return (
     <span className={cn(BADGE_BASE, "pl-1.5", tone, className)} data-status={status} {...props}>
       <Icon aria-hidden className="size-3.5" strokeWidth={2.25} />

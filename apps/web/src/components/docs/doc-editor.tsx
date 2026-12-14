@@ -191,8 +191,14 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         setReplaceOpen(true);
       },
       openWordCount: () => setCountOpen(true),
+      // A person chip names a colleague: their card, not a client's contact.
+      openChip: (chip) => {
+        if (!chip.id || chip.kind === "date") return;
+        const kind = chip.kind === "person" ? "member" : chip.kind;
+        openRecord({ kind, id: chip.id, label: chip.label });
+      },
     }),
-    [openLink],
+    [openLink, openRecord],
   );
 
   // The page: its size and margins, how wide its text is in inches, and Pageless.

@@ -4,9 +4,9 @@ import { cache } from "react";
 import type { Queryable } from "@spector/db";
 import { asViewer, row } from "@/server/sql";
 import { getViewer, type Viewer } from "@/server/viewer";
-import { shownCustomSql } from "./custom-properties";
+import { customOrderSql, shownCustomSql } from "./custom-properties";
 import { filterSql, type IndexRead } from "./filters";
-import { countOf, orderBy, pageOf, Where } from "./query";
+import { countOf, indexOrder, pageOf, Where } from "./query";
 import type { ContactRole, LogChoices, TaskItem } from "./client-record";
 import type { PartyRole } from "./conflicts";
 import { firmMembers } from "./members";
@@ -116,8 +116,8 @@ export async function narrowPeople(q: Queryable, where: Where, query: PersonQuer
 }
 
 /** The order a list of people reads in: the address's sorts, then by name, then by id, so pages never overlap. */
-export const personOrder = (query: PersonQuery) =>
-  [...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)), ...(query.sort.some((s) => s.key === "name") ? [] : ["sort_name asc"]), "id asc"].join(", ");
+export const personOrder = (query: PersonQuery, custom: ReadonlyMap<string, string> = new Map()) =>
+  indexOrder(query.sort, SORT_COLUMN, custom, { key: "name", sql: "sort_name asc" });
 
 export async function listPeople(query: PersonQuery, read: IndexRead = {}): Promise<{ rows: PersonRow[]; total: number; page: number }> {
   return asViewer(async (q, viewer) => {
@@ -127,7 +127,7 @@ export async function listPeople(query: PersonQuery, read: IndexRead = {}): Prom
       from: "public.person_index",
       columns: `${PERSON_COLUMNS}, ${await shownCustomSql(q, viewer, "person", query.cols)}`,
       where,
-      order: personOrder(query),
+      order: personOrder(query, await customOrderSql(q, viewer, "person", query.sort)),
       page: query.page,
       pageSize: read.pageSize ?? query.pageSize,
     });

@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Briefcase, Building2, User, X, type LucideIcon } from "lucide-react";
+import { Briefcase, Building2, FileText, User, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { IconButton } from "../ui";
@@ -13,6 +13,8 @@ const RECORD_ICON: Record<RefKind, LucideIcon> = {
   client: Building2,
   person: User,
   matter: Briefcase,
+  document: FileText,
+  member: User,
 };
 
 const MIN = 380;

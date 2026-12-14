@@ -5,9 +5,9 @@ import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
 import { getViewer, type Viewer } from "@/server/viewer";
-import { shownCustomSql } from "./custom-properties";
+import { customOrderSql, shownCustomSql } from "./custom-properties";
 import { filterSql, type IndexRead } from "./filters";
-import { countOf, orderBy, pageOf, Where } from "./query";
+import { countOf, indexOrder, pageOf, Where } from "./query";
 
 /** One client as the index shows it: a row of `client_index`, the firm's live clients. */
 export interface ClientRow {
@@ -146,8 +146,8 @@ export async function narrowClients(q: Queryable, where: Where, query: ClientQue
 }
 
 /** The order a list of clients reads in: the address's sorts, then by name, then by id, so pages never overlap. */
-export const clientOrder = (query: ClientQuery) =>
-  [...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)), ...(query.sort.some((s) => s.key === "name") ? [] : ["sort_name asc"]), "id asc"].join(", ");
+export const clientOrder = (query: ClientQuery, custom: ReadonlyMap<string, string> = new Map()) =>
+  indexOrder(query.sort, SORT_COLUMN, custom, { key: "name", sql: "sort_name asc" });
 
 /**
  * One page of the firm's clients for the index's view, search, filters and sort; `read` narrows it to
@@ -162,7 +162,7 @@ export async function listClients(query: ClientQuery, read: IndexRead = {}): Pro
       from: "public.client_index",
       columns: `${CLIENT_COLUMNS}, ${await shownCustomSql(q, viewer, "client", query.cols)}`,
       where,
-      order: clientOrder(query),
+      order: clientOrder(query, await customOrderSql(q, viewer, "client", query.sort)),
       page: query.page,
       pageSize: read.pageSize ?? query.pageSize,
     });

@@ -21,6 +21,8 @@ export const WORK_PURPOSES = [
   "support_tiebreak",
   /** Labelling one citing excerpt's treatment of a case. */
   "treatment_classify",
+  /** Transcribing a scanned page of a matter's record (OCR). */
+  "read_record_page",
   /** A call whose caller named no purpose. */
   "unspecified",
 ] as const;
