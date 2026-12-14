@@ -1,8 +1,17 @@
-import { STYLE_SIZES, stepFontSize, type NamedStyle, type ShortcutId } from "@spector/core/docs";
+import {
+  SPECIAL_CHARACTERS,
+  STYLE_SIZES,
+  stepFontSize,
+  type NamedStyle,
+  type ShortcutId,
+  type SpecialCharacterId,
+} from "@spector/core/docs";
 import { getMarkRange, type Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import type { ChipAttrs } from "./chips";
+import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
+import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
 import { DEFAULT_LINE_SPACING, lineSpacingOf, type LineSpacing } from "./extensions/line-spacing";
+import { insertChip } from "./extensions/mention";
 import { paragraphStyleOf } from "./extensions/named-style";
 import { isPainting } from "./extensions/paint-format";
 
@@ -13,8 +22,10 @@ import { isPainting } from "./extensions/paint-format";
  * where focus goes next (the toolbar keeps it, a menu gives it back to the text).
  *
  * - runCommand(id, editor, ui): does it; false when there's no such command or it can't run now.
- * - isActive(id, editor): whether a toggle (Bold, Checklist, Heading 1…) is on for the selection.
- * - isEnabled(id, editor): whether it can run (nothing to undo; a document that can't be edited).
+ * - runFromKeys(id, editor, ui): the same for a key press, except the keys the browser does itself
+ *   (⌘C, ⌘X, ⌘V, ⌘⇧V, ⌘A), which ProseMirror's own clipboard and selection handling take.
+ * - isActive(id, editor, ui): whether a toggle (Bold, Checklist, Heading 1, Show ruler…) is on.
+ * - isEnabled(id, editor, ui): whether it can run (nothing to undo; a document that can't be edited).
  * - The valued controls (font, size, colors, style, spacing, link) have their own setters and readers
  *   below, which the menus' submenus call too.
  */
@@ -33,7 +44,37 @@ export interface DocUi {
   openWordCount: () => void;
   /** Opens what a person, client, matter or document chip names in the preview (a date chip has its picker). */
   openChip: (chip: ChipAttrs) => void;
+  /** File > New document: asks where to file it, then opens it here. */
+  newDocument: () => void;
+  /** File > Open (⌘O): finds another document to open. */
+  openDocument: () => void;
+  /** File > Make a copy: copies this document and opens the copy. */
+  makeCopy: () => void;
+  /** File > Rename: the title takes the keyboard, selected. */
+  rename: () => void;
+  /** File > Move: asks where to file it. */
+  move: () => void;
+  /** File > Move to trash: trashes it and goes to the Docs home, with Undo. */
+  trash: () => void;
+  /** The document is in the trash: it can't be copied, renamed, moved or trashed. */
+  inTrash: () => boolean;
+  /** Whether a part of the page is shown: the ruler, the outline, the word count, full screen. */
+  isShown: (view: DocView) => boolean;
+  /** Shows or hides it (the first three are the person's, kept in this browser). */
+  show: (view: DocView, on: boolean) => void;
+  /** Help > Keyboard shortcuts (⌘/). */
+  openShortcuts: () => void;
+  /** Help > Search the menus (⌥/). */
+  openMenuSearch: () => void;
+  /** The browser wouldn't let the menu use the clipboard: the page says which keys to use instead. */
+  clipboardRefused: (id: ClipboardCommand) => void;
 }
+
+/** A part of the page View shows or hides. */
+export type DocView = "ruler" | "outline" | "wordCount" | "fullScreen";
+
+/** Edit's items that use the clipboard. */
+export type ClipboardCommand = "cut" | "copy" | "paste" | "paste_plain";
 
 /**
  * Runs an editor command from outside the editor's own controls: `window.dispatchEvent(new
@@ -43,10 +84,13 @@ export const DOC_COMMAND_EVENT = "spector:docs-command";
 
 export interface DocCommand {
   run: (editor: Editor, ui: DocUi) => boolean;
-  isActive?: (editor: Editor) => boolean;
-  isEnabled?: (editor: Editor) => boolean;
+  /** `ui` is there when a menu asks; the toolbar asks about the text's own toggles only. */
+  isActive?: (editor: Editor, ui?: DocUi) => boolean;
+  isEnabled?: (editor: Editor, ui?: DocUi) => boolean;
   /** False for one that doesn't change the document (Print): it works when the document can't be edited. */
   edits?: boolean;
+  /** Its keys are the browser's own (⌘C, ⌘V, ⌘A): a key press is left to the browser and ProseMirror. */
+  browserKeys?: boolean;
 }
 
 /* ───────────────────────────── readers ───────────────────────────── */
@@ -276,6 +320,80 @@ function clearFormatting(editor: Editor): boolean {
     .run();
 }
 
+/** One of File's items: the page does it, and not for a document in the trash. */
+const fileAction = (ask: (ui: DocUi) => void, inTrashToo = false): DocCommand => ({
+  edits: false,
+  run: (_editor, ui) => {
+    if (!inTrashToo && ui.inTrash()) return false;
+    ask(ui);
+    return true;
+  },
+  isEnabled: (_editor, ui) => inTrashToo || !ui?.inTrash(),
+});
+
+/** One of View's toggles, kept per person. */
+const view = (part: DocView): DocCommand => ({
+  edits: false,
+  run: (_editor, ui) => {
+    ui.show(part, !ui.isShown(part));
+    return true;
+  },
+  isActive: (_editor, ui) => ui?.isShown(part) ?? false,
+});
+
+const hasSelection = (editor: Editor) => !editor.state.selection.empty;
+
+/** Edit's clipboard items, from the menu (their keys are the browser's). */
+const clipboard = (
+  id: ClipboardCommand,
+  act: (editor: Editor) => Promise<"done" | "refused">,
+  options: Pick<DocCommand, "edits" | "isEnabled"> = {},
+): DocCommand => ({
+  ...options,
+  browserKeys: true,
+  run: (editor, ui) => {
+    void act(editor).then((outcome) => {
+      if (outcome === "refused") ui.clipboardRefused(id);
+    });
+    return true;
+  },
+});
+
+/** Insert > Special characters: the character at the caret, in the caret's formatting. */
+const character = (id: SpecialCharacterId): DocCommand => ({
+  run: (editor) =>
+    editor
+      .chain()
+      .command(({ tr }) => {
+        tr.insertText(SPECIAL_CHARACTERS[id]);
+        return true;
+      })
+      .run(),
+});
+
+/** Insert > Date: today's date chip, the person's own today, as the @ menu's Today puts in. */
+function insertToday(editor: Editor): boolean {
+  const chip = chipAttrs({
+    kind: "date",
+    id: null,
+    label: "",
+    date: dayIn(ownTimeZone(), new Date()),
+  });
+  if (!chip) return false;
+  const { from, to } = editor.state.selection;
+  return insertChip(editor, { from, to }, chip);
+}
+
+/** Insert > Smart chips: an @, which opens the chip menu (after a space where a word ends, as the menu needs). */
+function typeAt(editor: Editor): boolean {
+  const { $from } = editor.state.selection;
+  const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 1), $from.parentOffset);
+  return editor
+    .chain()
+    .insertContent({ type: "text", text: /[\p{L}\p{N}_]/u.test(before) ? " @" : "@" })
+    .run();
+}
+
 export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   undo: {
     run: (editor) => editor.chain().undo().run(),
@@ -383,24 +501,96 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       return item ? editor.can().liftListItem(item) : editor.can().outdent();
     },
   },
+
+  // File: the page does these (doc-editor.tsx). New document and Open don't touch this document.
+  new_document: fileAction((ui) => ui.newDocument(), true),
+  open: fileAction((ui) => ui.openDocument(), true),
+  make_copy: fileAction((ui) => ui.makeCopy()),
+  rename: fileAction((ui) => ui.rename()),
+  move: fileAction((ui) => ui.move()),
+  trash: fileAction((ui) => ui.trash()),
+
+  // Edit.
+  cut: clipboard("cut", (editor) => copySelection(editor, true), { isEnabled: hasSelection }),
+  copy: clipboard("copy", (editor) => copySelection(editor, false), {
+    edits: false,
+    isEnabled: hasSelection,
+  }),
+  paste: clipboard("paste", pasteClipboard),
+  paste_plain: clipboard("paste_plain", pastePlainClipboard),
+  select_all: {
+    edits: false,
+    browserKeys: true,
+    run: (editor) => editor.commands.selectAll(),
+  },
+  delete: {
+    run: (editor) => editor.chain().deleteSelection().run(),
+    isEnabled: hasSelection,
+  },
+
+  // View.
+  show_ruler: view("ruler"),
+  show_outline: view("outline"),
+  show_word_count: view("wordCount"),
+  full_screen: {
+    edits: false,
+    run: (_editor, ui) => {
+      ui.show("fullScreen", true);
+      return true;
+    },
+  },
+
+  // Insert.
+  horizontal_line: { run: (editor) => editor.chain().setHorizontalRule().run() },
+  page_break: { run: (editor) => editor.chain().setPageBreak().run() },
+  insert_date: { run: insertToday },
+  smart_chips: { run: typeAt },
+  "special_characters.section": character("special_characters.section"),
+  "special_characters.paragraph": character("special_characters.paragraph"),
+  "special_characters.copyright": character("special_characters.copyright"),
+  "special_characters.registered": character("special_characters.registered"),
+  "special_characters.trademark": character("special_characters.trademark"),
+  "special_characters.em_dash": character("special_characters.em_dash"),
+  "special_characters.en_dash": character("special_characters.en_dash"),
+  "special_characters.open_quote": character("special_characters.open_quote"),
+  "special_characters.close_quote": character("special_characters.close_quote"),
+
+  // Help.
+  shortcuts: {
+    edits: false,
+    run: (_editor, ui) => {
+      ui.openShortcuts();
+      return true;
+    },
+  },
+  menu_search: {
+    edits: false,
+    run: (_editor, ui) => {
+      ui.openMenuSearch();
+      return true;
+    },
+  },
 };
 
 export const hasCommand = (id: ShortcutId) => Boolean(COMMANDS[id]);
 
 /** Whether a command can run now: there is one, the document can be edited if it edits, and it has something to do. */
-export function isEnabled(id: ShortcutId, editor: Editor | null): boolean {
+export function isEnabled(id: ShortcutId, editor: Editor | null, ui?: DocUi): boolean {
   const command = COMMANDS[id];
   if (!command || !editor || editor.isDestroyed) return false;
   if (command.edits !== false && !editor.isEditable) return false;
-  return command.isEnabled?.(editor) ?? true;
+  return command.isEnabled?.(editor, ui) ?? true;
 }
 
-/** Whether a toggle is on for the selection. */
-export function isActive(id: ShortcutId, editor: Editor | null): boolean {
+/** Whether a toggle is on: for the selection, or for the page (View's). */
+export function isActive(id: ShortcutId, editor: Editor | null, ui?: DocUi): boolean {
   const command = COMMANDS[id];
   if (!command?.isActive || !editor || editor.isDestroyed) return false;
-  return command.isActive(editor);
+  return command.isActive(editor, ui);
 }
+
+/** A toggle's state, for a menu's check: those without one are plain items. */
+export const isToggle = (id: ShortcutId) => Boolean(COMMANDS[id]?.isActive);
 
 /** Runs a command; false when there's none, it can't run now, or it had nothing to do. */
 export function runCommand(id: ShortcutId, editor: Editor | null, ui: DocUi): boolean {
@@ -408,4 +598,10 @@ export function runCommand(id: ShortcutId, editor: Editor | null, ui: DocUi): bo
   if (!command || !editor || editor.isDestroyed) return false;
   if (command.edits !== false && !editor.isEditable) return false;
   return command.run(editor, ui);
+}
+
+/** Runs the command for a key press: the browser's own keys (⌘C, ⌘V, ⌘A…) are left to it. */
+export function runFromKeys(id: ShortcutId, editor: Editor | null, ui: DocUi): boolean {
+  if (COMMANDS[id]?.browserKeys) return false;
+  return runCommand(id, editor, ui);
 }

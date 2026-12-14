@@ -20,7 +20,7 @@ const bold = (value: string): JSONContent => ({
 let editor: Editor | null = null;
 beforeAll(() => {
   // jsdom has no ClipboardEvent; ProseMirror makes one for a paste it's handed.
-  globalThis.ClipboardEvent ??= class extends Event {} as typeof ClipboardEvent;
+  globalThis.ClipboardEvent ??= class extends Event {} as unknown as typeof ClipboardEvent;
 });
 afterEach(() => {
   editor?.destroy();

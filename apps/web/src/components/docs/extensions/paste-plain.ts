@@ -1,6 +1,6 @@
 import { matchShortcut, type Platform } from "@spector/core/docs";
 import { Extension } from "@tiptap/core";
-import { Fragment, Slice } from "@tiptap/pm/model";
+import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 
 /*
@@ -14,7 +14,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 /** The same content with no marks on any of it. */
 export function withoutMarks(slice: Slice): Slice {
   const strip = (fragment: Fragment): Fragment => {
-    const nodes: Parameters<typeof Fragment.fromArray>[0] = [];
+    const nodes: ProseMirrorNode[] = [];
     fragment.forEach((node) =>
       nodes.push(node.isText ? node.mark([]) : node.copy(strip(node.content))),
     );
