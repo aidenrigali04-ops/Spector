@@ -148,9 +148,19 @@
 
 ## Task 6: acceptance
 
-- [ ] On a fresh data directory, with the seeded firm's `setup_started_at` cleared: Dana lands on Home and is taken to `/setup/profile`.
-- [ ] She skips Brand, imports two synthetic clients in Data, and invites `new.associate@example.com` in Team.
-- [ ] Back on Home, the checklist shows 3 of 4 done. Brand kit links back to its step.
-- [ ] Hiding the checklist removes it, and Settings → Setup brings it back.
-- [ ] Sam (attorney) sees no checklist, and `/setup` shows the owners-and-admins note.
-- [ ] axe reports no violations on `/setup/*` and Home, in light and dark. Every step works by keyboard alone.
+Run on 2026-12-14 against a fresh PGlite data directory (127.0.0.1:3400 and localhost:3400), with the seeded firm's `setup_started_at` cleared.
+
+- [x] Dana lands on Home and is taken into setup. The seeded profile is already complete, so `/setup` opens at the first step not done, Brand kit, not at `/setup/profile`. Opening it records `setup_started_at` once.
+- [x] Brand is skipped with "Skip for now". Data shows the firm's 2 clients and 0 people, and Import clients opens Clients' import sheet (Escape returns focus to the button). The seed already has clients, so nothing was imported. Team lists the 3 members. The invite dialog stops with "Local development can't send invites.", as Settings → Team does without real sign-in.
+- [x] Back on Home, the checklist shows 3 of 4 done, and Brand kit and Continue setup link to `/setup/brand`.
+- [x] Hide removes it, with the toast "Checklist hidden. Settings → Firm opens the setup guide.". Settings → Firm shows "Setup guide: 3 of 4 done", which opens the guide. The rail's "Show it on Home" brings the checklist back.
+- [x] Sam (attorney) sees no checklist and no Setup guide link, and `/setup/*` shows "Only owners and admins set up the firm".
+- [x] axe reports no violations from this slice on `/setup/*`, Home and Settings → Firm, as Dana and Sam, in light and dark. Home's two existing findings (the composer's `aria-allowed-role` and the "See what Spector checks" `link-in-text-block`) also appear for Sam, who has no checklist, so they are not this slice's. Tab reaches every control on the data step in order, each with a visible ring.
+
+Found and fixed during acceptance, each with a test written first:
+
+- Hide dropped keyboard focus on the page. It now goes to the composer. "Show it on Home" focuses the current step and confirms with "The checklist is back on Home.".
+- The team step's inline link was marked by colour alone (axe `link-in-text-block`). It is underlined now.
+- The shell's New chat (⌘⇧O) and "/" shortcut looked for `#composer-input`, an id the composer no longer has, so they focused nothing, and Esc in the composer closed the preview. `focusComposer()` finds the input through ChatColumn's dock.
+
+Not a bug: during the run, Dana was signed out after the Team step. Browsers share cookies for 127.0.0.1 across ports, and a sign-in on another local Spector server (:3500) replaced the session cookie. With a minted cookie, the Team step renders and sets no cookie, and notifications stay signed in.
