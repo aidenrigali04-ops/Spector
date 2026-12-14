@@ -360,6 +360,27 @@ describe("changing events on the week", () => {
     expect(restoreEvent).toHaveBeenCalledWith("e1");
   });
 
+  it("moves the keyboard to the next event after a delete from the card", async () => {
+    const second = { ...WEEK.events[0]!, id: "e2", title: "Client call", startsAt: "2026-12-16T18:00:00.000Z", endsAt: "2026-12-16T19:00:00.000Z" };
+    await render("2026-12-16", { ...WEEK, events: [...WEEK.events, second] });
+    await click(block());
+    await press("Delete", document.querySelector("[role='dialog']")!);
+    await act(async () => {
+      await tick();
+    });
+    expect(document.activeElement?.getAttribute("data-event-id")).toBe("e2");
+  });
+
+  it("moves the keyboard to the week when the deleted event was the only one", async () => {
+    await render();
+    await click(block());
+    await press("Delete", document.querySelector("[role='dialog']")!);
+    await act(async () => {
+      await tick();
+    });
+    expect(document.activeElement?.matches("[data-week-hours]")).toBe(true);
+  });
+
   it("deletes the open card's event with Delete wherever the focus is", async () => {
     await render();
     await click(block());

@@ -414,11 +414,12 @@ Fixed in a follow-up (2026-12-14), each with a test that failed first:
 - the matter search is a full combobox: the arrow keys move, Enter picks without sending the form, Esc closes only its list, and options are the choices themselves;
 - a 23503 refusal names its field, so "That matter can't be found." shows on the Matter field;
 - clearing the start before retyping it keeps the event's length.
+- a new event from More options asks before discarding what was typed, and a reload or Back out asks the browser's question;
+- after a delete from the card, the keyboard goes to the next event (or the week), not the page.
 
 Deferred minors (Slice 6, keyboard and accessibility, unless noted):
 - On the spring-forward day, a click in the 2 AM row makes an event with no length (Slice 5, time zones).
-- The unsaved-changes check misses a new event from More options, and Back or reload (no `beforeunload`).
-- Focus falls to the page after a delete from the card, and after quick create closes.
+- Focus after quick create closes falls to the page; a sidebar link out of a changed editor doesn't ask (Next has no way to hold a client navigation).
 - The mini month's grey dates for other months are 3.1:1 against white (axe color-contrast; predates this slice).
 - Not Calendar's: the kit's `Input` joins classes with `clsx`, so a caller's width or size loses to its own `w-full` (brand kit `w-32`, the stage editor, CRM's `size-4` boxes). Switching it to `cn` is a kit change to check page by page; the editor sizes its When fields with boxes instead.
 
