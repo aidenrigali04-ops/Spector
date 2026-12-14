@@ -8,6 +8,7 @@ import {
   missingVariables,
   variablesIn,
   type PMDoc,
+  reassignedText,
   RECIPIENT_COLORS,
   RECIPIENT_ROLE_LABELS,
   RECIPIENT_STATUS_LABELS,
@@ -18,7 +19,7 @@ import {
 } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
-import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, Link2, PenLine, Plus, Send, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, Link2, PenLine, Plus, Send, TriangleAlert, UserPen, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -30,6 +31,7 @@ import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Sk
 import { AgreementBody, type BodyValue } from "./agreement-body";
 import { AgreementMenu } from "./agreement-menu";
 import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
+import { canChangeRecipient, ChangeRecipient } from "./change-recipient";
 import { partiesOf, roleName } from "./parties";
 import { HandledNote, MessageActions } from "./outbox";
 import { RecipientDot } from "./recipients";
@@ -419,7 +421,9 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
         {a.status === "completed"
           ? "It's signed: duplicate it to make changes."
           : a.canSend
-            ? "To change it, revert it to a draft (More)."
+            ? a.status === "sent" || a.status === "viewed"
+              ? "To change who signs, use Change in Recipients; to change the text, revert it to a draft (More)."
+              : "To change it, revert it to a draft (More)."
             : "A sent agreement can't be edited."}
         {a.status === "voided" && a.voided_at ? (
           <span className="mt-2 block text-ink-2">
@@ -465,6 +469,8 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
   const { notify } = useShell();
   const draft = a.status === "draft";
   const [adding, setAdding] = useState(false);
+  // The recipient whose Change form is open, on an agreement out for signature.
+  const [changing, setChanging] = useState<string | null>(null);
   const fieldsFor = (roleKey: string | null) => a.fields.filter((f) => f.role === roleKey);
   const unassigned = [...new Set(a.fields.map((f) => f.role))].filter((role) => !a.recipients.some((r) => r.role_key === role));
   // A recipient's newest signing link, while they still have something to do with it.
@@ -548,7 +554,13 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
                     <HandledNote message={link(r.id)!} timeZone={timeZone} />
                   </div>
                 ) : null}
+                {changing === r.id ? <ChangeRecipient agreementId={a.id} recipient={r} onDone={() => setChanging(null)} /> : null}
               </div>
+              {!draft && a.canSend && canChangeRecipient(a, r) && changing !== r.id ? (
+                <IconButton label={`Change ${r.name}`} variant="ghost" size="sm" className="shrink-0" onClick={() => setChanging(r.id)}>
+                  <UserPen aria-hidden />
+                </IconButton>
+              ) : null}
               {draft ? (
                 <div className="flex shrink-0 items-center">
                   {a.signing_order && a.recipients.length > 1 ? (
@@ -774,6 +786,7 @@ function History({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZ
               {e.details.auto ? ", as they came due" : ""}
             </p>
           ) : null}
+          {e.kind === "reassigned" && reassignedText(e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{reassignedText(e.details)}</p> : null}
           {e.kind === "reverted" && typeof e.details.signatures_cleared === "number" && e.details.signatures_cleared > 0 ? (
             <p className="mt-1 text-xs text-ink-2">
               {e.details.signatures_cleared === 1 ? "1 signature cleared" : `${e.details.signatures_cleared} signatures cleared`}

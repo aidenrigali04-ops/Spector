@@ -81,4 +81,13 @@ export const EVENT_LABELS: Record<string, string> = {
   deleted: "Removed",
   restored: "Restored",
   link_copied: "Signing link copied",
+  reassigned: "Recipient changed",
 };
+
+/** A "Recipient changed" step, as the trail and the certificate word it: who was replaced by whom. */
+export function reassignedText(details: Record<string, unknown>): string | null {
+  const { from_name, from_email, to_name, to_email } = details;
+  if (typeof from_name !== "string" || typeof to_name !== "string") return null;
+  const who = (name: string, email: unknown) => (typeof email === "string" ? `${name} (${email})` : name);
+  return `${who(from_name, from_email)} → ${who(to_name, to_email)}`;
+}

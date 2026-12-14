@@ -760,7 +760,7 @@ export async function mySigningLinkOn(q: Queryable, _reader: AgreementReader, ag
   return call<MySigningLink>(q, "public.agreement_sign_in_app($1)", [agreementId]);
 }
 
-export type OutboxKind = "request" | "reminder" | "completed" | "declined" | "voided";
+export type OutboxKind = "request" | "reminder" | "completed" | "declined" | "voided" | "reassigned";
 
 export interface OutboxMessage {
   id: string;
@@ -846,6 +846,36 @@ export async function remindAgreementOn(q: Queryable, _reader: AgreementReader, 
 export async function voidAgreementOn(q: Queryable, _reader: AgreementReader, agreementId: string, reason: string): Promise<void> {
   if (!UUID.test(agreementId)) throw new AgreementNotFound();
   await q.query("select public.void_agreement($1, $2)", [agreementId, reason]);
+}
+
+/** What became of a changed recipient's link: sent now, kept (the same person), when their turn comes, or none (a CC). */
+export type ChangedLink = "new" | "kept" | "later" | "none";
+export interface ChangedRecipient {
+  recipient_id: string;
+  link: ChangedLink;
+  /** Someone at the firm: they sign in Spector, so there's no link to pass on. */
+  in_app: boolean;
+}
+
+/**
+ * Puts someone else in a recipient's place on an agreement out for signature, signatures already given kept: the
+ * old link stops working and the new person gets their own (public.change_agreement_recipient says how).
+ */
+export async function changeRecipientOn(
+  q: Queryable,
+  _reader: AgreementReader,
+  input: { agreement_id: string; recipient_id: string; name: string; email: string; person_id: string | null; reason: string | null },
+): Promise<ChangedRecipient> {
+  if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
+  if (!UUID.test(input.recipient_id)) throw new AgreementNotFound("recipient");
+  return call<ChangedRecipient>(q, "public.change_agreement_recipient($1, $2, $3, $4, $5, $6)", [
+    input.agreement_id,
+    input.recipient_id,
+    input.name,
+    input.email,
+    input.person_id,
+    input.reason,
+  ]);
 }
 
 /** Takes an agreement back to a draft: what was signed is cleared and every link stops working. */

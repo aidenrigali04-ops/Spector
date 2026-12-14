@@ -309,6 +309,38 @@ describe("after sending", () => {
     ]);
   }, 30_000);
 
+  it("a lawyer changes who signs without a revert (the chat only proposes it): the old link closes, the new one waits", async () => {
+    const id = await readyDraft();
+    await agreementAction("send_agreement", { agreement_id: id, remind_every_days: null });
+    const before = await detail(id);
+    const marcus = before.recipients.find((r) => r.name === "Marcus Hale")!;
+    const oldLink = before.outbox.find((m) => m.kind === "request" && m.to_name === "Marcus Hale")!.link_path;
+    const input = { agreement_id: id, recipient_id: marcus.id, name: "Nora Hale", email: "nora@bellhaven.example", reason: "Marcus is away" };
+    expect(await runAgreementAction("change_agreement_recipient", input, "chat")).toMatchObject({ ok: false, error: "approval_required" });
+    as("priya");
+    expect(await agreementAction("change_agreement_recipient", input)).toMatchObject({ ok: false, error: "forbidden" });
+
+    as("sam");
+    expect(await agreementAction("change_agreement_recipient", input)).toEqual({
+      ok: true,
+      data: { recipient_id: marcus.id, link: "new", in_app: false },
+    });
+    const after = await detail(id);
+    expect(after.recipients.find((r) => r.id === marcus.id)).toMatchObject({ name: "Nora Hale", status: "sent" });
+    const nora = after.outbox.find((m) => m.kind === "request" && m.to_name === "Nora Hale")!;
+    expect(nora.handled_how).toBeNull();
+    expect(await signingView(tokenOf(oldLink))).toBeNull();
+    expect(await signingView(tokenOf(nora.link_path))).toMatchObject({ me: { name: "Nora Hale" } });
+    expect(after.events.at(-1)).toMatchObject({ kind: "reassigned" });
+    // Sam's own place can't take someone already on it.
+    const sam = after.recipients.find((r) => r.name !== "Nora Hale")!;
+    expect(await agreementAction("change_agreement_recipient", { ...input, recipient_id: sam.id })).toMatchObject({
+      ok: false,
+      error: "duplicate",
+      message: "nora@bellhaven.example is already on this agreement.",
+    });
+  }, 30_000);
+
   it("leaves a completed agreement as the signed record: its copy is final, and it's duplicated to change it", async () => {
     const id = await readyDraft({ ordered: false });
     await agreementAction("send_agreement", { agreement_id: id });
