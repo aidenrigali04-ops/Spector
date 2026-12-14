@@ -69,7 +69,7 @@
   - `parseFirmProfile(raw: unknown): { ok: true; profile: FirmProfile } | { ok: false; errors: Partial<Record<FirmProfileField, string>> }`.
   - `isTimeZone(tz: string): boolean` (the `Intl.supportedValuesOf("timeZone")` list, plus `UTC`).
 
-- [ ] **Step 1: Write the failing tests.** Names and messages:
+- [x] **Step 1: Write the failing tests.** Names and messages:
   - a full profile parses, trimming the name and sorting and de-duplicating `states`, `practiceAreas` and `feeModels` in list order;
   - "Add the firm's name" for an empty name; "Keep the name to 200 characters" at 201;
   - "Choose a time zone from the list" for `Mars/Olympus` and `America/New York`;
@@ -77,10 +77,10 @@
   - "Choose states from the list" for `["ZZ"]`; "Choose practice areas from the list"; "Choose fee models from the list";
   - "Choose who sees new matters" for `walled`;
   - every error is reported at once, keyed by field.
-- [ ] **Step 2: Run** `pnpm --filter @spector/core exec vitest run src/firm`. Expected: FAIL (module missing).
-- [ ] **Step 3: Implement** `profile.ts` with zod (core already depends on it).
-- [ ] **Step 4: Run** the same command. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(core): the firm profile's lists and rules`.
+- [x] **Step 2: Run** `pnpm --filter @spector/core exec vitest run src/firm`. Expected: FAIL (module missing).
+- [x] **Step 3: Implement** `profile.ts` with zod (core already depends on it).
+- [x] **Step 4: Run** the same command. Expected: PASS.
+- [x] **Step 5: Commit** `feat(core): the firm profile's lists and rules`.
 
 ### Task 2: the profile in the database
 
@@ -93,16 +93,16 @@
 - Produces: on `public.workspaces`, `size text`, `states text[] not null default '{}'`, `practice_areas text[] not null default '{}'`, `fee_models text[] not null default '{}'`, `new_matter_access public.matter_access not null default 'team'` (check: `open` or `team`). Members may update `name, timezone, size, states, practice_areas, fee_models, new_matter_access`; the existing `workspaces_update_admin` policy limits that to owners and admins.
 - Audit: `private.audit_workspace` also writes `firm.profile_changed` ("Changed the firm's practice areas, fee models") listing the fields that changed, and `firm.new_matter_access_changed` ("New matters are now open to the firm" / "…team only"). The trigger fires on update of every profile column.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - an admin saves a profile and reads it back; an attorney's update changes nothing (RLS) and leaves no audit line;
   - checks refuse `size = 'huge'`, `states = '{ZZ}'`, a duplicate state, 57 states, `practice_areas = '{astrology}'`, `fee_models = '{barter}'`, `new_matter_access = 'walled'`;
   - each list value in `@spector/core`'s lists is accepted (the test imports the lists, so the SQL and the app can't drift);
   - one update of practice areas and fee models writes one `firm.profile_changed` line naming both; changing new-matter access writes its own line; a save that changes nothing writes none;
   - a personal workspace's update writes no line.
-- [ ] **Step 2: Run** `pnpm --filter @spector/db exec vitest run test/firm-profile.test.ts`. Expected: FAIL (columns missing).
-- [ ] **Step 3: Write the migration** (columns, checks with the lists, grant, trigger), and seed the firm: size `11_50`, states NY and NJ, practice areas business, litigation, employment, estate planning; fee models hourly, flat, contingency; new matters team only.
-- [ ] **Step 4: Run** the same command and the whole db suite. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(db): the firm profile`.
+- [x] **Step 2: Run** `pnpm --filter @spector/db exec vitest run test/firm-profile.test.ts`. Expected: FAIL (columns missing).
+- [x] **Step 3: Write the migration** (columns, checks with the lists, grant, trigger), and seed the firm: size `11_50`, states NY and NJ, practice areas business, litigation, employment, estate planning; fee models hourly, flat, contingency; new matters team only.
+- [x] **Step 4: Run** the same command and the whole db suite. Expected: PASS.
+- [x] **Step 5: Commit** `feat(db): the firm profile`.
 
 ### Task 3: reading and saving the profile (server)
 
@@ -114,11 +114,11 @@
 - Consumes: `parseFirmProfile`, `FirmProfile` (Task 1); the columns (Task 2).
 - Produces: `firmProfile(): Promise<{ profile: FirmProfile; canEdit: boolean }>`; `saveFirmProfile(input: unknown): Promise<{ ok: true } | { ok: false; message: string; errors?: Partial<Record<FirmProfileField, string>> }>`, which calls `refresh()` on success.
 
-- [ ] **Step 1: Write the failing tests:** the owner saves and reads back; an attorney gets "Only owners and admins can change the firm's profile." and nothing changes; bad input returns the field errors and writes nothing.
-- [ ] **Step 2: Run** `pnpm --filter web exec vitest run "src/app/(paper)/(app)/settings/firm"`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The update runs through `tryAsViewer`; an update that touched no row means the person may not edit.
-- [ ] **Step 4: Run** it again. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): read and save the firm profile`.
+- [x] **Step 1: Write the failing tests:** the owner saves and reads back; an attorney gets "Only owners and admins can change the firm's profile." and nothing changes; bad input returns the field errors and writes nothing.
+- [x] **Step 2: Run** `pnpm --filter web exec vitest run "src/app/(paper)/(app)/settings/firm"`. Expected: FAIL.
+- [x] **Step 3: Implement.** The update runs through `tryAsViewer`; an update that touched no row means the person may not edit.
+- [x] **Step 4: Run** it again. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): read and save the firm profile`.
 
 ### Task 4: Settings → Firm as a form
 
@@ -133,11 +133,11 @@
 
 The form: Name; Time zone (a searchable select of the IANA list, cities first); Size (radio group); States (a searchable list with the chosen ones as removable chips); Practice areas and Fee models (toggle chips, `aria-pressed`); New matters (radio: Open to firm / Team only, with the access use lines). One "Save profile" button, enabled only when something changed; toast "Firm profile saved"; errors under their fields, focus on the first. Leaving with unsaved changes is not guarded (Settings' other pages aren't either). People who can't edit see the same values as a `DetailList` and a line saying who can change them.
 
-- [ ] **Step 1: Write the failing tests:** renders the saved values; Save is disabled until a change; toggling a practice area and saving sends the new list and shows the toast; a returned field error shows under the field and takes focus; a reader sees the list and no form.
-- [ ] **Step 2: Run** `pnpm --filter web exec vitest run src/components/settings/firm-profile-form.test.tsx`. Expected: FAIL.
-- [ ] **Step 3: Implement** the form and wire the page (a static header, the form inside `<Suspense>` with a skeleton of its shape).
-- [ ] **Step 4: Run** it again. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): edit the firm profile in Settings`.
+- [x] **Step 1: Write the failing tests:** renders the saved values; Save is disabled until a change; toggling a practice area and saving sends the new list and shows the toast; a returned field error shows under the field and takes focus; a reader sees the list and no form.
+- [x] **Step 2: Run** `pnpm --filter web exec vitest run src/components/settings/firm-profile-form.test.tsx`. Expected: FAIL.
+- [x] **Step 3: Implement** the form and wire the page (a static header, the form inside `<Suspense>` with a skeleton of its shape).
+- [x] **Step 4: Run** it again. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): edit the firm profile in Settings`.
 
 ### Task 5: the profile at work
 
@@ -145,15 +145,26 @@ The form: Name; Time zone (a searchable select of the IANA list, cities first); 
 - Modify: `apps/web/src/app/(paper)/(app)/clients/connect-actions.ts` (`createMatter`), `apps/web/src/server/crm/clients.ts` (`clientFacets`)
 - Test: the existing `connect-actions` and `clients` tests
 
-- [ ] **Step 1: Write the failing tests:** with the firm set to open, a matter created from Clients is `open`; with team, `team`. The create-matter practice list starts with the profile's practice areas (their labels), then the others in use, without duplicates.
-- [ ] **Step 2: Run** the two test files. Expected: FAIL.
-- [ ] **Step 3: Implement.** The insert reads `new_matter_access` from the firm's row in the same statement.
-- [ ] **Step 4: Run** them again. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): new matters follow the firm's access choice`.
+- [x] **Step 1: Write the failing tests:** with the firm set to open, a matter created from Clients is `open`; with team, `team`. The create-matter practice list starts with the profile's practice areas (their labels), then the others in use, without duplicates.
+- [x] **Step 2: Run** the two test files. Expected: FAIL.
+- [x] **Step 3: Implement.** The insert reads `new_matter_access` from the firm's row in the same statement.
+- [x] **Step 4: Run** them again. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): new matters follow the firm's access choice`.
 
 ### Task 6: acceptance
 
-- [ ] The done gate passes (`pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm turbo run test --concurrency=1 && pnpm evals && pnpm verify:test`).
-- [ ] In a browser, as Dana (owner): change the practice areas and new-matter access, save, see the toast and the audit log lines; as Sam (attorney): see the profile read-only.
-- [ ] axe shows no violations on Settings → Firm.
-- [ ] Mark the tasks done here with "As built" notes and open the pull request.
+- [x] The done gate passes (`pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm turbo run test --concurrency=1 && pnpm evals && pnpm verify:test`).
+- [x] In a browser, as Dana (owner): change the practice areas and new-matter access, save, see the toast and the audit log lines; as Sam (attorney): see the profile read-only.
+- [x] axe shows no violations on Settings → Firm.
+- [x] Mark the tasks done here with "As built" notes and open the pull request.
+
+### As built (Slice 1)
+
+- **The save writes only what changed.** `saveFirmProfile({ profile, seen })` takes the profile as the page showed it and updates only the fields that differ from it, so two admins editing different fields keep both changes (Review focus 4). Without a readable `seen`, it writes every field.
+- **Practice areas join the choice lists alphabetically**, not at the top: the create sheets sort their options, and an alphabetical list is easier to scan. They appear wherever a practice area is chosen (Create client, Create matter, both record pages) and not in the index filters, which list only values records use. Every spelling records already use stays in the list, so no record's own value drops out of it; a profile area is added only when no record spells it some way (`practiceChoices`).
+- **Size uses short words in its control** (Just me, 2–10, 11–50, 51–200, 200+); the read-only list uses the profile's labels. Once set, a size can be changed but not cleared.
+- **The time zone list draws its options only while open.** Each zone's GMT offset depends on the moment and the runtime, so a list drawn on the server failed hydration in the browser (found in the demo, pinned by a test).
+- **The server hands the form its time zone list** (`firmTimeZones`: UTC, then each runtime zone the database's check accepts), so a browser with a different zone list never offers a zone the save refuses. The firm's name is counted in characters, as Postgres counts it.
+- **A reader sees their own role** on Settings → Firm, as the page showed before the profile.
+- **Deferred from review (minor):** the name field's `maxLength` (240) is looser than the 200-character rule, which the save explains; the time zone box keeps its city text if another admin's save changes the zone underneath it, until it is next focused.
+- **Checked in a browser:** as Dana, practice areas and new-matter access saved with the toast and two audit lines; as Sam, the same values read-only. axe found no violations in either view.
