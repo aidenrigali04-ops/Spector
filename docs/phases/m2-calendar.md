@@ -371,7 +371,7 @@ Events can be created, moved, resized, edited and deleted, by mouse and by keybo
 
 - [x] **Step 1: Write the failing tests:**
   - a drag of 2 slots calls `moveEvent` 30 minutes later;
-  - a failed move springs back with Retry;
+  - a failed move springs back, with the reason in the toast;
   - Undo after a move restores the old times;
   - Delete with the card open calls `deleteEvent`, and its Undo calls `restoreEvent`;
   - a colleague's event doesn't drag;
@@ -382,7 +382,7 @@ Events can be created, moved, resized, edited and deleted, by mouse and by keybo
 - **Quick create** (`quick-create.tsx`) is a non-modal Radix popover anchored to the draft block. Clicks on the grid while it's open make the next draft rather than closing it. The matter search moved to `matter-field.tsx`, shared with the editor.
 - **The editor** (`event-editor.tsx`, with the pure `event-form.ts`) edits dates and clock times in the event's own zone, as Google Calendar's does: a new zone keeps the clock times and moves the moment. Moving the start moves the end with it. An all-day event shows its last day though it's stored as the day after. The fields sit in a `<fieldset>` that is disabled for someone else's event. Save, Delete and Close replace the editor with the week (`router.replace`), so Back from the week doesn't reopen a finished form. `/calendar/event/new` reads quick create's fields, `?matter=` included (`matterLink`, read as the viewer).
 - **Moving** listens on the window once a press on your own event has gone 4px, so a drag crosses days. The day under the pointer comes from the columns' boxes. Moves round to the nearest 15 minutes; a drop calls `onMove` and the page applies it through `useOptimistic`, so a failed save springs back by itself. Resizing is the event's bottom 6px. Only your own timed events drag, and not the parts of one that crosses midnight.
-- **The card** now has a toolbar row: Edit and Delete (the organizer's), then Close. e and Delete work while the card has focus, c opens `/calendar/event/new` (the next half hour), and a double-click opens the editor (read-only for others). The keys are in the shortcuts sheet.
+- **The card** now has a toolbar row: Edit and Delete (the organizer's), then Close. e and Delete work while the card is open, c opens `/calendar/event/new` (the next half hour), and a double-click opens the editor (read-only for others). The keys are in the shortcuts sheet.
 - **Trash:** `/calendar/trash` (`calendar-trash.tsx`, `deletedEvents`) lists your own events deleted in the last 30 days, as Docs' trash does, with a Trash link under the calendar list.
 
 **Rulings (Slice 2):**
@@ -392,6 +392,31 @@ Events can be created, moved, resized, edited and deleted, by mouse and by keybo
 - *The editor links one matter:* its client comes from the database. A client-only link shows and can be removed, but can't be picked in the editor yet. Cost: an event for a client with no matter needs Clients' record for now.
 - *Time zones offered:* the event's, the firm's, the US zones, London, Paris, Tokyo and UTC, rather than all 400. Cost: a rare zone needs a database edit.
 - *A resize's toast says "End time changed"; a move's says "Event moved".* Both have Undo.
+- *Touch screens: tap to create, swipe to scroll.* On touch, a tap on a slot makes a one-hour draft, and events move in the editor. Drags that create, move or resize are for a mouse or pen. Cost if wrong: Google moves events on touch with a long press; that's a Slice 5 item.
+- *The card's e and Delete keys listen on the window while your own event's card is open.* Otherwise they would stop working once focus is back on the grid. They skip text fields and any other open dialog or menu.
+
+**Review (Slice 2, 2026-12-14).** A fresh reviewer read the whole branch. Fixed, each with a test that failed first:
+- the week couldn't scroll on touch;
+- a Ctrl-click (a Mac's right-click) left a drag armed, so the next click moved the event;
+- a move, delete or save that threw (offline, mid-deploy) broke the page or left Save disabled;
+- after a drag, the next click on an event was swallowed;
+- quick create's kind tabs pointed at panels that don't exist (now a toggle group).
+
+Found in the demo and fixed, each with a test that failed first:
+- the card's keys stopped once focus left the card;
+- an event's name was its aria-label, not its text (axe: label-content-name-mismatch);
+- the not-found page for an event threw on the server;
+- on a phone, a tap's own mouse events closed quick create as it opened;
+- on a phone, quick create ran off the left edge (it now opens above or below the draft).
+
+Deferred minors (Slice 6, keyboard and accessibility, unless noted):
+- The matter search has no arrow keys. Enter in it submits the form, and Esc doesn't close its list. Its options hold buttons (axe: nested-interactive).
+- A server refusal (23503, matter not found) shows at the top of the form, not on the Matter field.
+- Clearing the start time or date before retyping it loses the event's length (`withStart` sees a blank).
+- On the spring-forward day, a click in the 2 AM row makes an event with no length (Slice 5, time zones).
+- The unsaved-changes check misses a new event from More options, and Back or reload (no `beforeunload`).
+- Focus falls to the page after a delete from the card, and after quick create closes.
+- The mini month's grey dates for other months are 3.1:1 against white (axe color-contrast; predates this slice).
 
 Slice 2 is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
 - create from a slot and from c;

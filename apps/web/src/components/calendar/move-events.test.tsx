@@ -277,5 +277,16 @@ describe("on a touch screen", () => {
     pointer("pointerup", day, at(12) + 5, 0, { pointerType: "touch" });
     expect(onCreate).toHaveBeenCalledWith({ allDay: false, day: DAY, start: 600, end: 660 });
   });
+
+  it("keeps the tap's mouse events, which would take focus from quick create, from following it", () => {
+    grid({ onCreate: vi.fn() });
+    const day = document.querySelector<HTMLElement>(`[data-week-hours] [data-day='${DAY}']`)!;
+    const down = new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientY: at(10) + 5, button: 0, buttons: 1 });
+    Object.defineProperty(down, "pointerType", { value: "touch" });
+    act(() => {
+      day.dispatchEvent(down);
+    });
+    expect(down.defaultPrevented).toBe(true);
+  });
 });
 

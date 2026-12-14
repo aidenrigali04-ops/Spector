@@ -225,6 +225,9 @@ export function WeekGrid({
   // A mouse or pen drags out a span; a tap on a touch screen makes an hour there and leaves swipes to scroll the week.
   const startDrag = (day: string, e: React.PointerEvent<HTMLElement>) => {
     if (!onCreate || e.button !== 0 || e.ctrlKey || (e.target as HTMLElement).closest("button, a, input")) return;
+    // A tap's own mousedown comes after quick create opens and would take focus from it, closing it; scrolling is
+    // the browser's either way.
+    if (e.pointerType === "touch") e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const at = slot(e);
     setDrag({ day, from: at, to: at, moved: false });

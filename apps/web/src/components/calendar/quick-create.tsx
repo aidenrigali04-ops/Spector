@@ -5,6 +5,7 @@ import { MapPin, X } from "lucide-react";
 import { Popover as RadixPopover } from "radix-ui";
 import { useId, useState, type RefObject } from "react";
 import { createEvent } from "@/app/(paper)/(app)/calendar/actions";
+import { useViewportWidth } from "@/components/shell/use-layout";
 import { Button, floating, IconButton, Input, Segmented } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { MatterField, type FoundMatter } from "./matter-field";
@@ -59,6 +60,8 @@ export function QuickCreate({
   const [matter, setMatter] = useState<FoundMatter | null>(null);
   const [error, setError] = useState<{ field?: EventInputField; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  // A phone has no room beside a day column: it opens below the draft, where it can shift to stay on screen.
+  const phone = useViewportWidth() < 640;
 
   if (!draft) return null;
 
@@ -94,8 +97,8 @@ export function QuickCreate({
       <RadixPopover.Anchor virtualRef={anchor as RefObject<HTMLElement>} />
       <RadixPopover.Portal>
         <RadixPopover.Content
-          side="right"
-          align="start"
+          side={phone ? "bottom" : "right"}
+          align={phone ? "center" : "start"}
           sideOffset={8}
           collisionPadding={8}
           aria-labelledby={titleId}

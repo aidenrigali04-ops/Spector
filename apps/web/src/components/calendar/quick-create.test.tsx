@@ -184,6 +184,19 @@ describe("quick create", () => {
     expect(createEvent).toHaveBeenCalledTimes(2);
   });
 
+  it("opens beside the draft, or below it on a phone, where there's no room beside it", async () => {
+    quick();
+    await act(async () => {});
+    expect(document.querySelector("[data-side]")?.getAttribute("data-side")).toBe("right");
+    act(() => root?.unmount());
+    root = null;
+    document.body.innerHTML = "";
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+    quick();
+    await act(async () => {});
+    expect(document.querySelector("[data-side]")?.getAttribute("data-side")).toBe("bottom");
+  });
+
   it("hands what was typed to the full editor", () => {
     const props = quick();
     type(title(), "Board prep");
