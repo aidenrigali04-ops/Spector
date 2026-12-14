@@ -120,4 +120,25 @@ describe("applyMigrations", () => {
       await pg.close();
     }
   }, 60_000);
+
+  it("takes a migration renamed after it merged as applied when the database has its old name", async () => {
+    const pg = await PGlite.create({ extensions: { vector } });
+    try {
+      await applyMigrations(pg, MIGRATIONS_DIR);
+      // A database made before the rename recorded the old names; re-running these files would fail on `create table`.
+      await pg.query(
+        `update spector_local.migrations set name = case name
+           when '20261224001100_merge_records.sql' then '20261223002400_merge_records.sql'
+           when '20261224001200_data_quality.sql' then '20261223002500_data_quality.sql' end
+         where name in ('20261224001100_merge_records.sql', '20261224001200_data_quality.sql')`,
+      );
+      expect(await applyMigrations(pg, MIGRATIONS_DIR)).toEqual([]);
+      const recorded = await pg.query<{ name: string }>("select name from spector_local.migrations order by name");
+      expect(recorded.rows.map((r) => r.name)).toEqual(
+        [...ALL_MIGRATIONS, "20261223002400_merge_records.sql", "20261223002500_data_quality.sql"].sort(),
+      );
+    } finally {
+      await pg.close();
+    }
+  }, 60_000);
 });

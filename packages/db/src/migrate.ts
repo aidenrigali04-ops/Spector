@@ -10,6 +10,16 @@ export function supabaseShimPath(): string {
 }
 
 /**
+ * Migrations renamed after they merged, each new name to its old one. Their versions sorted before one the hosted
+ * database already had, which hosted refuses (CLAUDE.md), so they moved after main's newest with their contents
+ * unchanged. A local database that applied a file under its old name already has it.
+ */
+const RENAMED: Readonly<Record<string, string>> = {
+  "20261224001100_merge_records.sql": "20261223002400_merge_records.sql",
+  "20261224001200_data_quality.sql": "20261223002500_data_quality.sql",
+};
+
+/**
  * Brings a PGlite database up to date: the Supabase shim once (when schema `auth` is missing), then each
  * migration in `dir` not yet applied, in name order, each in its own transaction and recorded in
  * `spector_local.migrations`. Returns the names applied this time.
@@ -40,6 +50,11 @@ export async function applyMigrations(db: PGlite, dir: string, shimPath?: string
   const applied: string[] = [];
   for (const file of files) {
     if (done.has(file)) continue;
+    const before = RENAMED[file];
+    if (before !== undefined && done.has(before)) {
+      await db.query("insert into spector_local.migrations (name) values ($1)", [file]);
+      continue;
+    }
     const sql = readFileSync(join(dir, file), "utf8");
     try {
       await db.transaction(async (tx) => {
