@@ -1,5 +1,6 @@
 import type { ChainedCommands, Command, Editor } from "@tiptap/core";
 import { Table, TableKit } from "@tiptap/extension-table";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
   CellSelection,
   columnResizing,
@@ -8,7 +9,9 @@ import {
   rowIsHeader,
   selectedRect,
   tableNodeTypes,
+  updateColumnsOnResize,
 } from "@tiptap/pm/tables";
+import type { NodeView, ViewMutationRecord } from "@tiptap/pm/view";
 
 /*
  * Tables (Task 15): Tiptap's MIT table extension. Insert > Table puts one in from the grid picker
@@ -21,10 +24,45 @@ import {
  * document's editor is made read-only until the lease answers (doc-body.tsx). So resizing is always
  * there; prosemirror-tables itself ignores the mouse while the text can't be edited.
  *
- * A table is drawn from its schema (a table, its column widths, its rows), not by Tiptap's node view,
- * which wraps each table in a box that scrolls sideways: a long agreement's sixty schedules were sixty
- * scrolling boxes, and every key typed anywhere in it paid for them.
+ * A table is drawn by DocTableView: the table itself, not Tiptap's node view, which wraps each table
+ * in a box that scrolls sideways (a long agreement's sixty schedules were sixty scrolling boxes, and
+ * every key typed anywhere in it paid for them).
  */
+
+/**
+ * A table as the page draws it: the `<table>` itself, with no box around it, its `<colgroup>` drawn
+ * again whenever the table changes (a column added or deleted, a width dragged or undone). The editor
+ * asks a table to update only when that table changed, so text typed elsewhere costs it nothing.
+ */
+export class DocTableView implements NodeView {
+  dom: HTMLTableElement;
+  contentDOM: HTMLTableSectionElement;
+  private readonly colgroup: HTMLTableColElement;
+
+  constructor(
+    private node: ProseMirrorNode,
+    private readonly cellMinWidth: number,
+  ) {
+    this.dom = document.createElement("table");
+    this.colgroup = this.dom.appendChild(document.createElement("colgroup"));
+    updateColumnsOnResize(node, this.colgroup, this.dom, cellMinWidth);
+    this.contentDOM = this.dom.appendChild(document.createElement("tbody"));
+  }
+
+  update(node: ProseMirrorNode): boolean {
+    if (node.type !== this.node.type) return false;
+    this.node = node;
+    updateColumnsOnResize(node, this.colgroup, this.dom, this.cellMinWidth);
+    return true;
+  }
+
+  /** The widths written here, and by a drag as it goes, aren't the text changing. */
+  ignoreMutation(record: ViewMutationRecord): boolean {
+    if (record.type === "selection") return false;
+    const target = record.target as Node;
+    return (record.type === "attributes" && target === this.dom) || this.colgroup.contains(target);
+  }
+}
 
 const DocTable = Table.extend({
   addProseMirrorPlugins() {
@@ -47,7 +85,7 @@ const DocTable = Table.extend({
 /** The table nodes: Tiptap's table kit, its table resizable from the start. */
 export const Tables = [
   TableKit.configure({ table: false }),
-  DocTable.configure({ resizable: true, View: null }),
+  DocTable.configure({ resizable: true, View: DocTableView }),
 ];
 
 /** Whether the selection is in a table. */

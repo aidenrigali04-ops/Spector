@@ -362,3 +362,65 @@ describe("Format > Table", () => {
     ]);
   });
 });
+
+/** The table's drawn columns: each `<col>`'s width ("" for one the table shares out). */
+const drawnColumns = (e: Editor) =>
+  [...e.view.dom.querySelectorAll("table > colgroup > col")].map(
+    (col) => (col as HTMLElement).style.width,
+  );
+
+/** Sets a column's width on every cell in it, as a drag of its border does: one transaction. */
+function setColumnWidth(e: Editor, column: number, width: number) {
+  const tr = e.state.tr;
+  e.state.doc.descendants((node, pos) => {
+    if (node.type.name !== "tableRow") return node.type.name !== "paragraph";
+    let col = 0;
+    node.forEach((c, offset) => {
+      if (col === column)
+        tr.setNodeMarkup(pos + 1 + offset, null, { ...c.attrs, colwidth: [width] });
+      col += c.attrs.colspan as number;
+    });
+    return false;
+  });
+  e.view.dispatch(tr);
+}
+
+describe("a table's columns as drawn", () => {
+  const THREE = doc(
+    table(
+      row(cell(p("A1")), cell(p("B1")), cell(p("C1"))),
+      row(cell(p("A2")), cell(p("B2")), cell(p("C2"))),
+    ),
+  );
+
+  it("is the table itself, with no box around it", () => {
+    const e = open(THREE);
+    const drawn = e.view.dom.querySelector("table")!;
+    expect(drawn.parentElement).toBe(e.view.dom);
+    expect(e.view.dom.querySelector(".tableWrapper")).toBeNull();
+  });
+
+  it("follows Delete column and undo: no empty column is left drawn", () => {
+    const e = open(THREE);
+    expect(drawnColumns(e)).toEqual(["", "", ""]);
+    caretAt(e, inside(e, "B1"));
+    expect(e.commands.deleteColumn()).toBe(true);
+    expect(drawnColumns(e)).toEqual(["", ""]);
+    expect(e.view.dom.querySelectorAll("tr:first-child > td")).toHaveLength(2);
+    e.commands.undo();
+    expect(drawnColumns(e)).toEqual(["", "", ""]);
+  });
+
+  it("follows a width, its undo, and the column it was on going", () => {
+    const e = open(THREE);
+    setColumnWidth(e, 0, 300);
+    expect(drawnColumns(e)).toEqual(["300px", "", ""]);
+    e.commands.undo();
+    expect(drawnColumns(e)).toEqual(["", "", ""]);
+    e.commands.redo();
+    expect(drawnColumns(e)).toEqual(["300px", "", ""]);
+    caretAt(e, inside(e, "A1"));
+    e.commands.deleteColumn();
+    expect(drawnColumns(e)).toEqual(["", ""]);
+  });
+});
