@@ -285,18 +285,21 @@ export interface MyPlace {
   ahead: string[];
   /** Who signs after them, whose links open once they've signed. */
   after: string[];
+  /** Who else's link is open with theirs: signing at the same time. */
+  alongside: string[];
 }
 
 /** The reader's place among an agreement's signers: the first row that's theirs by email, in signing order. */
 export function myPlaceIn(
-  a: Pick<AgreementDetail, "status" | "recipients" | "outbox">,
+  a: Pick<AgreementDetail, "status" | "recipients">,
   email: string,
+  links: { recipient_id: string; link_path: string }[],
 ): MyPlace | null {
   const signers = a.recipients.filter((r) => r.role !== "cc");
   const mine = signers.find((r) => r.email.toLowerCase() === email.toLowerCase());
   if (!mine || mine.role === "cc") return null;
   const open = a.status === "sent" || a.status === "viewed";
-  const link = a.outbox.find((m) => m.kind === "request" && m.recipient_id === mine.id && m.link_path)?.link_path ?? null;
+  const link = links.find((l) => l.recipient_id === mine.id)?.link_path ?? null;
   const unsigned = (r: (typeof signers)[number]) => r.status === "pending" || r.status === "sent" || r.status === "viewed";
   return {
     recipient_id: mine.id,
@@ -306,6 +309,7 @@ export function myPlaceIn(
     link_path: link,
     ahead: signers.filter((r) => r.id !== mine.id && r.signing_order < mine.signing_order && unsigned(r)).map((r) => r.name),
     after: signers.filter((r) => r.id !== mine.id && r.signing_order > mine.signing_order && r.status === "pending").map((r) => r.name),
+    alongside: signers.filter((r) => r.id !== mine.id && (r.status === "sent" || r.status === "viewed")).map((r) => r.name),
   };
 }
 
@@ -330,13 +334,12 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
   );
   if (!a) return null;
   const sent = a.status !== "draft";
-  const [recipients, events, values, outbox] = await Promise.all([
+  const [recipients, events, values, outbox, myLinks] = await Promise.all([
     rows<AgreementDetail["recipients"][number]>(
       q,
       `select r.id, r.name, r.email, r.role, r.status, r.signing_order, r.color, r.role_key, r.person_id, r.viewed_at, r.completed_at,
          r.decline_reason,
-         exists (select 1 from public.workspace_members m join public.profiles p on p.id = m.user_id
-                 where m.workspace_id = r.workspace_id and lower(p.email) = lower(r.email)) as in_app
+         r.id in (select private.agreement_in_app_recipients($1)) as in_app
        from public.agreement_recipients r where r.agreement_id = $1 order by r.signing_order, r.created_at, r.id`,
       [id],
     ),
@@ -348,6 +351,17 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
     ),
     sent ? fieldValuesOn(q, id) : Promise.resolve([]),
     sent ? listOutboxOn(q, reader, { agreement_id: id, waiting_only: false, limit: 100 }) : Promise.resolve([]),
+    // The reader's own links, however long the outbox: kept for them as they were made.
+    sent
+      ? rows<{ recipient_id: string; link_path: string }>(
+          q,
+          `select distinct on (o.recipient_id) o.recipient_id, o.link_path from public.agreement_outbox o
+           where o.agreement_id = $1 and o.kind = 'request' and o.link_path is not null
+             and o.handled_how = 'in_app' and o.handled_by = auth.uid()
+           order by o.recipient_id, o.created_at desc`,
+          [id],
+        )
+      : Promise.resolve([]),
   ]);
   return {
     ...a,
@@ -355,7 +369,7 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
     events,
     values,
     outbox,
-    me: myPlaceIn({ status: a.status, recipients, outbox }, reader.email),
+    me: myPlaceIn({ status: a.status, recipients }, reader.email, myLinks),
     missing: missingVariables(a.content, a.variables),
     usedVariables: variablesIn(a.content),
     fields: fieldsIn(a.content),
@@ -751,7 +765,10 @@ export async function listOutboxOn(
   return rows<OutboxMessage>(
     q,
     `select o.id, o.agreement_id, a.title as agreement_title, c.name as client_name, o.recipient_id, o.kind,
-       o.to_name, o.to_email, o.subject, o.body, o.link_path, o.created_at, o.handled_at, o.handled_how,
+       o.to_name, o.to_email, o.subject, o.body,
+       -- A colleague's own link to sign in Spector is theirs alone: nobody else is shown it.
+       case when o.handled_how = 'in_app' and o.handled_by is distinct from auth.uid() then null else o.link_path end as link_path,
+       o.created_at, o.handled_at, o.handled_how,
        coalesce(nullif(p.display_name, ''), p.email) as handled_by_name
      from public.agreement_outbox o
      join public.agreements a on a.id = o.agreement_id and a.workspace_id = o.workspace_id and a.deleted_at is null

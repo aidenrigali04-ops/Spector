@@ -27,7 +27,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-const { NotificationsRow } = await import("./notifications");
+const { NotificationsRow, noticeBy, noticeText } = await import("./notifications");
 
 const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "kind"> & { actor: string }): Notice => {
   const shown = {
@@ -41,6 +41,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     deadline: null,
     event: null,
     stage: null,
+    agreement: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -309,5 +310,18 @@ describe("Notifications for a visitor", () => {
     await settle();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(row()).toBeNull();
+  });
+});
+
+describe("a turn to sign", () => {
+  const turn = (agreement: Notice["agreement"], count = 1) =>
+    notice({ actor: "u-sam", kind: "sign", count, agreement, href: "/agreements/a1" });
+
+  it("says who asked, or who signed just before, and what to do", () => {
+    const asked = turn({ title: "Engagement letter", role: "signer", after: null });
+    expect(`${noticeBy(asked)} ${noticeText(asked)}`).toBe("Sam Reyes asked you to sign Engagement letter");
+    const after = turn({ title: "Engagement letter", role: "approver", after: "Ada Moss" });
+    expect(`${noticeBy(after)} ${noticeText(after)}`).toBe("Ada Moss signed Engagement letter. It's your turn to approve");
+    expect(noticeText(turn(null, 2))).toBe("asked you to sign 2 agreements");
   });
 });

@@ -379,6 +379,20 @@ function Title({ agreement: a }: { agreement: AgreementDetail }) {
   );
 }
 
+/** Who else waits on the lawyer whose turn it is: those signing with them, then those whose links open after. */
+export function turnNote(me: NonNullable<AgreementDetail["me"]>): string {
+  const list = (people: string[]) => names(people.map((name) => ({ name })));
+  const all = me.alongside.length === 1 ? "you both" : "you all";
+  const alongside = me.alongside.length > 0 ? `${list(me.alongside)} ${me.alongside.length === 1 ? "is" : "are"} signing too.` : "";
+  if (me.after.length > 0) {
+    const links = me.after.length === 1 ? "gets the link" : "get their links";
+    return alongside
+      ? `${alongside} ${list(me.after)} ${links} once ${all} have.`
+      : `${list(me.after)} ${links} after you.`;
+  }
+  return alongside ? `${alongside.slice(0, -1)}: it's complete once ${all} have.` : "You're the last one: it's complete once you have.";
+}
+
 function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDetail; timeZone: string; onFill: () => void }) {
   if (a.status !== "draft") {
     const me = a.me;
@@ -388,11 +402,7 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
         {open && me?.turn && me.link_path ? (
           <div className="mb-3 flex flex-col gap-2 rounded-md border border-cta-line bg-cta-soft px-3 py-2.5">
             <p className="text-sm font-medium text-ink">Waiting for you to {me.role === "approver" ? "approve" : "sign"}</p>
-            <p className="text-xs text-ink-2">
-              {me.after.length > 0
-                ? `${names(me.after.map((name) => ({ name })))} ${me.after.length === 1 ? "gets the link" : "get their links"} after you.`
-                : "You're the last one: it's complete once you have."}
-            </p>
+            <p className="text-xs text-ink-2">{turnNote(me)}</p>
             <SignNow me={me} size="sm" />
           </div>
         ) : open && me && me.status === "pending" && me.ahead.length > 0 ? (
@@ -492,7 +502,13 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
           <Switch checked={a.signing_order} onCheckedChange={(on) => run("set_agreement_signing_order", { on })} aria-label="Sign in order" />
         </label>
       ) : (
-        <p className="text-xs text-muted">{a.signing_order ? "Recipients sign in this order." : "Recipients can sign in any order."}</p>
+        <p className="text-xs text-muted">
+          {!a.signing_order
+            ? "Recipients can sign in any order."
+            : new Set(a.recipients.map((r) => r.signing_order)).size < a.recipients.length
+              ? "Recipients sign in this order; the same number signs together."
+              : "Recipients sign in this order."}
+        </p>
       )}
       <ol className="flex flex-col gap-2">
         {a.recipients.map((r, i) => {
@@ -500,7 +516,7 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
           const c = RECIPIENT_COLORS[r.color % RECIPIENT_COLORS.length]!;
           return (
             <li key={r.id} className="flex items-start gap-3 rounded-md border border-line p-3" style={{ borderLeft: `3px solid ${c.edge}` }}>
-              {a.signing_order ? <span className="mt-1 w-4 text-xs text-muted tabular-nums">{i + 1}</span> : null}
+              {a.signing_order ? <span className="mt-1 w-4 text-xs text-muted tabular-nums">{draft ? i + 1 : r.signing_order}</span> : null}
               <RecipientDot r={r} />
               <div className="min-w-0 flex-1">
                 <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-ink">

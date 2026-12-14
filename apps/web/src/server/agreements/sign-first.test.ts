@@ -34,6 +34,7 @@ const { runAgreementAction } = await import("./run");
 const { agreementAction } = await import("@/app/(paper)/(app)/agreements/actions");
 const { finishSigning } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
 const { signingView } = await import("./signing");
+const { inbox } = await import("@/server/notifications");
 type Detail = import("./queries").AgreementDetail;
 
 const ENGAGEMENT = "a9ee0000-0000-4000-8000-000000000001";
@@ -186,6 +187,30 @@ describe("a member's own turn", () => {
       ok: false,
       error: "conflict",
       message: "You aren't one of the people who sign it.",
+    });
+  });
+});
+
+describe("someone else sends it to a lawyer who signs", () => {
+  it("tells them it's their turn, keeps their link theirs alone, and says who signs with them", async () => {
+    const id = await readyDraft();
+    await agreementAction("set_agreement_signing_order", { agreement_id: id, on: false });
+    as("dana");
+    await agreementAction("send_agreement", { agreement_id: id });
+
+    // Dana sees Sam signs in Spector, with nothing to pass on and no link to copy.
+    const sams = (await detail(id)).outbox.find((m) => m.to_name === "Sam Reyes");
+    expect(sams).toMatchObject({ handled_how: "in_app", link_path: null });
+
+    as("sam");
+    const a = await detail(id);
+    expect(a.me).toMatchObject({ turn: true, link_path: expect.stringMatching(/^\/sign\//), alongside: ["Marcus Hale"], after: [] });
+    expect(a.outbox.find((m) => m.to_name === "Sam Reyes")?.link_path).toBe(a.me!.link_path);
+    const notices = await inbox({ unread: true });
+    expect(notices.find((n) => n.kind === "sign")).toMatchObject({
+      actorName: "Dana Okafor",
+      agreement: { title: a.title, role: "signer", after: null },
+      href: `/agreements/${id}`,
     });
   });
 });

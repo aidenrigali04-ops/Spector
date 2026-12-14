@@ -42,8 +42,15 @@ export function mailtoFor(m: Pick<OutboxMessage, "to_email" | "subject" | "body"
   return `mailto:${to}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(body)}`;
 }
 
-/** Copy the link, open it in the mail app, or say it went: each recorded. */
-export function MessageActions({ message: m, size = "sm" }: { message: OutboxMessage; size?: "xs" | "sm" }) {
+/**
+ * Copy the link, open it in the mail app, or say it went: each recorded. Nothing for someone who signs in Spector:
+ * there's nothing to pass on, and their link is theirs alone.
+ */
+export function MessageActions(props: { message: OutboxMessage; size?: "xs" | "sm" }) {
+  return props.message.handled_how === "in_app" ? null : <PassOnActions {...props} />;
+}
+
+function PassOnActions({ message: m, size = "sm" }: { message: OutboxMessage; size?: "xs" | "sm" }) {
   const router = useRouter();
   const { notify } = useShell();
   const [busy, start] = useTransition();
