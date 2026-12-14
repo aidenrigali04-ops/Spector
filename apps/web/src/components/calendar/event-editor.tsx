@@ -312,16 +312,25 @@ function When({
   };
   return (
     <div className="grid gap-2">
+      {/* One line, as Google Calendar's: the kit's Input is full width, so each sits in a box its size. */}
       <div className="flex flex-wrap items-center gap-2">
-        <Input type="date" aria-label="Start date" className="w-auto" value={form.startDay} onChange={(e) => moveStart(e.target.value, form.startTime)} {...shared} />
+        <div className="w-40">
+          <Input type="date" aria-label="Start date" value={form.startDay} onChange={(e) => moveStart(e.target.value, form.startTime)} {...shared} />
+        </div>
         {form.allDay ? null : (
-          <Input type="time" step={900} aria-label="Start time" className="w-auto" value={form.startTime} onChange={(e) => moveStart(form.startDay, e.target.value)} {...shared} />
+          <div className="w-32">
+            <Input type="time" step={900} aria-label="Start time" value={form.startTime} onChange={(e) => moveStart(form.startDay, e.target.value)} {...shared} />
+          </div>
         )}
         <span className="text-sm text-ink-2">to</span>
         {form.allDay ? null : (
-          <Input type="time" step={900} aria-label="End time" className="w-auto" value={form.endTime} onChange={(e) => set({ endTime: e.target.value })} {...shared} />
+          <div className="w-32">
+            <Input type="time" step={900} aria-label="End time" value={form.endTime} onChange={(e) => set({ endTime: e.target.value })} {...shared} />
+          </div>
         )}
-        <Input type="date" aria-label="End date" className="w-auto" value={form.endDay} onChange={(e) => set({ endDay: e.target.value })} {...shared} />
+        <div className="w-40">
+          <Input type="date" aria-label="End date" value={form.endDay} onChange={(e) => set({ endDay: e.target.value })} {...shared} />
+        </div>
       </div>
       {note ? (
         <p id={noteId} className="flex items-start gap-1.5 text-xs text-danger">
