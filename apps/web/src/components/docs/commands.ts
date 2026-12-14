@@ -1,6 +1,7 @@
 import { STYLE_SIZES, stepFontSize, type NamedStyle, type ShortcutId } from "@spector/core/docs";
 import { getMarkRange, type Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
+import type { ChipAttrs } from "./chips";
 import { DEFAULT_LINE_SPACING, lineSpacingOf, type LineSpacing } from "./extensions/line-spacing";
 import { paragraphStyleOf } from "./extensions/named-style";
 import { isPainting } from "./extensions/paint-format";
@@ -30,6 +31,8 @@ export interface DocUi {
   openReplace: () => void;
   /** Opens Tools > Word count (⌘⇧C). */
   openWordCount: () => void;
+  /** Opens what a person, client, matter or document chip names, in the preview panel (a date chip opens its own picker). */
+  openChip: (chip: ChipAttrs) => void;
 }
 
 /**

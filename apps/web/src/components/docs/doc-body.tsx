@@ -13,10 +13,13 @@ import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { clsx } from "clsx";
 import { memo, useEffect, useRef, useState } from "react";
+import { ChipDatePicker } from "./chip-date";
+import { ChipMenu, ChipMenuStore, fetchChipRecords } from "./chip-menu";
 import { runCommand, type DocUi } from "./commands";
 import { FindHighlight } from "./extensions/find-highlight";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
 import { LineSpacingExtension } from "./extensions/line-spacing";
+import { DocChips } from "./extensions/mention";
 import { NamedStyle } from "./extensions/named-style";
 import { isPainting, PaintFormat } from "./extensions/paint-format";
 import { DocShortcuts } from "./extensions/shortcuts";
@@ -26,8 +29,8 @@ import { detectPlatform } from "./platform";
  * The text of a document: Tiptap 3 with StarterKit (headings, lists, bold, italic, underline, links,
  * undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font, size,
  * color), highlight, alignment, checklists, superscript and subscript, plus three of our own (indent,
- * line spacing, Title and Subtitle), paint format and find's highlights. Keys come from the one
- * shortcut table. This is the only module that makes an editor, and the editor loads it on its route
+ * line spacing, Title and Subtitle), paint format, find's highlights and smart chips (@, with its
+ * menu and a date chip's picker). Keys come from the one shortcut table. This is the only module that makes an editor, and the editor loads it on its route
  * alone (see doc-editor.tsx), so no other page carries Tiptap.
  */
 
@@ -103,7 +106,7 @@ export interface DocBodyProps {
   onReady: (editor: Editor | null) => void;
   /** The text changed: the document as it is now. */
   onChange: (doc: ProseMirrorNode) => void;
-  /** What the editor's keys may open around it (the link box). Read once: the page keeps it the same. */
+  /** What the editor's keys and chips may open around it (the link box, the preview). Read once: the page keeps it the same. */
   ui: DocUi;
   /** How wide the text is, in inches (the page setup's): indents keep half an inch of line within it. */
   textWidth: number;
@@ -111,12 +114,24 @@ export interface DocBodyProps {
 
 function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBodyProps) {
   const editableNow = useRef(editable);
+  // The @ menu, and the date chip whose picker is open (a new picker each time one opens).
+  const [chipMenu] = useState(() => new ChipMenuStore());
+  const [datePicker, setDatePicker] = useState<{ pos: number; key: number } | null>(null);
   const [extensions] = useState(() => [
     ...EXTENSIONS,
     Indent.configure({ types: BLOCKS }),
     DocShortcuts.configure({
       platform: detectPlatform(),
       run: (id, editor) => runCommand(id, editor, ui),
+    }),
+    DocChips({
+      // A date chip changes its date where it is, in text that can be edited; the rest open in the preview.
+      onOpen: (chip, pos, editor) => {
+        if (chip.kind !== "date") ui.openChip(chip);
+        else if (editor.isEditable) setDatePicker((p) => ({ pos, key: (p?.key ?? 0) + 1 }));
+      },
+      items: fetchChipRecords,
+      render: chipMenu.render,
     }),
   ]);
   const [editorProps] = useState(() => ({
@@ -163,7 +178,20 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
       editor.setEditable(editable, false);
   }, [editor, editable]);
 
-  return <EditorContent editor={editor} data-doc-text="" />;
+  return (
+    <>
+      <EditorContent editor={editor} data-doc-text="" />
+      <ChipMenu store={chipMenu} editor={editor} />
+      {editor && datePicker ? (
+        <ChipDatePicker
+          key={datePicker.key}
+          editor={editor}
+          pos={datePicker.pos}
+          onClose={() => setDatePicker(null)}
+        />
+      ) : null}
+    </>
+  );
 }
 
 export default memo(DocBody);

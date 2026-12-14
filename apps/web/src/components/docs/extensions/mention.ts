@@ -3,7 +3,7 @@ import type { Editor } from "@tiptap/core";
 import Mention from "@tiptap/extension-mention";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { SuggestionMatch, SuggestionOptions, Trigger } from "@tiptap/suggestion";
 import {
   chipAttrs,
@@ -19,8 +19,8 @@ import {
  * place in the document, so find never matches across one and Replace never removes one (text-index.ts
  * writes it as one stand-in character). It keeps `{ kind, id, label, date }` and nothing else. Typing @
  * opens the menu (chip-menu.tsx) by main's mention field's rules; a pick puts the chip in with a space
- * after it, as Google Docs does. A click on a chip, or Enter with it selected (an arrow key onto it
- * selects it), opens what it names. Backspace after a chip removes it whole.
+ * after it, as Google Docs does. A click on a chip (which leaves the caret beside it), or Enter with
+ * it selected (an arrow key onto it selects it), opens what it names. Backspace after a chip removes it whole.
  *
  * In the editor a chip is drawn as main's chip (components/ui/chip.tsx: the pill's hairline, surface and
  * muted icon) at the text's own height; copied, it's a plain span that a Docs document reads back as the
@@ -283,19 +283,39 @@ export function DocChips(hooks: ChipHooks) {
         new Plugin({
           key: new PluginKey("docChipOpen"),
           props: {
-            // A plain click opens it (and selects it, as ProseMirror does); a shift-click extends the selection.
-            handleClickOn: (_view, _pos, node, nodePos, event, direct) => {
-              if (!direct || node.type.name !== this.name) return false;
-              if (
-                event.button !== 0 ||
-                event.shiftKey ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.altKey
-              )
+            // A plain click opens it and leaves the caret beside it, on the side clicked, as Google Docs
+            // does: typing next never replaces the chip. (ProseMirror selects a chip as the button goes
+            // down and runs no click handler for a plain click, so the click is read here, on the chip
+            // that's selected.) A shift-click extends the selection instead.
+            handleDOMEvents: {
+              click: (view, event) => {
+                if (
+                  event.button !== 0 ||
+                  event.shiftKey ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.altKey
+                )
+                  return false;
+                const { selection } = view.state;
+                if (!(selection instanceof NodeSelection) || selection.node.type.name !== this.name)
+                  return false;
+                const dom = view.nodeDOM(selection.from);
+                if (
+                  !(dom instanceof Element) ||
+                  !(event.target instanceof Node) ||
+                  !dom.contains(event.target)
+                )
+                  return false;
+                const box = dom.getBoundingClientRect();
+                const after = event.clientX >= box.left + box.width / 2;
+                const caret = after ? selection.to : selection.from;
+                view.dispatch(
+                  view.state.tr.setSelection(TextSelection.create(view.state.doc, caret)),
+                );
+                open(this.editor, selection.node, selection.from);
                 return false;
-              open(this.editor, node, nodePos);
-              return false;
+              },
             },
           },
         }),
