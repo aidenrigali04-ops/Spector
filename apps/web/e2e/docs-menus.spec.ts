@@ -323,6 +323,69 @@ test.describe("the menus, as Dana Okafor", () => {
     expect((pasted as { marks?: unknown }).marks).toBeUndefined();
   });
 
+  test("Edit > Copy and Edit > Paste work through the menu, formatting kept", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const id = await make("menu clipboard", {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Bold words", marks: [{ type: "bold" }] } as TestDocContent,
+          ],
+        },
+        { type: "paragraph", content: [{ type: "text", text: "Pasted here:" }] },
+      ],
+    });
+    await openDocument(page, id);
+
+    // Nothing selected: nothing to copy.
+    await caretAfter(page, "Pasted here:");
+    await trigger(page, "Edit").click();
+    await expect(item(page, "Copy")).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+
+    await block(page, "Bold words").click({ clickCount: 3 });
+    await trigger(page, "Edit").click();
+    await item(page, "Copy").click();
+    await expect(openMenu(page, "Edit")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await caretAfter(page, "Pasted here:");
+    await page.keyboard.type(" ");
+    await trigger(page, "Edit").click();
+    await item(page, "Paste").click();
+    await expect(body(page).locator("strong", { hasText: "Bold words" })).toHaveCount(2);
+    await saved(page);
+    const stored = nodesOf((await documentContent(id)) as TestDocContent);
+    const bold = stored.filter(
+      (n) =>
+        n.text === "Bold words" &&
+        ((n as { marks?: { type: string }[] }).marks ?? []).some((m) => m.type === "bold"),
+    );
+    expect(bold).toHaveLength(2);
+  });
+
+  test("Insert > Smart chips types an @ and opens the chip menu", async ({ page }) => {
+    const id = await make("smart chips", lines("Signed by"));
+    await openDocument(page, id);
+
+    await caretAfter(page, "Signed by");
+    await trigger(page, "Insert").click();
+    await item(page, "Smart chips").click();
+    const chipMenu = page.getByRole("listbox", { name: "Smart chips" });
+    await expect(chipMenu).toBeVisible();
+    await expect(block(page, "Signed by")).toHaveText("Signed by @");
+    // The text has the keyboard: typing narrows the menu, as after a typed @.
+    await page.keyboard.type("Dana");
+    await expect(chipMenu.getByRole("option", { name: /^Dana Okafor/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(chipMenu).toHaveCount(0);
+  });
+
   test("a page break pushes the next line to the next page, and survives a reload", async ({
     page,
   }) => {
