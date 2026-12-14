@@ -270,6 +270,8 @@ export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | 
     in_app: boolean;
     /** They can sign or approve right now: their link is open and it's their turn (private.agreement_can_act). */
     turn: boolean;
+    /** Their link asks for an access code before it opens (never the code itself). */
+    access_code: boolean;
   })[];
   /** The reader's own place on it, when they sign or approve it. */
   me: MyPlace | null;
@@ -362,6 +364,7 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
       `select r.id, r.name, r.email, r.role, r.status, r.signing_order, r.color, r.role_key, r.person_id, r.viewed_at, r.completed_at,
          r.decline_reason,
          r.id in (select private.agreement_in_app_recipients($1)) as in_app,
+         r.id in (select private.agreement_coded_recipients($1)) as access_code,
          private.agreement_can_act(ag, r) as turn
        from public.agreement_recipients r join public.agreements ag on ag.id = r.agreement_id
        where r.agreement_id = $1 order by r.signing_order, r.created_at, r.id`,
@@ -901,6 +904,17 @@ export async function startInPersonOn(
   if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
   if (!UUID.test(input.recipient_id)) throw new AgreementNotFound("recipient");
   return call<InPersonSitting>(q, "public.agreement_start_in_person($1, $2)", [input.agreement_id, input.recipient_id]);
+}
+
+/** Sets, changes or (with null) removes a recipient's access code; the code is never read back. */
+export async function setAccessCodeOn(
+  q: Queryable,
+  _reader: AgreementReader,
+  input: { agreement_id: string; recipient_id: string; code: string | null },
+): Promise<{ recipient_id: string; access_code: boolean }> {
+  if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
+  if (!UUID.test(input.recipient_id)) throw new AgreementNotFound("recipient");
+  return call(q, "public.set_agreement_access_code($1, $2, $3)", [input.agreement_id, input.recipient_id, input.code]);
 }
 
 /** Takes an agreement back to a draft: what was signed is cleared and every link stops working. */

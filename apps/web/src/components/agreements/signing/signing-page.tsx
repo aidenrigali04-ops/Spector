@@ -115,6 +115,12 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
     startFinish(async () => {
       const r = await finishSigning(token, values, consent);
       if (!r.ok) {
+        // The access code entered here has run out (or was changed): the page asks for it again (and what was filled
+        // in is filled again after).
+        if (r.error === "locked") {
+          router.refresh();
+          return;
+        }
         setError(r.message);
         return;
       }
@@ -570,6 +576,11 @@ function DeclineDialog({ token, firm, onClose }: { token: string; firm: string; 
     start(async () => {
       const r = await declineSigning(token, reason);
       if (!r.ok) {
+        // The access code entered here has run out: closing refreshes the page, which asks for it again.
+        if (r.error === "locked") {
+          onClose(true);
+          return;
+        }
         setError(r.message);
         return;
       }

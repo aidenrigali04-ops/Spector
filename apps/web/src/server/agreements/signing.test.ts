@@ -26,14 +26,21 @@ vi.mock("@/lib/member", async (importActual) => {
   };
 });
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+// The browser's cookies, as the signing page's actions read and write them.
+const jar = new Map<string, { value: string; path?: string; httpOnly?: boolean; expires?: Date }>();
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "203.0.113.5, 10.0.0.1", "user-agent": "Vitest browser" }),
+  cookies: async () => ({
+    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)!.value } : undefined),
+    set: (name: string, value: string, opts: { path?: string; httpOnly?: boolean; expires?: Date }) => jar.set(name, { value, ...opts }),
+  }),
 }));
 
 const { runAgreementAction } = await import("./run");
 const { agreementAction, markOutboxHandled } = await import("@/app/(paper)/(app)/agreements/actions");
-const { declineSigning, finishSigning, signingPageOpened } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
-const { signingHost, signingView } = await import("./signing");
+const { declineSigning, enterAccessCode, finishSigning, signingPageOpened } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
+const { signingHost, signingLock, signingView } = await import("./signing");
+const { accessCookieName } = await import("./access-cookie");
 
 const ENGAGEMENT = "a9ee0000-0000-4000-8000-000000000001";
 const { dana, sam, priya } = SEED.people;
@@ -406,6 +413,53 @@ describe("after sending", () => {
     expect(await signingView(token)).toBeNull();
     expect(await signingHost(token)).toEqual({ name: "Sam Reyes", agreementId: id });
     expect(await signingHost("0".repeat(64))).toBeNull();
+  }, 30_000);
+
+  it("a lawyer puts an access code on a link (the chat only proposes it): the page asks for it, then this browser signs", async () => {
+    const id = await readyDraft();
+    const marcus = (await detail(id)).recipients.find((r) => r.name === "Marcus Hale")!;
+    const input = { agreement_id: id, recipient_id: marcus.id, code: "48 21 93" };
+    expect(await runAgreementAction("set_agreement_access_code", input, "chat")).toMatchObject({ ok: false, error: "approval_required" });
+    as("priya");
+    expect(await agreementAction("set_agreement_access_code", input)).toMatchObject({ ok: false, error: "forbidden" });
+    as("sam");
+    expect(await agreementAction("set_agreement_access_code", { ...input, code: "12" })).toMatchObject({
+      ok: false,
+      error: "invalid",
+      message: "An access code is 6 to 20 letters or digits.",
+    });
+    expect(await agreementAction("set_agreement_access_code", input)).toEqual({ ok: true, data: { recipient_id: marcus.id, access_code: true } });
+    await agreementAction("send_agreement", { agreement_id: id, remind_every_days: null });
+    const sent = await detail(id);
+    expect(sent.recipients.find((r) => r.id === marcus.id)).toMatchObject({ access_code: true });
+    const token = tokenOf(sent.outbox.find((m) => m.kind === "request" && m.to_name === "Marcus Hale")!.link_path);
+
+    member = null;
+    jar.clear();
+    // Nothing of the agreement without the code: the page knows to ask, and whom.
+    expect(await signingView(token)).toBeNull();
+    expect(await signingLock(token)).toEqual({ firm: "Marrow & Lisle LLP", name: "Marcus", locked_until: null, minutes_left: null, tries_left: 5 });
+    expect(await finishSigning(token, {}, true)).toMatchObject({ ok: false, error: "locked" });
+    expect(await enterAccessCode(token, "000000")).toEqual({ ok: false, message: "That code doesn't match. 4 tries left.", lockedMinutes: null });
+    expect(jar.size).toBe(0);
+    expect(await enterAccessCode(token, "482193")).toEqual({ ok: true });
+    // The key lives in a cookie of the link's own, sent only to its page, unreadable by scripts.
+    const cookie = jar.get(accessCookieName(token))!;
+    expect(cookie).toMatchObject({ path: `/sign/${token}`, httpOnly: true });
+    expect(cookie.value).toMatch(/^[0-9a-f]{64}$/);
+    expect(accessCookieName(token)).not.toContain(token.slice(0, 16));
+
+    await signingPageOpened(token);
+    const view = (await signingView(token, cookie.value))!;
+    expect(view.me.name).toBe("Marcus Hale");
+    expect(await finishSigning(token, fill(view.agreement.content, "client"), true)).toMatchObject({ ok: true });
+    as("sam");
+    const after = await detail(id);
+    expect(after.recipients.find((r) => r.id === marcus.id)).toMatchObject({ status: "signed" });
+    expect(after.events.filter((e) => e.kind === "verified")).toEqual([
+      expect.objectContaining({ ip: "203.0.113.5", actor_label: "Marcus Hale (marcus.hale@example.com)", details: { method: "access_code" } }),
+    ]);
+    expect(after.events.some((e) => e.kind === "viewed")).toBe(true);
   }, 30_000);
 
   it("leaves a completed agreement as the signed record: its copy is final, and it's duplicated to change it", async () => {
