@@ -85,6 +85,9 @@ begin
   if ag.status not in ('sent', 'viewed') then
     raise exception 'Only an agreement out for signature can be reminded.' using errcode = 'P0001', hint = 'agreement_not_open';
   end if;
+  if ag.expires_at is not null and ag.expires_at < now() then
+    raise exception 'This agreement has expired.' using errcode = 'P0001', hint = 'agreement_not_open';
+  end if;
   n := private.agreement_queue_reminders(ag, auth.uid());
   if n = 0 then
     raise exception 'Nobody is waiting to sign.' using errcode = 'P0001', hint = 'agreement_nobody_waiting';
@@ -108,6 +111,9 @@ begin
   if ag.status not in ('sent', 'viewed') then
     raise exception 'Only an agreement out for signature can be voided.' using errcode = 'P0001', hint = 'agreement_not_open';
   end if;
+  if ag.expires_at is not null and ag.expires_at < now() then
+    raise exception 'This agreement has expired: there''s nothing to void.' using errcode = 'P0001', hint = 'agreement_not_open';
+  end if;
   if why is null then
     raise exception 'Say why you''re voiding it.' using errcode = 'P0001', hint = 'agreement_reason';
   end if;
@@ -120,12 +126,13 @@ begin
   select ag.id, ag.workspace_id, x.id, 'voided', x.name, x.email, format('Withdrawn: %s', ag.title),
          format('%s has withdrawn %s. There''s nothing for you to sign.', coalesce(firm, 'The firm'), ag.title),
          (select o.link_path from public.agreement_outbox o
-          where o.recipient_id = x.id and o.kind = 'request' order by o.created_at desc limit 1),
+          where o.recipient_id = x.id and o.kind = 'request' and o.created_at >= ag.sent_at order by o.created_at desc limit 1),
          auth.uid()
   from public.agreement_recipients x
+  -- Sent a link this time round: a link passed on before a revert opens nothing now.
   where x.agreement_id = ag.id and exists (
     select 1 from public.agreement_outbox o
-    where o.recipient_id = x.id and o.kind in ('request', 'reminder') and o.handled_at is not null);
+    where o.recipient_id = x.id and o.kind in ('request', 'reminder') and o.handled_at is not null and o.created_at >= ag.sent_at);
   delete from public.agreement_outbox o
   where o.agreement_id = ag.id and o.kind in ('request', 'reminder') and o.handled_at is null;
   perform private.agreement_log(ag, 'voided', null, jsonb_build_object('reason', why));
@@ -211,6 +218,22 @@ end;
 $$;
 revoke all on function public.agreement_sweep() from public, anon;
 grant execute on function public.agreement_sweep() to authenticated, service_role;
+
+-- ───────────────────────────── expiry ─────────────────────────────
+-- However an agreement expires (the sweep, or a signer's link opened late), the messages nobody passed on go: their
+-- links open an expired agreement, so there's nothing left to send.
+create or replace function private.agreement_expired_outbox()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.agreement_outbox o
+  where o.agreement_id = new.id and o.kind in ('request', 'reminder') and o.handled_at is null;
+  return null;
+end;
+$$;
+revoke all on function private.agreement_expired_outbox() from public, anon, authenticated;
+create trigger agreements_expired_outbox after update of status on public.agreements
+  for each row when (new.status = 'expired' and old.status is distinct from 'expired')
+  execute function private.agreement_expired_outbox();
 
 -- ───────────────────────────── the firm's audit log ─────────────────────────────
 -- Voided and reverted reach it too, credited to whoever did them.

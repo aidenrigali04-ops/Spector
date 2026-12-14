@@ -241,6 +241,28 @@ describe("voiding", () => {
   });
 });
 
+describe("past its date, and after a revert", () => {
+  it("an agreement past its date isn't reminded or voided, and expiring it drops what nobody passed on", async () => {
+    const ag = await sent(SAM, { passOn: false });
+    await db.query("update public.agreements set expires_at = now() - interval '1 minute' where id = $1", [ag]);
+    expect(await refused(remind(SAM, ag))).toMatchObject({ hint: "agreement_not_open", message: "This agreement has expired." });
+    expect((await refused(voidIt(SAM, ag, "Late"))).hint).toBe("agreement_not_open");
+    expect(await outbox(ag, "request")).toHaveLength(1);
+    await sweep(SAM);
+    expect(await status(ag)).toBe("expired");
+    expect(await outbox(ag, "request")).toEqual([]);
+  });
+
+  it("voiding after a revert and a fresh send tells only those sent a link this time", async () => {
+    const ag = await sent(SAM, { order: false });
+    await revert(SAM, ag);
+    await asUser(SAM, (tx) => tx.query("select public.send_agreement($1)", [ag]));
+    // Nothing from this round was passed on: nobody holds a working link, so nobody is told.
+    await voidIt(SAM, ag, "Wrong client");
+    expect(await outbox(ag, "voided")).toEqual([]);
+  });
+});
+
 describe("reverting to a draft", () => {
   it("clears what was signed and every link, so it can be changed and sent again", async () => {
     const ag = await sent(SAM);

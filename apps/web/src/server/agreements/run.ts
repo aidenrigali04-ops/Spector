@@ -155,17 +155,28 @@ export async function runAgreementAction<N extends AgreementActionName>(
   }
   const handler = HANDLERS[name] as (q: Queryable, r: AgreementReader, i: unknown) => Promise<unknown>;
   // A read sees agreements as they stand now: what's past its date expired, the reminders due queued.
-  const sweep = AGREEMENT_ACTIONS[name].effect === "read";
+  if (AGREEMENT_ACTIONS[name].effect === "read") await sweepAgreements();
   try {
-    const data = await asViewer(async (q, viewer) => {
-      if (sweep) await sweepAgreementsOn(q);
-      return handler(q, viewer, parsed.value);
-    });
+    const data = await asViewer((q, viewer) => handler(q, viewer, parsed.value));
     return { ok: true, data: data ?? null };
   } catch (err) {
     unstable_rethrow(err);
     const refusal = refusalOf(err);
     if (refusal.error === "failed") console.error(`[spector] The agreement action ${name} failed`, err);
     return { ok: false, ...refusal };
+  }
+}
+
+/**
+ * Expires what's past its date and queues the reminders that have come due, for what the signed-in member can see:
+ * pages run it before they read. Its own short transaction, so its row locks end here; a failure is logged, never
+ * the page's.
+ */
+export async function sweepAgreements(): Promise<void> {
+  try {
+    await asViewer((q) => sweepAgreementsOn(q));
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[spector] The agreements sweep failed", err);
   }
 }

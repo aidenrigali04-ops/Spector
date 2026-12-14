@@ -721,19 +721,11 @@ export async function revertAgreementOn(q: Queryable, _reader: AgreementReader, 
 
 /**
  * What a page load does before it reads, with no scheduler to do it: agreements past their date expire, and due
- * reminders go in the outbox. Behind a savepoint, so a failure here never stops the page.
+ * reminders go in the outbox. Run in its own transaction (`sweepAgreements` in run.ts), so a failure or a held lock
+ * never touches the page's own reads.
  */
 export async function sweepAgreementsOn(q: Queryable): Promise<{ expired: number; reminded: number }> {
-  await q.query("savepoint agreement_sweep");
-  try {
-    const done = await call<{ expired: number; reminded: number }>(q, "public.agreement_sweep()");
-    await q.query("release savepoint agreement_sweep");
-    return done;
-  } catch (err) {
-    await q.query("rollback to savepoint agreement_sweep");
-    console.error("[spector] The agreements sweep failed", err);
-    return { expired: 0, reminded: 0 };
-  }
+  return call<{ expired: number; reminded: number }>(q, "public.agreement_sweep()");
 }
 
 /**

@@ -280,6 +280,20 @@ describe("after sending", () => {
     expect(await signingView(tokenOf(request.link_path))).toBeNull();
     expect(await runAgreementAction("get_signed_copy", { agreement_id: id })).toMatchObject({ ok: false, error: "conflict" });
 
+    // Changed and sent again: the copy and audit trail fingerprint this round's text, not the first one's.
+    await agreementAction("set_agreement_variables", { agreement_id: id, values: { "Fee.Retainer": "$7,500" } });
+    await agreementAction("send_agreement", { agreement_id: id });
+    const { asViewer } = await import("../sql");
+    const { signedCopyOn } = await import("./queries");
+    const { latestRound } = await import("@/components/agreements/signed-copy");
+    const again = (await asViewer((q, v) => signedCopyOn(q, v, id)))!;
+    const firstSent = again.agreement.events.find((e) => e.kind === "sent")!.details.hash;
+    expect(latestRound(again.agreement).sentHash).toBe(again.agreement.content_hash);
+    expect(latestRound(again.agreement).sentHash).not.toBe(firstSent);
+    expect(latestRound(again.agreement).round[0]!.kind).toBe("sent");
+    expect(again.sent.variables["Fee.Retainer"]).toBe("$7,500");
+    expect(await agreementAction("revert_agreement", { agreement_id: id })).toEqual({ ok: true, data: null });
+
     as("priya");
     const copy = await agreementAction("duplicate_agreement", { agreement_id: id });
     expect(copy).toMatchObject({ ok: true });

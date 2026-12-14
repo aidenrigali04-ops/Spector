@@ -20,9 +20,7 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
   const fields = fieldsIn(sent.content);
   const roleLabels = Object.fromEntries(fields.map((f) => [f.role, roleName(f.role)]));
   const values = Object.fromEntries(a.values.map((v) => [v.field_id, v as BodyValue]));
-  const sentEvent = a.events.find((e) => e.kind === "sent");
-  const completedEvent = a.events.find((e) => e.kind === "completed");
-  const sentHash = (completedEvent?.details.sent_hash ?? sentEvent?.details.hash) as string | undefined;
+  const { round, sentHash } = latestRound(a);
   const at = (iso: string | null) => (iso ? stampText(iso, timeZone) : "—");
 
   return (
@@ -111,7 +109,7 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
         <h3 className="mt-6 text-sm font-semibold text-ink">Recipients</h3>
         <ul className="mt-2 flex flex-col divide-y divide-line border-y border-line">
           {a.recipients.map((r) => {
-            const done = [...a.events].reverse().find((e) => e.recipient_id === r.id && (e.kind === "signed" || e.kind === "approved" || e.kind === "declined"));
+            const done = [...round].reverse().find((e) => e.recipient_id === r.id && (e.kind === "signed" || e.kind === "approved" || e.kind === "declined"));
             const signature = a.values.find((v) => v.recipient_id === r.id && v.kind === "signature");
             return (
               <li key={r.id} className="grid gap-x-6 gap-y-1 py-3 text-sm break-inside-avoid sm:grid-cols-[1fr_auto]">
@@ -166,6 +164,19 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
       </section>
     </div>
   );
+}
+
+/**
+ * The trail since the agreement was last sent (a revert and a fresh send start it over; the full trail keeps what
+ * came before), and the fingerprint of the text as sent this time.
+ */
+export function latestRound(a: Pick<SignedCopyData["agreement"], "events" | "status" | "content_hash">) {
+  const lastSent = a.events.map((e) => e.kind).lastIndexOf("sent");
+  const round = lastSent < 0 ? a.events : a.events.slice(lastSent);
+  // Until it completes, the agreement's fingerprint is the sent text's; once complete, the completed step keeps it.
+  const sentHash =
+    a.status === "completed" ? (round.find((e) => e.kind === "completed")?.details.sent_hash as string | undefined) : a.content_hash;
+  return { round, sentHash: sentHash ?? null };
 }
 
 function recipientStatus(status: string): string {

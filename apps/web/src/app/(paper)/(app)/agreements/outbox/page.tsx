@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { OutboxPage, OutboxPageSkeleton } from "@/components/agreements/outbox-page";
-import { listOutboxOn, sweepAgreementsOn } from "@/server/agreements/queries";
+import { listOutboxOn } from "@/server/agreements/queries";
+import { sweepAgreements } from "@/server/agreements/run";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Outbox · Agreements" };
@@ -21,13 +22,14 @@ export default function AgreementsOutboxPage({ searchParams }: PageProps<"/agree
 
 async function Loader({ searchParams }: Pick<PageProps<"/agreements/outbox">, "searchParams">) {
   const all = (await searchParams).show === "all";
+  // Due reminders land here: sweep first.
+  await sweepAgreements();
   let loaded;
   try {
-    loaded = await asViewer(async (q, v) => {
-      // Due reminders land here: sweep first.
-      await sweepAgreementsOn(q);
-      return { messages: await listOutboxOn(q, v, { waiting_only: !all, limit: 200 }), timeZone: v.firm.timezone };
-    });
+    loaded = await asViewer(async (q, v) => ({
+      messages: await listOutboxOn(q, v, { waiting_only: !all, limit: 200 }),
+      timeZone: v.firm.timezone,
+    }));
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load the agreements outbox:", error);
