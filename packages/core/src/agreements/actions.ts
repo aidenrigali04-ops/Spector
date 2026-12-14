@@ -8,7 +8,7 @@
 import { z } from "zod";
 
 import { ROLE_KEY } from "./body";
-import { FIELD_KINDS } from "./fields";
+import { FIELD_KINDS, MAX_CHOICE_LENGTH, MAX_CHOICES } from "./fields";
 import { CLAUSE_CATEGORIES, TEMPLATE_CATEGORIES, templateRoles } from "./library";
 import { DEFAULT_EXPIRES_IN_DAYS, DEFAULT_REMIND_EVERY_DAYS } from "./send";
 import { DEFAULT_REPORT_PERIOD, REPORT_PERIODS } from "./report";
@@ -223,7 +223,7 @@ export const AGREEMENT_ACTIONS = {
   write_agreement_body: {
     title: "Write the text",
     description:
-      "Replace a draft's whole text. Write it as markup: '# ' a title, '## ' a heading, '- ' a bullet ('1. ' numbered; two spaces in for a list inside an item), **bold**, a blank line between paragraphs, {{Group.Key}} for a variable the record fills (Client.Name, Contact.Name, Matter.Name, Lawyer.Name, Firm.Name, Fee.Retainer, Fee.HourlyRate, Engagement.Scope, Agreement.Date…) and [[kind:party]] or [[kind:party:Label]] for a field a party fills (add ? after the kind for an optional field, ! for a required checkbox) (kinds: signature, initials, date, name, email, text, checkbox, dropdown; parties as the recipients sign: client, firm, party_a, party_b).",
+      "Replace a draft's whole text. Write it as markup: '# ' a title, '## ' a heading, '- ' a bullet ('1. ' numbered; two spaces in for a list inside an item), **bold**, a blank line between paragraphs, {{Group.Key}} for a variable the record fills (Client.Name, Contact.Name, Matter.Name, Lawyer.Name, Firm.Name, Fee.Retainer, Fee.HourlyRate, Engagement.Scope, Agreement.Date…) and [[kind:party]] or [[kind:party:Label]] for a field a party fills (add ? after the kind for an optional field, ! for a required checkbox; a dropdown's choices after =, split by |, as [[dropdown:client:Billing=Monthly|Quarterly]]) (kinds: signature, initials, date, name, email, text, checkbox, dropdown; parties as the recipients sign: client, firm, party_a, party_b).",
     effect: "write",
     approval: "none",
     input: z.object({ agreement_id: id, markup: z.string().trim().min(1).max(100_000) }),
@@ -243,7 +243,7 @@ export const AGREEMENT_ACTIONS = {
   add_agreement_field: {
     title: "Place a field",
     description:
-      "Put a field a party fills (a signature, initials, the date they sign…) on its own line in a draft: after the first paragraph or heading whose text contains `after`, or at the end.",
+      "Put a field a party fills (a signature, initials, the date they sign…) on its own line in a draft: after the first paragraph or heading whose text contains `after`, or at the end. A dropdown offers `choices` (without them, Option 1 and Option 2).",
     effect: "write",
     approval: "none",
     input: z.object({
@@ -253,6 +253,7 @@ export const AGREEMENT_ACTIONS = {
       label: z.string().trim().min(1).max(80).optional(),
       required: z.boolean().optional(),
       after: z.string().trim().min(1).max(200).optional(),
+      choices: z.array(z.string().trim().min(1).max(MAX_CHOICE_LENGTH)).min(1).max(MAX_CHOICES).optional(),
     }),
   },
   set_agreement_signing_order: {

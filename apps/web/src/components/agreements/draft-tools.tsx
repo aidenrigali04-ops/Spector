@@ -6,6 +6,7 @@ import {
   RECIPIENT_COLORS,
   VARIABLES,
   fieldsIn,
+  newFieldAttrs,
   type FieldKind,
   type PMDoc,
 } from "@spector/core/agreements";
@@ -35,12 +36,14 @@ import {
 import { useState } from "react";
 import { Button, Callout, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Select, Switch, Tip } from "../ui";
 import { ClausePicker, SaveAsClause } from "./clause-tools";
+import { DropdownChoices } from "./dropdown-choices";
 import { FIELD_DRAG_TYPE, roleName, type Party } from "./parties";
 
 /*
  * The tools around a draft's text: the toolbar over the page (styles, lists, undo, variables) and the Fields panel
  * beside it, PandaDoc's Fillable fields: pick who fills it, then click a field to put it at the caret or drag it
- * onto the text. A selected field's settings (who fills it, required, its label) are edited there too.
+ * onto the text. A selected field's settings (who fills it, required, its label, a dropdown's choices) are edited
+ * there too.
  */
 
 export const FIELD_ICON: Record<FieldKind, typeof Signature> = {
@@ -60,7 +63,7 @@ export function insertFieldAt(editor: Editor, kind: FieldKind, role: string) {
   editor
     .chain()
     .focus()
-    .insertContent({ type: "agreementField", attrs: { id: newFieldId(kind, role), kind, role, required: kind !== "checkbox", label: null } })
+    .insertContent({ type: "agreementField", attrs: newFieldAttrs(kind, role, newFieldId(kind, role)) })
     .run();
 }
 
@@ -68,7 +71,10 @@ export function insertFieldAt(editor: Editor, kind: FieldKind, role: string) {
 function selectedField(editor: Editor | null) {
   const sel = editor?.state.selection;
   if (!(sel instanceof NodeSelection) || sel.node.type.name !== "agreementField") return null;
-  return { pos: sel.from, attrs: sel.node.attrs as { id: string | null; kind: FieldKind; role: string; required: boolean; label: string | null } };
+  return {
+    pos: sel.from,
+    attrs: sel.node.attrs as { id: string | null; kind: FieldKind; role: string; required: boolean; label: string | null; choices: string[] | null },
+  };
 }
 
 export function FieldsPanel({ editor, parties, doc }: { editor: Editor | null; parties: Party[]; doc: PMDoc }) {
@@ -204,6 +210,9 @@ function SelectedField({
           />
         )}
       </Field>
+      {field.attrs.kind === "dropdown" ? (
+        <DropdownChoices key={field.attrs.id ?? field.pos} choices={field.attrs.choices} onChange={(choices) => set({ choices })} />
+      ) : null}
       <label className="flex items-center justify-between text-sm text-ink-2">
         Required to finish
         <Switch checked={field.attrs.required} onCheckedChange={(required) => set({ required })} aria-label="Required to finish" />

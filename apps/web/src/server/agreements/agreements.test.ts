@@ -261,6 +261,44 @@ describe("the text", () => {
     expect(await saveAgreementBody(SEED_AGREEMENTS.ndaWalledDraft, JSON.stringify({ type: "doc", content: [] }), "x")).toMatchObject({ ok: false, error: "not_found" });
   });
 
+  it("lets the chat give a dropdown its choices, in markup or when it places one", async () => {
+    as("sam");
+    const made = (await runAgreementAction("create_agreement", {
+      template_id: "a9ee0000-0000-4000-8000-000000000005",
+      client_id: SEED.clients.bellhaven,
+      title: "Mutual NDA · billing choices",
+    })) as { data: { agreement_id: string } };
+    const id = made.data.agreement_id;
+    expect(
+      await runAgreementAction(
+        "write_agreement_body",
+        { agreement_id: id, markup: "# Fees\n\nBilled [[dropdown:party_a:Billing=Monthly|Quarterly|monthly]].\n\n[[signature:party_a]]" },
+        "chat",
+      ),
+    ).toMatchObject({ ok: true, data: { fields: 2 } });
+    expect(
+      await runAgreementAction("add_agreement_field", { agreement_id: id, kind: "dropdown", party: "party_b", label: "Venue", choices: ["Boston", "New York"] }, "chat"),
+    ).toMatchObject({ ok: true });
+    expect(await runAgreementAction("add_agreement_field", { agreement_id: id, kind: "dropdown", party: "party_b", label: "Copies" }, "chat")).toMatchObject({ ok: true });
+    // More than a dropdown holds is refused before it reaches the text.
+    expect(
+      await runAgreementAction(
+        "add_agreement_field",
+        { agreement_id: id, kind: "dropdown", party: "party_b", choices: Array.from({ length: 26 }, (_, n) => `Choice ${n}`) },
+        "chat",
+      ),
+    ).toMatchObject({ ok: false, error: "invalid" });
+
+    const got = (await runAgreementAction("get_agreement", { agreement_id: id })) as {
+      data: { fields: { kind: string; label: string | null; choices: string[] | null }[] };
+    };
+    expect(got.data.fields.filter((f) => f.kind === "dropdown").map((f) => [f.label, f.choices])).toEqual([
+      ["Billing", ["Monthly", "Quarterly"]],
+      ["Venue", ["Boston", "New York"]],
+      ["Copies", ["Option 1", "Option 2"]],
+    ]);
+  });
+
   it("lets the chat write a draft from markup, add a passage after a heading and place a field", async () => {
     as("sam");
     const made = (await runAgreementAction("create_agreement", {

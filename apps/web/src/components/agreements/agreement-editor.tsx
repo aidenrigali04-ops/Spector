@@ -1,6 +1,6 @@
 "use client";
 
-import { FIELD_KINDS, VARIABLE_KEY, type FieldKind, type PMDoc, type VariableValues } from "@spector/core/agreements";
+import { cleanChoices, FIELD_KINDS, newFieldAttrs, VARIABLE_KEY, type FieldKind, type PMDoc, type VariableValues } from "@spector/core/agreements";
 import { mergeAttributes, Node, type Editor } from "@tiptap/core";
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type ReactNodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -57,6 +57,7 @@ function FieldView({ node, selected }: ReactNodeViewProps) {
         role={role}
         label={(node.attrs.label as string | null) ?? null}
         required={node.attrs.required !== false}
+        choices={(node.attrs.choices as string[] | null) ?? null}
         recipient={recipient}
         roleLabels={roleLabels}
       />
@@ -110,6 +111,8 @@ export const AgreementField = Node.create({
       role: { default: "client" },
       required: { default: true },
       label: { default: null },
+      /** A dropdown's choices; null for every other kind. */
+      choices: { default: null },
     };
   },
   parseHTML() {
@@ -121,7 +124,20 @@ export const AgreementField = Node.create({
           const kind = e.getAttribute("data-kind");
           if (!FIELD_KINDS.includes(kind as FieldKind)) return false;
           // A pasted field is a new one: the server gives it its own id.
-          return { id: null, kind, role: e.getAttribute("data-role") ?? "client", required: e.getAttribute("data-required") !== "false", label: e.getAttribute("data-label") };
+          let choices: string[] | null = null;
+          try {
+            choices = kind === "dropdown" ? cleanChoices(JSON.parse(e.getAttribute("data-choices") ?? "null")) : null;
+          } catch {
+            choices = null;
+          }
+          return {
+            id: null,
+            kind,
+            role: e.getAttribute("data-role") ?? "client",
+            required: e.getAttribute("data-required") !== "false",
+            label: e.getAttribute("data-label"),
+            choices,
+          };
         },
       },
     ];
@@ -135,6 +151,7 @@ export const AgreementField = Node.create({
         "data-role": node.attrs.role,
         "data-required": String(node.attrs.required !== false),
         ...(node.attrs.label ? { "data-label": node.attrs.label } : {}),
+        ...(node.attrs.choices ? { "data-choices": JSON.stringify(node.attrs.choices) } : {}),
       }),
       `[${node.attrs.label ?? node.attrs.kind}]`,
     ];
@@ -199,13 +216,10 @@ export default function AgreementEditor({ doc, facts, onChange, onReady }: Agree
         const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
         if (!at) return false;
         event.preventDefault();
-        const node = view.state.schema.nodes.agreementField!.create({
-          id: `${field.kind}-${field.role}-${Math.random().toString(36).slice(2, 8)}`,
-          kind: field.kind,
-          role: field.role,
-          required: field.kind !== "checkbox",
-          label: null,
-        });
+        const kind = field.kind as FieldKind;
+        const node = view.state.schema.nodes.agreementField!.create(
+          newFieldAttrs(kind, field.role, `${kind}-${field.role}-${Math.random().toString(36).slice(2, 8)}`),
+        );
         // Dropped where the pointer is, so already in view: no scroll, which would move the page under the app.
         view.dispatch(view.state.tr.insert(at.pos, node));
         view.focus();

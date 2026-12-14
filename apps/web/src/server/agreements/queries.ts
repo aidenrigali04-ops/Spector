@@ -678,10 +678,14 @@ export async function addAgreementFieldOn(
   q: Queryable,
   reader: AgreementReader,
   agreementId: string,
-  field: { kind: FieldKind; party: string; label?: string; required?: boolean; after?: string },
+  field: { kind: FieldKind; party: string; label?: string; required?: boolean; after?: string; choices?: string[] },
 ) {
   const a = await draftBodyFor(q, reader, agreementId);
-  const next = insertField(a.content, { kind: field.kind, role: field.party, label: field.label ?? null, required: field.required }, field.after);
+  const next = insertField(
+    a.content,
+    { kind: field.kind, role: field.party, label: field.label ?? null, required: field.required, choices: field.choices ?? null },
+    field.after,
+  );
   if (!next.found) throw new AgreementInvalid(`No paragraph or heading says “${field.after}”.`);
   return writeBody(q, reader, agreementId, next.doc, a.variables);
 }

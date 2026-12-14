@@ -11,7 +11,7 @@ import {
   type SigningValues,
 } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { ArrowDown, ChevronLeft, Ellipsis, PenLine, Printer, ShieldCheck, XCircle } from "lucide-react";
+import { ArrowDown, ChevronDown, ChevronLeft, Ellipsis, PenLine, Printer, ShieldCheck, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
@@ -190,7 +190,37 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
         </span>
       );
     }
-    // A line they type (a dropdown has no list of choices yet, so it's typed too).
+    if (f.kind === "dropdown" && f.choices) {
+      const chosen = typeof values[f.id] === "string" ? (values[f.id] as string) : "";
+      return (
+        <span className="relative my-1 inline-block align-middle">
+          <select
+            id={id}
+            disabled={!live}
+            value={chosen}
+            onChange={(e) => set(f.id, e.target.value || undefined)}
+            aria-label={`${label}${f.required ? ", required" : ""}`}
+            className={clsx(
+              "h-8 min-w-[180px] appearance-none rounded-sm border py-0 pr-8 pl-2 text-[14px] focus-visible:ring-2 focus-visible:outline-none disabled:opacity-80",
+              chosen ? "text-ink" : "",
+            )}
+            style={box}
+          >
+            {/* Until they choose, the label asks; optional ones can go back to no choice. */}
+            <option value="" disabled={f.required}>
+              {label}
+            </option>
+            {f.choices.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2" style={{ color: color.ink }} />
+        </span>
+      );
+    }
+    // A line they type (and a dropdown with no choices: an answer they type).
     return (
       <input
         id={id}

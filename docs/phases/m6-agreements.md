@@ -49,6 +49,7 @@ they were built in; the inventory above groups features by PandaDoc's screens, s
 | 8 | `agreements/slice8-reports` | Reports: sent, viewed, signed, time to sign, value, by owner and template; `agreement_report` | none |
 | 9 | `agreements/slice9-bulk-send` | Bulk send: one template to several clients; `create_agreements_for_clients` | none |
 | 10 | `agreements/slice10-chat-command` | `/send-for-signature` in a member's chat opens New agreement, filed under the chat's client and matter | none |
+| 11 | `agreements/slice11-dropdowns` | A dropdown's choices: written beside the text, picked from a list on the signing page, checked when signed; in markup and the chat's `add_agreement_field` | 20261224002700 |
 
 **Whose turn it is** has one rule, `private.agreement_can_act`: the agreement is open and not past its
 expiry, the person signs or approves, their link is open, and no one ahead of them in signing order is
@@ -61,9 +62,6 @@ all read it, and a trigger refuses to open anyone's link out of turn.
   The actions are ready for it.
 - Fee tables and a retainer request on the envelope (waits on M5 Invoicing's payments).
 - Forms (a public link anyone fills and signs).
-- Dropdown choices: the `dropdown` field exists but is typed like a text line. Choices want a `choices` attribute
-  on the field (body.ts, fields.ts, the editor's node and its field settings, markup), a select on the signing
-  page, and `public.agreement_sign` (only in 20261224002100) refusing a value that isn't one of them.
 - Email delivery: links go through the outbox, Copy link and mailto until an email service is added.
 - Binding an in-app signing link to the signed-in member: today the link is a bearer token, masked from
   colleagues in the outbox.
@@ -91,7 +89,8 @@ What PandaDoc has, sized, and the slice that builds it. *Later* means after this
 - Right panel tabs: Recipients, Fields, Variables, Settings, History. **M**
 - Recipients: signer, approver or CC; signing order on or off, drag to reorder; a colour each. **M**
 - Fields: Signature, Initials, Date signed, Name, Email, Text, Checkbox, Dropdown; each assigned to a
-  recipient and coloured as theirs; required or optional; click to place, drag to move. **L**
+  recipient and coloured as theirs; required or optional; click to place, drag to move. A dropdown's choices
+  (up to 25) are written in its settings: Enter adds one, ⌥↑ / ⌥↓ reorder, a repeat is flagged. **L**
 - Variables panel: every `[Client.Name]` token, filled or not, edited in place. **S**
 - Settings: expiry date, auto-reminders (first after, then every), message and subject. **S**
 - E-sign exclusion check, live, as a callout. **S**

@@ -11,12 +11,14 @@
  *   [[checkbox:client:Label text]]  a field with a label
  *   [[text?:firm:Note]]             `?` after the kind: optional; `!`: required. Without either, every field is
  *                                   required but a checkbox
+ *   [[dropdown:client:Billing=Monthly|Quarterly]]
+ *                                   a dropdown's choices after `=`, split by `|` (none: the signer types an answer)
  *
  * Blank lines separate paragraphs; a single line break inside a paragraph is a hard break. Field ids are
  * stable for a given body (the kind, role and how many came before), so the same template always places the
  * same fields. Markup has no empty paragraph: blank lines only separate.
  */
-import { FIELD_KINDS, type FieldKind } from "./fields";
+import { cleanChoices, FIELD_KINDS, type FieldKind } from "./fields";
 
 export type PMMark = { type: string; attrs?: Record<string, unknown> };
 export type PMNode = {
@@ -28,7 +30,7 @@ export type PMNode = {
 };
 export type PMDoc = { type: "doc"; content: PMNode[] };
 
-const TOKEN = /(\{\{[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*\}\}|\[\[[a-z]+[?!]?:[a-z][a-z0-9_]*(?::[^\]]{1,200})?\]\]|\*\*[^*]+\*\*)/g;
+const TOKEN = /(\{\{[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*\}\}|\[\[[a-z]+[?!]?:[a-z][a-z0-9_]*(?::[^\]]{1,2400})?\]\]|\*\*[^*]+\*\*)/g;
 
 export function markupToDoc(markup: string): PMDoc {
   const counter = new Map<string, number>();
@@ -53,6 +55,13 @@ export function markupToDoc(markup: string): PMDoc {
           out.push({ type: "text", text: part });
           continue;
         }
+        let labelText = label.length > 0 ? label.join(":") : null;
+        let choices: string[] | null = null;
+        const split = kind === "dropdown" && labelText !== null ? labelText.indexOf("=") : -1;
+        if (split >= 0) {
+          choices = cleanChoices(labelText!.slice(split + 1).split("|"));
+          labelText = labelText!.slice(0, split).trim() || null;
+        }
         out.push({
           type: "agreementField",
           attrs: {
@@ -60,7 +69,8 @@ export function markupToDoc(markup: string): PMDoc {
             kind,
             role,
             required: flag === "?" ? false : flag === "!" ? true : kind !== "checkbox",
-            label: label.length > 0 ? label.join(":") : null,
+            label: labelText,
+            ...(kind === "dropdown" ? { choices } : {}),
           },
         });
       } else if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
@@ -159,7 +169,14 @@ export function docToMarkup(doc: PMDoc): string {
         if (n.type === "hardBreak") return "\n";
         if (n.type === "agreementVariable") return `{{${String(n.attrs?.key ?? "")}}}`;
         if (n.type === "agreementField") {
-          const label = typeof n.attrs?.label === "string" && n.attrs.label ? `:${n.attrs.label}` : "";
+          const written = typeof n.attrs?.label === "string" ? n.attrs.label : "";
+          const choices = n.attrs?.kind === "dropdown" ? cleanChoices(n.attrs.choices) : null;
+          // A choice can't hold the `|` between choices or the `]` that closes the field; a dropdown's label, the `=`.
+          const label = choices
+            ? `:${written.replaceAll("=", "-")}=${choices.map((c) => c.replaceAll("|", "/").replaceAll("]", ")")).join("|")}`
+            : written
+              ? `:${written}`
+              : "";
           const usual = n.attrs?.kind !== "checkbox";
           const flag = typeof n.attrs?.required !== "boolean" || n.attrs.required === usual ? "" : n.attrs.required ? "!" : "?";
           return `[[${String(n.attrs?.kind)}${flag}:${String(n.attrs?.role)}${label}]]`;

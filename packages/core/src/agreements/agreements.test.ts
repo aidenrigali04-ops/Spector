@@ -55,8 +55,8 @@ describe("the template markup", () => {
     expect(doc.content[1]!.content!.map((n) => n.type)).toEqual(["text", "agreementVariable", "text", "hardBreak", "text"]);
     expect(doc.content[2]!.content![1]!.content![0]!.content![0]!.marks).toEqual([{ type: "bold" }]);
     expect(fieldsIn(doc)).toEqual([
-      { id: "signature-client-1", kind: "signature", role: "client", required: true, label: null },
-      { id: "checkbox-client-1", kind: "checkbox", role: "client", required: false, label: "I agree" },
+      { id: "signature-client-1", kind: "signature", role: "client", required: true, label: null, choices: null },
+      { id: "checkbox-client-1", kind: "checkbox", role: "client", required: false, label: "I agree", choices: null },
     ]);
   });
 
