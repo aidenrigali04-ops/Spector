@@ -77,19 +77,19 @@ Booking pages and portal sharing (Phase 3), the court-rule engine, time capture 
 **Files:**
 - Create: `supabase/migrations/20261223002600_calendar.sql`
 - Create: `packages/db/test/calendar.test.ts`
-- Modify: `packages/db/src/database.types.ts` (regenerated, if the types test asks)
+- Modify: `packages/db/test/team.test.ts` (the calendar list is a member's own, so it goes with them)
 
 **Interfaces:**
 - Produces `public.event_kind`: `meeting`, `hearing`, `deposition`, `deadline`, `consultation` and `out_of_office`. Tasks stay in `public.tasks` and are drawn from there.
 - Produces `public.events`:
   - The event: `id`, `workspace_id`, `kind`, `title` (1–300), `description` (≤ 10,000), `location` (≤ 500), `video_url` (≤ 2,000, `https:` only), `client_id`, `matter_id`.
-  - People and visibility: `organizer_id` (a member, default `auth.uid()`), `visibility` (`default` | `private`).
+  - People and visibility: `organizer_id` (a member when set, checked as `private.require_firm_member` does, so removing a member keeps their events), `visibility` (`default` | `private`).
   - Kind details: hearing fields `court`, `judge`, `courtroom`; deposition fields `deponent`, `court_reporter`.
   - Time: `all_day`; timed events have `starts_at` and `ends_at` (`timestamptz`); all-day events have `start_date` and `end_date` (`date`, end exclusive). `time_zone` is an IANA name.
   - Bookkeeping: `created_by`, `created_at`, `updated_at`, `deleted_at`, `deleted_by`.
   - Checks: exactly one pair of times is set, as `all_day` says; the end is after the start; a matter's event carries the matter's client.
 - Produces `public.calendar_list` (`user_id`, `workspace_id`, `calendar` text: `me`, `deadlines`, `tasks`, `member:<uuid>` or `matter:<uuid>`, `shown`, `color` (one of the palette's names), `position`), keyed on `(user_id, workspace_id, calendar)`.
-- Produces `public.busy_blocks(members uuid[], range_from timestamptz, range_to timestamptz)`, security definer. For those members' live events in the range that the caller can't read (private, or on a matter they can't open), it returns `(organizer_id, all_day, starts_at, ends_at, start_date, end_date)` and nothing else.
+- Produces `public.busy_blocks(ws uuid, members uuid[], range_from timestamptz, range_to timestamptz)`, security definer. For those members' live events in the range that the caller can't read (private, or on a matter they can't open), it returns `(organizer_id, all_day, starts_at, ends_at, start_date, end_date)` and nothing else.
 - RLS on `events`:
   - Read: members of the firm, when the event is theirs, or is neither private nor on a matter they can't open (`private.can_read_matter`).
   - Insert: as yourself only, onto a matter you can open.
