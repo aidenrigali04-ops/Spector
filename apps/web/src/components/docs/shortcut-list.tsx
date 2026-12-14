@@ -8,9 +8,9 @@ import { Dialog, FOCUS_RING, Kbd } from "../ui";
 import { usePlatform } from "./platform";
 
 /*
- * Help > Keyboard shortcuts (⌘/ on a Mac, Ctrl+/ elsewhere): every command with keys, from the one table,
- * grouped as Google Docs groups them, with a search field that keeps those whose name holds what's typed
- * ("indent" finds both indents).
+ * Help > Keyboard shortcuts (⌘/ on a Mac, Ctrl+/ elsewhere): every command with keys, from the one
+ * table, grouped as Google Docs groups them, with a search field that keeps those whose name holds
+ * what's typed ("indent" finds both indents).
  */
 
 export function ShortcutList({

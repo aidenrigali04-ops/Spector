@@ -16,18 +16,19 @@ import { paragraphStyleOf } from "./extensions/named-style";
 import { isPainting } from "./extensions/paint-format";
 
 /*
- * What the editor can do, by the ids in @spector/core's shortcut table: the toolbar, the key handler
- * and the menus (Task 8) all call these, so a command does the same thing whichever way it's asked
- * for. Commands work on the editor's selection and never move the keyboard: whoever asked decides
- * where focus goes next (the toolbar keeps it, a menu gives it back to the text).
+ * What the editor can do, by the ids in @spector/core's shortcut table: the toolbar, the key
+ * handler and the menus (Task 8) all call these, so a command does the same thing whichever way
+ * it's asked for. Commands work on the editor's selection and never move the keyboard: whoever
+ * asked decides where focus goes next (the toolbar keeps it, a menu gives it back to the text).
  *
  * - runCommand(id, editor, ui): does it; false when there's no such command or it can't run now.
  * - runFromKeys(id, editor, ui): the same for a key press, except the keys the browser does itself
  *   (⌘C, ⌘X, ⌘V, ⌘⇧V, ⌘A), which ProseMirror's own clipboard and selection handling take.
  * - isActive(id, editor, ui): whether a toggle (Bold, Checklist, Heading 1, Show ruler…) is on.
- * - isEnabled(id, editor, ui): whether it can run (nothing to undo; a document that can't be edited).
- * - The valued controls (font, size, colors, style, spacing, link) have their own setters and readers
- *   below, which the menus' submenus call too.
+ * - isEnabled(id, editor, ui): whether it can run (nothing to undo; a document that can't be
+ *   edited).
+ * - The valued controls (font, size, colors, style, spacing, link) have their own setters and
+ *   readers below, which the menus' submenus call too.
  */
 
 /** What a command may ask of the screen around the editor. */
@@ -92,11 +93,14 @@ export interface DocCommand {
   isEnabled?: (editor: Editor, ui?: DocUi) => boolean;
   /** False for one that doesn't change the document (Print): it works when the document can't be edited. */
   edits?: boolean;
-  /** Its keys are the browser's own (⌘C, ⌘V, ⌘A): a key press is left to the browser and ProseMirror. */
+  /**
+   * Its keys are the browser's own (⌘C, ⌘V, ⌘A): a key press is left to the browser and
+   * ProseMirror.
+   */
   browserKeys?: boolean;
   /**
-   * False when `isActive` lights the toolbar's button but the menu item isn't a check (Insert > Link
-   * opens the link box, on a link or not).
+   * False when `isActive` lights the toolbar's button but the menu item isn't a check (Insert >
+   * Link opens the link box, on a link or not).
    */
   menuCheck?: false;
 }
@@ -392,7 +396,10 @@ function insertToday(editor: Editor): boolean {
   return insertChip(editor, { from, to }, chip);
 }
 
-/** Insert > Smart chips: an @, which opens the chip menu (after a space where a word ends, as the menu needs). */
+/**
+ * Insert > Smart chips: an @, which opens the chip menu (after a space where a word ends, as the
+ * menu needs).
+ */
 function typeAt(editor: Editor): boolean {
   const { $from } = editor.state.selection;
   const before = $from.parent.textBetween(Math.max(0, $from.parentOffset - 1), $from.parentOffset);

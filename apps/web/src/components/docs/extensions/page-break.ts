@@ -2,11 +2,12 @@ import { canInsertNode, isNodeSelection, Node } from "@tiptap/core";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 
 /*
- * Insert > Page break (⌘Enter): a block atom, `pageBreak`, that holds no text, so the body text, search
- * and find read nothing for it (find's lines are the text blocks on either side, never joined across it).
- * On the paged view it pushes what follows to the next page: page-break-fill.ts sizes it to the rest of
- * its page. In Pageless, or a window too narrow for the whole page, it's a dashed rule; printed, the page
- * breaks there (`break-after: page`). Copied, it's an empty div that a Docs document reads back as one.
+ * Insert > Page break (⌘Enter): a block atom, `pageBreak`, that holds no text, so the body text,
+ * search and find read nothing for it (find's lines are the text blocks on either side, never
+ * joined across it). On the paged view it pushes what follows to the next page: page-break-fill.ts
+ * sizes it to the rest of its page. In Pageless, or a window too narrow for the whole page, it's a
+ * dashed rule; printed, the page breaks there (`break-after: page`). Copied, it's an empty div that
+ * a Docs document reads back as one.
  */
 
 declare module "@tiptap/core" {

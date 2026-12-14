@@ -29,14 +29,13 @@ import { DocShortcuts } from "./extensions/shortcuts";
 import { detectPlatform } from "./platform";
 
 /*
- * The text of a document: Tiptap 3 with StarterKit (headings, lists, bold, italic, underline, links,
- * undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font, size,
- * color), highlight, alignment, checklists, superscript and subscript, plus three of our own (indent,
- * line spacing, Title and Subtitle), paint format, find's highlights, smart chips (@, with its
- * menu and a date chip's picker), page breaks and paste without formatting. Keys come from the one
- * shortcut table. This is the only module
- * that makes an editor, and the editor loads it on its route alone (see doc-editor.tsx), so no
- * other page carries Tiptap.
+ * The text of a document: Tiptap 3 with StarterKit (headings, lists, bold, italic, underline,
+ * links, undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font,
+ * size, color), highlight, alignment, checklists, superscript and subscript, plus three of our own
+ * (indent, line spacing, Title and Subtitle), paint format, find's highlights, smart chips (@, with
+ * its menu and a date chip's picker), page breaks and paste without formatting. Keys come from the
+ * one shortcut table. This is the only module that makes an editor, and the editor loads it on its
+ * route alone (see doc-editor.tsx), so no other page carries Tiptap.
  */
 
 const BLOCKS = ["paragraph", "heading"];
@@ -102,9 +101,9 @@ const TEXT = clsx(
   "[&_a]:text-cta-ink [&_a]:underline [&_hr]:my-6 [&_hr]:border-line-strong",
   // Find's matches, as Google Docs tints them: each one pale yellow, the current one amber.
   "[&_[data-find]]:rounded-[2px] [&_[data-find=match]]:bg-[#fcefb4] [&_[data-find=current]]:bg-[#f7c64a]",
-  // A page break: a dashed rule in Pageless (or a window too narrow for the whole page); on the paged
-  // view, the rest of its page (page-break-fill.ts), the next line at the top of the next page. Printed,
-  // the page breaks there.
+  // A page break: a dashed rule in Pageless (or a window too narrow for the whole page); on the
+  // paged view, the rest of its page (page-break-fill.ts), the next line at the top of the next
+  // page. Printed, the page breaks there.
   "[&_[data-page-break]]:my-6 [&_[data-page-break]]:h-0 [&_[data-page-break]]:border-t [&_[data-page-break]]:border-dashed [&_[data-page-break]]:border-line-ink",
   "[&_[data-page-break][data-fill]]:my-0 [&_[data-page-break][data-fill]]:border-0 [&_[data-page-break]+*]:mt-0",
   "[&_[data-page-break].ProseMirror-selectednode]:outline-2 [&_[data-page-break].ProseMirror-selectednode]:outline-offset-2 [&_[data-page-break].ProseMirror-selectednode]:outline-cta",

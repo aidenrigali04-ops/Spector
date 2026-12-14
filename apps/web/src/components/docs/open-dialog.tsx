@@ -7,9 +7,9 @@ import { Dialog } from "../ui";
 import { SearchList } from "./search-list";
 
 /*
- * File > Open (⌘O): the documents the person can open, the ones they opened last first, with a search
- * field over their titles, text and filing (POST /api/docs/recents, the Docs home's own query). Enter
- * or a click opens one here, in this tab.
+ * File > Open (⌘O): the documents the person can open, the ones they opened last first, with a
+ * search field over their titles, text and filing (POST /api/docs/recents, the Docs home's own
+ * query). Enter or a click opens one here, in this tab.
  */
 
 export function OpenDialog({

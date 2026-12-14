@@ -7,11 +7,12 @@ import { WHOLE_PAGE_WIDTH } from "./doc-page";
 import { PAGE_BREAK_INSERTED } from "./extensions/page-break";
 
 /*
- * A page break on the paged view pushes what follows to the next page, as in Google Docs: the text flows
- * on one long page with a dashed line where each page's text ends (doc-page.tsx), so each break is
- * sized to the rest of its page, in document order, whenever the text's height, the page or the zoom
- * changes. In Pageless, or a desk too narrow to draw the whole page, a break is its dashed rule (the
- * styles in doc-body.tsx). After a break goes in, the caret's new page is scrolled into the desk.
+ * A page break on the paged view pushes what follows to the next page, as in Google Docs: the text
+ * flows on one long page with a dashed line where each page's text ends (doc-page.tsx), so each
+ * break is sized to the rest of its page, in document order, whenever the text's height, the page
+ * or the zoom changes. In Pageless, or a desk too narrow to draw the whole page, a break is its
+ * dashed rule (the styles in doc-body.tsx). After a break goes in, the caret's new page is scrolled
+ * into the desk.
  */
 
 const BREAK = "[data-page-break]";

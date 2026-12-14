@@ -5,11 +5,12 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 
 /*
  * Paste without formatting (⌘⇧V, and Edit's item): the clipboard's text as plain paragraphs with no
- * marks at all, neither the copied text's nor the caret's, as one undo step. ProseMirror reads a paste
- * with Shift held (and `view.pasteText`) as plain text; this takes the marks off what it made, and leaves
- * the paste itself to ProseMirror, which keeps the caret in view. ⌘⇧V is the browser's own key, so the
- * browser pastes; where it doesn't (Safari, which has ⌥⇧⌘V), the text is read from the clipboard
- * instead, and a browser that won't allow that says which keys do (`refused`, as Edit's item does).
+ * marks at all, neither the copied text's nor the caret's, as one undo step. ProseMirror reads a
+ * paste with Shift held (and `view.pasteText`) as plain text; this takes the marks off what it
+ * made, and leaves the paste itself to ProseMirror, which keeps the caret in view. ⌘⇧V is the
+ * browser's own key, so the browser pastes; where it doesn't (Safari, which has ⌥⇧⌘V), the text is
+ * read from the clipboard instead, and a browser that won't allow that says which keys do
+ * (`refused`, as Edit's item does).
  */
 
 /** The same content with no marks on any of it. */

@@ -2,12 +2,12 @@ import { SHORTCUTS } from "@spector/core/docs";
 import type { ShortcutGroup } from "../shell/shortcuts";
 
 /*
- * A document's keys in the app's Keyboard shortcuts sheet (?), as main's rule asks: a key added to a page
- * is added there. Made from Docs' one shortcut table (every command with keys), so the sheet, the menus,
- * the shortcut list (⌘/) and the editor never disagree. Main's sheet writes keys as on a Mac and names
- * them for this computer (⌘ is Ctrl, ⌥ Alt, ⇧ Shift); where that doesn't give the table's own keys off a
- * Mac (Redo is Ctrl+Y, Strikethrough Alt+Shift+5), the item carries those too. Shown on a document's page
- * only, not the Docs home or the trash.
+ * A document's keys in the app's Keyboard shortcuts sheet (?), as main's rule asks: a key added to
+ * a page is added there. Made from Docs' one shortcut table (every command with keys), so the
+ * sheet, the menus, the shortcut list (⌘/) and the editor never disagree. Main's sheet writes keys
+ * as on a Mac and names them for this computer (⌘ is Ctrl, ⌥ Alt, ⇧ Shift); where that doesn't give
+ * the table's own keys off a Mac (Redo is Ctrl+Y, Strikethrough Alt+Shift+5), the item carries
+ * those too. Shown on a document's page only, not the Docs home or the trash.
  */
 
 const MAC_MODIFIERS = new Set(["⌘", "⌃", "⌥", "⇧"]);

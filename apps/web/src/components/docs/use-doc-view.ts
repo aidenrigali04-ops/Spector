@@ -7,11 +7,11 @@ import { usePersonSetting } from "./person-setting";
 
 /*
  * View's settings for a document: Show ruler, Show outline and the word count while typing, the
- * person's (kept in this browser); and Full screen, for this visit. Full screen hides the title bar,
- * the menus and the toolbar, and Escape brings them back: in the text, the editor's LastEscape does it
- * once nothing else in the editor wanted the key; elsewhere, the window listener here, unless a
- * dialog, a menu or a list has the key, or the shell's preview is open, whose own Escape closes it
- * first, so one Escape does one thing.
+ * person's (kept in this browser); and Full screen, for this visit. Full screen hides the title
+ * bar, the menus and the toolbar, and Escape brings them back: in the text, the editor's LastEscape
+ * does it once nothing else in the editor wanted the key; elsewhere, the window listener here,
+ * unless a dialog, a menu or a list has the key, or the shell's preview is open, whose own Escape
+ * closes it first, so one Escape does one thing.
  */
 
 export function useDocView(personId: string) {

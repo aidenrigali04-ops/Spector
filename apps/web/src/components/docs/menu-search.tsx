@@ -9,9 +9,10 @@ import { usePlatform } from "./platform";
 import { SearchList } from "./search-list";
 
 /*
- * Help > Search the menus (⌥/ on a Mac, Alt+/ elsewhere), Google Docs' way to find a command without
- * knowing its menu: every menu command, by its label, with the menus it's under and its keys; Enter
- * runs the current one, as its menu item would. One that can't run now is listed, dimmed.
+ * Help > Search the menus (⌥/ on a Mac, Alt+/ elsewhere), Google Docs' way to find a command
+ * without knowing its menu: every menu command, by its label, with the menus it's under and its
+ * keys; Enter runs the current one, as its menu item would. One that can't run now is listed,
+ * dimmed.
  */
 
 export function MenuSearch({

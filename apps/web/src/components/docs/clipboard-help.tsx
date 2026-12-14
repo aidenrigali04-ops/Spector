@@ -7,10 +7,10 @@ import type { ClipboardCommand } from "./commands";
 import { usePlatform } from "./platform";
 
 /*
- * The browser wouldn't let Edit's item use the clipboard (it asks first, or never allows it): as Google
- * Docs does, a small dialog says which keys do it instead, ⌘V on a Mac and Ctrl+V elsewhere. When it
- * was ⌘⇧V itself (a browser that doesn't paste on those keys, so the page reads the clipboard), the
- * keys that still work are ⌘V and then Clear formatting.
+ * The browser wouldn't let Edit's item use the clipboard (it asks first, or never allows it): as
+ * Google Docs does, a small dialog says which keys do it instead, ⌘V on a Mac and Ctrl+V elsewhere.
+ * When it was ⌘⇧V itself (a browser that doesn't paste on those keys, so the page reads the
+ * clipboard), the keys that still work are ⌘V and then Clear formatting.
  */
 
 const WHAT: Record<ClipboardCommand, string> = {

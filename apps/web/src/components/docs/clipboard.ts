@@ -1,11 +1,11 @@
 import type { Editor } from "@tiptap/core";
 
 /*
- * Edit > Cut, Copy, Paste and Paste without formatting, from the menu (their keys are the browser's own,
- * and ProseMirror's clipboard handling takes them). Cut and Copy write the selection as HTML and plain
- * text with the async clipboard, called inside the click as browsers ask; Paste reads it back and hands
- * it to the editor's own paste, so a menu paste is a ⌘V paste. A browser can refuse: each answers
- * "refused", and the page says which keys to use instead, as Google Docs does.
+ * Edit > Cut, Copy, Paste and Paste without formatting, from the menu (their keys are the browser's
+ * own, and ProseMirror's clipboard handling takes them). Cut and Copy write the selection as HTML
+ * and plain text with the async clipboard, called inside the click as browsers ask; Paste reads it
+ * back and hands it to the editor's own paste, so a menu paste is a ⌘V paste. A browser can refuse:
+ * each answers "refused", and the page says which keys to use instead, as Google Docs does.
  */
 
 export type ClipboardOutcome = "done" | "refused";
@@ -54,8 +54,8 @@ export async function pasteClipboard(editor: Editor): Promise<ClipboardOutcome> 
   }
   if (editor.isDestroyed || !editor.isEditable || (!html && !text)) return "done";
   // The editor's paste, as the browser's paste event gives it: rules, chips and links included. A
-  // browser that can't make one carrying the data (no DataTransfer, or one it drops) gets ProseMirror's
-  // paste of the same HTML or text instead.
+  // browser that can't make one carrying the data (no DataTransfer, or one it drops) gets
+  // ProseMirror's paste of the same HTML or text instead.
   let event: ClipboardEvent | null = null;
   try {
     const data = new DataTransfer();

@@ -8,8 +8,8 @@ import { scrollWithin } from "@/lib/scroll-within";
 /*
  * A search field over a list, as a WAI-ARIA combobox: the keyboard stays in the field while ↑ and ↓
  * move through the list (wrapping) and Enter picks the current one; the pointer picks with a click.
- * Help > Search the menus and File > Open are made of it. An option that can't be picked now stays in
- * the list, dimmed (aria-disabled), and Enter on it does nothing.
+ * Help > Search the menus and File > Open are made of it. An option that can't be picked now stays
+ * in the list, dimmed (aria-disabled), and Enter on it does nothing.
  */
 
 export interface SearchOption {

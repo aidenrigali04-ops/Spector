@@ -13,9 +13,9 @@ import { ShortcutList } from "./shortcut-list";
 
 /*
  * The dialogs File and Help open from inside a document (New document and Move, which are the
- * file-under dialog; Open; Keyboard shortcuts; Search the menus) and the Edit menu's clipboard help.
- * Each keeps its own open state here; the editor's `ui` opens them through the handle. Closing one
- * gives the keyboard back to the text.
+ * file-under dialog; Open; Keyboard shortcuts; Search the menus) and the Edit menu's clipboard
+ * help. Each keeps its own open state here; the editor's `ui` opens them through the handle.
+ * Closing one gives the keyboard back to the text.
  */
 
 export type DocDialog = "new" | "move" | "open" | "shortcuts" | "menuSearch";

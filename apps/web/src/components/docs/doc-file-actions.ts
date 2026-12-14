@@ -16,11 +16,11 @@ import type { DocFiling } from "./filing";
 /*
  * File's items that work on the document as a whole, from inside it, with the Docs home's calls,
  * messages and Undo (file-calls.ts). What was typed is saved first. A copy is made from what the
- * server has, so while the save is failing (the connection, too long, changed elsewhere) Make a copy
- * says so and makes none, rather than leave the latest changes out. Going to a new document or the
- * trash keeps any unsaved text in this tab, with its notice (doc-saves.ts). A new document or a copy
- * opens in this tab (router.push after the await: a new window opened then would be stopped as a
- * popup).
+ * server has, so while the save is failing (the connection, too long, changed elsewhere) Make a
+ * copy says so and makes none, rather than leave the latest changes out. Going to a new document or
+ * the trash keeps any unsaved text in this tab, with its notice (doc-saves.ts). A new document or a
+ * copy opens in this tab (router.push after the await: a new window opened then would be stopped as
+ * a popup).
  */
 
 /** This document's saves, as the File menu needs them. */
@@ -31,7 +31,9 @@ export interface FileSaves {
   tooLarge: boolean;
 }
 
-/** Why a copy made now would leave the latest changes out, in the save status's words; null if none. */
+/**
+ * Why a copy made now would leave the latest changes out, in the save status's words; null if none.
+ */
 export function unsavedForCopy(saves: FileSaves): string | null {
   if (!saves.dirty()) return null;
   if (saves.status === "error")

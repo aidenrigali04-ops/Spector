@@ -23,16 +23,16 @@ import { MENUBAR } from "./doc-page";
 import { usePlatform } from "./platform";
 
 /*
- * Google Docs' menus under the title: File, Edit, View, Insert, Format, Tools and Help, from the menu
- * model in @spector/core (menus.ts). Each item is a command from the one shortcut table, run through
- * runCommand, so a menu does what the toolbar and the keys do and shows the same keys.
+ * Google Docs' menus under the title: File, Edit, View, Insert, Format, Tools and Help, from the
+ * menu model in @spector/core (menus.ts). Each item is a command from the one shortcut table, run
+ * through runCommand, so a menu does what the toolbar and the keys do and shows the same keys.
  *
  * A WAI-ARIA menubar: one tab stop, ← and → between the menus, ↑ and ↓ along a menu's items, → and
  * Enter into a submenu, a letter to the next item that starts with it, and Escape back to the text.
  * Ctrl+⌥+a menu's letter on a Mac (Alt+ elsewhere) opens it, as in Google Docs; the letters are
  * underlined while the menus are worked from the keyboard. An item that can't run now stays in its
- * place, dimmed but still reached by the arrows (aria-disabled), as the APG asks; a toggle that's on
- * has its check. ⌥/ (Search the menus), ⌘/ (Keyboard shortcuts) and ⌘O (Open) work from anywhere
+ * place, dimmed but still reached by the arrows (aria-disabled), as the APG asks; a toggle that's
+ * on has its check. ⌥/ (Search the menus), ⌘/ (Keyboard shortcuts) and ⌘O (Open) work from anywhere
  * on the page; in the text the editor's own key handler has them first.
  */
 
@@ -111,7 +111,10 @@ export function DocMenubar({ editor, ui, active, onReturn }: DocMenubarProps) {
     return () => cancelAnimationFrame(frame);
   }, [value]);
 
-  /** Closed with nothing else taking the keyboard (a dialog, the title, the link box): back to the text. */
+  /**
+   * Closed with nothing else taking the keyboard (a dialog, the title, the link box): back to the
+   * text.
+   */
   const closeAutoFocus = (event: Event) => {
     event.preventDefault();
     requestAnimationFrame(() => {
