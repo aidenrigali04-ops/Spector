@@ -303,6 +303,18 @@ describe("a new document's styles", () => {
       ).id;
     const withStyles = await template("Styled letter", { headingNumbering: "legal", styles: own });
     const withAttrs = await template("Numbered letter", { headingNumbering: "legal" });
+    // A Spector starter, found by name: on a real Postgres every table is emptied before the file runs, the
+    // migration's starters too, so a stand-in with the same name takes its place.
+    await db.query(
+      `insert into public.document_templates (name, source, content, body_text)
+       select 'Mutual NDA', 'spector', '{"type":"doc","content":[{"type":"paragraph"}]}'::jsonb, 'Mutual NDA'
+       where not exists (select 1 from public.document_templates where source = 'spector' and name = 'Mutual NDA')`,
+    );
+    const spectorStarter = (
+      await one<{ id: string }>(
+        "select id from public.document_templates where source = 'spector' and name = 'Mutual NDA'",
+      )
+    ).id;
 
     await asUser(db, PRIYA, async (tx) => {
       expect(await stylesOf(await create(tx, withStyles), tx)).toEqual(own);
@@ -313,7 +325,7 @@ describe("a new document's styles", () => {
       );
       expect(numbered.attrs).toEqual({ headingNumbering: "legal", styles: firmStyles(22) });
       // A Spector starter has no styles of its own.
-      const starter = await create(tx, "d0c57a27-0000-4000-8000-000000000001");
+      const starter = await create(tx, spectorStarter);
       expect(await stylesOf(starter, tx)).toEqual(firmStyles(22));
     });
   });
