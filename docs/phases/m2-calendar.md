@@ -75,7 +75,7 @@ Booking pages and portal sharing (Phase 3), the court-rule engine, time capture 
 ### Task 1: Events in the database
 
 **Files:**
-- Create: `supabase/migrations/20261223002600_calendar.sql`
+- Create: `supabase/migrations/20261224000500_calendar.sql`
 - Create: `packages/db/test/calendar.test.ts`
 - Modify: `packages/db/test/team.test.ts` (the calendar list is a member's own, so it goes with them)
 
