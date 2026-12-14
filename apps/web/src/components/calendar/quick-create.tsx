@@ -50,6 +50,7 @@ export function QuickCreate({
   onMore,
   members,
   organizerId,
+  initialGuests = [],
 }: {
   draft: Draft | null;
   /** The draft's block on the grid: the popover opens beside it. */
@@ -63,13 +64,15 @@ export function QuickCreate({
   members: Named[];
   /** Who makes it: never their own guest. */
   organizerId: string;
+  /** Who it starts with as guests: Meet with's colleagues. */
+  initialGuests?: Named[];
 }) {
   const titleId = useId();
   const [kind, setKind] = useState<"meeting" | "deadline">("meeting");
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState("");
   const [matter, setMatter] = useState<FoundMatter | null>(null);
-  const [guests, setGuests] = useState<Guest[]>([]);
+  const [guests, setGuests] = useState<Guest[]>(() => initialGuests.map((m) => ({ id: m.id, name: m.name, response: "needs_action", note: null })));
   const [error, setError] = useState<{ field?: EventInputField; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   // A phone has no room beside a day column: it opens below the draft, where it can shift to stay on screen.

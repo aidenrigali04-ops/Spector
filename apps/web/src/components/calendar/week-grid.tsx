@@ -7,6 +7,7 @@ import {
   longDay,
   moveTimed,
   nowLine,
+  offHours,
   packAllDay,
   placeTimed,
   resizeTimed,
@@ -21,6 +22,7 @@ import {
   type CalendarColor,
   type CalendarId,
   type Placed,
+  type WorkingHours,
 } from "@spector/core";
 import { Check, Lock } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
@@ -87,6 +89,7 @@ export function WeekGrid({
   canMove,
   onMove,
   onEdit,
+  hours = null,
 }: {
   days: string[];
   today: string;
@@ -111,6 +114,8 @@ export function WeekGrid({
   onMove?: (event: WeekEvent, to: { startsAt: string; endsAt: string }) => void;
   /** A double-click on an event: its editor. */
   onEdit?: (event: WeekEvent) => void;
+  /** The person's working hours: the time outside them is shaded, as Google Calendar's is. */
+  hours?: WorkingHours | null;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const clock = useNow(now);
@@ -333,6 +338,17 @@ export function WeekGrid({
               onPointerUp={() => endDrag(day)}
               onPointerCancel={() => setDrag(null)}
             >
+              {hours
+                ? offHours(hours, day, timeZone).map((off) => (
+                    <div
+                      key={off.start}
+                      data-off-hours
+                      aria-hidden
+                      className="pointer-events-none absolute inset-x-0 bg-surface/70"
+                      style={{ top: px(off.start), height: px(off.end - off.start) }}
+                    />
+                  ))
+                : null}
               <div className="absolute inset-y-0 right-0.5 left-0 md:right-3">
                 {placeTimed(timed, day, timeZone).map((placed) => {
                   const item = timed.find((t) => t.id === placed.id)!;

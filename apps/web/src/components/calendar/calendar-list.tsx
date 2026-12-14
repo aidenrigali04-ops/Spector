@@ -2,16 +2,18 @@
 
 import { CALENDAR_COLORS, type CalendarColor, type CalendarId } from "@spector/core";
 import { Check, MoreHorizontal, Plus } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 import { Checkbox, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Popover } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import type { CalendarEntry } from "@/server/calendar/week";
+import type { CalendarEntry, Named } from "@/server/calendar/week";
 import type { FoundMatter } from "@/server/crm/matters";
 import { calendarColor, COLOR_NAMES } from "./kinds";
+import { MeetWith } from "./meet-with";
 
 /*
  * The calendars beside the grid, as Google Calendar lists them: yours, Deadlines and Tasks; the firm's people;
- * and the matters you add. A checkbox shows or hides each; its menu offers Display this only, Hide and a colour.
+ * and the matters you add. A checkbox shows or hides each; its menu offers Display this only, Hide and a colour, and
+ * on your own, your working hours.
  */
 
 export interface ListActions {
@@ -20,6 +22,15 @@ export interface ListActions {
   onColor: (id: CalendarId, color: CalendarColor) => void;
   onAddMatter: (matterId: string, name: string) => void;
   onRemoveMatter: (matterId: string) => void;
+  /** Your own calendar's menu opens your working hours. */
+  onWorkingHours?: () => void;
+}
+
+/** Who Meet with has picked, and how to pick or clear one; `shown` says whether their calendar was already on. */
+export interface MeetWithList {
+  meeting: Named[];
+  onPick: (member: Named, shown: boolean) => void;
+  onRemove: (member: Named) => void;
 }
 
 const GROUPS = [
@@ -28,28 +39,39 @@ const GROUPS = [
   { group: "matters", title: "Matters" },
 ] as const;
 
-export function CalendarList({ calendars, actions }: { calendars: CalendarEntry[]; actions: ListActions }) {
+export function CalendarList({ calendars, actions, meetWith }: { calendars: CalendarEntry[]; actions: ListActions; meetWith?: MeetWithList }) {
   return (
     <div className="grid gap-4">
       {GROUPS.map(({ group, title }) => {
         const entries = calendars.filter((c) => c.group === group);
         if (group === "firm" && entries.length === 0) return null;
+        const people = group === "firm" && meetWith ? entries.map((c) => ({ id: c.id.slice(7), name: c.name, shown: c.shown })) : null;
         return (
-          <section key={group} aria-label={title}>
-            <div className="flex h-7 items-center justify-between pl-2">
-              <h3 className="text-xs font-medium text-muted">{title}</h3>
-              {group === "matters" ? <AddMatter added={entries.map((e) => e.id.slice(7))} onAdd={actions.onAddMatter} /> : null}
-            </div>
-            {entries.length ? (
-              <ul className="mt-0.5">
-                {entries.map((c) => (
-                  <CalendarRow key={c.id} entry={c} actions={actions} />
-                ))}
-              </ul>
-            ) : group === "matters" ? (
-              <p className="px-2 py-1 text-xs text-muted">Add a matter to see its events beside yours.</p>
+          <Fragment key={group}>
+            {people && meetWith ? (
+              <MeetWith
+                members={people}
+                meeting={meetWith.meeting}
+                onPick={(m) => meetWith.onPick({ id: m.id, name: m.name }, people.find((p) => p.id === m.id)?.shown ?? false)}
+                onRemove={meetWith.onRemove}
+              />
             ) : null}
-          </section>
+            <section aria-label={title}>
+              <div className="flex h-7 items-center justify-between pl-2">
+                <h3 className="text-xs font-medium text-muted">{title}</h3>
+                {group === "matters" ? <AddMatter added={entries.map((e) => e.id.slice(7))} onAdd={actions.onAddMatter} /> : null}
+              </div>
+              {entries.length ? (
+                <ul className="mt-0.5">
+                  {entries.map((c) => (
+                    <CalendarRow key={c.id} entry={c} actions={actions} />
+                  ))}
+                </ul>
+              ) : group === "matters" ? (
+                <p className="px-2 py-1 text-xs text-muted">Add a matter to see its events beside yours.</p>
+              ) : null}
+            </section>
+          </Fragment>
         );
       })}
     </div>
@@ -84,6 +106,7 @@ function CalendarRow({ entry, actions }: { entry: CalendarEntry; actions: ListAc
           <MenuItem onSelect={() => actions.onOnly(entry.id)}>Display this only</MenuItem>
           {entry.shown ? <MenuItem onSelect={() => actions.onShown(entry.id, false)}>Hide</MenuItem> : null}
           {entry.group === "matters" ? <MenuItem onSelect={() => actions.onRemoveMatter(entry.id.slice(7))}>Remove from list</MenuItem> : null}
+          {entry.id === "me" && actions.onWorkingHours ? <MenuItem onSelect={actions.onWorkingHours}>Working hours</MenuItem> : null}
           <MenuSeparator />
           <div role="group" aria-label="Colour" className="grid grid-cols-8 gap-1 px-1.5 py-1.5">
             {CALENDAR_COLORS.map((color) => (

@@ -323,20 +323,27 @@ export const FIND_TIME_MAX = 20;
  * asked: what Find a time and Meet with lay out. Busy times are the events they organize or are invited to and
  * haven't declined, whoever can read them; anyone not in the firm is left out.
  */
-export async function findTime(day: string, members: string[]): Promise<{ ok: true; people: FindTimePerson[] } | { ok: false; message: string }> {
+export async function findTime(
+  day: string,
+  members: string[],
+  /** The event being edited: it isn't busy time against itself. */
+  except?: string,
+): Promise<{ ok: true; people: FindTimePerson[] } | { ok: false; message: string }> {
   if (!isCalendarDate(day)) return { ok: false, message: "Choose a day." };
   if (!Array.isArray(members) || members.some((m) => !EVENT_ID.safeParse(m).success)) return { ok: false, message: "Choose people from the firm." };
+  if (except !== undefined && !EVENT_ID.safeParse(except).success) return { ok: false, message: "That event can't be found." };
   const ids = [...new Set(members)];
   if (ids.length > FIND_TIME_MAX) return { ok: false, message: `Find a time for up to ${FIND_TIME_MAX} people at once.` };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     const range = rangeFor([day], viewer.firm.timezone);
     const [hours, busy] = await Promise.all([
       memberHours(q, viewer.firm.id, ids),
-      q.query<{ member_id: string; starts_at: string | Date; ends_at: string | Date; away: boolean }>("select * from public.member_busy($1, $2::uuid[], $3, $4)", [
+      q.query<{ member_id: string; starts_at: string | Date; ends_at: string | Date; away: boolean }>("select * from public.member_busy($1, $2::uuid[], $3, $4, $5)", [
         viewer.firm.id,
         ids,
         range.from,
         range.to,
+        except ?? null,
       ]),
     ]);
     return hours.map(({ id, name, ...h }) => ({

@@ -522,3 +522,55 @@ describe("the event editor's guests", () => {
     expect(document.querySelector('[aria-label="Guests"]')).toBeNull();
   });
 });
+
+describe("the event editor's Find a time", () => {
+  const [, PRIYA] = [U1, U2];
+  const NINE_TO_FIVE = { timeZone: NY, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" };
+  const tab = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("[role='tab']")].find((t) => t.textContent === name)!;
+  const choose = (el: HTMLElement) =>
+    act(async () => {
+      el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+  it("is a tab beside the details, there once the event has a guest", async () => {
+    mount(event);
+    expect(tab("Event details").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Find a time").disabled).toBe(true);
+    const box = field("Guests");
+    type(box, "pri");
+    act(() => box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    expect(tab("Find a time").disabled).toBe(false);
+  });
+
+  it("isn't offered for a deadline, an out of office, or someone else's event", () => {
+    mount({ ...event, kind: "out_of_office" });
+    expect(document.querySelector("[role='tab']")).toBeNull();
+    act(() => root?.unmount());
+    root = null;
+    mount({ ...event, canEdit: false });
+    expect(document.querySelector("[role='tab']")).toBeNull();
+  });
+
+  it("moves the event to a time picked in the columns and goes back to the details", async () => {
+    actions.findTime.mockResolvedValue({
+      ok: true,
+      people: [
+        { id: U1, name: "Dana Okafor", hours: NINE_TO_FIVE, busy: [] },
+        { id: PRIYA, name: "Priya Natarajan", hours: NINE_TO_FIVE, busy: [] },
+      ],
+    });
+    mount({ ...event, guests: [{ id: PRIYA, name: "Priya Natarajan", response: "yes", note: null }] });
+    await choose(tab("Find a time"));
+    expect(actions.findTime).toHaveBeenLastCalledWith("2026-12-16", [U1, PRIYA], "e1");
+    const column = document.querySelectorAll<HTMLElement>("[data-person-column]")[1]!;
+    await act(async () => {
+      column.dispatchEvent(new MouseEvent("click", { bubbles: true, clientY: 9.5 * 40 + 3 }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(tab("Event details").getAttribute("aria-selected")).toBe("true");
+    expect([field("Start time").value, field("End time").value]).toEqual(["09:30", "11:00"]);
+    actions.findTime.mockReset();
+    actions.findTime.mockImplementation(async () => ({ ok: true, people: [] }));
+  });
+});

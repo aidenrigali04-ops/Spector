@@ -320,8 +320,9 @@ grant execute on function public.member_hours(uuid, uuid[]) to authenticated, se
 
 -- When each named member is busy in a range: the events they organize or are a guest of and haven't declined.
 -- Deadlines are nobody's busy time. Times only, never what, except whether it's an out of office: that status is
--- meant for colleagues to see. Firm members only.
-create or replace function public.member_busy(ws uuid, members uuid[], range_from timestamptz, range_to timestamptz)
+-- meant for colleagues to see. Firm members only. Find a time names the event being edited as except_event, so the
+-- event isn't busy time against itself.
+create or replace function public.member_busy(ws uuid, members uuid[], range_from timestamptz, range_to timestamptz, except_event uuid default null)
 returns table (member_id uuid, starts_at timestamptz, ends_at timestamptz, away boolean)
 language sql stable security definer set search_path = '' as $$
   select x.member_id, lower(s.span), upper(s.span), e.kind = 'out_of_office'
@@ -338,6 +339,7 @@ language sql stable security definer set search_path = '' as $$
     and x.member_id = any (members)
     and e.deleted_at is null
     and e.kind <> 'deadline'
+    and e.id is distinct from except_event
     and case
       when e.all_day then e.start_date <= (range_to at time zone w.timezone)::date and e.end_date >= (range_from at time zone w.timezone)::date
       else e.starts_at < range_to and e.ends_at > range_from
@@ -346,8 +348,8 @@ language sql stable security definer set search_path = '' as $$
   order by 2, 1
   limit 5000;
 $$;
-revoke all on function public.member_busy(uuid, uuid[], timestamptz, timestamptz) from public, anon;
-grant execute on function public.member_busy(uuid, uuid[], timestamptz, timestamptz) to authenticated, service_role;
+revoke all on function public.member_busy(uuid, uuid[], timestamptz, timestamptz, uuid) from public, anon;
+grant execute on function public.member_busy(uuid, uuid[], timestamptz, timestamptz, uuid) to authenticated, service_role;
 
 -- ───────────────────────────── 5. invitations and answers in Notifications ─────────────────────────────
 alter table public.notifications

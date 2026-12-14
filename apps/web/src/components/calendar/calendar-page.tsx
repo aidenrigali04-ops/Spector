@@ -22,12 +22,13 @@ import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { ProductLogo } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
-import type { BusyBlock, CalendarEntry, CalendarWeek, WeekEvent, WeekTask } from "@/server/calendar/week";
-import { CalendarList, type ListActions } from "./calendar-list";
+import type { BusyBlock, CalendarEntry, CalendarWeek, Named, WeekEvent, WeekTask } from "@/server/calendar/week";
+import { CalendarList, type ListActions, type MeetWithList } from "./calendar-list";
 import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
 import { MiniMonth } from "./mini-month";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
+import { WorkingHoursDialog } from "./working-hours";
 import { WeekGrid } from "./week-grid";
 
 /*
@@ -83,6 +84,8 @@ export function CalendarView({
   const [ticked, setTicked] = useState<{ week: Promise<CalendarWeek | null>; done: Record<string, boolean> }>({ week, done: {} });
   const taskDone = ticked.week === week ? ticked.done : NO_TICKS;
   const [sheet, setSheet] = useState(false);
+  // Meet with: who's picked, and whether Meet with turned their calendar on (so clearing them turns it off again).
+  const [meeting, setMeeting] = useState<(Named & { showed: boolean })[]>([]);
   const days = weekDays(shownDate, CALENDAR_WEEK_START);
 
   const go = useCallback(
@@ -103,13 +106,13 @@ export function CalendarView({
       if (key === "t") go(today);
       else if (key === "j" || key === "ArrowRight") go(shiftWeek(shownDate, 1));
       else if (key === "k" || key === "ArrowLeft") go(shiftWeek(shownDate, -1));
-      else if (key === "c") router.push("/calendar/event/new");
+      else if (key === "c") router.push(newEventWith(meeting));
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, router, shownDate, today]);
+  }, [go, meeting, router, shownDate, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -124,6 +127,20 @@ export function CalendarView({
     onColor: (id, color) => change({ id, color }, () => setCalendarColor(id, color)),
     onAddMatter: (matterId) => change({ id: `matter:${matterId}`, shown: true }, () => addMatterCalendar(matterId)),
     onRemoveMatter: (matterId) => change({ id: `matter:${matterId}`, shown: false }, () => removeMatterCalendar(matterId)),
+  };
+
+  const meetWith: MeetWithList = {
+    meeting,
+    onPick: (m, shown) => {
+      if (meeting.some((x) => x.id === m.id)) return;
+      setMeeting((all) => [...all, { ...m, showed: !shown }]);
+      if (!shown) actions.onShown(`member:${m.id}`, true);
+    },
+    onRemove: (m) => {
+      const was = meeting.find((x) => x.id === m.id);
+      setMeeting((all) => all.filter((x) => x.id !== m.id));
+      if (was?.showed) actions.onShown(`member:${m.id}`, false);
+    },
   };
 
   const toggleTask = (task: WeekTask, done: boolean) => {
@@ -152,7 +169,7 @@ export function CalendarView({
         }}
       />
       <Suspense fallback={<ListSkeleton />}>
-        <ListFrom week={week} patches={patches} actions={actions} />
+        <ListFrom week={week} patches={patches} actions={actions} meetWith={meetWith} />
       </Suspense>
       <Link href="/calendar/trash" className="flex h-8 w-fit items-center gap-2 rounded-md px-2 text-sm text-ink-2 transition-colors hover:bg-surface hover:text-ink">
         <Trash2 aria-hidden className="size-4 text-icon" />
@@ -211,6 +228,7 @@ export function CalendarView({
             patches={patches}
             taskDone={taskDone}
             onToggleTask={toggleTask}
+            meeting={meeting}
             onShowDeadlines={() => actions.onShown("deadlines", true)}
             onRetry={() => startMove(() => router.refresh())}
           />
@@ -231,10 +249,35 @@ function applied(calendars: CalendarEntry[], patches: Patch[]): CalendarEntry[] 
   );
 }
 
-function ListFrom({ week, patches, actions }: { week: Promise<CalendarWeek | null>; patches: Patch[]; actions: ListActions }) {
+function ListFrom({ week, patches, actions, meetWith }: { week: Promise<CalendarWeek | null>; patches: Patch[]; actions: ListActions; meetWith: MeetWithList }) {
   const data = use(week);
+  const router = useRouter();
+  const { notify } = useShell();
+  // Counted, so each opening starts from the hours the week has now.
+  const [hours, setHours] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
   if (!data) return null;
-  return <CalendarList calendars={applied(data.calendars, patches)} actions={actions} />;
+  return (
+    <>
+      <CalendarList
+        calendars={applied(data.calendars, patches)}
+        actions={{ ...actions, onWorkingHours: () => setHours((h) => ({ n: h.n + 1, open: true })) }}
+        meetWith={meetWith}
+      />
+      <WorkingHoursDialog
+        key={hours.n}
+        open={hours.open}
+        onOpenChange={(open) => setHours((h) => ({ ...h, open }))}
+        hours={data.hours}
+        firmZone={data.timeZone}
+        day={data.today}
+        onSaved={() => {
+          setHours((h) => ({ ...h, open: false }));
+          notify("Working hours saved");
+          router.refresh();
+        }}
+      />
+    </>
+  );
 }
 
 function GridFrom({
@@ -248,6 +291,7 @@ function GridFrom({
   patches,
   taskDone,
   onToggleTask,
+  meeting,
   onShowDeadlines,
   onRetry,
 }: {
@@ -261,6 +305,8 @@ function GridFrom({
   patches: Patch[];
   taskDone: Record<string, boolean>;
   onToggleTask: (task: WeekTask, done: boolean) => void;
+  /** Meet with's colleagues: the next event made on the week starts with them as guests. */
+  meeting: Named[];
   onShowDeadlines: () => void;
   onRetry: () => void;
 }) {
@@ -423,6 +469,7 @@ function GridFrom({
         canMove={mine}
         onMove={move}
         onEdit={edit}
+        hours={data.hours}
       />
       <EventCard
         target={open}
@@ -450,6 +497,7 @@ function GridFrom({
         onMore={(fields) => router.push(newEventHref(fields))}
         members={calendars.filter((c) => c.group === "firm").map((c) => ({ id: c.id.slice(7), name: c.name }))}
         organizerId={viewerId}
+        initialGuests={meeting}
       />
     </div>
   );
@@ -473,6 +521,12 @@ function patched(events: WeekEvent[], edits: EventPatch[], viewerId: string): We
     }
     return list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e));
   }, events);
+}
+
+/** The full editor for a new event, with Meet with's colleagues as its guests. */
+function newEventWith(meeting: Named[]): string {
+  const params = new URLSearchParams(meeting.map((m) => ["guest", m.id]));
+  return meeting.length ? `/calendar/event/new?${params}` : "/calendar/event/new";
 }
 
 /** The full editor for a new event, filled in with what quick create had. */

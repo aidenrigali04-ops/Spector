@@ -565,6 +565,9 @@ Events get guests from the firm. A guest answers Yes, No or Maybe, with a note, 
 - *The seed adds its invitations after every event is in*, so Priya's out of office declines the one on her Friday with its message, the way it would in use.
 - *Busy time says which blocks are out of office* (`member_busy` returns `away`), and nothing else about them, so the editor can warn "Sam Reyes is out of office" rather than only "busy". Out of office is a status meant for colleagues, as Google shows it. Cost if wrong: one column.
 - *Quick create's guests go with More options* (`?guest=`, once each), and the editor keeps only firm members from them, never the organizer. A deadline has no Guests row; guests picked before switching to Deadline come back with Event.
+- *Working hours live in your own calendar's menu*, as Google keeps them under your calendar's settings. Off saves no days; turned back on, they start at 9 to 5 on weekdays. Saving with them on and no day picked asks for a day rather than turning them off unasked.
+- *Meet with lasts while the calendar is open*, and isn't saved. It remembers which calendars it turned on: clearing a chip hides only those, and a colleague's calendar that was already shown stays shown. The c key starts a new event with them as guests too.
+- *Find a time leaves out the event being edited* (`member_busy` takes `except_event`), so its own slot isn't busy against it. Its columns are on the firm's clock, like the week. A click picks a time at 15-minute steps; from the keyboard, the suggestions and the When fields do the same. No suggestion starts in the past, and picking a time for an all-day event makes it a timed one.
 
 ### Task 1: Guests, answers and hours in the database
 

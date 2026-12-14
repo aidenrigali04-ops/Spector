@@ -515,6 +515,19 @@ describe("people", () => {
     expect(await actions.findTime("nope", [sam])).toEqual({ ok: false, message: "Choose a day." });
   });
 
+  it("Find a time leaves out the event being edited", async () => {
+    const id = await created(lunch("Board prep", 16, { guestIds: [sam] }));
+    const day = addDays(today, 16);
+    const slot = timedAt(day, 14 * 60, 15 * 60, NY);
+    const busy = async (except?: string) => {
+      const r = except ? await actions.findTime(day, [sam], except) : await actions.findTime(day, [sam]);
+      return r.ok ? r.people[0]!.busy : null;
+    };
+    expect(await busy()).toContainEqual({ from: slot.startsAt, to: slot.endsAt, away: false });
+    expect(await busy(id)).not.toContainEqual({ from: slot.startsAt, to: slot.endsAt, away: false });
+    expect(await actions.findTime(day, [sam], "nope")).toEqual({ ok: false, message: "That event can't be found." });
+  });
+
   it("working hours save and come back with the week; a wrong one names its field", async () => {
     expect(await actions.saveWorkingHours({ timeZone: "America/Chicago", days: [1, 2, 3, 4], start: "08:00", end: "16:00" })).toEqual({ ok: true });
     expect((await weekOf(0)).hours).toEqual({ timeZone: "America/Chicago", days: [1, 2, 3, 4], start: "08:00", end: "16:00" });

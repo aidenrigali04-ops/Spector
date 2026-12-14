@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultHours, guestSummary, guestWarnings, hoursLabel, outsideHours, parseWorkingHours, responseLabel, suggestSlots, type WorkingHours } from "./people";
+import { defaultHours, guestSummary, guestWarnings, hoursLabel, offHours, outsideHours, slotLabel, spanOnDay, parseWorkingHours, responseLabel, suggestSlots, type WorkingHours } from "./people";
 
 const NY = defaultHours("America/New_York");
 const LONDON: WorkingHours = { timeZone: "Europe/London", days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" };
@@ -130,5 +130,67 @@ describe("guestWarnings", () => {
 
   it("says nothing of an event whose times don't read yet", () => {
     expect(guestWarnings({ event: { ...timed("10:00", "11:00"), startsAt: null }, people: [sam()] })).toEqual([]);
+  });
+});
+
+describe("offHours", () => {
+  const Z = "America/New_York";
+
+  it("is the day before 9 and after 5 on a working day, and all of a day off", () => {
+    expect(offHours(NY, "2026-12-15", Z)).toEqual([
+      { start: 0, end: 9 * 60 },
+      { start: 17 * 60, end: 24 * 60 },
+    ]);
+    expect(offHours(NY, "2026-12-19", Z)).toEqual([{ start: 0, end: 24 * 60 }]);
+  });
+
+  it("reads someone's hours on their own clock and draws them on the grid's", () => {
+    // London's 9 to 5 is 4 AM to noon in New York.
+    expect(offHours(LONDON, "2026-12-15", Z)).toEqual([
+      { start: 0, end: 4 * 60 },
+      { start: 12 * 60, end: 24 * 60 },
+    ]);
+    // Tokyo's 9 to 5 is 7 PM to 3 AM the night before in New York: its Monday starts on New York's Sunday evening,
+    // and its Friday ends early on New York's Friday.
+    expect(offHours(TOKYO, "2026-12-13", Z)).toEqual([{ start: 0, end: 19 * 60 }]);
+    expect(offHours(TOKYO, "2026-12-15", Z)).toEqual([{ start: 3 * 60, end: 19 * 60 }]);
+    expect(offHours(TOKYO, "2026-12-18", Z)).toEqual([{ start: 3 * 60, end: 24 * 60 }]);
+  });
+
+  it("shades nothing for someone who keeps no hours", () => {
+    expect(offHours({ ...NY, days: [] }, "2026-12-15", Z)).toEqual([]);
+  });
+
+  it("keeps to the clock across a change of clocks", () => {
+    // New York springs forward on Sunday, March 8; London not until the 29th, so that week it's 4 hours ahead.
+    expect(offHours({ ...NY, days: [0, 1, 2, 3, 4, 5, 6] }, "2026-03-08", Z)).toEqual([
+      { start: 0, end: 9 * 60 },
+      { start: 17 * 60, end: 24 * 60 },
+    ]);
+    expect(offHours(LONDON, "2026-03-09", Z)).toEqual([
+      { start: 0, end: 5 * 60 },
+      { start: 13 * 60, end: 24 * 60 },
+    ]);
+  });
+});
+
+describe("slotLabel", () => {
+  it("names a suggested slot by its day and times on the given clock", () => {
+    expect(slotLabel(ny("14:00"), ny("15:00"), "America/New_York")).toBe("Tue, Dec 15, 2 – 3 PM");
+    expect(slotLabel(ny("11:30"), ny("12:15"), "America/Chicago")).toBe("Tue, Dec 15, 10:30 – 11:15 AM");
+  });
+});
+
+describe("spanOnDay", () => {
+  const Z = "America/New_York";
+
+  it("places a time on a day's column, in minutes on its clock", () => {
+    expect(spanOnDay(ny("14:00"), ny("15:30"), "2026-12-15", Z)).toEqual({ start: 14 * 60, end: 15 * 60 + 30 });
+  });
+
+  it("cuts what runs past either midnight, and is nothing on another day", () => {
+    expect(spanOnDay(ny("22:00"), new Date(Date.parse(ny("22:00")) + 4 * 3_600_000).toISOString(), "2026-12-15", Z)).toEqual({ start: 22 * 60, end: 24 * 60 });
+    expect(spanOnDay(ny("22:00"), new Date(Date.parse(ny("22:00")) + 4 * 3_600_000).toISOString(), "2026-12-16", Z)).toEqual({ start: 0, end: 2 * 60 });
+    expect(spanOnDay(ny("14:00"), ny("15:00"), "2026-12-16", Z)).toBeNull();
   });
 });

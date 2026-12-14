@@ -1,5 +1,5 @@
 import { zonedParts, zonedTime } from "../crm/time";
-import { clockLabel, zoneCity } from "./format";
+import { clockLabel, timeRange, zoneCity } from "./format";
 
 /*
  * People on an event (M2, Slice 4a): guests' answers, working hours, and the free slots Find a time suggests.
@@ -73,6 +73,51 @@ export function outsideHours(h: WorkingHours, startsAt: string, endsAt: string):
   return minutesOf(start.time) < minutesOf(h.start) || endMinutes > minutesOf(h.end);
 }
 
+const nextDay = (date: string, n = 1) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * The minutes of `day`, on the grid's clock (`timeZone`), that fall outside someone's hours: from 0 to 1440, in order.
+ * Their hours are read on their own clock, so a colleague abroad works across the grid's midnight. Nothing when they
+ * keep no hours.
+ */
+export function offHours(h: WorkingHours, day: string, timeZone: string): { start: number; end: number }[] {
+  if (h.days.length === 0) return [];
+  // On the grid's clock, not elapsed time: on the day clocks change, 9 AM is still 9 hours down.
+  const work = [-1, 0, 1]
+    .map((n) => nextDay(day, n))
+    .filter((d) => h.days.includes(weekday(d)))
+    .map((d) => spanOnDay(zonedTime(d, h.start, h.timeZone), zonedTime(d, h.end, h.timeZone), day, timeZone))
+    .filter((w) => w !== null)
+    .sort((a, b) => a.start - b.start);
+  const off: { start: number; end: number }[] = [];
+  let at = 0;
+  for (const w of work) {
+    if (w.start > at) off.push({ start: at, end: w.start });
+    at = Math.max(at, w.end);
+  }
+  if (at < 24 * 60) off.push({ start: at, end: 24 * 60 });
+  return off;
+}
+
+/** Where a span falls on `day`'s column, in minutes on the grid's clock (0 to 1440), cut at either midnight; null off it. */
+export function spanOnDay(from: string, to: string, day: string, timeZone: string): { start: number; end: number } | null {
+  const dayStart = Date.parse(zonedTime(day, "00:00", timeZone));
+  const dayEnd = Date.parse(zonedTime(nextDay(day), "00:00", timeZone));
+  const s = Math.max(Date.parse(from), dayStart);
+  const e = Math.min(Date.parse(to), dayEnd);
+  if (e <= s) return null;
+  const minuteOf = (t: number) => (t >= dayEnd ? 24 * 60 : minutesOf(zonedParts(new Date(t), timeZone).time));
+  return { start: minuteOf(s), end: minuteOf(e) };
+}
+
+const SHORT_DAY = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
+/** A suggested slot as Find a time offers it: "Tue, Dec 15, 2 – 3 PM", on the given clock. */
+export function slotLabel(startsAt: string, endsAt: string, timeZone: string): string {
+  const day = zonedParts(new Date(startsAt), timeZone).date;
+  return `${SHORT_DAY.format(new Date(`${day}T12:00:00Z`))}, ${timeRange(startsAt, endsAt, timeZone)}`;
+}
+
 const STEP = 15 * 60_000;
 
 /**
@@ -93,8 +138,7 @@ export function suggestSlots(input: {
   const fallback = keepers.length === 0 ? [defaultHours(timeZone)] : [];
   const busy = people.flatMap((p) => p.busy.map((b) => [Date.parse(b.from), Date.parse(b.to)] as const));
   const dayStart = Date.parse(zonedTime(day, "00:00", timeZone));
-  const nextDay = new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  const dayEnd = Date.parse(zonedTime(nextDay, "00:00", timeZone));
+  const dayEnd = Date.parse(zonedTime(nextDay(day), "00:00", timeZone));
   const floor = after === undefined ? dayStart : Math.max(dayStart, Math.ceil((Date.parse(after) - dayStart) / STEP) * STEP + dayStart);
   const out: { startsAt: string; endsAt: string }[] = [];
   for (let s = floor; s + length * 60_000 <= dayEnd && out.length < count; s += STEP) {

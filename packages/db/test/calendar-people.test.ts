@@ -310,6 +310,26 @@ describe("busy times and working hours", () => {
     ]);
   });
 
+  it("member_busy can leave out the event being edited, so Find a time doesn't count it against itself", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const editing = await meeting(tx, { title: "Board prep", starts: "2026-12-24T14:00:00Z", ends: "2026-12-24T15:00:00Z" });
+      await meeting(tx, { title: "Client call", starts: "2026-12-24T16:00:00Z", ends: "2026-12-24T17:00:00Z" });
+      const busy = async (except: string | null) =>
+        (
+          await tx.query<{ starts_at: string }>("select starts_at from public.member_busy($1, $2::uuid[], $3, $4, $5) order by starts_at", [
+            firm,
+            [SAM],
+            "2026-12-24T05:00:00Z",
+            "2026-12-25T05:00:00Z",
+            except,
+          ])
+        ).rows.map((r) => new Date(r.starts_at).toISOString());
+      return { all: await busy(null), without: await busy(editing) };
+    });
+    expect(got.all).toEqual(["2026-12-24T14:00:00.000Z", "2026-12-24T16:00:00.000Z"]);
+    expect(got.without).toEqual(["2026-12-24T16:00:00.000Z"]);
+  });
+
   it("an all-day event is busy from midnight to midnight on the firm's clock", async () => {
     const got = await asUser(db, DEV, async (tx) => {
       await tx.query(
