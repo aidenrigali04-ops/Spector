@@ -1,6 +1,7 @@
-import { getSchema, Node } from "@tiptap/core";
+import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it } from "vitest";
+import { DocChips } from "./extensions/mention";
 import { textIndex, toDocRange, toTextOffset } from "./text-index";
 
 /*
@@ -105,16 +106,12 @@ describe("textIndex", () => {
   });
 });
 
-/** A chip as Task 12 will have it: an inline atom, one place in the document. */
-const Chip = Node.create({
-  name: "chip",
-  group: "inline",
-  inline: true,
-  atom: true,
-  addAttributes: () => ({ label: { default: "" } }),
-  parseHTML: () => [{ tag: "span[data-chip]" }],
-  renderHTML: ({ HTMLAttributes }) => ["span", { ...HTMLAttributes, "data-chip": "" }],
-});
+/** Task 12's smart chip, the `mention` node: an inline atom, one place in the document. */
+const Chip = DocChips({ onOpen: () => undefined, items: () => [], render: () => ({}) });
+const ACME = {
+  type: "mention",
+  attrs: { kind: "client", id: "c1", label: "Acme", date: null },
+};
 
 describe("textIndex with a chip and a code block", () => {
   const withChip = getSchema([StarterKit, Chip]).nodeFromJSON({
@@ -122,7 +119,7 @@ describe("textIndex with a chip and a code block", () => {
     content: [
       {
         type: "paragraph",
-        content: [text("Pay "), { type: "chip", attrs: { label: "Acme" } }, text(" now")],
+        content: [text("Pay "), ACME, text(" now")],
       },
       { type: "codeBlock", content: [text("let a;\nlet b;")] },
     ],
@@ -142,7 +139,7 @@ describe("textIndex with a chip and a code block", () => {
     expect(withChip.textBetween(now.from, now.to)).toBe("now");
     const chip = back("￼");
     expect(chip.to - chip.from).toBe(1);
-    expect(withChip.nodeAt(chip.from)?.type.name).toBe("chip");
+    expect(withChip.nodeAt(chip.from)?.type.name).toBe("mention");
   });
 
   it("maps a line inside a code block, after its own line break", () => {
