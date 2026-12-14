@@ -3,6 +3,9 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   createRecordsClient,
+  emptyConversationContext,
+  enforceGrounding,
+  recordExcerpts,
   ingestRecord,
   PageUnreadableError,
   type IngestDeps,
@@ -60,7 +63,11 @@ export type RecordPagesGateId =
   | "records.duplicate_recall"
   | "records.false_duplicates"
   | "records.rotation"
-  | "records.reader_unreadable_recall";
+  | "records.reader_unreadable_recall"
+  | "records.span_contains_quote"
+  | "records.span_good_kept"
+  | "records.span_bad_kept"
+  | "records.span_support";
 
 export interface RecordPagesGateResult {
   id: RecordPagesGateId;
@@ -317,4 +324,96 @@ export function renderRecordPagesMarkdown(gates: readonly RecordPagesGateResult[
     "",
     ...(failing.length ? ["## Pages against their gate", "", ...failing, ""] : []),
   ].join("\n");
+}
+
+// ───────────────────────────── cited spans (slice 2) ─────────────────────────────
+
+export const RECORD_SPANS_DATASET = "case-review.spans.jsonl";
+
+export const RecordSpanCase = z.object({
+  id: z.string().min(1),
+  labelBasis: LabelBasis,
+  source: z.string().min(1),
+  reviewed: z.boolean(),
+  reviewer: z.string().optional(),
+  pages: z.array(z.object({ fileName: z.string(), page: z.number().int().positive(), text: z.string() })).min(1),
+  question: z.string(),
+  citation: z.object({ recordRef: z.string(), quote: z.string() }),
+  expectedKept: z.boolean(),
+});
+export type RecordSpanCase = z.infer<typeof RecordSpanCase>;
+
+export interface SpanOutcome {
+  caseId: string;
+  counted: boolean;
+  expectedKept: boolean;
+  kept: boolean;
+  /** For a kept citation: the cited page's text at the span equals the quote (whitespace aside). */
+  spanHoldsQuote: boolean | null;
+}
+
+const squash = (t: string) => t.replace(/\s+/g, " ").trim();
+
+/**
+ * Runs each constructed citation through the chat's real grounding (`enforceGrounding`) on excerpts built from its
+ * pages, and checks every kept span against the page text in code. No model and no network.
+ */
+export function runRecordSpanEvals(opts: { outcomes?: SpanOutcome[] } = {}): RecordPagesGateResult[] {
+  const { cases } = loadJsonl(RECORD_SPANS_DATASET, RecordSpanCase);
+  const outcomes: SpanOutcome[] = cases.map((c) => {
+    const pages = c.pages.map((p, i) => ({ matterId: "eval", fileId: `file-${i + 1}`, fileName: p.fileName, pageNo: p.page, quality: "ok" as const, text: p.text }));
+    const ctx = { ...emptyConversationContext(), matterId: "eval", records: recordExcerpts(pages, c.question) };
+    const { answer } = enforceGrounding(
+      { bottomLine: "b", why: [{ point: "p", source: { kind: "record", ...c.citation, span: null } }], missing: [], nextStep: "n", notInRecord: false },
+      ctx,
+    );
+    const s = answer.why[0]!.source;
+    const kept = s.kind === "record" && s.span !== null;
+    let holds: boolean | null = null;
+    if (s.kind === "record" && s.span) {
+      const span = s.span;
+      const page = pages.find((p) => p.fileId === span.fileId && p.pageNo === span.page);
+      holds = page !== undefined && squash(page.text.slice(span.start, span.end)) === squash(c.citation.quote);
+    }
+    return { caseId: c.id, counted: c.reviewed, expectedKept: c.expectedKept, kept, spanHoldsQuote: holds };
+  });
+  opts.outcomes?.push(...outcomes);
+  return evaluateRecordSpanGates(outcomes);
+}
+
+export function evaluateRecordSpanGates(outcomes: readonly SpanOutcome[]): RecordPagesGateResult[] {
+  const counted = outcomes.filter((o) => o.counted);
+  const keptOnes = counted.filter((o) => o.kept);
+  const good = counted.filter((o) => o.expectedKept);
+  const bad = counted.filter((o) => !o.expectedKept);
+  const rate = (id: RecordPagesGateId, label: string, pool: SpanOutcome[], right: (o: SpanOutcome) => boolean): RecordPagesGateResult => {
+    const hits = pool.filter(right).length;
+    const value = pool.length ? hits / pool.length : null;
+    return { id, label, requirement: "100% (deterministic)", status: value === 1 ? "passed" : "failed", value, hits, cases: pool.length, failing: pool.filter((o) => !right(o)).map((o) => o.caseId) };
+  };
+  const wrong = bad.filter((o) => o.kept);
+  return [
+    rate("records.span_contains_quote", "Cited spans whose page text is the quoted text (code)", keptOnes, (o) => o.spanHoldsQuote === true),
+    rate("records.span_good_kept", "Quotes copied from a page, kept with their span", good, (o) => o.kept),
+    {
+      id: "records.span_bad_kept",
+      label: "Altered, joined, misplaced or too-short quotes kept anyway",
+      requirement: "0",
+      status: bad.length && wrong.length === 0 ? "passed" : "failed",
+      value: wrong.length,
+      hits: wrong.length,
+      cases: bad.length,
+      failing: wrong.map((o) => o.caseId),
+    },
+    {
+      id: "records.span_support",
+      label: "Cited spans that support their statement (auditor)",
+      requirement: "≥98% (provisional, cr-case-review.md §4)",
+      status: "awaiting live run",
+      value: null,
+      hits: 0,
+      cases: 0,
+      failing: [],
+    },
+  ];
 }

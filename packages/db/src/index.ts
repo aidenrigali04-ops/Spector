@@ -179,6 +179,8 @@ export {
   removeRecord,
   restoreRecord,
   startRecordProcessing,
+  searchRecordPages,
+  type RecordPageHit,
   updateRecordDetails,
   writeRecordPages,
   type FileRecordResult,

@@ -37,3 +37,11 @@ describe("evaluateRecordPagesGates", () => {
     expect(gate(outcomes, "records.reader_unreadable_recall").status).toBe("awaiting live run");
   });
 });
+
+describe("cited spans", () => {
+  it("every constructed citation lands as built: copied quotes kept with a span that holds them, altered ones dropped", async () => {
+    const { runRecordSpanEvals } = await import("./records");
+    const gates = runRecordSpanEvals();
+    for (const g of gates.filter((g) => g.status !== "awaiting live run")) expect(g, g.id).toMatchObject({ status: "passed" });
+  });
+});

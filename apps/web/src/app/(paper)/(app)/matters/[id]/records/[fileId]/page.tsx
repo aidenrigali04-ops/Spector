@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
-import { isFlagged, PAGE_QUALITY, plural, RECORD_STATUS, TEXT_SOURCE } from "@/components/records/record-copy";
+import { isFlagged, PAGE_QUALITY, passageSpan, plural, RECORD_STATUS, TEXT_SOURCE } from "@/components/records/record-copy";
 import { Badge, Callout, FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { evidenceStore } from "@/lib/evidence-storage";
@@ -40,8 +40,11 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   const { record, pages } = loaded.value;
 
   const flagged = pages.filter((p) => isFlagged(p.quality));
-  const asked = Number(typeof query.page === "string" ? query.page : NaN);
+  // `p` (a cited span's link, `?p=4&s=120-188`) or `page` (older links): the page to open.
+  const pick = (k: string) => (typeof query[k] === "string" ? (query[k] as string) : undefined);
+  const asked = Number(pick("p") ?? pick("page") ?? NaN);
   const current = pages.find((p) => p.pageNo === asked) ?? flagged[0] ?? pages[0] ?? null;
+  const span = current && current.pageNo === asked ? passageSpan(pick("s"), current.text.length) : null;
 
   let imageUrl: string | null = null;
   if (current?.imagePath) {
@@ -74,7 +77,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
       {current ? (
         <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
           <PageList matterId={id} fileId={fileId} pages={pages} flagged={flagged} current={current.pageNo} />
-          <PageView matterId={id} fileId={fileId} page={current} total={record.pageCount ?? pages.length} imageUrl={imageUrl} />
+          <PageView matterId={id} fileId={fileId} page={current} total={record.pageCount ?? pages.length} imageUrl={imageUrl} span={span} />
         </div>
       ) : record.status === "ready" ? (
         <p className="text-sm text-muted">This record has no pages.</p>
@@ -98,7 +101,8 @@ function Summary({ record, flagged }: { record: RecordRow; flagged: number }) {
   );
 }
 
-const pageHref = (matterId: string, fileId: string, pageNo: number) => `/matters/${matterId}/records/${fileId}?page=${pageNo}`;
+const pageHref = (matterId: string, fileId: string, pageNo: number) => `/matters/${matterId}/records/${fileId}?p=${pageNo}`;
+
 
 function PageLink({ matterId, fileId, page, current }: { matterId: string; fileId: string; page: RecordPage; current: boolean }) {
   const q = PAGE_QUALITY[page.quality];
@@ -141,7 +145,21 @@ function PageList({ matterId, fileId, pages, flagged, current }: { matterId: str
   );
 }
 
-function PageView({ matterId, fileId, page, total, imageUrl }: { matterId: string; fileId: string; page: RecordPage; total: number; imageUrl: string | null }) {
+function PageView({
+  matterId,
+  fileId,
+  page,
+  total,
+  imageUrl,
+  span,
+}: {
+  matterId: string;
+  fileId: string;
+  page: RecordPage;
+  total: number;
+  imageUrl: string | null;
+  span: { start: number; end: number } | null;
+}) {
   const q = PAGE_QUALITY[page.quality];
   return (
     <section aria-labelledby="page-heading" className="flex min-w-0 flex-col gap-3">
@@ -198,7 +216,17 @@ function PageView({ matterId, fileId, page, total, imageUrl }: { matterId: strin
         <div className="flex flex-col gap-1">
           {page.text ? (
             <pre className="max-h-[70vh] overflow-y-auto rounded-sm border border-line bg-card p-3 font-sans text-sm whitespace-pre-wrap text-ink">
-              {page.text}
+              {span ? (
+                <>
+                  {page.text.slice(0, span.start)}
+                  <mark id="passage" className="scroll-mt-24 rounded-sm bg-warn-soft text-ink">
+                    {page.text.slice(span.start, span.end)}
+                  </mark>
+                  {page.text.slice(span.end)}
+                </>
+              ) : (
+                page.text
+              )}
             </pre>
           ) : (
             <p className="rounded-sm border border-line p-3 text-sm text-muted">

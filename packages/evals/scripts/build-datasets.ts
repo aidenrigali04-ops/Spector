@@ -1796,11 +1796,64 @@ export function buildRecordPageCases(): RecordPageCase[] {
   ];
 }
 
-/** Writes `case-review.pages.jsonl` (no network). */
+/**
+ * A cited span (track D, slice 2): a record page, a citation a model might write of it, and whether code must keep it.
+ * Kept by construction: the quote is copied from the page (any whitespace may differ). Dropped by construction:
+ * one word changed (confirmed absent from the page), two passages joined, the wrong ref, or under four words.
+ */
+interface RecordSpanCase {
+  id: string;
+  labelBasis: "constructed";
+  source: string;
+  reviewed: true;
+  reviewer: string;
+  pages: { fileName: string; page: number; text: string }[];
+  question: string;
+  citation: { recordRef: string; quote: string };
+  expectedKept: boolean;
+}
+
+const SPAN_PAGES = [
+  { fileName: "ER records.pdf", page: 1, text: "Emergency department note, 03/03/2026.\nChief complaint: lower back pain after a rear-end collision.\nPatient reports pain 7/10 radiating to the left leg. No loss of consciousness." },
+  { fileName: "Ortho records.pdf", page: 3, text: "Orthopedic follow-up 04/02/2026. MRI shows a herniated disc at L4-L5 with mild foraminal narrowing.\nPlan: epidural steroid injection; continue physical therapy twice weekly." },
+  { fileName: "PT billing.pdf", page: 2, text: "Statement of charges. Physical therapy, 12 sessions, $2,160.00. Paid by insurer $1,480.00. Balance due $680.00." },
+];
+
+export function buildRecordSpanCases(): RecordSpanCase[] {
+  const base = {
+    labelBasis: "constructed" as const,
+    source: "constructed: Spector record span set (build-datasets.ts --records)",
+    reviewed: true as const,
+  };
+  const kept = (id: string, ref: string, quote: string, question: string): RecordSpanCase => ({
+    ...base, reviewer: "construction-verified:quote-copied-from-page", id, pages: SPAN_PAGES, question, citation: { recordRef: ref, quote }, expectedKept: true,
+  });
+  const dropped = (id: string, ref: string, quote: string, question: string, method: string): RecordSpanCase => {
+    if (SPAN_PAGES.some((p) => p.text.replace(/\s+/g, " ").includes(quote.replace(/\s+/g, " ")))) throw new Error(`${id}: the altered quote is on a page`);
+    return { ...base, reviewer: `construction-verified:${method}`, id, pages: SPAN_PAGES, question, citation: { recordRef: ref, quote }, expectedKept: false };
+  };
+  return [
+    kept("span-er-complaint", "r1", "Chief complaint: lower back pain after a rear-end collision.", "What was the chief complaint at the ER?"),
+    kept("span-er-whitespace", "r1", "Patient reports pain 7/10\n radiating to the left leg.", "How bad was the pain?"),
+    kept("span-ortho-mri", "r2", "MRI shows a herniated disc at L4-L5", "What did the MRI show?"),
+    kept("span-billing-balance", "r3", "Paid by insurer $1,480.00. Balance due $680.00.", "What is the balance on the PT bill?"),
+    dropped("span-er-word-changed", "r1", "Chief complaint: upper back pain after a rear-end collision.", "What was the chief complaint?", "one-word-change-absent-from-page"),
+    dropped("span-ortho-number-changed", "r2", "MRI shows a herniated disc at L5-S1", "What did the MRI show?", "one-word-change-absent-from-page"),
+    dropped("span-billing-amount-changed", "r3", "Balance due $860.00.", "What is the balance?", "one-word-change-absent-from-page"),
+    dropped("span-joined-passages", "r1", "Chief complaint: lower back pain. No loss of consciousness.", "Summarize the ER note.", "two-passages-joined"),
+    { ...kept("span-wrong-ref", "r2", "Chief complaint: lower back pain after a rear-end collision.", "What was the chief complaint?"), reviewer: "construction-verified:quote-on-another-page", expectedKept: false },
+    { ...kept("span-too-short", "r2", "herniated disc", "What did the MRI show?"), reviewer: "construction-verified:under-four-words", expectedKept: false },
+  ];
+}
+
+/** Writes `case-review.pages.jsonl` and `case-review.spans.jsonl` (no network). */
 export function writeRecordPagesSet(): void {
   const cases = buildRecordPageCases();
   write(`${DATASETS}case-review.pages.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
   console.log(`Record pages: ${cases.length} records, ${cases.reduce((n, c) => n + c.pages.length, 0)} labelled pages written.`);
+  const spans = buildRecordSpanCases();
+  write(`${DATASETS}case-review.spans.jsonl`, spans.map((c) => JSON.stringify(c)).join("\n") + "\n");
+  console.log(`Record spans: ${spans.length} constructed citations written.`);
 }
 
 // Run only as a script: tests import `buildConversationCases` without building anything.

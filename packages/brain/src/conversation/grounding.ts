@@ -1,5 +1,6 @@
 import type { Answer, Intent, SourceRef } from "@spector/core";
 import type { ConversationContext } from "./contracts";
+import { locateQuote } from "./records";
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -15,7 +16,9 @@ export const MIN_QUOTE_WORDS = 4;
  * - a document quote shorter than MIN_QUOTE_WORDS words, or in no context document (whitespace ignored);
  * - a fact id or run ref that is not in the context;
  * - the help source on anything but a question about Spector (`opts.intent` other than "app_question");
- * - a case with no citation.
+ * - a case with no citation;
+ * - a record quote shorter than MIN_QUOTE_WORDS words, or not on the record excerpt it names. One that is found
+ *   gets its span (file, page, offsets in the page's text) from code, whatever span the model wrote.
  * Cases with a citation pass unchanged: the checks (C2) decide what they are.
  * `unchecked` counts the document quotes dropped while a document's text isn't held (a stored one after a
  * reload): those may be true but can't be checked, which the answer then says.
@@ -33,7 +36,25 @@ export function enforceGrounding(
   let outside = 0;
   let unchecked = 0;
 
-  const grounded = (s: SourceRef): boolean => {
+  const records = new Map((ctx.records ?? []).map((r) => [r.ref, r]));
+  const wordsIn = (q: string) => (squash(q) ? squash(q).split(" ").length : 0);
+
+  /** The source as kept (a record quote with its span set), or null when it isn't grounded. */
+  const held = (s: SourceRef): SourceRef | null => {
+    if (s.kind !== "record") return grounded(s) ? s : null;
+    const r = records.get(s.recordRef);
+    if (!r || wordsIn(s.quote) < MIN_QUOTE_WORDS) return null;
+    const at = locateQuote(r.text, s.quote);
+    if (!at) return null;
+    return {
+      kind: "record",
+      recordRef: s.recordRef,
+      quote: r.text.slice(at.start, at.end),
+      span: { matterId: r.matterId, fileId: r.fileId, fileName: r.fileName, page: r.page, start: r.offset + at.start, end: r.offset + at.end },
+    };
+  };
+
+  const grounded = (s: Exclude<SourceRef, { kind: "record" }>): boolean => {
     switch (s.kind) {
       case "document": {
         const quote = squash(s.quote);
@@ -54,7 +75,8 @@ export function enforceGrounding(
   };
 
   const hold = (s: SourceRef): SourceRef => {
-    if (grounded(s)) return s;
+    const kept = held(s);
+    if (kept) return kept;
     outside += 1;
     if (s.kind === "document" && textless) unchecked += 1;
     return NONE;

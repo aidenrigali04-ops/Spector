@@ -92,6 +92,7 @@ import {
   recordPagesRunFails,
   renderRecordPagesMarkdown,
   runRecordPagesEvals,
+  runRecordSpanEvals,
   type PageOutcome,
   type RecordPagesGateResult,
 } from "./records";
@@ -416,7 +417,7 @@ let recordPages: RecordPagesGateResult[] | null = null;
 if (mode === "fixtures" && !filtered) {
   try {
     treatment = await runTreatmentEvals({ outcomes: treatmentOutcomes, misses: treatmentMisses });
-    recordPages = await runRecordPagesEvals({ verifyUrl: verifyServer.url, outcomes: recordPageOutcomes });
+    recordPages = [...(await runRecordPagesEvals({ verifyUrl: verifyServer.url, outcomes: recordPageOutcomes })), ...runRecordSpanEvals()];
     conversation = await runConversationEvals({ verify: evalVerifyClient(verifyServer.url), outcomes: conversationOutcomes, misses: conversationMisses });
   } catch (err) {
     await verifyServer.stop();

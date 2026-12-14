@@ -403,6 +403,8 @@ export function startsGeneralEarly(
     refersBack(text) === null &&
     model.generateText !== undefined &&
     ctx.documents.length === 0 &&
+    // Record pages found for the question are answered on the composed path, which cites them.
+    (ctx.records?.length ?? 0) === 0 &&
     text.trim().length > 0 &&
     text.length <= EARLY_GENERAL_MAX_CHARS &&
     !NAMES_A_CASE.test(text)

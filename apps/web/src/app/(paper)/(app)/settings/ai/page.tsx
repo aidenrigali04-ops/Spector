@@ -1,4 +1,5 @@
 import { listWork } from "@spector/db";
+import { purposeLabel } from "@/lib/ai-purposes";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Badge, EmptyState, TBody, TD, TH, THead, Table, type BadgeTone } from "@/components/ui";
@@ -10,20 +11,6 @@ import { formatUsd, monthStart } from "./format";
 
 export const metadata: Metadata = { title: "AI work log" };
 
-/** What each model call was for, in words. A purpose not listed shows its name in words. */
-const PURPOSES: Record<string, string> = {
-  route: "Reading the question",
-  compose: "Writing an answer",
-  chat_general: "Chat",
-  summarize: "Summary",
-  propose_facts: "Suggesting matter facts",
-  suggest_next: "Suggesting next prompts",
-  support_audit: "Checking support",
-  support_tiebreak: "Second look at support",
-  treatment_classify: "Checking later treatment",
-  unspecified: "Other",
-};
-const purposeLabel = (name: string) => PURPOSES[name] ?? name.replaceAll("_", " ").replace(/^\w/, (c) => c.toUpperCase());
 
 const OUTCOMES: Record<string, { label: string; tone: BadgeTone }> = {
   ok: { label: "Answered", tone: "ok" },

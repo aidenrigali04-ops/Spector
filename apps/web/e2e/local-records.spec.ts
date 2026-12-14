@@ -86,6 +86,18 @@ test.describe("a matter's records, as Dana", () => {
       await expect(page.getByText("Patient presented with lower back pain after the collision.")).toBeVisible();
       await expect(page.getByRole("img", { name: "Image of page 1" })).toBeVisible();
       expect(await page.getByRole("img", { name: "Image of page 1" }).evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+
+      // A cited span's link (slice 2) opens the page with the passage marked; a span outside the page marks nothing.
+      const text = (await page.locator("pre").textContent()) ?? "";
+      const quote = "lower back pain after the collision";
+      const start = text.indexOf(quote);
+      expect(start).toBeGreaterThanOrEqual(0);
+      const viewer = page.url().split("?")[0];
+      await page.goto(`${viewer}?p=1&s=${start}-${start + quote.length}#passage`);
+      await expect(page.locator("mark#passage")).toHaveText(quote);
+      await expectAccessible(page);
+      await page.goto(`${viewer}?p=1&s=0-999999`);
+      await expect(page.locator("mark#passage")).toHaveCount(0);
     }
     await expectAccessible(page);
   });
