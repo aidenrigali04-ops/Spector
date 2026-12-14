@@ -6,9 +6,12 @@
 --    last heartbeat; then anyone who can see the document may take it. The lease is the person's, not a tab's:
 --    their second tab edits too, and the revision check (document_save) keeps those tabs from overwriting each
 --    other. A document in the trash can't be leased.
--- 2. Someone reading asks to edit: one open request per person per document. Only the holder answers. Hand over
---    moves the lease straight to the one who asked, in the same step, so nobody else can take it in between.
---    Taking a free lease closes the taker's own open request.
+-- 2. Someone reading asks to edit: one open request per person per document. It lasts while they're there: each
+--    poll of their reader (made as them, through the walls) keeps it fresh, their reader leaving withdraws it, and
+--    one quiet for 60 seconds has lapsed. Only the holder answers. Hand over moves the lease straight to the one
+--    who asked, in the same step, so nobody else can take it in between; to a lapsed request, or to someone who
+--    can't see the document any more, it closes the request and the lease stays. Taking a free lease closes the
+--    taker's own open request.
 -- 3. A save is refused while someone else holds a live lease (P0001 locked, with their name). Only then: a tab
 --    that holds no lease (one opened before the lease existed, while a deploy waits for this migration to reach
 --    the database) saves as before, and with no live lease the revision check is the guard.
@@ -34,6 +37,8 @@ create table public.document_edit_requests (
   document_id uuid not null references public.documents (id) on delete cascade,
   requester_id uuid not null references auth.users (id) on delete cascade,
   created_at timestamptz not null default now(),
+  -- The asker's last sign of being there: asking, or a poll of their reader. Quiet for 60 seconds, it has lapsed.
+  asked_at timestamptz not null default now(),
   answered_at timestamptz,
   -- Hand over (true) or Keep editing (false); null while open, or when the one who asked took a free lease.
   handed_over boolean,
@@ -76,6 +81,46 @@ $$;
 revoke all on function private.doc_lockable(uuid) from public, anon;
 grant execute on function private.doc_lockable(uuid) to authenticated, service_role;
 
+-- Whether `who` (not the caller) can see a document: a member of its firm who can read its matter and its client.
+-- The same rule as private.can_see_linked (can_read_matter, can_read_client), which only asks for the caller;
+-- document-locks.test.ts checks the two agree. Used at Hand over, for the one who asked.
+create or replace function private.document_visible_to(who uuid, doc uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1
+    from public.documents d
+    join public.workspace_members wm on wm.workspace_id = d.workspace_id and wm.user_id = who
+    where d.id = doc
+      and (d.matter_id is null or exists (
+        select 1 from public.matters x
+        where x.id = d.matter_id
+          and (
+            x.access = 'open'
+            or exists (select 1 from public.matter_team t where t.matter_id = x.id and t.user_id = who)
+            or (x.access = 'team' and wm.role in ('owner', 'admin'))
+          )
+      ))
+      and (d.client_id is null or exists (
+        select 1 from public.clients c
+        where c.id = d.client_id
+          and (
+            not exists (select 1 from public.matters mm where mm.client_id = c.id)
+            or exists (
+              select 1 from public.matters mm
+              where mm.client_id = c.id
+                and (
+                  mm.access = 'open'
+                  or exists (select 1 from public.matter_team t where t.matter_id = mm.id and t.user_id = who)
+                  or (mm.access = 'team' and wm.role in ('owner', 'admin'))
+                )
+            )
+          )
+      ))
+  );
+$$;
+revoke all on function private.document_visible_to(uuid, uuid) from public, anon;
+grant execute on function private.document_visible_to(uuid, uuid) to authenticated, service_role;
+
 -- Takes the lease when it's free or has lapsed (60 seconds after the last heartbeat), renews it when the caller
 -- already holds it, and otherwise says who holds it and since when.
 create or replace function public.document_lock_acquire(doc uuid)
@@ -102,6 +147,13 @@ begin
     where r.document_id = doc and r.requester_id = me and r.answered_at is null;
   else
     select x.* into l from public.document_locks x where x.document_id = doc;
+    -- A reader's poll: their request is fresh again, unless it had lapsed (60 seconds: LOCK_LEASE_MS), when it
+    -- closes rather than coming back.
+    update public.document_edit_requests r set answered_at = now()
+    where r.document_id = doc and r.requester_id = me and r.answered_at is null
+      and r.asked_at <= now() - interval '60 seconds';
+    update public.document_edit_requests r set asked_at = now()
+    where r.document_id = doc and r.requester_id = me and r.answered_at is null;
   end if;
   return query
     select l.holder_id is not distinct from me, (select p.display_name from public.profiles p where p.id = l.holder_id),
@@ -120,13 +172,19 @@ begin
 end;
 $$;
 
--- The holder lets the lease go (the editor closing). Anyone else: false, and nothing changes.
+-- The editor closing. The holder lets the lease go (true); anyone else holds nothing to let go (false). Either way
+-- the caller's open request, if they asked, is withdrawn: they aren't there to be handed it.
 create or replace function public.document_lock_release(doc uuid)
 returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  released boolean;
 begin
   perform private.doc_lockable(doc);
   delete from public.document_locks x where x.document_id = doc and x.holder_id = (select auth.uid());
-  return found;
+  released := found;
+  update public.document_edit_requests r set answered_at = now()
+  where r.document_id = doc and r.requester_id = (select auth.uid()) and r.answered_at is null;
+  return released;
 end;
 $$;
 
@@ -147,20 +205,21 @@ begin
   ) then
     return null;
   end if;
+  -- A request of theirs that had lapsed (60 seconds: LOCK_LEASE_MS) closes; asking now is a new one.
+  update public.document_edit_requests r set answered_at = now()
+  where r.document_id = doc and r.requester_id = me and r.answered_at is null
+    and r.asked_at <= now() - interval '60 seconds';
   insert into public.document_edit_requests (document_id, requester_id) values (doc, me)
-  on conflict (document_id, requester_id) where answered_at is null do nothing
+  on conflict (document_id, requester_id) where answered_at is null do update set asked_at = now()
   returning id into asked;
-  if asked is null then
-    select r.id into asked from public.document_edit_requests r
-    where r.document_id = doc and r.requester_id = me and r.answered_at is null;
-  end if;
   return asked;
 end;
 $$;
 
 -- The holder answers a request, once: Hand over (the lease is the asker's from now) or Keep editing. Anyone but
--- the holder, or a request already answered: false, and nothing changes. The lease is locked first, so two
--- answers can't both land.
+-- the holder, or a request already answered: false, and nothing changes. Hand over to a request that has lapsed
+-- (its asker quiet for 60 seconds), or to someone who can't see the document any more: false, the request closes,
+-- and the lease stays. The lease is locked first, so two answers can't both land.
 create or replace function public.document_edit_answer(request uuid, hand_over boolean)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare
@@ -174,6 +233,14 @@ begin
   perform private.doc_lockable(r.document_id);
   perform 1 from public.document_locks l where l.document_id = r.document_id and l.holder_id = me for update;
   if not found then
+    return false;
+  end if;
+  if hand_over and r.answered_at is null and (
+    -- 60 seconds: LOCK_LEASE_MS in packages/core/src/docs/locks.ts.
+    r.asked_at <= now() - interval '60 seconds'
+    or not private.document_visible_to(r.requester_id, r.document_id)
+  ) then
+    update public.document_edit_requests x set answered_at = now() where x.id = request and x.answered_at is null;
     return false;
   end if;
   update public.document_edit_requests x set answered_at = now(), handed_over = hand_over

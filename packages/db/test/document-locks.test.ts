@@ -101,6 +101,25 @@ class Scene {
       ),
     );
 
+  /** Moves a request's last sign of its asker (asking, or their reader's poll) `seconds` back. */
+  ageAsk = (request: string, seconds: number) =>
+    this.server(() =>
+      this.tx.query(
+        "update public.document_edit_requests set asked_at = now() - make_interval(secs => $2) where id = $1",
+        [request, seconds],
+      ),
+    );
+
+  /** A request as the database has it, read as the server. */
+  request = (id: string) =>
+    this.server(() =>
+      this.one<{ answered: boolean; handed_over: boolean | null; fresh: boolean }>(
+        `select answered_at is not null as answered, handed_over, asked_at = now() as fresh
+         from public.document_edit_requests where id = $1`,
+        [id],
+      ),
+    );
+
   revision = (doc: string) =>
     this.server(
       async () =>
@@ -314,6 +333,142 @@ describe("the lease: one editor at a time", () => {
   });
 });
 
+describe("requests to edit last while the one asking is there", () => {
+  it("a reader leaving withdraws their request: release closes it, and Hand over has nothing to give", async () => {
+    await scene(async (s) => {
+      await s.as(dana);
+      await s.acquire(open);
+      await s.as(sam);
+      const asked = await s.ask(open);
+      // Sam's reader closes: release lets go of nothing (Sam holds nothing), and withdraws the request.
+      expect(await s.release(open)).toBe(false);
+      expect(await s.request(asked!)).toMatchObject({ answered: true, handed_over: null });
+      await s.as(dana);
+      expect(await s.answer(asked!, true)).toBe(false);
+      expect((await s.lease(open))?.holder_id).toBe(dana);
+    });
+  });
+
+  it("the one asking keeps their request fresh: each poll of their reader, and asking again", async () => {
+    await scene(async (s) => {
+      await s.as(dana);
+      await s.acquire(open);
+      await s.as(sam);
+      const asked = await s.ask(open);
+      expect(await s.request(asked!)).toMatchObject({ answered: false, fresh: true });
+      await s.ageAsk(asked!, 50);
+      expect(await s.request(asked!)).toMatchObject({ fresh: false });
+      // Sam's reader polls (acquire, which Dana's lease refuses): the request is fresh again.
+      expect(await s.acquire(open)).toMatchObject({ held: false, holder_name: "Dana Okafor" });
+      expect(await s.request(asked!)).toMatchObject({ answered: false, fresh: true });
+      await s.ageAsk(asked!, 50);
+      expect(await s.ask(open)).toBe(asked);
+      expect(await s.request(asked!)).toMatchObject({ answered: false, fresh: true });
+    });
+  });
+
+  it("a request quiet for 60 seconds has lapsed: Hand over closes it and keeps the lease, and a poll doesn't revive it", async () => {
+    await scene(async (s) => {
+      await s.as(dana);
+      await s.acquire(open);
+      await s.as(sam);
+      const asked = await s.ask(open);
+      // Sam's tab went without withdrawing it (it crashed): no poll for a minute.
+      await s.ageAsk(asked!, 61);
+      await s.as(dana);
+      expect(await s.answer(asked!, true)).toBe(false);
+      expect(await s.request(asked!)).toMatchObject({ answered: true, handed_over: null });
+      expect(await s.lease(open)).toMatchObject({ holder_id: dana });
+
+      // Back a minute later, Sam's reader polls before asking: the quiet request closes rather than coming back.
+      await s.as(sam);
+      const again = await s.ask(open);
+      expect(again).not.toBe(asked);
+      await s.ageAsk(again!, 61);
+      expect(await s.acquire(open)).toMatchObject({ held: false });
+      expect(await s.request(again!)).toMatchObject({ answered: true, handed_over: null });
+      // Asking now is a new request.
+      const third = await s.ask(open);
+      expect(third).not.toBe(again);
+      expect(await s.request(third!)).toMatchObject({ answered: false, fresh: true });
+    });
+  });
+
+  it("Hand over to someone who can't see the document any more closes the request and keeps the lease, saying only false", async () => {
+    await scene(async (s) => {
+      // The lease renewal is a team matter: Dana and Priya.
+      await s.as(dana);
+      await s.acquire(teamOnly);
+      await s.as(priya);
+      const asked = await s.ask(teamOnly);
+      // Priya leaves the matter's team after asking.
+      await s.server(() =>
+        s.tx.query("delete from public.matter_team where matter_id = $1 and user_id = $2", [
+          SEED.matters.leaseRenewal,
+          priya,
+        ]),
+      );
+      await s.as(dana);
+      expect(await s.answer(asked!, true)).toBe(false);
+      expect(await s.request(asked!)).toMatchObject({ answered: true, handed_over: null });
+      expect(await s.lease(teamOnly)).toMatchObject({ holder_id: dana });
+      // Priya now gets not_found, as for a missing document.
+      await s.as(priya);
+      expect(await s.code(`select * from public.document_lock_acquire('${teamOnly}')`)).toBe(
+        "P0002",
+      );
+    });
+  });
+
+  it("private.document_visible_to agrees with the documents' own wall, for each person and document", async () => {
+    await scene(async (s) => {
+      const outsider = "0ffc0de0-0000-4000-8000-000000000001";
+      const docs = await s.server(async () => {
+        const clientOnly = async (client: string) =>
+          (
+            await s.one<{ id: string }>(
+              "insert into public.documents (workspace_id, client_id, matter_id, title, owner_id, created_by) values ($1, $2, null, 'Locks: client only', $3, $3) returning id",
+              [firm, client, dana],
+            )
+          ).id;
+        const ids = [
+          open,
+          secret,
+          teamOnly,
+          await clientOnly(SEED.clients.bellhaven),
+          await clientOnly(SEED.clients.ridgeway),
+        ];
+        return (
+          await s.tx.query<{
+            id: string;
+            workspace_id: string;
+            client_id: string | null;
+            matter_id: string | null;
+          }>(
+            "select id, workspace_id, client_id, matter_id from public.documents where id = any($1::uuid[])",
+            [ids],
+          )
+        ).rows;
+      });
+      const seen: boolean[] = [];
+      for (const who of [dana, sam, priya, outsider]) {
+        await s.as(who);
+        for (const d of docs) {
+          const r = await s.one<{ wall: boolean; ours: boolean }>(
+            "select private.can_see_linked($1, $2, $3) as wall, private.document_visible_to($4, $5) as ours",
+            [d.workspace_id, d.client_id, d.matter_id, who, d.id],
+          );
+          expect(r.ours, `${who} on ${d.id}`).toBe(r.wall);
+          seen.push(r.ours);
+        }
+      }
+      // Both answers came up: the comparison isn't empty.
+      expect(seen).toContain(true);
+      expect(seen).toContain(false);
+    });
+  });
+});
+
 describe("saving while someone else edits", () => {
   it("is refused only while someone else holds a live lease, naming them; the holder saves", async () => {
     await scene(async (s) => {
@@ -501,7 +656,7 @@ describe("the tables", () => {
               has_function_privilege('anon', p.oid, 'execute') as anon
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where (n.nspname = 'public' and (p.proname like 'document\\_lock\\_%' or p.proname like 'document\\_edit\\_%'))
-          or (n.nspname = 'private' and p.proname = 'doc_lockable')
+          or (n.nspname = 'private' and p.proname in ('doc_lockable', 'document_visible_to'))
        order by 1`,
     );
     expect(fns.rows.map((r) => r.fn)).toEqual([
@@ -511,6 +666,7 @@ describe("the tables", () => {
       "document_lock_release(uuid)",
       "document_lock_renew(uuid)",
       "private.doc_lockable(uuid)",
+      "private.document_visible_to(uuid,uuid)",
     ]);
     for (const r of fns.rows) {
       expect(r, r.fn).toMatchObject({ definer: true, member: true, anon: false });
