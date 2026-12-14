@@ -5,6 +5,7 @@ import {
   NEW_MATTER_ACCESS,
   PRACTICE_AREAS,
   US_STATES,
+  firmTimeZones,
   isTimeZone,
   parseFirmProfile,
   practiceChoices,
@@ -62,6 +63,18 @@ describe("isTimeZone", () => {
   });
 });
 
+describe("firmTimeZones", () => {
+  it("lists UTC first, then each zone this runtime knows that the database accepts", () => {
+    const zones = firmTimeZones();
+    expect(zones[0]).toBe("UTC");
+    expect(zones).toContain("America/New_York");
+    expect(new Set(zones).size).toBe(zones.length);
+    // The firm row's check (20261209000100_firm_groundwork.sql), so a zone offered here always saves.
+    expect(zones.every((tz) => /^[A-Za-z]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz))).toBe(true);
+    expect(zones.every(isTimeZone)).toBe(true);
+  });
+});
+
 describe("parseFirmProfile", () => {
   it("trims the name and keeps each list once, in the list's own order", () => {
     const r = parseFirmProfile(FULL);
@@ -89,6 +102,11 @@ describe("parseFirmProfile", () => {
     expect(errorsOf({ ...FULL, name: "   " }).name).toBe("Add the firm's name");
     expect(errorsOf({ ...FULL, name: "a".repeat(201) }).name).toBe("Keep the name to 200 characters");
     expect(parseFirmProfile({ ...FULL, name: "a".repeat(200) }).ok).toBe(true);
+  });
+
+  it("counts the name in characters, as the database does, not in UTF-16 units", () => {
+    expect(parseFirmProfile({ ...FULL, name: "𝔐".repeat(200) }).ok).toBe(true);
+    expect(errorsOf({ ...FULL, name: "𝔐".repeat(201) }).name).toBe("Keep the name to 200 characters");
   });
 
   it("refuses a time zone off the list", () => {
@@ -124,6 +142,12 @@ describe("practiceChoices", () => {
 
   it("keeps the spelling records already use when only the case differs", () => {
     expect(practiceChoices(["litigation"], ["litigation", "tax"])).toEqual(["litigation", "Tax"]);
+  });
+
+  it("keeps every spelling records use, so no record's own value drops out of its list", () => {
+    const choices = practiceChoices(["litigation", "Litigation"], ["litigation"]);
+    expect(choices).toHaveLength(2);
+    expect(choices).toEqual(expect.arrayContaining(["litigation", "Litigation"]));
   });
 
   it("is the profile's areas alone for a firm with no records yet", () => {

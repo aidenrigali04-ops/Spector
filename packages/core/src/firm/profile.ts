@@ -74,16 +74,25 @@ export const FIRM_NAME_MAX = 200;
 
 /** The database's shape for a time zone name (20261209000100_firm_groundwork.sql). */
 const TZ_SHAPE = /^[A-Za-z]+(\/[A-Za-z0-9_+-]+){0,2}$/;
-let zones: Set<string> | null = null;
+let zoneList: string[] | null = null;
+let zoneSet: Set<string> | null = null;
 
 /**
- * True for a time zone the firm may use: one of the runtime's IANA names, or UTC. An older alias the runtime still
- * knows (US/Eastern) also passes when it has the database's shape, so a firm saved before this list isn't stuck.
+ * The time zones a firm can choose: UTC, then every IANA name this runtime knows that the database accepts. The server
+ * hands this list to the form, so a browser with a newer or older zone list never offers what the server refuses.
+ */
+export function firmTimeZones(): string[] {
+  zoneList ??= ["UTC", ...Intl.supportedValuesOf("timeZone").filter((tz) => tz !== "UTC" && TZ_SHAPE.test(tz))];
+  return zoneList;
+}
+
+/**
+ * True for a time zone the firm may use: one of firmTimeZones(). An older alias the runtime still knows (US/Eastern)
+ * also passes when it has the database's shape, so a firm saved before this list isn't stuck.
  */
 export function isTimeZone(tz: string): boolean {
-  if (tz === "UTC") return true;
-  zones ??= new Set(Intl.supportedValuesOf("timeZone"));
-  if (zones.has(tz)) return true;
+  zoneSet ??= new Set(firmTimeZones());
+  if (zoneSet.has(tz)) return true;
   if (!TZ_SHAPE.test(tz)) return false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
@@ -113,7 +122,7 @@ export function parseFirmProfile(
 
   const name = typeof r.name === "string" ? r.name.trim() : "";
   if (!name) errors.name = "Add the firm's name";
-  else if (name.length > FIRM_NAME_MAX) errors.name = `Keep the name to ${FIRM_NAME_MAX} characters`;
+  else if ([...name].length > FIRM_NAME_MAX) errors.name = `Keep the name to ${FIRM_NAME_MAX} characters`;
 
   const timezone = typeof r.timezone === "string" ? r.timezone : "";
   if (!isTimeZone(timezone)) errors.timezone = "Choose a time zone from the list";
@@ -150,13 +159,14 @@ export function parseFirmProfile(
 
 /**
  * The practice areas a client or matter can be given: those already on the firm's records, plus the profile's,
- * each once (case aside, keeping the spelling records already use), alphabetically.
+ * alphabetically. Every spelling in use stays, so no record's own value leaves its list; a profile area is added
+ * only when no record already spells it some way.
  */
 export function practiceChoices(inUse: readonly string[], profile: readonly PracticeAreaId[]): string[] {
-  const byKey = new Map<string, string>();
-  for (const p of inUse) if (!byKey.has(p.toLowerCase())) byKey.set(p.toLowerCase(), p);
+  const choices = new Set(inUse);
+  const taken = new Set(inUse.map((p) => p.toLowerCase()));
   for (const a of PRACTICE_AREAS) {
-    if (profile.includes(a.id) && !byKey.has(a.label.toLowerCase())) byKey.set(a.label.toLowerCase(), a.label);
+    if (profile.includes(a.id) && !taken.has(a.label.toLowerCase())) choices.add(a.label);
   }
-  return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+  return [...choices].sort((a, b) => a.localeCompare(b));
 }
