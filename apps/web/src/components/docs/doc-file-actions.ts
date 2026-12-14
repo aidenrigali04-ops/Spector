@@ -2,22 +2,46 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
-import {
-  copyDocument,
-  createDocument,
-  moveDocument,
-  removeDocument,
-  restoreDocument,
-} from "@/app/(paper)/(app)/docs/actions";
 import { useShell } from "../shell/shell-context";
-import { filingLabel, type DocFiling } from "./filing";
+import type { SaveStatus } from "./doc-saves";
+import {
+  copyWithNotice,
+  createWithNotice,
+  moveWithNotice,
+  removeWithNotice,
+  restoreUndo,
+} from "./file-calls";
+import type { DocFiling } from "./filing";
 
 /*
- * File's items that work on the document as a whole, from inside it, with the same server actions,
- * messages and Undo as the Docs home's row menu. What was typed is saved first, so a copy, a new
- * document or the trash never leaves the last words behind. A new document or a copy opens in this
- * tab (router.push after the await: a new window opened then would be stopped as a popup).
+ * File's items that work on the document as a whole, from inside it, with the Docs home's calls,
+ * messages and Undo (file-calls.ts). What was typed is saved first. A copy is made from what the
+ * server has, so while the save is failing (the connection, too long, changed elsewhere) Make a copy
+ * says so and makes none, rather than leave the latest changes out. Going to a new document or the
+ * trash keeps any unsaved text in this tab, with its notice (doc-saves.ts). A new document or a copy
+ * opens in this tab (router.push after the await: a new window opened then would be stopped as a
+ * popup).
  */
+
+/** This document's saves, as the File menu needs them. */
+export interface FileSaves {
+  flush: () => Promise<void>;
+  dirty: () => boolean;
+  status: SaveStatus;
+  tooLarge: boolean;
+}
+
+/** Why a copy made now would leave the latest changes out, in the save status's words; null if none. */
+export function unsavedForCopy(saves: FileSaves): string | null {
+  if (!saves.dirty()) return null;
+  if (saves.status === "error")
+    return saves.tooLarge
+      ? "This document is too long to save, so a copy would leave out your latest changes."
+      : "Couldn't save, so a copy would leave out your latest changes. Retry, then make the copy.";
+  if (saves.status === "stale")
+    return "What you typed since it changed elsewhere isn't saved, so a copy would leave it out.";
+  return null;
+}
 
 export function useDocFileActions({
   docId,
@@ -27,7 +51,7 @@ export function useDocFileActions({
 }: {
   docId: string;
   /** This document's saves: flushed before it's copied, left or trashed. */
-  saves: { flush: () => Promise<void> };
+  saves: FileSaves;
   /** Where it's filed now. */
   filing: DocFiling;
   /** Moved: shown at once, before the page is read again. */
@@ -40,26 +64,9 @@ export function useDocFileActions({
   const create = useCallback(
     async (to: DocFiling) => {
       await saves.flush();
-      let result: Awaited<ReturnType<typeof createDocument>>;
-      try {
-        result = await createDocument({
-          clientId: to.client.id,
-          matterId: to.matter?.id ?? null,
-          templateId: null,
-        });
-      } catch {
-        result = { error: "failed" };
-      }
-      if ("error" in result) {
-        notify(
-          result.error === "invalid"
-            ? "A document can't be filed there. Pick another client or matter."
-            : "Couldn't create the document. Try again.",
-          { tone: "danger" },
-        );
-        return false;
-      }
-      router.push(`/docs/${result.id}`);
+      const id = await createWithNotice(to, null, notify);
+      if (!id) return false;
+      router.push(`/docs/${id}`);
       return true;
     },
     [notify, router, saves],
@@ -68,59 +75,21 @@ export function useDocFileActions({
   /** File > Make a copy: the copy opens, with a toast. */
   const makeCopy = useCallback(async () => {
     await saves.flush();
-    let result: Awaited<ReturnType<typeof copyDocument>>;
-    try {
-      result = await copyDocument(docId);
-    } catch {
-      result = { error: "failed" };
-    }
-    if ("error" in result) {
-      notify(
-        result.error === "missing"
-          ? "This document isn't there any more."
-          : result.error === "invalid"
-            ? "A copy can't be filed where this document is: its client or matter was deleted. Move it first."
-            : "Couldn't copy the document. Try again.",
-        { tone: "danger" },
-      );
-      return;
-    }
-    notify("Copy made");
-    router.push(`/docs/${result.id}`);
+    const unsaved = unsavedForCopy(saves);
+    if (unsaved) return notify(unsaved, { tone: "danger" });
+    const id = await copyWithNotice(docId, notify);
+    if (id) router.push(`/docs/${id}`);
   }, [docId, notify, router, saves]);
 
   /** File > Move; true once it's moved (or was already there). */
   const move = useCallback(
     async (to: DocFiling) => {
-      if (
-        to.client.id === filing.client.id &&
-        (to.matter?.id ?? null) === (filing.matter?.id ?? null)
-      )
-        return true;
-      let result: Awaited<ReturnType<typeof moveDocument>>;
-      try {
-        result = await moveDocument(docId, {
-          clientId: to.client.id,
-          matterId: to.matter?.id ?? null,
-        });
-      } catch {
-        result = { error: "failed" };
+      const moved = await moveWithNotice(docId, filing, to, notify);
+      if (moved === "moved") {
+        onMoved(to);
+        router.refresh();
       }
-      if ("error" in result) {
-        notify(
-          result.error === "missing"
-            ? "This document isn't there any more."
-            : result.error === "invalid"
-              ? "That matter isn't one of the client's. Pick another."
-              : "Couldn't move the document. Try again.",
-          { tone: "danger" },
-        );
-        return false;
-      }
-      onMoved(to);
-      notify(`Moved to ${filingLabel(to)}`);
-      router.refresh();
-      return true;
+      return moved !== "failed";
     },
     [docId, filing, notify, onMoved, router],
   );
@@ -128,33 +97,9 @@ export function useDocFileActions({
   /** File > Move to trash: to the Docs home, with Undo. */
   const trash = useCallback(async () => {
     await saves.flush();
-    let result: Awaited<ReturnType<typeof removeDocument>>;
-    try {
-      result = await removeDocument(docId);
-    } catch {
-      result = { error: "failed" };
-    }
-    if ("error" in result) {
-      notify(
-        result.error === "missing"
-          ? "This document isn't there any more."
-          : "Couldn't move the document to the trash. Try again.",
-        { tone: "danger" },
-      );
-      return;
-    }
+    if (!(await removeWithNotice(docId, notify))) return;
     router.push("/docs");
-    notify("Document moved to trash", {
-      undo: {
-        done: "Document restored",
-        run: async () => {
-          const back = await restoreDocument(docId).catch(() => ({ error: "failed" as const }));
-          if (!("ok" in back)) return false;
-          router.refresh();
-          return true;
-        },
-      },
-    });
+    notify("Document moved to trash", { undo: restoreUndo(docId, () => router.refresh()) });
   }, [docId, notify, router, saves]);
 
   return { create, makeCopy, move, trash };
