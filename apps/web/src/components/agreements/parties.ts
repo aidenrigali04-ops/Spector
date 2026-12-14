@@ -1,4 +1,4 @@
-import { fieldsIn, type PMDoc } from "@spector/core/agreements";
+import { fieldsIn, VARIABLES, type PMDoc } from "@spector/core/agreements";
 import type { AgreementDetail } from "@/server/agreements/queries";
 
 /* Who fills a draft's fields, for the Fields panel and the editor: no Tiptap here, so a sent agreement's page stays light. */
@@ -28,3 +28,6 @@ export function partiesOf(a: Pick<AgreementDetail, "recipients">, doc: PMDoc): P
   if (out.length === 0) out.push({ role: "client", label: "Client", color: null });
   return out;
 }
+
+/** In a template or a clause a variable is a placeholder the record fills later: drawn as what it stands for. */
+export const PLACEHOLDERS: Record<string, string> = Object.fromEntries(VARIABLES.map((v) => [v.key, v.label]));

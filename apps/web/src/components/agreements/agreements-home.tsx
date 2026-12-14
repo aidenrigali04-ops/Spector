@@ -11,7 +11,7 @@ import {
   type AgreementsQuery,
 } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { ArrowDownUp, Copy, FileSignature, Inbox, MoreHorizontal, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowDownUp, Copy, FileSignature, Inbox, LayoutTemplate, Library, MoreHorizontal, Plus, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -110,6 +110,14 @@ export function AgreementsHome({
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <Link href="/agreements/templates" className={buttonClass("ghost")}>
+              <LayoutTemplate aria-hidden />
+              Templates
+            </Link>
+            <Link href="/agreements/clauses" className={buttonClass("ghost")}>
+              <Library aria-hidden />
+              Clauses
+            </Link>
             <Link href="/agreements/outbox" className={buttonClass("secondary")}>
               <Inbox aria-hidden />
               Outbox

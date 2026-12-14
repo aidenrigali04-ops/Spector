@@ -17,7 +17,10 @@ const DELAY_MS = 700;
 const MAX_WAIT_MS = 4000;
 const RETRY_MS = [1000, 3000, 8000, 15_000];
 
-export function useBodySaves(agreementId: string, initialVersion: string) {
+/** How a document's text is saved: the agreement's by default, a template's on the template page. */
+export type SaveBody = typeof saveAgreementBody;
+
+export function useBodySaves(agreementId: string, initialVersion: string, save: SaveBody = saveAgreementBody) {
   const [status, setStatus] = useState<BodySaveStatus>("saved");
   const version = useRef(initialVersion);
   const pending = useRef<PMDoc | null>(null);
@@ -39,9 +42,9 @@ export function useBodySaves(agreementId: string, initialVersion: string) {
       pending.current = null;
       inflight.current = true;
       setStatus("saving");
-      let r: Awaited<ReturnType<typeof saveAgreementBody>>;
+      let r: Awaited<ReturnType<SaveBody>>;
       try {
-        r = await saveAgreementBody(agreementId, JSON.stringify(doc), version.current);
+        r = await save(agreementId, JSON.stringify(doc), version.current);
       } catch {
         r = { ok: false, error: "failed", message: "Couldn't reach Spector." };
       }
@@ -52,7 +55,7 @@ export function useBodySaves(agreementId: string, initialVersion: string) {
         continue;
       }
       pending.current = pending.current ?? doc;
-      if (r.error === "stale" || r.error === "not_draft" || r.error === "not_found") {
+      if (r.error === "stale" || r.error === "not_draft" || r.error === "not_found" || r.error === "forbidden") {
         stopped.current = true;
         setStatus(r.error === "stale" ? "stale" : "locked");
         return;
@@ -69,7 +72,7 @@ export function useBodySaves(agreementId: string, initialVersion: string) {
       firstUnsaved.current = null;
       setStatus("saved");
     }
-  }, [agreementId]);
+  }, [agreementId, save]);
 
   useEffect(() => {
     again.current = () => void flush();

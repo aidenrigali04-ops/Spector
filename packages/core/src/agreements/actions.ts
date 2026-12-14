@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { ROLE_KEY } from "./body";
 import { FIELD_KINDS } from "./fields";
+import { CLAUSE_CATEGORIES, TEMPLATE_CATEGORIES, templateRoles } from "./library";
 import { DEFAULT_EXPIRES_IN_DAYS, DEFAULT_REMIND_EVERY_DAYS } from "./send";
 import { AGREEMENT_STATUSES, RECIPIENT_ROLES } from "./status";
 import { VARIABLE_KEY } from "./variables";
@@ -39,10 +40,122 @@ export const AGREEMENT_ACTIONS = {
   },
   list_agreement_templates: {
     title: "List templates",
-    description: "The agreement templates the firm can start from, with the parties each one is signed by.",
+    description:
+      "The agreement templates the firm can start from (the firm's own and Spector's starters), with the parties each one is signed by.",
     effect: "read",
     approval: "none",
     input: z.object({}),
+  },
+  get_agreement_template: {
+    title: "Read a template",
+    description: "One template: its text as markup, its parties, and whether the firm can edit it (Spector's starters are duplicated to edit).",
+    effect: "read",
+    approval: "none",
+    input: z.object({ template_id: id }),
+  },
+  create_agreement_template: {
+    title: "Make a template",
+    description:
+      "A new firm template, from markup (# headings, - lists, **bold**, {{Variable.Key}}, [[kind:party]] fields) and the parties who sign it, in signing order. Every party the fields name must be one of them.",
+    effect: "write",
+    approval: "none",
+    input: z.object({
+      name: z.string().trim().min(1).max(120),
+      category: z.enum(TEMPLATE_CATEGORIES).default("other"),
+      description: z.string().trim().max(300).default(""),
+      roles: templateRoles,
+      markup: z.string().max(60_000).default(""),
+    }),
+  },
+  save_agreement_as_template: {
+    title: "Save as template",
+    description:
+      "A new firm template from an agreement's text (variables stay variables, fields stay with their parties), signed by the parties its recipients sign as.",
+    effect: "write",
+    approval: "none",
+    input: z.object({
+      agreement_id: id,
+      name: z.string().trim().min(1).max(120),
+      category: z.enum(TEMPLATE_CATEGORIES).default("other"),
+      description: z.string().trim().max(300).default(""),
+    }),
+  },
+  update_agreement_template: {
+    title: "Change a template",
+    description:
+      "Rename a firm template, recategorise it, describe it, set its parties, or replace its text with markup. Agreements already made from it don't change.",
+    effect: "write",
+    approval: "none",
+    input: z.object({
+      template_id: id,
+      name: z.string().trim().min(1).max(120).optional(),
+      category: z.enum(TEMPLATE_CATEGORIES).optional(),
+      description: z.string().trim().max(300).optional(),
+      roles: templateRoles.optional(),
+      markup: z.string().max(60_000).optional(),
+    }),
+  },
+  duplicate_agreement_template: {
+    title: "Duplicate a template",
+    description: "A firm copy of any template, Spector's starters included, to edit as the firm's own.",
+    effect: "write",
+    approval: "none",
+    input: z.object({ template_id: id, name: z.string().trim().min(1).max(120).optional() }),
+  },
+  delete_agreement_template: {
+    title: "Delete a template",
+    description: "Remove a firm template. Agreements made from it stay. A lawyer, or whoever made it, can remove it.",
+    effect: "write",
+    approval: "none",
+    input: z.object({ template_id: id }),
+  },
+  list_agreement_clauses: {
+    title: "Find clauses",
+    description: "The clause library (the firm's own and Spector's starters), searched by words or narrowed to a category, each with its text as markup.",
+    effect: "read",
+    approval: "none",
+    input: z.object({
+      q: z.string().trim().max(200).optional(),
+      category: z.enum(CLAUSE_CATEGORIES).optional(),
+      limit: z.number().int().min(1).max(100).default(30),
+    }),
+  },
+  add_agreement_clause: {
+    title: "Insert a clause",
+    description: "Put a clause from the library into a draft: after the paragraph that says `after`, or at the end.",
+    effect: "write",
+    approval: "none",
+    input: z.object({ agreement_id: id, clause_id: id, after: z.string().trim().max(200).optional() }),
+  },
+  create_agreement_clause: {
+    title: "Save a clause",
+    description: "A new clause in the firm's library, from markup, to insert into drafts later.",
+    effect: "write",
+    approval: "none",
+    input: z.object({
+      title: z.string().trim().min(1).max(120),
+      category: z.enum(CLAUSE_CATEGORIES).default("general"),
+      markup: z.string().trim().min(1).max(20_000),
+    }),
+  },
+  update_agreement_clause: {
+    title: "Change a clause",
+    description: "Retitle, recategorise or rewrite (as markup) one of the firm's clauses. Drafts it was inserted into don't change.",
+    effect: "write",
+    approval: "none",
+    input: z.object({
+      clause_id: id,
+      title: z.string().trim().min(1).max(120).optional(),
+      category: z.enum(CLAUSE_CATEGORIES).optional(),
+      markup: z.string().trim().min(1).max(20_000).optional(),
+    }),
+  },
+  delete_agreement_clause: {
+    title: "Delete a clause",
+    description: "Remove one of the firm's clauses from the library. A lawyer, or whoever saved it, can remove it.",
+    effect: "write",
+    approval: "none",
+    input: z.object({ clause_id: id }),
   },
   create_agreement: {
     title: "Create an agreement",

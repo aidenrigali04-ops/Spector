@@ -103,3 +103,48 @@ export function* walk(node: PMNode | PMDoc): Generator<PMNode> {
   yield node as PMNode;
   for (const child of node.content ?? []) yield* walk(child);
 }
+
+/**
+ * A document written back as markup, for the chat to read and rewrite: headings, bullet lists, bold, variables and
+ * fields as above. Markup has no italics, underline or numbered lists: italic and underlined text reads plain, and a
+ * numbered list reads as numbered lines.
+ */
+export function docToMarkup(doc: PMDoc): string {
+  const inline = (nodes: PMNode[] | undefined): string =>
+    (nodes ?? [])
+      .map((n) => {
+        if (n.type === "text") {
+          const text = n.text ?? "";
+          return n.marks?.some((m) => m.type === "bold") && text.trim() ? `**${text}**` : text;
+        }
+        if (n.type === "hardBreak") return "\n";
+        if (n.type === "agreementVariable") return `{{${String(n.attrs?.key ?? "")}}}`;
+        if (n.type === "agreementField") {
+          const label = typeof n.attrs?.label === "string" && n.attrs.label ? `:${n.attrs.label}` : "";
+          return `[[${String(n.attrs?.kind)}:${String(n.attrs?.role)}${label}]]`;
+        }
+        return inline(n.content);
+      })
+      .join("");
+  const itemText = (item: PMNode) => (item.content ?? []).map((p) => inline(p.content).replace(/\n/g, " ")).join(" ");
+
+  const blocks: string[] = [];
+  for (const b of doc.content) {
+    if (b.type === "heading") {
+      const level = Math.min(3, Math.max(1, Number(b.attrs?.level ?? 2)));
+      const text = inline(b.content).replace(/\n/g, " ").trim();
+      if (text) blocks.push(`${"#".repeat(level)} ${text}`);
+    } else if (b.type === "bulletList") {
+      const items = (b.content ?? []).map((i) => `- ${itemText(i)}`);
+      if (items.length > 0) blocks.push(items.join("\n"));
+    } else if (b.type === "orderedList") {
+      const start = Number(b.attrs?.start ?? 1);
+      const items = (b.content ?? []).map((i, n) => `${start + n}. ${itemText(i)}`);
+      if (items.length > 0) blocks.push(items.join("\n"));
+    } else {
+      const text = inline(b.content).trim();
+      if (text) blocks.push(text);
+    }
+  }
+  return blocks.join("\n\n");
+}

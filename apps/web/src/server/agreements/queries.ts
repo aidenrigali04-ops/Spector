@@ -153,20 +153,24 @@ export interface AgreementTemplate {
   description: string;
   roles: { key: string; label: string; kind: RecipientRole }[];
   source: "firm" | "spector";
+  updated_at: string;
+  updated_by_name: string | null;
   /** The first lines, for the gallery's card. */
   preview: string[];
 }
 
 export async function listAgreementTemplatesOn(q: Queryable, reader: AgreementReader): Promise<AgreementTemplate[]> {
-  const found = await rows<Omit<AgreementTemplate, "preview"> & { body: string }>(
+  const found = await rows<Omit<AgreementTemplate, "preview"> & { body: string; content: PMDoc | null }>(
     q,
-    `select id, name, category, description, roles, source, body from public.agreement_templates
-     where workspace_id is null or workspace_id = $1 order by source = 'spector', name, id`,
+    `select t.id, t.name, t.category, t.description, t.roles, t.source, t.body, t.content, t.updated_at,
+       coalesce(nullif(p.display_name, ''), p.email) as updated_by_name
+     from public.agreement_templates t left join public.profiles p on p.id = t.updated_by
+     where t.workspace_id is null or t.workspace_id = $1 order by t.source = 'spector', t.name, t.id`,
     [reader.firm.id],
   );
-  return found.map(({ body, ...t }) => ({
+  return found.map(({ body, content, ...t }) => ({
     ...t,
-    preview: agreementText(markupToDoc(body)).split("\n").filter(Boolean).slice(0, 6),
+    preview: agreementText(content ?? markupToDoc(body)).split("\n").filter(Boolean).slice(0, 6),
   }));
 }
 
@@ -320,9 +324,9 @@ export interface CreateAgreementInput {
  * matter or contact is "not found", whichever it is.
  */
 export async function createAgreementOn(q: Queryable, reader: AgreementReader, input: CreateAgreementInput): Promise<string> {
-  const template = await row<{ id: string; name: string; body: string; roles: AgreementTemplate["roles"] }>(
+  const template = await row<{ id: string; name: string; body: string; content: PMDoc | null; roles: AgreementTemplate["roles"] }>(
     q,
-    "select id, name, body, roles from public.agreement_templates where id = $1 and (workspace_id is null or workspace_id = $2)",
+    "select id, name, body, content, roles from public.agreement_templates where id = $1 and (workspace_id is null or workspace_id = $2)",
     [input.template_id, reader.firm.id],
   );
   if (!template) throw new AgreementNotFound("template");
@@ -369,7 +373,8 @@ export async function createAgreementOn(q: Queryable, reader: AgreementReader, i
     today: new Date(),
     timeZone: reader.firm.timezone,
   });
-  const content = markupToDoc(template.body);
+  // A firm template is the editor's document; a starter is markup.
+  const content = template.content ?? markupToDoc(template.body);
   const title = input.title?.trim() || `${template.name} · ${matter?.name ?? client.name}`;
   const created = await row<{ id: string }>(
     q,
@@ -531,7 +536,7 @@ export class AgreementInvalid extends Error {}
 const notDraft = () => Object.assign(new Error("agreement is not a draft"), { hint: "agreement_not_draft" });
 
 /** A draft's text and values, locked for the change about to be written. */
-async function draftBodyFor(q: Queryable, reader: AgreementReader, agreementId: string) {
+export async function draftBodyFor(q: Queryable, reader: AgreementReader, agreementId: string) {
   if (!UUID.test(agreementId)) throw new AgreementNotFound();
   const a = await row<{ status: string; content: PMDoc; variables: VariableValues; version: string }>(
     q,
@@ -544,7 +549,7 @@ async function draftBodyFor(q: Queryable, reader: AgreementReader, agreementId: 
   return a;
 }
 
-async function writeBody(q: Queryable, reader: AgreementReader, agreementId: string, doc: unknown, variables: VariableValues) {
+export async function writeBody(q: Queryable, reader: AgreementReader, agreementId: string, doc: unknown, variables: VariableValues) {
   const checked = checkAgreementBody(doc);
   if (!checked.ok) throw new AgreementInvalid(checked.reason);
   const saved = await row<{ version: string }>(

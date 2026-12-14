@@ -11,6 +11,20 @@ import type { Queryable } from "@spector/db";
 import { unstable_rethrow } from "next/navigation";
 import { asViewer, pgCode } from "../sql";
 import {
+  createClauseOn,
+  createTemplateOn,
+  deleteClauseOn,
+  deleteTemplateOn,
+  duplicateTemplateOn,
+  getTemplateForChatOn,
+  insertClauseOn,
+  LibraryForbidden,
+  listClausesForChatOn,
+  saveAgreementAsTemplateOn,
+  updateClauseOn,
+  updateTemplateOn,
+} from "./library";
+import {
   addAgreementFieldOn,
   addAgreementTextOn,
   addRecipientOn,
@@ -68,6 +82,17 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
     return a;
   },
   list_agreement_templates: (q, r) => listAgreementTemplatesOn(q, r),
+  get_agreement_template: (q, r, i) => getTemplateForChatOn(q, r, i.template_id),
+  create_agreement_template: async (q, r, i) => ({ template_id: await createTemplateOn(q, r, i) }),
+  save_agreement_as_template: async (q, r, i) => ({ template_id: await saveAgreementAsTemplateOn(q, r, i) }),
+  update_agreement_template: (q, r, i) => updateTemplateOn(q, r, i),
+  duplicate_agreement_template: async (q, r, i) => ({ template_id: await duplicateTemplateOn(q, r, i.template_id, i.name) }),
+  delete_agreement_template: (q, r, i) => deleteTemplateOn(q, r, i.template_id),
+  list_agreement_clauses: (q, r, i) => listClausesForChatOn(q, r, i),
+  add_agreement_clause: (q, r, i) => insertClauseOn(q, r, i.agreement_id, i.clause_id, i.after),
+  create_agreement_clause: async (q, r, i) => ({ clause_id: await createClauseOn(q, r, i) }),
+  update_agreement_clause: (q, r, i) => updateClauseOn(q, r, i),
+  delete_agreement_clause: (q, r, i) => deleteClauseOn(q, r, i.clause_id),
   create_agreement: async (q, r, i) => ({ agreement_id: await createAgreementOn(q, r, i) }),
   rename_agreement: (q, r, i) => renameAgreementOn(q, r, i.agreement_id, i.title),
   set_agreement_variables: async (q, r, i) => ({ variables: await setAgreementVariablesOn(q, r, i.agreement_id, i.values) }),
@@ -110,6 +135,7 @@ export function refusalOf(err: unknown): ActionRefusal {
   if (err instanceof AgreementNotFound) return { error: "not_found", message: err.message };
   if (err instanceof AgreementStale) return { error: "stale", message: err.message };
   if (err instanceof AgreementInvalid) return { error: "invalid", message: err.message };
+  if (err instanceof LibraryForbidden) return { error: "forbidden", message: err.message };
   const code = pgCode(err);
   const hint = (err as { hint?: unknown } | null)?.hint;
   if (hint === "agreement_not_draft") return { error: "not_draft", message: "A sent agreement can't be changed. Revert it to a draft first." };
@@ -127,6 +153,8 @@ export function refusalOf(err: unknown): ActionRefusal {
     if (constraint === "agreement_recipients_signer_role_idx") {
       return { error: "duplicate", message: "Someone already signs as that party. Each party has one signer." };
     }
+    if (constraint === "agreement_templates_firm_name_idx") return { error: "duplicate", message: "The firm already has a template by that name." };
+    if (constraint === "agreement_clauses_firm_title_idx") return { error: "duplicate", message: "The library already has a clause by that title." };
     return { error: "duplicate", message: "That recipient is already on this agreement." };
   }
   if (code === "23514" || code === "22001" || code === "22P02") return { error: "invalid", message: (err as Error).message };

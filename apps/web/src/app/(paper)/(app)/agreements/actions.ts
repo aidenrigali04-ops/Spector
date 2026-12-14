@@ -1,9 +1,10 @@
 "use server";
 
-import { AGREEMENT_ACTIONS, MAX_BODY_BYTES, type AgreementActionName } from "@spector/core/agreements";
+import { AGREEMENT_ACTIONS, CLAUSE_CATEGORIES, MAX_BODY_BYTES, type AgreementActionName, type ClauseCategory } from "@spector/core/agreements";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { clientForAgreementOn, markOutboxHandledOn, saveAgreementBodyOn, type ClientForAgreement } from "@/server/agreements/queries";
+import { createClauseOn, duplicateClauseOn, listClausesOn, saveTemplateBodyOn, updateClauseOn, type Clause } from "@/server/agreements/library";
 import { refusalOf, runAgreementAction, type ActionResult } from "@/server/agreements/run";
 import { asViewer } from "@/server/sql";
 
@@ -74,5 +75,87 @@ export async function markOutboxHandled(messageId: string, how: "copied" | "mail
     const refusal = refusalOf(err);
     if (refusal.error === "failed") console.error("[spector] Marking an outbox message failed", err);
     return { ok: false, ...refusal };
+  }
+}
+
+/** The template editor's save of a firm template's text, as the agreement editor saves a draft's. */
+export async function saveTemplateBody(templateId: string, contentJson: string, base: string): Promise<ActionResult<{ version: string; fields: number }>> {
+  const content = parseDoc(contentJson);
+  if (!content.ok) return content;
+  try {
+    const data = await asViewer((q, viewer) => saveTemplateBodyOn(q, viewer, templateId, content.value, base));
+    return { ok: true, data };
+  } catch (err) {
+    unstable_rethrow(err);
+    const refusal = refusalOf(err);
+    if (refusal.error === "failed") console.error("[spector] Saving a template's text failed", err);
+    return { ok: false, ...refusal };
+  }
+}
+
+/** The clause library for the editor's picker: the firm's and Spector's, searched. */
+export async function findClauses(query: { q?: string; category?: ClauseCategory }): Promise<Clause[]> {
+  try {
+    return await asViewer((q, viewer) => listClausesOn(q, viewer, { q: query.q?.slice(0, 200), category: query.category, limit: 50 }));
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[spector] Couldn't read the clause library", err);
+    return [];
+  }
+}
+
+/**
+ * A clause saved from the editor (a selection, or the clause dialog's text), new or changed: the editor's document
+ * rather than markup, so italics and numbered lists survive.
+ */
+export async function saveClause(input: {
+  clause_id?: string;
+  title: string;
+  category: ClauseCategory;
+  contentJson: string;
+}): Promise<ActionResult<{ clause_id: string }>> {
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+  if (!title || title.length > 120) return { ok: false, error: "invalid", message: "Give the clause a title (up to 120 characters)." };
+  if (!(CLAUSE_CATEGORIES as readonly string[]).includes(input.category)) return { ok: false, error: "invalid", message: "Pick a category." };
+  const content = parseDoc(input.contentJson);
+  if (!content.ok) return content;
+  try {
+    const clause_id = await asViewer(async (q, viewer) => {
+      if (input.clause_id) {
+        await updateClauseOn(q, viewer, { clause_id: input.clause_id, title, category: input.category, content: content.value });
+        return input.clause_id;
+      }
+      return createClauseOn(q, viewer, { title, category: input.category, content: content.value });
+    });
+    revalidatePath("/agreements", "layout");
+    return { ok: true, data: { clause_id } };
+  } catch (err) {
+    unstable_rethrow(err);
+    const refusal = refusalOf(err);
+    if (refusal.error === "failed") console.error("[spector] Saving a clause failed", err);
+    return { ok: false, ...refusal };
+  }
+}
+
+/** A firm copy of a clause (a starter, say), to edit as the firm's own. */
+export async function duplicateClause(clauseId: string): Promise<ActionResult<{ clause_id: string }>> {
+  try {
+    const clause_id = await asViewer((q, viewer) => duplicateClauseOn(q, viewer, clauseId));
+    revalidatePath("/agreements", "layout");
+    return { ok: true, data: { clause_id } };
+  } catch (err) {
+    unstable_rethrow(err);
+    const refusal = refusalOf(err);
+    if (refusal.error === "failed") console.error("[spector] Copying a clause failed", err);
+    return { ok: false, ...refusal };
+  }
+}
+
+function parseDoc(json: string): { ok: true; value: unknown } | { ok: false; error: "invalid"; message: string } {
+  if (typeof json !== "string" || json.length > MAX_BODY_BYTES) return { ok: false, error: "invalid", message: "The text is too long." };
+  try {
+    return { ok: true, value: JSON.parse(json) };
+  } catch {
+    return { ok: false, error: "invalid", message: "The text isn't a document." };
   }
 }

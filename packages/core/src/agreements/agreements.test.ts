@@ -252,3 +252,47 @@ describe("after sending", () => {
     expect(parsed.ok && parsed.value).toEqual({ agreement_id: ag, reason: "Terms changed." });
   });
 });
+
+describe("the library", () => {
+  const ENGAGEMENT = "# Engagement\n\nFor **our client** {{Client.Name}}, in {{Matter.Name}}.\nSecond line.\n\n- Scope\n- Fees\n\n[[signature:client]] [[checkbox:client:I agree]]";
+
+  it("writes a document back as the markup it came from", () => {
+    expect(agreements.docToMarkup(agreements.markupToDoc(ENGAGEMENT))).toBe(ENGAGEMENT);
+    const numbered = { type: "doc" as const, content: [{ type: "orderedList", attrs: { start: 1 }, content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "First", marks: [{ type: "italic" }] }] }] }] }] };
+    expect(agreements.docToMarkup(numbered)).toBe("1. First");
+  });
+
+  it("drops a clause into a draft, its fields given ids of their own", () => {
+    const draft = agreements.markupToDoc("Intro\n\n[[checkbox:client:I agree]]\n\nEnd");
+    const clause = agreements.markupToDoc("## Consent\n\n[[checkbox:client:I agree]]");
+    const { doc, found } = agreements.insertDoc(draft, clause, "Intro");
+    expect(found).toBe(true);
+    expect(agreements.docToMarkup(doc)).toBe("Intro\n\n## Consent\n\n[[checkbox:client:I agree]]\n\n[[checkbox:client:I agree]]\n\nEnd");
+    const ids = agreements.fieldsIn(doc).map((f) => f.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(agreements.insertDoc(draft, clause, "Nowhere").found).toBe(false);
+  });
+
+  it("names a template's parties from an agreement, and checks them", () => {
+    const doc = agreements.markupToDoc("[[signature:client]] [[signature:firm]] [[text:witness:Name]]");
+    expect(
+      agreements.rolesFromAgreement(
+        [
+          { role: "signer", role_key: "firm", signing_order: 2 },
+          { role: "approver", role_key: "partner", signing_order: 1 },
+          { role: "cc", role_key: null, signing_order: 3 },
+        ],
+        doc,
+      ),
+    ).toEqual([
+      { key: "partner", label: "Partner", kind: "approver" },
+      { key: "firm", label: "Firm", kind: "signer" },
+      { key: "client", label: "Client", kind: "signer" },
+      { key: "witness", label: "Witness", kind: "signer" },
+    ]);
+    expect(agreements.templateRoles.safeParse([{ key: "client", label: "Client" }, { key: "client", label: "Again" }]).success).toBe(false);
+    expect(agreements.roleKeyFor("Opposing counsel", [])).toBe("opposing_counsel");
+    expect(agreements.roleKeyFor("Client", ["client"])).toBe("client_2");
+    expect(agreements.unnamedParties([{ key: "client" }], doc)).toEqual(["firm", "witness"]);
+  });
+});
