@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fieldsIn, fieldsToFill, type SigningValues } from "@spector/core/agreements";
-import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
+import { memberOf, openLocalDb, SEED, SEED_AGREEMENTS, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
@@ -212,5 +212,47 @@ describe("someone else sends it to a lawyer who signs", () => {
       agreement: { title: a.title, role: "signer", after: null },
       href: `/agreements/${id}`,
     });
+  });
+});
+
+describe("whose turn it is, everywhere it's shown", () => {
+  type Row = { id: string; my_turn: boolean };
+  const listed = async (owner: "anyone" | "turn") =>
+    ((await runAgreementAction("list_agreements", { owner, limit: 50 })) as { data: { agreements: Row[] } }).data.agreements;
+
+  it("Dana signs the hourly fee agreement after Jordan: no Sign now, no Your turn, until Jordan has signed", async () => {
+    const id = SEED_AGREEMENTS.hourlyViewed;
+    as("dana");
+    const before = await detail(id);
+    expect(before.signing_order).toBe(true);
+    expect(before.recipients.map((r) => [r.name, r.status, r.turn])).toEqual([
+      ["Jordan Pike", "viewed", true],
+      ["Dana Okafor", "pending", false],
+    ]);
+    expect(before.me).toMatchObject({ turn: false, link_path: null, ahead: ["Jordan Pike"], after: [] });
+    expect(await runAgreementAction("get_my_signing_link", { agreement_id: id })).toMatchObject({
+      ok: false,
+      message: "It isn't your turn yet: Jordan Pike signs first.",
+    });
+    expect((await listed("turn")).map((a) => a.id)).not.toContain(id);
+    expect((await listed("anyone")).find((a) => a.id === id)?.my_turn).toBe(false);
+
+    // Jordan signs from the link Dana passed on: now it's Dana's, and every place says so.
+    const jordan = before.outbox.find((m) => m.kind === "request" && m.to_name === "Jordan Pike");
+    const view = await signingView(tokenOf(jordan!.link_path));
+    expect(await finishSigning(tokenOf(jordan!.link_path), fill(view!.agreement.content, "client", "Jordan Pike"), true)).toMatchObject({ ok: true });
+
+    as("dana");
+    const after = await detail(id);
+    expect(after.me).toMatchObject({ turn: true, link_path: expect.stringMatching(/^\/sign\//), ahead: [], after: [] });
+    expect(after.recipients.find((r) => r.name === "Dana Okafor")?.turn).toBe(true);
+    const link = (await runAgreementAction("get_my_signing_link", { agreement_id: id })) as { ok: boolean; data: { link_path: string } };
+    expect(link).toMatchObject({ ok: true, data: { link_path: after.me!.link_path } });
+    expect((await listed("turn")).map((a) => a.id)).toContain(id);
+    expect((await listed("anyone")).find((a) => a.id === id)?.my_turn).toBe(true);
+    // And the signing page agrees.
+    expect((await signingView(tokenOf(link.data.link_path)))!.me).toMatchObject({ name: "Dana Okafor", turn: true });
+    const notice = (await inbox({ unread: true })).find((n) => n.kind === "sign" && n.href === `/agreements/${id}`);
+    expect(notice).toMatchObject({ agreement: { after: "Jordan Pike", role: "signer" } });
   });
 });

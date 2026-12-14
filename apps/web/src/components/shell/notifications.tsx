@@ -60,7 +60,7 @@ export function noticeBy(n: Notice): string {
   return n.kind === "sign" && n.agreement?.after ? n.agreement.after : n.actorName;
 }
 
-/** The notice in words, after the actor's name; a deadline's reminder, which no one sent, in words of its own. */
+/** The notice in words, after the name noticeBy gives; a deadline's reminder, which no one sent, in words of its own. */
 export function noticeText(n: Notice): string {
   switch (n.kind) {
     case "deadline": {
@@ -349,7 +349,7 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                           <Flag className="size-3.5" />
                         </span>
                       ) : (
-                        <Avatar name={n.actorName} size="md" className="mt-0.5 shrink-0" />
+                        <Avatar name={noticeBy(n)} size="md" className="mt-0.5 shrink-0" />
                       )}
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                         {n.kind === "deadline" ? (

@@ -405,7 +405,7 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
             <p className="text-xs text-ink-2">{turnNote(me)}</p>
             <SignNow me={me} size="sm" />
           </div>
-        ) : open && me && me.status === "pending" && me.ahead.length > 0 ? (
+        ) : open && me && !me.turn && me.ahead.length > 0 ? (
           <p className="mb-2 text-ink-2">
             You {me.role === "approver" ? "approve" : "sign"} after {names(me.ahead.map((name) => ({ name })))}.
           </p>
@@ -470,7 +470,7 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
   // A recipient's newest signing link, while they still have something to do with it.
   const link = (recipientId: string) => {
     const r = a.recipients.find((x) => x.id === recipientId);
-    if (!r || (r.status !== "sent" && r.status !== "viewed") || (a.status !== "sent" && a.status !== "viewed")) return null;
+    if (!r?.turn) return null;
     return a.outbox.find((m) => m.recipient_id === recipientId && m.link_path && (m.kind === "request" || m.kind === "reminder")) ?? null;
   };
 
@@ -532,19 +532,21 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
                 </p>
                 {r.decline_reason ? <p className="mt-1 text-xs text-ink-2">“{r.decline_reason}”</p> : null}
                 {r.in_app && draft ? <p className="mt-1 text-xs text-muted">Signs in Spector</p> : null}
-                {link(r.id) ? (
-                  r.in_app ? (
-                    // Someone at the firm: nothing to pass on. Their own turn is a button; anyone else's, a note.
-                    <div className="mt-2 flex flex-col items-start gap-1.5">
-                      {r.id === a.me?.recipient_id && a.me.turn ? <SignNow me={a.me} size="xs" /> : null}
-                      <HandledNote message={link(r.id)!} timeZone={timeZone} />
-                    </div>
-                  ) : (
-                    <div className="mt-2 flex flex-col gap-1.5">
-                      <MessageActions message={link(r.id)!} size="xs" />
-                      <HandledNote message={link(r.id)!} timeZone={timeZone} />
-                    </div>
-                  )
+                {!draft && r.in_app && r.turn ? (
+                  // Someone at the firm, whose turn it is: nothing to pass on. Their own turn is a button; anyone
+                  // else's, a note (a colleague's own link is shown to no one else).
+                  <div className="mt-2 flex flex-col items-start gap-1.5">
+                    {r.id === a.me?.recipient_id && a.me.turn ? <SignNow me={a.me} size="xs" /> : null}
+                    <p className="flex items-center gap-1 text-xs font-medium text-accent">
+                      <PenLine aria-hidden className="size-3" />
+                      Signs in Spector
+                    </p>
+                  </div>
+                ) : !r.in_app && link(r.id) ? (
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    <MessageActions message={link(r.id)!} size="xs" />
+                    <HandledNote message={link(r.id)!} timeZone={timeZone} />
+                  </div>
                 ) : null}
               </div>
               {draft ? (

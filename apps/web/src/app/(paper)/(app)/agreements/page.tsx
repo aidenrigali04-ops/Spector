@@ -54,7 +54,6 @@ async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchPa
       templates={templates}
       clientName={clientName}
       viewerId={viewer.id}
-      viewerEmail={viewer.email}
       timeZone={viewer.firm.timezone}
       waiting={waiting}
       yourTurn={yourTurn}

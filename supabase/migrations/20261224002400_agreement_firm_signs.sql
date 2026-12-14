@@ -9,6 +9,11 @@
 --
 -- A member walled off the agreement's matter can't open its page, so they sign by link like anyone outside the
 -- firm, and everything is queued for them as for a client.
+--
+-- Whose turn it is has one rule, private.agreement_turn (signing order off, or everyone before them has signed),
+-- and every page, list and count asks it through private.agreement_can_act. The database also refuses to open
+-- anyone's link out of turn, so no path (a seed, an import, a bug) can show "Sign now" to someone who'd then be
+-- told it isn't their turn.
 
 -- ───────────────────────────── who signs in Spector ─────────────────────────────
 alter table public.agreement_outbox drop constraint agreement_outbox_handled_how_check;
@@ -132,6 +137,10 @@ begin
   where r.agreement_id = ag.id and r.status in ('signed', 'approved') and r.completed_at = now()
   order by r.signing_order desc, r.created_at desc
   limit 1;
+  -- Their own sending, run without them signed in (the seed, a job): nothing to tell them.
+  if member = m.created_by and just_signed is null then
+    return;
+  end if;
   insert into public.notifications (workspace_id, user_id, kind, object, record_id, agreement_id, detail, actor_id)
   values (ag.workspace_id, member, 'sign', case when ag.matter_id is null then 'client' else 'matter' end,
           coalesce(ag.matter_id, ag.client_id), ag.id, left(just_signed, 200), m.created_by);
@@ -139,6 +148,35 @@ end;
 $$;
 revoke all on function private.agreement_notify_turn(public.agreement_outbox, uuid) from public, anon;
 grant execute on function private.agreement_notify_turn(public.agreement_outbox, uuid) to authenticated, service_role;
+
+-- Once a member's turn is over (they signed, approved or declined, or the agreement was withdrawn, finished,
+-- expired or taken back to a draft), its notice is read: it no longer asks anything of them.
+create or replace function private.agreement_turn_over()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  member uuid;
+begin
+  if tg_table_name = 'agreements' then
+    if old.status in ('sent', 'viewed') and new.status not in ('sent', 'viewed') then
+      update public.notifications set read_at = now()
+      where agreement_id = new.id and kind = 'sign' and read_at is null;
+    end if;
+  elsif old.status in ('sent', 'viewed') and new.status not in ('sent', 'viewed') then
+    member := private.agreement_recipient_member(new.agreement_id, new.email);
+    if member is not null then
+      update public.notifications set read_at = now()
+      where agreement_id = new.agreement_id and kind = 'sign' and user_id = member and read_at is null;
+    end if;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function private.agreement_turn_over() from public, anon, authenticated;
+
+create trigger agreements_turn_over after update of status on public.agreements
+  for each row execute function private.agreement_turn_over();
+create trigger agreement_recipients_turn_over after update of status on public.agreement_recipients
+  for each row execute function private.agreement_turn_over();
 
 -- A message for someone at the firm: a signing request is theirs to open in Spector (kept, so the page can take
 -- them to it, and they're told); anything else would be the firm writing to itself, and isn't queued.
@@ -235,6 +273,46 @@ $$;
 revoke all on function private.agreement_my_recipient(public.agreements, uuid) from public, anon;
 grant execute on function private.agreement_my_recipient(public.agreements, uuid) to authenticated, service_role;
 
+-- ───────────────────────────── whose turn it is ─────────────────────────────
+-- Whether a recipient can sign or approve right now: the agreement is out for signature and not past its expiry,
+-- their link is open, and it's their turn. What the agreement page's "Sign now", "Your turn" and Remind ask. Read
+-- as the caller: it sees only the recipients they can.
+create or replace function private.agreement_can_act(ag public.agreements, rec public.agreement_recipients)
+returns boolean language sql stable security invoker set search_path = '' as $$
+  select ag.status in ('sent', 'viewed') and ag.deleted_at is null and (ag.expires_at is null or ag.expires_at > now())
+    and rec.role in ('signer', 'approver') and rec.status in ('sent', 'viewed')
+    and private.agreement_turn(ag, rec);
+$$;
+revoke all on function private.agreement_can_act(public.agreements, public.agreement_recipients) from public, anon;
+grant execute on function private.agreement_can_act(public.agreements, public.agreement_recipients) to authenticated, service_role;
+
+-- No link opens out of turn: in an agreement signed in order, a signer or approver is sent their link (or opens
+-- it) only once everyone before them has signed or approved.
+create or replace function private.agreement_recipient_in_turn()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  ag public.agreements;
+begin
+  if new.role not in ('signer', 'approver') or new.status not in ('sent', 'viewed') then
+    return new;
+  end if;
+  select * into ag from public.agreements a where a.id = new.agreement_id;
+  if ag.signing_order and exists (
+    select 1 from public.agreement_recipients x
+    where x.agreement_id = new.agreement_id and x.id <> new.id and x.role in ('signer', 'approver')
+      and x.signing_order < new.signing_order and x.status not in ('signed', 'approved')
+  ) then
+    raise exception '%''s link can''t open before those ahead of them have signed.', new.name
+      using errcode = 'P0001', hint = 'signing_out_of_turn';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.agreement_recipient_in_turn() from public, anon, authenticated;
+
+create trigger agreement_recipients_in_turn before insert or update of status, signing_order on public.agreement_recipients
+  for each row execute function private.agreement_recipient_in_turn();
+
 -- ───────────────────────────── signing in Spector ─────────────────────────────
 -- The signed-in member's own link to sign an agreement they're on, when it's their turn: the agreement page's
 -- "Sign now", and what the chat hands the lawyer (it never signs for them). Each refusal says why, with a hint.
@@ -265,7 +343,7 @@ begin
   if ag.status not in ('sent', 'viewed') or (ag.expires_at is not null and ag.expires_at < now()) then
     raise exception 'This agreement isn''t out for signature.' using errcode = 'P0001', hint = 'agreement_not_open';
   end if;
-  if mine.status = 'pending' then
+  if mine.status = 'pending' or not private.agreement_turn(ag, mine) then
     select string_agg(x.name, ' and ' order by x.signing_order, x.created_at) into ahead
     from public.agreement_recipients x
     where x.agreement_id = ag.id and x.role in ('signer', 'approver') and x.status in ('sent', 'viewed', 'pending')

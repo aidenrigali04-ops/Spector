@@ -290,11 +290,20 @@ describe("signing", () => {
     expect(outbox.rows).toHaveLength(2);
     const ordered = await ready(SAM);
     await send(SAM, ordered);
-    // Order on, Rachel has no link yet; give her one by hand to check the turn is the database's.
-    await db.query(
-      "update public.agreement_recipients set status = 'sent', token_hash = private.agreement_token_hash($2) where agreement_id = $1 and role_key = 'firm'",
-      [ordered, "a".repeat(64)],
-    );
+    // Order on, Rachel has no link yet, and the database won't open one out of turn.
+    const open = () =>
+      db.query(
+        "update public.agreement_recipients set status = 'sent', token_hash = private.agreement_token_hash($2) where agreement_id = $1 and role_key = 'firm'",
+        [ordered, "a".repeat(64)],
+      );
+    expect((await refused(open())).hint).toBe("signing_out_of_turn");
+    // Forced open anyway (the guard off), signing still checks the turn.
+    await db.query("alter table public.agreement_recipients disable trigger agreement_recipients_in_turn");
+    try {
+      await open();
+    } finally {
+      await db.query("alter table public.agreement_recipients enable trigger agreement_recipients_in_turn");
+    }
     const e = await refused(server.sign("a".repeat(64), { "signature-firm-1": signature("Rachel Lee"), "text-firm-1": "B-1" }));
     expect(e.hint).toBe("signing_not_turn");
     expect((await server.open("a".repeat(64)))!.me.turn).toBe(false);

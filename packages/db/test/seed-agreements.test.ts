@@ -62,6 +62,14 @@ describe("the sample agreements", () => {
     expect(r.content_hash).not.toBe(r.sent);
   });
 
+  it("opens no one's link out of turn: whoever's link is open can sign now", async () => {
+    const { rows } = await db.query<{ title: string; name: string }>(
+      `select a.title, r.name from public.agreements a join public.agreement_recipients r on r.agreement_id = a.id
+       where a.status in ('sent', 'viewed') and r.status in ('sent', 'viewed') and not private.agreement_turn(a, r)`,
+    );
+    expect(rows).toEqual([]);
+  });
+
   it("Priya, off the Ridgeway acquisition, never sees its NDA", async () => {
     const seen = await testSpectorDb(db).asMember(SEED.people.priya, (q) =>
       q.query<{ id: string }>("select id from public.agreement_index where workspace_id = $1", [SEED.firmId]),

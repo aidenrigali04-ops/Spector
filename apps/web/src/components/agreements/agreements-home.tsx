@@ -61,7 +61,6 @@ export function AgreementsHome({
   templates,
   clientName,
   viewerId,
-  viewerEmail = "",
   timeZone,
   waiting = 0,
   yourTurn = 0,
@@ -73,8 +72,6 @@ export function AgreementsHome({
   templates: AgreementTemplate[];
   clientName: string | null;
   viewerId: string;
-  /** The reader's email: a recipient with it is them, so "Your turn" shows where they sign next. */
-  viewerEmail?: string;
   timeZone: string;
   /** Messages in the outbox still to be sent on. */
   waiting?: number;
@@ -232,7 +229,7 @@ export function AgreementsHome({
                     </EmptyState>
                   </div>
                 ) : (
-                  <AgreementTable agreements={agreements} timeZone={timeZone} viewerEmail={viewerEmail} />
+                  <AgreementTable agreements={agreements} timeZone={timeZone} />
                 )}
                 {more ? <p className="mt-3 text-xs text-muted">Showing the first 200. Search or filter to find others.</p> : null}
               </div>
@@ -287,15 +284,7 @@ function StatusList({ query, counts }: { query: AgreementsQuery; counts: StatusC
   );
 }
 
-/** It's the reader's to sign or approve now: out for signature, their own link open. */
-const yourTurnOn = (a: AgreementRow, email: string) =>
-  email !== "" &&
-  (a.status === "sent" || a.status === "viewed") &&
-  a.recipients.some(
-    (r) => r.role !== "cc" && r.email.toLowerCase() === email.toLowerCase() && (r.status === "sent" || r.status === "viewed"),
-  );
-
-function AgreementTable({ agreements, timeZone, viewerEmail }: { agreements: AgreementRow[]; timeZone: string; viewerEmail: string }) {
+function AgreementTable({ agreements, timeZone }: { agreements: AgreementRow[]; timeZone: string }) {
   const router = useRouter();
   const now = new Date();
   return (
@@ -341,7 +330,8 @@ function AgreementTable({ agreements, timeZone, viewerEmail }: { agreements: Agr
                 <div className="flex flex-col items-start gap-0.5">
                   <span className="flex items-center gap-1.5">
                     <StatusPill status={a.status} />
-                    {yourTurnOn(a, viewerEmail) ? <Badge tone="blue">Your turn</Badge> : null}
+                    {/* The reader's to sign or approve now, as the database's turn rule says. */}
+                    {a.my_turn ? <Badge tone="blue">Your turn</Badge> : null}
                   </span>
                   {a.expires_at && (a.status === "sent" || a.status === "viewed") ? (
                     <span className="text-[11px] text-muted">Expires {until(a.expires_at, now, timeZone)}</span>

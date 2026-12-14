@@ -240,7 +240,7 @@ describe("signing", () => {
     expect(await signingView("not-a-token")).toBeNull();
     as("dana");
     const viewed = await detail(SEED_AGREEMENTS.hourlyViewed);
-    // The client's link, passed on by mail; Dana, at the firm, signs in Spector.
+    // The client's link, passed on by mail; Dana, at the firm, signs in Spector once Jordan has.
     const link = viewed.outbox.find((m) => m.kind === "request" && m.link_path && m.handled_how !== "in_app");
     expect(link?.handled_how).toBe("mailed");
     const seeded = await signingView(tokenOf(link!.link_path));

@@ -261,6 +261,37 @@ describe("telling a member it's their turn", () => {
     expect((await asUser(SAM, (tx) => tx.query("select id from public.notifications where kind = 'sign' and agreement_id = $1", [ag]))).rows).toHaveLength(1);
   });
 
+  it("is read once their turn is over: they signed, or it was withdrawn", async () => {
+    const unread = (user: string, ag: string) =>
+      db
+        .query("select 1 from public.notifications where user_id = $1 and agreement_id = $2 and read_at is null", [user, ag])
+        .then((r) => r.rows.length);
+    const ag = await ready(SAM, { order: false, recipients: [ADA, RACHEL_SIGNS] });
+    await send(SAM, ag);
+    expect(await unread(RACHEL, ag)).toBe(1);
+    await firmSigns((await signInApp(RACHEL, ag)).link_path, "Rachel Lee");
+    expect(await unread(RACHEL, ag)).toBe(0);
+
+    const voided = await ready(SAM, { order: false, recipients: [ADA, RACHEL_SIGNS] });
+    await send(SAM, voided);
+    expect(await unread(RACHEL, voided)).toBe(1);
+    await asUser(SAM, (tx) => tx.query("select public.void_agreement($1, 'Wrong client')", [voided]));
+    expect(await unread(RACHEL, voided)).toBe(0);
+  });
+
+  it("isn't made for the sender's own link when nothing just happened (a seed, a job)", async () => {
+    const ag = await ready(SAM, { order: false, recipients: [ADA, SAM_SIGNS] });
+    // Opened without anyone signed in, as the seed does, by Sam.
+    await db.query("update public.agreements set status = 'sent', sent_at = now(), sent_by = $2 where id = $1", [ag, SAM]);
+    await db.query(
+      `insert into public.agreement_outbox (agreement_id, workspace_id, recipient_id, kind, to_name, to_email, subject, body, link_path, created_by)
+       select $1, $2, r.id, 'request', r.name, r.email, 'Please sign', 'Sign it', '/sign/' || repeat('b', 64), $3
+       from public.agreement_recipients r where r.agreement_id = $1 and r.role_key = 'firm'`,
+      [ag, firm, SAM],
+    );
+    expect(await signNotices(SAM, ag)).toEqual([]);
+  });
+
   it("is off when they've turned assignments off, and goes with the agreement", async () => {
     await asUser(RACHEL, (tx) => tx.query("insert into public.notification_preferences (workspace_id, assignments) values ($1, false)", [firm]));
     const quiet = await ready(SAM, { order: false, recipients: [ADA, RACHEL_SIGNS] });
@@ -379,5 +410,67 @@ describe("a member's own link", () => {
     await send(RACHEL, walled);
     expect((await refused(signInApp(PRIYA, walled))).hint).toBe("agreement_not_found");
     expect((await refused(asAnon(db, (tx) => tx.query("select public.agreement_sign_in_app($1)", [walled])))).code).toBe("42501");
+  });
+});
+
+describe("whose turn it is", () => {
+  const canAct = (ag: string, email: string) =>
+    one<{ ok: boolean }>(
+      "select private.agreement_can_act(a, r) as ok from public.agreements a join public.agreement_recipients r on r.agreement_id = a.id where a.id = $1 and lower(r.email) = lower($2)",
+      [ag, email],
+    ).then((x) => x.ok);
+
+  it("never opens a link out of turn, however it's written", async () => {
+    const ag = await ready(SAM, { recipients: [ADA, SAM_SIGNS] });
+    await send(SAM, ag);
+    const e = await refused(
+      db.query("update public.agreement_recipients set status = 'sent' where agreement_id = $1 and role_key = 'firm'", [ag]),
+    );
+    expect(e.hint).toBe("signing_out_of_turn");
+    expect(e.message).toBe("Sam Ortiz's link can't open before those ahead of them have signed.");
+    // Nor written that way from the start.
+    const fresh = await ready(SAM, { recipients: [ADA] });
+    const insert = await refused(
+      db.query(
+        `insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, role_key, signing_order, status)
+         values ($1, $2, 'Sam Ortiz', 'sam.ortiz@haleortiz.example', 'signer', 'firm', 2, 'viewed')`,
+        [fresh, firm],
+      ),
+    );
+    expect(insert.hint).toBe("signing_out_of_turn");
+    // In any order, every link opens at once.
+    const any = await ready(SAM, { order: false });
+    await send(SAM, any);
+    expect(await canAct(any, "ada@acme.example")).toBe(true);
+    expect(await canAct(any, "sam.ortiz@haleortiz.example")).toBe(true);
+  });
+
+  it("is the same rule signing applies: in order, after those ahead, and only while it's open", async () => {
+    const ag = await ready(SAM, { recipients: [ADA, SAM_SIGNS] });
+    await send(SAM, ag);
+    expect(await canAct(ag, "ada@acme.example")).toBe(true);
+    expect(await canAct(ag, "sam.ortiz@haleortiz.example")).toBe(false);
+    expect((await refused(signInApp(SAM, ag))).message).toBe("It isn't your turn yet: Ada Moss signs first.");
+    await adaSigns(ag);
+    expect(await canAct(ag, "ada@acme.example")).toBe(false);
+    expect(await canAct(ag, "sam.ortiz@haleortiz.example")).toBe(true);
+    expect((await signInApp(SAM, ag)).link_path).toMatch(/^\/sign\//);
+    // Past its expiry, before the sweep marks it, nobody can act on it.
+    await db.query("update public.agreements set expires_at = now() - interval '1 minute' where id = $1", [ag]);
+    expect(await canAct(ag, "sam.ortiz@haleortiz.example")).toBe(false);
+    expect((await refused(signInApp(SAM, ag))).hint).toBe("agreement_not_open");
+  });
+
+  it("a link forced open out of turn still isn't theirs to sign in Spector", async () => {
+    const ag = await ready(SAM, { recipients: [ADA, SAM_SIGNS] });
+    await send(SAM, ag);
+    await db.query("alter table public.agreement_recipients disable trigger agreement_recipients_in_turn");
+    try {
+      await db.query("update public.agreement_recipients set status = 'sent' where agreement_id = $1 and role_key = 'firm'", [ag]);
+    } finally {
+      await db.query("alter table public.agreement_recipients enable trigger agreement_recipients_in_turn");
+    }
+    expect(await canAct(ag, "sam.ortiz@haleortiz.example")).toBe(false);
+    expect((await refused(signInApp(SAM, ag))).message).toBe("It isn't your turn yet: Ada Moss signs first.");
   });
 });

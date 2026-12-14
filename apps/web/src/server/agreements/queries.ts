@@ -83,6 +83,8 @@ export interface AgreementRow {
   last_event_at: string | null;
   last_event_actor: string | null;
   last_activity_at: string;
+  /** It's the reader's to sign or approve now (private.agreement_can_act). */
+  my_turn: boolean;
 }
 
 export type StatusCounts = Record<AgreementStatus | "all", number>;
@@ -95,6 +97,15 @@ const ORDER: Record<AgreementsQuery["sort"], string> = {
 };
 
 /** The home's list and its status counts. The counts follow the search, owner and client, not the status. */
+/**
+ * Whether the reader (by email, at parameter `emailParam`) can sign or approve an agreement right now: the
+ * database's own rule, private.agreement_can_act, so every page, list and count says the same as signing does.
+ */
+const readerCanAct = (agreementId: string, emailParam: number) =>
+  `exists (select 1 from public.agreement_recipients r join public.agreements ag on ag.id = r.agreement_id
+           where r.agreement_id = ${agreementId} and lower(r.email) = lower($${emailParam})
+             and private.agreement_can_act(ag, r))`;
+
 export async function listAgreementsOn(
   q: Queryable,
   reader: AgreementReader,
@@ -112,13 +123,9 @@ export async function listAgreementsOn(
     where.push(`owner_id = $${params.length}`);
   }
   if (query.owner === "turn") {
-    // Out for signature, the reader's own link open: theirs to sign or approve now.
+    // Theirs to sign or approve now.
     params.push(reader.email);
-    where.push(
-      `status in ('sent', 'viewed') and exists (select 1 from public.agreement_recipients r
-         where r.agreement_id = agreement_index.id and lower(r.email) = lower($${params.length})
-           and r.role in ('signer', 'approver') and r.status in ('sent', 'viewed'))`,
-    );
+    where.push(readerCanAct("agreement_index.id", params.length));
   }
   if (query.client) {
     params.push(query.client);
@@ -143,12 +150,15 @@ export async function listAgreementsOn(
     listParams.push(query.status);
     filtered += ` and status = $${listParams.length}`;
   }
+  listParams.push(reader.email);
+  const email = listParams.length;
   listParams.push(limit + 1);
   const found = await rows<AgreementRow>(
     q,
     `select id, title, status, client_id, client_name, matter_id, matter_number, matter_title, owner_id, owner_name,
        value_cents, currency, expires_at, sent_at, completed_at, created_at, recipients,
-       last_event_kind, last_event_at, last_event_actor, last_activity_at
+       last_event_kind, last_event_at, last_event_actor, last_activity_at,
+       ${readerCanAct("agreement_index.id", email)} as my_turn
      from public.agreement_index where ${filtered} order by ${ORDER[query.sort]} limit $${listParams.length}`,
     listParams,
   );
@@ -252,6 +262,8 @@ export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | 
     decline_reason: string | null;
     /** Someone at the firm: they sign in Spector, from this page, and nothing is passed on to them. */
     in_app: boolean;
+    /** They can sign or approve right now: their link is open and it's their turn (private.agreement_can_act). */
+    turn: boolean;
   })[];
   /** The reader's own place on it, when they sign or approve it. */
   me: MyPlace | null;
@@ -291,25 +303,27 @@ export interface MyPlace {
 
 /** The reader's place among an agreement's signers: the first row that's theirs by email, in signing order. */
 export function myPlaceIn(
-  a: Pick<AgreementDetail, "status" | "recipients">,
+  a: Pick<AgreementDetail, "signing_order" | "recipients">,
   email: string,
   links: { recipient_id: string; link_path: string }[],
 ): MyPlace | null {
   const signers = a.recipients.filter((r) => r.role !== "cc");
   const mine = signers.find((r) => r.email.toLowerCase() === email.toLowerCase());
   if (!mine || mine.role === "cc") return null;
-  const open = a.status === "sent" || a.status === "viewed";
   const link = links.find((l) => l.recipient_id === mine.id)?.link_path ?? null;
   const unsigned = (r: (typeof signers)[number]) => r.status === "pending" || r.status === "sent" || r.status === "viewed";
+  // Ahead and after only mean something in order: in any order, everyone signs at once.
+  const inOrder = a.signing_order;
   return {
     recipient_id: mine.id,
     role: mine.role,
     status: mine.status,
-    turn: open && (mine.status === "sent" || mine.status === "viewed") && link !== null,
+    // The database's rule (private.agreement_can_act), as signing itself applies it.
+    turn: mine.turn && link !== null,
     link_path: link,
-    ahead: signers.filter((r) => r.id !== mine.id && r.signing_order < mine.signing_order && unsigned(r)).map((r) => r.name),
-    after: signers.filter((r) => r.id !== mine.id && r.signing_order > mine.signing_order && r.status === "pending").map((r) => r.name),
-    alongside: signers.filter((r) => r.id !== mine.id && (r.status === "sent" || r.status === "viewed")).map((r) => r.name),
+    ahead: inOrder ? signers.filter((r) => r.id !== mine.id && r.signing_order < mine.signing_order && unsigned(r)).map((r) => r.name) : [],
+    after: inOrder ? signers.filter((r) => r.id !== mine.id && r.signing_order > mine.signing_order && r.status === "pending").map((r) => r.name) : [],
+    alongside: signers.filter((r) => r.id !== mine.id && r.turn).map((r) => r.name),
   };
 }
 
@@ -339,8 +353,10 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
       q,
       `select r.id, r.name, r.email, r.role, r.status, r.signing_order, r.color, r.role_key, r.person_id, r.viewed_at, r.completed_at,
          r.decline_reason,
-         r.id in (select private.agreement_in_app_recipients($1)) as in_app
-       from public.agreement_recipients r where r.agreement_id = $1 order by r.signing_order, r.created_at, r.id`,
+         r.id in (select private.agreement_in_app_recipients($1)) as in_app,
+         private.agreement_can_act(ag, r) as turn
+       from public.agreement_recipients r join public.agreements ag on ag.id = r.agreement_id
+       where r.agreement_id = $1 order by r.signing_order, r.created_at, r.id`,
       [id],
     ),
     rows<AgreementEvent>(
@@ -356,10 +372,10 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
       ? rows<{ recipient_id: string; link_path: string }>(
           q,
           `select distinct on (o.recipient_id) o.recipient_id, o.link_path from public.agreement_outbox o
-           where o.agreement_id = $1 and o.kind = 'request' and o.link_path is not null
-             and o.handled_how = 'in_app' and o.handled_by = auth.uid()
+           join public.agreement_recipients r on r.id = o.recipient_id
+           where o.agreement_id = $1 and o.kind = 'request' and o.link_path is not null and lower(r.email) = lower($2)
            order by o.recipient_id, o.created_at desc`,
-          [id],
+          [id, reader.email],
         )
       : Promise.resolve([]),
   ]);
@@ -369,7 +385,7 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
     events,
     values,
     outbox,
-    me: myPlaceIn({ status: a.status, recipients }, reader.email, myLinks),
+    me: myPlaceIn({ signing_order: a.signing_order, recipients }, reader.email, myLinks),
     missing: missingVariables(a.content, a.variables),
     usedVariables: variablesIn(a.content),
     fields: fieldsIn(a.content),
@@ -798,9 +814,7 @@ export async function yourTurnCountOn(q: Queryable, reader: AgreementReader): Pr
     q,
     `select count(*)::int as n from public.agreements a
      where a.workspace_id = $1 and a.deleted_at is null and a.status in ('sent', 'viewed')
-       and exists (select 1 from public.agreement_recipients r
-                   where r.agreement_id = a.id and lower(r.email) = lower($2)
-                     and r.role in ('signer', 'approver') and r.status in ('sent', 'viewed'))`,
+       and ${readerCanAct("a.id", 2)}`,
     [reader.firm.id, reader.email],
   );
   return r?.n ?? 0;
