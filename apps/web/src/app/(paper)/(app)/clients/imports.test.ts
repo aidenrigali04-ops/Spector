@@ -90,6 +90,12 @@ describe("a 200-row CSV with two of the firm's clients", () => {
     const done = await importFile(request(await file("clients.csv", csv), mapping, { dry: true }), member());
     expect(done.ok && done.result.counts).toEqual({ created: 198, updated: 0, skipped: 2, refused: 0 });
     expect(done.ok && done.result.run).toBeNull();
+    // Review names the client each duplicate matches, so Skip or Update is a choice about someone you can see.
+    expect(done.ok && done.result.rows.filter((r) => r.outcome === "skipped").map((r) => [r.n, r.reason, r.record_name])).toEqual([
+      [200, "duplicate", "Bellhaven Marine Supply Inc."],
+      [201, "duplicate", "Ridgeway Holdings LLC"],
+    ]);
+    expect(done.ok && done.result.rows.find((r) => r.outcome === "created")?.record_name).toBeNull();
     expect(await clientCount()).toBe(before);
     expect(await importHistory()).toEqual([]);
   }, 120_000);

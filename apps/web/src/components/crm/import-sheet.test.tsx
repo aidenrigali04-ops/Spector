@@ -38,9 +38,18 @@ const answer = (dry: boolean) => ({
     run: dry ? null : "00000000-0000-4000-8000-0000000000f1",
     counts: { created: 1, updated: 0, skipped: 1, refused: 1 },
     rows: [
-      { n: 2, outcome: "created", record_id: null, reason: null, column: null, detail: null, changes: null },
-      { n: 3, outcome: "refused", record_id: null, reason: "invalid", column: "Tier", detail: "Choose Gold or Silver.", changes: null },
-      { n: 4, outcome: "skipped", record_id: "00000000-0000-4000-8000-0000000000c1", reason: "duplicate", column: null, detail: null, changes: null },
+      { n: 2, outcome: "created", record_id: null, record_name: null, reason: null, column: null, detail: null, changes: null },
+      { n: 3, outcome: "refused", record_id: null, record_name: null, reason: "invalid", column: "Tier", detail: "Choose Gold or Silver.", changes: null },
+      {
+        n: 4,
+        outcome: "skipped",
+        record_id: "00000000-0000-4000-8000-0000000000c1",
+        record_name: "Bellhaven Marine Supply Inc.",
+        reason: "duplicate",
+        column: null,
+        detail: null,
+        changes: null,
+      },
     ],
   },
 });
@@ -120,7 +129,7 @@ describe("the Import sheet", () => {
     expect(text()).toContain("1 refused");
     expect(text()).toContain("Row 3");
     expect(text()).toContain("Tier: Choose Gold or Silver.");
-    expect(text()).toContain("Already in Spector");
+    expect(text()).toContain("Already in Spector: Bellhaven Marine Supply Inc.");
 
     await act(async () => button("Import 1 client")!.click());
     await settle();

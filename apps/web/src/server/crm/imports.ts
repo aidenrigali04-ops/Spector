@@ -37,6 +37,8 @@ export interface ImportOutcome {
   n: number;
   outcome: ImportOutcomeKind;
   record_id: string | null;
+  /** A duplicate's record, by name as the importer may see it: Review says who a row matches. */
+  record_name: string | null;
   reason: string | null;
   column: string | null;
   detail: string | null;
@@ -69,6 +71,20 @@ export function liveProperties(q: Queryable, firm: string, object: ImportObject)
      order by d.group_name = 'Custom properties' desc, d.group_name, d.position, lower(d.label)`,
     [firm, object],
   );
+}
+
+/** The names of the records a file's duplicate rows match, as the importer may read them (a walled one stays unnamed). */
+async function duplicateNames(q: Queryable, object: ImportObject, outcomes: { reason: string | null; record_id: string | null }[]): Promise<Map<string, string>> {
+  const ids = [...new Set(outcomes.flatMap((r) => (r.reason === "duplicate" && r.record_id ? [r.record_id] : [])))];
+  if (ids.length === 0) return new Map();
+  const found = await rows<{ id: string; name: string }>(
+    q,
+    object === "client"
+      ? "select id, name from public.clients where id = any($1::uuid[])"
+      : "select id, coalesce(nullif(concat_ws(' ', first_name, last_name), ''), email) as name from public.people where id = any($1::uuid[])",
+    [ids],
+  );
+  return new Map(found.map((r) => [r.id, r.name]));
 }
 
 /** The firm's people, whom a cell names by their name or email. */
@@ -113,16 +129,13 @@ export async function importFile(input: unknown, member: { userId: string; firmI
     const known = new Set(fields.map((f) => f.key));
     const kept = Object.fromEntries(Object.entries(mapping).filter((e): e is [string, string] => e[1] !== null && known.has(e[1])));
     const fileRows = buildRows({ headers: req.headers, rows: req.rows }, kept, fields, members);
-    return call<ImportResult>(q, "public.import_records($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8::jsonb)", [
-      req.object,
-      member.firmId,
-      req.fileName,
-      req.onMatch,
-      JSON.stringify(kept),
-      JSON.stringify(fileRows),
-      req.dry,
-      JSON.stringify(req.headers),
-    ]);
+    const result = await call<Omit<ImportResult, "rows"> & { rows: Omit<ImportOutcome, "record_name">[] }>(
+      q,
+      "public.import_records($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8::jsonb)",
+      [req.object, member.firmId, req.fileName, req.onMatch, JSON.stringify(kept), JSON.stringify(fileRows), req.dry, JSON.stringify(req.headers)],
+    );
+    const names = await duplicateNames(q, req.object, result.rows);
+    return { ...result, rows: result.rows.map((r) => ({ ...r, record_name: (r.reason === "duplicate" && r.record_id && names.get(r.record_id)) || null })) };
   });
   return done.error ? refusal(done.error) : { ok: true, result: done.data };
 }

@@ -354,7 +354,9 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
                     .map((r) => (
                       <li key={r.n} className="flex gap-3 px-3 py-2 text-sm">
                         <span className="w-16 shrink-0 text-muted tabular-nums">Row {r.n}</span>
-                        <span className={clsx("min-w-0 flex-1 break-words", r.outcome === "refused" ? "text-danger" : "text-ink-2")}>{reasonText(r.reason, r.column, r.detail)}</span>
+                        <span className={clsx("min-w-0 flex-1 break-words", r.outcome === "refused" ? "text-danger" : "text-ink-2")}>{reasonText(r.reason, r.column, r.detail)}
+                          {r.record_name ? `: ${r.record_name}` : null}
+                        </span>
                       </li>
                     ))}
                 </ul>
