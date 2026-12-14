@@ -34,7 +34,7 @@ const body = (page: Page) => page.getByRole("textbox", { name: "Document text" }
 const status = (page: Page) => page.getByRole("status", { name: "Document status" });
 /** The page: the text's editor sits in it. */
 const sheet = (page: Page) => body(page).locator("xpath=../..");
-const breaks = (page: Page) => sheet(page).locator("[data-page-break]");
+const breaks = (page: Page) => sheet(page).locator("[data-page-end]");
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Page setup" });
 const slider = (page: Page, name: string) => page.getByRole("slider", { name, exact: true });
 const block = (page: Page, text: string) => body(page).locator("p", { hasText: text }).first();
