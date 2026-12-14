@@ -1,5 +1,5 @@
 import { zonedParts, zonedTime } from "../crm/time";
-import { clockLabel } from "./format";
+import { clockLabel, zoneCity } from "./format";
 
 /*
  * People on an event (M2, Slice 4a): guests' answers, working hours, and the free slots Find a time suggests.
@@ -107,6 +107,39 @@ export function suggestSlots(input: {
     s = e - STEP;
   }
   return out;
+}
+
+/** A person's day as Find a time reads it: their hours, and when they're busy (out of office or otherwise). */
+export interface DayOf {
+  name: string;
+  hours: WorkingHours;
+  busy: { from: string; to: string; away: boolean }[];
+}
+
+/**
+ * The editor's warnings under its guests, one per person: out of office when the event overlaps their out of office,
+ * otherwise outside working hours when a timed event falls outside them on their clock. They warn; the event saves.
+ */
+export function guestWarnings(input: {
+  event: { allDay: boolean; startsAt: string | null; endsAt: string | null; startDate: string | null; endDate: string | null; timeZone: string };
+  people: DayOf[];
+}): string[] {
+  const { event, people } = input;
+  const span = event.allDay
+    ? event.startDate && event.endDate
+      ? [Date.parse(zonedTime(event.startDate, "00:00", event.timeZone)), Date.parse(zonedTime(event.endDate, "00:00", event.timeZone))]
+      : null
+    : event.startsAt && event.endsAt
+      ? [Date.parse(event.startsAt), Date.parse(event.endsAt)]
+      : null;
+  if (!span || Number.isNaN(span[0]) || Number.isNaN(span[1]) || span[1]! <= span[0]!) return [];
+  const [from, to] = span as [number, number];
+  return people.flatMap((p) => {
+    if (p.busy.some((b) => b.away && Date.parse(b.from) < to && Date.parse(b.to) > from)) return [`${p.name} is out of office`];
+    if (event.allDay || !outsideHours(p.hours, event.startsAt!, event.endsAt!)) return [];
+    const clock = p.hours.timeZone === event.timeZone ? "" : `, ${zoneCity(p.hours.timeZone)} time`;
+    return [`${p.name} is outside working hours (${hoursLabel(p.hours)}${clock})`];
+  });
 }
 
 const RESPONSE_LABELS: Record<GuestResponse, string> = { yes: "Going", no: "Not going", maybe: "Maybe", needs_action: "Awaiting" };

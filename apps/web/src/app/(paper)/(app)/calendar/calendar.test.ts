@@ -509,7 +509,7 @@ describe("people", () => {
     const samRow = r.people.find((p) => p.id === sam)!;
     expect(samRow).toMatchObject({ name: "Sam Reyes", hours: { timeZone: NY, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" } });
     const talk = timedAt(day, 14 * 60, 15 * 60, NY);
-    expect(samRow.busy).toContainEqual({ from: talk.startsAt, to: talk.endsAt });
+    expect(samRow.busy).toContainEqual({ from: talk.startsAt, to: talk.endsAt, away: false });
     expect(r.people.map((p) => p.id).sort()).toEqual([sam, priya].sort());
     expect(JSON.stringify(r)).not.toContain("Confidential");
     expect(await actions.findTime("nope", [sam])).toEqual({ ok: false, message: "Choose a day." });

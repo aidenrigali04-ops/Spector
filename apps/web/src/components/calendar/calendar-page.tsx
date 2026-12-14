@@ -448,6 +448,8 @@ function GridFrom({
           notify(kind === "deadline" ? "Deadline saved" : "Event saved");
         }}
         onMore={(fields) => router.push(newEventHref(fields))}
+        members={calendars.filter((c) => c.group === "firm").map((c) => ({ id: c.id.slice(7), name: c.name }))}
+        organizerId={viewerId}
       />
     </div>
   );
@@ -481,6 +483,7 @@ export function newEventHref(f: QuickFields): string {
   params.set("end", (f.allDay ? f.endDate : f.endsAt)!);
   if (f.location) params.set("location", f.location);
   if (f.matterId) params.set("matter", f.matterId);
+  for (const id of f.guestIds) params.append("guest", id);
   return `/calendar/event/new?${params}`;
 }
 

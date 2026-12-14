@@ -563,6 +563,8 @@ Events get guests from the firm. A guest answers Yes, No or Maybe, with a note, 
 - *Saving working hours answers by its own fields* (zone, days, start, end), not the event form's, so its result type is its own. *Find a time takes a day*, as the plan says, read midnight to midnight on the firm's clock as the grid is.
 - *A guest check names no matter the person can't read.* If the event's matter or client isn't one they can open, the save refuses it as "can't be found", as before, and says nothing about who else could open it.
 - *The seed adds its invitations after every event is in*, so Priya's out of office declines the one on her Friday with its message, the way it would in use.
+- *Busy time says which blocks are out of office* (`member_busy` returns `away`), and nothing else about them, so the editor can warn "Sam Reyes is out of office" rather than only "busy". Out of office is a status meant for colleagues, as Google shows it. Cost if wrong: one column.
+- *Quick create's guests go with More options* (`?guest=`, once each), and the editor keeps only firm members from them, never the organizer. A deadline has no Guests row; guests picked before switching to Deadline come back with Event.
 
 ### Task 1: Guests, answers and hours in the database
 

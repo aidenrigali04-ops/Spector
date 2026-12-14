@@ -24,8 +24,6 @@ import {
   CalendarClock,
   Check,
   CircleCheck,
-  CircleQuestionMark,
-  Clock,
   Lock,
   MapPin,
   Pencil,
@@ -44,6 +42,7 @@ import { useShell, type ContextRef } from "@/components/shell/shell-context";
 import { Button, buttonClass, floating, FOCUS_RING, IconButton, Input, PILL_BASE } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { BusyBlock, Guest, WeekEvent } from "@/server/calendar/week";
+import { AnswerMark } from "./answer-mark";
 import { DeleteDeadline } from "./delete-deadline";
 import { calendarColor, deadlineDue, KIND } from "./kinds";
 
@@ -390,14 +389,6 @@ function EventBody({
   );
 }
 
-/** Each answer's mark beside a guest's name. */
-const ANSWER: Record<GuestResponse, { icon: LucideIcon; className: string }> = {
-  yes: { icon: Check, className: "bg-ok-soft text-ok-mark" },
-  no: { icon: X, className: "bg-danger-soft text-danger-mark" },
-  maybe: { icon: CircleQuestionMark, className: "bg-warn-soft text-warn-mark" },
-  needs_action: { icon: Clock, className: "bg-surface-strong text-muted" },
-};
-
 /** "3 guests: 2 yes, 1 awaiting", then each guest with their answer and the note they left. */
 function GuestRows({ guests }: { guests: Guest[] }) {
   return (
@@ -408,12 +399,9 @@ function GuestRows({ guests }: { guests: Guest[] }) {
       </p>
       <ul className="mt-2 grid gap-2">
         {guests.map((g) => {
-          const mark = ANSWER[g.response];
           return (
             <li key={g.id} data-guest={g.id} className="flex items-start gap-2">
-              <span data-answer={g.response} aria-hidden className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded-full", mark.className)}>
-                <mark.icon className="size-3" strokeWidth={2.5} />
-              </span>
+              <AnswerMark response={g.response} className="mt-0.5" />
               <div className="min-w-0">
                 <p data-guest-name className="[overflow-wrap:anywhere]">
                   {g.name}

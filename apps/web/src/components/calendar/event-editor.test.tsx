@@ -18,6 +18,7 @@ const actions = vi.hoisted(() => ({
   deleteEvent: vi.fn<(id: string, reason?: string) => Promise<Result>>(async () => ({ ok: true })),
   deadlineMoves: vi.fn<(id: string, triggerDate: string) => Promise<{ ok: true; moves: unknown[] } | { ok: false; message: string }>>(async () => ({ ok: true, moves: [] })),
   restoreEvent: vi.fn<(id: string) => Promise<Result>>(async () => ({ ok: true })),
+  findTime: vi.fn<(day: string, members: string[]) => Promise<{ ok: true; people: unknown[] } | { ok: false; message: string }>>(async () => ({ ok: true, people: [] })),
 }));
 vi.mock("@/app/(paper)/(app)/calendar/actions", () => actions);
 // The editor replaces itself with the week, so Back from the week doesn't reopen a finished form.
@@ -423,5 +424,101 @@ describe("a deadline in the editor", () => {
   it("says who can change it, read-only", () => {
     mount({ ...deadline, canEdit: false, organizer: { id: U2, name: "Priya Natarajan" }, deadline: { ...deadline.deadline!, backup: { id: U3, name: "Sam Reyes" } } });
     expect(document.body.textContent).toContain("Only Priya Natarajan, Dana Okafor or Sam Reyes can change this deadline.");
+  });
+});
+
+describe("the event editor's guests", () => {
+  const [, PRIYA, SAM] = [U1, U2, U3];
+  const NINE_TO_FIVE = { timeZone: NY, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" };
+  const chips = () => [...document.querySelectorAll<HTMLElement>("[data-guest-chip]")].map((c) => c.textContent);
+  const warnings = () => [...document.querySelectorAll<HTMLElement>("[data-guest-warning]")].map((w) => w.textContent);
+  const flush = () => act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  const key = (el: HTMLElement, k: string) => act(() => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+
+  it("adds guests by name, shows each one's answer, and takes one off", async () => {
+    mount({ ...event, guests: [{ id: SAM, name: "Sam Reyes", response: "yes", note: null }] });
+    expect(chips()).toEqual(["Sam Reyes, going"]);
+    const box = field("Guests");
+    type(box, "r");
+    // The organizer and whoever is already invited aren't offered.
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(["Priya Natarajan"]);
+    key(box, "Enter");
+    expect(chips()).toEqual(["Sam Reyes, going", "Priya Natarajan, awaiting"]);
+    expect(box.value).toBe("");
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    await click(button("Remove Sam Reyes"));
+    expect(chips()).toEqual(["Priya Natarajan, awaiting"]);
+    await click(button("Save"));
+    expect(actions.updateEvent).toHaveBeenCalledWith("e1", expect.objectContaining({ guestIds: [PRIYA] }));
+  });
+
+  it("says when nobody matches, and Esc closes the list without leaving the editor", async () => {
+    mount(event);
+    const box = field("Guests");
+    type(box, "zz");
+    expect(document.body.textContent).toContain("No one in the firm matches.");
+    key(box, "Escape");
+    expect(document.body.textContent).not.toContain("No one in the firm matches.");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("warns under Guests when the event is outside someone's hours or during their out of office, and still saves", async () => {
+    actions.findTime.mockResolvedValue({
+      ok: true,
+      people: [
+        { id: SAM, name: "Sam Reyes", hours: { ...NINE_TO_FIVE, end: "14:00" }, busy: [] },
+        { id: PRIYA, name: "Priya Natarajan", hours: NINE_TO_FIVE, busy: [{ from: "2026-12-16T05:00:00.000Z", to: "2026-12-17T05:00:00.000Z", away: true }] },
+      ],
+    });
+    mount({
+      ...event,
+      guests: [
+        { id: SAM, name: "Sam Reyes", response: "yes", note: null },
+        { id: PRIYA, name: "Priya Natarajan", response: "needs_action", note: null },
+      ],
+    });
+    await flush();
+    expect(actions.findTime).toHaveBeenCalledWith("2026-12-16", [SAM, PRIYA]);
+    expect(warnings()).toEqual(["Sam Reyes is outside working hours (9 AM – 2 PM, Mon–Fri)", "Priya Natarajan is out of office"]);
+    await click(button("Save"));
+    expect(actions.updateEvent).toHaveBeenCalled();
+    actions.findTime.mockReset();
+    actions.findTime.mockResolvedValue({ ok: true, people: [] });
+  });
+
+  it("says why a guest can't be invited, by the Guests field", async () => {
+    actions.updateEvent.mockResolvedValueOnce({ ok: false, field: "guestIds", message: "Priya Natarajan can't open this matter, so they can't be invited." });
+    mount({ ...event, guests: [{ id: PRIYA, name: "Priya Natarajan", response: "needs_action", note: null }] });
+    await click(button("Save"));
+    expect(document.body.textContent).toContain("Priya Natarajan can't open this matter, so they can't be invited.");
+    expect(field("Guests").getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("has no guests for a deadline or an out of office; an out of office declines new invitations with its message", async () => {
+    mount({ ...event, id: null });
+    expect(document.querySelector('[aria-label="Guests"]')).not.toBeNull();
+    await choose("Kind", "Out of office");
+    expect(document.querySelector('[aria-label="Guests"]')).toBeNull();
+    const decline = field<HTMLButtonElement>("Decline new invitations");
+    expect(decline.getAttribute("aria-checked")).toBe("true");
+    const message = field<HTMLTextAreaElement>("Message");
+    expect(message.value).toBe("Out of office. I'll reply when I'm back.");
+    type(message, "Back Monday.");
+    await click(button("Save"));
+    expect(actions.createEvent.mock.calls[0]![0]).toMatchObject({ kind: "out_of_office", declineInvites: true, declineNote: "Back Monday.", guestIds: [] });
+    // Turned off, there's no message to send.
+    await click(decline);
+    expect(labels()).not.toContain("Message");
+    await choose("Kind", "Deadline");
+    expect(document.querySelector('[aria-label="Guests"]')).toBeNull();
+  });
+
+  it("shows a read-only event's guests without a way to change them", () => {
+    mount({ ...event, canEdit: false, guests: [{ id: SAM, name: "Sam Reyes", response: "maybe", note: null }] });
+    expect(chips()).toEqual(["Sam Reyes, maybe"]);
+    expect(button("Remove Sam Reyes")).toBeUndefined();
+    expect(document.querySelector('[aria-label="Guests"]')).toBeNull();
   });
 });

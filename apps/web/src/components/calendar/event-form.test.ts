@@ -137,6 +137,16 @@ describe("newEvent", () => {
     expect([e.allDay, e.startDate, e.endDate]).toEqual([true, "2026-12-18", "2026-12-19"]);
   });
 
+  it("starts with the guests the address names, from the firm, once each, never the organizer", () => {
+    const members = [organizer, { id: "u2", name: "Priya Shah" }, { id: "u3", name: "Sam Reyes" }];
+    const e = newEvent({ guest: ["u3", "u2", "u3", "u1", "gone"] }, now, NY, organizer, members);
+    expect(e.guests).toEqual([
+      { id: "u3", name: "Sam Reyes", response: "needs_action", note: null },
+      { id: "u2", name: "Priya Shah", response: "needs_action", note: null },
+    ]);
+    expect(newEvent({ guest: "u2" }, now, NY, organizer, members).guests.map((g) => g.id)).toEqual(["u2"]);
+  });
+
   it("ignores an unknown kind and an end before the start", () => {
     const e = newEvent({ kind: "party", start: "2026-12-16T19:00:00.000Z", end: "2026-12-16T18:00:00.000Z" }, now, NY, organizer);
     expect(e.kind).toBe("meeting");

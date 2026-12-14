@@ -1,4 +1,4 @@
-import { addDays, countFrom, DEFAULT_DECLINE_NOTE, EVENT_KINDS, isCalendarDate, zonedParts, zonedTime, type EventInput, type EventKind } from "@spector/core";
+import { addDays, countFrom, DEFAULT_DECLINE_NOTE, EVENT_KINDS, isCalendarDate, MAX_GUESTS, zonedParts, zonedTime, type EventInput, type EventKind } from "@spector/core";
 import type { EditableEvent } from "@/server/calendar/event";
 import type { Guest, Named } from "@/server/calendar/week";
 
@@ -216,12 +216,26 @@ export function returnDay(e: { allDay: boolean; startsAt: string | null; startDa
 
 const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
 
+/** The guests an address names (`?guest=` once each), in its order: firm members only, once each, never the organizer. */
+function guestsNamed(value: string | string[] | undefined, members: Named[], organizerId: string): Guest[] {
+  const byId = new Map(members.map((m) => [m.id, m.name]));
+  const ids = [...new Set([value ?? []].flat())].filter((id) => id !== organizerId && byId.has(id)).slice(0, MAX_GUESTS);
+  return ids.map((id) => ({ id, name: byId.get(id)!, response: "needs_action", note: null }));
+}
+
 /**
  * A new event from the new-event page's address (`?start=&end=&allDay=&title=&kind=&location=`), which quick
  * create's More options and the c key fill in. What's missing or doesn't read starts at the next half hour, for
  * an hour, on the firm's clocks.
  */
-export function newEvent(params: Record<string, string | string[] | undefined>, now: Date, timeZone: string, organizer: Named): EditorEvent {
+export function newEvent(
+  params: Record<string, string | string[] | undefined>,
+  now: Date,
+  timeZone: string,
+  organizer: Named,
+  /** The firm's members: the address's guests are found among them, and anyone else is left out. */
+  members: Named[] = [],
+): EditorEvent {
   const kind = EVENT_KINDS.find((k) => k === one(params.kind)) ?? "meeting";
   const allDay = one(params.allDay) === "true";
   const start = one(params.start);
@@ -258,7 +272,7 @@ export function newEvent(params: Record<string, string | string[] | undefined>, 
     matter: null,
     organizer,
     deadline: null,
-    guests: [],
+    guests: guestsNamed(params.guest, members, organizer.id),
     myResponse: null,
     declineInvites: null,
     declineNote: null,

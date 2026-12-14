@@ -15,8 +15,8 @@ import {
   type CalendarColor,
   type CalendarId,
   type EventInput,
+  type DayOf,
   type EventInputField,
-  type WorkingHours,
   type WorkingHoursField,
 } from "@spector/core";
 import { refresh } from "next/cache";
@@ -310,12 +310,9 @@ export async function saveWorkingHours(raw: unknown): Promise<HoursResult> {
   return { ok: true };
 }
 
-/** A person as Find a time lays them out: their hours, and when they're busy that day. Never what they're doing. */
-export interface FindTimePerson {
+/** A person as Find a time lays them out: their hours, and when they're busy that day. Never what they're doing, only whether they're out of office. */
+export interface FindTimePerson extends DayOf {
   id: string;
-  name: string;
-  hours: WorkingHours;
-  busy: { from: string; to: string }[];
 }
 
 /** The most people Find a time lays side by side. */
@@ -335,7 +332,7 @@ export async function findTime(day: string, members: string[]): Promise<{ ok: tr
     const range = rangeFor([day], viewer.firm.timezone);
     const [hours, busy] = await Promise.all([
       memberHours(q, viewer.firm.id, ids),
-      q.query<{ member_id: string; starts_at: string | Date; ends_at: string | Date }>("select * from public.member_busy($1, $2::uuid[], $3, $4)", [
+      q.query<{ member_id: string; starts_at: string | Date; ends_at: string | Date; away: boolean }>("select * from public.member_busy($1, $2::uuid[], $3, $4)", [
         viewer.firm.id,
         ids,
         range.from,
@@ -346,7 +343,9 @@ export async function findTime(day: string, members: string[]): Promise<{ ok: tr
       id,
       name,
       hours: h,
-      busy: busy.rows.filter((b) => b.member_id === id).map((b) => ({ from: new Date(b.starts_at).toISOString(), to: new Date(b.ends_at).toISOString() })),
+      busy: busy.rows
+        .filter((b) => b.member_id === id)
+        .map((b) => ({ from: new Date(b.starts_at).toISOString(), to: new Date(b.ends_at).toISOString(), away: b.away })),
     }));
   });
   if (error) {

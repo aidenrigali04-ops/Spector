@@ -1,14 +1,27 @@
 "use client";
 
-import { EVENT_KINDS, isCalendarDate, parseEventInput, zoneCity, zoneLabel, type EventInput, type EventInputField, type EventKind } from "@spector/core";
+import {
+  EVENT_KINDS,
+  guestWarnings,
+  isCalendarDate,
+  MAX_GUEST_NOTE,
+  parseEventInput,
+  zoneCity,
+  zoneLabel,
+  type DayOf,
+  type EventInput,
+  type EventInputField,
+  type EventKind,
+} from "@spector/core";
 import { Building2, CircleAlert, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { createEvent, deadlineMoves, deleteEvent, restoreEvent, updateEvent, type TriggerMoveOption } from "@/app/(paper)/(app)/calendar/actions";
+import { createEvent, deadlineMoves, deleteEvent, findTime, restoreEvent, updateEvent, type TriggerMoveOption } from "@/app/(paper)/(app)/calendar/actions";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, Callout, Checkbox, Dialog, Field, IconButton, Input, Select, Textarea } from "@/components/ui";
 import { DeleteDeadline } from "./delete-deadline";
 import { countHint, formOf, inputOf, returnDay, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
+import { GuestsField } from "./guests-field";
 import { KIND } from "./kinds";
 import { MatterField } from "./matter-field";
 import { TriggerReview } from "./trigger-review";
@@ -21,6 +34,9 @@ import { TriggerReview } from "./trigger-review";
  * A deadline (Slice 3) adds its people, its rule, the trigger it counts from and the count, which works its date
  * out. Delete asks why. Saving a deadline whose trigger moved first lists the other deadlines on that trigger, and
  * they move only once the person has looked.
+ *
+ * Guests (Slice 4a) are firm members picked by name; a warning under them says who is outside working hours or out
+ * of office. Deadlines and out of office take no guests; an out of office declines new invitations, with its message.
  */
 
 /** Zones offered besides the firm's and the event's own: the US's, and the few a US firm's matters reach most. */
@@ -85,6 +101,8 @@ export function EventEditor({
 
   const readOnly = !event.canEdit;
   const isDeadline = form.kind === "deadline";
+  const takesGuests = form.kind !== "deadline" && form.kind !== "out_of_office";
+  const declineId = useId();
   const noun = event.kind === "deadline" ? "deadline" : "event";
   // A new event's title, place and matter count as typed, wherever they were typed (quick create's More options
   // brings them here); its times and kind don't.
@@ -119,6 +137,34 @@ export function EventEditor({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  // The guests' working hours and busy times on the event's day, for the warnings under Guests. A result for another
+  // day or another list of guests is set aside when it arrives.
+  const [dayOf, setDayOf] = useState<{ key: string; people: DayOf[] } | null>(null);
+  const guestIds = form.guests.map((g) => g.id).join(",");
+  const lookup = `${form.startDay}|${guestIds}`;
+  useEffect(() => {
+    if (readOnly || !guestIds || !isCalendarDate(form.startDay)) return;
+    let live = true;
+    findTime(form.startDay, guestIds.split(","))
+      .then((r) => {
+        if (live && r.ok) setDayOf({ key: lookup, people: r.people });
+      })
+      .catch(() => {
+        // Offline: no warnings, and the event still saves.
+      });
+    return () => {
+      live = false;
+    };
+  }, [readOnly, guestIds, form.startDay, lookup]);
+  const warnings = (() => {
+    if (!takesGuests || dayOf?.key !== lookup) return [];
+    const at = inputOf(form);
+    return guestWarnings({
+      event: { allDay: form.allDay, startsAt: at.startsAt, endsAt: at.endsAt, startDate: at.startDate, endDate: at.endDate, timeZone: form.timeZone },
+      people: dayOf.people,
+    });
+  })();
 
   // A problem takes the keyboard to its field.
   useEffect(() => {
@@ -310,6 +356,45 @@ export function EventEditor({
               <MatterField matter={form.matter} onChange={(matter) => set({ matter, client: null })} error={note("matterId") ?? null} disabled={readOnly} />
             )}
           </div>
+
+          {takesGuests ? (
+            <GuestsField
+              guests={form.guests}
+              members={members}
+              organizerId={event.organizer.id}
+              onChange={(guests) => set({ guests })}
+              error={note("guestIds")}
+              warnings={warnings}
+              readOnly={readOnly}
+            />
+          ) : null}
+
+          {form.kind === "out_of_office" ? (
+            <div className="grid gap-3">
+              <div className="grid gap-1">
+                <label htmlFor={declineId} className="flex items-center gap-2 text-sm text-ink">
+                  <Checkbox id={declineId} checked={form.declineInvites} onCheckedChange={(v) => set({ declineInvites: v === true })} />
+                  Decline new invitations
+                </label>
+                <p className="pl-6 text-xs text-muted">Invitations during this time are declined, with your message as the note.</p>
+              </div>
+              {form.declineInvites ? (
+                <Field label="Message" error={note("declineNote")}>
+                  {({ id, describedBy, invalid }) => (
+                    <Textarea
+                      id={id}
+                      aria-describedby={describedBy}
+                      invalid={invalid}
+                      rows={2}
+                      maxLength={MAX_GUEST_NOTE}
+                      value={form.declineNote}
+                      onChange={(e) => set({ declineNote: e.target.value })}
+                    />
+                  )}
+                </Field>
+              ) : null}
+            </div>
+          ) : null}
 
           <TextField label="Location" value={form.location} onChange={(location) => set({ location })} error={note("location")} max={500} />
           <TextField label="Video call link" type="url" placeholder="https://" value={form.videoUrl} onChange={(videoUrl) => set({ videoUrl })} error={note("videoUrl")} max={2000} />

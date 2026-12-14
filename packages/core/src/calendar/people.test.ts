@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultHours, guestSummary, hoursLabel, outsideHours, parseWorkingHours, responseLabel, suggestSlots, type WorkingHours } from "./people";
+import { defaultHours, guestSummary, guestWarnings, hoursLabel, outsideHours, parseWorkingHours, responseLabel, suggestSlots, type WorkingHours } from "./people";
 
 const NY = defaultHours("America/New_York");
 const LONDON: WorkingHours = { timeZone: "Europe/London", days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" };
@@ -99,5 +99,36 @@ describe("parseWorkingHours", () => {
     expect(parseWorkingHours({ timeZone: "UTC", days: [1], start: "9am", end: "17:00" })).toEqual({ ok: false, field: "start", message: "Choose a start time" });
     expect(parseWorkingHours({ timeZone: "UTC", days: [1], start: "17:00", end: "09:00" })).toEqual({ ok: false, field: "end", message: "Ends before it starts" });
     expect(parseWorkingHours(null)).toMatchObject({ ok: false });
+  });
+});
+
+describe("guestWarnings", () => {
+  const CHICAGO: WorkingHours = { timeZone: "America/Chicago", days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" };
+  const timed = (from: string, to: string) => ({ allDay: false, startsAt: ny(from), endsAt: ny(to), startDate: null, endDate: null, timeZone: "America/New_York" });
+  const sam = (busy: { from: string; to: string; away: boolean }[] = []) => ({ name: "Sam Reyes", hours: NY, busy });
+
+  it("says who is outside working hours, on their own clock, and nothing for whoever is inside them", () => {
+    expect(guestWarnings({ event: timed("19:00", "20:00"), people: [sam()] })).toEqual(["Sam Reyes is outside working hours (9 AM – 5 PM, Mon–Fri)"]);
+    expect(guestWarnings({ event: timed("10:00", "11:00"), people: [sam()] })).toEqual([]);
+    // 9 AM in New York is 8 AM in Chicago.
+    expect(guestWarnings({ event: timed("09:00", "10:00"), people: [{ name: "Pat Lee", hours: CHICAGO, busy: [] }] })).toEqual([
+      "Pat Lee is outside working hours (9 AM – 5 PM, Mon–Fri, Chicago time)",
+    ]);
+  });
+
+  it("says who is out of office instead, and leaves alone a busy time that isn't", () => {
+    const away = { from: ny("00:00"), to: new Date(Date.parse(ny("00:00")) + 86_400_000).toISOString(), away: true };
+    expect(guestWarnings({ event: timed("19:00", "20:00"), people: [sam([away])] })).toEqual(["Sam Reyes is out of office"]);
+    expect(guestWarnings({ event: timed("10:00", "11:00"), people: [sam([{ from: ny("10:00"), to: ny("11:00"), away: false }])] })).toEqual([]);
+  });
+
+  it("checks an all-day event for out of office only", () => {
+    const allDay = { allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-15", endDate: "2026-12-16", timeZone: "America/New_York" };
+    expect(guestWarnings({ event: allDay, people: [sam()] })).toEqual([]);
+    expect(guestWarnings({ event: allDay, people: [sam([{ from: ny("12:00"), to: ny("13:00"), away: true }])] })).toEqual(["Sam Reyes is out of office"]);
+  });
+
+  it("says nothing of an event whose times don't read yet", () => {
+    expect(guestWarnings({ event: { ...timed("10:00", "11:00"), startsAt: null }, people: [sam()] })).toEqual([]);
   });
 });

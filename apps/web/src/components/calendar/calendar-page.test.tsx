@@ -37,7 +37,7 @@ vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({
 }));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 
-const { CalendarView } = await import("./calendar-page");
+const { CalendarView, newEventHref } = await import("./calendar-page");
 const { WeekGrid, HOUR } = await import("./week-grid");
 
 const DANA = "5eed0000-0000-4000-8000-00000000da7a";
@@ -708,5 +708,24 @@ describe("invitations on the week", () => {
       await undo.run();
     });
     expect(respond).toHaveBeenLastCalledWith("i2", "no", "In court");
+  });
+});
+
+describe("newEventHref", () => {
+  it("carries quick create's guests to the full editor", () => {
+    const href = newEventHref({
+      kind: "meeting",
+      title: "Board prep",
+      allDay: false,
+      startsAt: "2026-12-16T19:00:00.000Z",
+      endsAt: "2026-12-16T20:00:00.000Z",
+      startDate: null,
+      endDate: null,
+      timeZone: "America/New_York",
+      location: null,
+      matterId: null,
+      guestIds: ["u2", "u3"],
+    });
+    expect(new URL(href, "http://x").searchParams.getAll("guest")).toEqual(["u2", "u3"]);
   });
 });

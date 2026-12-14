@@ -319,11 +319,12 @@ revoke all on function public.member_hours(uuid, uuid[]) from public, anon;
 grant execute on function public.member_hours(uuid, uuid[]) to authenticated, service_role;
 
 -- When each named member is busy in a range: the events they organize or are a guest of and haven't declined.
--- Deadlines are nobody's busy time. Times only, never what. Firm members only.
+-- Deadlines are nobody's busy time. Times only, never what, except whether it's an out of office: that status is
+-- meant for colleagues to see. Firm members only.
 create or replace function public.member_busy(ws uuid, members uuid[], range_from timestamptz, range_to timestamptz)
-returns table (member_id uuid, starts_at timestamptz, ends_at timestamptz)
+returns table (member_id uuid, starts_at timestamptz, ends_at timestamptz, away boolean)
 language sql stable security definer set search_path = '' as $$
-  select x.member_id, lower(s.span), upper(s.span)
+  select x.member_id, lower(s.span), upper(s.span), e.kind = 'out_of_office'
   from public.events e
   join public.workspaces w on w.id = e.workspace_id
   cross join lateral (select private.event_range(e.all_day, e.starts_at, e.ends_at, e.start_date, e.end_date, w.timezone) as span) s

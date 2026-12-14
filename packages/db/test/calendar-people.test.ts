@@ -278,12 +278,36 @@ describe("busy times and working hours", () => {
       const outsider = (await tx.query("select * from public.member_busy($1, $2::uuid[], $3, $4)", [firm, [SAM], ...range])).rows.length;
       return { rows: res.rows, columns: Object.keys(res.rows[0] ?? {}), outsider };
     });
-    expect(got.columns).toEqual(["member_id", "starts_at", "ends_at"]);
+    expect(got.columns).toEqual(["member_id", "starts_at", "ends_at", "away"]);
     expect(got.rows.map((r) => [r.member_id, new Date(r.starts_at as string).toISOString()])).toEqual([
       [SAM, "2026-12-21T14:00:00.000Z"],
       [SAM, "2026-12-21T16:00:00.000Z"],
     ]);
     expect(got.outsider).toBe(0);
+  });
+
+  it("member_busy says which busy times are out of office, the status colleagues are meant to see", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      await meeting(tx, { title: "Client call", starts: "2026-12-23T14:00:00Z", ends: "2026-12-23T15:00:00Z" });
+      await tx.query(
+        `insert into public.events (workspace_id, kind, title, all_day, starts_at, ends_at, time_zone)
+         values ($1, 'out_of_office', 'Dentist', false, '2026-12-23T18:00:00Z', '2026-12-23T21:00:00Z', 'America/New_York')`,
+        [firm],
+      );
+      await actAs(tx, DEV);
+      return (
+        await tx.query<{ starts_at: string; away: boolean }>("select starts_at, away from public.member_busy($1, $2::uuid[], $3, $4) order by starts_at", [
+          firm,
+          [SAM],
+          "2026-12-23T05:00:00Z",
+          "2026-12-24T05:00:00Z",
+        ])
+      ).rows.map((r) => [new Date(r.starts_at).toISOString(), r.away]);
+    });
+    expect(got).toEqual([
+      ["2026-12-23T14:00:00.000Z", false],
+      ["2026-12-23T18:00:00.000Z", true],
+    ]);
   });
 
   it("an all-day event is busy from midnight to midnight on the firm's clock", async () => {
