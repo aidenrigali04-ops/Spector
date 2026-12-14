@@ -168,6 +168,44 @@ describe("the labels", () => {
     e.commands.liftListItem("listItem");
     expect(drawn(e)).toEqual(["1.", "1.1", "1.2"]);
   });
+
+  it("follow a section cut with its sub-items and pasted further down, and undo puts them back", () => {
+    const e = open(
+      doc(
+        ol({ scheme: "legal" }, li("Fees", ol({}, li("Rate"), li("Invoices"))), li("Term")),
+        p("between"),
+        ol({ scheme: "legal", continues: true }, li("Notices")),
+      ),
+    );
+    const before = drawn(e);
+    expect(before).toEqual(["1.", "1.1", "1.2", "2.", "3."]);
+    const now = () => numberDocument(e.getJSON() as DocJSON).map((b) => b.label);
+
+    // Cut "Fees" and its sub-items, as a person selects them: from its start to the end of "Invoices".
+    const from = inside(e, "Fees");
+    e.view.dispatch(
+      e.state.tr.setSelection(
+        TextSelection.create(e.state.doc, from, inside(e, "Invoices") + "Invoices".length),
+      ),
+    );
+    const { dom } = e.view.serializeForClipboard(e.state.selection.content());
+    e.view.dispatch(e.state.tr.deleteSelection());
+    e.view.dispatch(closeHistory(e.state.tr));
+    expect(drawn(e)).toEqual(["1.", "2."]);
+    expect(drawn(e)).toEqual(now());
+
+    // Paste it on a new item after "Notices".
+    caret(e, "Notices", "Notices".length);
+    e.commands.splitListItem("listItem");
+    e.view.dispatch(closeHistory(e.state.tr));
+    e.view.pasteHTML(dom.innerHTML);
+    expect(e.state.doc.textContent).toContain("NoticesFeesRateInvoices");
+    expect(drawn(e)).toEqual(["1.", "2.", "3.", "3.1", "3.2"]);
+    expect(drawn(e)).toEqual(now());
+
+    while (e.can().undo()) e.commands.undo();
+    expect(drawn(e)).toEqual(before);
+  });
 });
 
 describe("which changes renumber", () => {
