@@ -271,15 +271,15 @@ Events can be created, moved, resized, edited and deleted, by mouse and by keybo
 - `EventInput`: kind, title, all-day with dates or times, time zone, location, video URL, client or matter, visibility, description, and the kind's details.
 - `parseEventInput(raw: unknown): { ok: true; value: EventInput } | { ok: false; field: keyof EventInput | "when"; message: string }`, with the database's own limits. It trims text, turns blank text into null, and accepts only https video links. The kind's details are cleared for other kinds (a meeting has no judge).
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - snapping;
   - a drag up and a drag down give the same span;
   - the 15-minute floor;
   - moving across the Mar 8, 2026 DST change keeps 60 minutes;
   - a resize can't end before the start;
   - parse errors name their field: "Add a title", "Ends before it starts", "Use an https link".
-- [ ] **Step 2–4: Run** them and see them fail, implement, then run them again.
-- [ ] **Step 5: Commit** `feat(core): event editing: slots, drags, moves and the event form's rules`.
+- [x] **Step 2–4: Run** them and see them fail, implement, then run them again.
+- [x] **Step 5: Commit** `feat(core): event editing: slots, drags, moves and the event form's rules`.
 
 ### Task 2: Saving events
 
@@ -298,13 +298,13 @@ Events can be created, moved, resized, edited and deleted, by mouse and by keybo
   - No row updated: "Only the organizer can change this event."
   - The `check_violation` messages pass through.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - Dana creates a meeting on the contract dispute, and its client is filled in.
   - Sam can't move Dana's event.
   - Priya can't create one on the walled Ridgeway matter, and gets "That matter can't be found."
   - A deleted event leaves the week, and a restore brings it back.
   - A restore after 31 days is refused.
-- [ ] **Step 2–4.** **Step 5: Commit** `feat(web): create, change, delete and restore events`.
+- [x] **Step 2–4.** **Step 5: Commit** `feat(web): create, change, delete and restore events`.
 
 ### Task 3: Creating from the grid, and quick create
 
@@ -325,8 +325,8 @@ Events can be created, moved, resized, edited and deleted, by mouse and by keybo
   - Task opens Clients' task sheet, with the date as its due date.
 - **Saving:** the event draws at once, in your colour, and the toast says "Event saved". If the save fails, the draft stays and the field says why.
 
-- [ ] **Step 1: Write the failing jsdom tests:** a slot click opens quick create at that time; a drag from 2 PM to 3:30 PM gives 2 – 3:30 PM; Esc drops the draft; Save calls `createEvent` with the times on the firm's clocks; a failure keeps the draft.
-- [ ] **Step 2–4.** **Step 5: Commit** `feat(web): create an event from the week, with quick create`.
+- [x] **Step 1: Write the failing jsdom tests:** a slot click opens quick create at that time; a drag from 2 PM to 3:30 PM gives 2 – 3:30 PM; Esc drops the draft; Save calls `createEvent` with the times on the firm's clocks; a failure keeps the draft.
+- [x] **Step 2–4.** **Step 5: Commit** `feat(web): create an event from the week, with quick create`.
 
 ### Task 4: The full editor
 
@@ -343,8 +343,8 @@ Events can be created, moved, resized, edited and deleted, by mouse and by keybo
 - **Delete** is in the editor too.
 - **Someone else's event:** the editor opens read-only, saying "Only Dana Okafor can change this event."
 
-- [ ] **Step 1: Write the failing tests:** the kind's fields follow the kind; Save sends the parsed input; a parse error marks its field; read-only for someone else's event.
-- [ ] **Step 2–4.** **Step 5: Commit** `feat(web): the event editor`.
+- [x] **Step 1: Write the failing tests:** the kind's fields follow the kind; Save sends the parsed input; a parse error marks its field; read-only for someone else's event.
+- [x] **Step 2–4.** **Step 5: Commit** `feat(web): the event editor`.
 
 ### Task 5: Move, resize, delete and Undo
 
@@ -369,14 +369,29 @@ Events can be created, moved, resized, edited and deleted, by mouse and by keybo
 - **Deleting:** a delete takes the event off at once, and the toast says "Event deleted", with Undo.
 - **Trash:** `/calendar/trash` lists your events deleted in the last 30 days, each with Restore, as Docs' trash does.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - a drag of 2 slots calls `moveEvent` 30 minutes later;
   - a failed move springs back with Retry;
   - Undo after a move restores the old times;
   - Delete with the card open calls `deleteEvent`, and its Undo calls `restoreEvent`;
   - a colleague's event doesn't drag;
   - the trash lists and restores.
-- [ ] **Step 2–4,** then demo on PGlite. **Step 5: Commit** `feat(web): move, resize and delete events, with undo and a trash`.
+- [x] **Step 2–4,** then demo on PGlite. **Step 5: Commit** `feat(web): move, resize and delete events, with undo and a trash`.
+
+**As built (Slice 2):**
+- **Quick create** (`quick-create.tsx`) is a non-modal Radix popover anchored to the draft block. Clicks on the grid while it's open make the next draft rather than closing it. The matter search moved to `matter-field.tsx`, shared with the editor.
+- **The editor** (`event-editor.tsx`, with the pure `event-form.ts`) edits dates and clock times in the event's own zone, as Google Calendar's does: a new zone keeps the clock times and moves the moment. Moving the start moves the end with it. An all-day event shows its last day though it's stored as the day after. The fields sit in a `<fieldset>` that is disabled for someone else's event. Save, Delete and Close replace the editor with the week (`router.replace`), so Back from the week doesn't reopen a finished form. `/calendar/event/new` reads quick create's fields, `?matter=` included (`matterLink`, read as the viewer).
+- **Moving** listens on the window once a press on your own event has gone 4px, so a drag crosses days. The day under the pointer comes from the columns' boxes. Moves round to the nearest 15 minutes; a drop calls `onMove` and the page applies it through `useOptimistic`, so a failed save springs back by itself. Resizing is the event's bottom 6px. Only your own timed events drag, and not the parts of one that crosses midnight.
+- **The card** now has a toolbar row: Edit and Delete (the organizer's), then Close. e and Delete work while the card has focus, c opens `/calendar/event/new` (the next half hour), and a double-click opens the editor (read-only for others). The keys are in the shortcuts sheet.
+- **Trash:** `/calendar/trash` (`calendar-trash.tsx`, `deletedEvents`) lists your own events deleted in the last 30 days, as Docs' trash does, with a Trash link under the calendar list.
+
+**Rulings (Slice 2):**
+- *Task tab in quick create: deferred.* Clients' task sheet takes no due date and needs a TaskProvider on Calendar. Cost if wrong: a task is made from Clients instead, one extra step.
+- *Retry after a failed move: not built.* The shell's toasts offer only Undo, so a failed move springs back and the toast gives the reason; the person drags again. Cost: one extra drag.
+- *All-day events don't drag on the grid:* the editor moves them. Cost: Google allows it; it's a Slice 5 polish item.
+- *The editor links one matter:* its client comes from the database. A client-only link shows and can be removed, but can't be picked in the editor yet. Cost: an event for a client with no matter needs Clients' record for now.
+- *Time zones offered:* the event's, the firm's, the US zones, London, Paris, Tokyo and UTC, rather than all 400. Cost: a rare zone needs a database edit.
+- *A resize's toast says "End time changed"; a move's says "Event moved".* Both have Undo.
 
 Slice 2 is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
 - create from a slot and from c;

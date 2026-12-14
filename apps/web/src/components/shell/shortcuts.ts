@@ -67,6 +67,10 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: [["T"]], does: "Today" },
       { keys: [["J"], ["→"]], does: "Next week" },
       { keys: [["K"], ["←"]], does: "Previous week" },
+      { keys: [["C"]], does: "New event" },
+      { keys: [["E"]], does: "Edit the open event" },
+      { keys: [["Delete"]], does: "Delete the open event" },
+      { keys: [["Esc"]], does: "Close the event, or drop a drag" },
     ],
   },
 ];

@@ -100,6 +100,7 @@ describe("Keyboard shortcuts", () => {
     mount(<ShortcutsDialog open onOpenChange={() => {}} />);
     expect(groups()).toEqual(["Calendar", "Anywhere", "Lists", "Board"]);
     expect(document.body.textContent).toContain("Next week");
+    expect(document.body.textContent).toContain("New event");
   });
 
   it("names the keys as this computer does: ⌘ on a Mac, Ctrl elsewhere", () => {
