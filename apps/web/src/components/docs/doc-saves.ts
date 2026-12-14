@@ -1,4 +1,5 @@
-import { hideSaveAlert, showSaveAlert } from "./save-alerts";
+import { keptKey, textKeeper, type KeptText } from "./doc-keep";
+import { hideSaveAlert, showSaveAlert, type SaveAlert } from "./save-alerts";
 
 /*
  * Every document's unsaved text, kept for the tab rather than for the editor on screen. Next keeps a
@@ -10,36 +11,75 @@ import { hideSaveAlert, showSaveAlert } from "./save-alerts";
  *   most 5 seconds into a burst), and when the editor goes: another page of the app, another tab,
  *   closing.
  * - A save that fails keeps its text and tries again by itself (sooner at first, then every 15
- *   seconds), when the connection comes back, on the next change and on Retry. A refusal that sending
- *   the same text again would get again (signed out, no such document for this person, too large)
- *   doesn't try again by itself: only the next change, the connection coming back, or Retry do.
+ *   seconds), when the connection comes back, on the next change and on Retry. While the browser is
+ *   offline it says Offline. A refusal that sending the same text again would get again (malformed,
+ *   too large) doesn't try again by itself: only the next change, the connection coming back, or
+ *   Retry do. Signed out says so, and tries again when the tab is shown again (signed in elsewhere).
+ * - What can't be saved yet (offline, the server down, signed out) is kept in the browser too
+ *   (doc-keep.ts), so a tab closed before it saves loses nothing: an editor opened later offers it
+ *   back while its revision is still the document's. Saved, it's let go.
  * - While anything isn't saved, the browser asks before the tab closes or reloads.
  * - If a document's save fails while its editor isn't on screen, a notice says so wherever the person
  *   is, with Open, which goes back to the document and its unsaved text.
- * - A save refused because someone saved since ("stale") or because the document went to the trash
- *   ("removed") stops saving and keeps the text for the person to copy, or to save after Restore.
+ * - A save refused because someone saved since ("stale"), because someone else is editing ("locked"),
+ *   because the document went to the trash ("removed"), or because it's gone for this person (deleted,
+ *   or their access removed: "gone") stops saving and keeps the text for the person to copy, or to
+ *   save after Restore. A gone document's text is let go once its editor leaves the screen: there's
+ *   no document to go back to.
  * - A save whose answer was lost may have landed: its attempt is remembered, and when the next save
  *   is refused for a newer revision made by that very attempt, the editor carries on from it.
  */
 
 /** Where a document's text stands. */
-export type SaveStatus = "saved" | "saving" | "unsaved" | "error" | "stale" | "removed";
+export type SaveStatus =
+  | "saved"
+  | "saving"
+  | "unsaved"
+  | "error"
+  | "offline"
+  | "signed_out"
+  | "stale"
+  | "locked"
+  | "removed"
+  | "gone";
+
+/** Not saved, and not saving by itself until something changes: the connection, a sign-in, Retry. */
+const WAITING_FOR_CHANCE = new Set<SaveStatus>(["error", "offline", "signed_out"]);
+/** Saving stopped for good: the text stays to copy (or, in the trash, to save after Restore). */
+const STOPPED = new Set<SaveStatus>(["stale", "locked", "removed", "gone"]);
+/** Whether saving has stopped for good: the editor can't be edited, and holds no lease. */
+export const savingStopped = (status: SaveStatus) => STOPPED.has(status);
+/** The statuses a notice raises for while the editor isn't on screen. */
+const ALERTED = new Set<SaveStatus>([
+  "error",
+  "offline",
+  "signed_out",
+  "stale",
+  "locked",
+  "removed",
+]);
 
 /** The document as the editor has it: ProseMirror's node, read as JSON only when it's sent. */
 export interface Snapshot {
   toJSON(): unknown;
 }
 
-/** Who saved the newer revision a save was refused for, and when. */
+/** Who saved the newer revision a save was refused for, and when; or who is editing (no time). */
 export interface Newer {
   by: string | null;
   at: string | null;
 }
 
+/** Why a document is gone for this person: it isn't there for them (deleted, or behind a wall), or access was refused. */
+export type GoneBecause = "missing" | "forbidden";
+
 type Answer =
   | { saved: true }
   | { stale: Newer }
+  | { locked: string | null }
   | { removed: true }
+  | { gone: GoneBecause }
+  | { signedOut: true }
   /** Worth trying again (the connection, the server), or not until the text changes. */
   | { failed: "retry" | "final"; tooLarge?: true };
 
@@ -50,7 +90,10 @@ const RETRY_MS = [1000, 2000, 4000, 8000, 15_000];
 /** A browser lets a request outlive its page only when it's small. */
 const KEEPALIVE_MAX = 60_000;
 /** The save route's refusals that the same text, sent again, would get again. */
-const REFUSED = new Set([400, 401, 403, 404, 413]);
+const REFUSED = new Set([400, 413]);
+
+/** Whether the browser says it has no connection. */
+const browserOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 
 export class DocSaves {
   readonly id: string;
@@ -62,6 +105,8 @@ export class DocSaves {
   newer: Newer | null = null;
   /** The last save was refused as too long (413): its own message, and no Retry, which would get the same. */
   tooLarge = false;
+  /** Why it's gone, when it is. */
+  goneBecause: GoneBecause | null = null;
 
   /** Changed and not sent yet. */
   private waiting: Snapshot | null = null;
@@ -81,11 +126,16 @@ export class DocSaves {
   private stopped = false;
   private onScreen = 0;
   private listeners = new Set<() => void>();
+  /** The save on its way, to call off on Reload. */
+  private inflight: AbortController | null = null;
+  /** Where this person's unsaved text of it is kept in the browser. */
+  private readonly keptAt: string;
 
-  constructor(doc: { id: string; revision: number; title: string }) {
+  constructor(doc: { id: string; revision: number; title: string; person?: string }) {
     this.id = doc.id;
     this.revision = doc.revision;
     this.title = doc.title;
+    this.keptAt = keptKey(doc.person ?? "", doc.id);
   }
 
   subscribe = (listener: () => void) => {
@@ -142,7 +192,10 @@ export class DocSaves {
       this.timer = undefined;
       void this.flush();
     }, wait);
-    this.set(this.sending ? "saving" : "unsaved");
+    // Offline (or signed out) it stays said as that while typing, rather than flickering to Saving.
+    if (browserOffline()) this.set("offline");
+    else if (this.status === "signed_out") this.set("signed_out");
+    else this.set(this.sending ? "saving" : "unsaved");
   };
 
   /** Saves what's waiting now, after the save in flight. Resolves once nothing is left, or saving failed or stopped. */
@@ -171,9 +224,37 @@ export class DocSaves {
     this.waiting = null;
     this.kept = null;
     this.stopped = true;
+    this.inflight?.abort();
+    void this.forgetKept();
     entries.delete(this.id);
     changed(this);
   };
+
+  /**
+   * The text kept in this browser that an editor opening now may offer back: only while it was typed on the
+   * revision the document is at, and nothing here is waiting to save. Kept text of an older revision would land on
+   * newer text, so it's let go.
+   */
+  keptCopy = async (): Promise<KeptText | null> => {
+    const kept = await textKeeper().read(this.keptAt);
+    if (!kept) return null;
+    if (kept.revision !== this.revision) {
+      if (kept.revision < this.revision) await this.forgetKept();
+      return null;
+    }
+    return this.dirty() ? null : kept;
+  };
+
+  /** Lets go of the text kept in this browser (saved, discarded, or nowhere to save it). */
+  forgetKept = () => textKeeper().forget(this.keptAt);
+
+  private keepInBrowser(snapshot: Snapshot) {
+    void textKeeper().keep(this.keptAt, {
+      revision: this.revision,
+      content: snapshot.toJSON(),
+      at: Date.now(),
+    });
+  }
 
   /** Saving again after a removal was undone (Restore): what was kept goes first. */
   resume = () => {
@@ -191,9 +272,15 @@ export class DocSaves {
     // Its notice, if it had one, is on screen now as the editor's own status.
     hideSaveAlert(this.id);
     // Something failed while it was away: try again now that it's back.
-    if (this.status === "error") void this.flush();
+    if (WAITING_FOR_CHANCE.has(this.status)) void this.flush();
     return () => {
       this.onScreen -= 1;
+      // Gone for this person: there's no document to go back to, so what was typed goes with the editor.
+      if (this.status === "gone" && this.onScreen === 0) {
+        this.kept = null;
+        changed(this);
+        return;
+      }
       // Leaving: save on the way out. A failure from here on shows wherever the person is.
       void this.flush();
       changed(this);
@@ -239,25 +326,52 @@ export class DocSaves {
         this.lastSaved = { snapshot, revision: this.revision };
         continue;
       }
-      if ("stale" in answer || "removed" in answer) {
+      if ("stale" in answer || "locked" in answer || "removed" in answer || "gone" in answer) {
         // Nothing more is saved; what wasn't is kept until it's discarded or, after Restore, saved.
         this.stopped = true;
         this.kept = this.waiting ?? snapshot;
         this.waiting = null;
         this.clearTimer();
-        this.newer = "stale" in answer ? answer.stale : null;
-        this.set("stale" in answer ? "stale" : "removed");
+        this.newer =
+          "stale" in answer
+            ? answer.stale
+            : "locked" in answer
+              ? { by: answer.locked, at: null }
+              : null;
+        this.goneBecause = "gone" in answer ? answer.gone : null;
+        // An older revision's text, or a document that's gone, can never be offered back.
+        if (!("removed" in answer)) void this.forgetKept();
+        this.set(
+          "stale" in answer
+            ? "stale"
+            : "locked" in answer
+              ? "locked"
+              : "removed" in answer
+                ? "removed"
+                : "gone",
+        );
         return;
       }
-      // Kept to try again, unless something newer is already waiting.
+      // Kept to try again, unless something newer is already waiting; and in the browser, should the tab close.
       this.waiting ??= snapshot;
+      this.keepInBrowser(this.waiting);
       this.failures += 1;
+      if ("signedOut" in answer) {
+        this.tooLarge = false;
+        this.set("signed_out");
+        return;
+      }
       this.tooLarge = "tooLarge" in answer && answer.tooLarge === true;
-      this.set("error");
+      this.set(browserOffline() ? "offline" : "error");
       if (answer.failed === "retry") this.scheduleRetry();
       return;
     }
-    if (!this.stopped) this.set(!this.waiting ? "saved" : this.failures ? "error" : "unsaved");
+    if (this.stopped) return;
+    if (!this.waiting) {
+      // All saved: the browser's copy isn't needed.
+      void this.forgetKept();
+      this.set("saved");
+    } else this.set(this.failures ? (browserOffline() ? "offline" : "error") : "unsaved");
   }
 
   private scheduleRetry() {
@@ -273,7 +387,10 @@ export class DocSaves {
   private async send(snapshot: Snapshot): Promise<Answer> {
     const attempt = newAttempt();
     const body = JSON.stringify({ revision: this.revision, attempt, content: snapshot.toJSON() });
+    const inflight = new AbortController();
+    this.inflight = inflight;
     let res: Response;
+    let data: Record<string, unknown> | null;
     try {
       res = await fetch(`/api/docs/${this.id}/save`, {
         method: "POST",
@@ -281,13 +398,16 @@ export class DocSaves {
         body,
         // Small saves can outlive the page, so closing the tab right after typing still saves.
         keepalive: body.length < KEEPALIVE_MAX,
+        signal: inflight.signal,
       });
+      data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     } catch {
       // Gone before an answer: it may have landed.
       this.noteLost(attempt, snapshot);
       return { failed: "retry" };
+    } finally {
+      if (this.inflight === inflight) this.inflight = null;
     }
-    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
 
     if (res.ok && typeof data?.revision === "number") {
       this.revision = data.revision;
@@ -316,11 +436,21 @@ export class DocSaves {
       this.lost.clear();
       return { removed: true };
     }
+    if (res.status === 423) {
+      this.lost.clear();
+      const locked = data?.locked as Record<string, unknown> | undefined;
+      return { locked: typeof locked?.holder_name === "string" ? locked.holder_name : null };
+    }
+    // Signed out: a sign-in elsewhere (another tab) lets the same text save.
+    if (res.status === 401) return { signedOut: true };
+    // Not there for this person (deleted, or now behind a wall), or refused outright: nothing will save it.
+    if (res.status === 404) return { gone: "missing" };
+    if (res.status === 403) return { gone: "forbidden" };
     if (res.status === 413) return { failed: "final", tooLarge: true };
     // The server failed partway: it may have saved before it did.
     if (res.status >= 500) this.noteLost(attempt, snapshot);
-    // Refused as it is (signed out, not from this app, no such document for this person, too large, not a
-    // document): trying again by itself won't help. The text stays, and the next change or Retry tries.
+    // Refused as it is (too large, not a document): trying again by itself won't help. The text stays, and the
+    // next change or Retry tries.
     return { failed: REFUSED.has(res.status) ? "final" : "retry" };
   }
 
@@ -353,7 +483,13 @@ const entries = new Map<string, DocSaves>();
  * an editor shown again, or made again after its page was dropped, picks up where the last one was.
  * On the server (the editor's first render) each is made fresh and kept nowhere.
  */
-export function savesFor(doc: { id: string; revision: number; title: string }): DocSaves {
+export function savesFor(doc: {
+  id: string;
+  revision: number;
+  title: string;
+  /** Who is signed in: what they type and don't save is kept in the browser as theirs. */
+  person?: string;
+}): DocSaves {
   if (typeof window === "undefined") return new DocSaves(doc);
   let saves = entries.get(doc.id);
   if (!saves) {
@@ -367,6 +503,11 @@ export function savesFor(doc: { id: string; revision: number; title: string }): 
 /** Saves every document's waiting text now. */
 function flushAll() {
   for (const saves of entries.values()) void saves.flush();
+}
+
+/** Back in this tab: a save refused as signed out tries again, in case the person signed in elsewhere. */
+function retrySignedOut() {
+  for (const saves of entries.values()) if (saves.status === "signed_out") void saves.flush();
 }
 
 const anyDirty = () => [...entries.values()].some((s) => s.dirty());
@@ -387,6 +528,7 @@ function listen() {
   listening = true;
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flushAll();
+    else retrySignedOut();
   });
   window.addEventListener("pagehide", flushAll);
   window.addEventListener("online", flushAll);
@@ -402,12 +544,11 @@ function changed(saves: DocSaves) {
   guarded = dirty;
 
   if (saves.visible) return;
-  const failed = saves.status === "error" || saves.status === "stale" || saves.status === "removed";
-  if (failed && saves.dirty())
+  if (ALERTED.has(saves.status) && saves.dirty())
     showSaveAlert({
       id: saves.id,
       title: saves.title,
-      status: saves.status as "error" | "stale" | "removed",
+      status: saves.status as SaveAlert["status"],
       tooLarge: saves.status === "error" && saves.tooLarge,
     });
   else hideSaveAlert(saves.id);

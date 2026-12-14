@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  clockTime,
   fitZoom,
   pageBox,
   pageCount,
@@ -14,7 +13,7 @@ import {
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Editor } from "@tiptap/react";
 import { clsx } from "clsx";
-import { RotateCw, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -37,6 +36,7 @@ import { DOC_COMMAND_EVENT, runCommand, type DocUi } from "./commands";
 import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
+import { GoneNotice, KeptNotice, RemovedNotice, StaleNotice } from "./doc-notices";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
 import {
   DESK_PADDING,
@@ -48,8 +48,8 @@ import {
   WHOLE_PAGE_WIDTH,
 } from "./doc-page";
 import { DocRuler } from "./doc-ruler";
-import { savesFor, type Newer, type Snapshot } from "./doc-saves";
-import { DocTitleBar, type DocFiling } from "./doc-title-bar";
+import { savesFor, savingStopped, type Snapshot } from "./doc-saves";
+import { DocTitleBar, type DocFiling, type LeaseNote } from "./doc-title-bar";
 import { endFind } from "./extensions/find-highlight";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
@@ -58,6 +58,8 @@ import { usePageBreakFill } from "./page-break-fill";
 import { PageSetupDialog } from "./page-setup-dialog";
 import { setSaveNavigator } from "./save-alerts";
 import { useAutosave } from "./use-autosave";
+import { useDocLock } from "./use-doc-lock";
+import { useKeptText } from "./use-kept-text";
 import { useDocView } from "./use-doc-view";
 import { WordCountChip, WordCountDialog } from "./word-count";
 import { useZoom } from "./zoom";
@@ -92,7 +94,10 @@ const tidyTitle = (title: string) => title.trim().slice(0, 200).trimEnd() || UNT
  * The page follows the document's page setup, with the ruler over it (doc-ruler.tsx); Page setup
  * saves on its own, as rename does, not with the text. The menus sit between the title bar and the
  * toolbar (doc-menubar.tsx); what their commands ask of the page (File's dialogs, View's toggles,
- * Help's lists) is the `ui` below.
+ * Help's lists) is the `ui` below. One person edits at a time (use-doc-lock.ts): anyone else reads,
+ * with "<name> is editing" and Ask to edit in the title bar. Offline, the text is kept in this
+ * browser and saves when the connection is back; kept text from a visit that never saved is offered
+ * back (doc-notices.tsx).
  */
 export function DocEditor({ doc }: { doc: EditorDoc }) {
   const { openRecord, notify } = useShell();
@@ -102,8 +107,9 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const editor = useRef<Editor | null>(null);
   // The same editor, as state, for the toolbar: it draws once there is one.
   const [liveEditor, setLiveEditor] = useState<Editor | null>(null);
-  // This document's saves in this tab (the page keys the editor by document).
-  const [saves] = useState(() => savesFor(doc));
+  // This document's saves in this tab (the page keys the editor by document); unsaved text kept in
+  // the browser is this person's.
+  const [saves] = useState(() => savesFor({ ...doc, person: viewer.id }));
   // The text as the server has it, with the first editor's indents in inches.
   const [opened] = useState(() => upgradeLegacyIndents(doc.content));
   const base = useRef(opened);
@@ -116,10 +122,13 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const stale = status === "stale";
   // Moved to the trash while open: a save was refused for it.
   const lost = status === "removed";
+  // Saving stopped for good (a newer revision, someone else editing, the trash, gone): the text stays to copy.
+  const stopped = savingStopped(status);
 
   const [title, setTitle] = useState(doc.title);
   const [starred, setStarred] = useState(doc.starred);
   const [removed, setRemoved] = useState(doc.removed);
+  const [handingOver, setHandingOver] = useState(false);
   const [pageSetup, setPageSetup] = useState(doc.pageSetup);
   // What the server says now, when it says something new (opening the document again, say).
   const serverSetup = JSON.stringify(doc.pageSetup);
@@ -163,10 +172,59 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     },
     [saves],
   );
-  const onReady = useCallback((next: Editor | null) => {
-    editor.current = next;
-    setLiveEditor(next);
-  }, []);
+  // Newer text to show (another tab saved, the lease came with it) while the editor was away: Tiptap
+  // destroys it while the page is hidden for Back, and makes it again from the text it had.
+  const pendingNewer = useRef<{ revision: number; content: DocJSON } | null>(null);
+  // Kept text offered back is withdrawn whenever newer text is shown (set once the hook below is there).
+  const withdrawKept = useRef<() => void>(() => undefined);
+
+  /**
+   * Shows a newer revision, unless something here isn't saved (then the next save finds out, and offers
+   * Reload). The revision the next save names moves only with the text on screen: moved without it,
+   * that save would put the older text over the newer one. With no live editor it waits for the next.
+   */
+  const showNewer = useCallback(
+    (revision: number, content: DocJSON) => {
+      if (revision <= saves.revision) return;
+      const live = editor.current && !editor.current.isDestroyed ? editor.current : null;
+      if (!live) {
+        pendingNewer.current = { revision, content };
+        return;
+      }
+      pendingNewer.current = null;
+      if (!saves.adopt(revision)) return;
+      const next = upgradeLegacyIndents(content);
+      base.current = next;
+      latest.current = null;
+      live.commands.setContent(next, { emitUpdate: false });
+      withdrawKept.current();
+    },
+    [saves],
+  );
+  const onReady = useCallback(
+    (next: Editor | null) => {
+      editor.current = next;
+      setLiveEditor(next);
+      const waiting = pendingNewer.current;
+      if (next && waiting) showNewer(waiting.revision, waiting.content);
+    },
+    [showNewer],
+  );
+
+  // Taking the lease after reading (or opening a page kept for Back): the document as it is now.
+  const showNewest = useCallback(
+    ({ revision, content }: { revision: number; content: DocJSON }) => showNewer(revision, content),
+    [showNewer],
+  );
+  const shownRevision = useCallback(() => saves.revision, [saves]);
+  const { lock, deciding, askToEdit, answerAsk } = useDocLock({
+    docId: doc.id,
+    active: !removed && !stopped,
+    revision: shownRevision,
+    onText: showNewest,
+  });
+  // Someone else is editing: this editor reads.
+  const reading = lock.kind === "other";
 
   // Where it's filed: the server's, or where File > Move just put it, until the server says so too.
   const serverFiling = useMemo<Filing>(
@@ -362,12 +420,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   // another tab saved) is shown, unless something here isn't saved: then the next save finds out, and
   // offers Reload.
   useEffect(() => {
-    if (!saves.adopt(doc.revision)) return;
-    const content = upgradeLegacyIndents(doc.content);
-    base.current = content;
-    latest.current = null;
-    editor.current?.commands.setContent(content, { emitUpdate: false });
-  }, [saves, doc.revision, doc.content]);
+    showNewer(doc.revision, doc.content);
+  }, [showNewer, doc.revision, doc.content]);
 
   // Opening it puts it in the recents. A document in the trash isn't opened, only looked at.
   useEffect(() => {
@@ -490,6 +544,39 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     window.location.reload();
   }, [saves]);
 
+  const ask = useCallback(async () => {
+    if (!(await askToEdit())) notify("Couldn't ask to edit. Try again.", { tone: "danger" });
+  }, [askToEdit, notify]);
+  // Hand over: what's typed here saves first, then the lease is the asker's. The editor reads from the
+  // click on, so nothing typed during the round trip is refused once the lease is theirs.
+  const handOver = useCallback(
+    async (request: string, name: string | null) => {
+      setHandingOver(true);
+      await saves.flush();
+      if (saves.getStatus() !== "saved") {
+        setHandingOver(false);
+        notify("Your latest changes haven't saved, so editing wasn't handed over. Try again.", {
+          tone: "danger",
+        });
+        return;
+      }
+      const after = await answerAsk(request, true);
+      setHandingOver(false);
+      if (after === null) notify("Couldn't hand over editing. Try again.", { tone: "danger" });
+      // Still theirs: the one asking had gone, or can't see the document now.
+      else if (after === "held")
+        notify(`${name ?? "They"} stopped asking to edit, so you're still editing.`);
+    },
+    [answerAsk, notify, saves],
+  );
+  const keepEditing = useCallback(
+    async (request: string) => {
+      if (!(await answerAsk(request, false)))
+        notify("Couldn't answer. Try again.", { tone: "danger" });
+    },
+    [answerAsk, notify],
+  );
+
   const filing = useMemo<DocFiling>(
     () =>
       filedAs.matter
@@ -508,11 +595,59 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     [filedAs],
   );
   const readOnly = removed || lost;
+  // Waiting for the lease's first answer, or handing over: it reads meanwhile.
+  const editable = !readOnly && !stopped && !reading && !deciding && !handingOver;
+  const holderName = lock.kind === "other" ? (lock.holder ?? "Someone else") : null;
   const readOnlyReason = readOnly
     ? "This document is in the trash. Restore it to make changes."
-    : stale
-      ? "This document changed in another tab or by someone else. Reload it to make changes."
-      : null;
+    : status === "gone"
+      ? "This document was deleted, or your access to it was removed."
+      : stale
+        ? "This document changed in another tab or by someone else. Reload it to make changes."
+        : status === "locked"
+          ? `${saves.newer?.by ?? "Someone else"} is editing this document now. Reload it to read their changes.`
+          : holderName
+            ? `${holderName} is editing. Ask to edit to make changes.`
+            : null;
+  const firstAsk = lock.kind === "held" ? lock.asks[0] : undefined;
+  const lease: LeaseNote | null =
+    lock.kind === "other"
+      ? {
+          kind: "reader",
+          holder: lock.holder,
+          asking: lock.asking,
+          declined: lock.declined,
+          onAsk: () => void ask(),
+        }
+      : firstAsk
+        ? {
+            kind: "asked",
+            name: firstAsk.name,
+            busy: handingOver,
+            onHandOver: () => void handOver(firstAsk.id, firstAsk.name),
+            onKeep: () => void keepEditing(firstAsk.id),
+          }
+        : null;
+
+  // Opening it: text this browser kept from a visit that never saved is offered back, once it can be
+  // edited, only while it was typed on the revision the document is at (use-kept-text.ts).
+  const kept = useKeptText(saves, editable && liveEditor !== null);
+  useEffect(() => {
+    withdrawKept.current = kept.withdraw;
+  }, [kept.withdraw]);
+  const restoreKept = useCallback(async () => {
+    const found = await kept.restore();
+    const live = editor.current && !editor.current.isDestroyed ? editor.current : null;
+    if (!found || !live || found.revision !== saves.revision) {
+      notify("This document changed since, so the text this browser kept can't be put back.", {
+        tone: "danger",
+      });
+      return;
+    }
+    // Through the editor, so it saves as typing does.
+    live.commands.setContent(upgradeLegacyIndents(found.content as DocJSON), { emitUpdate: true });
+    focusText();
+  }, [kept, notify, saves, focusText]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -532,11 +667,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           status={status}
           tooLarge={saves.tooLarge}
           onRetry={() => void saves.flush()}
+          lease={lease}
         />
         <DocMenubar editor={liveEditor} ui={ui} active={!fullScreen} onReturn={focusText} />
         <DocToolbar
           editor={liveEditor}
-          editable={!readOnly && !stale}
+          editable={editable}
           zoom={zoom}
           onZoom={setZoom}
           linkOpen={linkOpen}
@@ -562,8 +698,22 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       ) : lost ? (
         <RemovedNotice restoring={restoring} onRestore={() => void restore()} />
       ) : null}
-      {stale ? (
-        <StaleNotice newer={saves.newer} timeZone={firm.timezone} onReload={reload} />
+      {stale || status === "locked" ? (
+        <StaleNotice
+          newer={saves.newer}
+          timeZone={firm.timezone}
+          editing={status === "locked"}
+          onReload={reload}
+        />
+      ) : status === "gone" ? (
+        <GoneNotice because={saves.goneBecause} />
+      ) : kept.offer ? (
+        <KeptNotice
+          at={kept.offer.at}
+          timeZone={firm.timezone}
+          onRestore={() => void restoreKept()}
+          onDiscard={kept.discard}
+        />
       ) : null}
       <div ref={area} className="relative flex min-h-0 flex-1">
         <DocCanvas ref={canvas} pageless={pageless}>
@@ -571,7 +721,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
             <DocSheet ref={sheet} zoom={scale} box={box} pageless={pageless} pages={pages}>
               <DocBody
                 content={currentContent}
-                editable={!readOnly && !stale}
+                editable={editable}
+                busy={deciding}
                 onReady={onReady}
                 onChange={onChange}
                 ui={ui}
@@ -585,7 +736,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
                 box={box}
                 scale={scale}
                 textWidth={textWidth}
-                editable={!readOnly && !stale}
+                editable={editable}
               />
             )}
           </DocColumn>
@@ -667,61 +818,6 @@ function DocCrumbs({ title }: { title: string }) {
         {title}
       </li>
     </TopBarCrumbs>
-  );
-}
-
-/** Saving stopped because there's a newer revision: who saved it and when (in the firm's time), and Reload. */
-function StaleNotice({
-  newer,
-  timeZone,
-  onReload,
-}: {
-  newer: Newer | null;
-  timeZone: string;
-  onReload: () => void;
-}) {
-  const at = newer?.at ? new Date(newer.at) : null;
-  const when = at && !Number.isNaN(at.getTime()) ? clockTime(at, timeZone) : null;
-  const who = newer?.by && when ? `${newer.by} saved it at ${when}. ` : "";
-  return (
-    <div
-      role="alert"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-warn-line bg-warn-soft px-4 py-2.5 md:px-6"
-    >
-      <RotateCw aria-hidden className="size-4 shrink-0 text-warn-mark" />
-      <div className="min-w-0 flex-1 text-sm">
-        <p className="font-medium text-ink">
-          This document changed in another tab or by someone else
-        </p>
-        <p className="text-ink-2">
-          {who}What you typed since isn&apos;t saved: copy anything you want to keep, then reload.
-        </p>
-      </div>
-      <Button size="sm" variant="primary" onClick={onReload}>
-        Reload
-      </Button>
-    </div>
-  );
-}
-
-/** Saving stopped because the document went to the trash while it was open: Restore saves what was typed. */
-function RemovedNotice({ restoring, onRestore }: { restoring: boolean; onRestore: () => void }) {
-  return (
-    <div
-      role="alert"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-warn-line bg-warn-soft px-4 py-2.5 md:px-6"
-    >
-      <Trash2 aria-hidden className="size-4 shrink-0 text-warn-mark" />
-      <div className="min-w-0 flex-1 text-sm">
-        <p className="font-medium text-ink">This document was moved to the trash</p>
-        <p className="text-ink-2">
-          What you typed since isn&apos;t saved. Restore it to keep your changes.
-        </p>
-      </div>
-      <Button size="sm" variant="primary" loading={restoring} onClick={onRestore}>
-        Restore
-      </Button>
-    </div>
   );
 }
 

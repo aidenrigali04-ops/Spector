@@ -10,6 +10,7 @@ import {
   documentRow,
   expectAccessible,
   expectHydrated,
+  expectLeaseSettled,
   type TestDocContent,
 } from "./docs-support";
 
@@ -53,6 +54,7 @@ async function openDocument(page: Page, id: string) {
   await expect(body(page)).toBeVisible();
   await expect(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
   await expectHydrated(trigger(page, "File"));
+  await expectLeaseSettled(page);
 }
 
 /** Moves the keyboard by a key, waiting until it moved, as a person's next press would. */
