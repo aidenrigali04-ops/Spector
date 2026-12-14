@@ -68,6 +68,14 @@ export default defineConfig({
       name: "docs",
       // Records (local-*.spec.ts) run on the same local-mode server and sign-ins.
       testMatch: /\/(docs|local)-[^/]*\.spec\.ts$/,
+      testIgnore: /\/docs-performance\.spec\.ts$/,
+      use: { ...devices["Desktop Chrome"] },
+      dependencies: ["docs-setup"],
+    },
+    // Docs' measurements, alone: `pnpm e2e:docs:perf`.
+    {
+      name: "docs-perf",
+      testMatch: /\/docs-performance\.spec\.ts$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["docs-setup"],
     },

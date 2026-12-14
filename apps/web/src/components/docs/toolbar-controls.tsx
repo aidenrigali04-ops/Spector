@@ -126,25 +126,88 @@ export function MenuTool({
           </Toolbar.Button>
         </DropdownMenu.Trigger>
       </Tip>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align="start"
-          sideOffset={4}
-          collisionPadding={8}
-          className={clsx(
-            floating,
-            "max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto",
-          )}
-          onCloseAutoFocus={(event) => {
-            if (!picked) return;
-            setPicked(false);
-            event.preventDefault();
-            onReturn();
-          }}
-        >
-          {children(chosen)}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
+      <MenuPanel picked={picked} onReturned={() => setPicked(false)} onReturn={onReturn}>
+        {children(chosen)}
+      </MenuPanel>
+    </DropdownMenu.Root>
+  );
+}
+
+/** A toolbar menu's panel: once something was chosen, closing it gives the keyboard back to the text. */
+function MenuPanel({
+  picked,
+  onReturned,
+  onReturn,
+  children,
+}: {
+  picked: boolean;
+  onReturned: () => void;
+  onReturn: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content
+        align="start"
+        sideOffset={4}
+        collisionPadding={8}
+        className={clsx(
+          floating,
+          "max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto",
+        )}
+        onCloseAutoFocus={(event) => {
+          if (!picked) return;
+          onReturned();
+          event.preventDefault();
+          onReturn();
+        }}
+      >
+        {children}
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  );
+}
+
+/**
+ * The arrow beside a button that opens its menu, as Google Docs has beside Numbered list: its own
+ * toolbar item, named "<button> menu".
+ */
+export function ArrowMenuTool({
+  label,
+  disabled,
+  children,
+  onReturn,
+}: {
+  label: string;
+  disabled?: boolean;
+  /** The menu's items; call `chosen` before acting, so the keyboard goes back to the text after. */
+  children: (chosen: () => void) => React.ReactNode;
+  onReturn: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState(false);
+  const chosen = useCallback(() => setPicked(true), []);
+  return (
+    <DropdownMenu.Root
+      modal={false}
+      open={open}
+      onOpenChange={(next) => setOpen(next && !disabled)}
+    >
+      <Tip label={label}>
+        <DropdownMenu.Trigger asChild>
+          <Toolbar.Button
+            type="button"
+            aria-label={label}
+            aria-disabled={disabled || undefined}
+            className={clsx(TOOL, "-ml-0.5 min-w-4 px-0")}
+          >
+            <ChevronDown aria-hidden className="size-3.5! text-icon" />
+          </Toolbar.Button>
+        </DropdownMenu.Trigger>
+      </Tip>
+      <MenuPanel picked={picked} onReturned={() => setPicked(false)} onReturn={onReturn}>
+        {children(chosen)}
+      </MenuPanel>
     </DropdownMenu.Root>
   );
 }

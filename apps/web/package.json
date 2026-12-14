@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test --project=setup --project=chromium",
-    "e2e:docs": "playwright test --project=docs-setup --project=docs"
+    "e2e:docs": "playwright test --project=docs-setup --project=docs",
+    "e2e:docs:perf": "playwright test --project=docs-setup --project=docs-perf"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
