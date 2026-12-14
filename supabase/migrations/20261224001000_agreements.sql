@@ -221,6 +221,15 @@ begin
   end if;
 
   if member then
+    -- Filed once: moving one would carry it across a wall unseen. A new agreement is filed elsewhere instead.
+    if new.client_id is distinct from old.client_id or new.matter_id is distinct from old.matter_id then
+      raise exception 'An agreement stays filed where it was made.' using errcode = '42501';
+    end if;
+    -- A sent agreement is a record: only a lawyer removes or restores one.
+    if new.deleted_at is distinct from old.deleted_at and old.status <> 'draft'
+       and not private.agreement_can_send(old.workspace_id) then
+      raise exception 'Only a lawyer removes or restores an agreement that was sent.' using errcode = '42501';
+    end if;
     if (to_jsonb(new) - editable - quiet - '{deleted_at,deleted_by}'::text[])
        is distinct from (to_jsonb(old) - editable - quiet - '{deleted_at,deleted_by}'::text[]) then
       if exists (select 1 from jsonb_object_keys(to_jsonb(new)) k
@@ -300,7 +309,8 @@ create policy agreements_insert_as_self on public.agreements as restrictive for 
 create or replace function private.agreement_touch(ag uuid)
 returns void language sql security definer set search_path = '' as $$
   update public.agreements set updated_at = now(), updated_by = coalesce(auth.uid(), updated_by)
-  where id = ag and (auth.uid() is null or private.can_see_linked(workspace_id, client_id, matter_id));
+  where id = ag and status = 'draft' and deleted_at is null
+    and (auth.uid() is null or private.can_see_linked(workspace_id, client_id, matter_id));
 $$;
 revoke all on function private.agreement_touch(uuid) from public, anon;
 grant execute on function private.agreement_touch(uuid) to authenticated, service_role;

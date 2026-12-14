@@ -317,7 +317,8 @@ export async function createAgreementOn(q: Queryable, reader: AgreementReader, i
     [reader.firm.id, client.id, input.contact_person_id ?? null],
   );
   if (input.contact_person_id && !contact) throw new AgreementNotFound("contact");
-  const lawyerId = matter?.lead_id ?? client.responsible_id ?? reader.id;
+  // The lawyer who leads it: the matter's, else the client's; the reader only if they're a lawyer themselves.
+  const lawyerId = matter?.lead_id ?? client.responsible_id ?? (canSend(reader.role) ? reader.id : null);
   const lawyer = await row<{ id: string; name: string; email: string | null }>(
     q,
     "select id, coalesce(nullif(display_name, ''), email) as name, email from public.profiles where id = $1",
@@ -378,7 +379,8 @@ export async function setAgreementVariablesOn(
 ): Promise<VariableValues> {
   const a = await row<{ content: PMDoc; variables: VariableValues }>(
     q,
-    "select content, variables from public.agreements where workspace_id = $1 and id = $2 and deleted_at is null",
+    // Locked, so two people filling different values at once both land.
+    "select content, variables from public.agreements where workspace_id = $1 and id = $2 and deleted_at is null for update",
     [reader.firm.id, agreementId],
   );
   if (!a) throw new AgreementNotFound();

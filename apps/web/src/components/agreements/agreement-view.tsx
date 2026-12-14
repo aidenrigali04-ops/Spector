@@ -78,12 +78,12 @@ export function AgreementView({ agreement: a, timeZone }: { agreement: Agreement
             aria-label={a.title}
             className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px]"
           >
-            <AgreementBody doc={a.content} variables={a.variables} recipients={a.recipients} roleLabels={roleLabels} draft={draft} />
+            <AgreementBody doc={a.content} variables={a.variables} recipients={a.recipients} roleLabels={roleLabels} draft={draft} timeZone={timeZone} />
           </article>
         </main>
 
         <aside aria-label="Agreement details" className="flex min-h-0 w-full shrink-0 flex-col border-l border-line bg-paper lg:w-[360px]">
-          <Warnings agreement={a} onFill={() => setPanel("variables")} />
+          <Warnings agreement={a} timeZone={timeZone} onFill={() => setPanel("variables")} />
           <Tabs<Panel>
             value={panel}
             onValueChange={setPanel}
@@ -154,14 +154,14 @@ function Title({ agreement: a }: { agreement: AgreementDetail }) {
   );
 }
 
-function Warnings({ agreement: a, onFill }: { agreement: AgreementDetail; onFill: () => void }) {
+function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDetail; timeZone: string; onFill: () => void }) {
   if (a.status !== "draft") {
     return (
       <div className="border-b border-line px-4 py-3 text-xs text-muted">
         {a.status === "completed" && a.completed_at
-          ? `Completed ${stampText(a.completed_at)}.`
+          ? `Completed ${stampText(a.completed_at, timeZone)}.`
           : a.sent_at
-            ? `Sent ${stampText(a.sent_at)}.`
+            ? `Sent ${stampText(a.sent_at, timeZone)}.`
             : null}{" "}
         {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at)}.` : null} A sent
         agreement can&apos;t be edited.

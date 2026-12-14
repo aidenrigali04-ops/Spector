@@ -22,6 +22,7 @@ export function AgreementBody({
   recipients,
   roleLabels,
   draft,
+  timeZone,
 }: {
   doc: PMDoc;
   variables: VariableValues;
@@ -29,6 +30,8 @@ export function AgreementBody({
   roleLabels: Record<string, string>;
   /** A draft highlights its variables, so the lawyer sees what the record filled in. */
   draft: boolean;
+  /** The firm's, so a signed date reads the same on the server and in the browser. */
+  timeZone: string;
 }) {
   const byRole = new Map(recipients.filter((r) => r.role_key).map((r) => [r.role_key!, r]));
 
@@ -63,7 +66,7 @@ export function AgreementBody({
         );
       }
       case "agreementField":
-        return <FieldBox key={key} node={n} recipient={byRole.get(String(n.attrs?.role ?? ""))} roleLabels={roleLabels} />;
+        return <FieldBox key={key} node={n} recipient={byRole.get(String(n.attrs?.role ?? ""))} roleLabels={roleLabels} timeZone={timeZone} />;
       default:
         return <Fragment key={key}>{(n.content ?? []).map(inline)}</Fragment>;
     }
@@ -119,10 +122,12 @@ function FieldBox({
   node,
   recipient,
   roleLabels,
+  timeZone,
 }: {
   node: PMNode;
   recipient: BodyRecipient | undefined;
   roleLabels: Record<string, string>;
+  timeZone: string;
 }) {
   const kind = String(node.attrs?.kind ?? "text") as keyof typeof FIELD_INFO;
   const role = String(node.attrs?.role ?? "");
@@ -137,7 +142,7 @@ function FieldBox({
       <span className="my-1 inline-flex min-w-[220px] flex-col border-b-2 px-1 pb-0.5 align-bottom" style={{ borderColor: c?.edge }}>
         <span className="font-[cursive] text-[22px] leading-tight text-ink italic">{kind === "initials" ? initialsLine(who) : who}</span>
         <span className="text-[10px] text-muted">
-          Signed electronically by {who} · {new Date(recipient.completed_at!).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+          Signed electronically by {who} · {new Date(recipient.completed_at!).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone })}
         </span>
       </span>
     );

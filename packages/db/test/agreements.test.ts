@@ -325,4 +325,25 @@ describe("removing", () => {
     expect(kinds.rows.map((k) => k.kind)).toEqual(["created", "deleted", "restored"]);
     expect((await one<{ revision: number }>("select revision from public.agreements where id = $1", [ag])).revision).toBe(0);
   });
+
+  it("a sent agreement is a record: only a lawyer trashes or restores it, and nobody stamps it edited", async () => {
+    const ag = await draft(SAM);
+    await markSent(ag);
+    const paralegal = await refused(asUser(db, PRIYA, (tx) => tx.query("update public.agreements set deleted_at = now() where id = $1", [ag])));
+    expect(paralegal.code).toBe("42501");
+    await asUser(db, SAM, (tx) => tx.query("update public.agreements set deleted_at = now() where id = $1", [ag]));
+    await asUser(db, SAM, (tx) => tx.query("update public.agreements set deleted_at = null where id = $1", [ag]));
+    const before = await one<{ updated_by: string }>("select updated_by from public.agreements where id = $1", [ag]);
+    await asUser(db, PRIYA, (tx) => tx.query("select private.agreement_touch($1)", [ag]));
+    expect((await one<{ updated_by: string }>("select updated_by from public.agreements where id = $1", [ag])).updated_by).toBe(before.updated_by);
+  });
+});
+
+describe("filing", () => {
+  it("stays where the agreement was made: no move across a wall, or anywhere", async () => {
+    // Rachel reads both clients, so it's the move itself that's refused, not the client.
+    const ag = await draft(RACHEL);
+    const moved = await refused(asUser(db, RACHEL, (tx) => tx.query("update public.agreements set client_id = $2 where id = $1", [ag, bluefin])));
+    expect(moved.code).toBe("42501");
+  });
 });
