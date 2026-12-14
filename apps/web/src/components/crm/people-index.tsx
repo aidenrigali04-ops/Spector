@@ -40,6 +40,7 @@ import { FilterMenu, SearchBox } from "./quick-filters";
 import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
 import { useIndexExport } from "./export-dialog";
 import { useSaveAsSegment } from "./segments";
+import { FilterChips, personFacts, PhoneFacts } from "./phone-list";
 import { IndexToolbar, useIndexSelection, useIndexState, useShownRows } from "./record-index";
 import { OPPOSED, PARTY_ROLE, ROLE_LABEL } from "./record-parts";
 import { TabLinks } from "./tab-links";
@@ -115,15 +116,17 @@ export function PeopleToolbar({ segments }: { segments: SegmentOption[] }) {
     <IndexToolbar>
       <div role="search" aria-label="Filter people" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} />
-        <FilterMenu label="Role" options={ROLE_OPTIONS} selected={query.role} onChange={(role) => update({ role: role as PersonRole[] })} />
-        <MoreFilters properties={properties} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
-        <AdvancedFilters properties={properties} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
-        {isFiltered(query) ? (
-          <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
-            Clear filters
-          </Button>
-        ) : null}
-        <ViewChanges index={PEOPLE_INDEX} />
+        <FilterChips>
+          <FilterMenu label="Role" options={ROLE_OPTIONS} selected={query.role} onChange={(role) => update({ role: role as PersonRole[] })} />
+          <MoreFilters properties={properties} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
+          <AdvancedFilters properties={properties} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
+          {isFiltered(query) ? (
+            <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
+              Clear filters
+            </Button>
+          ) : null}
+          <ViewChanges index={PEOPLE_INDEX} />
+        </FilterChips>
       </div>
     </IndexToolbar>
   );
@@ -226,8 +229,11 @@ export function PeopleTable({
           render: (r) => (
             <span className="flex min-w-0 items-center gap-2.5">
               <Avatar name={r.name} size="xs" className="size-5! text-2xs! tracking-tight" />
-              <span className="truncate font-medium text-ink" title={r.name}>
-                {r.name}
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate font-medium text-ink" title={r.name}>
+                  {r.name}
+                </span>
+                <PhoneFacts>{personFacts(r)}</PhoneFacts>
               </span>
             </span>
           ),
@@ -348,7 +354,9 @@ export function PeopleIndexFallback() {
       <IndexToolbar>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value="" onSearch={() => {}} disabled />
-          <FilterMenu label="Role" options={[]} selected={[]} onChange={() => {}} disabled />
+          <FilterChips>
+            <FilterMenu label="Role" options={[]} selected={[]} onChange={() => {}} disabled />
+          </FilterChips>
         </div>
       </IndexToolbar>
       <PeopleResultsSkeleton />

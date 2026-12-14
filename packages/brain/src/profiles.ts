@@ -124,6 +124,12 @@ export const FIXED_ROLES = {
    * server-side refusal fallbacks; the small model has none.
    */
   treatmentPassage: { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "medium" },
+  /**
+   * Transcribes one scanned page of a matter's record (track D OCR, owner decision 2026-12-13: Claude vision only).
+   * Sonnet at low effort: transcription needs sight, not long reasoning. Its gate is the unreadable-page eval
+   * (packages/evals, case-review.pages); a live run needs the owner's yes.
+   */
+  pageReader: { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "low" },
 } as const satisfies Record<string, ModelBinding>;
 
 /**

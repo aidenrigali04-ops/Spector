@@ -9,7 +9,14 @@ import type { CallContext } from "../worklog/purposes";
  * document the provider already holds, sent by its reference (`ref`, server-side only: never shown, logged or
  * sent to the browser); `chars` is its length, for the spend estimate.
  */
-export type UserBlock = { type: "text"; text: string; cache?: boolean } | { type: "file"; ref: string; chars: number; cache?: boolean };
+export type UserBlock =
+  | { type: "text"; text: string; cache?: boolean }
+  | { type: "file"; ref: string; chars: number; cache?: boolean }
+  /**
+   * A page image sent inline (base64), e.g. a scanned page of a matter's record to transcribe. `chars` is its
+   * equivalent length for the spend estimate (an over-estimate of its tokens at 2 characters a token).
+   */
+  | { type: "image"; mediaType: "image/png"; data: string; chars: number; cache?: boolean };
 
 /** A user turn: one string, or blocks in order. */
 export type UserContent = string | UserBlock[];

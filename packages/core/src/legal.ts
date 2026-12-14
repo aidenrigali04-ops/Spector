@@ -11,6 +11,19 @@ export const AuthorityKind = z.enum(["case", "statute", "record", "other"]);
 export type AuthorityKind = z.infer<typeof AuthorityKind>;
 
 /**
+ * Where a passage sits in a matter's records: a page of a record, and its character offsets in that page's stored
+ * text (`start` inclusive, `end` exclusive). Set in code from the page text, never taken from a model.
+ */
+export const RecordPageSpan = z.object({
+  matterId: z.string().min(1),
+  fileId: z.string().min(1),
+  page: z.number().int().positive(),
+  start: z.number().int().nonnegative(),
+  end: z.number().int().positive(),
+});
+export type RecordPageSpan = z.infer<typeof RecordPageSpan>;
+
+/**
  * A span of source text with a stable ID. Passages are the only thing the composer may cite
  * (PLAN.md §3.4 rule 1: "closed-book is forbidden").
  */
@@ -28,6 +41,16 @@ export const Passage = z.object({
   jurisdiction: z.string().optional(),
   decidedOn: z.string().optional(),
   url: z.string().url().optional(),
+  /**
+   * For a passage from a matter's records (`sourceKind` "record"): where its text sits on the record's page. Its
+   * length is the text's, and its page the passage's, so a link to it opens exactly this text.
+   */
+  span: RecordPageSpan.optional(),
+}).superRefine((p, ctx) => {
+  if (!p.span) return;
+  if (p.sourceKind !== "record") ctx.addIssue({ code: "custom", path: ["span"], message: "Only a record passage has a page span." });
+  if (p.span.end - p.span.start !== p.text.length) ctx.addIssue({ code: "custom", path: ["span"], message: "A span covers exactly the passage's text." });
+  if (p.page !== undefined && p.page !== p.span.page) ctx.addIssue({ code: "custom", path: ["span"], message: "A span is on the passage's page." });
 });
 export type Passage = z.infer<typeof Passage>;
 

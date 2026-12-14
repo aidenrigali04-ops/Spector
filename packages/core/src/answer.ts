@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RecordPageSpan, type Passage } from "./legal";
 import type { CitationView } from "./run-view";
 
 /**
@@ -7,9 +8,34 @@ import type { CitationView } from "./run-view";
  * profile or provider detail lives here.
  */
 
+/**
+ * Where a quote sits in a matter's records: a page of a record, and the quote's character offsets in that page's
+ * stored text (`start` inclusive, `end` exclusive). Set in code from the page text, never taken from a model.
+ */
+// Ids stay as lenient as when answers were first stored with spans; code only ever sets them non-empty.
+export const RecordSpan = RecordPageSpan.extend({ matterId: z.string(), fileId: z.string(), fileName: z.string() });
+export type RecordSpan = z.infer<typeof RecordSpan>;
+
+/** The link to a span: the record's page viewer, opened at the page with the passage highlighted. */
+export function recordSpanHref(s: RecordPageSpan): string {
+  return `/matters/${s.matterId}/records/${s.fileId}?p=${s.page}&s=${s.start}-${s.end}#passage`;
+}
+
+/** Where a passage opens: a record passage at its page with its text highlighted, else its source's address. */
+export function passageHref(p: Pick<Passage, "span" | "url">): string | null {
+  return p.span ? recordSpanHref(p.span) : (p.url ?? null);
+}
+
+/** A span as a lawyer cites it in text: the file and the page. */
+export function recordSpanLabel(s: Pick<RecordSpan, "fileName" | "page">): string {
+  return `${s.fileName}, p. ${s.page}`;
+}
+
 /** Where one point of an answer comes from. `none` is shown as "Not from the record". */
 export const SourceRef = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("document"), quote: z.string() }),
+  /** A quote from a page of the matter's records (`recordRef` names the excerpt the answer was given); `span` is set in code once the quote is found on that page. */
+  z.object({ kind: z.literal("record"), recordRef: z.string(), quote: z.string(), span: RecordSpan.nullable() }),
   z.object({ kind: z.literal("fact"), factId: z.string() }),
   z.object({ kind: z.literal("check"), runRef: z.string() }),
   z.object({ kind: z.literal("case"), citation: z.string(), quote: z.string().nullable() }),

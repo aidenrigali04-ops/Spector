@@ -67,13 +67,11 @@ export function PersonRecordView({
     <TimelineSubject value={target}>
       <RecordFrame
         banner={deleted ? <DeletedBanner target={target} name={person.name} deleted={deleted} now={now} timeZone={timeZone} onRestored={reread} /> : null}
-        side={
-          <>
-            <Identity record={record} taskContext={taskContext} readOnly={readOnly} onSaved={reread} />
-            <Section title="About this person">
-              <About person={person} hasClient={record.client !== null} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
-            </Section>
-          </>
+        identity={<Identity record={record} taskContext={taskContext} readOnly={readOnly} onSaved={reread} />}
+        details={
+          <Section title="About this person">
+            <About person={person} hasClient={record.client !== null} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+          </Section>
         }
         connected={<Connected record={record} />}
       >

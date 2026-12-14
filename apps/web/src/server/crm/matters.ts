@@ -15,9 +15,9 @@ import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
 import { getViewer, type Viewer } from "@/server/viewer";
-import { shownCustomSql } from "./custom-properties";
+import { customOrderSql, shownCustomSql } from "./custom-properties";
 import { filterSql, type IndexRead } from "./filters";
-import { countOf, orderBy, pageOf, Where } from "./query";
+import { countOf, indexOrder, pageOf, Where } from "./query";
 import type { LogChoices, TaskItem } from "./client-record";
 import type { Option } from "./clients";
 import { getMatterRecord, type MatterDetail, type MatterParty, type MatterRecord } from "./matter-record";
@@ -162,8 +162,8 @@ export async function narrowMatters(q: Queryable, where: Where, query: MatterQue
 }
 
 /** The order a list of matters reads in: the address's sorts, then by number, then by id, so pages never overlap. */
-export const matterOrder = (query: MatterQuery) =>
-  [...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)), ...(query.sort.some((s) => s.key === "number") ? [] : ["number asc"]), "id asc"].join(", ");
+export const matterOrder = (query: MatterQuery, custom: ReadonlyMap<string, string> = new Map()) =>
+  indexOrder(query.sort, SORT_COLUMN, custom, { key: "number", sql: "number asc" });
 
 /**
  * One page of the firm's matters for the index's view, search, filters and sort; `read` narrows it to
@@ -178,7 +178,7 @@ export async function listMatters(query: MatterQuery, read: IndexRead = {}): Pro
       from: "public.matter_index",
       columns: `${MATTER_COLUMNS}, ${await shownCustomSql(q, viewer, "matter", query.cols)}`,
       where,
-      order: matterOrder(query),
+      order: matterOrder(query, await customOrderSql(q, viewer, "matter", query.sort)),
       page: query.page,
       pageSize: read.pageSize ?? query.pageSize,
     });
