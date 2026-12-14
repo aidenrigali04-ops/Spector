@@ -4,7 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { AgreementsHome, AgreementsHomeError, AgreementsHomeSkeleton } from "@/components/agreements/agreements-home";
 import { toSearchParams } from "@/lib/search-params";
-import { listAgreementsOn, listAgreementTemplatesOn, waitingInOutboxOn } from "@/server/agreements/queries";
+import { listAgreementsOn, listAgreementTemplatesOn, sweepAgreementsOn, waitingInOutboxOn } from "@/server/agreements/queries";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Agreements" };
@@ -26,6 +26,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchPa
   let loaded;
   try {
     loaded = await asViewer(async (q, v) => {
+      await sweepAgreementsOn(q);
       const [list, templates, client, waiting] = await Promise.all([
         listAgreementsOn(q, v, query),
         listAgreementTemplatesOn(q, v),

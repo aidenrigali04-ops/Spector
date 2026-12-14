@@ -19,16 +19,21 @@ import {
   AgreementStale,
   createAgreementOn,
   deleteAgreementOn,
+  duplicateAgreementOn,
   getAgreementOn,
   listAgreementsOn,
   listAgreementTemplatesOn,
   listOutboxOn,
   moveRecipientOn,
+  remindAgreementOn,
   removeRecipientOn,
   renameAgreementOn,
+  revertAgreementOn,
   sendAgreementOn,
   setAgreementVariablesOn,
   setSigningOrderOn,
+  sweepAgreementsOn,
+  voidAgreementOn,
   writeAgreementBodyOn,
   type AgreementReader,
 } from "./queries";
@@ -44,6 +49,7 @@ export type ActionRefusal =
   | { error: "not_found"; message: string }
   | { error: "not_draft"; message: string }
   | { error: "not_ready"; message: string }
+  | { error: "conflict"; message: string }
   | { error: "stale"; message: string }
   | { error: "duplicate"; message: string }
   | { error: "forbidden"; message: string }
@@ -74,8 +80,30 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
   remove_agreement_recipient: (q, r, i) => removeRecipientOn(q, r, i.agreement_id, i.recipient_id),
   send_agreement: (q, r, i) => sendAgreementOn(q, r, i),
   list_agreement_outbox: (q, r, i) => listOutboxOn(q, r, i),
+  remind_agreement: (q, r, i) => remindAgreementOn(q, r, i.agreement_id),
+  void_agreement: (q, r, i) => voidAgreementOn(q, r, i.agreement_id, i.reason),
+  revert_agreement: (q, r, i) => revertAgreementOn(q, r, i.agreement_id),
+  duplicate_agreement: async (q, r, i) => ({ agreement_id: await duplicateAgreementOn(q, r, i.agreement_id, i.title) }),
+  get_signed_copy: async (q, r, i) => {
+    const a = await getAgreementOn(q, r, i.agreement_id);
+    if (!a) throw new AgreementNotFound();
+    if (a.status === "draft") throw Object.assign(new Error("It hasn't been sent: there's no signed copy yet."), { hint: "agreement_not_open" });
+    return {
+      path: signedCopyPath(a.id),
+      status: a.status,
+      final: a.status === "completed",
+      completed_at: a.completed_at,
+      sha256: a.content_hash,
+    };
+  },
   delete_agreement: (q, r, i) => deleteAgreementOn(q, r, i.agreement_id),
 };
+
+/** Where an agreement's signed copy and certificate print from. */
+const signedCopyPath = (agreementId: string) => `/agreements/${agreementId}/certificate`;
+
+/** Refusals the database words for people: the state an agreement is in stops it ("Only an agreement out for…"). */
+const CONFLICTS = new Set(["agreement_not_open", "agreement_nobody_waiting", "agreement_completed"]);
 
 /** A database refusal, as the caller words it. */
 export function refusalOf(err: unknown): ActionRefusal {
@@ -88,6 +116,8 @@ export function refusalOf(err: unknown): ActionRefusal {
   // What isn't ready, as the database says it: "Add someone who signs.", "Fee.Retainer is empty."…
   if (hint === "agreement_not_ready") return { error: "not_ready", message: (err as Error).message };
   if (hint === "agreement_not_found") return { error: "not_found", message: "That agreement isn't there, or is behind a wall." };
+  if (typeof hint === "string" && CONFLICTS.has(hint)) return { error: "conflict", message: (err as Error).message };
+  if (hint === "agreement_reason") return { error: "invalid", message: (err as Error).message };
   if (code === "22023") return { error: "invalid", message: (err as Error).message };
   if (code === "23503") return { error: "not_found", message: "That client, matter or person isn't there, or is behind a wall." };
   if (code === "23505") {
@@ -124,8 +154,13 @@ export async function runAgreementAction<N extends AgreementActionName>(
     return { ok: false, error: "approval_required", message: "A lawyer approves this before it runs." };
   }
   const handler = HANDLERS[name] as (q: Queryable, r: AgreementReader, i: unknown) => Promise<unknown>;
+  // A read sees agreements as they stand now: what's past its date expired, the reminders due queued.
+  const sweep = AGREEMENT_ACTIONS[name].effect === "read";
   try {
-    const data = await asViewer((q, viewer) => handler(q, viewer, parsed.value));
+    const data = await asViewer(async (q, viewer) => {
+      if (sweep) await sweepAgreementsOn(q);
+      return handler(q, viewer, parsed.value);
+    });
     return { ok: true, data: data ?? null };
   } catch (err) {
     unstable_rethrow(err);

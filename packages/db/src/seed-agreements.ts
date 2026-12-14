@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { agreementText, markupToDoc, type VariableValues } from "@spector/core/agreements";
+import { agreementText, fieldsIn, markupToDoc, type VariableValues } from "@spector/core/agreements";
 import type { Queryable, SpectorDb } from "./types";
 
 /*
@@ -328,7 +328,23 @@ async function seedOne(q: Queryable, a: SeedAgreement, bodies: Map<string, strin
     const rid = rec.rows[0]!.id;
     const ip = r.who.member ? undefined : IPS[(order - 1) % IPS.length];
     if (r.viewed !== undefined) await event("viewed", ago(r.viewed), label(r.who), { recipient: rid, actorId: r.who.member ?? null, ip });
-    if (r.status === "signed") await event("signed", ago(r.done), label(r.who), { recipient: rid, actorId: r.who.member ?? null, ip });
+    if (r.status === "signed") {
+      await event("signed", ago(r.done), label(r.who), { recipient: rid, actorId: r.who.member ?? null, ip });
+      // What they filled in, as signing fills it: a typed signature, their name and email, the day in the firm's time.
+      for (const f of fieldsIn(content).filter((x) => x.role === r.roleKey)) {
+        const typed = f.kind === "signature" ? r.who.name : f.kind === "initials" ? initials(r.who.name) : null;
+        const plain = f.kind === "name" ? r.who.name : f.kind === "email" ? r.who.email : f.kind === "checkbox" ? "true" : null;
+        if (!typed && !plain && f.kind !== "date") continue;
+        await q.query(
+          `insert into public.agreement_field_values (agreement_id, workspace_id, field_id, recipient_id, kind, value, method, at)
+           select $1, $2, $3, $4, $5,
+             case when $5 = 'date' then to_char($8::timestamptz at time zone coalesce(w.timezone, 'UTC'), 'FMMonth FMDD, YYYY') else $6 end,
+             $7, $8
+           from public.workspaces w where w.id = $2`,
+          [a.id, FIRM, f.id, rid, f.kind, typed ?? plain, typed ? "typed" : null, ago(r.done)],
+        );
+      }
+    }
     if (r.status === "declined") await event("declined", ago(r.done), label(r.who), { recipient: rid, ip, details: { reason: r.declineReason } });
     // Still to sign an open agreement: a working link, as sending opened it, already passed on by the owner.
     if ((a.status === "sent" || a.status === "viewed") && (r.status === "sent" || r.status === "viewed")) {
@@ -342,6 +358,26 @@ async function seedOne(q: Queryable, a: SeedAgreement, bodies: Map<string, strin
       );
     }
   }
-  if (a.status === "completed") await event("completed", completedAt, null, { details: { hash } });
+  if (a.status === "completed") {
+    // The signed record's fingerprint, worked out as signing works it out: the text as sent and every value.
+    const sealed = await q.query<{ content_hash: string }>(
+      `update public.agreements set content_hash = encode(sha256(convert_to(jsonb_build_object(
+         'sent', sent_content,
+         'values', coalesce((select jsonb_agg(jsonb_build_object('field', v.field_id, 'value', v.value, 'method', v.method, 'image', v.image)
+                                              order by v.field_id)
+                             from public.agreement_field_values v where v.agreement_id = $1), '[]'::jsonb))::text, 'UTF8')), 'hex')
+       where id = $1 returning content_hash`,
+      [a.id],
+    );
+    await event("completed", completedAt, null, { details: { hash: sealed.rows[0]!.content_hash, sent_hash: hash } });
+  }
   if (a.status === "expired") await event("expired", new Date(now + (a.expiresIn ?? 0) * 3600_000).toISOString(), null);
+}
+
+/** "Marcus Hale" → "MH": initials as a signer would type them. */
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
 }

@@ -211,6 +211,7 @@ export interface AgreementEvent {
   actor_label: string | null;
   recipient_id: string | null;
   ip: string | null;
+  user_agent: string | null;
   details: Record<string, unknown>;
 }
 
@@ -239,6 +240,9 @@ export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | 
   })[];
   /** The text's fingerprint: the sent text's once it's out, the signed copy's once complete. */
   content_hash: string | null;
+  voided_at: string | null;
+  void_reason: string | null;
+  voided_by_name: string | null;
   /** What signers filled in, by field. */
   values: FieldValue[];
   /** The messages sent for it, newest first: the signing links to pass on. */
@@ -261,10 +265,12 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
     `select i.id, i.title, i.status, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title,
        i.owner_id, i.owner_name, i.value_cents, i.currency, i.expires_at, i.sent_at, i.completed_at, i.created_at,
        i.last_activity_at, a.content, a.variables, a.body_text, a.revision, md5(a.content::text) as body_version, a.signing_order, a.remind_every_days,
-       a.email_subject, a.email_message, a.template_id, t.name as template_name, a.updated_at, a.deleted_at, a.content_hash
+       a.email_subject, a.email_message, a.template_id, t.name as template_name, a.updated_at, a.deleted_at, a.content_hash,
+       a.voided_at, a.void_reason, coalesce(nullif(vp.display_name, ''), vp.email) as voided_by_name
      from public.agreement_index i
      join public.agreements a on a.id = i.id
      left join public.agreement_templates t on t.id = a.template_id
+     left join public.profiles vp on vp.id = a.voided_by
      where i.workspace_id = $1 and i.id = $2`,
     [reader.firm.id, id],
   );
@@ -279,7 +285,7 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
     ),
     rows<AgreementEvent>(
       q,
-      `select id, kind, at, actor_label, recipient_id, ip, details from public.agreement_events
+      `select id, kind, at, actor_label, recipient_id, ip, user_agent, details from public.agreement_events
        where agreement_id = $1 order by at, id`,
       [id],
     ),
@@ -693,4 +699,82 @@ export async function waitingInOutboxOn(q: Queryable, reader: AgreementReader): 
 export async function markOutboxHandledOn(q: Queryable, _reader: AgreementReader, messageId: string, how: "copied" | "mailed" | "marked") {
   if (!UUID.test(messageId)) throw new AgreementNotFound("message");
   await q.query("select public.agreement_outbox_handled($1, $2)", [messageId, how]);
+}
+
+/** Reminds whoever the agreement is waiting on, now: a reminder for each in the outbox, carrying their link. */
+export async function remindAgreementOn(q: Queryable, _reader: AgreementReader, agreementId: string): Promise<{ reminded: number }> {
+  if (!UUID.test(agreementId)) throw new AgreementNotFound();
+  return { reminded: await call<number>(q, "public.remind_agreement($1)", [agreementId]) };
+}
+
+/** Withdraws an agreement out for signature, saying why: its links stop signing, and whoever had one is told. */
+export async function voidAgreementOn(q: Queryable, _reader: AgreementReader, agreementId: string, reason: string): Promise<void> {
+  if (!UUID.test(agreementId)) throw new AgreementNotFound();
+  await q.query("select public.void_agreement($1, $2)", [agreementId, reason]);
+}
+
+/** Takes an agreement back to a draft: what was signed is cleared and every link stops working. */
+export async function revertAgreementOn(q: Queryable, _reader: AgreementReader, agreementId: string): Promise<void> {
+  if (!UUID.test(agreementId)) throw new AgreementNotFound();
+  await q.query("select public.revert_agreement($1)", [agreementId]);
+}
+
+/**
+ * What a page load does before it reads, with no scheduler to do it: agreements past their date expire, and due
+ * reminders go in the outbox. Behind a savepoint, so a failure here never stops the page.
+ */
+export async function sweepAgreementsOn(q: Queryable): Promise<{ expired: number; reminded: number }> {
+  await q.query("savepoint agreement_sweep");
+  try {
+    const done = await call<{ expired: number; reminded: number }>(q, "public.agreement_sweep()");
+    await q.query("release savepoint agreement_sweep");
+    return done;
+  } catch (err) {
+    await q.query("rollback to savepoint agreement_sweep");
+    console.error("[spector] The agreements sweep failed", err);
+    return { expired: 0, reminded: 0 };
+  }
+}
+
+/**
+ * A new draft from any agreement the reader can see, sent or not: its text, values and recipients (none of them
+ * signed), filed under the same client and matter. The way to change a completed agreement.
+ */
+export async function duplicateAgreementOn(q: Queryable, reader: AgreementReader, agreementId: string, title?: string): Promise<string> {
+  if (!UUID.test(agreementId)) throw new AgreementNotFound();
+  const copy = await row<{ id: string }>(
+    q,
+    `insert into public.agreements (workspace_id, client_id, matter_id, title, content, body_text, variables, template_id,
+       value_cents, currency, signing_order, remind_every_days, email_subject, email_message)
+     select a.workspace_id, a.client_id, a.matter_id, left(coalesce(nullif(btrim($3), ''), 'Copy of ' || a.title), 200),
+       a.content, a.body_text, a.variables, a.template_id, a.value_cents, a.currency, a.signing_order, a.remind_every_days,
+       a.email_subject, a.email_message
+     from public.agreements a where a.workspace_id = $1 and a.id = $2 and a.deleted_at is null
+     returning id`,
+    [reader.firm.id, agreementId, title ?? null],
+  );
+  if (!copy) throw new AgreementNotFound();
+  await q.query(
+    `insert into public.agreement_recipients (agreement_id, workspace_id, person_id, name, email, role, role_key, signing_order, color)
+     select $1, r.workspace_id, r.person_id, r.name, r.email, r.role, r.role_key, r.signing_order, r.color
+     from public.agreement_recipients r where r.agreement_id = $2 order by r.signing_order, r.created_at`,
+    [copy.id, agreementId],
+  );
+  return copy.id;
+}
+
+export interface SignedCopy {
+  agreement: AgreementDetail;
+  /** The text and values as they were sent: what was signed, whatever the agreement holds now. */
+  sent: { content: PMDoc; variables: VariableValues };
+  firm: string;
+}
+
+/** An agreement as it went out, with everything its certificate shows; null when it hasn't been sent or can't be seen. */
+export async function signedCopyOn(q: Queryable, reader: AgreementReader, id: string): Promise<SignedCopy | null> {
+  const agreement = await getAgreementOn(q, reader, id);
+  if (!agreement || agreement.status === "draft") return null;
+  const sent = await row<{ sent_content: SignedCopy["sent"] | null }>(q, "select sent_content from public.agreements where id = $1", [id]);
+  if (!sent?.sent_content) return null;
+  return { agreement, sent: sent.sent_content, firm: reader.firm.name };
 }

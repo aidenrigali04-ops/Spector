@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { AgreementView, AgreementViewSkeleton } from "@/components/agreements/agreement-view";
-import { getAgreementOn } from "@/server/agreements/queries";
+import { getAgreementOn, sweepAgreementsOn } from "@/server/agreements/queries";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Agreement" };
@@ -23,7 +23,10 @@ async function Loader({ params }: Pick<PageProps<"/agreements/[id]">, "params">)
   const { id } = await params;
   let loaded;
   try {
-    loaded = await asViewer(async (q, viewer) => ({ agreement: await getAgreementOn(q, viewer, id), timeZone: viewer.firm.timezone }));
+    loaded = await asViewer(async (q, viewer) => {
+      await sweepAgreementsOn(q);
+      return { agreement: await getAgreementOn(q, viewer, id), timeZone: viewer.firm.timezone };
+    });
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load an agreement:", error);
