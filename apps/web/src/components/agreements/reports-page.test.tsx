@@ -88,7 +88,6 @@ describe("Agreements' reports", () => {
     render(REPORT);
     const steps = [...host.querySelectorAll("ol li")].map((li) => li.textContent);
     expect(steps).toEqual(["Sent5 · 100%", "Viewed4 · 80%", "Signed1 · 20%"]);
-    expect(host.querySelector('[aria-label="4 of 5 opened by someone they were sent to"]')).not.toBeNull();
   });
 
   it("lists by owner and by template, a dash where there's nothing to show", () => {

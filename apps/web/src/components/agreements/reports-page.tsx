@@ -131,8 +131,8 @@ export function Funnel({ line }: { line: ReportLine }) {
           <li key={s.label} className="grid grid-cols-[5.5rem_minmax(0,1fr)_5.5rem] items-center gap-3 text-sm">
             <span className="text-ink-2">{s.label}</span>
             <Tip label={s.tip} side="top">
-              {/* The hit target is the whole track, taller than the bar. */}
-              <span className="flex h-6 items-center" tabIndex={0} aria-label={s.tip}>
+              {/* The hit target is the whole track, taller than the bar. The count and share beside it say it in words. */}
+              <span className="flex h-6 items-center" aria-hidden>
                 <span className="block h-2.5 w-full overflow-hidden rounded-r-[4px] bg-surface">
                   <span className="block h-full rounded-r-[4px] bg-cta" style={{ width: `${Math.round(share * 100)}%` }} />
                 </span>
@@ -167,8 +167,8 @@ function Breakdown({ title, first, lines }: { title: string; first: string; line
           </tr>
         </THead>
         <TBody>
-          {lines.map((l) => (
-            <tr key={l.id ?? l.name}>
+          {lines.map((l, i) => (
+            <tr key={l.id ?? `none-${i}`}>
               <TD className="font-medium">{l.name}</TD>
               <TD numeric>{l.sent}</TD>
               <TD numeric>{l.viewed}</TD>

@@ -36,10 +36,9 @@ export function durationText(seconds: number | null): string | null {
   if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return null;
   const hours = seconds / 3600;
   if (hours < 1) return "under an hour";
-  if (hours < 24) {
-    const h = Math.round(hours);
-    return h === 1 ? "an hour" : `${h} hours`;
-  }
+  // Rounded first, so 23½ hours reads "a day", not "24 hours".
+  const h = Math.round(hours);
+  if (h < 24) return h === 1 ? "an hour" : `${h} hours`;
   const days = Math.round(hours / 24);
   if (days < 14) return days === 1 ? "a day" : `${days} days`;
   const weeks = Math.round(days / 7);
@@ -68,7 +67,7 @@ export interface ReportLine {
 
 export interface AgreementReport {
   period: ReportPeriod;
-  /** Where the period starts, in the firm's time; null for all time. */
+  /** When the period starts, as an instant (ISO, with its offset); null for all time. "This year" is January 1 in the firm's time. */
   since: string | null;
   firm: ReportLine;
   byOwner: ReportLine[];

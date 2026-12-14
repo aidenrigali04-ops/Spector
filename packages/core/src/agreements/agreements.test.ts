@@ -344,6 +344,7 @@ describe("reports", () => {
     expect(agreements.durationText(3600)).toBe("an hour");
     expect(agreements.durationText(5 * 3600)).toBe("5 hours");
     expect(agreements.durationText(26 * 3600)).toBe("a day");
+    expect(agreements.durationText(23.6 * 3600)).toBe("a day");
     expect(agreements.durationText(3 * 86400)).toBe("3 days");
     expect(agreements.durationText(16 * 86400)).toBe("2 weeks");
   });

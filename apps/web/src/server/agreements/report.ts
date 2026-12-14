@@ -40,8 +40,13 @@ const SENT = `
   sent as (
     select a.id, a.owner_id, a.template_id, a.status, a.currency, a.value_cents,
            extract(epoch from a.completed_at - a.sent_at)::float8 as took,
-           a.status in ('viewed', 'completed', 'declined')
-             or exists (select 1 from public.agreement_recipients r where r.agreement_id = a.id and r.viewed_at is not null) as viewed
+           -- Opened by someone it went out to: signed or declined by everyone it needed, or viewed by a recipient
+           -- outside the firm. A lawyer signing first in Spector opens it too, but hasn't been sent it.
+           a.status in ('completed', 'declined')
+             or exists (select 1 from public.agreement_recipients r
+                        where r.agreement_id = a.id and r.viewed_at is not null
+                          and not exists (select 1 from public.workspace_members wm join public.profiles p on p.id = wm.user_id
+                                          where wm.workspace_id = a.workspace_id and lower(p.email) = lower(r.email))) as viewed
     from public.agreements a, bounds b
     where a.workspace_id = $1 and a.deleted_at is null and a.sent_at is not null
       and (b.since is null or a.sent_at >= b.since)

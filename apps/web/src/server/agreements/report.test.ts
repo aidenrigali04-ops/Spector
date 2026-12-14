@@ -35,12 +35,14 @@ const { runAgreementAction } = await import("./run");
 
 let dir: string;
 let dana: MemberRow;
+let priya: MemberRow;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "spector-agreement-reports-"));
   db = await openLocalDb(join(dir, "db"), resolve(process.cwd(), "..", "..", "supabase", "migrations"));
   await seedLocalFirm(db);
   dana = (await memberOf(db, SEED.people.dana, SEED.firmId))!;
+  priya = (await memberOf(db, SEED.people.priya, SEED.firmId))!;
 }, 180_000);
 
 afterAll(async () => {
@@ -52,8 +54,8 @@ afterEach(() => {
   member = null;
 });
 
-const report = async (period?: string) => {
-  member = dana;
+const report = async (period?: string, as: MemberRow = dana) => {
+  member = as;
   const r = await runAgreementAction("agreement_report", period === undefined ? {} : { period });
   expect(r.ok).toBe(true);
   return (r as { data: AgreementReport }).data;
@@ -103,6 +105,30 @@ describe("Agreements' reports", () => {
       ["Flat fee agreement", 1, 0],
       ["Hourly fee agreement", 1, 0],
     ]);
+  });
+
+  it("leaves out what's behind a wall from the member", async () => {
+    // Dana sends a conflict waiver on the Ridgeway acquisition, a matter Priya is walled off from.
+    member = dana;
+    const made = (await runAgreementAction("create_agreement", {
+      template_id: "a9ee0000-0000-4000-8000-000000000006",
+      client_id: SEED.clients.ridgeway,
+      matter_id: SEED.matters.ridgewayAcquisition,
+    })) as { ok: true; data: { agreement_id: string } };
+    const id = made.data.agreement_id;
+    const draft = (await runAgreementAction("get_agreement", { agreement_id: id })) as { data: { missing: string[] } };
+    expect(await runAgreementAction("set_agreement_variables", { agreement_id: id, values: Object.fromEntries(draft.data.missing.map((k) => [k, "Filled in"])) })).toMatchObject({ ok: true });
+    expect(await runAgreementAction("send_agreement", { agreement_id: id })).toMatchObject({ ok: true });
+
+    const hers = await report("all", priya);
+    const his = await report("all");
+    // Nor does she see the flat fee agreement filed under Ridgeway itself: a client whose only matter is walled.
+    expect(his.firm.sent).toBe(6);
+    expect(hers.firm.sent).toBe(4);
+    expect(hers.byTemplate.map((t) => t.name)).not.toContain("Flat fee agreement");
+    const waivers = (r: AgreementReport) => r.byTemplate.find((t) => t.name === "Conflict waiver")?.sent;
+    expect(waivers(his)).toBe(2);
+    expect(waivers(hers)).toBe(1);
   });
 
   it("refuses a period it doesn't know", async () => {
