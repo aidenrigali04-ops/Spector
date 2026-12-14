@@ -160,7 +160,8 @@ export function EventCard({
             collisionPadding={8}
             hideWhenDetached
             aria-labelledby={titleId}
-            style={calendarColor(calendar && colorOf ? colorOf(calendar) : "blue")}
+            // Cards float above dialogs, so the card steps out of sight while its delete dialog asks.
+            style={{ ...calendarColor(calendar && colorOf ? colorOf(calendar) : "blue"), ...(asking ? { visibility: "hidden" } : {}) }}
             className={cn(
               floating,
               "relative w-[min(24rem,calc(100vw-1rem))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0",

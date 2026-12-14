@@ -312,11 +312,14 @@ describe("EventCard, for a deadline", () => {
     await settle();
     expect(ask()).not.toBeNull();
     expect(onDelete).not.toHaveBeenCalled();
+    // Cards float above dialogs, so the card steps out of sight while its dialog asks.
+    expect(card()!.style.visibility).toBe("hidden");
     // Cancel leaves the deadline and its card as they were.
     await act(async () => button("Cancel")!.click());
     await settle();
     expect(ask()).toBeNull();
     expect(card()).not.toBeNull();
+    expect(card()!.style.visibility).toBe("");
 
     await act(async () => {
       card()!.focus();
