@@ -200,5 +200,5 @@ describe("the seeded firm", () => {
       [SEED.firmId],
     );
     expect(log.rows.map((r) => r.action)).toEqual(["firm.created"]);
-  });
+  }, 120_000); // builds and seeds its own database
 });
