@@ -144,6 +144,20 @@ export function insertMarkup(doc: PMDoc, markup: string, after?: string): { doc:
   return { doc: { type: "doc", content }, found: true };
 }
 
+/**
+ * Another document's blocks (a clause from the library) added to a body: after the block that says `after`, or at
+ * the end. Its fields get ids of their own where they'd repeat one already there.
+ */
+export function insertDoc(doc: PMDoc, insert: PMDoc, after?: string): { doc: PMDoc; found: boolean; problem?: string } {
+  const at = after ? findBlock(doc, after) : -1;
+  if (after && at < 0) return { doc, found: false };
+  const content = [...doc.content];
+  content.splice(at < 0 ? content.length : at + 1, 0, ...insert.content);
+  const checked = checkAgreementBody({ type: "doc", content });
+  // Text the page couldn't draw (too long, say) leaves the document as it was, saying why.
+  return checked.ok ? { doc: checked.doc, found: true } : { doc, found: true, problem: checked.reason };
+}
+
 /** A field on its own line, for a party: after the block that says `after`, or at the end. */
 export function insertField(
   doc: PMDoc,

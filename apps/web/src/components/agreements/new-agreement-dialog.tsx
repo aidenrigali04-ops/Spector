@@ -1,5 +1,6 @@
 "use client";
 
+import { TEMPLATE_CATEGORIES, TEMPLATE_CATEGORY_LABELS } from "@spector/core/agreements";
 import { clsx } from "clsx";
 import { ArrowLeft, FileText, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -16,13 +17,7 @@ import { Button, Callout, Dialog, DialogClose, Field, Input, pillClasses, Select
  * the client, matter, firm, lawyer and date from the record, and opens the draft.
  */
 
-const CATEGORIES: { value: string; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "engagement", label: "Engagement" },
-  { value: "fees", label: "Fees" },
-  { value: "confidentiality", label: "Confidentiality" },
-  { value: "conflicts", label: "Conflicts" },
-];
+const CATEGORIES = [{ value: "all", label: "All" }, ...TEMPLATE_CATEGORIES.map((c) => ({ value: c, label: TEMPLATE_CATEGORY_LABELS[c] }))];
 
 const NO_MATTER = "";
 
@@ -117,16 +112,7 @@ function Gallery({ templates, onPick }: { templates: AgreementTemplate[]; onPick
                 onClick={() => onPick(t)}
                 className="group flex w-full flex-col overflow-hidden rounded-md border border-line bg-card text-left transition-colors hover:border-cta focus-visible:border-cta"
               >
-                <div aria-hidden className="h-36 overflow-hidden bg-desk px-6 pt-4">
-                  <div className="h-full rounded-t-sm bg-paper px-4 pt-3 shadow-[0_1px_3px_rgb(14_20_34/0.12)]">
-                    <p className="truncate text-[9px] font-semibold text-ink">{t.preview[0]}</p>
-                    {t.preview.slice(1).map((line, i) => (
-                      <p key={i} className="mt-1 line-clamp-2 text-[7px] leading-[1.35] text-muted">
-                        {line}
-                      </p>
-                    ))}
-                  </div>
-                </div>
+                <TemplateThumb preview={t.preview} />
                 <div className="flex flex-col gap-1 border-t border-line p-3">
                   <span className="flex items-center gap-1.5 text-sm font-medium text-ink">
                     <FileText aria-hidden className="size-4 text-cta" />
@@ -143,6 +129,22 @@ function Gallery({ templates, onPick }: { templates: AgreementTemplate[]; onPick
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** A template's first lines, drawn as a small page on the desk. */
+export function TemplateThumb({ preview }: { preview: string[] }) {
+  return (
+    <div aria-hidden className="h-36 overflow-hidden bg-desk px-6 pt-4">
+      <div className="h-full rounded-t-sm bg-paper px-4 pt-3 shadow-[0_1px_3px_rgb(14_20_34/0.12)]">
+        <p className="truncate text-[9px] font-semibold text-ink">{preview[0]}</p>
+        {preview.slice(1).map((line, i) => (
+          <p key={i} className="mt-1 line-clamp-2 text-[7px] leading-[1.35] text-muted">
+            {line}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }

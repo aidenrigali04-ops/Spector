@@ -16,6 +16,24 @@ export interface BodyRecipient {
   completed_at: string | null;
 }
 
+/** What a signer put in a field. */
+export interface BodyValue {
+  kind: FieldKind;
+  value: string | null;
+  method: "typed" | "drawn" | null;
+  image: string | null;
+  at: string;
+}
+
+/** A field as the body finds it, for a page that draws some fields itself (the signing page, the signer's own). */
+export interface BodyField {
+  id: string;
+  kind: FieldKind;
+  role: string;
+  label: string | null;
+  required: boolean;
+}
+
 export function AgreementBody({
   doc,
   variables,
@@ -23,6 +41,8 @@ export function AgreementBody({
   roleLabels,
   draft,
   timeZone,
+  values,
+  renderField,
 }: {
   doc: PMDoc;
   variables: VariableValues;
@@ -32,6 +52,10 @@ export function AgreementBody({
   draft: boolean;
   /** The firm's, so a signed date reads the same on the server and in the browser. */
   timeZone: string;
+  /** What signers filled in, by field id. */
+  values?: Record<string, BodyValue>;
+  /** Draws a field itself; nothing returned draws the usual box. */
+  renderField?: (field: BodyField) => React.ReactNode;
 }) {
   const byRole = new Map(recipients.filter((r) => r.role_key).map((r) => [r.role_key!, r]));
 
@@ -66,17 +90,26 @@ export function AgreementBody({
         );
       }
       case "agreementField": {
-        const role = String(n.attrs?.role ?? "");
+        const field: BodyField = {
+          id: String(n.attrs?.id ?? ""),
+          kind: String(n.attrs?.kind ?? "text") as FieldKind,
+          role: String(n.attrs?.role ?? ""),
+          label: (n.attrs?.label as string | null) ?? null,
+          required: n.attrs?.required !== false,
+        };
+        const own = renderField?.(field);
+        if (own !== undefined && own !== null) return <Fragment key={key}>{own}</Fragment>;
         return (
           <FieldChip
             key={key}
-            kind={String(n.attrs?.kind ?? "text") as FieldKind}
-            role={role}
-            label={(n.attrs?.label as string | null) ?? null}
-            required={n.attrs?.required !== false}
-            recipient={byRole.get(role)}
+            kind={field.kind}
+            role={field.role}
+            label={field.label}
+            required={field.required}
+            recipient={byRole.get(field.role)}
             roleLabels={roleLabels}
             timeZone={timeZone}
+            value={values?.[field.id]}
           />
         );
       }
@@ -140,6 +173,7 @@ export function FieldChip({
   recipient,
   roleLabels,
   timeZone = "UTC",
+  value,
 }: {
   kind: FieldKind;
   role: string;
@@ -149,6 +183,8 @@ export function FieldChip({
   roleLabels: Record<string, string>;
   /** The firm's, for a signed date: a draft in the editor has none signed. */
   timeZone?: string;
+  /** What the signer put in it, once they've signed. */
+  value?: BodyValue;
 }) {
   const label = own ?? FIELD_INFO[kind]?.label ?? kind;
   const c = recipient ? RECIPIENT_COLORS[recipient.color % RECIPIENT_COLORS.length]! : null;
@@ -156,12 +192,13 @@ export function FieldChip({
   const signed = recipient?.status === "signed" && recipient.completed_at;
   const big = kind === "signature" || kind === "initials";
 
+  if (value) return <FilledValue value={value} who={who} edge={c?.edge} label={label} timeZone={timeZone} />;
   if (signed && big) {
     return (
       <span className="my-1 inline-flex min-w-[220px] flex-col border-b-2 px-1 pb-0.5 align-bottom" style={{ borderColor: c?.edge }}>
-        <span className="font-[cursive] text-[22px] leading-tight text-ink italic">{kind === "initials" ? initialsLine(who) : who}</span>
+        <span className="font-signature text-[24px] leading-tight text-ink">{kind === "initials" ? initialsLine(who) : who}</span>
         <span className="text-[10px] text-muted">
-          Signed electronically by {who} · {new Date(recipient.completed_at!).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone })}
+          Signed electronically by {who} · {signedOn(recipient.completed_at!, timeZone)}
         </span>
       </span>
     );
@@ -181,6 +218,56 @@ export function FieldChip({
       <span>{label}</span>
       <span className="font-normal opacity-75">· {who}</span>
       {required ? null : <span className="font-normal opacity-60">(optional)</span>}
+    </span>
+  );
+}
+
+const signedOn = (at: string, timeZone: string) =>
+  new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone });
+
+/** A filled field, as it reads on the signed copy: the signature as made, a value on its line, a ticked box. */
+export function FilledValue({
+  value,
+  who,
+  edge,
+  label,
+  timeZone,
+}: {
+  value: BodyValue;
+  who: string;
+  edge: string | undefined;
+  label: string;
+  timeZone: string;
+}) {
+  if (value.kind === "signature" || value.kind === "initials") {
+    return (
+      <span className="my-1 inline-flex min-w-[200px] flex-col border-b-2 px-1 pb-0.5 align-bottom" style={{ borderColor: edge }}>
+        {value.method === "drawn" && value.image ? (
+          // A data URL the signer drew: nothing for next/image to optimise.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={value.image} alt={`${label} of ${who}`} className={clsx("signature-ink w-auto self-start", value.kind === "initials" ? "h-9" : "h-12")} />
+        ) : (
+          <span className="font-signature text-[26px] leading-tight text-ink">{value.value}</span>
+        )}
+        <span className="text-[10px] text-muted">
+          Signed electronically by {who} · {signedOn(value.at, timeZone)}
+        </span>
+      </span>
+    );
+  }
+  if (value.kind === "checkbox") {
+    const on = value.value === "true";
+    return (
+      <span role="img" aria-label={`${label}: ${on ? "ticked" : "not ticked"} by ${who}`} className="my-1 inline-flex items-center gap-1.5 align-middle text-ink">
+        <span aria-hidden className="inline-flex size-4 items-center justify-center rounded-[3px] border text-[11px] leading-none" style={{ borderColor: edge }}>
+          {on ? "✓" : ""}
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span title={`${label} · ${who}`} className="inline-block min-w-[80px] border-b px-1 text-ink" style={{ borderColor: edge }}>
+      {value.value}
     </span>
   );
 }

@@ -1,0 +1,60 @@
+/*
+ * Sending for signature, as both the Send dialog and the chat see it: what still stops a draft going out (the
+ * database checks the same, in the same order, and refuses with the first), and what a signer fills in.
+ */
+import type { AgreementField } from "./fields";
+import type { RecipientRole } from "./status";
+
+/** How long a sent agreement stays open, and how often its signers are reminded, unless the sender says. */
+export const DEFAULT_EXPIRES_IN_DAYS = 30;
+export const DEFAULT_REMIND_EVERY_DAYS = 3;
+
+export interface SendReadinessInput {
+  recipients: readonly { name: string; role: RecipientRole; role_key: string | null }[];
+  fields: readonly Pick<AgreementField, "role">[];
+  /** The variables the body uses that have no value. */
+  missing: readonly string[];
+}
+
+/** Everything that stops a draft going out, in the database's order. Empty when it's ready. */
+export function sendProblems({ recipients, fields, missing }: SendReadinessInput): string[] {
+  const problems: string[] = [];
+  if (!recipients.some((r) => r.role === "signer" || r.role === "approver")) problems.push("Add someone who signs.");
+  const signs = new Set(recipients.filter((r) => r.role === "signer" && r.role_key).map((r) => r.role_key));
+  const parties = [...new Set(fields.map((f) => f.role))];
+  for (const party of parties) {
+    if (!signs.has(party)) problems.push(`No recipient signs as ${party.replace(/_/g, " ")}, who has fields to fill.`);
+  }
+  for (const r of recipients) {
+    if (r.role === "signer" && !(r.role_key && parties.includes(r.role_key))) {
+      problems.push(`${r.name} has nothing to sign: place a field for them.`);
+    }
+  }
+  for (const key of missing) problems.push(`${key} is empty.`);
+  return problems;
+}
+
+/** A signature or initials as the signer made it. */
+export type SignatureValue = { method: "typed"; text: string } | { method: "drawn"; text: string; image: string };
+
+/** What a signer sends back: by field id, a signature, a line of text, a choice, or "true"/"false" for a box. */
+export type SigningValues = Record<string, SignatureValue | string>;
+
+/** A drawn signature's picture: a PNG data URL, as the database takes it. */
+export const MAX_SIGNATURE_IMAGE = 400_000;
+
+/** The fields a signer fills themselves; date, name and email are filled in for them when they finish. */
+export function fieldsToFill<F extends Pick<AgreementField, "kind" | "role">>(fields: readonly F[], roleKey: string | null): F[] {
+  return fields.filter((f) => f.role === roleKey && f.kind !== "date" && f.kind !== "name" && f.kind !== "email");
+}
+
+/** Whether a field has what finishing needs. */
+export function fieldFilled(kind: AgreementField["kind"], value: SignatureValue | string | undefined): boolean {
+  if (value === undefined) return false;
+  if (kind === "signature" || kind === "initials") {
+    if (typeof value === "string") return false;
+    return value.method === "typed" ? value.text.trim().length > 0 : value.image.startsWith("data:image/png;base64,");
+  }
+  if (kind === "checkbox") return value === "true";
+  return typeof value === "string" && value.trim().length > 0;
+}

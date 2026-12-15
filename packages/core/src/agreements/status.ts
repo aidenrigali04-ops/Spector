@@ -76,7 +76,7 @@ export const EVENT_LABELS: Record<string, string> = {
   completed: "Completed",
   voided: "Voided",
   reverted: "Reverted to draft",
-  reminded: "Reminder sent",
+  reminded: "Reminded",
   expired: "Expired",
   deleted: "Removed",
   restored: "Restored",
