@@ -932,16 +932,112 @@ Deferred minors (Slice 5, unless noted):
 
 ---
 
-## Slices 5 and 6 (outlined; each gets its tasks when it starts)
+## Slice 5a: views and the phone
 
-**5. More views and the records:**
-- **Views:** Day (d), 4 days (x), Month (m), Year (y) and Schedule (a), from the view menu and keys.
-- **Search:** titles, guests, matters and descriptions, filtered by calendar, kind and dates.
+**What it adds:** Day, 4 days, Month, Year and Schedule beside Week, from the view menu and the keys; a Create button; and the calendar on a phone.
+
+**Calls made where the blueprint is silent:**
+- *The address holds the view:* `/calendar?view=month&date=2026-12-14`. Week has no `view`, so every link made so far still opens the week. Calendar opens on the week each time, as the blueprint says; it doesn't remember the last view. The editor goes back to the view it was opened from, for as long as the tab is open.
+- *Previous and next move by what's on screen:* a day, 3 or 4 days, a week, a month, a year, or Schedule's 4 weeks. Month and Year land on today when they reach its month or year, else on the 1st, so W from there shows a sensible week.
+- *Day, 3 days, 4 days and Week are one grid* with a different number of columns. All it does today (create, drag, resize, Busy, hours, the time now) works in each.
+- *Month shows the weeks its month needs* (four to six). All-day events are bars across their days; a timed event is a dot, its time and its title on the day it starts. The cell shows what fits, then "3 more", which lists the day. A click on an empty part of a day starts an all-day draft, as in Google. A timed event of yours drags to another day and keeps its hour.
+- *Year marks the days with a deadline not yet done*, which Google's doesn't: a year is for seeing what's due. It reads deadlines only. A day opens Day, and a month's name opens Month.
+- *Schedule lists 4 weeks from the date*, the days that have something and always today. Its last line goes on to the next 4 weeks.
+- *A day's number opens that day*, on the week, the month, the year and the schedule.
+- *A phone is known by its browser* (the mobile client hint, else "Mobi" in the user agent), so the first paint is already Schedule. A narrow window on a computer keeps the week. On a phone, 3 days takes 4 days' place in the menu, and a date link with no view opens Schedule on that date.
+- *Create offers Event and Deadline* and opens the editor: at the next half hour when today is on screen, else at 9 AM on the day shown. On a phone it floats at the bottom right.
+- *More events than the page reads (2,000) says so* above the calendar. Nothing goes missing quietly.
+
+### Task 1: Views, pure
+
+**Files:**
+- Create: `packages/core/src/calendar/views.ts` and its test.
+- Modify: `packages/core/src/calendar/query.ts`, `layout.ts` and their tests.
+
+**Interfaces:**
+- `type CalendarView = "day" | "3days" | "4days" | "week" | "month" | "year" | "schedule"`, with `VIEW: Record<CalendarView, { label: string; key: string; step: string }>` (`step` names what Previous and Next move by: "week", "4 days").
+- `viewsFor(phone: boolean): CalendarView[]`: the menu, in order.
+- `viewDays(view, date, weekStart): string[]`: the dates on screen. Month's are whole weeks; Year's are Jan 1 to Dec 31; Schedule's are 28.
+- `shiftView(view, date, by: 1 | -1, today): string`.
+- `viewLabel(view, days, date): string`: "December 14, 2026", "December 13 – 19, 2026", "December 2026", "2026".
+- `parseCalendarQuery(params, today, home: CalendarView = "week")`, and `calendarHref({ view, date }, { today, home }): string`, which it reads back.
+- `AllDayItem` gains `order?: string`: within a day, all-day items come first, then timed ones by when they start.
+
+**Tests:** each view's days, including a month of four weeks (February 2026, starting Sunday) and one of six (August 2026); a shift across a year's end, into today's month, and from Mar 31 to April; every label; the address both ways, from each home; an unknown view; the order of a day's items.
+
+### Task 2: Reading any view
+
+**Files:**
+- Modify: `apps/web/src/server/calendar/week.ts`, `calendar/page.tsx`, `calendar/calendar.test.ts` (whose timeout also goes to 20 seconds).
+- Create: `apps/web/src/server/phone.ts` and its test.
+
+**Interfaces:**
+- `calendarWeek(date, view = "week")`: the same shape for any view. Year reads deadlines only: no busy time, no tasks.
+- `CalendarWeek` gains `cut: boolean`, true when there were more events than it reads.
+- `isPhone(headers: Pick<Headers, "get">): boolean`.
+
+**Tests:** a month holds its first and last days' events and not the next day's; a weekly series shows on each of a month's weeks; a walled matter is Busy in a month and absent from Year; Year holds a deadline and no meeting; 2,001 events are cut, and say so; `isPhone` for an iPhone, an Android phone, an iPad, a Mac and no headers.
+
+### Task 3: The view menu, the keys, and Day, 3 days and 4 days
+
+**Files:**
+- Create: `apps/web/src/components/calendar/view-menu.tsx`.
+- Modify: `calendar-page.tsx`, `week-grid.tsx`, `mini-month.tsx`, `event-card.tsx`, `quick-create.tsx`, `event-editor.tsx`, `shell/shortcuts.ts`, with their tests.
+
+**Behavior:**
+- The menu at the header's right names the view and lists the rest, each with its key. D, W, M, Y, A and X switch, unless someone is typing.
+- The heading and the days change at once; events fill in when they arrive. The date stays.
+- The mini month shades the days on screen: one, three, four, a week, or the month.
+- Each view's root carries `data-calendar-view`, and its scroller `data-view-body`, which takes the keyboard when the event it was on is gone. Deleting one occurrence moves to the next block on the calendar, another occurrence of the same series included (a Slice 4b minor).
+
+**Tests:** the menu and each key; Previous and Next in Day and 4 days; the columns; a day's number opens Day; the mini month's shading; the editor returns to the view it came from; the delete's focus.
+
+### Task 4: Month
+
+**Files:**
+- Create: `month-grid.tsx`, `chips.tsx` (the week's all-day chips, moved, with a timed one beside them), `entries.ts`, and their tests.
+
+**Tests:** weeks and other months' days; a bar over three days and a timed event with its time; done, declined and unanswered as on the week; "2 more" lists the day in order, and an event there opens its card; a click on a day starts quick create; a drop on another day keeps the hour, asks for a series, and Esc drops nothing; a task ticks.
+
+### Task 5: Schedule and Year
+
+**Files:**
+- Create: `schedule-view.tsx`, `year-view.tsx` and their tests.
+
+**Tests:** days in order, with empty ones left out and today always in; a three-day event on each of its days ("Day 2 of 3"); Busy with no title; a task ticks; nothing at all says so; the next 4 weeks; a year's twelve months, with a marked day named for its deadline and a done one unmarked; a day opens Day and a month opens Month.
+
+### Task 6: Create, and the phone
+
+**Files:**
+- Create: `create-button.tsx`.
+- Modify: `calendar-page.tsx`, `calendar/page.tsx`, with their tests.
+
+**Tests:** Create's Event and Deadline, with today on screen and not, and with Meet with's people; a phone's menu and home; the address of Week on a phone.
+
+Slice 5a is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
+- each view from the menu and by its key, with the same events in each;
+- an event made in Day, moved in 4 days and moved in Month, then undone;
+- a crowded day's "more" in Month, and the card of an event in it;
+- a deadline marked in Year, and gone from it once done;
+- a walled matter Busy in Month and Schedule for Priya, and not marked in Year;
+- an iPhone-sized browser opening on Schedule, then 3 days, then Create.
+
+The pull request is then open.
+
+---
+
+## Slices 5b, 5c and 6 (outlined; each gets its tasks when it starts)
+
+**5b. Search, preferences and print:**
+- **Search** (/): titles, guests, matters and descriptions, filtered by calendar, kind and dates.
 - **Preferences:** week start, 12 or 24 hour clock, your own time zone and a second one in the gutter.
 - **Print:** the week or the schedule, to PDF.
+- **From 4b:** "This and following" says that guests are asked again; Undo of an answer to all events notifies the organizer once; two changes to one occurrence at once say "This event just changed"; the dialog warns about lost changes only when there are some.
+
+**5c. Import, export and the records:**
 - **ICS:** import an `.ics` file; export a calendar or a matter's dates.
 - **Records:** client and matter records' Upcoming card shows events beside tasks, and a new Events tab lists them all.
-- **Phone:** opens on Schedule, with a 3-day view and a Create button.
+- **From 4b:** a series opens without `?at=` when its first occurrence is in the trash; `busy_blocks` and `member_busy` return only whether a member attends.
 
 **6. Acceptance:**
 - **Live updates:** colleagues' changes appear without a reload.
