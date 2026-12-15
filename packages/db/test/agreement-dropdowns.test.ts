@@ -96,7 +96,7 @@ describe("a dropdown", () => {
 
     await sign(token, { [BILLING]: " Quarterly ", [NOTES]: "By wire", [SIGNATURE]: signature });
     const kept = await db.query<{ field_id: string; value: string }>(
-      "select field_id, value from public.agreement_field_values where agreement_id = $1 and kind = 'dropdown' order by field_id",
+      "select field_id, value from public.agreement_field_values where agreement_id = $1 and kind = 'dropdown' order by field_id collate \"C\"",
       [ag],
     );
     // The optional Referral left empty keeps nothing; Notes, with no choices, keeps what was typed.
@@ -141,7 +141,7 @@ describe("a dropdown", () => {
     // The page offers "Yes please" (cleanChoices); signing takes it. Note has no real choices: it's typed.
     await sign(m.link_path.replace("/sign/", ""), { "dropdown-client-1": "Yes please", "dropdown-client-2": "Anything", "signature-client-1": signature });
     const kept = await db.query<{ field_id: string; value: string }>(
-      "select field_id, value from public.agreement_field_values where agreement_id = $1 and kind = 'dropdown' order by field_id",
+      "select field_id, value from public.agreement_field_values where agreement_id = $1 and kind = 'dropdown' order by field_id collate \"C\"",
       [ag],
     );
     expect(kept.rows).toEqual([
