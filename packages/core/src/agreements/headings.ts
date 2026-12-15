@@ -72,14 +72,17 @@ export function headsOf(blocks: PMNode[], values: VariableValues = {}): (Head | 
       return title === null ? null : { title, bare: lead === null, num: numberOf(b, true) };
     });
   // A letter whose sections open in bold keeps them when a heading is put among them.
+  const opens = (leads: typeof all) => {
+    const first = leads.findIndex((l) => l !== null);
+    return first >= 0 && (headings === 0 || first < firstHeading);
+  };
   const all = bolds(false);
   const plain = all.filter((l) => l && !l.num).length;
-  const opensBold = all.findIndex(Boolean) >= 0 && (headings === 0 || all.findIndex(Boolean) < firstHeading);
-  const leads = headings === 0 || (opensBold && plain >= 2 && plain >= headings) ? all : bolds(true);
+  const leads = headings === 0 || (opens(all) && plain >= 2 && plain >= headings) ? all : bolds(true);
 
   // They're sections like the headings, unless they're numbered afresh under them.
   const firsts = leads.flatMap((l) => (l?.num?.path.length === 1 ? [l.num.path[0]!] : []));
-  const beside = opensBold && firsts.every((n, i) => i === 0 || n > firsts[i - 1]!);
+  const beside = opens(leads) && firsts.every((n, i) => i === 0 || n > firsts[i - 1]!);
   const top = headings > 0 ? Math.min(...levels.filter(Boolean)) : 2;
   return blocks.map((b, i) => {
     if (b.type === "heading") return i === 0 ? null : { level: levels[i]!, title: wordsOf(b, values), bare: true, num: numberOf(b, true) };

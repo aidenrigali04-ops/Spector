@@ -448,6 +448,70 @@ describe("the signature block stays whole", () => {
   });
 });
 
+describe("what a last section says stays the section's", () => {
+  const S = ["**Client**", "[[signature:client]]", "[[date:client]]"];
+  const LAST: Record<string, string[]> = {
+    "a company in it": ["We also represent Harbor Holdings, LLC in an unrelated tax matter. You agree that we may go on doing so."],
+    "a company at the end of it": ["The laws of New York govern this agreement between Acme Inc. and the Firm."],
+    "its first word Email": ["Email counts as written notice under this agreement."],
+    "its first word By": ["By written agreement, we may change these terms at any time."],
+    "its first word Signed": ["Signed copies exchanged by email count as originals."],
+    "something about signing": ["Our work begins once you have signed this letter and paid the retainer."],
+    "counterparts": ["The parties may sign this agreement in counterparts, on different dates."],
+    "a lead-in of its own": ["By signing below, you confirm that you have read this letter and agree to its terms."],
+    "a lead-in after a sentence": ["You may end our representation at any time, and we may withdraw as the rules allow. Please sign below if you agree."],
+    "an address": ["Notices go to:", "Acme Inc., 1200 Avenue of the Americas, New York, NY 10036"],
+    "a name to fill in": ["{{Contact.Name}}"],
+    "two sentences": ["We start at once.", "Our work begins once you have signed this letter and paid the retainer."],
+  };
+  for (const [how, last] of Object.entries(LAST)) {
+    for (const [heading, title] of [["## 3. Last", "3. Last"], ["## Last", "Last"], ["**3. Last.** It says this.", "3. Last"]] as const) {
+      const bold = heading.startsWith("**");
+      // One that has said something already: what leads into the signatures, or names who signs, is theirs.
+      if (bold && (how === "a lead-in of its own" || how === "a name to fill in")) continue;
+      it(`${how}, under “${heading}”`, () => {
+        const doc = letter("# L", bold ? "**2. Fees.** We bill by the hour." : "## 2. Fees", "The rate is $450 an hour.", heading, ...last, ...S);
+        const section = sectionsOf(doc).find((s) => s.title === title);
+        expect(section).toMatchObject({ from: 3, to: 4 + last.length });
+        expect(textEnd(doc)).toBe(4 + last.length);
+        expect(lines(rearrange(doc, planRemove(doc, grabAt(doc, 3)!))).slice(3)).toEqual(S);
+      });
+    }
+  }
+
+  it("a section that moves keeps it, and what leads into the signatures stays over them", () => {
+    const doc = letter("# L", "## Fees", "We bill monthly.", "## Ending", "Either of us may end it.", "If you agree, please sign and return a copy of this letter.", ...S);
+    expect(sectionsOf(doc).at(-1)).toMatchObject({ title: "Ending", to: 5 });
+    expect(textEnd(letter("# L", "## Fees", "We bill monthly.", "## Acceptance", "I have read this letter and I accept its terms.", ...S))).toBe(3);
+    expect(sectionsOf(letter("# L", "## Acceptance", "The Client accepts the work within ten days.", ...S))).toHaveLength(1);
+  });
+
+  it("lines over the first signature are the signature's: a title to fill in, a name in full", () => {
+    const acme = ["**ACME, INC.**", "Name: [[text:party_a:Name]]", "Title: [[text:party_a:Title]]", "Signature: [[signature:party_a]]"];
+    const doc = letter("# L", "## Fees", "We bill monthly.", ...acme, "**BETA, LLC**", "Signature: [[signature:party_b]]");
+    expect(textEnd(doc)).toBe(3);
+    expect(sectionsOf(doc)).toMatchObject([{ from: 1, to: 3 }]);
+  });
+
+  it("words someone else signs under don't part the signatures", () => {
+    const doc = letter("# L", "## 1. Scope", "We act for you.", "## 2. Fees", "We bill monthly.", "**Client**", "[[signature:client]]", "**Firm**", "[[signature:firm]]", "If the Client does not pay, the undersigned will pay the Firm's invoices.", "**Guarantor**", "[[signature:guarantor]]");
+    expect(sectionsOf(doc).at(-1)).toMatchObject({ title: "2. Fees", from: 3, to: 5 });
+    expect(doc.content.map((_, i) => signingFrom(doc, i)).slice(5)).toEqual([5, 5, 5, 5, 5, 5, 5]);
+    // Under a heading of their own, they're a section after the signatures.
+    const headed = letter("# L", "## 1. Scope", "We act for you.", "**Client**", "[[signature:client]]", "**Firm**", "[[signature:firm]]", "## 2. Guaranty", "The undersigned will pay what the Client does not.", "**Guarantor**", "[[signature:guarantor]]");
+    expect(sectionsOf(headed).map((s) => [s.title, s.from, s.to])).toEqual([["1. Scope", 1, 3], ["2. Guaranty", 7, 9]]);
+  });
+
+  it("a smaller section signed on its own keeps its signature too", () => {
+    const doc = letter("# L", "## Scope", "We act for you.", "## Disputes", "### Arbitration", "Any dispute about fees goes to binding arbitration.", "[[signature:client]]", "## Ending", "Either of us may end it.", ...S);
+    expect(sectionsOf(doc).map((s) => [s.title, s.from, s.to])).toEqual([["Scope", 1, 3], ["Disputes", 3, 7], ["Arbitration", 4, 7], ["Ending", 7, 9]]);
+    expect(dropSpots(doc, grabAt(doc, 7)!)).toEqual([1, 3]);
+    // The end isn't signed yet.
+    const draft = letter("# L", "## Arbitration", "Any dispute goes to arbitration.", "[[signature:client]]", "## Ending", "Either of us may end it.");
+    expect(sectionsOf(draft).map((s) => [s.from, s.to])).toEqual([[1, 4], [4, 6]]);
+  });
+});
+
 describe("a letter whose sections open in bold", () => {
   const numbered = letter("# L", "**1. Scope.** We act for you.", "Only in the lease.", "**2. Fees.** We bill monthly.", "**3. Ending.** Either of us may end it.", "**Client**", "[[signature:client]]");
   const plain = letter("# L", "**Scope.** We act for you.", "**Fees.** We bill monthly.", "**Ending.** Either of us may end it.", "**Client**", "[[signature:client]]");
@@ -471,6 +535,27 @@ describe("a letter whose sections open in bold", () => {
     const list = markupToDoc("## Costs\n\n- Filing fees").content;
     expect(inStyle(plain, list)).toBe(list);
     expect(inStyle(FEE, clause.content)).toBe(clause.content);
+  });
+
+  it("doesn't take the lines at its top for sections", () => {
+    const re = letter("# Engagement letter", "**Re:** Lease of 12 Main Street", "Dear Ms. Roe:", "## Scope", "**1. Services.** We act in the lease.", "**2. Limits.** Not tax.", "## Fees", "**3. Rates.** We bill monthly.", "## Ending", "Either of us may end it.");
+    expect(sectionsOf(re).map((s) => [s.title, s.from, s.to])).toEqual([["Scope", 3, 6], ["1. Services", 4, 5], ["2. Limits", 5, 6], ["Fees", 6, 8], ["3. Rates", 7, 8], ["Ending", 8, 10]]);
+    const top = letter("# L", "**Client:** Acme Inc.", "**Matter:** Lease of 12 Main Street", "## Scope", "We act.", "## Fees", "**Hourly rates.** We bill monthly.", "**Costs.** You pay them.", "## Ending", "It ends.");
+    expect(sectionsOf(top).map((s) => [s.title, s.from, s.to])).toEqual([["Scope", 3, 5], ["Fees", 5, 8], ["Ending", 8, 10]]);
+  });
+
+  it("has sections that open on a value to fill in", () => {
+    const doc = letter("# L", "**Scope.** We represent you in the lease.", "**Fees.** {{Lawyer.Name}} will lead the matter.", "We ask for a retainer first.", "**Ending.** It ends.");
+    expect(sectionsOf(doc).map((s) => [s.title, s.from, s.to])).toEqual([["Scope", 1, 2], ["Fees", 2, 4], ["Ending", 4, 5]]);
+    const fee = letter("# L", "**1. Scope.** We represent you.", "**2. Fee.** {{Fee.Flat}}", "**3. Rate.** $450 an hour.");
+    const plan = planRemove(fee, grabAt(fee, 1)!);
+    expect(plan.uncounted).toBe(false);
+    expect(lines(rearrange(fee, plan))).toEqual(["# L", "**1. Fee.** {{Fee.Flat}}", "**2. Rate.** $450 an hour."]);
+    // Spector's own conflict clause, put into one.
+    const conflict = markupToDoc("## Conflict of interest\n\n{{Conflict.Description}}\n\n[[checkbox:client:I consent]]");
+    const next = insertDoc(doc, conflict, "We represent you").doc;
+    expect(titles(next)).toEqual(["Scope", "Conflict of interest", "Fees", "Ending"]);
+    expect(sectionsOf(next)[0]).toMatchObject({ from: 1, to: 2 });
   });
 
   it("still has them inside a heading they're numbered afresh under", () => {

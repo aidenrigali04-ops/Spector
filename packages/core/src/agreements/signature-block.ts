@@ -1,97 +1,128 @@
 /*
  * Where people sign: the signature lines at the end of an agreement (and of an exhibit, or of the cover page before
  * its terms), with everything that goes with them: whose they are, names, titles, dates and addresses, and the words
- * that lead into them. It's taken whole: no section reaches into it, and nothing is put down in the middle of it. A
- * section that is signed on its own ("Arbitration", in a fee agreement) keeps that signature.
+ * that lead into them. It's taken whole: no section reaches into it, and nothing is put down in the middle of it.
+ *
+ * What stands directly under a section's own heading is the section's, whatever it looks like, and so is any sentence
+ * that isn't about signing alone: losing a line of a section is worse than leaving a signature's label with it. A
+ * section that is signed on its own ("Arbitration", in a fee agreement its signers sign again) keeps that signature.
  */
 import { fieldsIn, type FieldKind } from "./fields";
 import { unnumbered, type Head } from "./headings";
 import { walk, type PMNode } from "./markup";
-import { LABEL_LENGTH, plainWordsOf, spaced, wordsOf } from "./places";
+import { isBold, isSentence, LABEL_LENGTH, plainWordsOf, spaced } from "./places";
 
 export interface SignatureBlock {
   from: number;
   to: number;
 }
 
-/** What leads into the signatures: "IN WITNESS WHEREOF, the parties…", "Please sign below to confirm these terms.", "Agreed and accepted.", "Yours sincerely,". */
+const SIGNED = "signed|agreed|accepted|acknowledged|executed";
+/** What leads into the signatures, sentence by sentence: each of them is about signing this, and nothing else. */
 const LEADS_IN = [
-  /^in witness whereof\b/i,
-  /^(signed|agreed|accepted|acknowledged|executed)\b/i,
+  /^(please|kindly)\s+(sign|countersign|initial)\b/i,
+  /^(to|if)\b[^.]*(,\s*(please\s+|kindly\s+)?|\bplease\s+)(sign|countersign)\b/i,
+  new RegExp(`^(${SIGNED})(\\s*(,|and|&)\\s*(${SIGNED}))*(\\s+(to|by|on|as of|this|and delivered|for)\\b[^.]*)?[.:,]?$`, "i"),
+  /^(the |each |both )?(parties|party|undersigned|of us|we)\b[^.]*\b(have|has|are|hereby|now)\b[^.]{0,20}\b(sign|signed|signing|execute|executed)\s+((below|here)\b|this\s+\w+\b[^.]*\b(below|above|dates?|day)\b)/i,
   /^by signing (below|here|this)\b/i,
-  /^(please|kindly|to (accept|agree|confirm)|if (you agree|you accept|this|these))\b[^.]*\b(sign|countersign|signing)\b/i,
-  /\b(sign|signs|signed|signing|signatures?|executed?)\b[^.]*\b(below|here)\b/i,
-  /\b(have|has|hereby) (duly )?(signed|executed)\b[^.]*\bthis (agreement|letter|amendment|waiver|document)\b/i,
-  /[,:]$/,
+  /^signatures? (appears?|are|is|follows?)\b/i,
 ];
-/** Longer than this it's a paragraph of the agreement's, whatever it says of signing. */
-const LEAD_IN_LENGTH = 240;
 /** A heading over the signatures and nothing else. */
 const SIGNING_TITLE = /^(signatures?|signature (page|block|lines?)s?|signed( by)?|signatories|execution( page)?|agreed|agreed (to )?and accepted|accepted and agreed|acknowledged and agreed|in witness whereof)$/i;
+/** One that may be, or may head a section about accepting something. */
+const ACCEPTING_TITLE = /^(acceptance|accepted|acknowledge?ment|acknowledged|agreement|approval)( (and|&) (acceptance|acknowledge?ment|agreement|approval))?$/i;
 const PARTY = "client|clients|firm|law firm|attorney|lawyer|counsel|company|party|parties|tenant|landlord|lessor|lessee|buyer|seller|vendor|supplier|customer|employer|employee|contractor|consultant|guarantor|trustee|spouse|witness|witnesses|notary|borrower|lender|licensor|licensee";
 const PARTY_TITLE = new RegExp(`^(for |by |the )*(${PARTY})( (one|two|[a-z0-9]))?$`, "i");
-const ENTITY = /\b(inc|llc|l\.l\.c|llp|l\.l\.p|pllc|p\.c|corp|ltd|n\.a|co)\b\.?|,\s+an?\s+[^.]{0,60}\b(corporation|company|partnership|association|trust|nonprofit|individual)\b/i;
 const ENTITY_END = /\b(inc|llc|l\.l\.c|llp|l\.l\.p|pllc|p\.c|corp|corporation|ltd|n\.a)\.?$/i;
-const ADDRESS = /\b[A-Z]{2}\s+\d{5}(-\d{4})?$|^\d+\s+\S+.*\b(street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd|way|place|suite|floor|plaza|square)\b/i;
-const LINE_NAME = /^(by|its|name|title|date|dated|print(ed)? name|email|e-mail|address|phone|telephone|attn|attention)\b/i;
+/** "ACME HOLDINGS, LLC, a Delaware limited liability company". */
+const ENTITY_LINE = /,\s+an?\s+(?:[\w.]+\s+){0,5}(corporation|company|partnership|association|trust|organization|individual)\.?$/i;
+const VERB = /\b(is|are|was|were|will|shall|may|must|has|have|agrees?|represents?)\b/i;
+const ADDRESS = /\b[A-Z]{2}\s+\d{5}(-\d{4})?$|^\d+\s+\S+.*\b(street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd|way|place|suite|floor|plaza|square)\b|\b(suite|floor)\s+\d+$/i;
+/** What a signature line is for: "By:", "Title: Managing Director", "Name" before a field; never "By written agreement…". */
+const LINE_NAME = /^(by|its|name|title|position|capacity|role|company|date|dated|date signed|print(ed)? name|email|e-mail|address|phone|telephone|signature|attn|attention)\s*(:|$|_)/i;
 /** An attachment, whatever size its heading is. */
 export const EXHIBIT = /^(exhibit|schedule|annex|appendix|attachment|addendum|rider)\b/i;
 
 /** What a signer answers in the text itself: it belongs with the words above it, not with the signature below. */
 const ANSWERS: FieldKind[] = ["initials", "checkbox", "text", "dropdown"];
 const SIGNER_FIELDS: FieldKind[] = ["signature", "name", "date", "email"];
-const PARTY_VARIABLE = /^(client|firm|contact|lawyer|party\w*|agreement)\./i;
+const PARTY_VARIABLE = /^(client|firm|contact|lawyer|counterparty|party\w*|agreement)\./i;
 
-const kindsIn = (block: PMNode): FieldKind[] => fieldsIn({ type: "doc", content: [block] }).map((f) => f.kind);
-const answers = (block: PMNode) => kindsIn(block).some((k) => ANSWERS.includes(k));
-const variablesOf = (block: PMNode) => [...walk(block)].flatMap((n) => (n.type === "agreementVariable" ? [String(n.attrs?.key ?? "")] : []));
+/**
+ * What a line near a signature is. `says`: the agreement's own words. `answer`: something to fill in that goes with
+ * them. `leads`: words into the signatures. `names`: whose signature it is, set apart in bold or filled in. `line`: a
+ * date, a title, "By:". `bare`: a short line that may be a name, or may be all its section says ("New York").
+ */
+type Line = "says" | "answer" | "leads" | "names" | "line" | "bare" | "blank";
 
-/** A sentence however short ("Invoices are due monthly."), not a name that ends in a full stop ("Acme Inc."). */
-const isSentence = (text: string) =>
-  /[.;?!]$/.test(text) && !ENTITY.test(text) && text.split(" ").slice(1).some((w) => /^[a-z]/.test(w) && !/^(and|of|the|for|de|von|van)$/.test(w));
-const leadsIn = (text: string) => text.length <= LEAD_IN_LENGTH && LEADS_IN.some((r) => r.test(text));
+/** Its text in full, a variable read as a name. */
+const fullText = (block: PMNode) => spaced([...walk(block)].map((n) => (n.type === "text" ? (n.text ?? "") : n.type === "agreementVariable" ? "Name" : n.type === "hardBreak" ? " " : "")).join(""));
 
-/** Something the agreement says, for certain: a sentence, or a list. */
-const isClause = (block: PMNode) => {
+const isEntity = (text: string) => ENTITY_LINE.test(text) && !VERB.test(text);
+
+const leadsIn = (text: string) =>
+  /^in witness whereof\b/i.test(text) ||
+  (text.length <= LABEL_LENGTH && text.endsWith(",")) ||
+  (text !== "" && text.split(/(?<=[.!?])\s+(?=[“"]?[A-Z])/).every((sentence) => LEADS_IN.some((r) => r.test(sentence))));
+
+/** The agreement's own words for certain, even among the signatures: a sentence, or a list. */
+function isSaid(block: PMNode): boolean {
   if (block.type === "heading") return false;
   if (block.type !== "paragraph") return true;
-  const text = plainWordsOf(block);
-  return isSentence(text) && !leadsIn(text);
-};
-
-/** A line that says whose signature it is: a name in bold, "By:", "Acme Inc.", a date to fill in. */
-function namesSigner(block: PMNode): boolean {
-  if (block.type !== "paragraph" || answers(block)) return false;
-  const plain = plainWordsOf(block);
-  const keys = variablesOf(block);
-  if (kindsIn(block).some((k) => SIGNER_FIELDS.includes(k)) || leadsIn(plain) || LINE_NAME.test(plain)) return true;
-  if (plain === "") return keys.every((k) => PARTY_VARIABLE.test(k));
-  return !isSentence(plain) && (ENTITY.test(plain) || PARTY_TITLE.test(plain));
+  const text = fullText(block);
+  return plainWordsOf(block) !== "" && isSentence(text) && !isEntity(text) && !leadsIn(text);
 }
 
-/** A line that can stand among the signatures, rather than something the agreement says. */
-function isLabel(block: PMNode): boolean {
-  if (block.type !== "paragraph" || answers(block)) return false;
-  if (namesSigner(block)) return true;
-  const text = plainWordsOf(block);
-  return text !== "" && !isSentence(text) && (text.length <= LABEL_LENGTH || ADDRESS.test(text));
+function lineOf(block: PMNode): Line {
+  if (block.type !== "paragraph" || isSaid(block)) return "says";
+  const plain = plainWordsOf(block);
+  const fields = fieldsIn({ type: "doc", content: [block] });
+  if (fields.some((f) => ANSWERS.includes(f.kind))) {
+    // "Title: [[text]]" is a line of the signature's; a blank in the agreement's words is the agreement's.
+    const titled = plain === "" ? fields.every((f) => f.kind === "text" && LINE_NAME.test(f.label ?? "-")) : LINE_NAME.test(plain);
+    return titled && fields.every((f) => f.kind === "text" || SIGNER_FIELDS.includes(f.kind)) ? "line" : "answer";
+  }
+  const text = fullText(block);
+  if (leadsIn(text)) return "leads";
+  const bold = spaced((block.content ?? []).map((n) => (n.type === "text" && isBold(n) ? (n.text ?? "") : "")).join("")).replace(/:$/, "");
+  if (plain === "") {
+    if (bold) return "names";
+    const keys = [...walk(block)].flatMap((n) => (n.type === "agreementVariable" ? [String(n.attrs?.key ?? "")] : []));
+    if (keys.length > 0) return keys.every((k) => PARTY_VARIABLE.test(k)) ? "names" : "says";
+    return fields.length > 0 ? "line" : "blank";
+  }
+  if (LINE_NAME.test(text) || fields.length > 0) return "line";
+  if (bold && (PARTY_TITLE.test(bold) || ENTITY_END.test(bold))) return "names";
+  return plain.length <= LABEL_LENGTH || isEntity(text) || ADDRESS.test(text) ? "bare" : "says";
+}
+
+interface Group {
+  first: number;
+  last: number;
+  roles: Set<string>;
 }
 
 /** The agreement's signature blocks, in order. */
 export function signatureBlocks(blocks: PMNode[], all: (Head | null)[]): SignatureBlock[] {
-  // "**Client:** Jane Roe" labels a signature: its bold opens no section.
-  const heads = all.map((h, i) => (h && !h.bare && !h.num && !isClause(blocks[i]!) && (PARTY_TITLE.test(h.title) || LINE_NAME.test(h.title) || ENTITY_END.test(h.title)) ? null : h));
-  const first = blocks[0]?.type === "heading" ? 1 : 0;
+  // "**Acme Inc.** New York" labels a signature: its bold opens no section.
+  const heads = all.map((h, i) => (h && !h.bare && !h.num && !isSaid(blocks[i]!) && (PARTY_TITLE.test(h.title) || LINE_NAME.test(`${h.title}:`) || ENTITY_END.test(h.title)) ? null : h));
+  const top = blocks[0]?.type === "heading" ? 1 : 0;
   const title = (i: number) => unnumbered(heads[i]!.title).replace(/[.:]$/, "");
-  const signers = blocks.map((b, i) => (i >= first && !heads[i] && b.type === "paragraph" && !isClause(b) && kindsIn(b).includes("signature") ? fieldsIn({ type: "doc", content: [b] }).filter((f) => f.kind === "signature").map((f) => f.role) : null));
+  const signing = (i: number) => SIGNING_TITLE.test(title(i));
+  const exhibit = (i: number) => EXHIBIT.test(title(i));
 
-  // Signatures with nothing said between them are one block: each party's, one under the other.
-  const groups: { first: number; last: number; roles: Set<string> }[] = [];
-  signers.forEach((roles, i) => {
-    if (!roles) return;
+  // Signatures one under the other are one block. Words between them stay in it when it's someone else who signs
+  // under them ("The undersigned guarantees…"); who signs again, or under a heading of its own, signs something else.
+  const groups: Group[] = [];
+  blocks.forEach((b, i) => {
+    if (i < top || heads[i] || b.type !== "paragraph" || isSaid(b)) return;
+    const roles = fieldsIn({ type: "doc", content: [b] }).flatMap((f) => (f.kind === "signature" ? [f.role] : []));
+    if (roles.length === 0) return;
     const group = groups.at(-1);
-    const between = group ? blocks.slice(group.last + 1, i).map((_, k) => group.last + 1 + k) : [];
-    const apart = between.some((k) => isClause(blocks[k]!) || (heads[k] && (EXHIBIT.test(title(k)) || (!SIGNING_TITLE.test(title(k)) && (heads[k]!.num !== null || roles.some((r) => group!.roles.has(r)))))));
+    const again = group ? roles.some((r) => group.roles.has(r)) : false;
+    const between = group ? blocks.map((_, k) => k).slice(group.last + 1, i) : [];
+    const headed = between.filter((k) => heads[k]);
+    const apart = headed.some((k) => exhibit(k) || (!signing(k) && (heads[k]!.num !== null || again))) || (between.some((k) => isSaid(blocks[k]!)) && (again || headed.length > 0));
     if (!group || apart) groups.push({ first: i, last: i, roles: new Set(roles) });
     else {
       group.last = i;
@@ -103,45 +134,71 @@ export function signatureBlocks(blocks: PMNode[], all: (Head | null)[]): Signatu
   groups.forEach((group, g) => {
     // Its last lines: a date, a title, an address.
     let to = group.last + 1;
-    while (to < blocks.length && !heads[to] && !isClause(blocks[to]!) && !answers(blocks[to]!)) to += 1;
-    // A section's own, when the agreement goes on after it with another section like it.
-    const after = heads.findIndex((h, i) => i >= to && h !== null);
-    const over = heads.findLastIndex((h, i) => i < group.first && h !== null);
-    const ends = after < 0 || EXHIBIT.test(title(after)) || over < 0 || SIGNING_TITLE.test(title(over)) || heads[after]!.level < heads[over]!.level;
-    if (!ends || (after < 0 && g < groups.length - 1)) return;
-    const from = startOf(group.first, Math.max(first, out.at(-1)?.to ?? 0), group);
-    out.push({ from, to });
+    while (to < blocks.length && !heads[to] && !isSaid(blocks[to]!) && lineOf(blocks[to]!) !== "answer") to += 1;
+    if (ofASection(group, groups.slice(g + 1), to)) return;
+    out.push({ from: startOf(group, Math.max(top, out.at(-1)?.to ?? 0)), to });
   });
   return out;
 
+  /** Whether it signs the section it's in rather than the agreement: the agreement goes on, and they sign it again. */
+  function ofASection(group: Group, later: Group[], to: number): boolean {
+    const over = heads.findLastIndex((h, i) => i < group.first && h !== null);
+    const after = heads.findIndex((h, i) => i >= to && h !== null);
+    if (over < 0 || signing(over) || (after >= 0 && exhibit(after))) return false;
+    // A cover page, with the terms after it under a bigger heading than any of its own.
+    if (after >= 0 && heads.every((h, i) => !h || i >= after || h.level > heads[after]!.level)) return false;
+    const signsAgain = [...group.roles].every((r) => later.some((l) => l.roles.has(r)));
+    // Not signed at the end yet: one signature under a section is still that section's.
+    return signsAgain || (later.length === 0 && after >= 0 && group.roles.size === 1);
+  }
+
   /** Where the lines over the first signature begin, going up from it. */
-  function startOf(signature: number, floor: number, group: { last: number; roles: Set<string> }): number {
-    let start = signature;
-    for (let i = signature - 1; i >= floor; i -= 1) {
-      const head = heads[i];
-      if (!head) {
-        if (!isLabel(blocks[i]!)) break;
-        start = i;
-        continue;
-      }
-      // "**2. Fees.** Our rate is…" says something itself.
-      if (!head.bare) break;
-      const named = title(i);
+  function startOf(group: Group, floor: number): number {
+    const signature = group.first;
+    const over = heads.findLastIndex((h, i) => i >= floor && i < signature && h !== null);
+    const base = over < 0 ? floor : over + 1;
+    const line = (i: number) => lineOf(blocks[i]!);
+
+    if (over >= 0 && heads[over]!.bare) {
+      const named = title(over);
+      const said = blocks.slice(base, signature).some(isSaid);
       const party = named === "" || PARTY_TITLE.test(named) || ENTITY_END.test(named) || group.roles.has(named.toLowerCase().replace(/ /g, "_"));
-      const alike = heads.some((h, k) => k > signature && k < group.last && h?.level === head.level);
-      if (SIGNING_TITLE.test(named) || (!head.num && (party || alike))) {
-        start = i;
-        continue;
-      }
-      // A section's heading: the short lines under it are what it says ("Governing law", "New York"), but for those naming who signs.
-      let own = signature;
-      while (own - 1 > i && namesSigner(blocks[own - 1]!)) own -= 1;
-      if (own === i + 1) return head.num ? own : i;
-      return own === signature && signature - i > 2 ? signature - 1 : own;
+      const alike = heads.some((h, k) => k > signature && k < group.last && h?.level === heads[over]!.level);
+      const accepts = ACCEPTING_TITLE.test(named) && /^(i|we|you|by signing|the undersigned)\b/i.test(fullText(blocks[base]!));
+      if (signing(over) || (!heads[over]!.num && ((!said && (party || alike)) || accepts))) return climb(over, floor);
     }
-    // Under "Signatures" everything is theirs, whatever it says first.
-    const over = heads.findLastIndex((h, i) => i >= floor && i < start && h !== null);
-    return over >= 0 && SIGNING_TITLE.test(title(over)) ? over : start;
+
+    let start = signature;
+    let named = false;
+    for (let i = signature - 1; i >= base; i -= 1) {
+      const is = line(i);
+      if (is === "says" || is === "answer") break;
+      // Over a name in bold, or under "Notices go to:", a short line is the section's.
+      if (is === "bare" && (named || (i > base && line(i - 1) === "bare" && fullText(blocks[i - 1]!).endsWith(":")))) break;
+      if (is === "names") named = true;
+      start = i;
+    }
+    if (over < 0 || !heads[over]!.bare) return start;
+
+    // Up to a section's heading: what's first under it is what the section says.
+    let first = base;
+    while (first < signature && line(first) === "blank") first += 1;
+    if (start > first) return start;
+    const names = blocks.slice(first + 1, signature).some((b) => lineOf(b) === "names");
+    const filled = first < signature && line(first) === "names" && !(blocks[first]!.content ?? []).some((n) => n.type === "text" && isBold(n));
+    if (first === signature || line(first) === "line" || (line(first) === "names" && !(filled && names))) return heads[over]!.num ? base : climb(over, floor);
+    const signers = (i: number) => line(i) !== "bare";
+    let from = signature;
+    while (from - 1 > first && signers(from - 1)) from -= 1;
+    return from - 1 > first ? from - 1 : from;
+  }
+
+  /** A heading over signatures, with what leads into it: the bigger "Signatures" it's under, or "IN WITNESS WHEREOF…". */
+  function climb(heading: number, floor: number): number {
+    const over = heads.findLastIndex((h, i) => i >= floor && i < heading && h !== null);
+    if (over >= 0 && signing(over)) return over;
+    let start = heading;
+    while (start - 1 > Math.max(over, floor - 1) + (over >= 0 && heads[over]!.bare ? 1 : 0) && ["leads", "blank"].includes(lineOf(blocks[start - 1]!))) start -= 1;
+    return start;
   }
 }
-

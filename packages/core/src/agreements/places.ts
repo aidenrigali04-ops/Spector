@@ -12,6 +12,10 @@ export const isBold = (n: PMNode) => (n.marks ?? []).some((m) => m.type === "bol
 
 export const spaced = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** A sentence however short ("Invoices are due monthly."), not a name that ends in a full stop ("Acme Inc."). */
+export const isSentence = (text: string) =>
+  /[.;?!]$/.test(text) && text.split(" ").slice(1).some((w) => /^[a-z]/.test(w) && !/^(and|of|the|for|de|von|van)$/.test(w));
+
 /** What an inline piece reads as: its text, or the value a variable stands for. A field reads as nothing. */
 const reads = (n: PMNode, values: VariableValues): string =>
   n.type === "text" ? (n.text ?? "") : n.type === "agreementVariable" ? (values[String(n.attrs?.key ?? "")] ?? "") : n.type === "hardBreak" ? " " : "";
@@ -28,7 +32,8 @@ export const plainWordsOf = (block: PMNode) => spaced([...walk(block)].map((n) =
 /**
  * A paragraph that opens with its own heading in bold, as many letters are set: "2. Fees. Our hourly rate is …". A
  * numbered one always is. Without a number, only in an agreement with no headings of its own, closed with a full
- * stop or colon before a sentence begins ("Fees. Our hourly…", never "Acme Inc. (the Client) …").
+ * stop before something begins ("Fees. Our hourly…", never "Acme Inc. (the Client) …") or a colon before a sentence
+ * ("Fees: We bill monthly.", never "Re: Lease of 12 Main Street"). A variable there reads as a name would.
  */
 export function boldLead(block: PMNode, values: VariableValues, headed: boolean): string | null {
   if (block.type !== "paragraph") return null;
@@ -37,12 +42,12 @@ export function boldLead(block: PMNode, values: VariableValues, headed: boolean)
   const end = inline.findIndex((n, i) => !isLead(n, i));
   if (end <= 0) return null;
   const lead = spaced(inline.slice(0, end).map((n) => reads(n, values)).join(""));
-  const after = spaced(inline.slice(end).map((n) => reads(n, values)).join(""));
+  const after = spaced(inline.slice(end).map((n) => (n.type === "agreementVariable" ? "Name" : reads(n, values))).join(""));
   if (!after || !lead || lead.length > 80) return null;
   // "**2. Fees.** Our…", never "**30 days** after…", nor "**Section 2** is deleted", which points at one.
   const opens = /^(§\s*|(?:section|article|paragraph|clause)\s+)?\d{1,2}(?:\.\d{1,2})*(?:([.):])\s*|\s+)\S*[A-Za-z]/i.exec(lead);
   const numbered = opens !== null && (/[.:]$/.test(lead) || ((opens[1] !== undefined || opens[2] !== undefined) && !/^[a-z]/.test(after)));
-  const titled = !headed && /[.:]$/.test(lead) && /^[“"]?[A-Z]/.test(after);
+  const titled = !headed && /^[“"]?[A-Z$]/.test(after) && (lead.endsWith(".") || (lead.endsWith(":") && isSentence(after)));
   return numbered || titled ? lead.replace(/[.:]$/, "") : null;
 }
 

@@ -332,8 +332,8 @@ export function inStyle(doc: PMDoc, nodes: PMNode[]): PMNode[] {
   const headed = doc.content.some((b, i) => b.type === "heading" && i > 0);
   if (headed || !headsOf(doc.content).some((h) => h && !h.bare)) return nodes;
   const opens = (i: number) => nodes[i]?.type === "heading" && (nodes[i]!.content?.length ?? 0) > 0;
-  if (nodes.some((n, i) => n.type === "heading" && !(opens(i) && nodes[i + 1]?.type === "paragraph" && spaced(textOf(nodes[i + 1]!))))) return nodes;
-  return nodes.flatMap((n, i) => {
+  if (nodes.some((n, i) => n.type === "heading" && !(opens(i) && nodes[i + 1]?.type === "paragraph"))) return nodes;
+  const set = nodes.flatMap((n, i) => {
     if (n.type === "heading") return [];
     if (i === 0 || !opens(i - 1)) return [n];
     const heading = nodes[i - 1]!;
@@ -342,6 +342,9 @@ export function inStyle(doc: PMDoc, nodes: PMNode[]): PMNode[] {
     if (last.type !== "text") words.push({ type: "text", text: "." });
     else if (!/[.:?!]\s*$/.test(last.text ?? "")) words[words.length - 1] = { ...last, text: `${(last.text ?? "").trimEnd()}.` };
     const bold = words.map((c) => (c.type === "text" && !isBold(c) ? { ...c, marks: [...(c.marks ?? []), { type: "bold" }] } : c));
-    return [{ ...n, content: [...bold, { type: "text", text: " " }, ...n.content!] }];
+    return [{ ...n, content: [...bold, { type: "text", text: " " }, ...(n.content ?? [])] }];
   });
+  // Only when each still opens a section: one that reads as nothing more than bold text is better left a heading.
+  const opened = headsOf([...doc.content, ...set]).slice(doc.content.length).filter(Boolean).length;
+  return opened === nodes.filter((n) => n.type === "heading").length ? set : nodes;
 }
