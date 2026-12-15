@@ -16,7 +16,11 @@ import {
   setCalendarColor,
   setCalendarShown,
   showOnly,
+  undoEventChange,
   type CalendarResult,
+  type EventResult,
+  type EventUndo,
+  type Scope,
 } from "@/app/(paper)/(app)/calendar/actions";
 import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { ProductLogo } from "@/components/brand/logos";
@@ -28,7 +32,9 @@ import { CalendarList, type ListActions, type MeetWithList } from "./calendar-li
 import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
 import { MiniMonth } from "./mini-month";
+import { editHref, eventKey } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
+import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice } from "./recurring-choice";
 import { WorkingHoursDialog } from "./working-hours";
 import { WeekGrid } from "./week-grid";
 
@@ -39,13 +45,16 @@ import { WeekGrid } from "./week-grid";
  */
 
 type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only: CalendarId };
-/** An event change on its way: drawn at once, and gone again if the save fails. */
+/**
+ * An event change on its way: drawn at once, and gone again if the save fails. Each names its block by key (an
+ * occurrence's id is its series'); a change to a series (`series`, from `from` on) changes each of its occurrences.
+ */
 type EventPatch =
-  | { id: string; gone: true }
+  | { id: string; gone: true; series?: { id: string; from?: string } }
   | { id: string; startsAt: string; endsAt: string }
   | { id: string; done: { at: string; by: { id: string; name: string } } | null }
   /** The viewer's answer, and their note when it changed (null clears it). */
-  | { id: string; response: GuestResponse; note?: string | null };
+  | { id: string; response: GuestResponse; note?: string | null; series?: string };
 
 const ANSWERED: Record<GuestResponse, string> = { yes: "Answered Yes", no: "Answered No", maybe: "Answered Maybe", needs_action: "Answer cleared" };
 
@@ -60,6 +69,7 @@ export function CalendarView({
   viewerId,
   now = null,
   openEvent = null,
+  openAt = null,
   week,
 }: {
   /** The day the address asks for. */
@@ -72,6 +82,8 @@ export function CalendarView({
   now?: string | null;
   /** An event whose card opens once the week is on screen (`?event=`, as a deadline's reminder links). */
   openEvent?: string | null;
+  /** Which occurrence of it, for a repeating event (`?at=`, its original start). */
+  openAt?: string | null;
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
@@ -229,6 +241,7 @@ export function CalendarView({
             viewerId={viewerId}
             now={now}
             openEvent={openEvent}
+            openAt={openAt}
             patches={patches}
             taskDone={taskDone}
             onToggleTask={toggleTask}
@@ -292,6 +305,7 @@ function GridFrom({
   viewerId,
   now,
   openEvent,
+  openAt,
   patches,
   taskDone,
   onToggleTask,
@@ -306,6 +320,7 @@ function GridFrom({
   viewerId: string;
   now: string | null;
   openEvent: string | null;
+  openAt: string | null;
   patches: Patch[];
   taskDone: Record<string, boolean>;
   onToggleTask: (task: WeekTask, done: boolean) => void;
@@ -323,16 +338,19 @@ function GridFrom({
   const draftBlock = useRef<HTMLDivElement>(null);
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
   const [, startEdit] = useTransition();
-  // The event the address names opens its card once, when its block is on the week (a hidden calendar's isn't).
+  const [question, ask] = useRecurringChoice();
+  // The event the address names opens its card once, when its block is on the week (a hidden calendar's isn't). An
+  // occurrence is named by its series and its key, and is found changed on its own too.
   const opened = useRef<string | null>(null);
+  const named = openEvent && `${openEvent}@${openAt ?? ""}`;
   useEffect(() => {
-    if (!openEvent || opened.current === openEvent || !data || data.days[0] !== days[0]) return;
+    if (!openEvent || !named || opened.current === named || !data || data.days[0] !== days[0]) return;
     // Once the grid has drawn, so the card has its block to open beside.
     const timer = window.setTimeout(() => {
-      const event = data.events.find((e) => e.id === openEvent);
-      const from = document.querySelector<HTMLElement>(`[data-week-grid] [data-event-id="${openEvent}"]`);
+      const event = data.events.find((e) => (openAt ? e.occurrence === openAt && (e.id === openEvent || e.seriesId === openEvent) : e.id === openEvent));
+      const from = event && document.querySelector<HTMLElement>(`[data-week-grid] [data-event-key="${CSS.escape(eventKey(event))}"]`);
       if (!event || !from) return;
-      opened.current = openEvent;
+      opened.current = named;
       setCard({ type: "event", event, from });
     }, 0);
     return () => window.clearTimeout(timer);
@@ -358,51 +376,73 @@ function GridFrom({
   const open = onScreen(card, items);
   // The organizer changes an event; a deadline's responsible and backup attorneys change it too.
   const mine = (event: WeekEvent) => canChange(event, viewerId);
-  const edit = (event: WeekEvent) => router.push(`/calendar/event/${event.id}`);
+  const edit = (event: WeekEvent) => router.push(editHref(event));
+  /** Undo for a change: the change's own when it says how (one to a series), else the given one, else none. */
+  const undoing = (result: EventResult, own: (() => Promise<boolean>) | null, scoped: boolean) => {
+    const undo: EventUndo | undefined = result.ok ? result.undo : undefined;
+    if (undo) return async () => (await undoEventChange(undo)).ok;
+    return scoped ? null : own;
+  };
+  /** Which events a change to one occurrence of a series is for; {} for an event that doesn't repeat, null on Cancel. */
+  const scopeOf = async (event: WeekEvent, title: string, scopes: Scope[], warn: Partial<Record<Scope, string>> = {}) => {
+    if (!event.seriesId || !event.occurrence) return {};
+    const scope = await ask({ title, scopes, warn });
+    return scope ? { scope, at: event.occurrence } : null;
+  };
 
-  // A move draws at once; if the save fails, the event springs back and the toast says why.
+  // A move draws at once; if the save fails, the event springs back and the toast says why. A dropped occurrence of a
+  // series waits where it was dropped while the question asks which events move; Cancel springs it back.
   const move = (event: WeekEvent, to: { startsAt: string; endsAt: string }) => {
     setCard(null);
     startEdit(async () => {
-      patchEvent({ id: event.id, ...to });
+      patchEvent({ id: eventKey(event), ...to });
+      const scoped = await scopeOf(event, "Change repeating event", scopesFor(event), { following: DROPS_FOLLOWING, all: DROPS_ALL });
+      if (!scoped) return;
       // Offline or mid-deploy the action throws: that's a failed move too, and the event springs back.
-      const result = await moveEvent(event.id, to).catch(() => ({ ok: false as const, message: "Couldn't move the event. Try again." }));
+      const failed = { ok: false as const, message: "Couldn't move the event. Try again." };
+      const result: EventResult = await (scoped.scope ? moveEvent(event.id, to, scoped) : moveEvent(event.id, to)).catch(() => failed);
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
         return;
       }
       const was = { startsAt: event.startsAt!, endsAt: event.endsAt! };
       const moved = to.startsAt !== was.startsAt;
-      notify(moved ? "Event moved" : "End time changed", {
-        undo: { run: async () => (await moveEvent(event.id, was)).ok, done: moved ? "Move undone" : "Change undone" },
-      });
+      const run = undoing(result, async () => (await moveEvent(event.id, was)).ok, Boolean(scoped.scope));
+      const text = moved ? "Event moved" : "End time changed";
+      if (run) notify(text, { undo: { run, done: moved ? "Move undone" : "Change undone" } });
+      else notify(text);
     });
   };
 
   // A deadline comes with the reason the person gave, which goes to the audit log.
+  // An occurrence of a series asks first which events go; they leave the week at once.
   const remove = (event: WeekEvent, reason?: string) => {
     const deadline = event.kind === "deadline";
     setCard(null);
     startEdit(async () => {
-      patchEvent({ id: event.id, gone: true });
-      const result = await (deadline ? deleteEvent(event.id, reason) : deleteEvent(event.id)).catch(() => ({
-        ok: false as const,
-        message: `Couldn't delete the ${deadline ? "deadline" : "event"}. Try again.`,
-      }));
+      const scoped = await scopeOf(event, "Delete repeating event", scopesFor(event));
+      if (!scoped) return;
+      const series = event.seriesId && scoped.scope !== "this" ? { id: event.seriesId, ...(scoped.scope === "following" ? { from: scoped.at } : {}) } : undefined;
+      patchEvent({ id: eventKey(event), gone: true, ...(series ? { series } : {}) });
+      const failed = { ok: false as const, message: `Couldn't delete the ${deadline ? "deadline" : "event"}. Try again.` };
+      const result: EventResult = await (scoped.scope ? deleteEvent(event.id, undefined, scoped) : deadline ? deleteEvent(event.id, reason) : deleteEvent(event.id)).catch(
+        () => failed,
+      );
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
         return;
       }
-      notify(deadline ? "Deadline deleted" : "Event deleted", {
-        undo: { run: async () => (await restoreEvent(event.id)).ok, done: deadline ? "Deadline restored" : "Event restored" },
-      });
+      const run = undoing(result, async () => (await restoreEvent(event.id)).ok, Boolean(scoped.scope));
+      const text = deadline ? "Deadline deleted" : "Event deleted";
+      if (run) notify(text, { undo: { run, done: deadline ? "Deadline restored" : "Event restored" } });
+      else notify(text);
     });
   };
 
   // Mark done draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
   const markDone = (event: WeekEvent, done: boolean) => {
     startEdit(async () => {
-      patchEvent({ id: event.id, done: done ? { at: new Date().toISOString(), by: { id: viewerId, name: "you" } } : null });
+      patchEvent({ id: eventKey(event), done: done ? { at: new Date().toISOString(), by: { id: viewerId, name: "you" } } : null });
       const result = await markDeadlineDone(event.id, done).catch(() => ({ ok: false as const, message: "Couldn't save the deadline. Try again." }));
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
@@ -415,21 +455,27 @@ function GridFrom({
   };
   // An answer draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
   // A note goes with the answer as it stands; Undo puts back the answer and note there were.
+  // An answer to an occurrence of a series asks first: this event, or all of them.
   const answer = (event: WeekEvent, response: GuestResponse, note?: string) => {
     const was = { response: event.myResponse ?? "needs_action", note: event.guests.find((g) => g.id === viewerId)?.note ?? null };
     startEdit(async () => {
-      patchEvent({ id: event.id, response, ...(note === undefined ? {} : { note: note || null }) });
-      const result = await (note === undefined ? respond(event.id, response) : respond(event.id, response, note)).catch(() => ({
-        ok: false as const,
-        message: "Couldn't save your answer. Try again.",
-      }));
+      const scoped = await scopeOf(event, "Answer repeating event", ["this", "all"]);
+      if (!scoped) return;
+      const series = scoped.scope === "all" && event.seriesId ? { series: event.seriesId } : {};
+      patchEvent({ id: eventKey(event), response, ...(note === undefined ? {} : { note: note || null }), ...series });
+      const failed = { ok: false as const, message: "Couldn't save your answer. Try again." };
+      const options = scoped.scope ? { scope: scoped.scope as "this" | "all", at: scoped.at } : null;
+      const result: EventResult = await (options ? respond(event.id, response, note, options) : note === undefined ? respond(event.id, response) : respond(event.id, response, note)).catch(
+        () => failed,
+      );
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
         return;
       }
-      notify(note === undefined ? ANSWERED[response] : "Note saved", {
-        undo: { run: async () => (await respond(event.id, was.response, was.note ?? "")).ok, done: note === undefined ? "Answer undone" : "Change undone" },
-      });
+      const run = undoing(result, async () => (await respond(event.id, was.response, was.note ?? "")).ok, Boolean(options));
+      const text = note === undefined ? ANSWERED[response] : "Note saved";
+      if (run) notify(text, { undo: { run, done: note === undefined ? "Answer undone" : "Change undone" } });
+      else notify(text);
     });
   };
   // A deadline can't slip quietly, so a hidden Deadlines calendar says so above the week until it's shown again.
@@ -488,6 +534,7 @@ function GridFrom({
         onDone={markDone}
         onRespond={answer}
       />
+      {question}
       <QuickCreate
         key={draft?.n ?? 0}
         draft={draft?.draft ?? null}
@@ -510,11 +557,14 @@ function GridFrom({
 /** The week's events with the changes on their way applied. */
 function patched(events: WeekEvent[], edits: EventPatch[], viewerId: string): WeekEvent[] {
   return edits.reduce((list, p) => {
-    if ("gone" in p) return list.filter((e) => e.id !== p.id);
-    if ("done" in p) return list.map((e) => (e.id === p.id && e.deadline ? { ...e, deadline: { ...e.deadline, done: p.done } } : e));
+    if ("gone" in p) {
+      const s = p.series;
+      return list.filter((e) => eventKey(e) !== p.id && !(s && e.seriesId === s.id && (!s.from || (e.occurrence ?? "") >= s.from)));
+    }
+    if ("done" in p) return list.map((e) => (eventKey(e) === p.id && e.deadline ? { ...e, deadline: { ...e.deadline, done: p.done } } : e));
     if ("response" in p) {
       return list.map((e) =>
-        e.id === p.id
+        eventKey(e) === p.id || (p.series && e.seriesId === p.series)
           ? {
               ...e,
               myResponse: p.response,
@@ -523,7 +573,7 @@ function patched(events: WeekEvent[], edits: EventPatch[], viewerId: string): We
           : e,
       );
     }
-    return list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e));
+    return list.map((e) => (eventKey(e) === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e));
   }, events);
 }
 
@@ -569,7 +619,7 @@ export function newEventHref(f: QuickFields): string {
 function onScreen(card: CardTarget | null, items: { events: WeekEvent[]; busy: BusyBlock[] } | null): CardTarget | null {
   if (!card || !items) return null;
   if (card.type === "event") {
-    const event = items.events.find((e) => e.id === card.event.id);
+    const event = items.events.find((e) => eventKey(e) === eventKey(card.event));
     return event ? (event === card.event ? card : { ...card, event }) : null;
   }
   const busy = items.busy.find((b) => b.key === card.busy.key);

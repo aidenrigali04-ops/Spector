@@ -1,4 +1,4 @@
-import { openEventOf, parseCalendarQuery, zonedParts } from "@spector/core";
+import { openEventOf, openOccurrenceOf, parseCalendarQuery, zonedParts } from "@spector/core";
 import type { Metadata } from "next";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Calendar" };
 
 /**
  * Calendar, modeled on Google Calendar's week. The address is the state (`?date=` keeps the week; `?event=` opens
- * an event's card, as a deadline's reminder links). The frame
+ * an event's card, as a deadline's reminder links, and `&at=` one occurrence of a repeating event). The frame
  * draws once the session and the firm's zone are known; the week's events stream in after it.
  */
 export default function CalendarPage({ searchParams }: PageProps<"/calendar">) {
@@ -38,6 +38,7 @@ async function Calendar({ searchParams }: { searchParams: PageProps<"/calendar">
       viewerId={viewer.id}
       now={now.toISOString()}
       openEvent={openEventOf(params)}
+      openAt={openOccurrenceOf(params)}
       week={calendarWeek(date).catch(unread)}
     />
   );

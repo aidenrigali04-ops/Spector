@@ -48,6 +48,7 @@ const event: WeekEvent = {
   seriesId: null,
   occurrence: null,
   repeat: null,
+  firstOccurrence: false,
 };
 
 let root: Root | null = null;

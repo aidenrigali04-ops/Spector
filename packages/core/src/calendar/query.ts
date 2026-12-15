@@ -33,3 +33,15 @@ const EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 export function openEventOf(params: Record<string, string | string[] | undefined>): string | null {
   return typeof params.event === "string" && EVENT_ID.test(params.event) ? params.event.toLowerCase() : null;
 }
+
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * The occurrence of a repeating event the address names (`?at=`): its original start, an instant as the database
+ * keys a timed one or a date for an all-day one; null when there's none to read.
+ */
+export function openOccurrenceOf(params: Record<string, string | string[] | undefined>): string | null {
+  const at = params.at;
+  if (typeof at !== "string") return null;
+  return isCalendarDate(at) || (INSTANT.test(at) && !Number.isNaN(Date.parse(at))) ? at : null;
+}

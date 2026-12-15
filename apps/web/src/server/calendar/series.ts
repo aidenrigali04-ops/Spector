@@ -32,6 +32,10 @@ export function seriesOf(e: SeriesColumns): Series | null {
   return startsAt && endsAt ? { allDay: false, startsAt, endsAt, timeZone: e.timeZone, rule } : null;
 }
 
+/** An exception's series' first key (`sp` is the series), as SQL. */
+export const SERIES_FIRST = `case when sp.id is null then null when sp.all_day then to_char(sp.start_date, 'YYYY-MM-DD')
+  else to_char(sp.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') end as "seriesFirst"`;
+
 /** A series' first occurrence's key: its start. */
 export function firstKey(e: Omit<SeriesColumns, "recurrence">): string | null {
   return e.allDay ? e.startDate : iso(e.startsAt);

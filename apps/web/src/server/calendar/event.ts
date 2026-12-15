@@ -2,7 +2,7 @@ import "server-only";
 import { occurrenceAt, type EventKind, type EventVisibility, type GuestResponse } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
-import { exceptionKeys, firstKey, guestsAt, occurrenceAnswers, seriesOf } from "./series";
+import { exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf } from "./series";
 import { DEADLINE_COLUMNS, type DeadlineColumns, type DeadlineInfo, deadlineOf, type Guest, guestsOf, mayChange, type Named } from "./week";
 
 /*
@@ -49,13 +49,16 @@ export interface EditableEvent {
   occurrence: string | null;
   /** How the series repeats (its rule), when the person may read the series. */
   repeat: string | null;
+  /** Whether it's the series' first occurrence, where "this and following" is every one. */
+  firstOccurrence: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type EventRow = Omit<EditableEvent, "client" | "matter" | "organizer" | "deadline" | "guests" | "myResponse" | "canEdit" | "repeat"> & DeadlineColumns & {
+type EventRow = Omit<EditableEvent, "client" | "matter" | "organizer" | "deadline" | "guests" | "myResponse" | "canEdit" | "repeat" | "firstOccurrence"> & DeadlineColumns & {
   recurrence: string | null;
   seriesRule: string | null;
+  seriesFirst: string | null;
   clientId: string | null;
   clientName: string | null;
   matterId: string | null;
@@ -89,7 +92,7 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
             ${DEADLINE_COLUMNS},
             (select coalesce(json_object_agg(x.id, coalesce(nullif(x.display_name, ''), x.email, 'Former member')), '{}'::json)
              from public.profiles x where x.id in (e.responsible_id, e.backup_id, e.done_by)) as "deadlineNames",
-            e.recurrence, e.series_id as "seriesId", e.occurrence, sp.recurrence as "seriesRule"
+            e.recurrence, e.series_id as "seriesId", e.occurrence, sp.recurrence as "seriesRule", ${SERIES_FIRST}
      from public.events e
      left join public.clients c on c.id = e.client_id
      left join public.matters m on m.id = e.matter_id
@@ -100,11 +103,17 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
   );
   if (!r) return null;
   let guests = (await guestsOf(q, [id])).get(id) ?? [];
-  const { clientId, clientName, matterId, matterName, organizerId, organizerName, deadlineNames, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, recurrence, seriesRule, ...event } = r;
-  let series: Pick<EditableEvent, "seriesId" | "occurrence" | "repeat"> = { seriesId: event.seriesId, occurrence: event.occurrence, repeat: event.seriesId ? seriesRule : null };
+  const { clientId, clientName, matterId, matterName, organizerId, organizerName, deadlineNames, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, recurrence, seriesRule, seriesFirst, ...event } = r;
+  let series: Pick<EditableEvent, "seriesId" | "occurrence" | "repeat" | "firstOccurrence"> = {
+    seriesId: event.seriesId,
+    occurrence: event.occurrence,
+    repeat: event.seriesId ? seriesRule : null,
+    firstOccurrence: event.seriesId !== null && event.occurrence === seriesFirst,
+  };
   if (recurrence !== null) {
     const s = seriesOf({ ...event, recurrence });
-    const key = at ?? firstKey(event);
+    const first = firstKey(event);
+    const key = at ?? first;
     if (!s || !key || key.length > KEY_MAX) return null;
     if ((await exceptionKeys(q, firmId, [id])).get(id)?.has(key)) {
       const changed = await row<{ id: string }>(q, "select id from public.events where series_id = $1 and occurrence = $2 and deleted_at is null", [id, key]);
@@ -114,7 +123,7 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
     if (!o) return null;
     Object.assign(event, { startsAt: o.startsAt, endsAt: o.endsAt, startDate: o.startDate, endDate: o.endDate });
     guests = guestsAt(guests, (await occurrenceAnswers(q, [id])).get(id), key);
-    series = { seriesId: id, occurrence: key, repeat: recurrence };
+    series = { seriesId: id, occurrence: key, repeat: recurrence, firstOccurrence: key === first };
   }
   return {
     ...event,

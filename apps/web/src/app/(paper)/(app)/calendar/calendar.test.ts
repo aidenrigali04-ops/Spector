@@ -586,20 +586,25 @@ describe("repeating events", () => {
     expect(await named("Docket call", -4)).toEqual([]);
     for (const days of [3, 10, 17]) {
       expect(await named("Docket call", days)).toMatchObject([
-        { id, seriesId: id, occurrence: tenAM(days).startsAt, repeat: "FREQ=WEEKLY;COUNT=3", startsAt: tenAM(days).startsAt, endsAt: tenAM(days).endsAt },
+        { id, seriesId: id, occurrence: tenAM(days).startsAt, repeat: "FREQ=WEEKLY;COUNT=3", startsAt: tenAM(days).startsAt, endsAt: tenAM(days).endsAt, firstOccurrence: days === 3 },
       ]);
     }
     expect(await named("Docket call", 24)).toEqual([]);
     // A single event is no series.
-    expect((await weekOf(0)).events.find((e) => e.seriesId === null)).toMatchObject({ occurrence: null, repeat: null });
+    expect((await weekOf(0)).events.find((e) => e.seriesId === null)).toMatchObject({ occurrence: null, repeat: null, firstOccurrence: false });
   });
 
   it("a moved occurrence shows once, at its new time", async () => {
     const id = await series("Client update", 4);
     const moved = await exception(id, 11, timedAt(addDays(today, 11), 15 * 60, 16 * 60, NY), "Client update");
     expect(await named("Client update", 11)).toMatchObject([
-      { id: moved, seriesId: id, occurrence: tenAM(11).startsAt, repeat: "FREQ=WEEKLY", startsAt: timedAt(addDays(today, 11), 15 * 60, 16 * 60, NY).startsAt },
+      { id: moved, seriesId: id, occurrence: tenAM(11).startsAt, repeat: "FREQ=WEEKLY", startsAt: timedAt(addDays(today, 11), 15 * 60, 16 * 60, NY).startsAt, firstOccurrence: false },
     ]);
+    // The first occurrence, changed on its own, is still the first.
+    const opening = await exception(id, 4, timedAt(addDays(today, 4), 9 * 60, 10 * 60, NY), "Client update");
+    expect(await named("Client update", 4)).toMatchObject([{ id: opening, firstOccurrence: true }]);
+    expect((await eventForEdit(opening))?.firstOccurrence).toBe(true);
+    expect((await eventForEdit(id, tenAM(18).startsAt))?.firstOccurrence).toBe(false);
     expect(await named("Client update", 18)).toMatchObject([{ id, occurrence: tenAM(18).startsAt }]);
   });
 

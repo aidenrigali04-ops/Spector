@@ -135,7 +135,6 @@ function guests(r: Record<string, unknown>, kind: EventKind): string[] {
   return ids;
 }
 
-/** Out of office declines new invitations unless turned off; another kind has neither. */
 /** The rule, checked against the menu's subset and against the event's start day on its own clock. */
 function repeating(r: Record<string, unknown>, kind: EventKind, startDay: string): string | null {
   if (kind === "deadline" || kind === "out_of_office") return null;
@@ -146,6 +145,7 @@ function repeating(r: Record<string, unknown>, kind: EventKind, startDay: string
   return ruleText(rule);
 }
 
+/** Out of office declines new invitations unless turned off; another kind has neither. */
 function declining(r: Record<string, unknown>, kind: EventKind): { declineInvites: boolean | null; declineNote: string | null } {
   if (kind !== "out_of_office") return { declineInvites: null, declineNote: null };
   return { declineInvites: r.declineInvites !== false, declineNote: text(r, "declineNote") };

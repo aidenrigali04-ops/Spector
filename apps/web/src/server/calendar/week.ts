@@ -19,7 +19,7 @@ import {
 import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
-import { busyOccurrences, exceptionKeys, guestsAt, occurrenceAnswers, seriesOf } from "./series";
+import { busyOccurrences, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf } from "./series";
 
 /*
  * The week as the calendar page shows it, read as the signed-in person: row-level security decides which events
@@ -167,6 +167,8 @@ export interface WeekEvent {
   occurrence: string | null;
   /** How the series repeats (its rule), when the person may read the series. */
   repeat: string | null;
+  /** Whether it's the series' first occurrence, where "this and following" is every one. */
+  firstOccurrence: boolean;
 }
 
 /** A shown colleague's event the person may not read: when, and whose. Never what. */
@@ -258,8 +260,8 @@ export async function listCalendars(q: Queryable, viewer: Pick<Viewer, "id" | "f
   ];
 }
 
-type EventRow = Omit<WeekEvent, "calendar" | "organizer" | "deadline" | "guests" | "myResponse" | "repeat"> &
-  DeadlineColumns & { organizerId: string; matterId: string | null; recurrence: string | null; seriesRule: string | null };
+type EventRow = Omit<WeekEvent, "calendar" | "organizer" | "deadline" | "guests" | "myResponse" | "repeat" | "firstOccurrence"> &
+  DeadlineColumns & { organizerId: string; matterId: string | null; recurrence: string | null; seriesRule: string | null; seriesFirst: string | null };
 
 type BusyRow = {
   member_id: string;
@@ -309,7 +311,7 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
                e.start_date as "startDate", e.end_date as "endDate", e.time_zone as "timeZone", e.location, e.video_url as "videoUrl",
                e.description, e.court, e.judge, e.courtroom, e.deponent, e.court_reporter as "courtReporter", e.visibility,
                e.organizer_id as "organizerId", e.matter_id as "matterId", ${DEADLINE_COLUMNS},
-               e.recurrence, e.series_id as "seriesId", e.occurrence, sp.recurrence as "seriesRule",
+               e.recurrence, e.series_id as "seriesId", e.occurrence, sp.recurrence as "seriesRule", ${SERIES_FIRST},
                case when c.id is null then null else json_build_object('id', c.id, 'name', c.name) end as client,
                case when m.id is null then null else json_build_object('id', m.id, 'name', m.name) end as matter
              from public.events e
@@ -388,8 +390,12 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
       (matterId !== null && shownMatters.includes(matterId)) ||
       invited.some((g) => organizers.includes(g.id) && (g.response !== "no" || g.id === viewer.id));
     const events: WeekEvent[] = eventRows.flatMap((r) => {
-      const { organizerId, matterId, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, recurrence, seriesRule, ...e } = r;
-      const event = (invited: Guest[], when: Pick<WeekEvent, "startsAt" | "endsAt" | "startDate" | "endDate">, series: Pick<WeekEvent, "seriesId" | "occurrence" | "repeat">): WeekEvent => {
+      const { organizerId, matterId, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, recurrence, seriesRule, seriesFirst, ...e } = r;
+      const event = (
+        invited: Guest[],
+        when: Pick<WeekEvent, "startsAt" | "endsAt" | "startDate" | "endDate">,
+        series: Pick<WeekEvent, "seriesId" | "occurrence" | "repeat" | "firstOccurrence">,
+      ): WeekEvent => {
         const myResponse = invited.find((g) => g.id === viewer.id)?.response ?? null;
         return {
           ...e,
@@ -405,13 +411,15 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
       const invited = guests.get(e.id) ?? [];
       if (recurrence === null) {
         const when = { startsAt: iso(e.startsAt), endsAt: iso(e.endsAt), startDate: e.startDate, endDate: e.endDate };
-        return [event(invited, when, { seriesId: e.seriesId, occurrence: e.occurrence, repeat: e.seriesId ? seriesRule : null })];
+        const series = { seriesId: e.seriesId, occurrence: e.occurrence, repeat: e.seriesId ? seriesRule : null, firstOccurrence: e.seriesId !== null && e.occurrence === seriesFirst };
+        return [event(invited, when, series)];
       }
       const s = seriesOf({ ...e, recurrence });
       if (!s) return [];
+      const first = firstKey(e);
       return occurrences(s, { from: range.from, to: range.to, timeZone }, skipsOf.get(e.id)).flatMap(({ key, ...when }) => {
         const theirs = guestsAt(invited, answersOf.get(e.id), key);
-        return drawn(organizerId, matterId, theirs) ? [event(theirs, when, { seriesId: e.id, occurrence: key, repeat: recurrence })] : [];
+        return drawn(organizerId, matterId, theirs) ? [event(theirs, when, { seriesId: e.id, occurrence: key, repeat: recurrence, firstOccurrence: key === first })] : [];
       });
     });
     events.sort(drawOrder);

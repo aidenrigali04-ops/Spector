@@ -44,6 +44,7 @@ const HEARING: WeekEvent = {
   seriesId: null,
   occurrence: null,
   repeat: null,
+  firstOccurrence: false,
 };
 
 const DEPOSITION: WeekEvent = {
@@ -210,6 +211,20 @@ describe("EventCard", () => {
   it("adds the times in the event's own zone only when they differ from the firm's", async () => {
     const { card } = await openCard(event({ ...HEARING, timeZone: "America/Chicago" }));
     expect(card()!.querySelector("[data-other-zone]")!.textContent).toBe("8:30 – 9:30 AM Chicago");
+  });
+
+  it("says how a repeating event repeats, under its time", async () => {
+    const { card } = await openCard(event(HEARING));
+    expect(card()!.querySelector("[data-repeat]")).toBeNull();
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    // Wednesday, Dec 16: a series that leaves its weekday to the start says Wednesday.
+    const weekly = await openCard(event({ ...HEARING, seriesId: "e1", occurrence: HEARING.startsAt, repeat: "FREQ=WEEKLY" }));
+    expect(weekly.card()!.querySelector("[data-repeat]")!.textContent).toBe("Weekly on Wednesday");
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    const custom = await openCard(event({ ...HEARING, seriesId: "e1", occurrence: HEARING.startsAt, repeat: "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=6" }));
+    expect(custom.card()!.querySelector("[data-repeat]")!.textContent).toBe("Every 2 weeks on Monday and Wednesday, 6 times");
   });
 
   it("closes on Esc and gives focus back to the event", async () => {

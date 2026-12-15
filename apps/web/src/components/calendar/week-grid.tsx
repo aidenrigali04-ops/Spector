@@ -30,6 +30,7 @@ import { Checkbox } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { BusyBlock, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { calendarColor, KIND } from "./kinds";
+import { eventKey } from "./occurrence";
 import type { Draft } from "./quick-create";
 
 /*
@@ -362,7 +363,7 @@ export function WeekGrid({
                       timeZone={timeZone}
                       // One part of an event over midnight doesn't drag; its editor moves it.
                       movable={Boolean(onMove && canMove?.(event)) && !placed.continuesBefore && !placed.continuesAfter}
-                      moving={moving?.event.id === event.id}
+                      moving={moving ? eventKey(moving.event) === eventKey(event) : false}
                       onGrab={grab}
                       onOpen={(ev, from) => {
                         if (dragged.current) {
@@ -417,7 +418,7 @@ interface TimedItem {
 
 function timedItems(items: WeekItems): TimedItem[] {
   return [
-    ...items.events.filter((e) => !e.allDay && e.startsAt && e.endsAt).map((e) => ({ id: `e:${e.id}`, startsAt: e.startsAt!, endsAt: e.endsAt!, event: e })),
+    ...items.events.filter((e) => !e.allDay && e.startsAt && e.endsAt).map((e) => ({ id: `e:${eventKey(e)}`, startsAt: e.startsAt!, endsAt: e.endsAt!, event: e })),
     ...items.busy.filter((b) => !b.allDay && b.startsAt && b.endsAt).map((b) => ({ id: `b:${b.key}`, startsAt: b.startsAt!, endsAt: b.endsAt!, busy: b })),
   ];
 }
@@ -487,6 +488,7 @@ function EventBlock({
     <button
       type="button"
       data-event-id={event.id}
+      data-event-key={eventKey(event)}
       data-done={done || undefined}
       data-declined={declined || undefined}
       data-unanswered={unanswered || undefined}
@@ -612,7 +614,7 @@ function AllDayRow({
 }) {
   const entries: AllDayEntry[] = items
     ? [
-        ...items.events.filter((e) => e.allDay).map((e): AllDayEntry => ({ id: `e:${e.id}`, startDate: e.startDate!, endDate: e.endDate!, type: "event", event: e })),
+        ...items.events.filter((e) => e.allDay).map((e): AllDayEntry => ({ id: `e:${eventKey(e)}`, startDate: e.startDate!, endDate: e.endDate!, type: "event", event: e })),
         ...items.busy.filter((b) => b.allDay).map((b): AllDayEntry => ({ id: `b:${b.key}`, startDate: b.startDate!, endDate: b.endDate!, type: "busy", busy: b })),
         ...items.tasks.map((t): AllDayEntry => {
           const day = zonedParts(new Date(t.dueAt), timeZone).date;
@@ -674,6 +676,7 @@ function AllDayRow({
               key={p.id}
               type="button"
               data-event-id={entry.event.id}
+              data-event-key={eventKey(entry.event)}
               data-done={done || undefined}
               data-declined={declined || undefined}
               data-unanswered={unanswered || undefined}

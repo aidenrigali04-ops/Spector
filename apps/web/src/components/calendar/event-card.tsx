@@ -2,10 +2,12 @@
 
 import {
   countSentence,
+  describeRepeat,
   dueIn,
   eventWhen,
   guestSummary,
   MAX_GUEST_NOTE,
+  parseRule,
   responseLabel,
   shortDate,
   timeRange,
@@ -27,6 +29,7 @@ import {
   Lock,
   MapPin,
   Pencil,
+  Repeat,
   RotateCcw,
   Scale,
   Trash2,
@@ -289,6 +292,7 @@ function EventBody({
   const { openRecord } = useShell();
   const kind = KIND[event.kind];
   const ownZone = otherZoneTimes(event, timeZone);
+  const repeats = repeatLine(event);
   const details = DETAILS.filter((d) => event[d.key]);
   const records: ContextRef[] = [
     ...(event.matter ? [{ kind: "matter" as const, id: event.matter.id, label: event.matter.name }] : []),
@@ -306,6 +310,12 @@ function EventBody({
         {ownZone ? (
           <p className="text-muted tabular-nums" data-other-zone>
             {ownZone}
+          </p>
+        ) : null}
+        {repeats ? (
+          <p className="mt-0.5 flex items-center gap-1.5 text-ink-2" data-repeat>
+            <Repeat aria-hidden className="size-3.5 shrink-0 text-icon" />
+            {repeats}
           </p>
         ) : null}
         {event.deadline ? <DeadlineStatus event={event} timeZone={timeZone} today={today} viewerId={viewerId} /> : null}
@@ -619,4 +629,14 @@ function otherZoneTimes(event: WeekEvent, timeZone: string): string | null {
   if (event.allDay || !event.startsAt || !event.endsAt || event.timeZone === timeZone) return null;
   const theirs = timeRange(event.startsAt, event.endsAt, event.timeZone);
   return theirs === timeRange(event.startsAt, event.endsAt, timeZone) ? null : `${theirs} ${zoneCity(event.timeZone)}`;
+}
+
+/** How a repeating event repeats ("Weekly on Tuesday"), read from the day its occurrence was due; null for one that doesn't. */
+function repeatLine(event: WeekEvent): string | null {
+  const rule = event.repeat ? parseRule(event.repeat) : null;
+  if (!rule) return null;
+  const key = event.occurrence ?? event.startsAt ?? event.startDate;
+  if (!key) return null;
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : zonedParts(new Date(key), event.timeZone).date;
+  return describeRepeat(rule, day);
 }

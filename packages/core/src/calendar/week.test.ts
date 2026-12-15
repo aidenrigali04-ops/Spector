@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openEventOf, parseCalendarQuery } from "./query";
+import { openEventOf, openOccurrenceOf, parseCalendarQuery } from "./query";
 import { addDays, nowLine, rangeFor, shiftWeek, snapMinutes, weekDays, weekLabel } from "./week";
 
 const NY = "America/New_York";
@@ -22,6 +22,12 @@ describe("parseCalendarQuery", () => {
     for (const event of [undefined, "", "d1", "5df98d68-5fe1-4223-bb43-d345906442a4'] [x", ["5df98d68-5fe1-4223-bb43-d345906442a4"]]) {
       expect(openEventOf({ event })).toBeNull();
     }
+  });
+
+  it("reads the occurrence of a repeating event the address names (`?at=`), as an instant or a date", () => {
+    expect(openOccurrenceOf({ at: "2026-12-22T15:00:00.000Z" })).toBe("2026-12-22T15:00:00.000Z");
+    expect(openOccurrenceOf({ at: "2026-12-22" })).toBe("2026-12-22");
+    for (const at of [undefined, "", "2026-12-22T15:00:00Z", "2026-02-30", "tomorrow", ["2026-12-22"]]) expect(openOccurrenceOf({ at })).toBeNull();
   });
 
   it("takes Feb 29 in a leap year", () => {

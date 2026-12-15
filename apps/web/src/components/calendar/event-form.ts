@@ -1,4 +1,18 @@
-import { addDays, countFrom, DEFAULT_DECLINE_NOTE, EVENT_KINDS, isCalendarDate, MAX_GUESTS, zonedParts, zonedTime, type EventInput, type EventKind } from "@spector/core";
+import {
+  addDays,
+  countFrom,
+  DEFAULT_DECLINE_NOTE,
+  EVENT_KINDS,
+  followDay,
+  isCalendarDate,
+  MAX_GUESTS,
+  parseRule,
+  ruleText,
+  zonedParts,
+  zonedTime,
+  type EventInput,
+  type EventKind,
+} from "@spector/core";
 import type { EditableEvent } from "@/server/calendar/event";
 import type { Guest, Named } from "@/server/calendar/week";
 
@@ -191,10 +205,19 @@ export function inputOf(f: EventForm): RawEventInput {
 }
 
 /**
- * The form with a new start, the end moved with it so the event keeps its length. A start cleared on its way to a new
- * value (the hour backspaced, then retyped) measures the length from the start it last had.
+ * The form with a new start, the end moved with it so the event keeps its length, and its repeat with it ("Weekly on
+ * Tuesday" follows the start to Wednesday). A start cleared on its way to a new value (the hour backspaced, then
+ * retyped) measures the length from the start it last had.
  */
 export function withStart(f: EventForm, day: string, time: string): EventForm {
+  const moved = moveStart(f, day, time);
+  const from = isCalendarDate(f.startDay) ? f.startDay : f.lastStart?.day;
+  const rule = f.recurrence ? parseRule(f.recurrence) : null;
+  if (!rule || !from || !isCalendarDate(moved.startDay) || from === moved.startDay) return moved;
+  return { ...moved, recurrence: ruleText(followDay(rule, from, moved.startDay)) };
+}
+
+function moveStart(f: EventForm, day: string, time: string): EventForm {
   const whole = (d: string, t: string) => isCalendarDate(d) && (f.allDay || CLOCK.test(t));
   const from = whole(f.startDay, f.startTime) ? { day: f.startDay, time: f.startTime } : f.lastStart;
   if (!whole(day, time)) return { ...f, startDay: day, ...(f.allDay ? {} : { startTime: time }), lastStart: from };
@@ -284,5 +307,6 @@ export function newEvent(
     seriesId: null,
     occurrence: null,
     repeat: null,
+    firstOccurrence: false,
   };
 }
