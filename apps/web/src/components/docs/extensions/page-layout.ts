@@ -273,7 +273,9 @@ function apply(tr: Transaction, value: PageLayoutState, newState: EditorState): 
     const geometry = meta.geometry;
     if (!geometry) return NONE;
     // Another page or zoom: laid out again, the gaps drawn now kept until the new ones replace them.
-    return { ...next, geometry, todo: everything };
+    // It's no change at the caret, so the desk stays where it is: a header may be growing on a page
+    // far from the text last typed.
+    return { ...next, geometry, todo: everything, follow: false };
   }
   if ("relayout" in meta) return next.geometry ? { ...next, todo: everything } : next;
   return { ...next, ...meta.laidOut, follow: false };

@@ -111,6 +111,16 @@ async function clickMargin(
   await page.mouse.click((r.left + r.right) / 2, y, { clickCount: clicks });
 }
 
+const scrollTop = (page: Page) =>
+  page.locator("[data-doc-desk]").evaluate((desk) => Math.round(desk.scrollTop));
+
+/** Where page `i`'s text starts, from its top edge. */
+async function textTop(page: Page, i: number) {
+  const sheet = (await rect(sheets(page).nth(i))).top;
+  if (i === 0) return (await rect(body(page).locator("p").first())).top - sheet;
+  return (await rect(gaps(page).nth(i - 1))).bottom - sheet;
+}
+
 /** Insert > a submenu > an item. */
 async function insert(page: Page, submenu: string, item: string) {
   await page
@@ -354,14 +364,9 @@ test.describe("headers and footers, as Dana Okafor", () => {
       }),
     );
     await openDocument(page, id);
-    const textTop = async (i: number) => {
-      const sheet = (await rect(sheets(page).nth(i))).top;
-      if (i === 0) return (await rect(body(page).locator("p").first())).top - sheet;
-      return (await rect(gaps(page).nth(i - 1))).bottom - sheet;
-    };
-    expect(await textTop(0)).toBeCloseTo(TEXT_TOP, 0);
-    expect(await textTop(1)).toBeCloseTo(EDGE + lines.length * LINE, 0);
-    expect(await textTop(2)).toBeCloseTo(EDGE + lines.length * LINE, 0);
+    expect(await textTop(page, 0)).toBeCloseTo(TEXT_TOP, 0);
+    expect(await textTop(page, 1)).toBeCloseTo(EDGE + lines.length * LINE, 0);
+    expect(await textTop(page, 2)).toBeCloseTo(EDGE + lines.length * LINE, 0);
     // The header is above the text, none of it behind.
     const drawnAt = await rect(sheets(page).nth(1).locator("[data-page-header]"));
     expect(drawnAt.bottom).toBeLessThanOrEqual((await rect(gaps(page).first())).bottom + 0.5);
@@ -370,7 +375,33 @@ test.describe("headers and footers, as Dana Okafor", () => {
     await clickMargin(page, 1, "header");
     await page.getByRole("button", { name: "Remove header" }).click();
     await laidOut(page);
-    await expect.poll(() => textTop(1)).toBeCloseTo(TEXT_TOP, 0);
+    await expect.poll(() => textTop(page, 1)).toBeCloseTo(TEXT_TOP, 0);
+  });
+
+  test("a header that grows leaves the page where it is, whatever was typed in the text before", async ({
+    page,
+  }) => {
+    const id = await make("grows", doc(filler(60)));
+    await openDocument(page, id);
+    // Typing on page 3 that moves no page.
+    await body(page).locator("p", { hasText: "Filler 55." }).click();
+    await page.keyboard.press(LINE_END);
+    await page.keyboard.type(" More");
+    await saved(page);
+    await laidOut(page);
+
+    await clickMargin(page, 0, "header");
+    const header = editing(page, "Header, page 1");
+    await expect(header).toBeFocused();
+    await page.keyboard.type("Marrow & Lisle LLP");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("400 Harbor Street");
+    const before = await scrollTop(page);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => textTop(page, 0)).toBeCloseTo(EDGE + 3 * LINE, 0);
+    await laidOut(page);
+    expect(await scrollTop(page)).toBe(before);
+    await expect(header).toBeFocused();
   });
 
   test("Pageless and a narrow window have none, and Insert says so", async ({ page }) => {

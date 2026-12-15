@@ -28,7 +28,7 @@ import {
   sendHeaderFooter,
 } from "./extensions/header-footer";
 import { HEADER_EXTENSIONS } from "./extensions/header-schema";
-import { PageLayout, pageLayoutOf, setPageGeometry } from "./extensions/page-layout";
+import { PageLayout, pageLayoutKey, pageLayoutOf, setPageGeometry } from "./extensions/page-layout";
 import { headerFooterAt } from "./header-footer";
 
 /*
@@ -301,6 +301,25 @@ describe("the pages drawn", () => {
     expect(laidOut).not.toHaveBeenCalled();
     expect(pagesDone).toHaveBeenCalledTimes(1);
     expect(pagesDone).toHaveReturnedWith({ pages: 1, done: true });
+  });
+});
+
+describe("the caret followed as pages move it", () => {
+  it("isn't, when it's a header that changed the pages", () => {
+    const editor = open(doc(p(text("One."))));
+    const geometry = (top: number) => ({
+      textHeight: 960 - top,
+      gap: 108 + top,
+      first: { textHeight: 960 - top, gap: 108 + top },
+      textWidth: 624,
+      scale: 1,
+    });
+    const follows = () => pageLayoutKey.getState(editor.state)?.follow;
+    setPageGeometry(editor, geometry(96));
+    editor.view.dispatch(editor.state.tr.insertText("More. ", 1).scrollIntoView());
+    expect(follows()).toBe(true);
+    setPageGeometry(editor, geometry(120));
+    expect(follows()).toBe(false);
   });
 });
 
