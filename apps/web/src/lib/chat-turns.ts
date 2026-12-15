@@ -1,4 +1,4 @@
-import { ChatAnswer, isGeneralAnswer, RecallSource, RunMode, type AnswerField, type ChatEvent, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
+import { ChatAnswer, isGeneralAnswer, RecallSource, RunMode, type AnswerField, type ChatEvent, type CheckResult, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
 import { parseChatLine, STREAM_ERROR_COPY } from "./chat-stream-client";
 
 /**
@@ -11,6 +11,8 @@ import { parseChatLine, STREAM_ERROR_COPY } from "./chat-stream-client";
 export interface SourceState {
   citation: CitationView | null;
   quote: QuoteResult | null;
+  /** A record quote's support review; null when it couldn't finish. */
+  support?: CheckResult | null;
 }
 
 export interface Mention {
@@ -122,7 +124,11 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
           ...reply,
           sources: {
             ...reply.sources,
-            [sourceKey(e.item, e.index)]: { citation: e.citation ? scoped(reply.messageId, e.citation) : null, quote: e.quote },
+            [sourceKey(e.item, e.index)]: {
+              citation: e.citation ? scoped(reply.messageId, e.citation) : null,
+              quote: e.quote,
+              ...(e.support !== undefined ? { support: e.support } : {}),
+            },
           },
         },
       };

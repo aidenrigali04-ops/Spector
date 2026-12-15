@@ -1,0 +1,1123 @@
+{
+  "promptVersion": "2026-12-14.1",
+  "recordedAt": "2026-12-14T20:42:10.313Z",
+  "usd": 0.5842,
+  "calls": [
+    {
+      "caseId": "support-ems-complaint",
+      "stage": "support auditor",
+      "key": "2cd343611519980fe8826aee806b888e9ef5f71b4f7db291e9d1f6b456981a41",
+      "data": {
+        "claimId": "support-ems-complaint",
+        "verdict": "supported",
+        "supportingQuote": "Complains of neck and lower back pain.",
+        "reason": "The EMS run report passage states the patient complains of neck and lower back pain, which matches the statement directly."
+      },
+      "usage": {
+        "inputTokens": 231,
+        "outputTokens": 86,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ems-complaint-changed",
+      "stage": "support auditor",
+      "key": "408aab4d12c8591c48a3ed23b7b3a818f25f17585ec1142f6f9f110ac1c394ba",
+      "data": {
+        "claimId": "support-ems-complaint-changed",
+        "verdict": "unsupported",
+        "supportingQuote": "",
+        "reason": "The cited passage records complaints of neck and lower back pain and does not mention shoulder pain. Neck and lower back are different body areas, so the statement is not supported."
+      },
+      "usage": {
+        "inputTokens": 235,
+        "outputTokens": 97,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ems-complaint-changed",
+      "stage": "support tie-breaker",
+      "key": "a966240af0c47273a875a6925dadf0a099980157ec9ec7cb7942a50efc6468dd",
+      "data": {
+        "claimId": "support-ems-complaint-changed",
+        "verdict": "unsupported",
+        "supportingQuote": "",
+        "reason": "The cited passage records complaints of neck and lower back pain and does not mention the shoulder. It does not say shoulder pain was denied, so it does not contradict the statement, but it gives no support for it."
+      },
+      "usage": {
+        "inputTokens": 235,
+        "outputTokens": 632,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ems-gcs-elsewhere",
+      "stage": "support auditor",
+      "key": "a069e3e14541ecea31edb84e9f6b778fa8a36972a06a89273e440db957f1eee0",
+      "data": {
+        "claimId": "support-ems-gcs-elsewhere",
+        "verdict": "unsupported",
+        "supportingQuote": "",
+        "reason": "The cited passage only describes the patient's position, restraint, and airbag deployment and says nothing about GCS. The GCS 15 entry appears elsewhere on the page, outside the cited passage, so it cannot count as support."
+      },
+      "usage": {
+        "inputTokens": 251,
+        "outputTokens": 120,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ems-gcs-elsewhere",
+      "stage": "support tie-breaker",
+      "key": "22e070f348167d1885e2645602093ccde505aab9b6531e34de7b78d711ba03b0",
+      "data": {
+        "claimId": "support-ems-gcs-elsewhere",
+        "verdict": "unsupported",
+        "supportingQuote": "",
+        "reason": "The cited passage only describes the patient's position, restraint and airbag deployment, and says nothing about GCS. The 'GCS 15' entry appears in a different line on the same page, so the citation should point to that line instead."
+      },
+      "usage": {
+        "inputTokens": 251,
+        "outputTokens": 376,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ems-restrained",
+      "stage": "support auditor",
+      "key": "9c34f6feb913762190b6f9b36a2ebd567b70c2c90532dd1b075e0854785cd723",
+      "data": {
+        "claimId": "support-ems-restrained",
+        "verdict": "supported",
+        "supportingQuote": "Patient found seated in the driver's seat, restrained, airbag deployed.",
+        "reason": "The passage states the patient was seated in the driver's seat, restrained, with the airbag deployed. 'Restrained' fits the statement's 'wearing a seat belt', though the passage does not name the seat belt specifically."
+      },
+      "usage": {
+        "inputTokens": 259,
+        "outputTokens": 136,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ems-restrained-changed",
+      "stage": "support auditor",
+      "key": "366879cf9fd2480009ccca0865f9fb7e7d6c3378909426d2c7acbad1daa5db57",
+      "data": {
+        "claimId": "support-ems-restrained-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The passage says the patient was found in the driver's seat 'restrained' with the airbag deployed, while the statement says the patient was not wearing a seat belt. The seat position and airbag facts match, but the restraint status is the opposite of what the record states."
+      },
+      "usage": {
+        "inputTokens": 266,
+        "outputTokens": 124,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ems-restrained-changed",
+      "stage": "support tie-breaker",
+      "key": "c5555457d837c8b29f74140ccb5399e31540549f58ad0a962eb95199cb5d25c8",
+      "data": {
+        "claimId": "support-ems-restrained-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The EMS report says the patient was found 'restrained,' which is the opposite of the statement's claim that the patient was not wearing a seat belt. The driver's-seat position and the deployed airbag match the record, but the restraint status is reversed."
+      },
+      "usage": {
+        "inputTokens": 266,
+        "outputTokens": 1671,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ems-transport",
+      "stage": "support auditor",
+      "key": "98f642be8530c3685f8083b17e1d845457783c4d92d212d9425c8f473c61f157",
+      "data": {
+        "claimId": "support-ems-transport",
+        "verdict": "supported",
+        "supportingQuote": "Transported to St. Mary's Emergency Department without lights or sirens.",
+        "reason": "The cited passage states that transport was to St. Mary's Emergency Department without lights or sirens, which matches the statement. The passage does not name the patient, but the page context shows it is the patient's EMS run report."
+      },
+      "usage": {
+        "inputTokens": 252,
+        "outputTokens": 129,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ems-transport-changed",
+      "stage": "support auditor",
+      "key": "2e6e6a1bb8f1846c05c78d9fda6a2720725d17a9ce11e521c8c053db33a3a155",
+      "data": {
+        "claimId": "support-ems-transport-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage says the patient was transported to St. Mary's Emergency Department without lights or sirens, which is the opposite of the statement that transport was with lights and sirens."
+      },
+      "usage": {
+        "inputTokens": 258,
+        "outputTokens": 99,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ems-transport-changed",
+      "stage": "support tie-breaker",
+      "key": "7f1c71a2c9d7aa60dbb2f42e17d2394a421952aa4f76d04fd4169c0bf2d9c277",
+      "data": {
+        "claimId": "support-ems-transport-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The EMS run report confirms transport to St. Mary's Emergency Department but states it was without lights or sirens, the opposite of the statement's claim of transport with lights and sirens."
+      },
+      "usage": {
+        "inputTokens": 258,
+        "outputTokens": 375,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-complaint",
+      "stage": "support auditor",
+      "key": "955c516a90c0dfcc560448f7c4a68ffbd9bda04754cce80df790e4b254818493",
+      "data": {
+        "claimId": "support-er-complaint",
+        "verdict": "supported",
+        "supportingQuote": "Chief complaint: lower back pain after a rear-end collision.",
+        "reason": "The cited passage states the chief complaint as lower back pain after a rear-end collision, which matches the statement in substance and wording."
+      },
+      "usage": {
+        "inputTokens": 254,
+        "outputTokens": 100,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-complaint-changed",
+      "stage": "support auditor",
+      "key": "60cae5455df1f5b4f0223a7ab4617b35fce7c60f43e74007bac30b9a2b8c2828",
+      "data": {
+        "claimId": "support-er-complaint-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage records the chief complaint as lower back pain after a rear-end collision, not neck pain. Only the rear-end collision detail matches the statement, and the body region is different."
+      },
+      "usage": {
+        "inputTokens": 259,
+        "outputTokens": 101,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-complaint-changed",
+      "stage": "support tie-breaker",
+      "key": "bade253f691e11d1b2a48d92a30644858da06e9f3154cc4221fc42b4f42a033d",
+      "data": {
+        "claimId": "support-er-complaint-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage records the chief complaint as lower back pain after a rear-end collision, not neck pain. Only the rear-end collision detail matches, and the passage does not mention neck pain."
+      },
+      "usage": {
+        "inputTokens": 259,
+        "outputTokens": 809,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-followup",
+      "stage": "support auditor",
+      "key": "50590efc909c09daead53128c4c8a9c55e23a2e93f5e113f82357d3a619f17f9",
+      "data": {
+        "claimId": "support-er-followup",
+        "verdict": "supported",
+        "supportingQuote": "instructions to follow up with orthopedics in one week",
+        "reason": "The cited passage states that instructions were given to follow up with orthopedics in one week, which matches the statement that the patient was told to do so."
+      },
+      "usage": {
+        "inputTokens": 245,
+        "outputTokens": 96,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-followup-changed",
+      "stage": "support auditor",
+      "key": "f575cfdfa42fddbe914f4a8f92a86dfacbb700571a9e0fdfdc6390e53366f3cd",
+      "data": {
+        "claimId": "support-er-followup-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage says the patient was instructed to follow up with orthopedics in one week, not one month, so it contradicts the stated timeframe."
+      },
+      "usage": {
+        "inputTokens": 251,
+        "outputTokens": 88,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-followup-changed",
+      "stage": "support tie-breaker",
+      "key": "3ce4b760260896c8c18816323f876130e6fe4bda41c311c3d8102384595dafdc",
+      "data": {
+        "claimId": "support-er-followup-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage says the patient was told to follow up with orthopedics in one week, not one month. The record supports the orthopedics referral but conflicts with the timeframe the statement gives."
+      },
+      "usage": {
+        "inputTokens": 251,
+        "outputTokens": 909,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-loc",
+      "stage": "support auditor",
+      "key": "1ba9dd0c67a006c87e0cbd1857a5bb362bbd35a2f2e7940102f404df78d64cdc",
+      "data": {
+        "claimId": "support-er-loc",
+        "verdict": "supported",
+        "supportingQuote": "No loss of consciousness.",
+        "reason": "The cited passage states there was no loss of consciousness, which matches the statement that the patient did not lose consciousness. The page context shows this is a patient report in the 03/03/2026 ED note, but the passage itself fits the statement."
+      },
+      "usage": {
+        "inputTokens": 231,
+        "outputTokens": 120,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-loc-changed",
+      "stage": "support auditor",
+      "key": "f74e1bfaf798a36ad650f3fb57eed87f554dc98bf4bce869ae9610c309d66a50",
+      "data": {
+        "claimId": "support-er-loc-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage states \"No loss of consciousness,\" which is the opposite of the statement that the patient lost consciousness."
+      },
+      "usage": {
+        "inputTokens": 235,
+        "outputTokens": 83,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-loc-changed",
+      "stage": "support tie-breaker",
+      "key": "7f623f44ee205a55ac879a0019c98440c4cc7aad8cdb6ef5d8ea0a6e63a0e420",
+      "data": {
+        "claimId": "support-er-loc-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage from the 03/03/2026 emergency department note says the opposite: it records no loss of consciousness. It contradicts the statement that the patient lost consciousness."
+      },
+      "usage": {
+        "inputTokens": 235,
+        "outputTokens": 267,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-meds-elsewhere",
+      "stage": "support auditor",
+      "key": "4c82aecf87da548ac3fbef001a01c53f36ebcb8ec0eba426ef8b5725c2429d50",
+      "data": {
+        "claimId": "support-er-meds-elsewhere",
+        "verdict": "unsupported",
+        "supportingQuote": "",
+        "reason": "The cited passage only records the chief complaint (lower back pain after a rear-end collision) and says nothing about discharge or ibuprofen. The discharge with ibuprofen 600 mg appears elsewhere on the page, but support outside the cited passage does not count."
+      },
+      "usage": {
+        "inputTokens": 263,
+        "outputTokens": 131,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-meds-elsewhere",
+      "stage": "support tie-breaker",
+      "key": "0b2d5d3806651667803f671c62fbb4fb1dd61d0c012228b9759f0d802f2eb4e6",
+      "data": {
+        "claimId": "support-er-meds-elsewhere",
+        "verdict": "unsupported",
+        "supportingQuote": "",
+        "reason": "The cited passage records only the chief complaint of lower back pain after a rear-end collision and says nothing about discharge or medication. The discharge with ibuprofen 600 mg appears in a different line on the same page, outside the quoted passage, so it does not count; the citation should point to that line instead."
+      },
+      "usage": {
+        "inputTokens": 263,
+        "outputTokens": 381,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-radiating",
+      "stage": "support auditor",
+      "key": "f3c0ace1803a98affc479b9f0ce387b9f88f0071fd4b1621b35ce86b2f389494",
+      "data": {
+        "claimId": "support-er-radiating",
+        "verdict": "supported",
+        "supportingQuote": "Patient reports pain 7/10 radiating to the left leg.",
+        "reason": "The cited passage states the patient reported pain of 7/10 radiating to the left leg, which matches the statement's content (7 out of 10 is the same as 7/10)."
+      },
+      "usage": {
+        "inputTokens": 258,
+        "outputTokens": 114,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-radiating-changed",
+      "stage": "support auditor",
+      "key": "1b8f41332b8011f11295a71602cf4ba1d273ab7f429554902b7a76e569d37ff7",
+      "data": {
+        "claimId": "support-er-radiating-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage records pain of 7/10 radiating to the left leg, while the statement says the right leg. The pain score matches, but the side of radiation is the opposite."
+      },
+      "usage": {
+        "inputTokens": 264,
+        "outputTokens": 97,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-er-radiating-changed",
+      "stage": "support tie-breaker",
+      "key": "38e232ea4d0b4b0746700e2db1d48cc67938238ee5610553ab18a7c38b267826",
+      "data": {
+        "claimId": "support-er-radiating-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage records pain of 7/10 radiating to the left leg, not the right leg. The pain score matches, but the record contradicts the side of radiation stated."
+      },
+      "usage": {
+        "inputTokens": 264,
+        "outputTokens": 858,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-esi-complications-elsewhere",
+      "stage": "support auditor",
+      "key": "cc356757fbc93e35c3506dfa77d13661790e6b5b46c9c9e7ce2760e32900fcfc",
+      "data": {
+        "claimId": "support-esi-complications-elsewhere",
+        "verdict": "unsupported",
+        "supportingQuote": "",
+        "reason": "The cited passage reports only 50% pain relief at 30 minutes and says nothing about complications. The \"No complications\" language appears elsewhere on the page, outside the cited passage, so it cannot count as support."
+      },
+      "usage": {
+        "inputTokens": 225,
+        "outputTokens": 115,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-esi-complications-elsewhere",
+      "stage": "support tie-breaker",
+      "key": "5045441e167a053a887cefc50c615507ed8aae236dad102d25784a96f82020da",
+      "data": {
+        "claimId": "support-esi-complications-elsewhere",
+        "verdict": "unsupported",
+        "supportingQuote": "",
+        "reason": "The cited passage reports only 50% pain relief at 30 minutes and says nothing about complications. The page does say \"No complications\" in the sentence just before it, but that text is outside the cited passage, so the answer should cite that line instead."
+      },
+      "usage": {
+        "inputTokens": 225,
+        "outputTokens": 350,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-esi-relief",
+      "stage": "support auditor",
+      "key": "f703b3bdd8b6541efdbb133a144de96b207349e14045beba1f7607c56c928487",
+      "data": {
+        "claimId": "support-esi-relief",
+        "verdict": "supported",
+        "supportingQuote": "Patient reported 50% pain relief at 30 minutes.",
+        "reason": "The passage records 50% pain relief reported at 30 minutes. The surrounding procedure note is about the injection, so the 30-minute mark reads as post-injection, which fits the statement."
+      },
+      "usage": {
+        "inputTokens": 229,
+        "outputTokens": 360,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-esi-relief-changed",
+      "stage": "support auditor",
+      "key": "04d90c5469a13892ef0e6f60bcc7cefc0de470f0163732a784f366a3c8b4b86e",
+      "data": {
+        "claimId": "support-esi-relief-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage records 50% pain relief at 30 minutes, not 90%, so it conflicts with the statement's figure for the same time point."
+      },
+      "usage": {
+        "inputTokens": 235,
+        "outputTokens": 89,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-esi-relief-changed",
+      "stage": "support tie-breaker",
+      "key": "5fad78ef7533904263845fe102236198bdecd5414ea95481332b797a55564851",
+      "data": {
+        "claimId": "support-esi-relief-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage records 50% pain relief at 30 minutes, not 90%. The record states a specific figure for the same time point that conflicts with the statement."
+      },
+      "usage": {
+        "inputTokens": 235,
+        "outputTokens": 725,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-mri-ddd",
+      "stage": "support auditor",
+      "key": "9ad6d7aa445218870bdee68e69f9efaf8412f03179b88214a0fd5c7094ec8827",
+      "data": {
+        "claimId": "support-mri-ddd",
+        "verdict": "supported",
+        "supportingQuote": "Mild degenerative disc disease at L5-S1.",
+        "reason": "The cited passage states a finding of mild degenerative disc disease at L5-S1, and the page context identifies it as an impression from the lumbar MRI dated 03/28/2026, matching the statement."
+      },
+      "usage": {
+        "inputTokens": 246,
+        "outputTokens": 122,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-mri-ddd-changed",
+      "stage": "support auditor",
+      "key": "3f5ecd0037e11397f437ea34fd318c49603cc6e84b49adf33e360d6dcce56014",
+      "data": {
+        "claimId": "support-mri-ddd-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage describes the L5-S1 degenerative disc disease as \"Mild,\" while the statement says \"severe.\" The statement reverses the severity the MRI reported."
+      },
+      "usage": {
+        "inputTokens": 252,
+        "outputTokens": 104,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-mri-ddd-changed",
+      "stage": "support tie-breaker",
+      "key": "671b2f166ed93acd0ed41c911e10eaf017dfe516a1c1242c5f59e4962d3757ab",
+      "data": {
+        "claimId": "support-mri-ddd-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited impression calls the L5-S1 degenerative disc disease mild, which is the opposite of the severe finding in the statement. The level and condition match, but the record directly conflicts with the stated severity."
+      },
+      "usage": {
+        "inputTokens": 252,
+        "outputTokens": 630,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-mri-fracture",
+      "stage": "support auditor",
+      "key": "fbfa043af01dc18fe84a6c91c02b9f6824b86b4b733e805fbfd3c9e76feb4fd7",
+      "data": {
+        "claimId": "support-mri-fracture",
+        "verdict": "supported",
+        "supportingQuote": "No fracture.",
+        "reason": "The cited passage states \"No fracture.\" and the page context shows it is item 2 of the impression for the lumbar MRI dated 03/28/2026, so it fits the statement that the MRI showed no fracture."
+      },
+      "usage": {
+        "inputTokens": 221,
+        "outputTokens": 114,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-mri-fracture-changed",
+      "stage": "support auditor",
+      "key": "3d762f35b5bd38a27d6cc40234f960e8e6a6ca8b808623ccc0957efb2d1d1311",
+      "data": {
+        "claimId": "support-mri-fracture-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The statement says the MRI showed a compression fracture, but the cited passage reads \"No fracture,\" which is the opposite finding."
+      },
+      "usage": {
+        "inputTokens": 229,
+        "outputTokens": 88,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-mri-fracture-changed",
+      "stage": "support tie-breaker",
+      "key": "2354ae80762c27d9b8a8215362d316af11384989ef08f6c294ca9821573a5c15",
+      "data": {
+        "claimId": "support-mri-fracture-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage, item 2 of the impression for the 03/28/2026 lumbar MRI, states \"No fracture.\" That is the opposite of the statement that the MRI showed a compression fracture."
+      },
+      "usage": {
+        "inputTokens": 229,
+        "outputTokens": 262,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-mri-level",
+      "stage": "support auditor",
+      "key": "d758fd761b93e7483c42d750b6a55583e8d4ce7d523a154e380439185c75f7a0",
+      "data": {
+        "claimId": "support-mri-level",
+        "verdict": "supported",
+        "supportingQuote": "Left paracentral disc herniation at L4-L5 contacting the descending left L5 nerve root.",
+        "reason": "The passage reports a left paracentral disc herniation at L4-L5 contacting the descending left L5 nerve root, which matches the statement's finding, level, and side. \"Touching\" is a fair equivalent of \"contacting.\""
+      },
+      "usage": {
+        "inputTokens": 267,
+        "outputTokens": 148,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-mri-level-changed",
+      "stage": "support auditor",
+      "key": "38f1bf7af262acc73d1edd110812e7c459506a17c6a14b568c39260968b08f7f",
+      "data": {
+        "claimId": "support-mri-level-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The passage places the left paracentral herniation at L4-L5, not C5-C6, and the page identifies this as a lumbar MRI. It matches the statement only on the side, disc finding, and left L5 nerve root, but the stated spinal level is wrong."
+      },
+      "usage": {
+        "inputTokens": 273,
+        "outputTokens": 126,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-mri-level-changed",
+      "stage": "support tie-breaker",
+      "key": "a3fb293c89fb8c9fe64bdfc74c2e289ed38f15792f80ff0fee9db6bc73050a86",
+      "data": {
+        "claimId": "support-mri-level-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited impression places the left paracentral disc herniation contacting the descending left L5 nerve root at L4-L5, not C5-C6, and the page identifies the study as a lumbar MRI. The side, type of herniation and nerve-root contact match, but the spinal level in the statement conflicts with the record."
+      },
+      "usage": {
+        "inputTokens": 273,
+        "outputTokens": 2451,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ortho-offwork-elsewhere",
+      "stage": "support auditor",
+      "key": "6a4d87072202a01f7fedd7f93ed343fb175e586638b4b1795c503abbe991051d",
+      "data": {
+        "claimId": "support-ortho-offwork-elsewhere",
+        "verdict": "unsupported",
+        "supportingQuote": "",
+        "reason": "The cited passage covers only the injection and physical therapy plan and says nothing about work status or a six-week reevaluation. The off-work statement appears elsewhere on the page, but support outside the cited passage does not count."
+      },
+      "usage": {
+        "inputTokens": 239,
+        "outputTokens": 117,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ortho-offwork-elsewhere",
+      "stage": "support tie-breaker",
+      "key": "dd45f692c21b9cb522da05cb5016cede0fde8cc3a6568fff3572717eaf4ee0f7",
+      "data": {
+        "claimId": "support-ortho-offwork-elsewhere",
+        "verdict": "unsupported",
+        "supportingQuote": "",
+        "reason": "The cited passage gives only the treatment plan (epidural steroid injection and twice-weekly physical therapy) and says nothing about work status. The off-work restriction is in a separate line on the same page that was not quoted, so the citation should point to that line instead."
+      },
+      "usage": {
+        "inputTokens": 239,
+        "outputTokens": 523,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ortho-plan",
+      "stage": "support auditor",
+      "key": "824208c6dede4df7a120524c35c1fdf5f3f0659e33f904a6607ef0cef365ca76",
+      "data": {
+        "claimId": "support-ortho-plan",
+        "verdict": "supported",
+        "supportingQuote": "Plan: epidural steroid injection; continue physical therapy twice weekly.",
+        "reason": "The cited passage lists the plan as an epidural steroid injection plus physical therapy twice weekly, which matches the statement. The word \"continue\" shows the therapy was already under way, but the statement does not say otherwise."
+      },
+      "usage": {
+        "inputTokens": 229,
+        "outputTokens": 261,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ortho-plan-changed",
+      "stage": "support auditor",
+      "key": "8d328455d38198e6105836348123e4d7ec1547fe5c90cac967ee032f3d7593f9",
+      "data": {
+        "claimId": "support-ortho-plan-changed",
+        "verdict": "partially_supported",
+        "supportingQuote": "Plan: epidural steroid injection; continue physical therapy twice weekly.",
+        "reason": "The passage supports the epidural steroid injection and physical therapy, but gives the frequency as twice weekly, not five times a week, so the statement misstates the therapy frequency."
+      },
+      "usage": {
+        "inputTokens": 235,
+        "outputTokens": 128,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-ortho-plan-changed",
+      "stage": "support tie-breaker",
+      "key": "82a86807bd7ee001631ebfc63774759851a8a93f50260d609d98955527abeb11",
+      "data": {
+        "claimId": "support-ortho-plan-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited plan does list an epidural steroid injection, but it says to continue physical therapy twice weekly, not five times a week. The statement misstates the therapy frequency shown in the record."
+      },
+      "usage": {
+        "inputTokens": 235,
+        "outputTokens": 1353,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pcp-denies",
+      "stage": "support auditor",
+      "key": "7429d26f4ed6372d684016ed6b62a11f7af1d301f4fd5e6b10b539040e1c2b58",
+      "data": {
+        "claimId": "support-pcp-denies",
+        "verdict": "supported",
+        "supportingQuote": "Patient denies back pain or prior back injury.",
+        "reason": "The cited passage states that the patient denies back pain or prior back injury, which matches the statement. The page context shows it comes from the 11/14/2025 annual physical, a date the statement does not give but which does not change its meaning."
+      },
+      "usage": {
+        "inputTokens": 193,
+        "outputTokens": 125,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pcp-denies-changed",
+      "stage": "support auditor",
+      "key": "f461d15e91b21d08d58ec44e5dbc79e1f81abcf4b5633b63c8dfcd3587e313cb",
+      "data": {
+        "claimId": "support-pcp-denies-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The statement says the patient reported back pain or prior back injury, but the cited passage says the patient denied both. The record states the opposite of the claim."
+      },
+      "usage": {
+        "inputTokens": 199,
+        "outputTokens": 90,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pcp-denies-changed",
+      "stage": "support tie-breaker",
+      "key": "aeb856d498391df207faf08467abd44e034a9d54abcad0173fac09a647a95206",
+      "data": {
+        "claimId": "support-pcp-denies-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage records that the patient denied back pain and any prior back injury at the 11/14/2025 annual physical. That is the opposite of the statement that the patient reported them."
+      },
+      "usage": {
+        "inputTokens": 199,
+        "outputTokens": 294,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pcp-meds",
+      "stage": "support auditor",
+      "key": "08e92ac1b566d6daa61c43064f4911b16d977fe738774c8eb28ea1c4d1ff3b4f",
+      "data": {
+        "claimId": "support-pcp-meds",
+        "verdict": "supported",
+        "supportingQuote": "Exam normal. No current medications.",
+        "reason": "The cited passage states both that the exam was normal and that there were no current medications, matching the statement. The page context shows this was the 11/14/2025 annual physical, which the statement does not limit but does not contradict."
+      },
+      "usage": {
+        "inputTokens": 189,
+        "outputTokens": 116,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pcp-meds-changed",
+      "stage": "support auditor",
+      "key": "9faf37b0321afc177873d2024398fc2555006436363a8eff7f662df5a0236fe4",
+      "data": {
+        "claimId": "support-pcp-meds-changed",
+        "verdict": "partially_supported",
+        "supportingQuote": "Exam normal.",
+        "reason": "The passage supports that the exam was normal, but it states \"No current medications,\" which contradicts the claim that the patient took daily pain medication."
+      },
+      "usage": {
+        "inputTokens": 197,
+        "outputTokens": 97,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pcp-meds-changed",
+      "stage": "support tie-breaker",
+      "key": "78f2638a30133936ecc8371bb203c9b3eb8d0b82acac2716cd1ce2b94dd7e2e2",
+      "data": {
+        "claimId": "support-pcp-meds-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The passage supports the normal exam, but it states \"No current medications,\" which is the opposite of the claim that the patient took daily pain medication. Because the medication part is directly contradicted, the statement as written cannot be relied on."
+      },
+      "usage": {
+        "inputTokens": 197,
+        "outputTokens": 1559,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pt-balance",
+      "stage": "support auditor",
+      "key": "676d6e0c8c77245d0aec9e0aed54b93407f7ec04b2380ae7ff987c8665bddb94",
+      "data": {
+        "claimId": "support-pt-balance",
+        "verdict": "supported",
+        "supportingQuote": "Paid by insurer $1,480.00. Balance due $680.00.",
+        "reason": "The cited passage states that the insurer paid $1,480.00 and that a balance of $680.00 is due, which matches the statement's amounts."
+      },
+      "usage": {
+        "inputTokens": 233,
+        "outputTokens": 107,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pt-balance-changed",
+      "stage": "support auditor",
+      "key": "a6634aef9545d4b4b9b4ce45d28de6fb74bf3be00adda4acdfa43d87d3b090e1",
+      "data": {
+        "claimId": "support-pt-balance-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage states the insurer paid $1,480.00 but gives the balance due as $680.00, not $860.00. The statement's balance figure is the reverse of the record's and conflicts with it."
+      },
+      "usage": {
+        "inputTokens": 239,
+        "outputTokens": 107,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pt-balance-changed",
+      "stage": "support tie-breaker",
+      "key": "e6b2ba10b0795974cdb1ac89793042cc0f78c7dfbe502426f558332919dd16c6",
+      "data": {
+        "claimId": "support-pt-balance-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The passage confirms the $1,480.00 insurer payment but states the balance due was $680.00, not $860.00. The statement's balance figure conflicts with the record and appears to transpose the digits."
+      },
+      "usage": {
+        "inputTokens": 239,
+        "outputTokens": 1107,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pt-visits",
+      "stage": "support auditor",
+      "key": "38cd07ee691e4fbe154d580be6a540b2382be50a4fb403d71b526837c97d9462",
+      "data": {
+        "claimId": "support-pt-visits",
+        "verdict": "supported",
+        "supportingQuote": "Dates of service 03/10/2026 to 05/28/2026, 22 visits.",
+        "reason": "The passage states the date range of service and a count of 22 visits, matching the statement. Billing records show visits billed rather than attendance, but the statement fits the passage's terms."
+      },
+      "usage": {
+        "inputTokens": 245,
+        "outputTokens": 121,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pt-visits-changed",
+      "stage": "support auditor",
+      "key": "987c0cbd17576d2027b16cc32d9813b045a62fe00d6358230b7ebc90ae619f05",
+      "data": {
+        "claimId": "support-pt-visits-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage states 22 visits for the 03/10/2026 to 05/28/2026 date range, while the statement says 32 visits. The date range matches but the visit count conflicts."
+      },
+      "usage": {
+        "inputTokens": 251,
+        "outputTokens": 103,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-pt-visits-changed",
+      "stage": "support tie-breaker",
+      "key": "85a2bc66568ea7fa10c8e220c687722ec1023b5b6e8bfa1fdf0d38fc4a890f69",
+      "data": {
+        "claimId": "support-pt-visits-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited billing passage records 22 visits for 03/10/2026 to 05/28/2026, not 32. The dates match, but the visit count conflicts with the statement."
+      },
+      "usage": {
+        "inputTokens": 251,
+        "outputTokens": 611,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-work-lifting",
+      "stage": "support auditor",
+      "key": "ab52df9d51578da3147256922f3d43a577c3a7279cafe9b4c18cd6c431d0801f",
+      "data": {
+        "claimId": "support-work-lifting",
+        "verdict": "supported",
+        "supportingQuote": "May then return with no lifting over 20 pounds.",
+        "reason": "The passage states that on return to work the patient may not lift over 20 pounds, which matches the statement that the patient could lift no more than 20 pounds."
+      },
+      "usage": {
+        "inputTokens": 183,
+        "outputTokens": 102,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-work-lifting-changed",
+      "stage": "support auditor",
+      "key": "812be77e47848b1004a715a4cd38c2dd10d6312fb2936dc5bb4597376b4309b5",
+      "data": {
+        "claimId": "support-work-lifting-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage sets the return-to-work lifting limit at 20 pounds, not 50 pounds, so the statement misstates the restriction."
+      },
+      "usage": {
+        "inputTokens": 189,
+        "outputTokens": 90,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-work-lifting-changed",
+      "stage": "support tie-breaker",
+      "key": "000295240c760f2c732d6c0cb81d7269eb5300d80974d03c83ff975bb6263ffc",
+      "data": {
+        "claimId": "support-work-lifting-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage sets the return-to-work lifting limit at 20 pounds, not 50 pounds. The statement overstates what the patient was cleared to lift."
+      },
+      "usage": {
+        "inputTokens": 189,
+        "outputTokens": 881,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-work-return",
+      "stage": "support auditor",
+      "key": "4d1cd5db7c4a8fdfc9418d9e18a235a0d3edde8f4cb692539fd542552f0afe08",
+      "data": {
+        "claimId": "support-work-return",
+        "verdict": "supported",
+        "supportingQuote": "No work until 05/14/2026.",
+        "reason": "The cited passage directly states that the patient was to have no work until 05/14/2026, which matches the statement that the patient was kept off work until that date."
+      },
+      "usage": {
+        "inputTokens": 171,
+        "outputTokens": 93,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-work-return-changed",
+      "stage": "support auditor",
+      "key": "abe13832356eced4a842312d3a0930323c98bce1099e98cf62f5bc90e612b640",
+      "data": {
+        "claimId": "support-work-return-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited passage says no work until 05/14/2026, not 06/14/2026, so the statement gives a different end date for the work restriction than the record does."
+      },
+      "usage": {
+        "inputTokens": 177,
+        "outputTokens": 89,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    },
+    {
+      "caseId": "support-work-return-changed",
+      "stage": "support tie-breaker",
+      "key": "62ae9a5e3aacdd912bb0f4f850aaa192f8d08b5522cfa37750ed8494047ef8ad",
+      "data": {
+        "claimId": "support-work-return-changed",
+        "verdict": "contradicted",
+        "supportingQuote": "",
+        "reason": "The cited 04/02/2026 work status note says no work until 05/14/2026, a month earlier than the 06/14/2026 date in the statement. Nothing in the passage extends the off-work period into June."
+      },
+      "usage": {
+        "inputTokens": 177,
+        "outputTokens": 2151,
+        "cacheReadTokens": 1846,
+        "cacheWriteTokens": 0
+      },
+      "servedByFallback": false
+    }
+  ]
+}

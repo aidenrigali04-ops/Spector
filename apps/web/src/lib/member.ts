@@ -43,6 +43,8 @@ export type SignedIn = { kind: "signed-out" } | { kind: "no-firm" } | { kind: "m
 
 /** Real sign-in's answer for this request (Supabase Auth, mapped to a firm membership in the hosted database). */
 export async function signedIn(env: Env = process.env): Promise<SignedIn> {
+  // Request-time before any answer (see `currentMember`).
+  await connection();
   if (!supabaseAuthOn(env)) return { kind: "signed-out" };
   const userId = await signedInUserId(env);
   if (!userId) return { kind: "signed-out" };
@@ -55,6 +57,10 @@ export async function signedIn(env: Env = process.env): Promise<SignedIn> {
 /** The signed-in member, or null (signed out, no firm, or no firm database). */
 export async function currentMember(): Promise<Member | null> {
   const env = process.env;
+  // Request-time before any answer, even "nobody": decided while prerendering (where the build may lack the
+  // database settings), a "nobody" was baked into the page as a fixed redirect to /sign-in that the CDN then served
+  // to signed-in members (production /matters and /clients, 2026-12-14).
+  await connection();
   if (supabaseAuthOn(env)) {
     const state = await signedIn(env);
     return state.kind === "member" ? state.member : null;
@@ -63,9 +69,8 @@ export async function currentMember(): Promise<Member | null> {
   // The cookie first: it makes the caller request-time, so the database is never opened while prerendering.
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  // Request-only from here: the session secret may be made with randomBytes, which cacheComponents
-  // refuses while prerendering ("Blocking Route" in the dev overlay).
-  await connection();
+  // Request-only already (the connection() above): the session secret may be made with randomBytes, which
+  // cacheComponents refuses while prerendering ("Blocking Route" in the dev overlay).
   const db = await localDbFromEnv(env);
   if (!db) return null;
   return memberFromToken(db, token, sessionSecret(env, localDataDir(env)), Math.floor(Date.now() / 1000));
