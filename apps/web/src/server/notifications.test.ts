@@ -406,7 +406,7 @@ describe("invitations and answers", () => {
 });
 
 describe("notification preferences", () => {
-  const ALL_ON = { mentions: true, assignments: true, follows: true };
+  const ALL_ON = { mentions: true, assignments: true, follows: true, agreements: true };
 
   it("are all on until a person turns one off, are theirs alone, and are kept", async () => {
     expect(await notificationPreferences()).toEqual(ALL_ON);
