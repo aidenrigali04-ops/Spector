@@ -327,3 +327,31 @@ describe("the library", () => {
     expect(agreements.unnamedParties([{ key: "client" }], doc)).toEqual(["firm", "witness"]);
   });
 });
+
+describe("reports", () => {
+  it("reads a period from the address, 90 days unless it's one it knows", () => {
+    expect(agreements.parseReportPeriod("30d")).toBe("30d");
+    expect(agreements.parseReportPeriod("year")).toBe("year");
+    expect(agreements.parseReportPeriod("week")).toBe("90d");
+    expect(agreements.parseReportPeriod(null)).toBe("90d");
+    expect(agreements.reportHref("90d")).toBe("/agreements/reports");
+    expect(agreements.reportHref("all")).toBe("/agreements/reports?period=all");
+  });
+
+  it("says how long signing took as a lawyer would", () => {
+    expect(agreements.durationText(null)).toBeNull();
+    expect(agreements.durationText(20 * 60)).toBe("under an hour");
+    expect(agreements.durationText(3600)).toBe("an hour");
+    expect(agreements.durationText(5 * 3600)).toBe("5 hours");
+    expect(agreements.durationText(26 * 3600)).toBe("a day");
+    expect(agreements.durationText(23.6 * 3600)).toBe("a day");
+    expect(agreements.durationText(3 * 86400)).toBe("3 days");
+    expect(agreements.durationText(16 * 86400)).toBe("2 weeks");
+  });
+
+  it("gives a share only of something", () => {
+    expect(agreements.rateText(1, 5)).toBe("20%");
+    expect(agreements.rateText(2, 3)).toBe("67%");
+    expect(agreements.rateText(0, 0)).toBeNull();
+  });
+});
