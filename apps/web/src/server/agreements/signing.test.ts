@@ -214,7 +214,9 @@ describe("signing", () => {
     expect(done.status).toBe("completed");
     expect(done.values.some((v) => v.kind === "signature" && v.method === "typed")).toBe(true);
     expect(done.values.find((v) => v.kind === "date")?.value).toMatch(/^[A-Z][a-z]+ \d{1,2}, \d{4}$/);
-    expect(done.outbox.filter((m) => m.kind === "completed").map((m) => m.to_name).sort()).toEqual(["Marcus Hale", "Sam Reyes"]);
+    // The signed copy goes to Marcus; Sam is at the firm and has it here.
+    expect(done.outbox.filter((m) => m.kind === "completed").map((m) => m.to_name)).toEqual(["Marcus Hale"]);
+    expect(done.outbox.find((m) => m.to_name === "Sam Reyes" && m.kind === "request")?.handled_how).toBe("in_app");
     // Marcus's link now opens the signed copy.
     expect((await signingView(marcus))!.agreement.status).toBe("completed");
   });
@@ -238,7 +240,8 @@ describe("signing", () => {
     expect(await signingView("not-a-token")).toBeNull();
     as("dana");
     const viewed = await detail(SEED_AGREEMENTS.hourlyViewed);
-    const link = viewed.outbox.find((m) => m.kind === "request" && m.link_path);
+    // The client's link, passed on by mail; Dana, at the firm, signs in Spector once Jordan has.
+    const link = viewed.outbox.find((m) => m.kind === "request" && m.link_path && m.handled_how !== "in_app");
     expect(link?.handled_how).toBe("mailed");
     const seeded = await signingView(tokenOf(link!.link_path));
     expect(seeded!.agreement.content.type).toBe("doc");

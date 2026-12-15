@@ -1,23 +1,38 @@
 "use client";
 
 import { DEFAULT_EXPIRES_IN_DAYS, RECIPIENT_COLORS, RECIPIENT_ROLE_LABELS, sendProblems } from "@spector/core/agreements";
-import { CircleCheck, TriangleAlert } from "lucide-react";
+import { CircleCheck, PenLine, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
-import type { AgreementDetail, OutboxMessage } from "@/server/agreements/queries";
-import { Badge, Button, Callout, Dialog, Field, Input, Select, Textarea } from "../ui";
+import type { AgreementDetail, OutboxMessage, SendResult } from "@/server/agreements/queries";
+import { Badge, Button, Callout, Dialog, Field, Input, Select, Switch, Textarea } from "../ui";
 import { HandledNote, MessageActions, OUTBOX_KIND } from "./outbox";
 
 /*
  * Send for signature, as PandaDoc's send screen: who gets it and in what order, the message they get, how long it
- * stays open, and anything that stops it going out. Sending freezes the text and opens each signer's link.
+ * stays open, and anything that stops it going out. Sending freezes the text and opens each signer's link. A lawyer
+ * who signs it can sign first: they go to the front, sign straight away, and the client's link opens after, so the
+ * client receives a copy the firm has already signed.
  */
 
 const EXPIRY = [7, 14, 30, 60, 90] as const;
+
+/** "Ada Moss", "Ada Moss and Bo Reyes", "Ada Moss, Bo Reyes and Cy Lam". */
+export const names = (people: { name: string }[]) =>
+  people.length <= 1 ? (people[0]?.name ?? "") : `${people.slice(0, -1).map((p) => p.name).join(", ")} and ${people.at(-1)!.name}`;
 const REMIND = [1, 2, 3, 5, 7] as const;
 
-export function SendDialog({ agreement: a, onClose, onSent }: { agreement: AgreementDetail; onClose: () => void; onSent: () => void }) {
+export function SendDialog({
+  agreement: a,
+  onClose,
+  onSent,
+}: {
+  agreement: AgreementDetail;
+  onClose: () => void;
+  /** Sent; `signPath` when the lawyer signs first, the page they're taken to. */
+  onSent: (signPath?: string) => void;
+}) {
   const router = useRouter();
   const problems = sendProblems(a);
   const defaultSubject = `Please sign: ${a.title}`;
@@ -29,8 +44,13 @@ export function SendDialog({ agreement: a, onClose, onSent }: { agreement: Agree
   const remindDays = remind === null || (REMIND as readonly number[]).includes(remind) ? REMIND : [...REMIND, remind].sort((x, y) => x - y);
   const [error, setError] = useState<string | null>(null);
   const [sending, start] = useTransition();
-  const signers = a.recipients.filter((r) => r.role !== "cc");
   const copied = a.recipients.filter((r) => r.role === "cc");
+  // The lawyer signs first by default when they're one of the signers: the usual way an engagement goes out.
+  const [signFirst, setSignFirst] = useState(a.me !== null);
+  const mine = signFirst ? a.recipients.find((r) => r.id === a.me?.recipient_id) : undefined;
+  const signers = [...(mine ? [mine] : []), ...a.recipients.filter((r) => r.role !== "cc" && r !== mine)];
+  const others = signers.filter((r) => r !== mine);
+  const inOrder = a.signing_order || Boolean(mine);
 
   const send = () =>
     start(async () => {
@@ -42,12 +62,13 @@ export function SendDialog({ agreement: a, onClose, onSent }: { agreement: Agree
         message: message.trim() || undefined,
         expires_in_days: expires,
         remind_every_days: remind,
+        sign_first: Boolean(mine),
       });
       if (!r.ok) {
         setError(r.message);
         return;
       }
-      onSent();
+      onSent((r.data as SendResult).sign_path);
       router.refresh();
     });
 
@@ -66,7 +87,7 @@ export function SendDialog({ agreement: a, onClose, onSent }: { agreement: Agree
             Cancel
           </Button>
           <Button variant="primary" disabled={problems.length > 0} loading={sending} onClick={send}>
-            Send
+            {mine ? (a.me?.role === "approver" ? "Send and approve" : "Send and sign") : "Send"}
           </Button>
         </>
       }
@@ -96,14 +117,36 @@ export function SendDialog({ agreement: a, onClose, onSent }: { agreement: Agree
           </Callout>
         ))}
 
+        {a.me ? (
+          <label className="flex items-start justify-between gap-3 rounded-md border border-line px-3 py-2.5">
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 text-sm font-medium text-ink">
+                <PenLine aria-hidden className="size-4 text-accent" />
+                {a.me.role === "approver" ? "Approve it yourself first" : "Sign it yourself first"}
+              </span>
+              <span className="mt-0.5 block text-xs text-muted">
+                {signFirst
+                  ? others.length > 0
+                    ? `You ${a.me.role === "approver" ? "approve" : "sign"} now, here. ${names(others)} ${others.length === 1 ? "signs" : "sign"} after you, on a copy the firm has signed.`
+                    : `You ${a.me.role === "approver" ? "approve" : "sign"} now, here.`
+                  : "You sign in Spector when your turn comes."}
+              </span>
+            </span>
+            <Switch checked={signFirst} onCheckedChange={setSignFirst} aria-label="Sign it yourself first" disabled={sending} />
+          </label>
+        ) : null}
+
         <section aria-label="Recipients">
-          <h3 className="text-xs font-medium text-muted">{a.signing_order ? "Signs in this order" : "Signs in any order"}</h3>
+          <h3 className="text-xs font-medium text-muted">{inOrder ? "Signs in this order" : "Signs in any order"}</h3>
           <ol className="mt-2 flex flex-col gap-1.5">
             {signers.map((r, i) => (
               <li key={r.id} className="flex items-center gap-2 text-sm">
-                {a.signing_order ? <span className="w-4 text-xs text-muted tabular-nums">{i + 1}</span> : null}
+                {inOrder ? (
+                  <span className="w-4 text-xs text-muted tabular-nums">{mine && !a.signing_order ? (r === mine ? 1 : 2) : i + 1}</span>
+                ) : null}
                 <span aria-hidden className="size-2.5 rounded-full" style={{ background: RECIPIENT_COLORS[r.color % RECIPIENT_COLORS.length]!.edge }} />
                 <span className="font-medium text-ink">{r.name}</span>
+                {r.id === a.me?.recipient_id ? <Badge tone="blue">You</Badge> : r.in_app ? <Badge tone="neutral">In Spector</Badge> : null}
                 <span className="truncate text-muted">{r.email}</span>
                 <span className="ml-auto shrink-0 text-xs text-ink-2">
                   {RECIPIENT_ROLE_LABELS[r.role]}

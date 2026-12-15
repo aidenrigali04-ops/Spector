@@ -55,7 +55,12 @@ function about(n: Notice): string {
 const LOGGED = { note: "added a note on", call: "logged a call on", meeting: "logged a meeting on" } as const;
 const ANSWERED = { yes: "accepted", no: "declined", maybe: "said maybe" } as const;
 
-/** The notice in words, after the actor's name; a deadline's reminder, which no one sent, in words of its own. */
+/** Who a notice is from: whoever did it, or for a turn to sign, whoever signed just before (a client, often). */
+export function noticeBy(n: Notice): string {
+  return n.kind === "sign" && n.agreement?.after ? n.agreement.after : n.actorName;
+}
+
+/** The notice in words, after the name noticeBy gives; a deadline's reminder, which no one sent, in words of its own. */
 export function noticeText(n: Notice): string {
   switch (n.kind) {
     case "deadline": {
@@ -79,6 +84,13 @@ export function noticeText(n: Notice): string {
       return `invited you: ${n.event?.title ?? "an event"}`;
     case "rsvp":
       return `${ANSWERED[n.event?.answer ?? "yes"]}: ${n.event?.title ?? "an event"}`;
+    case "sign": {
+      if (n.count > 1) return `asked you to sign ${n.count} agreements`;
+      const verb = n.agreement?.role === "approver" ? "approve" : "sign";
+      const title = n.agreement?.title ?? "an agreement";
+      if (!n.agreement?.after) return `asked you to ${verb} ${title}`;
+      return `${n.agreement.afterApproved ? "approved" : "signed"} ${title}. It's your turn to ${verb}`;
+    }
   }
 }
 
@@ -338,7 +350,7 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                           <Flag className="size-3.5" />
                         </span>
                       ) : (
-                        <Avatar name={n.actorName} size="md" className="mt-0.5 shrink-0" />
+                        <Avatar name={noticeBy(n)} size="md" className="mt-0.5 shrink-0" />
                       )}
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                         {n.kind === "deadline" ? (
@@ -348,7 +360,7 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                           </>
                         ) : (
                           <span className={clsx("text-sm leading-snug", n.read ? "text-ink-2" : "text-ink")}>
-                            <span className="font-medium text-ink">{n.actorName}</span> {noticeText(n)}
+                            <span className="font-medium text-ink">{noticeBy(n)}</span> {noticeText(n)}
                           </span>
                         )}
                         {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (

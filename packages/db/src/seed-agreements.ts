@@ -137,7 +137,8 @@ const AGREEMENTS: SeedAgreement[] = [
     },
     recipients: [
       { who: JORDAN, roleKey: "client", status: "viewed", viewed: 20 },
-      { who: DANA_SIGNS, roleKey: "firm", status: "sent" },
+      // In order: Dana's link opens once Jordan has signed.
+      { who: DANA_SIGNS, roleKey: "firm", status: "pending" },
     ],
   },
   {
@@ -215,7 +216,7 @@ const AGREEMENTS: SeedAgreement[] = [
     },
     recipients: [
       { who: MARCUS, roleKey: "client", status: "viewed", viewed: 24 * 40 },
-      { who: { name: "Sam Reyes", email: "sam@example.com", member: SAM }, roleKey: "firm", status: "sent" },
+      { who: { name: "Sam Reyes", email: "sam@example.com", member: SAM }, roleKey: "firm", status: "pending" },
     ],
   },
   {

@@ -19,6 +19,7 @@ import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementRow, AgreementTemplate, StatusCounts } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
 import {
+  Badge,
   Button,
   buttonClass,
   Callout,
@@ -62,6 +63,7 @@ export function AgreementsHome({
   viewerId,
   timeZone,
   waiting = 0,
+  yourTurn = 0,
 }: {
   query: AgreementsQuery;
   agreements: AgreementRow[];
@@ -73,6 +75,8 @@ export function AgreementsHome({
   timeZone: string;
   /** Messages in the outbox still to be sent on. */
   waiting?: number;
+  /** Agreements waiting on the reader to sign or approve now. */
+  yourTurn?: number;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -160,17 +164,23 @@ export function AgreementsHome({
                   />
                 </div>
                 <div role="group" aria-label="Owner" className="flex items-center gap-1.5">
-                  {(["anyone", "me"] as const).map((o) => (
-                    <button
-                      key={o}
-                      type="button"
-                      aria-pressed={query.owner === o}
-                      className={pillClasses({ selected: query.owner === o })}
-                      onClick={() => go({ owner: o })}
-                    >
-                      {o === "anyone" ? "Anyone's" : "Mine"}
-                    </button>
-                  ))}
+                  {(["anyone", "me", "turn"] as const)
+                    // "Your turn" shows while something waits on the reader, or while it's the filter.
+                    .filter((o) => o !== "turn" || yourTurn > 0 || query.owner === "turn")
+                    .map((o) => (
+                      <button
+                        key={o}
+                        type="button"
+                        aria-pressed={query.owner === o}
+                        className={pillClasses({ selected: query.owner === o })}
+                        onClick={() => go({ owner: o })}
+                      >
+                        {o === "anyone" ? "Anyone's" : o === "me" ? "Mine" : "Your turn"}
+                        {o === "turn" && yourTurn > 0 ? (
+                          <span className="ml-1 rounded-full bg-cta px-1.5 text-[11px] leading-4 font-semibold text-cta-fg tabular-nums">{yourTurn}</span>
+                        ) : null}
+                      </button>
+                    ))}
                 </div>
                 {query.client ? (
                   <span className={clsx(pillClasses({ selected: true }), "pr-1")}>
@@ -318,7 +328,11 @@ function AgreementTable({ agreements, timeZone }: { agreements: AgreementRow[]; 
               </td>
               <td className="border-b border-line px-3">
                 <div className="flex flex-col items-start gap-0.5">
-                  <StatusPill status={a.status} />
+                  <span className="flex items-center gap-1.5">
+                    <StatusPill status={a.status} />
+                    {/* The reader's to sign or approve now, as the database's turn rule says. */}
+                    {a.my_turn ? <Badge tone="blue">Your turn</Badge> : null}
+                  </span>
                   {a.expires_at && (a.status === "sent" || a.status === "viewed") ? (
                     <span className="text-[11px] text-muted">Expires {until(a.expires_at, now, timeZone)}</span>
                   ) : null}

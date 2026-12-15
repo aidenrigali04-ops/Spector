@@ -61,7 +61,9 @@ export function AgreementMenu({
     router.push("/agreements");
   };
 
-  const waitingOn = a.recipients.filter((r) => r.role !== "cc" && (r.status === "sent" || r.status === "viewed"));
+  // Those it waits on now, by the database's turn rule. Someone at the firm signs in Spector, so there's nothing to
+  // remind them by: only those outside it.
+  const waitingOn = a.recipients.filter((r) => r.turn && !r.in_app);
   return (
     <>
       <Menu>
