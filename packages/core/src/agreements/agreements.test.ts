@@ -184,3 +184,52 @@ describe("formatting", () => {
     expect(lastStepText("completed", null)).toBe("Completed");
   });
 });
+
+describe("sending for signature", () => {
+  const client = { name: "Ana Ruiz", role: "signer" as const, role_key: "client" };
+  const firm = { name: "Sam Reyes", role: "signer" as const, role_key: "firm" };
+
+  it("is ready when every party signs, every signer has a field and nothing is empty", () => {
+    expect(agreements.sendProblems({ recipients: [client, firm], fields: [{ role: "client" }, { role: "firm" }], missing: [] })).toEqual([]);
+  });
+
+  it("names what stops it, in the database's order", () => {
+    expect(agreements.sendProblems({ recipients: [], fields: [], missing: [] })).toEqual(["Add someone who signs."]);
+    expect(
+      agreements.sendProblems({
+        recipients: [client, { ...firm, role_key: null }],
+        fields: [{ role: "client" }, { role: "party_b" }],
+        missing: ["Fee.Retainer"],
+      }),
+    ).toEqual([
+      "No recipient signs as party b, who has fields to fill.",
+      "Sam Reyes has nothing to sign: place a field for them.",
+      "Fee.Retainer is empty.",
+    ]);
+    // A CC never signs, and an approver needs no field.
+    expect(
+      agreements.sendProblems({ recipients: [{ name: "Lee", role: "approver", role_key: null }], fields: [], missing: [] }),
+    ).toEqual([]);
+  });
+
+  it("asks a signer only for what they fill themselves", () => {
+    const fields = [
+      { kind: "signature" as const, role: "client" },
+      { kind: "date" as const, role: "client" },
+      { kind: "text" as const, role: "client" },
+      { kind: "signature" as const, role: "firm" },
+    ];
+    expect(agreements.fieldsToFill(fields, "client").map((f) => f.kind)).toEqual(["signature", "text"]);
+    expect(agreements.fieldFilled("signature", { method: "typed", text: " " })).toBe(false);
+    expect(agreements.fieldFilled("signature", { method: "typed", text: "Ana Ruiz" })).toBe(true);
+    expect(agreements.fieldFilled("initials", { method: "drawn", text: "", image: "data:image/png;base64,AAAA" })).toBe(true);
+    expect(agreements.fieldFilled("checkbox", "false")).toBe(false);
+    expect(agreements.fieldFilled("text", "Spanish")).toBe(true);
+  });
+
+  it("sends only with a lawyer's approval when the chat asks", () => {
+    expect(agreements.AGREEMENT_ACTIONS.send_agreement.approval).toBe("lawyer");
+    const parsed = agreements.parseAgreementAction("send_agreement", { agreement_id: "6a3c3f53-0f0e-4f7e-9a51-2a8b9c1d0e11" });
+    expect(parsed.ok && parsed.value).toMatchObject({ expires_in_days: 30, remind_every_days: 3 });
+  });
+});

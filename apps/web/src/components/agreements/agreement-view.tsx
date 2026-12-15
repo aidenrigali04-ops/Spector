@@ -18,7 +18,7 @@ import {
 } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
-import { ChevronLeft, CloudOff, Plus, Send, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, Link2, Plus, Send, TriangleAlert, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,17 +26,20 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
-import { Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, TabPanel, Tabs, Tip } from "../ui";
-import { AgreementBody } from "./agreement-body";
+import { Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
+import { AgreementBody, type BodyValue } from "./agreement-body";
 import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
 import { partiesOf, roleName } from "./parties";
+import { HandledNote, MessageActions } from "./outbox";
 import { RecipientDot } from "./recipients";
+import { PassItOnDialog, SendDialog } from "./send-dialog";
 import { StatusPill } from "./status-pill";
 
 /*
  * One agreement, as PandaDoc's document page: a top bar (back, name, status, save state, Send), the agreement on its
  * page, and the panel beside it. A draft is edited in place (its text, fields, recipients and values), with a
- * Preview of what its signers will see; Send arrives with signing (Slice 3). The editor loads only for a draft.
+ * Preview of what its signers will see, and a lawyer sends it. Once sent it reads as signed so far, with each
+ * signer's link to pass on. The editor loads only for a draft.
  */
 
 /** The editor and its tools load with Tiptap, for a draft's page alone. */
@@ -68,7 +71,12 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
   const roleLabels = useMemo(() => Object.fromEntries(a.fields.map((f) => [f.role, roleName(f.role)])), [a.fields]);
   const facts = useMemo(() => ({ variables: a.variables, recipients: a.recipients, roleLabels }), [a.variables, a.recipients, roleLabels]);
   const parties = useMemo(() => partiesOf(a, doc), [a, doc]);
-  const { change, flush } = saves;
+  const values = useMemo(() => Object.fromEntries(saved.values.map((v) => [v.field_id, v as BodyValue])), [saved.values]);
+  const waiting = useMemo(() => saved.outbox.filter((m) => m.link_path && !m.handled_at && m.kind !== "completed"), [saved.outbox]);
+  const [sending, setSending] = useState(false);
+  const [passing, setPassing] = useState(false);
+  const { change, flush, settle } = saves;
+  const { notify } = useShell();
 
   // ⌘S saves now, as everywhere else text is typed.
   useEffect(() => {
@@ -96,14 +104,33 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
         {draft ? <SaveState status={saves.status} /> : null}
         <div className="ml-auto flex items-center gap-2">
           {draft ? (
-            <Tip label={a.canSend ? "Sending for signature arrives with the signing page." : "Only a lawyer sends agreements."}>
-              <span>
-                <Button variant="primary" disabled>
-                  <Send aria-hidden />
-                  Send
-                </Button>
-              </span>
-            </Tip>
+            a.canSend ? (
+              <Button
+                variant="primary"
+                onClick={async () => {
+                  // What's typed goes in before the text is locked.
+                  if (await settle()) setSending(true);
+                  else notify("Your latest changes aren't saved yet, so it can't be sent. Try again in a moment.");
+                }}
+              >
+                <Send aria-hidden />
+                Send
+              </Button>
+            ) : (
+              <Tip label="Only a lawyer sends agreements.">
+                <span>
+                  <Button variant="primary" disabled>
+                    <Send aria-hidden />
+                    Send
+                  </Button>
+                </span>
+              </Tip>
+            )
+          ) : waiting.length > 0 ? (
+            <Button variant="secondary" onClick={() => setPassing(true)}>
+              <Link2 aria-hidden />
+              {waiting.length === 1 ? "1 link to pass on" : `${waiting.length} links to pass on`}
+            </Button>
           ) : null}
         </div>
       </header>
@@ -168,7 +195,15 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
                 ) : null}
               </>
             ) : (
-              <AgreementBody doc={a.content} variables={a.variables} recipients={a.recipients} roleLabels={roleLabels} draft={false} timeZone={timeZone} />
+              <AgreementBody
+                doc={a.content}
+                variables={a.variables}
+                recipients={a.recipients}
+                roleLabels={roleLabels}
+                draft={false}
+                timeZone={timeZone}
+                values={values}
+              />
             )}
           </article>
         </main>
@@ -194,7 +229,7 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
                 </TabPanel>
               ) : null}
               <TabPanel value="recipients">
-                <Recipients agreement={a} />
+                <Recipients agreement={a} timeZone={timeZone} />
               </TabPanel>
               <TabPanel value="variables">
                 <Variables agreement={a} />
@@ -206,6 +241,23 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
           </Tabs>
         </aside>
       </div>
+      {sending ? (
+        <SendDialog
+          agreement={a}
+          onClose={() => setSending(false)}
+          onSent={() => {
+            setSending(false);
+            setPassing(true);
+          }}
+        />
+      ) : null}
+      {passing ? (
+        <PassItOnDialog
+          messages={saved.outbox.filter((m) => m.link_path && m.kind === "request")}
+          timeZone={timeZone}
+          onClose={() => setPassing(false)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -284,6 +336,11 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
             : null}{" "}
         {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at)}.` : null} A sent
         agreement can&apos;t be edited.
+        {a.content_hash ? (
+          <span className="mt-1 block font-mono text-[10px] break-all text-faint" title="SHA-256 of the agreement as sent">
+            {a.status === "completed" ? "Signed copy" : "Sent copy"} {a.content_hash}
+          </span>
+        ) : null}
       </div>
     );
   }
@@ -311,13 +368,25 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
   );
 }
 
-function Recipients({ agreement: a }: { agreement: AgreementDetail }) {
+function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZone: string }) {
   const router = useRouter();
   const { notify } = useShell();
   const draft = a.status === "draft";
   const [adding, setAdding] = useState(false);
   const fieldsFor = (roleKey: string | null) => a.fields.filter((f) => f.role === roleKey);
   const unassigned = [...new Set(a.fields.map((f) => f.role))].filter((role) => !a.recipients.some((r) => r.role_key === role));
+  // A recipient's newest signing link, while they still have something to do with it.
+  const link = (recipientId: string) => {
+    const r = a.recipients.find((x) => x.id === recipientId);
+    if (!r || (r.status !== "sent" && r.status !== "viewed") || (a.status !== "sent" && a.status !== "viewed")) return null;
+    return a.outbox.find((m) => m.recipient_id === recipientId && m.link_path && (m.kind === "request" || m.kind === "reminder")) ?? null;
+  };
+
+  const run = async (name: "set_agreement_signing_order" | "move_agreement_recipient", input: Record<string, unknown>) => {
+    const r = await agreementAction(name, { agreement_id: a.id, ...input });
+    if (!r.ok) notify(r.message);
+    else router.refresh();
+  };
 
   const remove = async (id: string, name: string) => {
     const r = await agreementAction("remove_agreement_recipient", { agreement_id: a.id, recipient_id: id });
@@ -330,16 +399,26 @@ function Recipients({ agreement: a }: { agreement: AgreementDetail }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-xs text-muted">
-        {a.signing_order ? "Recipients sign in this order." : "Recipients can sign in any order."}
-      </p>
+      {draft ? (
+        <label className="flex items-start justify-between gap-3 rounded-md bg-surface px-3 py-2">
+          <span>
+            <span className="block text-sm font-medium text-ink">Sign in order</span>
+            <span className="block text-xs text-muted">
+              {a.signing_order ? "Each link opens when the one before has signed." : "Everyone gets their link at once."}
+            </span>
+          </span>
+          <Switch checked={a.signing_order} onCheckedChange={(on) => run("set_agreement_signing_order", { on })} aria-label="Sign in order" />
+        </label>
+      ) : (
+        <p className="text-xs text-muted">{a.signing_order ? "Recipients sign in this order." : "Recipients can sign in any order."}</p>
+      )}
       <ol className="flex flex-col gap-2">
-        {a.recipients.map((r) => {
+        {a.recipients.map((r, i) => {
           const fields = fieldsFor(r.role_key);
           const c = RECIPIENT_COLORS[r.color % RECIPIENT_COLORS.length]!;
           return (
             <li key={r.id} className="flex items-start gap-3 rounded-md border border-line p-3" style={{ borderLeft: `3px solid ${c.edge}` }}>
-              {a.signing_order ? <span className="mt-1 w-4 text-xs text-muted tabular-nums">{r.signing_order}</span> : null}
+              {a.signing_order ? <span className="mt-1 w-4 text-xs text-muted tabular-nums">{i + 1}</span> : null}
               <RecipientDot r={r} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-ink">{r.name}</p>
@@ -348,12 +427,44 @@ function Recipients({ agreement: a }: { agreement: AgreementDetail }) {
                   {RECIPIENT_ROLE_LABELS[r.role]}
                   {r.role_key ? ` as ${r.role_key.replace(/_/g, " ")}` : ""} · {fields.length} {fields.length === 1 ? "field" : "fields"}
                   {draft ? "" : ` · ${RECIPIENT_STATUS_LABELS[r.status]}`}
+                  {!draft && r.completed_at && (r.status === "signed" || r.status === "approved") ? ` ${stampText(r.completed_at, timeZone)}` : ""}
                 </p>
+                {r.decline_reason ? <p className="mt-1 text-xs text-ink-2">“{r.decline_reason}”</p> : null}
+                {link(r.id) ? (
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    <MessageActions message={link(r.id)!} size="xs" />
+                    <HandledNote message={link(r.id)!} timeZone={timeZone} />
+                  </div>
+                ) : null}
               </div>
               {draft ? (
-                <IconButton label={`Remove ${r.name}`} variant="ghost" size="sm" onClick={() => remove(r.id, r.name)}>
-                  <X aria-hidden />
-                </IconButton>
+                <div className="flex shrink-0 items-center">
+                  {a.signing_order && a.recipients.length > 1 ? (
+                    <>
+                      <IconButton
+                        label={`Move ${r.name} up`}
+                        variant="ghost"
+                        size="sm"
+                        disabled={i === 0}
+                        onClick={() => run("move_agreement_recipient", { recipient_id: r.id, position: i })}
+                      >
+                        <ChevronUp aria-hidden />
+                      </IconButton>
+                      <IconButton
+                        label={`Move ${r.name} down`}
+                        variant="ghost"
+                        size="sm"
+                        disabled={i === a.recipients.length - 1}
+                        onClick={() => run("move_agreement_recipient", { recipient_id: r.id, position: i + 2 })}
+                      >
+                        <ChevronDown aria-hidden />
+                      </IconButton>
+                    </>
+                  ) : null}
+                  <IconButton label={`Remove ${r.name}`} variant="ghost" size="sm" onClick={() => remove(r.id, r.name)}>
+                    <X aria-hidden />
+                  </IconButton>
+                </div>
               ) : null}
             </li>
           );
@@ -457,7 +568,10 @@ function AddRecipient({ agreement: a, roles, onDone }: { agreement: AgreementDet
               onValueChange={(v) => setRoleKey(v === NO_ROLE ? "" : v)}
               options={[
                 { value: NO_ROLE, label: "No fields" },
-                ...[...new Set([...roles, ...a.fields.map((f) => f.role)])].map((k) => ({ value: k, label: k.replace(/_/g, " ") })),
+                // A party already signed for takes no second signer.
+                ...[...new Set([...roles, ...a.fields.map((f) => f.role)])]
+                  .filter((k) => role !== "signer" || !a.recipients.some((r) => r.role === "signer" && r.role_key === k))
+                  .map((k) => ({ value: k, label: k.replace(/_/g, " ") })),
               ]}
             />
           )}

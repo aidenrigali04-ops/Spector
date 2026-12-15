@@ -3,7 +3,7 @@
 import { MAX_BODY_BYTES, type AgreementActionName } from "@spector/core/agreements";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
-import { clientForAgreementOn, saveAgreementBodyOn, type ClientForAgreement } from "@/server/agreements/queries";
+import { clientForAgreementOn, markOutboxHandledOn, saveAgreementBodyOn, type ClientForAgreement } from "@/server/agreements/queries";
 import { refusalOf, runAgreementAction, type ActionResult } from "@/server/agreements/run";
 import { asViewer } from "@/server/sql";
 
@@ -21,6 +21,9 @@ const WRITES = new Set<AgreementActionName>([
   "add_agreement_text",
   "add_agreement_field",
   "remove_agreement_recipient",
+  "set_agreement_signing_order",
+  "move_agreement_recipient",
+  "send_agreement",
   "delete_agreement",
 ]);
 
@@ -67,6 +70,24 @@ export async function saveAgreementBody(
     unstable_rethrow(err);
     const refusal = refusalOf(err);
     if (refusal.error === "failed") console.error("[spector] Saving an agreement's text failed", err);
+    return { ok: false, ...refusal };
+  }
+}
+
+/**
+ * Says how a message in the outbox went on: its link copied, opened in the member's mail app, or marked sent by
+ * hand. Copying a signing link is on the agreement's trail.
+ */
+export async function markOutboxHandled(messageId: string, how: "copied" | "mailed" | "marked"): Promise<ActionResult<null>> {
+  if (how !== "copied" && how !== "mailed" && how !== "marked") return { ok: false, error: "invalid", message: "Say how it went." };
+  try {
+    await asViewer((q, viewer) => markOutboxHandledOn(q, viewer, messageId, how));
+    revalidatePath("/agreements", "layout");
+    return { ok: true, data: null };
+  } catch (err) {
+    unstable_rethrow(err);
+    const refusal = refusalOf(err);
+    if (refusal.error === "failed") console.error("[spector] Marking an outbox message failed", err);
     return { ok: false, ...refusal };
   }
 }

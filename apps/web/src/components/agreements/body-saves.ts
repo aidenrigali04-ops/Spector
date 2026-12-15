@@ -101,7 +101,19 @@ export function useBodySaves(agreementId: string, initialVersion: string) {
     };
   }, [flush]);
 
-  return { status, change, flush };
+  /** Saves what waits and resolves once nothing is unsaved: true, or false when the text can't be saved now. */
+  const settle = useCallback(async (): Promise<boolean> => {
+    for (let tries = 0; tries < 40; tries += 1) {
+      await flush();
+      if (stopped.current) return false;
+      if (!inflight.current && !pending.current) return true;
+      // A save is still out, or one just failed and waits to retry.
+      await new Promise((done) => setTimeout(done, 150));
+    }
+    return false;
+  }, [flush]);
+
+  return { status, change, flush, settle };
 }
 
 export const SAVE_LABEL: Record<BodySaveStatus, string> = {
