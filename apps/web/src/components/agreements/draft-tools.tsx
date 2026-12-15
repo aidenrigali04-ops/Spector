@@ -5,10 +5,12 @@ import {
   FIELD_KINDS,
   RECIPIENT_COLORS,
   VARIABLES,
+  fieldPlaces,
   fieldsIn,
   newFieldAttrs,
   type FieldKind,
   type PMDoc,
+  type VariableValues,
 } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -20,6 +22,7 @@ import {
   Braces,
   CalendarDays,
   Italic,
+  Library,
   List,
   ListOrdered,
   Redo2,
@@ -34,16 +37,19 @@ import {
   User,
 } from "lucide-react";
 import { useState } from "react";
+import { scrollWithin } from "@/lib/scroll-within";
 import { Button, Callout, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Select, Switch, Tip } from "../ui";
-import { ClausePicker, SaveAsClause } from "./clause-tools";
+import { SaveAsClause } from "./clause-tools";
+import { dragGhost } from "./drag-ghost";
 import { DropdownChoices } from "./dropdown-choices";
 import { FIELD_DRAG_TYPE, roleName, type Party } from "./parties";
+import { newSpot, posOf, untouched } from "./rearrange";
 
 /*
  * The tools around a draft's text: the toolbar over the page (styles, lists, undo, variables) and the Fields panel
  * beside it, PandaDoc's Fillable fields: pick who fills it, then click a field to put it at the caret or drag it
  * onto the text. A selected field's settings (who fills it, required, its label, a dropdown's choices) are edited
- * there too.
+ * there too, and every field already on the page is listed under whoever fills it, one click from where it sits.
  */
 
 export const FIELD_ICON: Record<FieldKind, typeof Signature> = {
@@ -60,11 +66,38 @@ export const FIELD_ICON: Record<FieldKind, typeof Signature> = {
 const newFieldId = (kind: string, role: string) => `${kind}-${role}-${Math.random().toString(36).slice(2, 8)}`;
 
 export function insertFieldAt(editor: Editor, kind: FieldKind, role: string) {
+  const field = { type: "agreementField", attrs: newFieldAttrs(kind, role, newFieldId(kind, role)) };
+  // The caret is nowhere yet: on a line of its own after the agreement's words, not in its title.
+  if (untouched(editor.state)) {
+    const at = posOf(editor.state.doc, newSpot(editor));
+    editor.chain().insertContentAt(at, { type: "paragraph", content: [field] }).setNodeSelection(at + 1).run();
+    showField(editor, at + 1);
+    return;
+  }
   editor
     .chain()
     .focus()
-    .insertContent({ type: "agreementField", attrs: newFieldAttrs(kind, role, newFieldId(kind, role)) })
+    .insertContent(field)
     .run();
+}
+
+/** Brings a field into view in the page's own scroller, with the keyboard on it. */
+function showField(editor: Editor, pos: number) {
+  const el = editor.view.nodeDOM(pos);
+  scrollWithin(el instanceof HTMLElement ? el : null, { block: "center" });
+  editor.view.focus();
+}
+
+/** Selects a field on the page by its id, so its settings open, and shows it. */
+function goToField(editor: Editor, id: string) {
+  let at = -1;
+  editor.state.doc.descendants((n, pos) => {
+    if (n.type.name === "agreementField" && n.attrs.id === id) at = pos;
+    return at < 0;
+  });
+  if (at < 0) return;
+  editor.commands.setNodeSelection(at);
+  showField(editor, at);
 }
 
 /** The field the caret has selected, with where it is, or null. */
@@ -77,11 +110,26 @@ function selectedField(editor: Editor | null) {
   };
 }
 
-export function FieldsPanel({ editor, parties, doc }: { editor: Editor | null; parties: Party[]; doc: PMDoc }) {
+export function FieldsPanel({
+  editor,
+  parties,
+  doc,
+  variables,
+  steps = {},
+}: {
+  editor: Editor | null;
+  parties: Party[];
+  doc: PMDoc;
+  /** What variables read as, for the headings fields sit under. */
+  variables?: VariableValues;
+  /** Each party's step in the signing, as the progress strip and their signature box number it. */
+  steps?: Record<string, number | undefined>;
+}) {
   const [role, setRole] = useState(parties[0]?.role ?? "client");
   const party = parties.find((p) => p.role === role) ?? parties[0]!;
   const selected = useEditorState({ editor, selector: ({ editor: e }) => selectedField(e) });
   const fields = fieldsIn(doc);
+  const places = fieldPlaces(doc, variables);
 
   return (
     <div className="flex flex-col gap-5">
@@ -113,7 +161,7 @@ export function FieldsPanel({ editor, parties, doc }: { editor: Editor | null; p
 
       <section aria-label="Fields to place" className="flex flex-col gap-2">
         <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Fields</h2>
-        <p className="text-xs text-muted">Click to put one at the caret, or drag it onto the text.</p>
+        <p className="text-xs text-muted">Click to put one at the caret<span className="pointer-coarse:hidden">, or drag it onto the text</span>.</p>
         <ul className="grid grid-cols-2 gap-1.5">
           {FIELD_KINDS.map((kind) => {
             const Icon = FIELD_ICON[kind];
@@ -126,6 +174,7 @@ export function FieldsPanel({ editor, parties, doc }: { editor: Editor | null; p
                   onDragStart={(e) => {
                     e.dataTransfer.setData(FIELD_DRAG_TYPE, JSON.stringify({ kind, role: party.role }));
                     e.dataTransfer.effectAllowed = "copy";
+                    dragGhost(e, `${FIELD_INFO[kind].label} · ${party.label}`);
                   }}
                   onClick={() => editor && insertFieldAt(editor, kind, party.role)}
                   title={FIELD_INFO[kind].hint}
@@ -142,19 +191,58 @@ export function FieldsPanel({ editor, parties, doc }: { editor: Editor | null; p
 
       {selected && editor ? <SelectedField editor={editor} field={selected} parties={parties} /> : null}
 
-      <section aria-label="Fields by recipient" className="flex flex-col gap-2">
-        <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">In this agreement</h2>
+      <section aria-label="On the page" className="flex flex-col gap-3">
+        <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">On the page</h2>
         {parties.map((p) => {
           const mine = fields.filter((f) => f.role === p.role);
           const signs = mine.some((f) => f.kind === "signature");
+          const c = p.color === null ? null : RECIPIENT_COLORS[p.color % RECIPIENT_COLORS.length]!;
+          const step = steps[p.role];
           return (
-            <p key={p.role} className="flex items-center justify-between text-sm">
-              <span className="text-ink-2">{p.label}</span>
-              <span className={clsx("text-xs", mine.length > 0 && !signs ? "text-warn" : "text-muted")}>
-                {mine.length} {mine.length === 1 ? "field" : "fields"}
-                {mine.length > 0 && !signs ? " · no signature" : ""}
-              </span>
-            </p>
+            <div key={p.role} className="flex flex-col gap-1">
+              <p className="flex items-center gap-2 text-sm">
+                <span
+                  aria-hidden
+                  className={clsx("inline-flex size-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold tabular-nums", !c && "border-dashed border-line-strong text-muted")}
+                  style={c ? { background: c.fill, borderColor: c.edge, color: c.ink } : undefined}
+                >
+                  {step}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-medium text-ink">
+                  {p.label}
+                  {step ? <span className="sr-only">, step {step}</span> : null}
+                </span>
+                <span className={clsx("shrink-0 text-xs", mine.length > 0 && !signs ? "text-warn" : "text-muted")}>
+                  {mine.length === 0 ? "No fields yet" : signs ? `${mine.length} ${mine.length === 1 ? "field" : "fields"}` : "No signature"}
+                </span>
+              </p>
+              {mine.length > 0 ? (
+                <ul className="flex flex-col">
+                  {mine.map((f) => {
+                    const Icon = FIELD_ICON[f.kind];
+                    const on = selected?.attrs.id === f.id;
+                    return (
+                      <li key={f.id}>
+                        <button
+                          type="button"
+                          disabled={!editor}
+                          aria-current={on || undefined}
+                          onClick={() => editor && goToField(editor, f.id)}
+                          className={clsx("flex min-h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-sm", on ? "bg-cta-soft text-cta-ink" : "text-ink-2 hover:bg-surface hover:text-ink")}
+                        >
+                          <Icon aria-hidden className="size-3.5 shrink-0 text-icon" />
+                          <span className="max-w-[60%] shrink-0 truncate">{f.label ?? FIELD_INFO[f.kind].label}</span>
+                          <span className="min-w-0 flex-1 truncate text-right text-xs text-muted">
+                            {f.required ? "" : "Optional · "}
+                            {places[f.id] ?? "At the top"}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+            </div>
           );
         })}
       </section>
@@ -229,8 +317,12 @@ const STYLES = [
 ] as const;
 type Style = (typeof STYLES)[number]["value"];
 
-/** The text's tools; `library` adds the clause library (insert one, save the selection as one), left off in a clause's own editor. */
-export function DraftToolbar({ editor, library = true }: { editor: Editor | null; library?: boolean }) {
+/**
+ * The text's tools, on one row: as the page narrows its words go and its icons stay, and on a phone it slides
+ * sideways. `onClauses` opens the clause library beside the page (and lets a selection be saved to it); a clause's
+ * own editor has neither.
+ */
+export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onClauses?: () => void }) {
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) =>
@@ -257,8 +349,16 @@ export function DraftToolbar({ editor, library = true }: { editor: Editor | null
   };
   const groups = [...new Set(VARIABLES.map((v) => v.group))];
   return (
-    <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-1">
-      <div className="w-32 shrink-0">
+    <div role="toolbar" aria-label="Formatting" className="scroll-quiet flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto @max-[560px]/tools:pr-5 @max-[560px]/tools:[mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]">
+      {/* First, as in Google Docs: still there when the row is too narrow for the rest. */}
+      <Toggle label="Undo" keys="⌘Z" disabled={off || !state?.undo} onClick={() => editor?.chain().focus().undo().run()}>
+        <Undo2 aria-hidden />
+      </Toggle>
+      <Toggle label="Redo" keys="⇧⌘Z" disabled={off || !state?.redo} onClick={() => editor?.chain().focus().redo().run()}>
+        <Redo2 aria-hidden />
+      </Toggle>
+      <Sep />
+      <div className="w-[104px] shrink-0 max-md:w-[118px] @min-[760px]/tools:w-32">
         <Select
           aria-label="Text style"
           value={state?.style ?? "p"}
@@ -285,18 +385,11 @@ export function DraftToolbar({ editor, library = true }: { editor: Editor | null
         <ListOrdered aria-hidden />
       </Toggle>
       <Sep />
-      <Toggle label="Undo" keys="⌘Z" disabled={off || !state?.undo} onClick={() => editor?.chain().focus().undo().run()}>
-        <Undo2 aria-hidden />
-      </Toggle>
-      <Toggle label="Redo" keys="⇧⌘Z" disabled={off || !state?.redo} onClick={() => editor?.chain().focus().redo().run()}>
-        <Redo2 aria-hidden />
-      </Toggle>
-      <Sep />
       <Menu>
         <MenuTrigger asChild>
-          <Button variant="ghost" size="sm" disabled={off}>
+          <Button variant="ghost" size="sm" disabled={off} aria-label="Variable" title="Put in a variable: a name, a fee, a date" className="shrink-0">
             <Braces aria-hidden />
-            Variable
+            <span className="hidden @min-[700px]/tools:inline">Variable</span>
           </Button>
         </MenuTrigger>
         <MenuContent align="start" className="max-h-[60vh] w-64 overflow-y-auto">
@@ -316,9 +409,12 @@ export function DraftToolbar({ editor, library = true }: { editor: Editor | null
           ))}
         </MenuContent>
       </Menu>
-      {library ? (
+      {onClauses ? (
         <>
-          <ClausePicker editor={editor} disabled={off} />
+          <Button variant="ghost" size="sm" disabled={off} aria-label="Clause" title="Add a clause from the library" className="shrink-0" onClick={onClauses}>
+            <Library aria-hidden />
+            <span className="hidden @min-[700px]/tools:inline">Clause</span>
+          </Button>
           {/* Kept mounted with no selection: its dialog lives here, and focus moving into it mustn't close it. */}
           <SaveAsClause editor={editor} disabled={off || !state?.selection} />
         </>
@@ -328,7 +424,7 @@ export function DraftToolbar({ editor, library = true }: { editor: Editor | null
 }
 
 function Sep() {
-  return <span aria-hidden className="mx-1 h-5 w-px bg-line" />;
+  return <span aria-hidden className="mx-0.5 h-5 w-px shrink-0 bg-line" />;
 }
 
 function Toggle({

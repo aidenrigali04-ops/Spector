@@ -13,6 +13,7 @@ export function Tabs<T extends string>({
   tabs,
   children,
   className,
+  onPress,
   "aria-label": ariaLabel,
 }: {
   value: T;
@@ -21,6 +22,8 @@ export function Tabs<T extends string>({
   tabs: Array<{ value: T; label: React.ReactNode; count?: number; disabled?: boolean }>;
   children?: React.ReactNode;
   className?: string;
+  /** Any tab pressed, the current one too: for a panel that can be put away. */
+  onPress?: () => void;
   "aria-label"?: string;
 }) {
   return (
@@ -31,6 +34,7 @@ export function Tabs<T extends string>({
             key={t.value}
             value={t.value}
             disabled={t.disabled}
+            onClick={onPress}
             className={clsx(
               "relative -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent text-sm font-medium text-muted transition-colors duration-[var(--dur-fast)] outline-offset-0 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted",
               "data-[state=active]:border-cta data-[state=active]:text-ink",

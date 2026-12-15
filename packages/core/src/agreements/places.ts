@@ -6,31 +6,31 @@ import type { VariableValues } from "./variables";
 export const AT_THE_END = "At the end";
 
 /** Text this short between fields is a label ("Client", "By:"), not something the agreement says. */
-const LABEL_LENGTH = 40;
+export const LABEL_LENGTH = 40;
 
-const isBold = (n: PMNode) => (n.marks ?? []).some((m) => m.type === "bold");
+export const isBold = (n: PMNode) => (n.marks ?? []).some((m) => m.type === "bold");
 
-const spaced = (text: string) => text.replace(/\s+/g, " ").trim();
+export const spaced = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** What an inline piece reads as: its text, or the value a variable stands for. A field reads as nothing. */
 const reads = (n: PMNode, values: VariableValues): string =>
   n.type === "text" ? (n.text ?? "") : n.type === "agreementVariable" ? (values[String(n.attrs?.key ?? "")] ?? "") : n.type === "hardBreak" ? " " : "";
 
 /** What a block reads as, its fields left out. */
-const wordsOf = (block: PMNode, values: VariableValues) => spaced([...walk(block)].map((n) => reads(n, values)).join(""));
+export const wordsOf = (block: PMNode, values: VariableValues) => spaced([...walk(block)].map((n) => reads(n, values)).join(""));
 
 /**
  * What a block says in its own plain words: a line of bold, or of nothing but variables, is a label over a signature
  * however long the firm's name or address is.
  */
-const plainWordsOf = (block: PMNode) => spaced([...walk(block)].map((n) => (n.type === "text" && !isBold(n) ? (n.text ?? "") : "")).join(""));
+export const plainWordsOf = (block: PMNode) => spaced([...walk(block)].map((n) => (n.type === "text" && !isBold(n) ? (n.text ?? "") : "")).join(""));
 
 /**
  * A paragraph that opens with its own heading in bold, as many letters are set: "2. Fees. Our hourly rate is …". A
  * numbered one always is. Without a number, only in an agreement with no headings of its own, closed with a full
  * stop or colon before a sentence begins ("Fees. Our hourly…", never "Acme Inc. (the Client) …").
  */
-function boldLead(block: PMNode, values: VariableValues, headed: boolean): string | null {
+export function boldLead(block: PMNode, values: VariableValues, headed: boolean): string | null {
   if (block.type !== "paragraph") return null;
   const inline = block.content ?? [];
   const isLead = (n: PMNode, i: number) => (n.type === "text" && isBold(n)) || (n.type === "agreementVariable" && i > 0);

@@ -13,7 +13,12 @@ import {
   markupToDoc,
   missingVariables,
   NO_WORDS,
+  planMove,
+  planRemove,
+  rearrange,
   recordVariables,
+  sectionsNamed,
+  sectionsOf,
   variablesIn,
   type AgreementField,
   type AgreementsQuery,
@@ -23,6 +28,7 @@ import {
   type PMDoc,
   type RecipientRole,
   type RecipientStatus,
+  type Section,
   type SignatureMethod,
   type SignatureStyle,
   type VariableValues,
@@ -873,6 +879,43 @@ export async function addAgreementTextOn(q: Queryable, reader: AgreementReader, 
   const next = insertMarkup(a.content, markup, after);
   if (!next.found) throw new AgreementInvalid(`No paragraph or heading says “${after}”.`);
   return writeBody(q, reader, agreementId, next.doc, a.variables);
+}
+
+/** The one section someone named, or why there isn't one. */
+function sectionCalled(doc: PMDoc, name: string): Section {
+  const [found, ...others] = sectionsNamed(doc, name);
+  if (!found) {
+    const all = sectionsOf(doc).map((s) => `“${s.title}”`);
+    throw new AgreementInvalid(`No section is called “${name}”. ${all.length > 0 ? `Its sections: ${all.join(", ")}.` : "The text has no headings."}`);
+  }
+  if (others.length > 0) throw new AgreementInvalid(`More than one section is called “${name}”: ${[found, ...others].map((s) => `“${s.title}”`).join(", ")}.`);
+  return found;
+}
+
+/** A section moved before or after another, as dragging it on the page does: renumbered, with what to check. */
+export async function moveSectionOn(
+  q: Queryable,
+  reader: AgreementReader,
+  agreementId: string,
+  move: { section: string; before?: string; after?: string },
+) {
+  const a = await draftBodyFor(q, reader, agreementId);
+  const section = sectionCalled(a.content, move.section);
+  const other = sectionCalled(a.content, (move.before ?? move.after)!);
+  const spot = move.before !== undefined ? other.from : other.to;
+  if (spot === section.from || spot === section.to) throw new AgreementInvalid(`“${section.title}” is already there.`);
+  const plan = planMove(a.content, { from: section.from, to: section.to, section }, spot);
+  if (!plan) throw new AgreementInvalid(`“${section.title}” can't go there: a section goes between sections of its own size, never inside a smaller one or itself.`);
+  const saved = await writeBody(q, reader, agreementId, rearrange(a.content, plan), a.variables);
+  return { ...saved, renumbered: plan.edits.length, check: plan.mentions };
+}
+
+export async function removeSectionOn(q: Queryable, reader: AgreementReader, agreementId: string, name: string) {
+  const a = await draftBodyFor(q, reader, agreementId);
+  const section = sectionCalled(a.content, name);
+  const plan = planRemove(a.content, { from: section.from, to: section.to, section });
+  const saved = await writeBody(q, reader, agreementId, rearrange(a.content, plan), a.variables);
+  return { ...saved, renumbered: plan.edits.length, check: plan.mentions };
 }
 
 /** A field on its own line for a party, after the block that says `after`, or at the end. */

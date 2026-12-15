@@ -1,0 +1,213 @@
+// @vitest-environment jsdom
+import { blankAgreement, docToMarkup, grabAt, markupToDoc, planMove, rearrange, type PMDoc } from "@spector/core/agreements";
+import type { Editor } from "@tiptap/core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+/*
+ * Rearranging an agreement in its editor: what a move, a deletion and a clause do to the text, in one undo each, and
+ * the keys and menu that do them. Where things may go is core's (packages/core/src/agreements/sections.test.ts);
+ * dragging needs a real page, so it's walked in a browser.
+ */
+
+vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ findClauses: vi.fn(async () => []), saveClause: vi.fn() }));
+const { default: AgreementEditor } = await import("./agreement-editor");
+const { ShellContext } = await import("../shell/shell-context");
+const { caretBlock, docOf, moveTo, nameOf, newSpot, nudge, posOf, putIn, takeOut } = await import("./rearrange");
+const { insertFieldAt } = await import("./draft-tools");
+const { TooltipProvider } = await import("../ui");
+
+const LETTER = markupToDoc(
+  ["# Letter", "**1. Scope.** We act in the lease.", "**2. Fees.** We bill monthly, as Section 1 says.", "We ask for a retainer first.", "**Client**", "[[signature:client]]"].join("\n\n"),
+);
+const notify = vi.fn();
+let root: Root | null = null;
+let editor: Editor;
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // jsdom lays nothing out: the editor's own scrolling asks where the text is.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+  notify.mockClear();
+});
+
+async function open(doc: PMDoc = LETTER) {
+  let ready: Editor | null = null;
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() =>
+    root!.render(
+      <ShellContext.Provider value={{ notify } as never}>
+        <TooltipProvider>
+          <AgreementEditor doc={doc} facts={{ variables: {}, recipients: [], roleLabels: {} }} onChange={() => {}} onReady={(e) => (ready = e)} rearranges />
+        </TooltipProvider>
+      </ShellContext.Provider>,
+    ),
+  );
+  await vi.waitFor(() => expect(ready).not.toBeNull());
+  editor = ready!;
+}
+const lines = () => docToMarkup(docOf(editor)).split("\n\n");
+const caretIn = (index: number) => act(() => void editor.commands.setTextSelection(posOf(editor.state.doc, index) + 3));
+
+describe("rearranging the text", () => {
+  it("moves a section as core says it goes, its numbers with it, and one undo puts it all back", async () => {
+    await open();
+    const json = docOf(editor);
+    act(() => void moveTo(editor, 2, 1));
+    expect(docOf(editor)).toEqual(rearrange(json, planMove(json, grabAt(json, 2)!, 1)!));
+    expect(lines().slice(1, 4)).toEqual(["**1. Fees.** We bill monthly, as Section 1 says.", "We ask for a retainer first.", "**2. Scope.** We act in the lease."]);
+    act(() => void editor.commands.undo());
+    expect(docOf(editor)).toEqual(json);
+  });
+
+  it("keeps the caret in the words it was in", async () => {
+    await open();
+    caretIn(3);
+    act(() => void nudge(editor, 2, "up"));
+    expect(caretBlock(editor.state)).toBe(2);
+    expect(editor.state.selection.$from.parent.textContent).toBe("We ask for a retainer first.");
+  });
+
+  it("refuses what can't move, or can't go there", async () => {
+    await open();
+    expect(moveTo(editor, 0, 3)).toBeNull();
+    expect(moveTo(editor, 1, 3)).toBeNull();
+    expect(nudge(editor, 1, "up")).toBeNull();
+    expect(lines()).toEqual(docToMarkup(LETTER).split("\n\n"));
+  });
+
+  it("takes a section out, and closes up the numbers", async () => {
+    await open();
+    let done: ReturnType<typeof takeOut> = null;
+    act(() => void (done = takeOut(editor, 1)));
+    expect(lines()[1]).toBe("**1. Fees.** We bill monthly, as Section 1 says.");
+    expect(done!.mentions).toEqual(["Section 1"]);
+  });
+
+  it("leaves an empty line when everything goes", async () => {
+    await open(markupToDoc("Only this."));
+    act(() => void takeOut(editor, 0));
+    expect(docOf(editor).content).toEqual([{ type: "paragraph" }]);
+  });
+});
+
+describe("adding to the text", () => {
+  const clause = markupToDoc("## Costs\n\nThe Client pays costs.").content;
+
+  it("puts a clause after the caret's paragraph, or with the caret nowhere, before the signatures", async () => {
+    await open();
+    expect(newSpot(editor)).toBe(4);
+    caretIn(1);
+    expect(newSpot(editor)).toBe(2);
+    act(() => putIn(editor, clause, newSpot(editor), "Costs"));
+    expect(lines().slice(2, 4)).toEqual(["## Costs", "The Client pays costs."]);
+    expect(caretBlock(editor.state)).toBe(3);
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Added “Costs”.");
+  });
+
+  it("takes the place of a blank agreement's empty first line", async () => {
+    await open(blankAgreement());
+    act(() => putIn(editor, clause, newSpot(editor), "Costs"));
+    expect(lines().slice(0, 3)).toEqual(["## Costs", "The Client pays costs.", "{{Client.Name}}"]);
+    expect(docOf(editor).content).toHaveLength(8);
+  });
+
+  it("puts a field on a line of its own, not in the title, when the caret is nowhere yet", async () => {
+    await open();
+    act(() => insertFieldAt(editor, "initials", "client"));
+    expect(lines()[0]).toBe("# Letter");
+    expect(lines()[4]).toBe("[[initials:client]]");
+  });
+});
+
+describe("the keys and the grip", () => {
+  const press = (key: string) =>
+    act(() => void editor.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, altKey: true, shiftKey: true, bubbles: true, cancelable: true })));
+
+  it("moves the caret's section with ⌥⇧↑, saying so, and asks to check what may point at the wrong number", async () => {
+    await open();
+    caretIn(2);
+    press("ArrowUp");
+    expect(lines()[1]).toMatch(/^\*\*1\. Fees/);
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Moved “1. Fees”, now before “2. Scope”.");
+    expect(notify).toHaveBeenCalledWith("Renumbered. Check “Section 1” in the text: it may mean another section now.", { tone: "info" });
+    // At the top already: nothing moves, and nothing is said.
+    notify.mockClear();
+    press("ArrowUp");
+    expect(lines()[1]).toMatch(/^\*\*1\. Fees/);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("names what it's beside, offers what can be done, and puts a deleted section back", async () => {
+    await open();
+    act(() => void editor.commands.focus());
+    caretIn(2);
+    const grip = await vi.waitFor(() => {
+      const b = document.querySelector<HTMLButtonElement>("button[aria-haspopup=menu][draggable=true]");
+      expect(b?.getAttribute("aria-label")).toBe("Move section: 2. Fees");
+      return b!;
+    });
+    act(() => grip.click());
+    const item = (text: string) => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.includes(text))!;
+    await vi.waitFor(() => expect(item("Move up")).toBeDefined());
+    expect(item("Move down").getAttribute("aria-disabled")).toBe("true");
+    const before = docOf(editor);
+    act(() => item("Delete section").click());
+    expect(lines()).toHaveLength(4);
+    const [said, { undo }] = notify.mock.calls.at(-1)! as [string, { undo: { run: () => Promise<boolean | string> } }];
+    expect(said).toBe("Deleted “2. Fees”.");
+    await act(async () => expect(await undo.run()).toBe(true));
+    expect(docOf(editor)).toEqual(before);
+  });
+
+  it("keeps the focus once its menu closes, where the same keys move it and ⌘Z takes that back", async () => {
+    await open();
+    act(() => void editor.commands.focus());
+    caretIn(2);
+    const grip = await vi.waitFor(() => {
+      const b = document.querySelector<HTMLButtonElement>("button[aria-haspopup=menu][draggable=true]");
+      expect(b?.getAttribute("aria-label")).toBe("Move section: 2. Fees");
+      return b!;
+    });
+    act(() => grip.click());
+    await vi.waitFor(() => expect(document.querySelector("[role=menu]")).not.toBeNull());
+    act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    await vi.waitFor(() => expect(document.activeElement).toBe(grip));
+
+    const before = docOf(editor);
+    const key = (init: KeyboardEventInit) => act(() => void grip.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
+    key({ key: "ArrowUp", altKey: true, shiftKey: true });
+    expect(lines()[1]).toMatch(/^\*\*1\. Fees/);
+    expect(grip.getAttribute("aria-label")).toBe("Move section: 1. Fees");
+    key({ key: "z", metaKey: true });
+    expect(docOf(editor)).toEqual(before);
+    key({ key: "z", metaKey: true, shiftKey: true });
+    expect(lines()[1]).toMatch(/^\*\*1\. Fees/);
+  });
+
+  it("is called what it reads as: values filled in, an empty one by its name, a field by its kind", () => {
+    const doc = markupToDoc("# L\n\nWe act for {{Client.Name}} in {{Matter.Name}}.\n\n- One\n- Two\n\n[[signature:client]]\n\n## About {{Client.Name}}\n\nWords.");
+    const called = (i: number) => nameOf(doc, grabAt(doc, i)!, { "Client.Name": "Bellhaven" });
+    expect([1, 2, 3, 4].map(called)).toEqual(["We act for Bellhaven in Matter.Name.", "One Two", "Signature field", "About Bellhaven"]);
+    expect(nameOf({ type: "doc", content: [{ type: "paragraph" }] }, { from: 0, to: 1, section: null })).toBeNull();
+  });
+
+  it("isn't offered for the title", async () => {
+    await open();
+    act(() => void editor.commands.focus());
+    caretIn(0);
+    expect(document.querySelector("button[aria-haspopup=menu][draggable=true]")?.parentElement?.hidden).toBe(true);
+  });
+});

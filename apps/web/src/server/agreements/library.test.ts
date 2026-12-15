@@ -229,6 +229,38 @@ describe("clauses", () => {
     expect(await runAgreementAction("delete_agreement_clause", { clause_id: idOf(chat, "clause_id") })).toMatchObject({ ok: true });
   });
 
+  it("moves and takes out a draft's sections by name, as dragging them does", async () => {
+    as("sam");
+    const id = idOf(
+      await runAgreementAction("create_agreement", { template_id: "a9ee0000-0000-4000-8000-000000000005", client_id: SEED.clients.bellhaven, title: "Sections" }),
+      "agreement_id",
+    );
+    const markup = "# NDA\n\n## 1. Term\n\nTwo years.\n\n## 2. Fees\n\nNone, as Section 1 says.\n\n## 3. Notices\n\nIn writing.\n\n[[signature:client]]";
+    await runAgreementAction("write_agreement_body", { agreement_id: id, markup }, "chat");
+    const move = (input: object) => runAgreementAction("move_agreement_section", { agreement_id: id, ...input }, "chat");
+    const headings = async () => {
+      const got = (await runAgreementAction("get_agreement", { agreement_id: id })) as { data: { body_text: string } };
+      return got.data.body_text.match(/\d\. \w+/g);
+    };
+
+    expect(await move({ section: "Notices", before: "Term" })).toMatchObject({ ok: true, data: { renumbered: 3, check: ["Section 1"], fields: 1 } });
+    expect(await headings()).toEqual(["1. Notices", "2. Term", "3. Fees"]);
+    // After the last section, and still before the signatures.
+    expect(await move({ section: "Notices", after: "Fees" })).toMatchObject({ ok: true });
+    expect(await headings()).toEqual(["1. Term", "2. Fees", "3. Notices"]);
+    expect(await move({ section: "Notices", after: "Fees" })).toMatchObject({ ok: false, error: "invalid", message: "“3. Notices” is already there." });
+    expect(await move({ section: "Costs", after: "Fees" })).toMatchObject({
+      ok: false,
+      error: "invalid",
+      message: "No section is called “Costs”. Its sections: “1. Term”, “2. Fees”, “3. Notices”.",
+    });
+    expect(await move({ section: "Fees" })).toMatchObject({ ok: false, error: "invalid" });
+    expect(await move({ section: "Fees", before: "Term", after: "Notices" })).toMatchObject({ ok: false, error: "invalid" });
+
+    expect(await runAgreementAction("remove_agreement_section", { agreement_id: id, section: "Term" }, "chat")).toMatchObject({ ok: true, data: { renumbered: 2, check: ["Section 1"] } });
+    expect(await headings()).toEqual(["1. Fees", "2. Notices"]);
+  });
+
   it("puts a clause into a draft after a heading, its fields new each time", async () => {
     as("sam");
     const id = idOf(

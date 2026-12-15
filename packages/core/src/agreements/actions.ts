@@ -16,6 +16,8 @@ import { AGREEMENT_STATUSES, RECIPIENT_ROLES } from "./status";
 import { VARIABLE_KEY } from "./variables";
 
 const id = z.uuid();
+/** A section, as its heading names it. */
+const heading = z.string().trim().min(1).max(200);
 
 export const AGREEMENT_ACTIONS = {
   list_agreements: {
@@ -132,7 +134,7 @@ export const AGREEMENT_ACTIONS = {
   },
   add_agreement_clause: {
     title: "Insert a clause",
-    description: "Put a clause from the library into a draft: after the paragraph that says `after`, or at the end.",
+    description: "Put a clause from the library into a draft: after the paragraph that says `after`, or, when the clause has its own heading, after the section that paragraph is in. Without `after`, it goes after the last words, before the signatures.",
     effect: "write",
     approval: "none",
     input: z.object({ agreement_id: id, clause_id: id, after: z.string().trim().max(200).optional() }),
@@ -231,7 +233,7 @@ export const AGREEMENT_ACTIONS = {
   add_agreement_text: {
     title: "Add a passage",
     description:
-      "Add a passage to a draft (same markup as write_agreement_body): after the first paragraph or heading whose text contains `after`, or at the end.",
+      "Add a passage to a draft (same markup as write_agreement_body): after the first paragraph or heading whose text contains `after`, or, when the passage starts with a heading, after the section that's in. Without `after`, it goes after the last words, before the signatures.",
     effect: "write",
     approval: "none",
     input: z.object({
@@ -239,6 +241,24 @@ export const AGREEMENT_ACTIONS = {
       markup: z.string().trim().min(1).max(50_000),
       after: z.string().trim().min(1).max(200).optional(),
     }),
+  },
+  move_agreement_section: {
+    title: "Move a section",
+    description:
+      "Move a section of a draft (a heading and everything under it) to just before or just after another, each named by its heading. Sections numbered in order are renumbered; `check` lists what the text still says of a number that changed, such as “Section 3”, for someone to check.",
+    effect: "write",
+    approval: "none",
+    input: z
+      .object({ agreement_id: id, section: heading, before: heading.optional(), after: heading.optional() })
+      .refine((i) => (i.before === undefined) !== (i.after === undefined), "Say which section it goes before, or which it goes after."),
+  },
+  remove_agreement_section: {
+    title: "Delete a section",
+    description:
+      "Take a section (a heading and everything under it) out of a draft, named by its heading. The sections after it are renumbered; `check` lists what the text still says of a number that changed or went.",
+    effect: "write",
+    approval: "none",
+    input: z.object({ agreement_id: id, section: heading }),
   },
   add_agreement_field: {
     title: "Place a field",

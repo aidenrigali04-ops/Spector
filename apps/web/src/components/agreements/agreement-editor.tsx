@@ -3,19 +3,21 @@
 import { cleanChoices, FIELD_KINDS, hasWords, newFieldAttrs, VARIABLE_KEY, type FieldKind, type PMDoc, type VariableValues } from "@spector/core/agreements";
 import { Extension, mergeAttributes, Node, type Editor } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type ReactNodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { clsx } from "clsx";
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef } from "react";
 import { FieldChip, type BodyRecipient } from "./agreement-body";
+import { BlockGrip } from "./block-grip";
 import { FIELD_DRAG_TYPE } from "./parties";
 
 /*
  * A draft's text, editable: Tiptap with the blocks an agreement uses (headings, paragraphs, lists, bold, italic,
  * underline) and two atoms of its own, a variable (drawn as its value, or its name while empty) and a signer's
  * field (a box in the signer's colour). Fields come from the Fields panel, by click or by dragging one onto the
- * text; a selected field's settings are the panel's too. The page loads this module only for a draft, so a sent
+ * text; a selected field's settings are the panel's too. In an agreement and a template its blocks and sections are
+ * rearranged by a grip beside them (block-grip.tsx). The page loads this module only for a draft, so a sent
  * agreement's page carries no Tiptap.
  */
 
@@ -184,6 +186,14 @@ const StartsHere = Extension.create({
   },
 });
 
+/** Puts a new field of a party's at a place in the text. */
+function dropField(view: EditorView, kind: FieldKind, role: string, pos: number) {
+  const node = view.state.schema.nodes.agreementField!.create(newFieldAttrs(kind, role, `${kind}-${role}-${Math.random().toString(36).slice(2, 8)}`));
+  // Dropped where the pointer is, so already in view: no scroll, which would move the page under the app.
+  view.dispatch(view.state.tr.insert(pos, node));
+  view.focus();
+}
+
 /** Whether someone is already typing somewhere else: the page is loaded late, and never takes their place. */
 const typingElsewhere = () => document.activeElement?.closest("input, textarea, [contenteditable='true'], [role='dialog']") != null;
 
@@ -196,6 +206,8 @@ const EXTENSIONS = [
     horizontalRule: false,
     strike: false,
     link: false,
+    // Where a field being dragged would go.
+    dropcursor: { color: "var(--cta)", width: 2 },
   }),
   AgreementVariable,
   AgreementField,
@@ -220,9 +232,14 @@ export interface AgreementEditorProps {
   onReady: (editor: Editor | null) => void;
   /** An agreement's own page: a blank one says what goes on its first line, and opens ready to write there. */
   startsBlank?: boolean;
+  /** Its blocks and sections can be rearranged, and clauses dragged in: an agreement's or a template's page. */
+  rearranges?: boolean;
+  /** A field in the text was clicked: its settings are the Fields panel's. */
+  onField?: () => void;
 }
 
-export default function AgreementEditor({ doc, facts, onChange, onReady, startsBlank = false }: AgreementEditorProps) {
+export default function AgreementEditor({ doc, facts, onChange, onReady, startsBlank = false, rearranges = false, onField }: AgreementEditorProps) {
+  const root = useRef<HTMLDivElement>(null);
   const editor = useEditor({
     extensions: startsBlank ? [...EXTENSIONS, StartsHere] : EXTENSIONS,
     content: doc,
@@ -232,6 +249,10 @@ export default function AgreementEditor({ doc, facts, onChange, onReady, startsB
     immediatelyRender: false,
     editorProps: {
       attributes: { class: TEXT, "aria-label": "Agreement text", "aria-multiline": "true", role: "textbox", spellcheck: "true" },
+      handleClickOn: (_view, _pos, node, _at, _event, direct) => {
+        if (direct && node.type.name === "agreementField") onField?.();
+        return false;
+      },
       handleDrop: (view, event) => {
         const raw = event.dataTransfer?.getData(FIELD_DRAG_TYPE);
         if (!raw) return false;
@@ -245,18 +266,19 @@ export default function AgreementEditor({ doc, facts, onChange, onReady, startsB
         const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
         if (!at) return false;
         event.preventDefault();
-        const kind = field.kind as FieldKind;
-        const node = view.state.schema.nodes.agreementField!.create(
-          newFieldAttrs(kind, field.role, `${kind}-${field.role}-${Math.random().toString(36).slice(2, 8)}`),
-        );
-        // Dropped where the pointer is, so already in view: no scroll, which would move the page under the app.
-        view.dispatch(view.state.tr.insert(at.pos, node));
-        view.focus();
+        dropField(view, field.kind as FieldKind, field.role, at.pos);
         return true;
       },
     },
     onUpdate: ({ editor: e }) => onChange(e.getJSON() as PMDoc),
   });
+
+  const onDropField = useCallback(
+    (kind: FieldKind, role: string, pos: number) => {
+      if (editor) dropField(editor.view, kind, role, pos);
+    },
+    [editor],
+  );
 
   useEffect(() => {
     onReady(editor);
@@ -265,7 +287,12 @@ export default function AgreementEditor({ doc, facts, onChange, onReady, startsB
 
   return (
     <Facts.Provider value={facts}>
-      <EditorContent editor={editor} />
+      <div ref={root} className="relative">
+        {rearranges && editor ? (
+          <BlockGrip editor={editor} root={root} values={facts.variables} onDropField={onDropField} />
+        ) : null}
+        <EditorContent editor={editor} className="relative" />
+      </div>
     </Facts.Provider>
   );
 }
