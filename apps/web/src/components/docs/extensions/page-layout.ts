@@ -12,7 +12,6 @@ import {
   type Step,
 } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import { scrollWithin } from "@/lib/scroll-within";
 import { PAGE_BREAK_INSERTED } from "./page-break";
 
 /*
@@ -109,6 +108,8 @@ const NONE: PageLayoutState = {
 const FIRST_PAGES = 3;
 /** A change of text in this many blocks or fewer is first checked for a change of height. */
 const QUICK_BLOCKS = 8;
+/** Space kept between the caret and the desk's edge when the caret is brought back into view (ProseMirror's own). */
+const FOLLOW_MARGIN = 5;
 /** The most one turn of layout takes, in milliseconds, so typing never waits long behind it. */
 const TURN_MS = 8;
 /**
@@ -1037,20 +1038,20 @@ class PageLayoutView {
   }
 
   /**
-   * The caret back in view when the pages moved under it, inside the document's own scroller only
-   * (ProseMirror's scrollIntoView moves every scrolling ancestor, the shell's frame included).
+   * The caret back in view when the pages moved it off the desk: the desk scrolls by as little as it
+   * takes to show the caret's line, as ProseMirror's scrollIntoView would, but nothing around the desk
+   * moves (that one scrolls every scrolling ancestor, the shell's frame included). The caret itself is
+   * followed, not its block: a paragraph can run over several pages.
    */
   private follow() {
     const { view } = this;
     if (view.isDestroyed) return;
-    const head = view.state.selection.head;
-    const caret = view.coordsAtPos(head);
-    const desk = view.dom.closest<HTMLElement>("[data-doc-desk]")?.getBoundingClientRect();
-    if (caret.top >= (desk?.top ?? 0) && caret.bottom <= (desk?.bottom ?? window.innerHeight))
-      return;
-    const { node } = view.domAtPos(head);
-    const el = node instanceof HTMLElement ? node : node.parentElement;
-    if (el && el !== view.dom && view.dom.contains(el)) scrollWithin(el, { block: "nearest" });
+    const desk = view.dom.closest<HTMLElement>("[data-doc-desk]");
+    if (!desk) return;
+    const caret = view.coordsAtPos(view.state.selection.head);
+    const box = desk.getBoundingClientRect();
+    if (caret.top < box.top) desk.scrollTop -= box.top - caret.top + FOLLOW_MARGIN;
+    else if (caret.bottom > box.bottom) desk.scrollTop += caret.bottom - box.bottom + FOLLOW_MARGIN;
   }
 
   private stop() {
