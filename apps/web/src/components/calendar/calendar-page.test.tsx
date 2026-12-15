@@ -114,6 +114,9 @@ const WEEK: CalendarWeek = {
   ],
 };
 
+// Under load (a busy CI runner, the whole gate at once) one mount of the calendar takes seconds. A test past its time
+// limit isn't stopped: it goes on rendering into this file's shared root, and most tests after it fail too.
+vi.setConfig({ testTimeout: 20_000 });
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -197,7 +200,7 @@ describe("the calendar's week", () => {
     expect(document.querySelector("[data-today]")?.textContent).toContain("16");
   });
 
-  it("moves a week with j, k and the arrows, back to today with t, and keeps the week in the address", async () => {
+  it("moves a week with j, k and the arrows, and keeps the week in the address", async () => {
     await render();
     await press("j");
     expect(push).toHaveBeenLastCalledWith("/calendar?date=2026-12-23", { scroll: false });
@@ -206,8 +209,9 @@ describe("the calendar's week", () => {
     await press("k");
     await press("ArrowRight");
     expect(push).toHaveBeenCalledTimes(4);
-    await act(async () => root!.unmount());
-    root = undefined;
+  });
+
+  it("goes back to today with t", async () => {
     await render("2027-01-06");
     await press("t");
     expect(push).toHaveBeenLastCalledWith("/calendar", { scroll: false });
