@@ -41,8 +41,12 @@ export interface Notice {
   task: { title: string } | null;
   /** A deadline's reminder: the deadline by its title now, and how many days were left when it was sent. */
   deadline: { title: string; daysLeft: number } | null;
-  /** An invitation, or a guest's answer (M2, Slice 4a): the event by its title now, the answer, and their note now. */
-  event: { title: string; answer: "yes" | "no" | "maybe" | null; note: string | null } | null;
+  /**
+   * An invitation, or a guest's answer (M2, Slice 4a): the event by its title now, the answer, and their note now. An
+   * answer to one occurrence of a series (Slice 4b) names it by its key, the occurrence's original start, and its day
+   * on the firm's clock.
+   */
+  event: { title: string; answer: "yes" | "no" | "maybe" | null; note: string | null; occurrence: string | null; day: string | null } | null;
   /** The stage a followed matter moved to, as it was named then. */
   stage: string | null;
   /**
@@ -128,6 +132,10 @@ type Row = {
   due: string | null;
   days_left: number | null;
   note: string | null;
+  occurrence: string | null;
+  /** The occurrence's day on the firm's clock. */
+  occurrence_day: string | null;
+  exception: boolean | null;
   agreement_id: string | null;
   agreement_title: string | null;
   agreement_role: "signer" | "approver" | null;
@@ -142,7 +150,11 @@ const RECORD_PATH: Record<NoticeObject, string> = { client: "/clients", person: 
  */
 function hrefOf(r: Row): string {
   if (r.kind === "task") return "/clients/tasks";
-  // A deadline's reminder, an invitation and an answer open the event's week with its card open.
+  // A deadline's reminder, an invitation and an answer open the event's week with its card open; an answer to one
+  // occurrence, that occurrence's.
+  if (r.kind === "rsvp" && r.event_id && r.occurrence && r.occurrence_day) {
+    return `/calendar?date=${r.occurrence_day}&event=${r.event_id}&at=${encodeURIComponent(r.occurrence)}`;
+  }
   if (r.kind === "deadline" || r.kind === "invite" || r.kind === "rsvp") return r.event_id && r.due ? `/calendar?date=${r.due}&event=${r.event_id}` : "/calendar";
   if (r.kind === "sign") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements?owner=turn";
   if (r.count > 1) {
@@ -175,6 +187,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
              (array_agg(n.event_id))[1] as event_id,
              (array_agg(n.days_left))[1] as days_left,
              (array_agg(n.detail))[1] as detail,
+             (array_agg(n.occurrence))[1] as occurrence,
              (array_agg(n.agreement_id))[1] as agreement_id
            from public.notifications n
            where n.workspace_id = $1 and ${afterSql(4)}
@@ -186,7 +199,10 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
          select g.kind, g.grp, g.object, g.record_id, g.actor_id, to_jsonb(g.created_at) #>> '{}' as at, g.count, g.read, g.detail,
            case when g.count = 1 then coalesce(c.name, nullif(btrim(concat_ws(' ', p.first_name, p.last_name)), ''), m.name) end as record_name,
            a.kind::text as activity_kind, a.title as activity_title, a.body, t.title as task_title,
-           g.event_id, e.title as event_title, g.days_left, eg.note,
+           g.event_id, e.title as event_title, g.days_left, case when g.occurrence is null then eg.note else oa.note end as note, g.occurrence,
+           case when g.occurrence ~ '^\d{4}-\d{2}-\d{2}$' then g.occurrence
+                when g.occurrence is not null then to_char((g.occurrence::timestamptz at time zone w.timezone)::date, 'YYYY-MM-DD') end as occurrence_day,
+           e.series_id is not null as exception,
            to_char(case when e.kind = 'deadline' then private.deadline_due(e) when e.all_day then e.start_date
                         else (e.starts_at at time zone w.timezone)::date end, 'YYYY-MM-DD') as due,
            g.agreement_id, ag.title as agreement_title,
@@ -204,6 +220,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
          left join public.events e on e.id = g.event_id
          left join public.workspaces w on w.id = e.workspace_id
          left join public.event_guests eg on g.kind = 'rsvp' and eg.event_id = g.event_id and eg.user_id = g.actor_id
+         left join public.event_occurrence_answers oa on g.kind = 'rsvp' and oa.event_id = g.event_id and oa.user_id = g.actor_id and oa.occurrence = g.occurrence
          left join public.agreements ag on ag.id = g.agreement_id
          order by g.created_at desc, g.kind, coalesce(g.grp, ''), coalesce(g.actor_id::text, '')`,
         [viewer.firm.id, unread, limit, ...afterParams(after)],
@@ -225,7 +242,14 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
     deadline: r.kind === "deadline" ? { title: r.event_title ?? "A deadline", daysLeft: r.days_left ?? 0 } : null,
     event:
       r.kind === "invite" || r.kind === "rsvp"
-        ? { title: r.event_title ?? "an event", answer: r.kind === "rsvp" ? (r.detail as "yes" | "no" | "maybe" | null) : null, note: r.kind === "rsvp" ? r.note : null }
+        ? {
+            title: r.event_title ?? "an event",
+            answer: r.kind === "rsvp" ? (r.detail as "yes" | "no" | "maybe" | null) : null,
+            note: r.kind === "rsvp" ? r.note : null,
+            occurrence: r.kind === "rsvp" ? r.occurrence : null,
+            // An answer to one occurrence names its day: the one it was to, or a changed occurrence's own.
+            day: r.kind === "rsvp" ? (r.occurrence_day ?? (r.exception ? r.due : null)) : null,
+          }
         : null,
     stage: r.kind === "stage" ? r.detail : null,
     agreement:

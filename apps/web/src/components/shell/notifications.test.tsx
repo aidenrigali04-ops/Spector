@@ -209,7 +209,7 @@ describe("Notifications in the rail", () => {
 
   it("an invitation says who invited you to what, and an answer says how they answered, with their note", async () => {
     const event = (kind: "invite" | "rsvp", actorName: string, answer: "yes" | "no" | "maybe" | null, note: string | null, at: string) => {
-      const n = notice({ actor: `u-${kind}`, kind, actorName, event: { title: "Lunch with Bellhaven's GC", answer, note }, href: "/calendar?date=2026-12-15&event=e1", at });
+      const n = notice({ actor: `u-${kind}`, kind, actorName, event: { title: "Lunch with Bellhaven's GC", answer, note, occurrence: null, day: null }, href: "/calendar?date=2026-12-15&event=e1", at });
       return { ...n, key: { ...n.key, object: `e-${kind}-${answer}` } };
     };
     reminders = [
@@ -228,6 +228,23 @@ describe("Notifications in the rail", () => {
     expect(accepted!.textContent).toContain("Priya Natarajan accepted: Lunch with Bellhaven's GC");
     expect(accepted!.querySelector("[data-notice-note]")).toBeNull();
     expect(maybe!.textContent).toContain("Sam Reyes said maybe: Lunch with Bellhaven's GC");
+  });
+
+  it("an answer to one occurrence of a repeating event names its date", async () => {
+    const n = notice({
+      actor: "u-sam",
+      kind: "rsvp",
+      actorName: "Sam Reyes",
+      event: { title: "Bellhaven: week in review", answer: "no", note: null, occurrence: "2026-12-25T21:00:00.000Z", day: "2026-12-25" },
+      href: "/calendar?date=2026-12-25&event=e1&at=2026-12-25T21%3A00%3A00.000Z",
+      at: "2026-12-08T14:58:00+00:00",
+    });
+    reminders = [{ ...n, key: { ...n.key, object: "e1" } }];
+    await render();
+    await click(row());
+    const [declined] = items();
+    expect(declined!.textContent).toContain("Sam Reyes declined: Bellhaven: week in review (Fri, Dec 25)");
+    expect(declined!.getAttribute("href")).toBe("/calendar?date=2026-12-25&event=e1&at=2026-12-25T21%3A00%3A00.000Z");
   });
 
   it("opening a notice reads it, and the count drops", async () => {

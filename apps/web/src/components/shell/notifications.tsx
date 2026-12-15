@@ -1,6 +1,6 @@
 "use client";
 
-import { exactTime, relativeTime } from "@spector/core";
+import { exactTime, relativeTime, shortDay } from "@spector/core";
 import { clsx } from "clsx";
 import { Bell, Circle, CircleCheck, Flag, Settings } from "lucide-react";
 import Link from "next/link";
@@ -83,7 +83,8 @@ export function noticeText(n: Notice): string {
     case "invite":
       return `invited you: ${n.event?.title ?? "an event"}`;
     case "rsvp":
-      return `${ANSWERED[n.event?.answer ?? "yes"]}: ${n.event?.title ?? "an event"}`;
+      // An answer to one occurrence of a repeating event names its date.
+      return `${ANSWERED[n.event?.answer ?? "yes"]}: ${n.event?.title ?? "an event"}${n.event?.day ? ` (${shortDay(n.event.day)})` : ""}`;
     case "sign": {
       if (n.count > 1) return `asked you to sign ${n.count} agreements`;
       const verb = n.agreement?.role === "approver" ? "approve" : "sign";

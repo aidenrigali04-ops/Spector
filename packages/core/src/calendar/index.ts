@@ -6,4 +6,5 @@ export * from "./format";
 export * from "./layout";
 export * from "./people";
 export * from "./query";
+export * from "./recurrence";
 export * from "./week";

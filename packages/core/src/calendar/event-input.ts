@@ -2,6 +2,8 @@
  * What the event form sends (M2, Slice 2), checked the way the database checks it (20261224000500_calendar):
  * the same kinds, limits and https-only video links, so a refusal names its field before anything is saved.
  */
+import { zonedParts } from "../crm/time";
+import { parseRule, ruleText } from "./recurrence";
 
 export const EVENT_KINDS = ["meeting", "hearing", "deposition", "deadline", "consultation", "out_of_office"] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
@@ -46,6 +48,8 @@ export interface EventInput {
   /** Out of office only: whether it declines new invitations, and with what message. */
   declineInvites: boolean | null;
   declineNote: string | null;
+  /** How it repeats (Slice 4b), as RRULE text in its one written form; null when it doesn't. Deadlines and out of office don't. */
+  recurrence: string | null;
 }
 
 export type EventInputField = keyof EventInput | "when";
@@ -129,6 +133,16 @@ function guests(r: Record<string, unknown>, kind: EventKind): string[] {
   if (new Set(ids).size !== ids.length) throw new Refused("guestIds", "Each guest once");
   if (ids.length > UUID_LIST_MAX) throw new Refused("guestIds", `Up to ${UUID_LIST_MAX} guests`);
   return ids;
+}
+
+/** The rule, checked against the menu's subset and against the event's start day on its own clock. */
+function repeating(r: Record<string, unknown>, kind: EventKind, startDay: string): string | null {
+  if (kind === "deadline" || kind === "out_of_office") return null;
+  if (r.recurrence === undefined || r.recurrence === null || r.recurrence === "") return null;
+  const rule = typeof r.recurrence === "string" ? parseRule(r.recurrence) : null;
+  if (!rule) throw new Refused("recurrence", "Choose how it repeats");
+  if ("until" in rule.ends && rule.ends.until < startDay) throw new Refused("recurrence", "Ends before it starts");
+  return ruleText(rule);
 }
 
 /** Out of office declines new invitations unless turned off; another kind has neither. */
@@ -239,6 +253,7 @@ export function parseEventInput(raw: unknown): ParsedEventInput {
         ...deadline,
         guestIds: guests(r, kind),
         ...declining(r, kind),
+        recurrence: repeating(r, kind, when.startDate ?? zonedParts(new Date(when.startsAt!), r.timeZone as string).date),
       },
     };
   } catch (err) {

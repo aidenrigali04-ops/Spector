@@ -33,8 +33,10 @@ const events: TrashEvent[] = [
     startDate: null,
     endDate: null,
     deletedAt: "2026-12-16T15:00:00.000Z",
+    seriesId: null,
+    occurrence: null,
   },
-  { id: "e2", kind: "deadline", title: "Answer due", allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-21", endDate: "2026-12-22", deletedAt: "2026-12-10T15:00:00.000Z" },
+  { id: "e2", kind: "deadline", title: "Answer due", allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-21", endDate: "2026-12-22", deletedAt: "2026-12-10T15:00:00.000Z", seriesId: null, occurrence: null },
 ];
 
 let root: Root | null = null;

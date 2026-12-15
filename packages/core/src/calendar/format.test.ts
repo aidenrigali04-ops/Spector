@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockLabel, eventWhen, fullDate, longDay, monthGrid, monthLabel, shiftMonth, timeRange, zoneCity, zoneLabel } from "./format";
+import { clockLabel, eventWhen, fullDate, longDay, monthGrid, monthLabel, shiftMonth, shortDay, timeRange, zoneCity, zoneLabel } from "./format";
 
 const NY = "America/New_York";
 
@@ -56,6 +56,8 @@ describe("day names", () => {
   it("says a day of the week in full, and a date with its year", () => {
     expect(longDay("2026-12-16")).toBe("Wednesday, December 16");
     expect(longDay("2027-01-03")).toBe("Sunday, January 3");
+    expect(shortDay("2026-12-25")).toBe("Fri, Dec 25");
+    expect(shortDay("2027-01-03")).toBe("Sun, Jan 3");
     expect(fullDate("2026-12-29")).toBe("December 29, 2026");
   });
 });

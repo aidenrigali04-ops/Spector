@@ -14,8 +14,9 @@ import type { EditorEvent } from "./event-form";
 type Result = { ok: true; id?: string } | { ok: false; message: string; field?: string };
 const actions = vi.hoisted(() => ({
   createEvent: vi.fn<(input: unknown) => Promise<Result>>(async () => ({ ok: true, id: "new-1" })),
-  updateEvent: vi.fn<(id: string, input: unknown, options?: { move?: string[] }) => Promise<Result>>(async () => ({ ok: true })),
-  deleteEvent: vi.fn<(id: string, reason?: string) => Promise<Result>>(async () => ({ ok: true })),
+  updateEvent: vi.fn<(id: string, input: unknown, options?: { move?: string[]; scope?: string; at?: string }) => Promise<Result>>(async () => ({ ok: true })),
+  deleteEvent: vi.fn<(id: string, reason?: string, options?: { scope?: string; at?: string }) => Promise<Result | { ok: true; undo: unknown }>>(async () => ({ ok: true })),
+  undoEventChange: vi.fn<(undo: unknown) => Promise<Result>>(async () => ({ ok: true })),
   deadlineMoves: vi.fn<(id: string, triggerDate: string) => Promise<{ ok: true; moves: unknown[] } | { ok: false; message: string }>>(async () => ({ ok: true, moves: [] })),
   restoreEvent: vi.fn<(id: string) => Promise<Result>>(async () => ({ ok: true })),
   findTime: vi.fn<(day: string, members: string[]) => Promise<{ ok: true; people: unknown[] } | { ok: false; message: string }>>(async () => ({ ok: true, people: [] })),
@@ -59,6 +60,10 @@ const event: EditorEvent = {
   declineInvites: null,
   declineNote: null,
   canEdit: true,
+  seriesId: null,
+  occurrence: null,
+  repeat: null,
+  firstOccurrence: false,
 };
 
 let root: Root | null = null;
@@ -283,6 +288,85 @@ describe("the event editor", () => {
     expect(text).toBe("Event deleted");
     await options.undo.run();
     expect(actions.restoreEvent).toHaveBeenCalledWith("e1");
+  });
+});
+
+describe("a repeating event in the editor", () => {
+  const AT = "2026-12-16T19:00:00.000Z";
+  const occurrence: EditorEvent = { ...event, seriesId: "e1", occurrence: AT, repeat: "FREQ=WEEKLY", firstOccurrence: false };
+  const radios = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"] [role="radio"]')];
+  const choices = () => radios().map((r) => r.closest("label")?.querySelector("span span")?.textContent);
+  const pick = async (choice: string) => {
+    await click(radios().find((r) => r.closest("label")?.textContent?.startsWith(choice)));
+    await click(button("OK"));
+  };
+
+  it("has Repeat under the time, from the start day, and none for a deadline", async () => {
+    mount({ ...event, id: null });
+    expect(field<HTMLButtonElement>("Repeat").textContent).toContain("Does not repeat");
+    await choose("Repeat", "Weekly on Wednesday");
+    await click(button("Save"));
+    expect(actions.createEvent.mock.calls[0]![0]).toMatchObject({ recurrence: "FREQ=WEEKLY;BYDAY=WE" });
+    await choose("Kind", "Deadline");
+    expect(document.querySelector('[aria-label="Repeat"]')).toBeNull();
+    expect(labels()).not.toContain("Repeat");
+  });
+
+  it("asks which events a change is for, and saves it with that scope and the occurrence", async () => {
+    mount(occurrence);
+    expect(field<HTMLButtonElement>("Repeat").textContent).toContain("Weekly on Wednesday");
+    type(field("Title"), "Strategy call (room 4)");
+    await click(button("Save"));
+    expect(actions.updateEvent).not.toHaveBeenCalled();
+    expect(choices()).toEqual(["This event", "This and following events", "All events"]);
+    await pick("All events");
+    expect(actions.updateEvent).toHaveBeenCalledWith("e1", expect.objectContaining({ title: "Strategy call (room 4)" }), { scope: "all", at: AT });
+    expect(replace).toHaveBeenCalledWith("/calendar?date=2026-12-16");
+  });
+
+  it("a new rule leaves out This event, and warns that single changes go", async () => {
+    mount(occurrence);
+    await choose("Repeat", "Daily");
+    await click(button("Save"));
+    expect(choices()).toEqual(["This and following events", "All events"]);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Changes to single events in the series will be lost.");
+    await click(button("Cancel"));
+    expect(actions.updateEvent).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("a new day for one occurrence of a rule on a weekday still offers This event, and saves only that one", async () => {
+    mount({ ...occurrence, repeat: "FREQ=WEEKLY;BYDAY=WE" });
+    type(field("Start date"), "2026-12-17");
+    // The rule follows the day for "following" and "all", but the person didn't change it.
+    expect(field<HTMLButtonElement>("Repeat").textContent).toContain("Weekly on Thursday");
+    await click(button("Save"));
+    expect(choices()).toEqual(["This event", "This and following events", "All events"]);
+    await pick("This event");
+    expect(actions.updateEvent).toHaveBeenCalledWith("e1", expect.objectContaining({ startsAt: "2026-12-17T19:00:00.000Z" }), { scope: "this", at: AT });
+  });
+
+  it("on the first occurrence a change that loses single changes still asks, with the warning", async () => {
+    mount({ ...occurrence, repeat: "FREQ=WEEKLY;BYDAY=WE", firstOccurrence: true });
+    await choose("Repeat", "Daily");
+    await click(button("Save"));
+    expect(choices()).toEqual(["All events"]);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Changes to single events in the series will be lost.");
+    await click(button("Cancel"));
+    expect(actions.updateEvent).not.toHaveBeenCalled();
+  });
+
+  it("deletes the occurrence asked for, with Undo, and the first offers no following", async () => {
+    actions.deleteEvent.mockResolvedValueOnce({ ok: true, undo: { drop: "x1" } });
+    mount({ ...occurrence, firstOccurrence: true });
+    await click(button("Delete"));
+    expect(choices()).toEqual(["This event", "All events"]);
+    await pick("This event");
+    expect(actions.deleteEvent).toHaveBeenCalledWith("e1", undefined, { scope: "this", at: AT });
+    const [text, options] = notify.mock.calls[0]! as [string, { undo: { run: () => Promise<boolean | string>; done: string } }];
+    expect(text).toBe("Event deleted");
+    await options.undo.run();
+    expect(actions.undoEventChange).toHaveBeenCalledWith({ drop: "x1" });
   });
 });
 

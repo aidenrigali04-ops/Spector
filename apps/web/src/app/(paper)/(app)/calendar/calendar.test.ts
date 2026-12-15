@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addDays, timedAt, weekDays } from "@spector/core";
+import { addDays, followDay, parseRule, ruleText, timedAt, weekDays, withDefaults } from "@spector/core";
 import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -547,5 +547,379 @@ describe("people", () => {
     expect((await weekOf(0)).hours).toEqual({ timeZone: "America/Chicago", days: [1, 2, 3, 4], start: "08:00", end: "16:00" });
     expect((await as(sam, () => weekOf(0))).hours).toEqual({ timeZone: NY, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" });
     expect(await actions.saveWorkingHours({ timeZone: "America/Chicago", days: [1], start: "16:00", end: "08:00" })).toEqual({ ok: false, field: "end", message: "Ends before it starts" });
+  });
+});
+
+describe("repeating events", () => {
+  const NY = "America/New_York";
+  const weekOf = (days: number) => calendarWeek(addDays(today, days));
+  /** 10 to 11 AM on New York's clock, `days` from today: a weekly series' occurrence that day. */
+  const tenAM = (days: number) => timedAt(addDays(today, days), 10 * 60, 11 * 60, NY);
+  /** A weekly series on the contract dispute from `days` after today, 10 to 11 AM in New York; Dana's unless told otherwise. */
+  const series = async (
+    title: string,
+    days: number,
+    extra: { rule?: string; until?: string; organizer?: string; matter?: string; guests?: string[] } = {},
+  ) => {
+    const at = tenAM(days);
+    const [made] = await q<{ id: string }>(
+      `insert into public.events (workspace_id, kind, title, matter_id, all_day, starts_at, ends_at, time_zone, recurrence, repeats_until, organizer_id, created_by)
+       values ($1, 'meeting', $2, $3, false, $4, $5, $6, $7, $8, $9, $9) returning id`,
+      [SEED.firmId, title, extra.matter ?? SEED.matters.contractDispute, at.startsAt, at.endsAt, NY, extra.rule ?? "FREQ=WEEKLY", extra.until ?? null, extra.organizer ?? dana],
+    );
+    for (const g of extra.guests ?? []) await q("insert into public.event_guests (event_id, workspace_id, user_id) values ($1, $2, $3)", [made!.id, SEED.firmId, g]);
+    return made!.id;
+  };
+  /** One occurrence changed on its own: `days` names the occurrence, `at` its new time. */
+  const exception = async (seriesId: string, days: number, at: { startsAt: string; endsAt: string }, title: string) => {
+    const [made] = await q<{ id: string }>(
+      `insert into public.events (workspace_id, kind, title, matter_id, all_day, starts_at, ends_at, time_zone, series_id, occurrence, organizer_id, created_by)
+       select workspace_id, kind, $2, matter_id, false, $3, $4, time_zone, id, $5, organizer_id, organizer_id from public.events where id = $1 returning id`,
+      [seriesId, title, at.startsAt, at.endsAt, tenAM(days).startsAt],
+    );
+    return made!.id;
+  };
+  const named = async (title: string, days: number) => (await weekOf(days)).events.filter((e) => e.title === title);
+
+  it("a weekly series shows every week, never before it starts or after it ends", async () => {
+    const id = await series("Docket call", 3, { rule: "FREQ=WEEKLY;COUNT=3", until: addDays(today, 17) });
+    expect(await named("Docket call", -4)).toEqual([]);
+    for (const days of [3, 10, 17]) {
+      expect(await named("Docket call", days)).toMatchObject([
+        { id, seriesId: id, occurrence: tenAM(days).startsAt, repeat: "FREQ=WEEKLY;COUNT=3", startsAt: tenAM(days).startsAt, endsAt: tenAM(days).endsAt, firstOccurrence: days === 3 },
+      ]);
+    }
+    expect(await named("Docket call", 24)).toEqual([]);
+    // A single event is no series.
+    expect((await weekOf(0)).events.find((e) => e.seriesId === null)).toMatchObject({ occurrence: null, repeat: null, firstOccurrence: false });
+  });
+
+  it("a moved occurrence shows once, at its new time", async () => {
+    const id = await series("Client update", 4);
+    const moved = await exception(id, 11, timedAt(addDays(today, 11), 15 * 60, 16 * 60, NY), "Client update");
+    expect(await named("Client update", 11)).toMatchObject([
+      { id: moved, seriesId: id, occurrence: tenAM(11).startsAt, repeat: "FREQ=WEEKLY", startsAt: timedAt(addDays(today, 11), 15 * 60, 16 * 60, NY).startsAt, firstOccurrence: false },
+    ]);
+    // The first occurrence, changed on its own, is still the first.
+    const opening = await exception(id, 4, timedAt(addDays(today, 4), 9 * 60, 10 * 60, NY), "Client update");
+    expect(await named("Client update", 4)).toMatchObject([{ id: opening, firstOccurrence: true }]);
+    expect((await eventForEdit(opening))?.firstOccurrence).toBe(true);
+    expect((await eventForEdit(id, tenAM(18).startsAt))?.firstOccurrence).toBe(false);
+    expect(await named("Client update", 18)).toMatchObject([{ id, occurrence: tenAM(18).startsAt }]);
+  });
+
+  it("a deleted occurrence is gone from the week and listed in Trash; a deleted series is listed once", async () => {
+    const id = await series("Team lunch", 5);
+    const gone = await exception(id, 12, tenAM(12), "Team lunch");
+    await q("update public.events set deleted_at = now() where id = $1", [gone]);
+    expect(await named("Team lunch", 12)).toEqual([]);
+    expect(await named("Team lunch", 19)).toHaveLength(1);
+    expect((await deletedEvents()).filter((t) => t.title === "Team lunch")).toMatchObject([{ id: gone, seriesId: id, occurrence: tenAM(12).startsAt, startsAt: tenAM(12).startsAt }]);
+    await q("update public.events set deleted_at = now() where id = $1", [id]);
+    expect(await named("Team lunch", 19)).toEqual([]);
+    expect((await deletedEvents()).filter((t) => t.title === "Team lunch")).toMatchObject([{ id, seriesId: null, occurrence: null }]);
+  });
+
+  it("a walled series is Busy every week for a colleague, with no title", async () => {
+    await series("Ridgeway weekly", 6, { matter: SEED.matters.ridgewayAcquisition });
+    await as(priya, () => actions.showOnly(`member:${dana}`));
+    for (const days of [6, 13]) {
+      const week = await as(priya, () => weekOf(days));
+      expect(week.busy).toContainEqual(expect.objectContaining({ who: { id: dana, name: "Dana Okafor" }, startsAt: tenAM(days).startsAt, endsAt: tenAM(days).endsAt }));
+      expect(week.events.map((e) => e.title)).not.toContain("Ridgeway weekly");
+    }
+  });
+
+  it("a guest's No to one occurrence fades only that one, and frees only that time", async () => {
+    const id = await series("Strategy hour", 8, { guests: [sam] });
+    await q("insert into public.event_occurrence_answers (event_id, workspace_id, occurrence, user_id, response, note) values ($1, $2, $3, $4, 'no', 'In court')", [
+      id,
+      SEED.firmId,
+      tenAM(15).startsAt,
+      sam,
+    ]);
+    const his = async (days: number) => (await as(sam, () => named("Strategy hour", days)))[0];
+    expect(await his(8)).toMatchObject({ myResponse: "needs_action" });
+    expect(await his(15)).toMatchObject({ myResponse: "no", guests: [{ id: sam, response: "no", note: "In court" }] });
+    expect((await as(dana, () => named("Strategy hour", 22)))[0]?.guests).toEqual([{ id: sam, name: "Sam Reyes", response: "needs_action", note: null }]);
+    const busy = async (days: number, except?: [string, string]) => {
+      const r = await as(dana, () => (except ? actions.findTime(addDays(today, days), [sam], ...except) : actions.findTime(addDays(today, days), [sam])));
+      return r.ok ? r.people[0]!.busy : null;
+    };
+    expect(await busy(8)).toContainEqual({ from: tenAM(8).startsAt, to: tenAM(8).endsAt, away: false });
+    expect(await busy(15)).not.toContainEqual({ from: tenAM(15).startsAt, to: tenAM(15).endsAt, away: false });
+    // Find a time leaves out the occurrence being edited, and only that one.
+    expect(await busy(22, [id, tenAM(22).startsAt])).not.toContainEqual({ from: tenAM(22).startsAt, to: tenAM(22).endsAt, away: false });
+    expect(await busy(29, [id, tenAM(22).startsAt])).toContainEqual({ from: tenAM(29).startsAt, to: tenAM(29).endsAt, away: false });
+  });
+
+  it("opens one occurrence by its key, a changed one as its own event, and nothing for a key that isn't one", async () => {
+    const id = await series("Board check-in", 2);
+    const moved = await exception(id, 9, timedAt(addDays(today, 9), 13 * 60, 14 * 60, NY), "Board check-in (moved)");
+    expect(await eventForEdit(id)).toMatchObject({ id, seriesId: id, occurrence: tenAM(2).startsAt, repeat: "FREQ=WEEKLY", startsAt: tenAM(2).startsAt });
+    expect(await eventForEdit(id, tenAM(16).startsAt)).toMatchObject({ id, seriesId: id, occurrence: tenAM(16).startsAt, startsAt: tenAM(16).startsAt, endsAt: tenAM(16).endsAt });
+    expect(await eventForEdit(id, tenAM(9).startsAt)).toMatchObject({ id: moved, seriesId: id, occurrence: tenAM(9).startsAt, title: "Board check-in (moved)" });
+    expect(await eventForEdit(id, timedAt(addDays(today, 16), 11 * 60, 12 * 60, NY).startsAt)).toBeNull();
+    expect(await eventForEdit(id, tenAM(-5).startsAt)).toBeNull();
+  });
+});
+
+describe("changing a repeating event", () => {
+  const NY = "America/New_York";
+  const weekOf = (days: number) => calendarWeek(addDays(today, days));
+  const tenAM = (days: number) => timedAt(addDays(today, days), 10 * 60, 11 * 60, NY);
+  const at = (days: number, from: number, to: number) => timedAt(addDays(today, days), from * 60, to * 60, NY);
+  /** A weekly meeting on the contract dispute from `days` after today, 10 to 11 AM in New York, made in the editor. */
+  const weekly = async (title: string, days: number, extra: Record<string, unknown> = {}) => {
+    const r = await actions.createEvent({
+      kind: "meeting",
+      title,
+      allDay: false,
+      ...tenAM(days),
+      timeZone: NY,
+      matterId: SEED.matters.contractDispute,
+      recurrence: "FREQ=WEEKLY",
+      ...extra,
+    });
+    if (!r.ok) throw new Error(r.message);
+    return r.id;
+  };
+  /** The form the editor sends for one occurrence, changed by `extra`. */
+  const form = (title: string, when: { startsAt: string; endsAt: string }, extra: Record<string, unknown> = {}) => ({
+    kind: "meeting",
+    title,
+    allDay: false,
+    ...when,
+    timeZone: NY,
+    matterId: SEED.matters.contractDispute,
+    recurrence: "FREQ=WEEKLY",
+    ...extra,
+  });
+  const seen = async (title: string, days: number) => (await weekOf(days)).events.filter((e) => e.title.startsWith(title)).map((e) => ({ title: e.title, startsAt: e.startsAt }));
+
+  it("saves a rule from the editor, and moving one occurrence leaves the rest; Undo brings it back", async () => {
+    const id = await weekly("Pipeline review", 1);
+    expect((await q<{ recurrence: string; repeats_until: string | null }>("select recurrence, repeats_until from public.events where id = $1", [id]))[0]).toEqual({ recurrence: "FREQ=WEEKLY", repeats_until: null });
+    const moved = await actions.moveEvent(id, at(8, 15, 16), { scope: "this", at: tenAM(8).startsAt });
+    expect(moved).toMatchObject({ ok: true, undo: { drop: expect.any(String) } });
+    expect(await seen("Pipeline review", 8)).toEqual([{ title: "Pipeline review", startsAt: at(8, 15, 16).startsAt }]);
+    expect(await seen("Pipeline review", 15)).toEqual([{ title: "Pipeline review", startsAt: tenAM(15).startsAt }]);
+    if (!moved.ok || !moved.undo) throw new Error("no undo");
+    expect(await actions.undoEventChange(moved.undo)).toEqual({ ok: true });
+    expect(await seen("Pipeline review", 8)).toEqual([{ title: "Pipeline review", startsAt: tenAM(8).startsAt }]);
+  });
+
+  it("'this and following' on the fourth of ten makes two series of 3 and 7, with the guests copied", async () => {
+    const id = await weekly("Deal team sync", 2, { recurrence: "FREQ=WEEKLY;COUNT=10", guestIds: [sam] });
+    const r = await actions.updateEvent(id, form("Deal team sync (new room)", tenAM(23), { recurrence: "FREQ=WEEKLY;COUNT=10", guestIds: [sam], location: "Room 4" }), {
+      scope: "following",
+      at: tenAM(23).startsAt,
+    });
+    expect(r).toMatchObject({ ok: true });
+    const rows = await q<{ title: string; recurrence: string; starts_at: string; guests: string[] }>(
+      `select title, recurrence, to_char(starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as starts_at,
+              array(select user_id::text from public.event_guests g where g.event_id = e.id) as guests
+       from public.events e where title like 'Deal team sync%' and deleted_at is null order by starts_at`,
+    );
+    expect(rows).toEqual([
+      // Each spells out the weekday its start implied.
+      { title: "Deal team sync", recurrence: expect.stringMatching(/^FREQ=WEEKLY;BYDAY=[A-Z]{2};COUNT=3$/), starts_at: tenAM(2).startsAt, guests: [sam] },
+      { title: "Deal team sync (new room)", recurrence: expect.stringMatching(/^FREQ=WEEKLY;BYDAY=[A-Z]{2};COUNT=7$/), starts_at: tenAM(23).startsAt, guests: [sam] },
+    ]);
+    expect(await seen("Deal team sync", 16)).toEqual([{ title: "Deal team sync", startsAt: tenAM(16).startsAt }]);
+    expect(await seen("Deal team sync", 23)).toEqual([{ title: "Deal team sync (new room)", startsAt: tenAM(23).startsAt }]);
+    expect(await seen("Deal team sync", 65)).toEqual([{ title: "Deal team sync (new room)", startsAt: tenAM(65).startsAt }]);
+    expect(await seen("Deal team sync", 72)).toEqual([]);
+  });
+
+  it("'all events' with a new title keeps a moved occurrence as it was; a new time drops it", async () => {
+    const id = await weekly("Partner check-in", 3);
+    await actions.moveEvent(id, at(10, 15, 16), { scope: "this", at: tenAM(10).startsAt });
+    expect(await actions.updateEvent(id, form("Partner meeting", tenAM(17)), { scope: "all", at: tenAM(17).startsAt })).toMatchObject({ ok: true });
+    expect(await seen("Partner", 10)).toEqual([{ title: "Partner check-in", startsAt: at(10, 15, 16).startsAt }]);
+    expect(await seen("Partner", 17)).toEqual([{ title: "Partner meeting", startsAt: tenAM(17).startsAt }]);
+    // An hour later, every week: the series moves, from its first occurrence on, and the moved one goes.
+    expect(await actions.updateEvent(id, form("Partner meeting", at(17, 11, 12)), { scope: "all", at: tenAM(17).startsAt })).toMatchObject({ ok: true });
+    expect(await seen("Partner", 3)).toEqual([{ title: "Partner meeting", startsAt: at(3, 11, 12).startsAt }]);
+    expect(await seen("Partner", 10)).toEqual([{ title: "Partner meeting", startsAt: at(10, 11, 12).startsAt }]);
+  });
+
+  it("deletes one occurrence, which Trash restores; 'this and following' ends the series the day before", async () => {
+    const id = await weekly("Associates lunch", 4);
+    const gone = await actions.deleteEvent(id, undefined, { scope: "this", at: tenAM(11).startsAt });
+    expect(gone).toMatchObject({ ok: true, undo: { drop: expect.any(String) } });
+    expect(await seen("Associates lunch", 11)).toEqual([]);
+    const listed = (await deletedEvents()).find((t) => t.seriesId === id);
+    expect(listed).toMatchObject({ title: "Associates lunch", occurrence: tenAM(11).startsAt });
+    expect(await actions.restoreEvent(listed!.id)).toEqual({ ok: true });
+    expect(await seen("Associates lunch", 11)).toEqual([{ title: "Associates lunch", startsAt: tenAM(11).startsAt }]);
+    const ended = await actions.deleteEvent(id, undefined, { scope: "following", at: tenAM(18).startsAt });
+    expect(ended).toMatchObject({ ok: true, undo: { rule: { id, recurrence: "FREQ=WEEKLY" } } });
+    expect(await seen("Associates lunch", 11)).toHaveLength(1);
+    expect(await seen("Associates lunch", 18)).toEqual([]);
+    expect(await seen("Associates lunch", 25)).toEqual([]);
+    if (!ended.ok || !ended.undo) throw new Error("no undo");
+    expect(await actions.undoEventChange(ended.undo)).toEqual({ ok: true });
+    expect(await seen("Associates lunch", 25)).toHaveLength(1);
+  });
+
+  it("deletes every occurrence, and Undo brings the series back", async () => {
+    const id = await weekly("Billing review", 5);
+    const r = await actions.deleteEvent(id, undefined, { scope: "all", at: tenAM(12).startsAt });
+    expect(r).toEqual({ ok: true, undo: { restore: id } });
+    expect(await seen("Billing review", 5)).toEqual([]);
+    expect(await seen("Billing review", 12)).toEqual([]);
+    if (!r.ok || !r.undo) throw new Error("no undo");
+    expect(await actions.undoEventChange(r.undo)).toEqual({ ok: true });
+    expect(await seen("Billing review", 12)).toHaveLength(1);
+  });
+
+  it("Sam answers one occurrence No and the rest Yes, and Dana's card shows each", async () => {
+    const id = await weekly("Litigation huddle", 6, { guestIds: [sam] });
+    expect(await as(sam, () => actions.respond(id, "yes", undefined, { scope: "all" }))).toMatchObject({ ok: true });
+    const no = await as(sam, () => actions.respond(id, "no", "In court", { scope: "this", at: tenAM(13).startsAt }));
+    expect(no).toMatchObject({ ok: true, undo: { answer: { id, at: tenAM(13).startsAt, response: null } } });
+    const card = async (days: number) => (await as(dana, () => eventForEdit(id, tenAM(days).startsAt)))?.guests;
+    expect(await card(13)).toEqual([{ id: sam, name: "Sam Reyes", response: "no", note: "In court" }]);
+    expect(await card(20)).toEqual([{ id: sam, name: "Sam Reyes", response: "yes", note: null }]);
+    // A changed occurrence keeps his answer, and an answer to it is his answer to that occurrence.
+    await as(dana, () => actions.moveEvent(id, at(20, 14, 15), { scope: "this", at: tenAM(20).startsAt }));
+    expect(await as(sam, () => actions.respond(id, "maybe", undefined, { scope: "this", at: tenAM(20).startsAt }))).toMatchObject({ ok: true });
+    expect(await card(20)).toEqual([{ id: sam, name: "Sam Reyes", response: "maybe", note: null }]);
+    // Undo of the answer to one occurrence puts back his answer to the series.
+    if (!no.ok || !no.undo) throw new Error("no undo");
+    expect(await as(sam, () => actions.undoEventChange(no.undo!))).toEqual({ ok: true });
+    expect(await card(13)).toEqual([{ id: sam, name: "Sam Reyes", response: "yes", note: null }]);
+  });
+
+  it("Undo puts back a deleted occurrence, a moved series and an answer to all events", async () => {
+    const id = await weekly("Intake review", 1, { guestIds: [sam] });
+    const gone = await actions.deleteEvent(id, undefined, { scope: "this", at: tenAM(8).startsAt });
+    if (!gone.ok || !gone.undo) throw new Error("no undo");
+    expect(await actions.undoEventChange(gone.undo)).toEqual({ ok: true });
+    expect(await seen("Intake review", 8)).toEqual([{ title: "Intake review", startsAt: tenAM(8).startsAt }]);
+    expect((await deletedEvents()).filter((t) => t.seriesId === id)).toEqual([]);
+    // Every week an hour later, then back.
+    const moved = await actions.moveEvent(id, at(8, 11, 12), { scope: "all", at: tenAM(8).startsAt });
+    expect(moved).toMatchObject({ ok: true, undo: { move: { id, scope: "all", at: at(8, 11, 12).startsAt } } });
+    expect(await seen("Intake review", 15)).toEqual([{ title: "Intake review", startsAt: at(15, 11, 12).startsAt }]);
+    if (!moved.ok || !moved.undo) throw new Error("no undo");
+    expect(await actions.undoEventChange(moved.undo)).toEqual({ ok: true });
+    expect(await seen("Intake review", 15)).toEqual([{ title: "Intake review", startsAt: tenAM(15).startsAt }]);
+    // Sam's No to one week survives Undo of his Yes to all of them.
+    await as(sam, () => actions.respond(id, "no", "Out", { scope: "this", at: tenAM(15).startsAt }));
+    const all = await as(sam, () => actions.respond(id, "yes", undefined, { scope: "all" }));
+    expect(all).toMatchObject({ ok: true, undo: { answer: { id, response: "needs_action", occurrences: [{ at: tenAM(15).startsAt, response: "no", note: "Out" }] } } });
+    const card = async (days: number) => (await as(dana, () => eventForEdit(id, tenAM(days).startsAt)))?.guests[0];
+    expect(await card(15)).toMatchObject({ response: "yes" });
+    if (!all.ok || !all.undo) throw new Error("no undo");
+    expect(await as(sam, () => actions.undoEventChange(all.undo!))).toEqual({ ok: true });
+    expect(await card(15)).toMatchObject({ response: "no", note: "Out" });
+    expect(await card(22)).toMatchObject({ response: "needs_action" });
+  });
+
+  /** A weekly rule as the Repeat menu writes it, on the weekday of `days` after today. */
+  const weeklyOn = (days: number, count?: number) => ruleText(withDefaults(parseRule(`FREQ=WEEKLY${count ? `;COUNT=${count}` : ""}`)!, addDays(today, days)));
+
+  it("'this and following' moved to another day shares the count and takes the new weekday, whatever the rule spells out", async () => {
+    const id = await weekly("Expert sync", 2, { recurrence: weeklyOn(2, 10) });
+    // The editor's rule follows the fourth occurrence to the next day.
+    const followed = ruleText(followDay(parseRule(weeklyOn(2, 10))!, addDays(today, 23), addDays(today, 24)));
+    expect(await actions.updateEvent(id, form("Expert sync", tenAM(24), { recurrence: followed }), { scope: "following", at: tenAM(23).startsAt })).toMatchObject({ ok: true });
+    // A rule with no weekday in it, as an import might write one, takes the new day too.
+    const plain = await weekly("Vendor sync", 2, { recurrence: "FREQ=WEEKLY;COUNT=10" });
+    expect(await actions.updateEvent(plain, form("Vendor sync", tenAM(24), { recurrence: "FREQ=WEEKLY;COUNT=10" }), { scope: "following", at: tenAM(23).startsAt })).toMatchObject({
+      ok: true,
+    });
+    const rows = await q<{ title: string; recurrence: string; starts_at: string }>(
+      `select title, recurrence, to_char(starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as starts_at
+       from public.events where title in ('Expert sync', 'Vendor sync') and deleted_at is null order by title, starts_at`,
+    );
+    const halves = (title: string) => [
+      { title, recurrence: weeklyOn(2, 3), starts_at: tenAM(2).startsAt },
+      { title, recurrence: weeklyOn(24, 7), starts_at: tenAM(24).startsAt },
+    ];
+    expect(rows).toEqual([...halves("Expert sync"), ...halves("Vendor sync")]);
+  });
+
+  it("answering all events with the answer the series has still clears the answers to single occurrences", async () => {
+    const id = await weekly("Docket review", 3, { guestIds: [sam] });
+    await as(sam, () => actions.respond(id, "yes", undefined, { scope: "all" }));
+    await as(sam, () => actions.respond(id, "no", "Away", { scope: "this", at: tenAM(10).startsAt }));
+    await actions.moveEvent(id, at(17, 14, 15), { scope: "this", at: tenAM(17).startsAt });
+    await as(sam, () => actions.respond(id, "no", undefined, { scope: "this", at: tenAM(17).startsAt }));
+    expect(await as(sam, () => actions.respond(id, "yes", undefined, { scope: "all", at: tenAM(10).startsAt }))).toMatchObject({ ok: true });
+    const card = async (days: number) => (await eventForEdit(id, tenAM(days).startsAt))?.guests[0];
+    expect(await card(10)).toMatchObject({ response: "yes", note: null });
+    expect(await card(17)).toMatchObject({ response: "yes" });
+  });
+
+  it("editing a changed occurrence for all events changes only what the person changed, on the series and on that occurrence", async () => {
+    const id = await weekly("Strategy session", 4, { location: "Room 1" });
+    await actions.updateEvent(id, form("Strategy session", tenAM(11), { location: "Room 9" }), { scope: "this", at: tenAM(11).startsAt });
+    expect(await actions.updateEvent(id, form("Strategy offsite", tenAM(11), { location: "Room 9" }), { scope: "all", at: tenAM(11).startsAt })).toMatchObject({ ok: true });
+    const where = async (days: number) => {
+      const e = await eventForEdit(id, tenAM(days).startsAt);
+      return e && { title: e.title, location: e.location };
+    };
+    expect(await where(11)).toEqual({ title: "Strategy offsite", location: "Room 9" });
+    expect(await where(18)).toEqual({ title: "Strategy offsite", location: "Room 1" });
+  });
+
+  it("making a series private for all events makes its changed occurrences private too", async () => {
+    const id = await weekly("Settlement strategy", 5);
+    await actions.moveEvent(id, at(12, 15, 16), { scope: "this", at: tenAM(12).startsAt });
+    expect(await actions.updateEvent(id, form("Settlement strategy", tenAM(19), { visibility: "private" }), { scope: "all", at: tenAM(19).startsAt })).toMatchObject({ ok: true });
+    const rows = await q<{ visibility: string }>("select visibility from public.events where id = $1 or series_id = $1", [id]);
+    expect(rows.map((r) => r.visibility)).toEqual(["private", "private"]);
+  });
+
+  it("an occurrence deleted on its own stays deleted when the series changes from before it, moving with the series", async () => {
+    const id = await weekly("Coastline status call", 6);
+    await actions.deleteEvent(id, undefined, { scope: "this", at: tenAM(20).startsAt });
+    const starts = async (days: number) => (await seen("Coastline status", days)).map((e) => e.startsAt);
+    // Renamed from the week before, for this and following: that week stays off.
+    await actions.updateEvent(id, form("Coastline status", tenAM(13)), { scope: "following", at: tenAM(13).startsAt });
+    expect(await starts(20)).not.toContain(tenAM(20).startsAt);
+    expect(await starts(27)).toContain(tenAM(27).startsAt);
+    // An hour later for all events: still off that week.
+    const next = (await q<{ id: string }>("select id from public.events where title = 'Coastline status' and recurrence is not null and deleted_at is null"))[0]!.id;
+    const rule = (await q<{ recurrence: string }>("select recurrence from public.events where id = $1", [next]))[0]!.recurrence;
+    expect(await actions.updateEvent(next, form("Coastline status", at(27, 11, 12), { recurrence: rule }), { scope: "all", at: tenAM(27).startsAt })).toEqual({ ok: true });
+    expect(await starts(20)).not.toContain(at(20, 11, 12).startsAt);
+    expect(await starts(27)).toContain(at(27, 11, 12).startsAt);
+    // Dragged a day later for all events: the week it's off moves with it.
+    await actions.moveEvent(next, at(28, 11, 12), { scope: "all", at: at(27, 11, 12).startsAt });
+    expect(await starts(21)).not.toContain(at(21, 11, 12).startsAt);
+    expect(await starts(28)).toContain(at(28, 11, 12).startsAt);
+  });
+
+  it("an occurrence restored from Trash follows its series again", async () => {
+    const id = await weekly("Team lunch", 7);
+    await actions.deleteEvent(id, undefined, { scope: "this", at: tenAM(14).startsAt });
+    const listed = (await deletedEvents()).find((t) => t.seriesId === id)!;
+    expect(await actions.restoreEvent(listed.id)).toEqual({ ok: true });
+    await actions.updateEvent(id, form("Team lunch (upstairs)", tenAM(21)), { scope: "all", at: tenAM(21).startsAt });
+    expect(await seen("Team lunch", 14)).toEqual([{ title: "Team lunch (upstairs)", startsAt: tenAM(14).startsAt }]);
+    expect(await q("select id from public.events where series_id = $1", [id])).toEqual([]);
+  });
+
+  it("Undo of deleting this and following works when the first occurrence is in the trash", async () => {
+    const id = await weekly("Morning standup", 1);
+    await actions.deleteEvent(id, undefined, { scope: "this", at: tenAM(1).startsAt });
+    const ended = await actions.deleteEvent(id, undefined, { scope: "following", at: tenAM(15).startsAt });
+    if (!ended.ok || !ended.undo) throw new Error("no undo");
+    expect(await actions.undoEventChange(ended.undo)).toEqual({ ok: true });
+    expect(await seen("Morning standup", 22)).toHaveLength(1);
+  });
+
+  it("refuses an occurrence that isn't one of the series'", async () => {
+    const id = await weekly("Records review", 7);
+    const wrong = at(14, 9, 10).startsAt;
+    const refusal = { ok: false, message: "That event can't be found." };
+    expect(await actions.moveEvent(id, at(14, 12, 13), { scope: "this", at: wrong })).toEqual(refusal);
+    expect(await actions.updateEvent(id, form("Records review", at(14, 12, 13)), { scope: "this", at: wrong })).toEqual(refusal);
+    expect(await actions.deleteEvent(id, undefined, { scope: "this", at: wrong })).toEqual(refusal);
+    expect(await actions.moveEvent(id, at(14, 12, 13), { scope: "sometimes" as "this", at: tenAM(14).startsAt })).toEqual({ ok: false, message: "Choose which events to change." });
   });
 });
