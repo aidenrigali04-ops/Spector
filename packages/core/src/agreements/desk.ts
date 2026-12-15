@@ -70,7 +70,12 @@ export function deskState(a: DeskAgreement, reader: { id: string }, now: Date, t
       if (a.my_turn) return { text: "Your turn", tone: "blue" };
       const { signed, of } = signedCount(a.recipients);
       if (signed > 0) return { text: `${signed} of ${of} signed`, tone: "blue" };
-      return a.status === "viewed" ? { text: since("viewed", "Viewed"), tone: "blue" } : { text: "Sent · not opened", tone: "blue" };
+      if (a.status === "viewed") return { text: since("viewed", "Viewed"), tone: "blue" };
+      // One after another, the rest have been sent nothing yet: it's with whoever is first.
+      const acting = a.recipients.filter((r) => r.role !== "cc");
+      const holding = acting.filter((r) => r.status !== "pending");
+      if (holding.length === 1 && acting.length > 1) return { text: `Waiting on ${first(holding[0]!.name)}`, tone: "blue" };
+      return { text: "Sent · not opened", tone: "blue" };
     }
     case "completed":
       return { text: a.completed_at ? `Signed ${inLine(ago(a.completed_at, now, timeZone))}` : "Signed", tone: "ok" };
@@ -85,7 +90,7 @@ export function deskState(a: DeskAgreement, reader: { id: string }, now: Date, t
 
 /**
  * Why an agreement out for signature waits on the reader, and what follows: "Sign first, then it goes to Marcus
- * Hale", "Sign it: everyone else has". The words are the desk's; whether it's their turn is the database's rule.
+ * Hale", "Sign it: you're the last one". The words are the desk's; whether it's their turn is the database's rule.
  */
 export function turnText(a: Pick<DeskAgreement, "recipients">, readerEmail: string): string {
   const acting = a.recipients.filter((r) => r.role !== "cc");
@@ -94,8 +99,15 @@ export function turnText(a: Pick<DeskAgreement, "recipients">, readerEmail: stri
   const open = acting.filter((r) => r !== mine && r.status !== "signed" && r.status !== "approved");
   // Those whose link opens once the reader has: the next in signing order, all of them when they share a place.
   const after = open.filter((r) => mine && r.status === "pending" && r.signing_order > mine.signing_order);
-  const next = after.filter((r) => r.signing_order === Math.min(...after.map((x) => x.signing_order))).map((r) => r.name);
-  if (next.length > 0) return `${word} it, then it goes to ${next.length > 2 ? `${next.length} others` : next.join(" and ")}`;
-  if (open.length === 0) return acting.length > 1 ? `${word} it: everyone else has` : `${word} it`;
+  const place = Math.min(...after.map((r) => r.signing_order));
+  const next = after.filter((r) => r.signing_order === place).map((r) => r.name);
+  if (next.length > 0) {
+    const to = next.length > 2 ? `${next.length} others` : next.join(" and ");
+    // Others ahead of them still have theirs to do: it goes on once everyone has.
+    const ahead = open.filter((r) => r.signing_order < place).length;
+    if (ahead > 0) return `${word} it: it goes to ${to} once you ${ahead === 1 ? "both" : "all"} have`;
+    return `${word} it, then it goes to ${to}`;
+  }
+  if (open.length === 0) return acting.length > 1 ? `${word} it: you're the last one` : `${word} it`;
   return `${word} it: it's your turn`;
 }

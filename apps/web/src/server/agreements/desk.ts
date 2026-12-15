@@ -26,8 +26,15 @@ const FIRST: WaitingOnYou["why"][] = ["sign", "approval", "changes"];
 
 /** What waits on the reader: what they sign first (soonest to expire first), then approvals, then changes asked for. */
 export async function waitingOnYouOn(q: Queryable, reader: AgreementReader, limit = WAITING_LIMIT): Promise<{ items: WaitingOnYou[]; total: number }> {
-  // The same list "Show all" opens, so the count is what it shows.
-  const { agreements, counts } = await listAgreementsOn(q, reader, { ...DEFAULT_AGREEMENTS_QUERY, owner: "turn" }, 50);
+  // The same set "Show all" lists, so the count is what it shows; what they sign first, so however many wait, the one
+  // that expires soonest is among those read.
+  const { agreements, counts } = await listAgreementsOn(
+    q,
+    reader,
+    { ...DEFAULT_AGREEMENTS_QUERY, owner: "turn" },
+    50,
+    "status = 'draft', expires_at nulls last, last_activity_at desc, id",
+  );
   const drafts = agreements.filter((a) => a.status === "draft").map((a) => a.id);
   const asked =
     drafts.length === 0

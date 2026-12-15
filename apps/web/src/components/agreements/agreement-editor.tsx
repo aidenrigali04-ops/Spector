@@ -184,6 +184,9 @@ const StartsHere = Extension.create({
   },
 });
 
+/** Whether someone is already typing somewhere else: the page is loaded late, and never takes their place. */
+const typingElsewhere = () => document.activeElement?.closest("input, textarea, [contenteditable='true'], [role='dialog']") != null;
+
 const EXTENSIONS = [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
@@ -196,7 +199,6 @@ const EXTENSIONS = [
   }),
   AgreementVariable,
   AgreementField,
-  StartsHere,
 ];
 
 /** The page's type, as the read-only body sets it, so editing doesn't move a line. */
@@ -216,14 +218,17 @@ export interface AgreementEditorProps {
   /** Every change to the text, as the document to save. */
   onChange: (doc: PMDoc) => void;
   onReady: (editor: Editor | null) => void;
+  /** An agreement's own page: a blank one says what goes on its first line, and opens ready to write there. */
+  startsBlank?: boolean;
 }
 
-export default function AgreementEditor({ doc, facts, onChange, onReady }: AgreementEditorProps) {
+export default function AgreementEditor({ doc, facts, onChange, onReady, startsBlank = false }: AgreementEditorProps) {
   const editor = useEditor({
-    extensions: EXTENSIONS,
+    extensions: startsBlank ? [...EXTENSIONS, StartsHere] : EXTENSIONS,
     content: doc,
-    // A blank one opens ready to write on.
-    autofocus: hasWords(doc) ? false : "start",
+    onCreate: ({ editor: e }) => {
+      if (startsBlank && !hasWords(doc) && !typingElsewhere()) e.commands.focus("start");
+    },
     immediatelyRender: false,
     editorProps: {
       attributes: { class: TEXT, "aria-label": "Agreement text", "aria-multiline": "true", role: "textbox", spellcheck: "true" },

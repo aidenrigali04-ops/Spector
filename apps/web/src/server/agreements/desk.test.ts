@@ -157,6 +157,30 @@ describe("pages on the desk", () => {
   });
 });
 
+describe("a draft whose asker has left the firm", () => {
+  it("comes back to its owner, with the changes asked for", async () => {
+    as("dana");
+    const { agreement_id } = (await act("create_agreement", {
+      template_id: "a9ee0000-0000-4000-8000-000000000001",
+      client_id: SEED.clients.bellhaven,
+      matter_id: SEED.matters.contractDispute,
+    })) as { agreement_id: string };
+    as("priya");
+    await act("request_agreement_approval", { agreement_id, approver_id: SEED.people.sam });
+    as("sam");
+    const { approval } = (await act("get_agreement", { agreement_id })) as { approval: { fingerprint: string } };
+    await act("decide_agreement_approval", { agreement_id, approve: false, note: "Name the second property.", fingerprint: approval.fingerprint });
+    const dana = async () => {
+      as("dana");
+      return (await waiting()).items.filter((a) => a.id === agreement_id);
+    };
+    expect(await dana()).toEqual([]);
+    await db.asMember(SEED.people.dana, (q) => q.query("select public.remove_firm_member($1, $2)", [SEED.firmId, SEED.people.priya]));
+    expect(await dana()).toEqual([expect.objectContaining({ why: "changes", asked_by: "Sam Reyes", note: "Name the second property." })]);
+    expect(ids(await list({ owner: "turn" }))).toContain(agreement_id);
+  });
+});
+
 describe("a blank agreement", () => {
   it("is filed as any other, empty, with a line for the client and the firm to sign", async () => {
     as("sam");

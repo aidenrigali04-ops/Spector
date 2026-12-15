@@ -191,7 +191,8 @@ describe("waiting on you", () => {
 
 describe("recent agreements", () => {
   it("draws each as a page that says whose it is and where it stands, or lists them", async () => {
-    show({ agreements: [letter(), letter({ id: "ag-2", status: "completed", completed_at: "2026-12-13T15:00:00.000Z" })] });
+    const withMarcus = letter().recipients.slice(1).map((r) => ({ ...r, status: "sent" as const }));
+    show({ agreements: [letter({ recipients: withMarcus }), letter({ id: "ag-2", status: "completed", completed_at: "2026-12-13T15:00:00.000Z" })] });
     const cards = [...host.querySelectorAll('ul[aria-label="Agreements"] > li')].map((c) => c.textContent);
     expect(cards[0]).toContain("Bellhaven Marine Supply Inc. · Lease renewal · $2,500");
     expect(cards[0]).toContain("Sent · not opened");
@@ -208,7 +209,27 @@ describe("recent agreements", () => {
     };
     const option = (name: string) => [...host.querySelectorAll<HTMLElement>('[role="radio"]')].find((o) => o.textContent === name)!;
     expect(await go(option("Whole firm"))).toBe("/agreements?owner=anyone");
+    // The next change adds to it, though the desk asked for hasn't loaded yet.
+    expect(await go(option("List"))).toBe("/agreements?owner=anyone&layout=list");
+    // Once another desk is there (Back, say), the next one starts from that.
+    show({ query: { ...MINE } });
     expect(await go(option("List"))).toBe("/agreements?layout=list");
+  });
+
+  it("keeps a search and a filter asked for one on top of the other, in either order", async () => {
+    const wholeFirm = () => press([...host.querySelectorAll<HTMLElement>('[role="radio"]')].find((o) => o.textContent === "Whole firm")!);
+    show();
+    type("lease");
+    act(() => void vi.advanceTimersByTime(250));
+    await wholeFirm();
+    expect(router.replace).toHaveBeenLastCalledWith("/agreements?q=lease", { scroll: false });
+
+    show({ query: { ...MINE } });
+    type("nda");
+    await wholeFirm();
+    expect(router.replace).toHaveBeenLastCalledWith("/agreements?owner=anyone", { scroll: false });
+    act(() => void vi.advanceTimersByTime(250));
+    expect(router.replace).toHaveBeenLastCalledWith("/agreements?q=nda", { scroll: false });
   });
 
   it("searches what's shown as they type, at once on Enter, and clears on Escape", () => {

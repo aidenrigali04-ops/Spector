@@ -198,6 +198,10 @@ describe("formatting", () => {
     expect(ago("2026-11-02T12:00:00Z", now)).toBe("Nov 2");
     expect(ago("2025-11-02T12:00:00Z", now)).toBe("Nov 2, 2025");
     expect(until("2026-12-16T19:00:00Z", now)).toBe("in 3 days");
+    // Days are the calendar's where the reader is: 47 hours on is the day after tomorrow.
+    expect(until("2026-12-15T17:00:00Z", now)).toBe("in 2 days");
+    expect(until("2026-12-15T03:00:00Z", now, "America/New_York")).toBe("tomorrow");
+    expect(ago("2026-12-11T19:00:00Z", now)).toBe("2 days ago");
     expect(lastStepText("viewed", "Jordan Pike (jordan.pike@example.com)")).toBe("Viewed by Jordan Pike");
     expect(lastStepText("completed", null)).toBe("Completed");
   });

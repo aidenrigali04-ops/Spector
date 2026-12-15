@@ -87,6 +87,8 @@ all read it, and a trigger refuses to open anyone's link out of turn.
   has since left is shown to them by name.
 - The desk draws the 40 most recent as pages and lists 200 as a table; past that, search or filter. Grid or table is
   kept in the address, not remembered for next time (as Docs' home).
+- A draft waiting on an approver who has since left, or is no longer a lawyer, is on nobody's desk: whoever asked sees
+  "Waiting for approval" on its card, and withdraws the request on its page to ask someone else.
 - The firm isn't notified in Spector when a client declines or everyone has signed (the agreement's page, the list
   and the Clients timeline show it). A slice of its own, next.
 - Approval is asked for per agreement; a firm-wide rule ("drafts over $10,000 need a partner") would make it

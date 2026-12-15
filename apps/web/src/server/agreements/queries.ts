@@ -120,6 +120,10 @@ const readerApproves = (agreementId: string, idParam: number) =>
              and exists (select 1 from public.workspace_members m
                          where m.workspace_id = ag.workspace_id and m.user_id = x.approver_id and m.role::text in ('owner', 'admin', 'attorney')))`;
 
+// The same, asked only where the status allows it: on a desk of thousands, most agreements are over.
+const waitsToSign = (index: string, emailParam: number) => `(${index}.status in ('sent', 'viewed') and ${readerCanAct(`${index}.id`, emailParam)})`;
+const waitsToApprove = (index: string, idParam: number) => `(${index}.status = 'draft' and ${readerApproves(`${index}.id`, idParam)})`;
+
 /**
  * The agreements `where` picks out of the index, as the list and the desk show them. `where` names its parameters
  * from $1; the reader's own (their email and id) are added after them.
@@ -136,7 +140,7 @@ export async function agreementRowsOn(
     `select id, title, status, client_id, client_name, matter_id, matter_number, matter_title, owner_id, owner_name,
        value_cents, currency, expires_at, sent_at, completed_at, created_at, recipients,
        last_event_kind, last_event_at, last_event_actor, last_activity_at,
-       ${readerCanAct("agreement_index.id", email)} or ${readerApproves("agreement_index.id", me)} as my_turn,
+       ${waitsToSign("agreement_index", email)} or ${waitsToApprove("agreement_index", me)} as my_turn,
        (select case when x.status = 'pending' and x.approver_id = $${me} and ${readerApproves("agreement_index.id", me)} then 'mine' else x.status end
         from public.agreement_approvals x
         where x.agreement_id = agreement_index.id and agreement_index.status = 'draft' and x.status in ('pending', 'changes')) as approval_hold
@@ -151,6 +155,7 @@ export async function listAgreementsOn(
   reader: AgreementReader,
   query: AgreementsQuery,
   limit = 200,
+  order = ORDER[query.sort],
 ): Promise<{ agreements: AgreementRow[]; counts: StatusCounts; more: boolean }> {
   const where = ["workspace_id = $1", "deleted_at is null"];
   const params: unknown[] = [reader.firm.id];
@@ -174,13 +179,15 @@ export async function listAgreementsOn(
   }
   if (query.owner === "turn") {
     // Waiting on them: to sign or approve now, to approve before it's sent, or sent back to them to change (to whoever
-    // asked; to its owner, when they've left the firm).
+    // asked, while they're at the firm; then to its owner).
     params.push(reader.email, reader.id);
     const me = params.length;
     where.push(
-      `(${readerCanAct("agreement_index.id", me - 1)} or ${readerApproves("agreement_index.id", me)}
+      `(${waitsToSign("agreement_index", me - 1)} or ${waitsToApprove("agreement_index", me)}
         or (status = 'draft' and exists (select 1 from public.agreement_approvals x
-              where x.agreement_id = agreement_index.id and x.status = 'changes' and coalesce(x.requested_by, agreement_index.owner_id) = $${me})))`,
+              where x.agreement_id = agreement_index.id and x.status = 'changes' and $${me} = coalesce(
+                (select m.user_id from public.workspace_members m where m.workspace_id = x.workspace_id and m.user_id = x.requested_by),
+                agreement_index.owner_id))))`,
     );
   }
   if (query.client) {
@@ -210,7 +217,7 @@ export async function listAgreementsOn(
     listParams.push(query.status);
     filtered += ` and status = $${listParams.length}`;
   }
-  const found = await agreementRowsOn(q, reader, { where: filtered, params: listParams, order: ORDER[query.sort], limit: limit + 1 });
+  const found = await agreementRowsOn(q, reader, { where: filtered, params: listParams, order, limit: limit + 1 });
   return { agreements: found.slice(0, limit), counts, more: found.length > limit };
 }
 

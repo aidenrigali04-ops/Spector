@@ -43,6 +43,11 @@ export function DeskSearch({ value, onSearch }: { value: string; onSearch: (q: s
     setSent(q);
     onSearch(q);
   };
+  // The pause after typing ends on the desk as it is then, not as it was when the key was pressed.
+  const latest = useRef(send);
+  useEffect(() => {
+    latest.current = send;
+  });
   const empty = () => {
     setText("");
     send("");
@@ -63,7 +68,7 @@ export function DeskSearch({ value, onSearch }: { value: string; onSearch: (q: s
           const q = e.target.value;
           setText(q);
           window.clearTimeout(timer.current);
-          timer.current = window.setTimeout(() => send(q), SEARCH_DELAY);
+          timer.current = window.setTimeout(() => latest.current(q), SEARCH_DELAY);
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") send(text);

@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import { ArrowDownUp, BarChart3, ChevronDown, FileSignature, Inbox, LayoutGrid, List, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useState, useTransition } from "react";
+import { useEffect, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import type { WaitingOnYou } from "@/server/agreements/desk";
 import type { AgreementRow, AgreementTemplate, StatusCounts } from "@/server/agreements/queries";
 import type { PreviewLine } from "@/server/docs/queries";
@@ -77,10 +77,24 @@ export function AgreementsHome(props: DeskProps) {
   const now = useMemo(() => new Date(props.now), [props.now]);
   const heading = useId();
   const narrowed = isNarrowed(query);
-  const go = (q: Partial<AgreementsQuery>) => startTransition(() => router.replace(agreementsHref({ ...query, ...q }), { scroll: false }));
+  // The last desk asked for, which may still be loading: the next change adds to it, so a filter picked while a
+  // search loads keeps the search. The controls show it at once; the agreements follow.
+  const asked = useRef(query);
+  useEffect(() => {
+    asked.current = query;
+  }, [query]);
+  const [shown, showNext] = useOptimistic(query);
+  const go = (q: Partial<AgreementsQuery>) => {
+    const next = { ...asked.current, ...q };
+    asked.current = next;
+    startTransition(() => {
+      showNext(next);
+      router.replace(agreementsHref(next), { scroll: false });
+    });
+  };
   const wholeFirm = () => go({ owner: "anyone" });
   /** The desk as it opens, in the order and layout it has. */
-  const clear = () => go({ q: "", status: "all", client: null, matter: null, owner: query.owner === "turn" ? "me" : query.owner });
+  const clear = () => go({ q: "", status: "all", client: null, matter: null, owner: shown.owner === "turn" ? "me" : shown.owner });
   const count = query.status === "all" ? counts.all : counts[query.status];
 
   return (
@@ -93,7 +107,7 @@ export function AgreementsHome(props: DeskProps) {
           aria-label="Whose agreements"
           className="shrink-0 max-md:order-last"
           // "Waiting on you" is neither: its pill says so, and either of these leaves it.
-          value={query.owner === "turn" ? ("" as "me") : query.owner}
+          value={shown.owner === "turn" ? ("" as "me") : shown.owner}
           onValueChange={(owner) => go({ owner })}
           options={[
             { value: "me", label: "Mine" },
@@ -131,16 +145,16 @@ export function AgreementsHome(props: DeskProps) {
               {query.owner === "turn" ? <FilterPill label="Waiting on you" remove="Show the whole firm's" onRemove={wholeFirm} /> : null}
               {query.client ? <FilterPill label={props.clientName ?? "A client"} remove="Show every client" onRemove={() => go({ client: null })} /> : null}
               {query.matter ? <FilterPill label={props.matterName ?? "A matter"} remove="Show every matter" onRemove={() => go({ matter: null })} /> : null}
-              <StatusMenu query={query} counts={counts} onPick={(status) => go({ status })} />
+              <StatusMenu status={shown.status} counts={counts} onPick={(status) => go({ status })} />
               <Menu>
                 <MenuTrigger asChild>
-                  <Button variant="ghost" aria-label={`Sort: ${SORTS[query.sort]}`}>
+                  <Button variant="ghost" aria-label={`Sort: ${SORTS[shown.sort]}`}>
                     <ArrowDownUp aria-hidden />
-                    <span className="max-sm:sr-only">{SORTS[query.sort]}</span>
+                    <span className="max-sm:sr-only">{SORTS[shown.sort]}</span>
                   </Button>
                 </MenuTrigger>
                 <MenuContent align="end">
-                  <MenuRadioGroup value={query.sort} onValueChange={(v) => go({ sort: v as AgreementsQuery["sort"] })}>
+                  <MenuRadioGroup value={shown.sort} onValueChange={(v) => go({ sort: v as AgreementsQuery["sort"] })}>
                     {Object.entries(SORTS).map(([value, label]) => (
                       <MenuRadioItem key={value} value={value}>
                         {label}
@@ -151,7 +165,7 @@ export function AgreementsHome(props: DeskProps) {
               </Menu>
               <Segmented
                 aria-label="Layout"
-                value={query.layout}
+                value={shown.layout}
                 onValueChange={(layout) => go({ layout })}
                 options={[
                   {
@@ -284,18 +298,18 @@ function Nothing({ query, firmHasAny, onWholeFirm, onClear }: { query: Agreement
 }
 
 /** Which agreements, by where they stand, each with how many there are. */
-function StatusMenu({ query, counts, onPick }: { query: AgreementsQuery; counts: StatusCounts; onPick: (s: AgreementsQuery["status"]) => void }) {
-  const label = query.status === "all" ? "All statuses" : STATUS_INFO[query.status].label;
+function StatusMenu({ status, counts, onPick }: { status: AgreementsQuery["status"]; counts: StatusCounts; onPick: (s: AgreementsQuery["status"]) => void }) {
+  const label = status === "all" ? "All statuses" : STATUS_INFO[status].label;
   return (
     <Menu>
       <MenuTrigger asChild>
-        <button type="button" aria-label={`Status: ${label}`} className={pillClasses({ selected: query.status !== "all" })}>
+        <button type="button" aria-label={`Status: ${label}`} className={pillClasses({ selected: status !== "all" })}>
           {label}
           <ChevronDown aria-hidden className="size-3.5" />
         </button>
       </MenuTrigger>
       <MenuContent align="end" className="min-w-[208px]">
-        <MenuRadioGroup value={query.status} onValueChange={(v) => onPick(v as AgreementsQuery["status"])}>
+        <MenuRadioGroup value={status} onValueChange={(v) => onPick(v as AgreementsQuery["status"])}>
           {(["all", ...STATUS_ORDER] as const).map((s) => {
             const Icon = s === "all" ? FileSignature : STATUS_ICON[s];
             return (

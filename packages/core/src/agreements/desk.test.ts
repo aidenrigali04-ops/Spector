@@ -53,7 +53,10 @@ describe("where a card says it stands", () => {
   });
 
   it("is how far it's gone once it's out, and its last day once that's near", () => {
-    expect(state({ status: "sent" }).text).toBe("Sent · not opened");
+    expect(state({ status: "sent", recipients: [party("Marcus Hale", { status: "sent" })] }).text).toBe("Sent · not opened");
+    // Sam signs first: the client hasn't been sent anything to open.
+    expect(state({ status: "sent", recipients: [party("Sam Reyes", { status: "sent" }), party("Marcus Hale", { signing_order: 2 })] }).text).toBe("Waiting on Sam");
+    expect(state({ status: "sent", recipients: [party("Sam Reyes", { status: "sent" }), party("Marcus Hale", { status: "sent" })] }).text).toBe("Sent · not opened");
     expect(state({ status: "viewed", last_event_kind: "viewed", last_event_at: hoursAgo(2) }).text).toBe("Viewed 2h ago");
     // Something happened since it was viewed: when it was viewed isn't the last step's time.
     expect(state({ status: "viewed", last_event_kind: "reminded" }).text).toBe("Viewed");
@@ -84,8 +87,18 @@ describe("why it waits on the reader", () => {
   it("says who it goes to next, or that they're the last", () => {
     expect(said(me(), party("Marcus Hale", { signing_order: 2 }), party("Elena Ruiz", { signing_order: 3 }))).toBe("Sign it, then it goes to Marcus Hale");
     expect(said(me(), party("Marcus Hale", { signing_order: 2 }), party("Elena Ruiz", { signing_order: 2 }))).toBe("Sign it, then it goes to Marcus Hale and Elena Ruiz");
-    expect(said(party("Marcus Hale", { status: "signed" }), me({ signing_order: 2 }))).toBe("Sign it: everyone else has");
+    expect(said(party("Marcus Hale", { status: "signed" }), me({ signing_order: 2 }))).toBe("Sign it: you're the last one");
+    expect(said(party("Lee Park", { role: "approver", status: "approved" }), me({ signing_order: 2 }))).toBe("Sign it: you're the last one");
     expect(said(me({ role: "approver" }), party("Marcus Hale", { signing_order: 2 }))).toBe("Approve it, then it goes to Marcus Hale");
+  });
+  it("waits for those ahead of the next one, not only for the reader", () => {
+    const gary = party("Gary Moss", { signing_order: 3 });
+    expect(said(me({ signing_order: 2 }), party("Marcus Hale", { status: "sent", signing_order: 2 }), gary)).toBe("Sign it: it goes to Gary Moss once you both have");
+    // Someone after the reader whose link was already open is ahead of Gary too.
+    expect(said(me(), party("Marcus Hale", { status: "viewed", signing_order: 2 }), party("Elena Ruiz", { status: "sent", signing_order: 2 }), gary)).toBe(
+      "Sign it: it goes to Gary Moss once you all have",
+    );
+    expect(said(me({ signing_order: 2 }), party("Marcus Hale", { status: "signed", signing_order: 2 }), gary)).toBe("Sign it, then it goes to Gary Moss");
   });
   it("counts no one who's only copied, and says it's their turn when others sign alongside", () => {
     expect(said(me(), party("Priya Shah", { role: "cc", signing_order: 2 }))).toBe("Sign it");
