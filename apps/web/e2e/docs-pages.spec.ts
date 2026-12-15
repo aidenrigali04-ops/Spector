@@ -150,6 +150,26 @@ async function expectNoStrayLines(page: Page) {
   expect(stray).toEqual([]);
 }
 
+/** The caret's own box on the screen, as the editor draws it. */
+const caretBox = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.querySelector('[aria-label="Document text"]') as HTMLElement & {
+      editor?: {
+        view: {
+          state: { selection: { head: number } };
+          coordsAtPos: (pos: number) => { top: number; bottom: number };
+        };
+      };
+    };
+    const view = el.editor!.view;
+    const { top, bottom } = view.coordsAtPos(view.state.selection.head);
+    return { top, bottom };
+  });
+
+/** How far the desk is scrolled. */
+const deskScroll = (page: Page) =>
+  page.locator("[data-doc-desk]").evaluate((desk) => desk.scrollTop);
+
 /** The caret's line on the screen. */
 const caretTop = (page: Page) =>
   page.evaluate(() => {
@@ -397,6 +417,46 @@ test.describe("real pages, as Dana Okafor", () => {
       .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top));
     expect(marks.some((y) => y < g.top)).toBe(true);
     expect(marks.some((y) => y > g.bottom)).toBe(true);
+  });
+
+  test("the caret stays in view when a new page start pushes it down, in a paragraph taller than the desk", async ({
+    page,
+  }) => {
+    // A paragraph of numbered words over four pages, far taller than the desk.
+    const id = await make("follow", doc(...filler(18), para(words(1, 1500)), ...filler(6, "Tail")));
+    await openDocument(page, id);
+    const long = body(page).locator("p", { hasText: "word1 " });
+    const inside = long.locator("[data-page-gap]");
+    expect(await inside.count()).toBeGreaterThanOrEqual(3);
+    // The caret on the last line of the paragraph's third page, that line near the desk's foot.
+    const gap = inside.nth(2);
+    await centre(gap);
+    const p = await rect(long);
+    await page.mouse.click(p.left + 300, (await rect(gap)).top - LINE / 2);
+    await expect(body(page)).toBeFocused();
+    const onPage = await pageAt(page, (await caretBox(page)).top + 2);
+    expect(onPage).toBe(2);
+    await page.evaluate(
+      (bottom) => {
+        const desk = document.querySelector<HTMLElement>("[data-doc-desk]")!;
+        desk.scrollTop += bottom - (desk.getBoundingClientRect().bottom - 40);
+      },
+      (await caretBox(page)).bottom,
+    );
+    const before = await deskScroll(page);
+
+    // A line break before the caret: its line no longer fits on the page, which now starts at it,
+    // after a new gap that pushes the caret down past the desk's foot.
+    await page.keyboard.press("Shift+Enter");
+    await laidOut(page);
+    const caret = await caretBox(page);
+    expect(await pageAt(page, caret.top + 2)).toBe(onPage + 1);
+    // The desk followed the caret, down, and didn't jump back to the paragraph's top.
+    const desk = await rect(page.locator("[data-doc-desk]"));
+    expect(caret.top).toBeGreaterThanOrEqual(desk.top);
+    expect(caret.bottom).toBeLessThanOrEqual(desk.bottom);
+    expect(await deskScroll(page)).toBeGreaterThan(before);
+    expect((await rect(long)).top).toBeLessThan(desk.top);
   });
 
   test("typing near a page's end and undoing it gives back the same pages", async ({ page }) => {
