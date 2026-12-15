@@ -97,7 +97,10 @@ function Panel() {
       category={category}
       onCategory={setCategory}
       returnTo={from}
-      scrolled={scrolled}
+      scrollStart={() => scrolled.current}
+      onScrolled={(top) => {
+        scrolled.current = top;
+      }}
       onOpen={setShown}
     />
   );
@@ -109,7 +112,8 @@ function Directory({
   category,
   onCategory,
   returnTo,
-  scrolled,
+  scrollStart,
+  onScrolled,
   onOpen,
 }: {
   query: string;
@@ -117,7 +121,9 @@ function Directory({
   category: IntegrationCategory | null;
   onCategory: (c: IntegrationCategory | null) => void;
   returnTo: string | null;
-  scrolled: { current: number };
+  /** Where the list was, read as it comes back. */
+  scrollStart: () => number;
+  onScrolled: (top: number) => void;
   onOpen: (tool: Integration) => void;
 }) {
   const tools = findIntegrations(query, category);
@@ -126,7 +132,7 @@ function Directory({
   useEffect(() => {
     const el = list.current;
     if (!el || !returnTo) return;
-    el.scrollTop = scrolled.current;
+    el.scrollTop = scrollStart();
     el.querySelector<HTMLElement>(`[data-tool="${returnTo}"]`)?.focus({ preventScroll: true });
     // Once, as the list comes back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,9 +152,7 @@ function Directory({
       </div>
       <div
         ref={list}
-        onScroll={(e) => {
-          scrolled.current = e.currentTarget.scrollTop;
-        }}
+        onScroll={(e) => onScrolled(e.currentTarget.scrollTop)}
         className="scroll-quiet flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-6 pb-6 sm:px-8"
       >
         <div className="relative shrink-0">
