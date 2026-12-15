@@ -1,8 +1,11 @@
 import "server-only";
 import {
   agreementText,
+  checkAgreementBody,
   esignExclusions,
   fieldsIn,
+  insertField,
+  insertMarkup,
   isAgreementStatus,
   markupToDoc,
   missingVariables,
@@ -12,6 +15,7 @@ import {
   type AgreementsQuery,
   type AgreementStatus,
   type Exclusion,
+  type FieldKind,
   type PMDoc,
   type RecipientRole,
   type RecipientStatus,
@@ -215,6 +219,8 @@ export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | 
   variables: VariableValues;
   body_text: string;
   revision: number;
+  /** The text's version, as the editor's saves name it: values and recipients changing don't change it. */
+  body_version: string;
   signing_order: boolean;
   remind_every_days: number | null;
   email_subject: string | null;
@@ -240,7 +246,7 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
     q,
     `select i.id, i.title, i.status, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title,
        i.owner_id, i.owner_name, i.value_cents, i.currency, i.expires_at, i.sent_at, i.completed_at, i.created_at,
-       i.last_activity_at, a.content, a.variables, a.body_text, a.revision, a.signing_order, a.remind_every_days,
+       i.last_activity_at, a.content, a.variables, a.body_text, a.revision, md5(a.content::text) as body_version, a.signing_order, a.remind_every_days,
        a.email_subject, a.email_message, a.template_id, t.name as template_name, a.updated_at, a.deleted_at
      from public.agreement_index i
      join public.agreements a on a.id = i.id
@@ -457,4 +463,78 @@ export async function restoreAgreementOn(q: Queryable, reader: AgreementReader, 
     [reader.firm.id, agreementId],
   );
   if (r.affectedRows === 0) throw new AgreementNotFound();
+}
+
+/** A save of a draft's text that names a version someone else has changed since. */
+export class AgreementStale extends Error {
+  constructor() {
+    super("This agreement's text changed since you opened it.");
+  }
+}
+
+/** A change the agreement can't take, in words the caller can show. */
+export class AgreementInvalid extends Error {}
+
+/** The database's own refusal for a sent agreement, raised before it's asked, so every path words it the same. */
+const notDraft = () => Object.assign(new Error("agreement is not a draft"), { hint: "agreement_not_draft" });
+
+/** A draft's text and values, locked for the change about to be written. */
+async function draftBodyFor(q: Queryable, reader: AgreementReader, agreementId: string) {
+  if (!UUID.test(agreementId)) throw new AgreementNotFound();
+  const a = await row<{ status: string; content: PMDoc; variables: VariableValues; version: string }>(
+    q,
+    `select status, content, variables, md5(content::text) as version
+       from public.agreements where workspace_id = $1 and id = $2 and deleted_at is null for update`,
+    [reader.firm.id, agreementId],
+  );
+  if (!a) throw new AgreementNotFound();
+  if (a.status !== "draft") throw notDraft();
+  return a;
+}
+
+async function writeBody(q: Queryable, reader: AgreementReader, agreementId: string, doc: unknown, variables: VariableValues) {
+  const checked = checkAgreementBody(doc);
+  if (!checked.ok) throw new AgreementInvalid(checked.reason);
+  const saved = await row<{ version: string }>(
+    q,
+    `update public.agreements set content = $3::jsonb, body_text = $4
+      where workspace_id = $1 and id = $2 returning md5(content::text) as version`,
+    [reader.firm.id, agreementId, JSON.stringify(checked.doc), agreementText(checked.doc, variables)],
+  );
+  if (!saved) throw new AgreementNotFound();
+  return { version: saved.version, fields: fieldsIn(checked.doc).length };
+}
+
+/** The editor's save: the whole text, refused as stale if it changed since the version the editor names. */
+export async function saveAgreementBodyOn(q: Queryable, reader: AgreementReader, agreementId: string, content: unknown, base: string) {
+  const a = await draftBodyFor(q, reader, agreementId);
+  if (a.version !== base) throw new AgreementStale();
+  return writeBody(q, reader, agreementId, content, a.variables);
+}
+
+/** The chat's draft: the whole text from markup, as templates are written. */
+export async function writeAgreementBodyOn(q: Queryable, reader: AgreementReader, agreementId: string, markup: string) {
+  const a = await draftBodyFor(q, reader, agreementId);
+  return writeBody(q, reader, agreementId, markupToDoc(markup), a.variables);
+}
+
+/** A passage added after the block that says `after`, or at the end. */
+export async function addAgreementTextOn(q: Queryable, reader: AgreementReader, agreementId: string, markup: string, after?: string) {
+  const a = await draftBodyFor(q, reader, agreementId);
+  const next = insertMarkup(a.content, markup, after);
+  if (!next.found) throw new AgreementInvalid(`No paragraph or heading says “${after}”.`);
+  return writeBody(q, reader, agreementId, next.doc, a.variables);
+}
+
+/** A field on its own line for a party, after the block that says `after`, or at the end. */
+export async function addAgreementFieldOn(
+  q: Queryable,
+  reader: AgreementReader,
+  agreementId: string,
+  field: { kind: FieldKind; party: string; label?: string; required?: boolean; after?: string },
+) {
+  const a = await draftBodyFor(q, reader, agreementId);
+  const next = insertField(a.content, { kind: field.kind, role: field.party, label: field.label ?? null, required: field.required }, field.after);
+  if (!next.found) throw new AgreementInvalid(`No paragraph or heading says “${field.after}”.`);
+  return writeBody(q, reader, agreementId, next.doc, a.variables);
 }

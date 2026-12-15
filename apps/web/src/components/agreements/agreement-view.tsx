@@ -4,6 +4,10 @@ import {
   ago,
   EVENT_LABELS,
   FIELD_INFO,
+  fieldsIn,
+  missingVariables,
+  variablesIn,
+  type PMDoc,
   RECIPIENT_COLORS,
   RECIPIENT_ROLE_LABELS,
   RECIPIENT_STATUS_LABELS,
@@ -12,36 +16,72 @@ import {
   variableInfo,
   type RecipientRole,
 } from "@spector/core/agreements";
+import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
-import { ChevronLeft, Plus, Send, TriangleAlert, X } from "lucide-react";
+import { ChevronLeft, CloudOff, Plus, Send, TriangleAlert, X } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
-import { Button, Callout, Field, IconButton, Input, Select, Skeleton, TabPanel, Tabs, Tip } from "../ui";
+import { Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, TabPanel, Tabs, Tip } from "../ui";
 import { AgreementBody } from "./agreement-body";
+import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
+import { partiesOf, roleName } from "./parties";
 import { RecipientDot } from "./recipients";
 import { StatusPill } from "./status-pill";
 
 /*
- * One agreement, as PandaDoc's document page: a top bar (back, name, status, Send), the agreement on its page, and
- * the panel beside it. A draft's recipients and variables are edited here; the body becomes editable with the
- * editor (Slice 2), and Send arrives with signing (Slice 3).
+ * One agreement, as PandaDoc's document page: a top bar (back, name, status, save state, Send), the agreement on its
+ * page, and the panel beside it. A draft is edited in place (its text, fields, recipients and values), with a
+ * Preview of what its signers will see; Send arrives with signing (Slice 3). The editor loads only for a draft.
  */
 
-type Panel = "recipients" | "variables" | "history";
+/** The editor and its tools load with Tiptap, for a draft's page alone. */
+const AgreementEditor = dynamic(() => import("./agreement-editor"), { ssr: false, loading: () => <BodyLoading /> });
+const DraftToolbar = dynamic(() => import("./draft-tools").then((m) => m.DraftToolbar), { ssr: false, loading: () => <div className="h-8" /> });
+const FieldsPanel = dynamic(() => import("./draft-tools").then((m) => m.FieldsPanel), { ssr: false });
+
+type Panel = "fields" | "recipients" | "variables" | "history";
+type Mode = "edit" | "preview";
 
 /** "Signs as" with no party: a recipient with no fields (a CC, say). */
 const NO_ROLE = "none";
 
-export function AgreementView({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZone: string }) {
-  const draft = a.status === "draft";
-  const [panel, setPanel] = useState<Panel>(draft && a.missing.length > 0 ? "variables" : "recipients");
-  const roleLabels = Object.fromEntries(
-    a.fields.map((f) => [f.role, f.role.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())]),
+export function AgreementView({ agreement: saved, timeZone }: { agreement: AgreementDetail; timeZone: string }) {
+  const draft = saved.status === "draft";
+  // A draft's text is the editor's from the moment it opens; what's derived from it (fields, empty values) follows it.
+  const [doc, setDoc] = useState<PMDoc>(saved.content);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [mode, setMode] = useState<Mode>("edit");
+  const saves = useBodySaves(saved.id, saved.body_version);
+  const a = useMemo<AgreementDetail>(
+    () =>
+      draft
+        ? { ...saved, content: doc, fields: fieldsIn(doc), missing: missingVariables(doc, saved.variables), usedVariables: variablesIn(doc) }
+        : saved,
+    [draft, saved, doc],
   );
+  const [panel, setPanel] = useState<Panel>(!draft ? "recipients" : saved.missing.length > 0 ? "variables" : "fields");
+  const roleLabels = useMemo(() => Object.fromEntries(a.fields.map((f) => [f.role, roleName(f.role)])), [a.fields]);
+  const facts = useMemo(() => ({ variables: a.variables, recipients: a.recipients, roleLabels }), [a.variables, a.recipients, roleLabels]);
+  const parties = useMemo(() => partiesOf(a, doc), [a, doc]);
+  const { change, flush } = saves;
+
+  // ⌘S saves now, as everywhere else text is typed.
+  useEffect(() => {
+    if (!draft) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void flush();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [draft, flush]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -53,6 +93,7 @@ export function AgreementView({ agreement: a, timeZone }: { agreement: Agreement
         <span aria-hidden className="h-5 w-px bg-line" />
         <Title agreement={a} />
         <StatusPill status={a.status} />
+        {draft ? <SaveState status={saves.status} /> : null}
         <div className="ml-auto flex items-center gap-2">
           {draft ? (
             <Tip label={a.canSend ? "Sending for signature arrives with the signing page." : "Only a lawyer sends agreements."}>
@@ -74,11 +115,61 @@ export function AgreementView({ agreement: a, timeZone }: { agreement: Agreement
             {a.matter_number ? ` · ${a.matter_number} ${a.matter_title}` : ""}
             {a.template_name ? ` · From ${a.template_name}` : ""}
           </p>
+          {draft ? (
+            <div className="sticky top-0 z-10 mx-auto mb-3 flex max-w-[816px] flex-wrap items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
+              {mode === "edit" ? (
+                <DraftToolbar editor={editor} />
+              ) : (
+                <p className="px-1 text-sm text-ink-2">What the signers see: values filled in, fields to complete.</p>
+              )}
+              <Segmented<Mode>
+                aria-label="View"
+                size="sm"
+                value={mode}
+                onValueChange={setMode}
+                options={[
+                  { value: "edit", label: "Edit" },
+                  { value: "preview", label: "Preview" },
+                ]}
+                className="ml-auto"
+              />
+            </div>
+          ) : null}
+          {saves.status === "stale" || saves.status === "locked" ? (
+            <div className="mx-auto mb-3 max-w-[816px]">
+              <Callout tone="warn" title={saves.status === "stale" ? "Someone else changed this text" : "This agreement was sent"}>
+                {SAVE_LABEL[saves.status]}{" "}
+                <button type="button" className="font-medium underline underline-offset-2" onClick={() => window.location.reload()}>
+                  Reload
+                </button>
+              </Callout>
+            </div>
+          ) : null}
           <article
             aria-label={a.title}
             className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px]"
           >
-            <AgreementBody doc={a.content} variables={a.variables} recipients={a.recipients} roleLabels={roleLabels} draft={draft} timeZone={timeZone} />
+            {draft ? (
+              <>
+                {/* Kept mounted in Preview, so undo and the caret are where they were on the way back. */}
+                <div hidden={mode !== "edit"}>
+                  <AgreementEditor
+                    doc={saved.content}
+                    facts={facts}
+                    onChange={(next) => {
+                      setDoc(next);
+                      change(next);
+                    }}
+                    onReady={setEditor}
+                  />
+                </div>
+                {mode === "preview" ? (
+                  <AgreementBody doc={doc} variables={a.variables} recipients={a.recipients} roleLabels={roleLabels} draft={false} timeZone={timeZone} />
+                ) : null}
+              </>
+            ) : (
+              <AgreementBody doc={a.content} variables={a.variables} recipients={a.recipients} roleLabels={roleLabels} draft={false} timeZone={timeZone} />
+            )}
           </article>
         </main>
 
@@ -90,12 +181,18 @@ export function AgreementView({ agreement: a, timeZone }: { agreement: Agreement
             aria-label="Panels"
             className="flex min-h-0 flex-1 flex-col [&>[role=tablist]]:px-4"
             tabs={[
+              ...(draft ? [{ value: "fields" as const, label: "Fields", count: a.fields.length || undefined }] : []),
               { value: "recipients", label: "Recipients", count: a.recipients.length },
               { value: "variables", label: "Variables", count: a.missing.length || undefined },
               { value: "history", label: "History" },
             ]}
           >
             <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-4 py-4">
+              {draft ? (
+                <TabPanel value="fields">
+                  <FieldsPanel editor={editor} parties={parties} doc={doc} />
+                </TabPanel>
+              ) : null}
               <TabPanel value="recipients">
                 <Recipients agreement={a} />
               </TabPanel>
@@ -109,6 +206,28 @@ export function AgreementView({ agreement: a, timeZone }: { agreement: Agreement
           </Tabs>
         </aside>
       </div>
+    </div>
+  );
+}
+
+/** Where the draft's text stands, as Google Docs says it beside the name. */
+function SaveState({ status }: { status: BodySaveStatus }) {
+  const trouble = status === "error" || status === "stale" || status === "locked";
+  return (
+    <span role="status" aria-live="polite" className={clsx("inline-flex items-center gap-1 text-xs", trouble ? "text-warn" : "text-muted")}>
+      {trouble ? <CloudOff aria-hidden className="size-3.5" /> : null}
+      {status === "stale" ? "Not saved" : status === "locked" ? "Not saved" : SAVE_LABEL[status]}
+    </span>
+  );
+}
+
+function BodyLoading() {
+  return (
+    <div aria-busy aria-label="Loading the editor" className="flex flex-col gap-3">
+      <Skeleton className="h-7 w-1/2" />
+      <Skeleton className="h-4 w-full" />
+      <Skeleton className="h-4 w-5/6" />
+      <Skeleton className="h-4 w-2/3" />
     </div>
   );
 }

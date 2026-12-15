@@ -1,4 +1,4 @@
-import { FIELD_INFO, RECIPIENT_COLORS, type PMDoc, type PMNode, type VariableValues } from "@spector/core/agreements";
+import { FIELD_INFO, RECIPIENT_COLORS, type FieldKind, type PMDoc, type PMNode, type VariableValues } from "@spector/core/agreements";
 import { clsx } from "clsx";
 import { Fragment } from "react";
 
@@ -65,8 +65,21 @@ export function AgreementBody({
           <Fragment key={key}>{v}</Fragment>
         );
       }
-      case "agreementField":
-        return <FieldBox key={key} node={n} recipient={byRole.get(String(n.attrs?.role ?? ""))} roleLabels={roleLabels} timeZone={timeZone} />;
+      case "agreementField": {
+        const role = String(n.attrs?.role ?? "");
+        return (
+          <FieldChip
+            key={key}
+            kind={String(n.attrs?.kind ?? "text") as FieldKind}
+            role={role}
+            label={(n.attrs?.label as string | null) ?? null}
+            required={n.attrs?.required !== false}
+            recipient={byRole.get(role)}
+            roleLabels={roleLabels}
+            timeZone={timeZone}
+          />
+        );
+      }
       default:
         return <Fragment key={key}>{(n.content ?? []).map(inline)}</Fragment>;
     }
@@ -118,20 +131,26 @@ export function AgreementBody({
   return <div className="text-[14px] leading-[1.65] text-ink-2">{doc.content.map(block)}</div>;
 }
 
-function FieldBox({
-  node,
+/** A field as a box in its signer's colour (dashed while no recipient fills it); a signed signature, as signed. */
+export function FieldChip({
+  kind,
+  role,
+  label: own,
+  required = true,
   recipient,
   roleLabels,
-  timeZone,
+  timeZone = "UTC",
 }: {
-  node: PMNode;
+  kind: FieldKind;
+  role: string;
+  label: string | null;
+  required?: boolean;
   recipient: BodyRecipient | undefined;
   roleLabels: Record<string, string>;
-  timeZone: string;
+  /** The firm's, for a signed date: a draft in the editor has none signed. */
+  timeZone?: string;
 }) {
-  const kind = String(node.attrs?.kind ?? "text") as keyof typeof FIELD_INFO;
-  const role = String(node.attrs?.role ?? "");
-  const label = (node.attrs?.label as string | null) ?? FIELD_INFO[kind]?.label ?? kind;
+  const label = own ?? FIELD_INFO[kind]?.label ?? kind;
   const c = recipient ? RECIPIENT_COLORS[recipient.color % RECIPIENT_COLORS.length]! : null;
   const who = recipient?.name ?? roleLabels[role] ?? role;
   const signed = recipient?.status === "signed" && recipient.completed_at;
@@ -150,7 +169,7 @@ function FieldBox({
   return (
     <span
       role="img"
-      aria-label={`${label} for ${who}${recipient ? "" : " (no recipient yet)"}`}
+      aria-label={`${label} for ${who}${required ? "" : ", optional"}${recipient ? "" : " (no recipient yet)"}`}
       className={clsx(
         "my-1 inline-flex items-center gap-1.5 rounded-sm border px-2 align-middle text-xs font-medium",
         big ? "h-10 min-w-[200px]" : kind === "checkbox" ? "h-6" : "h-7 min-w-[140px]",
@@ -161,6 +180,7 @@ function FieldBox({
       {kind === "checkbox" ? <span aria-hidden className="inline-block size-3.5 rounded-[2px] border border-current" /> : null}
       <span>{label}</span>
       <span className="font-normal opacity-75">· {who}</span>
+      {required ? null : <span className="font-normal opacity-60">(optional)</span>}
     </span>
   );
 }
