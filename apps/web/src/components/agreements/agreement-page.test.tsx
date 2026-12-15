@@ -14,7 +14,7 @@ import type { AgreementDetail, OutboxMessage } from "@/server/agreements/queries
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ agreementAction: vi.fn(), approvalStateFor: vi.fn(), markOutboxHandled: vi.fn(), saveAgreementBody: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 // What loads on its own: here, only Spector's panel is drawn, as what it was given.
-let panel: { hidden: boolean; asked: number; todos: SendTodo[]; onFix: (t: SendTodo) => void; onClose: () => void } | null = null;
+let panel: { hidden: boolean; modal: boolean; asked: number; toPassOn: number; todos: SendTodo[]; onFix: (t: SendTodo) => void; onClose: () => void } | null = null;
 vi.mock("next/dynamic", () => ({
   default: () => (props: object) => {
     if ("onFix" in props) panel = props as typeof panel;
@@ -102,6 +102,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  vi.unstubAllGlobals();
   document.body.innerHTML = "";
   panel = null;
   window.history.replaceState(null, "", "/agreements/a1");
@@ -226,6 +227,43 @@ describe("Spector beside an agreement", () => {
   it("opens from the address, and leaves the keyboard alone", () => {
     show(agreement(), true);
     expect(panel).toMatchObject({ hidden: false, asked: 0 });
+  });
+
+  it("covers the page on a narrow screen, with everything behind it out of reach", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    show(agreement());
+    act(() => ai().click());
+    expect(panel).toMatchObject({ hidden: false, modal: true });
+    const behind = () => [host.querySelector("header"), host.querySelector("main"), strip()].map((el) => el!.closest("[inert]") !== null);
+    expect(behind()).toEqual([true, true, true]);
+    expect(tools().hidden).toBe(true);
+    act(() => panel!.onClose());
+    await frame();
+    expect(behind()).toEqual([false, false, false]);
+    expect(document.activeElement).toBe(ai());
+  });
+
+  it("hands the keyboard to Recipients when a signer is chosen from the folded progress", async () => {
+    show(agreement());
+    act(() => ai().click());
+    act(() => button("Step 2 of").click());
+    act(() => [...document.querySelectorAll<HTMLElement>("[role=dialog] li button")].find((b) => b.textContent?.includes("Marcus signs"))!.click());
+    await frame();
+    expect(panel!.hidden).toBe(true);
+    expect(document.activeElement?.getAttribute("role")).toBe("tab");
+    expect(document.activeElement?.textContent).toContain("Recipients");
+  });
+
+  it("stops offering the requests nobody passed on once it's over", () => {
+    const request = { ...copy("lena", "Lena Ortiz", "/sign/t2"), kind: "request" };
+    show(agreement({ outbox: [request] }), true);
+    expect(panel!.toPassOn).toBe(1);
+    show(agreement({ status: "declined", outbox: [request] }), true);
+    expect(panel!.toPassOn).toBe(0);
+    expect(button("link to pass on")).toBeUndefined();
+    // A notice that it was called off still goes out.
+    show(agreement({ status: "voided", outbox: [request, { ...copy("marcus", "Marcus Hale", "/sign/t1"), kind: "voided" }] }), true);
+    expect(panel!.toPassOn).toBe(1);
   });
 
   it("goes to where something left is put right: the value itself, or its tab", async () => {

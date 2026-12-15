@@ -131,6 +131,24 @@ describe("adding to the text", () => {
     expect(lines()[0]).toBe("# Letter");
     expect(lines()[4]).toBe("[[initials:client]]");
   });
+
+  it("puts one more signer's fields under the signatures, one after the other, and never in place of the last", async () => {
+    await open();
+    for (const kind of ["signature", "name", "date"] as const) act(() => insertFieldAt(editor, kind, "signer_2"));
+    expect(lines().slice(4)).toEqual(["**Client**", "[[signature:client]]", "[[signature:signer_2]]", "[[name:signer_2]]", "[[date:signer_2]]"]);
+    // One undo takes back one field.
+    act(() => void editor.commands.undo());
+    expect(lines().slice(6)).toEqual(["[[signature:signer_2]]", "[[name:signer_2]]"]);
+  });
+
+  it("puts a field after one that's selected among words, not in its place", async () => {
+    await open(markupToDoc("# Letter\n\nInvoices come [[dropdown:client:Billing=Monthly|Quarterly]] to us."));
+    let at = 0;
+    editor.state.doc.descendants((n, pos) => void (n.type.name === "agreementField" && (at = pos)));
+    act(() => void editor.commands.setNodeSelection(at));
+    act(() => insertFieldAt(editor, "initials", "client"));
+    expect(lines()[1]).toBe("Invoices come [[dropdown:client:Billing=Monthly|Quarterly]][[initials:client]] to us.");
+  });
 });
 
 describe("the keys and the grip", () => {

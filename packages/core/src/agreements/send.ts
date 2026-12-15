@@ -34,6 +34,8 @@ export interface SendTodo {
   fix: "text" | "recipients" | "fields" | "variables";
   /** The value to fill in, when that's what is missing. */
   variable?: string;
+  /** Who the field to place is for. */
+  party?: string;
 }
 
 /** Everything that stops a draft going out: nothing written, then what the database checks, in its order. Empty when it's ready. */
@@ -47,9 +49,10 @@ export function sendTodos({ recipients, fields, missing, content }: SendReadines
     if (!signs.has(party)) todos.push({ problem: `No recipient signs as ${party.replace(/_/g, " ")}, who has fields to fill.`, fix: "recipients" });
   }
   for (const r of recipients) {
-    if (r.role === "signer" && !(r.role_key && parties.includes(r.role_key))) {
-      todos.push({ problem: `${r.name} has nothing to sign: place a field for them.`, fix: "fields" });
-    }
+    if (r.role !== "signer") continue;
+    // From before a signer always signed as someone: no field can be theirs.
+    if (!r.role_key) todos.push({ problem: `${r.name} can't be given a field: remove them, then add them again.`, fix: "recipients" });
+    else if (!parties.includes(r.role_key)) todos.push({ problem: `${r.name} has nothing to sign: place a field for them.`, fix: "fields", party: r.role_key });
   }
   for (const key of missing) todos.push({ problem: `${key} is empty.`, fix: "variables", variable: key });
   return todos;

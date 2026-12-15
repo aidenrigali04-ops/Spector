@@ -305,6 +305,9 @@ export function textEnd(doc: PMDoc): number {
   return signed[0]?.from ?? (exhibit < 0 ? doc.content.length : exhibit);
 }
 
+/** Where its signatures end: where one more signer's go. Its words' end, when nobody signs yet. */
+export const signingEnd = (doc: PMDoc): number => layout(doc).signed[0]?.to ?? textEnd(doc);
+
 /** Where the signatures block `at` is among begin, or null when it isn't one of the lines people sign on. */
 export const signingFrom = (doc: PMDoc, at: number): number | null => layout(doc).signed.find((s) => at >= s.from && at < s.to)?.from ?? null;
 

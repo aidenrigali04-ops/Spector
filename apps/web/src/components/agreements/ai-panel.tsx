@@ -10,6 +10,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } f
 import { scrollWithin } from "@/lib/scroll-within";
 import { StartChatError, startChat, useChat } from "@/lib/use-chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
+import { approvalHold } from "./approval";
 import { SpectorMark } from "../brand/logos";
 import { ChatTurn, startCheckFrom } from "../chat/chat-thread";
 import { NextPrompts } from "../chat/next-prompts";
@@ -105,21 +106,49 @@ export default function AiPanel({
   }, [a.matter_id]);
   const chat = useChat(makeChat, []);
   const latest = chat.turns.at(-1);
-  const brief = () => ({ name: a.title, text: agreementBrief(a, steps, todos.map((t) => t.problem)) });
+  // An approval it waits for is left to do as much as an empty value is, and said first: filling the rest in isn't enough.
+  const hold = a.status === "draft" ? approvalHold(a.approval) : null;
+  const brief = () => ({ name: a.title, text: agreementBrief(a, steps, [...(hold ? [hold] : []), ...todos.map((t) => t.problem)]) });
 
   async function ask(question: string) {
     const asking = question.trim();
     if (!asking || chat.busy) return;
     setNotice(null);
-    if (await chat.send({ text: asking, mode: DEFAULT_RUN_MODE, document: brief(), matterId: a.matter_id })) setText("");
+    if (await chat.send({ text: asking, mode: DEFAULT_RUN_MODE, document: brief(), matterId: a.matter_id })) {
+      // A suggestion picked leaves what they were typing.
+      setText((now) => (now.trim() === asking ? "" : now));
+    }
   }
 
+  /** Over the page, where a phone's keyboard would come up and cover what it says, the panel itself has the focus. */
+  const takeFocus = () => ((modal ? null : input.current) ?? panel.current)?.focus({ preventScroll: true });
   useEffect(() => {
-    // Over the page, where a phone's keyboard would come up and cover what it says, the panel itself has the focus.
-    if (asked > 0 && !hidden) ((modal ? null : input.current) ?? panel.current)?.focus({ preventScroll: true });
-    // Only as it opens: a window made narrower leaves the keyboard where it is.
+    if (asked > 0 && !hidden) takeFocus();
+    // Only as it opens: a window made wider or narrower has its own rule below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked, hidden]);
+  // Covering the page, opened from the address or by a narrower window: nothing behind it can have the keyboard.
+  useEffect(() => {
+    if (modal && !hidden && !panel.current?.contains(document.activeElement)) takeFocus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modal, hidden]);
+
+  // Send turns into Stop and a suggestion goes once it's picked: the keyboard stays in here when the button it was on does.
+  const inside = useRef(false);
+  useEffect(() => {
+    const at = (e: Event) => {
+      inside.current = panel.current?.contains(e.target as Node) ?? false;
+    };
+    document.addEventListener("focusin", at);
+    document.addEventListener("pointerdown", at, true);
+    return () => {
+      document.removeEventListener("focusin", at);
+      document.removeEventListener("pointerdown", at, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (!hidden && inside.current && document.activeElement === document.body) takeFocus();
+  });
 
   // Each question, and then its answer, at the top of the panel.
   const lastKind = latest?.reply.kind;
@@ -132,7 +161,9 @@ export default function AiPanel({
   const at = stepNow(steps);
   const step = steps[at - 1]!;
   const over = steps.every((s) => s.state === "done");
-  const more = todos.length - LISTED;
+  const left = todos.length + (hold && todos.length > 0 ? 1 : 0);
+  const listed = hold ? LISTED - 1 : LISTED;
+  const more = todos.length - listed;
 
   return (
     <aside
@@ -182,9 +213,10 @@ export default function AiPanel({
         <section aria-label="Where it stands" className="flex flex-col gap-2">
           {todos.length > 0 ? (
             <>
-              <p>{todos.length === 1 ? "One thing is left before it can be sent:" : `${todos.length} things are left before it can be sent:`}</p>
+              <p>{left === 1 ? "One thing is left before it can be sent:" : `${left} things are left before it can be sent:`}</p>
               <ul className="flex list-disc flex-col gap-1 pl-5 marker:text-faint">
-                {todos.slice(0, LISTED).map((t) => (
+                {hold ? <li>{hold}</li> : null}
+                {todos.slice(0, listed).map((t) => (
                   <li key={t.problem}>
                     {t.variable ? `${variableInfo(t.variable).label} is empty.` : t.problem}{" "}
                     <button type="button" onClick={() => onFix(t)} className="font-medium text-cta-ink underline-offset-2 hover:underline">
@@ -224,7 +256,7 @@ export default function AiPanel({
               turn={{ ...turn, document: null }}
               busy={chat.busy && turn === latest}
               document={turn.reply.kind === "start_check" ? brief() : null}
-              onRetry={() => chat.retry(turn.id)}
+              onRetry={() => chat.retry(turn.id, brief())}
               onPick={turn === latest && !chat.busy ? (picked) => void ask(picked) : undefined}
               onCheck={(check) => startCheckFrom(check, setNotice, (path) => router.push(path))}
               matterId={a.matter_id}

@@ -153,6 +153,19 @@ describe("useChat, fix round 1", () => {
     expect(body(1).retry).toBe(true);
   });
 
+  it("Retry takes the document as it reads now, when it's given one", async () => {
+    const first = feed();
+    const second = feed();
+    const fetchMock = vi.fn().mockResolvedValueOnce(first.response).mockResolvedValueOnce(second.response);
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    await act(async () => void (await chat.send({ text: "Q?", mode: "quick", document: { name: "Letter", text: "Before." }, matterId: null })));
+    first.end();
+    await flush();
+    await act(async () => chat.retry(chat.turns[0]!.id, { name: "Letter", text: "After." }));
+    expect(JSON.parse((fetchMock.mock.calls[1]![1] as RequestInit).body as string)).toMatchObject({ text: "Q?", retry: true, document: { name: "Letter", text: "After." } });
+  });
+
   void STOPPED_COPY;
 });
 

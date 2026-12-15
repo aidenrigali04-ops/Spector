@@ -34,6 +34,43 @@ describe("what a question about an agreement carries", () => {
     expect(text).toContain("The rate is $450 for every hour our lawyers spend on [Matter.Name].");
   });
 
+  it("says what a signer filled in once it's out, and lists only what's still open", () => {
+    const signed = markupToDoc("# Letter\n\nInvoices come [[dropdown:client:Billing=Monthly|Quarterly]].\n\n[[checkbox:client]] I agree to email. [[text?:client:Middle name]] [[email:client]]\n\n[[signature:client]] [[date:client]]\n\n[[signature:firm]]");
+    const [billing, box, middle, email, signature, date] = fieldsIn(signed);
+    const out: BriefAgreement = {
+      ...agreement,
+      status: "viewed",
+      content: signed,
+      fields: fieldsIn(signed),
+      recipients: [
+        { name: "Marcus Hale", role: "signer", role_key: "client", status: "signed" },
+        { name: "Dana Okafor", role: "signer", role_key: "firm", status: "pending" },
+      ],
+      values: [
+        { field_id: billing!.id, kind: "dropdown", value: "Quarterly" },
+        { field_id: box!.id, kind: "checkbox", value: "true" },
+        { field_id: email!.id, kind: "email", value: "marcus@example.com" },
+        { field_id: signature!.id, kind: "signature", value: "Marcus Hale" },
+        { field_id: date!.id, kind: "date", value: "May 1, 2026" },
+      ],
+    };
+    const brief = agreementBrief(out, steps, []);
+    expect(brief).toContain("Invoices come Quarterly.");
+    expect(brief).toContain("[ticked] I agree to email. [Middle name: left empty] [email given]");
+    expect(brief).toContain("[signed by Marcus Hale] May 1, 2026");
+    expect(brief.split("Fields still to fill in:\n")[1]!.split("\n\n")[0]).toBe("- Signature for Dana Okafor, at the end");
+    expect(brief).not.toMatch(/@|a blank or a field/);
+    expect(middle!.label).toBe("Middle name");
+
+    const over = agreementBrief({ ...out, status: "completed", recipients: out.recipients.map((r) => ({ ...r, status: "signed" as const })) }, steps, []);
+    expect(over).not.toMatch(/fill in:/);
+    expect(over).toContain("[signed by Dana Okafor]");
+    // Declined: nobody fills the rest in now, and what's empty still reads as empty.
+    const refused = agreementBrief({ ...out, status: "declined" }, steps, []);
+    expect(refused).not.toMatch(/fill in:/);
+    expect(refused).toContain("[signature]");
+  });
+
   it("carries no address, link or code", () => {
     const more = { ...agreement, recipients: agreement.recipients.map((r) => ({ ...r, email: "marcus@example.com", link_path: "/sign/secret" })) };
     const all = agreementBrief(more, steps, []);

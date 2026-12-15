@@ -98,8 +98,11 @@ function mergeText(nodes: PMNode[]): PMNode[] {
   return out;
 }
 
-/** A body's plain text, one line per block, with variables as their values (or [Key]) and fields as [Label]. */
-export function agreementText(doc: PMDoc, values: VariableValues = {}): string {
+/**
+ * A body's plain text, one line per block, with variables as their values (or [Key]) and fields as [Label], or as
+ * `field` says one reads.
+ */
+export function agreementText(doc: PMDoc, values: VariableValues = {}, field?: (id: string) => string | null | undefined): string {
   const lines: string[] = [];
   const inline = (n: PMNode): string => {
     if (n.type === "text") return n.text ?? "";
@@ -108,7 +111,7 @@ export function agreementText(doc: PMDoc, values: VariableValues = {}): string {
       const key = String(n.attrs?.key ?? "");
       return values[key]?.trim() || `[${key}]`;
     }
-    if (n.type === "agreementField") return `[${String(n.attrs?.label ?? n.attrs?.kind ?? "field")}]`;
+    if (n.type === "agreementField") return field?.(String(n.attrs?.id ?? "")) ?? `[${String(n.attrs?.label ?? n.attrs?.kind ?? "field")}]`;
     return (n.content ?? []).map(inline).join("");
   };
   const block = (n: PMNode) => {

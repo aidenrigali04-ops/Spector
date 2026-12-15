@@ -11,14 +11,19 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 const send = vi.fn<(ask: { text: string; matterId: string | null; document: { name: string; text: string } }) => Promise<boolean>>(async () => true);
 const started = vi.fn();
+const retry = vi.fn();
 let chat = { turns: [] as object[], busy: false };
 vi.mock("@/lib/use-chat", () => ({
   StartChatError: class extends Error {},
   startChat: started,
-  useChat: () => ({ ...chat, send, retry: vi.fn(), swap: vi.fn(), stop: vi.fn() }),
+  useChat: () => ({ ...chat, send, retry, swap: vi.fn(), stop: vi.fn() }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("../chat/chat-thread", () => ({ ChatTurn: ({ turn }: { turn: { question: string } }) => <p data-testid="turn">{turn.question}</p>, startCheckFrom: vi.fn() }));
+vi.mock("../chat/chat-thread", () => ({ ChatTurn: ({ turn, onRetry }: { turn: { question: string }; onRetry: () => void }) => (
+    <p data-testid="turn">
+      {turn.question} <button onClick={onRetry}>Try again</button>
+    </p>
+  ), startCheckFrom: vi.fn() }));
 
 const { default: AiPanel, ASKING_OFF_COPY, ASK_LABEL } = await import("./ai-panel");
 const { TooltipProvider } = await import("../ui");
@@ -119,6 +124,22 @@ describe("Spector beside an agreement", () => {
     expect(stands().textContent).toContain("and 3 more");
   });
 
+  it("counts the approval it waits for, so filling in the rest never looks like enough", async () => {
+    const todos: SendTodo[] = [{ problem: "Fee.Retainer is empty.", fix: "variables", variable: "Fee.Retainer" }];
+    const approval = { status: "pending", approver_id: "u-priya", approver_name: "Priya Natarajan", requested_at: NOW, decided_at: null, current: true, approver_can_decide: true, mine: false };
+    show({ todos, agreement: agreement({ approval }) });
+    expect(stands().textContent).toContain("2 things are left before it can be sent:");
+    expect([...stands().querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Waiting for Priya Natarajan to approve it.", "Retainer is empty. Fill it in"]);
+    await act(async () => button("Is anything missing from it?").click());
+    expect(send.mock.calls[0]![0].document.text).toContain("Before it can be sent:\n- Waiting for Priya Natarajan to approve it.\n- Fee.Retainer is empty.");
+    show({ todos, agreement: agreement({ approval: { ...approval, status: "changes" } }) });
+    expect(stands().textContent).toContain("Priya Natarajan asked for changes.");
+    // Nothing else left: its step says it.
+    show({ agreement: agreement({ approval }) });
+    expect(stands().querySelector("li")).toBeNull();
+    expect(stands().textContent).toMatch(/^Step \d of \d/);
+  });
+
   it("offers the links that wait to be passed on", () => {
     show({ toPassOn: 2 });
     expect(stands().textContent).toContain("2 links wait for you to pass on.");
@@ -154,6 +175,50 @@ describe("Spector beside an agreement", () => {
     await press(box(), { key: "Enter" });
     expect(send).toHaveBeenCalledOnce();
     expect(box().value).toBe("And this?");
+  });
+
+  it("leaves a half-typed question alone when a suggestion is picked", async () => {
+    show();
+    type("What about the ret");
+    await act(async () => button("Explain this in plain words").click());
+    expect(send).toHaveBeenCalledOnce();
+    expect(box().value).toBe("What about the ret");
+  });
+
+  it("tries again with the agreement as it reads now", () => {
+    chat = { turns: [{ id: "t1", question: "Is anything missing?", reply: { kind: "error" } }], busy: false };
+    show();
+    show({ agreement: agreement({ content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "We act for you in the sale." }] }] } }) });
+    act(() => button("Try again").click());
+    expect(retry).toHaveBeenCalledWith("t1", { name: "Engagement letter", text: expect.stringContaining("in the sale") });
+  });
+
+  it("keeps the keyboard in it when the button it was on goes", async () => {
+    for (const modal of [false, true]) {
+      chat = { turns: [], busy: false };
+      show({ modal });
+      const picked = button("How does it end?") ?? button("Is anything missing from it?");
+      act(() => picked.focus());
+      await act(async () => picked.click());
+      chat = { turns: [{ id: "t1", question: "Is anything missing from it?", reply: { kind: "none" } }], busy: true };
+      show({ modal });
+      expect(picked.isConnected).toBe(false);
+      expect(document.activeElement).toBe(modal ? document.querySelector("[role=dialog]") : box());
+    }
+    // Never taken from the page: a click there, then an answer arrives.
+    const outside = document.body.appendChild(document.createElement("button"));
+    act(() => outside.focus());
+    outside.remove();
+    chat = { ...chat, busy: false };
+    show();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("takes the keyboard when it covers the page, however it was opened, and leaves it alone beside one", () => {
+    show({ asked: 0 });
+    expect(document.activeElement).toBe(document.body);
+    show({ asked: 0, modal: true });
+    expect(document.activeElement).toBe(document.querySelector("[role=dialog]"));
   });
 
   it("still says where it stands when the firm's chat is off, and that questions aren't open", () => {

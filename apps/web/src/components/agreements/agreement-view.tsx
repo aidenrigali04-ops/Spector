@@ -9,6 +9,8 @@ import {
   FIELD_INFO,
   fieldsIn,
   inPersonText,
+  isClosed,
+  isOwnParty,
   missingVariables,
   money,
   sendTodos,
@@ -131,7 +133,12 @@ export function AgreementView({
   const colors = useMemo(() => Object.fromEntries(a.recipients.map((r) => [r.id, r.color])), [a.recipients]);
   const parties = useMemo(() => partiesOf(a, doc), [a, doc]);
   const values = useMemo(() => Object.fromEntries(saved.values.map((v) => [v.field_id, v as BodyValue])), [saved.values]);
-  const waiting = useMemo(() => saved.outbox.filter((m) => m.link_path && !m.handled_at && m.kind !== "completed"), [saved.outbox]);
+  // Once it's over, a request nobody passed on leads nowhere: only the notices still wait.
+  const passable = useMemo(
+    () => saved.outbox.filter((m) => m.link_path && !(isClosed(saved.status) && (m.kind === "request" || m.kind === "reminder"))),
+    [saved.outbox, saved.status],
+  );
+  const waiting = useMemo(() => passable.filter((m) => !m.handled_at && m.kind !== "completed"), [passable]);
   const [sending, setSending] = useState(false);
   const [passing, setPassing] = useState(justSigned && waiting.length > 0);
   // The signers a step of its progress just pointed to, in Recipients (none yet: where they're added).
@@ -170,9 +177,12 @@ export function AgreementView({
     // The tools are behind Spector while it's open.
     setAi(false);
   };
+  // Whose fields are being placed, once it's been said.
+  const [party, setParty] = useState<string | null>(null);
   const tools = useRef<HTMLElement>(null);
+  const focusTab = () => tools.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus({ preventScroll: true });
   /** Where something Spector says is left gets done: its panel, with the keyboard on the value to fill in or on its tab. */
-  const fix = ({ fix: where, variable }: SendTodo) => {
+  const fix = ({ fix: where, variable, party: whose }: SendTodo) => {
     if (where === "text") {
       setMode("edit");
       if (!wide) setAi(false);
@@ -180,11 +190,12 @@ export function AgreementView({
       return;
     }
     show(where);
+    if (whose) setParty(whose);
     requestAnimationFrame(() => {
       const value = variable ? [...(tools.current?.querySelectorAll<HTMLElement>("[data-variable]") ?? [])].find((el) => el.dataset.variable === variable) : null;
-      const to = value ?? tools.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]");
-      to?.focus({ preventScroll: true });
-      if (value) scrollWithin(value, { block: "center" });
+      if (!value) return focusTab();
+      value.focus({ preventScroll: true });
+      scrollWithin(value, { block: "center" });
     });
   };
   const { change, flush, settle } = saves;
@@ -196,7 +207,8 @@ export function AgreementView({
     if (!justSigned) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("signed");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    // With no state of its own, Next's router takes the address in, and the next refresh keeps it.
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     const verb = saved.me?.status === "approved" ? "approved" : "signed";
     if (saved.status === "completed") notify(`You've ${verb} it. Everyone has signed: it's complete.`);
     else if (waiting.length > 0) notify(`You've ${verb} it. ${waiting.length === 1 ? `${waiting[0]!.to_name}'s link is` : "Their links are"} ready to pass on.`);
@@ -210,7 +222,7 @@ export function AgreementView({
     if (url.searchParams.has("ai") === ai) return;
     if (ai) url.searchParams.set("ai", "1");
     else url.searchParams.delete("ai");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
   }, [ai]);
 
   // ⌘J opens Spector and puts it away, from the text too. Not under a dialog, which has the keyboard.
@@ -247,6 +259,8 @@ export function AgreementView({
     onSigners: (ids: string[]) => {
       show("recipients");
       setPointed([...ids]);
+      // Chosen from the chip, which goes as Spector closes: the keyboard goes where it led.
+      if (ai && ids.length > 0) requestAnimationFrame(focusTab);
     },
     onCopies: () => setPassing(true),
   };
@@ -267,7 +281,7 @@ export function AgreementView({
           </div>
           <FiledUnder agreement={a} now={now} timeZone={timeZone} />
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
           {ai ? <ProgressChip {...progress} /> : null}
           <Tip label={ai ? "Close Spector" : "Ask Spector about this agreement"} shortcut="⌘J">
             <Button
@@ -454,7 +468,7 @@ export function AgreementView({
               {draft ? (
                 <>
                   <TabPanel value="fields">
-                    <FieldsPanel editor={editor} parties={parties} doc={doc} variables={a.variables} steps={partySteps} />
+                    <FieldsPanel editor={editor} parties={parties} doc={doc} variables={a.variables} steps={partySteps} party={party} onParty={setParty} />
                   </TabPanel>
                   <TabPanel value="clauses">
                     <ClausesPanel editor={editor} focused={clauseAsks} />
@@ -514,9 +528,8 @@ export function AgreementView({
           messages={
             saved.status === "completed"
               ? saved.outbox.filter((m) => m.kind === "completed")
-              : saved.outbox.filter(
+              : passable.filter(
                   (m) =>
-                    m.link_path &&
                     m.handled_how !== "in_app" &&
                     (!m.handled_at || ((saved.status === "sent" || saved.status === "viewed") && m.kind === "request")),
                 )
@@ -838,7 +851,7 @@ function Recipients({
                 <p className="truncate text-xs text-muted">{r.email}</p>
                 <p className="mt-1 text-xs text-ink-2">
                   {RECIPIENT_ROLE_LABELS[r.role]}
-                  {r.role_key ? ` as ${r.role_key.replace(/_/g, " ")}` : ""} · {fields.length} {fields.length === 1 ? "field" : "fields"}
+                  {r.role_key && !isOwnParty(r.role_key) ? ` as ${r.role_key.replace(/_/g, " ")}` : ""} · {fields.length} {fields.length === 1 ? "field" : "fields"}
                   {draft ? "" : ` · ${RECIPIENT_STATUS_LABELS[r.status]}`}
                   {!draft && r.completed_at && (r.status === "signed" || r.status === "approved") ? ` ${stampText(r.completed_at, timeZone)}` : ""}
                 </p>
@@ -979,7 +992,8 @@ function AddRecipient({ agreement: a, roles, onDone }: { agreement: AgreementDet
             setError(r.message);
             return;
           }
-          notify(`Added ${name.trim()}`);
+          // A party of their own has no field yet, and they can't sign without one.
+          notify(role === "signer" && !a.fields.some((f) => f.role === roleKey) ? `Added ${name.trim()}. Place a signature for them in Fields.` : `Added ${name.trim()}`);
           onDone();
           router.refresh();
         });
@@ -1009,7 +1023,7 @@ function AddRecipient({ agreement: a, roles, onDone }: { agreement: AgreementDet
               value={roleKey || NO_ROLE}
               onValueChange={(v) => setRoleKey(v === NO_ROLE ? "" : v)}
               options={[
-                { value: NO_ROLE, label: "No fields" },
+                { value: NO_ROLE, label: role === "signer" ? "Themselves" : "No fields" },
                 // A party already signed for takes no second signer.
                 ...[...new Set([...roles, ...a.fields.map((f) => f.role)])]
                   .filter((k) => role !== "signer" || !a.recipients.some((r) => r.role === "signer" && r.role_key === k))
