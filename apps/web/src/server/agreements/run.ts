@@ -24,6 +24,7 @@ import {
   updateClauseOn,
   updateTemplateOn,
 } from "./library";
+import { agreementReportOn } from "./report";
 import {
   addAgreementFieldOn,
   addAgreementTextOn,
@@ -82,6 +83,7 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
       { ...DEFAULT_AGREEMENTS_QUERY, status: i.status, owner: i.owner, q: i.q, client: i.client_id ?? null, matter: i.matter_id ?? null },
       i.limit,
     ),
+  agreement_report: (q, r, i) => agreementReportOn(q, r, i.period),
   get_agreement: async (q, r, i) => {
     const a = await getAgreementOn(q, r, i.agreement_id);
     if (!a) throw new AgreementNotFound();
