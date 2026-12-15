@@ -5,6 +5,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 import { TableMap } from "@tiptap/pm/tables";
 import { DocAttrStep, type Mapping } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { scrollWithin } from "@/lib/scroll-within";
 import { PAGE_BREAK_INSERTED } from "./page-break";
 
 /*
@@ -775,6 +776,9 @@ class PageLayoutView {
     if (prev && prev.doc !== view.state.doc) {
       this.changed = performance.now();
       this.continuing = false;
+      // The change's own pages are laid out after the next frame: only the pages past them wait.
+      if (this.wait) clearTimeout(this.wait);
+      this.wait = null;
     }
     const layout = pageLayoutKey.getState(view.state);
     if (layout?.geometry && pending(layout)) this.schedule();
@@ -841,8 +845,25 @@ class PageLayoutView {
       this.mark("done");
       return;
     }
-    const tr = view.state.tr.setMeta(pageLayoutKey, { laidOut }).setMeta("addToHistory", false);
-    view.dispatch(layout.follow ? tr.scrollIntoView() : tr);
+    view.dispatch(view.state.tr.setMeta(pageLayoutKey, { laidOut }).setMeta("addToHistory", false));
+    if (layout.follow) this.follow();
+  }
+
+  /**
+   * The caret back in view when the pages moved under it, inside the document's own scroller only
+   * (ProseMirror's scrollIntoView moves every scrolling ancestor, the shell's frame included).
+   */
+  private follow() {
+    const { view } = this;
+    if (view.isDestroyed) return;
+    const head = view.state.selection.head;
+    const caret = view.coordsAtPos(head);
+    const desk = view.dom.closest<HTMLElement>("[data-doc-desk]")?.getBoundingClientRect();
+    if (caret.top >= (desk?.top ?? 0) && caret.bottom <= (desk?.bottom ?? window.innerHeight))
+      return;
+    const { node } = view.domAtPos(head);
+    const el = node instanceof HTMLElement ? node : node.parentElement;
+    if (el && el !== view.dom && view.dom.contains(el)) scrollWithin(el, { block: "nearest" });
   }
 
   private stop() {
