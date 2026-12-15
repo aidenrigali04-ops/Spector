@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { EventSearch as Search } from "@spector/core";
-import { act } from "react";
+import { act, Activity } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
@@ -24,6 +24,7 @@ vi.mock("next/link", () => ({
 }));
 
 const { EventSearch } = await import("./event-search");
+const { typeAhead } = await import("./type-ahead");
 
 const anEvent = (extra: Partial<FoundEvent> = {}): FoundEvent => ({
   id: "00000000-0000-4000-8000-0000000000e1",
@@ -92,25 +93,34 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function render({ viewerId = DANA, phone = false }: { viewerId?: string; phone?: boolean } = {}) {
+type Options = { viewerId?: string; phone?: boolean };
+async function render(options: Options = {}) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  await show("visible", options);
+}
+/** Next keeps a page that was left, hidden, and shows the same one again after Back. */
+async function show(mode: "visible" | "hidden", { viewerId = DANA, phone = false }: Options = {}) {
   await act(async () => {
     root!.render(
-      <TooltipProvider>
-        <EventSearch
-          viewerId={viewerId}
-          today={TODAY}
-          timeZone={NY}
-          phone={phone}
-          people={[{ id: SAM, name: "Sam Reyes" }]}
-          matters={[{ id: "5eed0000-0000-4000-8000-00000000a771", name: "Bellhaven contract dispute" }]}
-        />
-      </TooltipProvider>,
+      <Activity mode={mode}>
+        <TooltipProvider>
+          <EventSearch
+            viewerId={viewerId}
+            today={TODAY}
+            timeZone={NY}
+            phone={phone}
+            people={[{ id: SAM, name: "Sam Reyes" }]}
+            matters={[{ id: "5eed0000-0000-4000-8000-00000000a771", name: "Bellhaven contract dispute" }]}
+          />
+        </TooltipProvider>
+      </Activity>,
     );
     await vi.advanceTimersByTimeAsync(0);
   });
+  // Its effects have run by now, and the field has the keyboard a moment after them.
+  await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
 }
 async function again(options: Parameters<typeof render>[0] = {}) {
   act(() => root!.unmount());
@@ -164,6 +174,45 @@ describe("searching", () => {
     // Another year's date says so.
     expect(results()[1]!.textContent).toContain("Mon, Dec 1, 2025");
     expect(document.querySelector("[role='status']")!.textContent).toBe("2 events found");
+  });
+
+  it("has what was typed while it opened, in place of the last search, and goes on from there", async () => {
+    await render();
+    await type("lease");
+    await wait(250);
+    act(() => root!.unmount());
+    host.remove();
+    typeAhead();
+    for (const key of ["/", "m", "o", "t", " "]) window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+    await render();
+    expect(field().value).toBe("mot ");
+    expect(document.activeElement).toBe(field());
+    await wait(250);
+    expect(asked.at(-1)!.search.q).toBe("mot");
+  });
+
+  it("opens on the field when search is asked for again, not on the result last opened", async () => {
+    await render();
+    await type("lease");
+    await wait(250);
+    await asked.at(-1)!.answer(found([anEvent()]));
+    await click(results()[0]!);
+    typeAhead();
+    await again();
+    await wait(0);
+    expect(document.activeElement).toBe(field());
+    // Back, later, has no result to go to.
+    await again();
+    await wait(0);
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("opens with the last search selected, so typing starts a new one", async () => {
+    await render();
+    await type("lease");
+    await wait(250);
+    await again();
+    expect([field().selectionStart, field().selectionEnd]).toEqual([0, 5]);
   });
 
   it("searches at once on Enter", async () => {
@@ -363,6 +412,7 @@ describe("coming back", () => {
     expect(field().value).toBe("motion");
     expect(asked[1]!.search.q).toBe("motion");
     await asked[1]!.answer(found([anEvent({ id: "r1" }), anEvent({ id: "r2" })]));
+    await wait(0);
     expect((document.activeElement as HTMLElement).dataset.result).toBe("r2");
     // Once: the next answer leaves the keyboard where it is.
     await type("motions");
@@ -370,6 +420,25 @@ describe("coming back", () => {
     await wait(250);
     await asked[2]!.answer(found([anEvent({ id: "r1" }), anEvent({ id: "r2" })]));
     expect(document.activeElement).toBe(field());
+  });
+
+  it("has the keyboard on that result too when the page was only hidden, and on the field when search is asked for", async () => {
+    await render();
+    await type("motion");
+    await wait(250);
+    await asked[0]!.answer(found([anEvent({ id: "r1" }), anEvent({ id: "r2" })]));
+    results()[1]!.addEventListener("click", (e) => e.preventDefault());
+    await click(results()[1]!);
+    await show("hidden");
+    (document.activeElement as HTMLElement).blur();
+    await show("visible");
+    expect((document.activeElement as HTMLElement).dataset.result).toBe("r2");
+
+    await show("hidden");
+    typeAhead();
+    await show("visible");
+    expect(document.activeElement).toBe(field());
+    expect([field().selectionStart, field().selectionEnd]).toEqual([0, 6]);
   });
 
   it("isn't there for someone else signed in to the same tab", async () => {

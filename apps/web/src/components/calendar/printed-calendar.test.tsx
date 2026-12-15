@@ -85,10 +85,24 @@ describe("a week on paper", () => {
     const said = items(TODAY).join("\n");
     expect(said).toMatch(/Deadline, done.*Reply papers due/);
     expect(said).toMatch(/Declined lunch.*You declined/);
-    expect(said).toMatch(/Maybe a call.*Not answered/);
+    expect(said).toMatch(/Maybe a call.*You haven't answered/);
     expect(said).toMatch(/Busy.*Sam Reyes/);
     expect(said).toMatch(/Due 5 PM.*Task.*Send the hearing summary/);
     expect(said).toMatch(/Task, done.*File the notice/);
+  });
+
+  it("doesn't say a kind its title starts with, unless there's more to say", () => {
+    print("week", {
+      events: [
+        anEvent({ id: "h", kind: "hearing", title: "Hearing: motion to compel" }),
+        anEvent({ id: "i", kind: "hearing", title: "Hearings calendar call" }),
+        aDeadline("2026-12-16", "2026-12-17", "Deadline to reply", true),
+      ],
+    });
+    const said = items(TODAY).map((i) => i!.replace(/\s+/g, " "));
+    expect(said[0]).toMatch(/All day Deadline, done Deadline to reply/);
+    expect(said[1]).toMatch(/AM Hearing: motion to compel/);
+    expect(said[2]).toMatch(/AM Hearing Hearings calendar call/);
   });
 
   it("says who printed it, when, the time zone and which calendars are on it", () => {
@@ -114,6 +128,12 @@ describe("a list on paper", () => {
     expect([...page.querySelectorAll("[data-printed-day]")].map((d) => d.getAttribute("data-printed-day"))).toEqual(["2026-12-16", "2026-12-21"]);
     expect(column("2026-12-16").textContent).toContain("Wednesday, December 16");
     expect(page.textContent).not.toContain("November's");
+  });
+
+  it("has each day's date in a heading row, which a day that runs on to another page has again", () => {
+    print("month", { events: [anEvent()] });
+    expect(column(TODAY).matches("table")).toBe(true);
+    expect(column(TODAY).querySelector("thead")!.textContent).toBe("Wednesday, December 16");
   });
 
   it("is a year's open deadlines, and says that's what it is", () => {

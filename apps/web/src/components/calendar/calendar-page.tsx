@@ -56,6 +56,7 @@ import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
 import { ScheduleView } from "./schedule-view";
+import { typeAhead } from "./type-ahead";
 import { ViewMenu } from "./view-menu";
 import { WeekGrid } from "./week-grid";
 import { WorkingHoursDialog } from "./working-hours";
@@ -165,6 +166,12 @@ export function CalendarView({
     [meeting, router, shownDate, shownView, timeZone, today],
   );
 
+  // What's typed before the field is on screen goes into it, not to the calendar's keys.
+  const openSearch = useCallback(() => {
+    typeAhead();
+    router.push(SEARCH);
+  }, [router]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -172,7 +179,7 @@ export function CalendarView({
       // The shell hears / too, for a chat's composer, and may have heard it first.
       if (e.key === "/") {
         e.preventDefault();
-        router.push(SEARCH);
+        openSearch();
         return;
       }
       if (e.defaultPrevented) return;
@@ -190,7 +197,7 @@ export function CalendarView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [at.view, create, go, phone, router, step, today]);
+  }, [at.view, create, go, openSearch, phone, step, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -278,7 +285,7 @@ export function CalendarView({
         </h2>
         {moving ? <Spinner aria-label="Loading" className="size-4 text-muted" /> : null}
         <div className="ml-auto flex items-center gap-1">
-          <IconButton label="Search the calendar" shortcut="/" size="sm" onClick={() => router.push(SEARCH)}>
+          <IconButton label="Search the calendar" shortcut="/" size="sm" onClick={openSearch}>
             <Search />
           </IconButton>
           <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />

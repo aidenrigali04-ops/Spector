@@ -135,29 +135,35 @@ function Columns({ days, timeZone, viewerId }: Drawn) {
   );
 }
 
-/** A longer view: the days that have something, one after another. */
+/** A longer view: the days that have something, each a table, so a day that runs on to another page says its date there too. */
 function List({ days, timeZone, viewerId }: Drawn) {
   const listed = days.filter((d) => d.entries.length > 0);
   if (listed.length === 0) return <p className="py-10 text-center text-sm">Nothing on these days.</p>;
   return listed.map(({ day, entries }) => (
-    <section key={day} data-printed-day={day} className="border-b border-neutral-300 py-2.5 last:border-b-0">
-      <h2 className="break-after-avoid text-sm font-semibold">{longDay(day)}</h2>
-      <ul className="mt-1 grid gap-1.5 text-sm">
+    <table key={day} data-printed-day={day} className="w-full break-inside-avoid border-b border-neutral-300 text-sm last:border-b-0">
+      <thead>
+        <tr>
+          <th colSpan={2} className="pt-2.5 pb-1 text-left font-semibold">
+            <h2>{longDay(day)}</h2>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
         {entries.map((entry) => {
           const { label, title, note, struck } = saidOn(entry, day, viewerId);
           return (
-            <li key={entry.id} data-printed-item className="grid break-inside-avoid grid-cols-[9rem_minmax(0,1fr)] gap-x-4">
-              <span className="tabular-nums">{whenOn(entry, day, timeZone)} </span>
-              <span>
+            <tr key={entry.id} data-printed-item className="break-inside-avoid align-top">
+              <td className="w-40 pr-4 pb-2 tabular-nums">{whenOn(entry, day, timeZone)} </td>
+              <td className="pb-2">
                 {label ? <span className="font-semibold">{label}: </span> : null}
                 <span className={struck ? "line-through" : undefined}>{title} </span>
                 {note ? <span className="block text-xs text-neutral-600">{note}</span> : null}
-              </span>
-            </li>
+              </td>
+            </tr>
           );
         })}
-      </ul>
-    </section>
+      </tbody>
+    </table>
   ));
 }
 
@@ -177,12 +183,14 @@ function saidOn(entry: DayEntry, day: string, viewerId: string): { label: string
   const done = Boolean(event.deadline?.done);
   const declined = event.myResponse === "no";
   const { n, of } = dayOf(entry, day);
-  const label = event.kind === "meeting" ? null : KIND[event.kind].label;
+  const kind = KIND[event.kind].label;
+  // "Hearing: motion to compel" has said it's a hearing.
+  const saysKind = new RegExp(`^${kind}\\b`, "i").test(event.title);
   const note = [
     event.matter?.name ?? event.client?.name,
     event.location ?? (event.videoUrl ? "Video call" : null),
     event.organizer.id === viewerId ? null : event.organizer.name,
-    declined ? "You declined" : event.myResponse === "needs_action" ? "Not answered" : null,
+    declined ? "You declined" : event.myResponse === "needs_action" ? "You haven't answered" : null,
   ].filter(Boolean);
-  return { label: done ? `${label}, done` : label, title: of > 1 ? `${event.title} (day ${n} of ${of})` : event.title, note: note.join(", "), struck: done || declined };
+  return { label: done ? `${kind}, done` : event.kind === "meeting" || saysKind ? null : kind, title: of > 1 ? `${event.title} (day ${n} of ${of})` : event.title, note: note.join(", "), struck: done || declined };
 }

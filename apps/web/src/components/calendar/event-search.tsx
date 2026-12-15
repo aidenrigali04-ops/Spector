@@ -26,6 +26,7 @@ import type { Named } from "@/server/calendar/week";
 import { KIND } from "./kinds";
 import { lastHref, useLastView } from "./last-view";
 import { cardHref } from "./occurrence";
+import { takeTypedAhead } from "./type-ahead";
 
 /*
  * Searching the calendar (M2, Slice 5b): results follow typing after a short pause, what's coming up first and then
@@ -135,16 +136,26 @@ export function EventSearch({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // The page opens on the field; back from a result, on that result once it's listed.
+  // The page opens on the field, with what was typed on the way; back from a result, on that result once it's listed.
+  // Next keeps the page that was left and shows it again, so each time it's shown is an arrival.
   const arriving = useRef(true);
+  useEffect(() => () => void (arriving.current = true), []);
   useEffect(() => {
     if (!arriving.current) return;
-    if (!opened) input.current?.focus();
-    if (opened && !answer) return;
-    arriving.current = false;
-    if (!opened) return;
-    (results.current?.querySelector<HTMLElement>(`[data-result="${CSS.escape(opened)}"]`) ?? input.current)?.focus();
-    setOpened("");
+    const arrive = window.setTimeout(() => {
+      const ahead = takeTypedAhead();
+      const toResult = opened && ahead === null;
+      if (toResult && !answer) return;
+      arriving.current = false;
+      setOpened("");
+      const result = toResult ? results.current?.querySelector<HTMLElement>(`[data-result="${CSS.escape(opened)}"]`) : null;
+      if (result) return result.focus();
+      if (!ahead) return toField();
+      input.current?.focus();
+      setTyped(ahead);
+      latest.current({ ...NO_SEARCH, q: ahead });
+    }, 0);
+    return () => window.clearTimeout(arrive);
   }, [answer, opened, setOpened]);
 
   const filter = (change: Partial<Search>) => send({ ...search, q: text, ...change });

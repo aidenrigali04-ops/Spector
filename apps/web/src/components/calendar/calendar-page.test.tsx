@@ -117,6 +117,8 @@ const WEEK: CalendarWeek = {
 
 // Under load (a busy CI runner, the whole gate at once) one mount of the calendar takes seconds. A test past its time
 // limit isn't stopped: it goes on rendering into this file's shared root, and most tests after it fail too.
+const { takeTypedAhead } = await import("./type-ahead");
+
 vi.setConfig({ testTimeout: 20_000 });
 
 beforeAll(() => {
@@ -217,6 +219,7 @@ describe("the calendar's week", () => {
     await render();
     await click(byLabel("Search the calendar"));
     expect(push).toHaveBeenLastCalledWith("/calendar/search");
+    expect(takeTypedAhead()).toBe("");
     push.mockClear();
     // The shell's own / (the composer) listens on the same window, and stops the browser's quick find.
     const shell = (e: KeyboardEvent) => e.preventDefault();
@@ -227,12 +230,20 @@ describe("the calendar's week", () => {
     });
     window.removeEventListener("keydown", shell, true);
     expect(push).toHaveBeenCalledExactlyOnceWith("/calendar/search");
+    // What's typed before search is on screen is for search: "m" isn't Month.
+    push.mockClear();
+    for (const key of ["m", "o", "x", "Backspace"]) await press(key);
+    expect(push).not.toHaveBeenCalled();
+    expect(takeTypedAhead()).toBe("mo");
+    await press("m");
+    expect(push).toHaveBeenCalledExactlyOnceWith("/calendar?view=month", { scroll: false });
+    push.mockClear();
     // Not while typing.
     const input = document.createElement("input");
     document.body.append(input);
     await press("/", input);
     input.remove();
-    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("goes back to today with t", async () => {
