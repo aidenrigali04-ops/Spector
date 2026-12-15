@@ -1,4 +1,5 @@
 import "server-only";
+import { bodyText, type DocJSON } from "@spector/core/docs";
 import type { Queryable } from "@spector/db";
 import { SEED } from "@spector/db";
 import { z } from "zod";
@@ -125,19 +126,6 @@ export type E2eOp = z.infer<typeof e2eOp>;
 
 const EMPTY = { type: "doc", content: [{ type: "paragraph" }] };
 
-/** The plain text the editor saves beside the content: one line per block. */
-function bodyTextOf(node: { type?: unknown; text?: unknown; content?: unknown }): string {
-  const inline = (n: typeof node): string =>
-    typeof n.text === "string"
-      ? n.text
-      : ((n.content as (typeof node)[] | undefined) ?? []).map(inline).join("");
-  if (node.type === "paragraph" || node.type === "heading") return inline(node);
-  return ((node.content as (typeof node)[] | undefined) ?? [])
-    .map(bodyTextOf)
-    .filter(Boolean)
-    .join("\n");
-}
-
 async function must<T>(value: Promise<T | null>, what: string): Promise<T> {
   const found = await value;
   if (found === null) throw new Error(`No ${what}.`);
@@ -188,7 +176,7 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
             matterId,
             op.title,
             JSON.stringify(doc),
-            bodyTextOf(doc),
+            bodyText(doc as DocJSON),
             owner,
             op.removed === true,
           ],
@@ -422,7 +410,7 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
           row<{ revision: number }>(
             q,
             "select public.document_save(doc => $1, expected_revision => $2, content => $3::jsonb, body_text => $4) as revision",
-            [op.id, at.revision, JSON.stringify(op.content), bodyTextOf(op.content)],
+            [op.id, at.revision, JSON.stringify(op.content), bodyText(op.content as DocJSON)],
           ),
           "save",
         )

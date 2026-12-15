@@ -1,12 +1,14 @@
 import { fold } from "../crm/search";
 import type { DocJSON } from "./build";
+import { FOOTNOTE, footnoteText } from "./footnotes";
 
 /** A document's text is searched and previewed, never kept whole past this many characters. */
 const MAX_LENGTH = 200_000;
 
-/** The text of one block: text nodes, plus the label of any inline node (a chip) that has one. */
+/** The text of one block: text nodes, plus the label of any inline node (a chip) that has one. Not its footnotes'. */
 export function inlineText(node: DocJSON): string {
   if (typeof node.text === "string") return node.text;
+  if (node.type === FOOTNOTE) return "";
   if (node.type === "hardBreak") return "\n";
   if (node.content) return node.content.map(inlineText).join("");
   const label = node.attrs?.label;
@@ -19,19 +21,27 @@ export function inlineText(node: DocJSON): string {
  */
 export const TEXT_BLOCK_TYPES: ReadonlySet<string> = new Set(["paragraph", "heading", "codeBlock"]);
 
-function collect(node: DocJSON, lines: string[]): void {
+function collect(node: DocJSON, lines: string[], footnotes: boolean): void {
   if (!TEXT_BLOCK_TYPES.has(node.type ?? "") && node.content) {
-    for (const child of node.content) collect(child, lines);
+    for (const child of node.content) collect(child, lines, footnotes);
     return;
   }
   const line = inlineText(node);
   if (line) lines.push(line);
+  if (!footnotes) return;
+  for (const child of node.content ?? []) {
+    const note = child.type === FOOTNOTE ? footnoteText(child) : "";
+    if (note) lines.push(note);
+  }
 }
 
-/** The plain text of a document: one line per block (list items included), chip labels in place. */
-export function bodyText(content: DocJSON): string {
+/**
+ * The plain text of a document: one line per block (list items included), chip labels in place, and each footnote
+ * on a line of its own after its block's (left out for a preview: `footnotes: false`).
+ */
+export function bodyText(content: DocJSON, { footnotes = true } = {}): string {
   const lines: string[] = [];
-  collect(content, lines);
+  collect(content, lines, footnotes);
   return lines.join("\n").slice(0, MAX_LENGTH);
 }
 

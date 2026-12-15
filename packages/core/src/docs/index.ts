@@ -1,6 +1,7 @@
 export * from "./build";
 export * from "./find";
 export * from "./fonts";
+export * from "./footnotes";
 export * from "./format";
 export * from "./header-footer";
 export * from "./home-query";

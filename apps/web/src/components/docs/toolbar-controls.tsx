@@ -19,6 +19,7 @@ import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button, Field, floating, Input, menuItem, Tip } from "../ui";
 import { applyLink, currentLink, removeLink } from "./commands";
+import { textOf } from "./extensions/footnote";
 
 /*
  * The toolbar's parts, each Google Docs' own: a button (Bold), a menu that shows its value (Styles:
@@ -581,7 +582,7 @@ export function LinkBox({
     const a = view.coordsAtPos(from);
     const b = view.coordsAtPos(to);
     return {
-      text: link?.text ?? editor.state.doc.textBetween(from, to, " "),
+      text: link?.text ?? textOf(editor.state.doc, from, to, " "),
       href: link?.href ?? "",
       existing: Boolean(link),
       box: {

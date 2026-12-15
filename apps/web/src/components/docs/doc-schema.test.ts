@@ -43,6 +43,7 @@ describe("the document schema", () => {
           "bulletList",
           "codeBlock",
           "doc",
+          "footnote",
           "hardBreak",
           "heading",
           "horizontalRule",
@@ -59,7 +60,7 @@ describe("the document schema", () => {
           "taskList",
           "text",
         ],
-        "schema": 1,
+        "schema": 2,
         "settings": [
           "differentFirstPage",
           "firstFooter",

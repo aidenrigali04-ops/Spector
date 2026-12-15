@@ -1,3 +1,6 @@
+import type { DocJSON } from "./build";
+import { FOOTNOTE } from "./footnotes";
+
 /*
  * The document schema this build knows, as one number. An editor can only show and save the nodes, marks and
  * document settings it was built with: a tab left open from before one of them existed would save the document
@@ -8,4 +11,19 @@
  * Raise it by one in every change that adds a node, a mark or a document setting
  * (apps/web/src/components/docs/doc-schema.test.ts lists them all beside this number, and fails until it's raised).
  */
-export const DOC_SCHEMA = 1;
+export const DOC_SCHEMA = 2;
+
+/** What each number brought, as a person calls it: what a build that knows an older one can't show. */
+const BROUGHT: readonly { schema: number; type: string; called: string }[] = [
+  { schema: 2, type: FOOTNOTE, called: "footnotes" },
+];
+
+const holds = (node: DocJSON, type: string): boolean =>
+  node.type === type || (node.content?.some((child) => holds(child, type)) ?? false);
+
+/**
+ * What this document holds that a build knowing only `schema` (none for the builds before the number) can't: text
+ * kept by such a build was never going to have it, so putting that text back takes it out.
+ */
+export const addedSince = (schema: number | undefined, content: DocJSON): string[] =>
+  BROUGHT.filter((b) => b.schema > (schema ?? 0) && holds(content, b.type)).map((b) => b.called);
