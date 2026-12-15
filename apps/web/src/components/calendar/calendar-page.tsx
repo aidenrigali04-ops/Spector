@@ -5,6 +5,8 @@ import {
   CALENDAR_WEEK_START,
   calendarHref,
   MAX_GUESTS,
+  ownDays,
+  printHref,
   shiftView,
   timedAt,
   VIEW,
@@ -279,7 +281,7 @@ export function CalendarView({
           <IconButton label="Search the calendar" shortcut="/" size="sm" onClick={() => router.push(SEARCH)}>
             <Search />
           </IconButton>
-          <ViewMenu view={at.view} phone={phone} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
+          <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
           <div className="md:hidden">
             <Sheet
               open={sheet}
@@ -358,11 +360,6 @@ function OnScreen({ view, date, now, onPickDay, onPickMonth, onNext, ...grid }: 
   if (view === "year") return <YearView {...grid} date={date} weekStart={CALENDAR_WEEK_START} onPickDay={onPickDay} onPickMonth={onPickMonth} />;
   if (view === "schedule") return <ScheduleView {...grid} onPickDay={onPickDay} onNext={onNext} />;
   return <WeekGrid {...grid} now={now} onPickDay={onPickDay} />;
-}
-
-/** The days that are the view's own: a month's without its neighbours'. */
-function ownDays(view: View, date: string, days: string[]): string[] {
-  return view === "month" ? days.filter((d) => d.startsWith(date.slice(0, 7))) : days;
 }
 
 /** The list with the changes still on their way applied, so a tick or a colour shows at once. */

@@ -31,6 +31,11 @@ export function calendarHref({ view, date }: CalendarQuery, { today, home }: { t
   return params.length ? `/calendar?${params.join("&")}` : "/calendar";
 }
 
+/** The page that prints a view. It always names the date, so the paper is the days that were on screen. */
+export function printHref({ view, date }: CalendarQuery): string {
+  return `/calendar/print?view=${view}&date=${date}`;
+}
+
 const EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The event whose card opens with the week (`?event=`), or null when the address names none. */

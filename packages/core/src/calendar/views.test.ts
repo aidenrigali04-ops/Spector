@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { calendarHref, parseCalendarQuery } from "./query";
-import { shiftView, VIEW, viewDays, viewLabel, viewsFor, type CalendarView } from "./views";
+import { calendarHref, parseCalendarQuery, printHref } from "./query";
+import { ownDays, shiftView, VIEW, viewDays, viewLabel, viewsFor, type CalendarView } from "./views";
 
 const TODAY = "2026-12-14";
 const ends = (days: string[]) => [days[0], days.at(-1), days.length];
@@ -23,6 +23,13 @@ describe("the days a view shows", () => {
     expect(ends(viewDays("month", "2026-02-10", 0))).toEqual(["2026-02-01", "2026-02-28", 28]);
     expect(ends(viewDays("month", "2026-08-10", 0))).toEqual(["2026-07-26", "2026-09-05", 42]);
     expect(ends(viewDays("month", "2026-02-10", 1))).toEqual(["2026-01-26", "2026-03-01", 35]);
+  });
+
+  it("says which are a month's own", () => {
+    const days = viewDays("month", "2026-12-16", 0);
+    expect(days[0]).toBe("2026-11-29");
+    expect(ownDays("month", "2026-12-16", days)).toHaveLength(31);
+    expect(ownDays("week", "2026-12-16", viewDays("week", "2026-12-16", 0))).toHaveLength(7);
   });
 
   it("counts a leap year's days", () => {
@@ -97,6 +104,11 @@ describe("the calendar's address", () => {
     for (const home of ["week", "schedule"] as const)
       for (const view of Object.keys(VIEW) as CalendarView[])
         for (const date of [TODAY, "2027-02-28"]) expect(read(calendarHref({ view, date }, { today: TODAY, home }), home)).toEqual({ view, date });
+  });
+
+  it("names the view and the date to print, and reads them back", () => {
+    expect(printHref({ view: "month", date: "2026-12-16" })).toBe("/calendar/print?view=month&date=2026-12-16");
+    expect(parseCalendarQuery({ view: "month", date: "2026-12-16" }, "2027-01-01")).toEqual({ view: "month", date: "2026-12-16" });
   });
 
   it("falls back to home and today for a view or a date it can't read", () => {
