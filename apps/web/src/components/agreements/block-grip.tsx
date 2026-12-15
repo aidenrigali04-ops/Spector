@@ -14,7 +14,7 @@ import { Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger
 import { SaveClauseDialog, withFreshFieldIds } from "./clause-tools";
 import { dragGhost } from "./drag-ghost";
 import { FIELD_DRAG_TYPE } from "./parties";
-import { BLOCK_DRAG_TYPE, caretBlock, CLAUSE_DRAG_TYPE, docOf, moveTo, nameOf, nudge, PLACED, putIn, takeOut, type Done, type Placed } from "./rearrange";
+import { BLOCK_DRAG_TYPE, caretBlock, CLAUSE_DRAG_TYPE, docOf, moveTo, nameOf, nudge, PLACED, putIn, takeOut, undoTo, type Done, type Placed } from "./rearrange";
 
 /*
  * Rearranging an agreement by hand, as PandaDoc's blocks and Google Docs' section handles: one grip beside the block
@@ -63,6 +63,12 @@ function mentionsText(mentions: string[]): string {
   return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
 }
 
+/** What to check after a move or a deletion, or null: what points at a number that changed, and numbers left as they were. */
+function checkText({ mentions, uncounted }: Pick<Done, "mentions" | "uncounted">): string | null {
+  if (mentions.length === 0) return uncounted ? "Check the numbers: some couldn't be updated." : null;
+  return `Check ${mentionsText(mentions)} in the text${uncounted ? ", and the numbers: some couldn't be updated." : `: ${mentions.length === 1 ? "it" : "they"} may mean another section now.`}`;
+}
+
 export function BlockGrip({
   editor,
   root,
@@ -79,7 +85,7 @@ export function BlockGrip({
   const { notify } = useShell();
   const { doc, caret } = useEditorState({ editor, selector: ({ editor: e }) => ({ doc: e.state.doc, caret: e.isFocused ? caretBlock(e.state) : null }) });
   const [hover, setHover] = useState<number | null>(null);
-  /** The caret's block while the grip itself has the focus, reached from the text with ⇧Tab. */
+  /** The caret's block while the grip itself has the focus, reached from the text with ⇧Tab: wherever the pointer rests, it's for that one. */
   const [tabbed, setTabbed] = useState<number | null>(null);
   /** Held on the block its menu is for, whatever the pointer does meanwhile. */
   const [menu, setMenu] = useState<number | null>(null);
@@ -93,10 +99,12 @@ export function BlockGrip({
   const grip = useRef<HTMLDivElement>(null);
   const shade = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const pressing = useRef(false);
 
-  const at = dragging ?? menu ?? hover ?? caret ?? tabbed;
   const json = docOfNode(doc);
-  const grab = at === null ? null : grabAt(json, Math.min(at, doc.childCount - 1));
+  const picks = (at: number | null) => (at === null ? null : grabAt(json, Math.min(at, doc.childCount - 1)));
+  // Over the title, which has none, it stays with the caret: ⇧Tab still finds it.
+  const grab = picks(dragging ?? menu ?? tabbed ?? hover) ?? picks(caret);
   const name = grab ? nameOf(json, grab, values) : null;
   const what = grab?.section ? "section" : "block";
   const shaded: Range | null = grab && (over || menu !== null || dragging !== null) ? grab : flash;
@@ -135,7 +143,8 @@ export function BlockGrip({
   // Leaving the text for the grip keeps it where it is: hidden with the caret gone, it couldn't take the focus.
   useEffect(() => {
     const blur = ({ event }: { event: FocusEvent }) => {
-      if (grip.current?.contains(event.relatedTarget as Node | null)) setTabbed(caretBlock(editor.state));
+      // Pressed with the pointer, it's for the block the pointer is on.
+      if (!pressing.current && grip.current?.contains(event.relatedTarget as Node | null)) setTabbed(caretBlock(editor.state));
     };
     editor.on("blur", blur);
     return () => {
@@ -184,12 +193,12 @@ export function BlockGrip({
       setSaid(`Moved ${called(done.at) ?? "it"}, now ${called(end) ? `before ${called(end)}` : "further on"}.`);
       // The grip stays with what it moved, so the next step up is one more press.
       setHover(how === "menu" ? done.at : null);
+      setTabbed((was) => (was === null ? null : done.at));
       if (how !== "drag") reveal(done.at);
       // Back in the text, where ⌘Z takes the move back.
       else editor.commands.focus(null, { scrollIntoView: false });
-      if (done.mentions.length > 0) {
-        notify(`Renumbered. Check ${mentionsText(done.mentions)} in the text: ${done.mentions.length === 1 ? "it" : "they"} may mean another section now.`, { tone: "info" });
-      }
+      const check = checkText(done);
+      if (check) notify(done.mentions.length > 0 ? `Renumbered. ${check}` : check, { tone: "info" });
     },
     [editor, notify, reveal, values],
   );
@@ -223,6 +232,8 @@ export function BlockGrip({
     const track = (e: PointerEvent) => {
       if (e.pointerType === "touch" || grip.current?.contains(e.target as Node)) return;
       setHover(blockAt(editor, e.clientY));
+      // Moved, not just where the page scrolled under it.
+      if (e.movementX || e.movementY) setTabbed(null);
     };
     const leave = () => setHover(null);
 
@@ -327,14 +338,15 @@ export function BlockGrip({
   }, [editor, root, moved, onDropField]);
 
   const remove = (index: number) => {
+    const before = editor.state.doc;
     const done = takeOut(editor, index);
     if (!done) return;
     const left = editor.state.doc;
-    const check = done.mentions.length > 0 ? ` Check ${mentionsText(done.mentions)} in the text.` : "";
-    notify(`Deleted ${name ? `“${name}”` : `the ${what}`}.${check}`, {
+    const check = checkText(done);
+    notify(`Deleted ${name ? `“${name}”` : `the ${what}`}.${check ? ` ${check}` : ""}`, {
       undo: {
         // Typed over since, ⌘Z would take back the typing first: leave that to them.
-        run: async () => (editor.isDestroyed || !editor.state.doc.eq(left) ? "The text has changed since. Press ⌘Z in it to go back." : editor.commands.undo()),
+        run: async () => (editor.isDestroyed || !editor.state.doc.eq(left) ? "The text has changed since. Press ⌘Z in it to go back." : undoTo(editor, before)),
         done: "Put back",
       },
     });
@@ -374,7 +386,16 @@ export function BlockGrip({
           aria-expanded={menu !== null}
           title="Drag to move it. Click for more."
           onPointerEnter={() => setOver(true)}
-          onPointerLeave={() => setOver(false)}
+          onPointerLeave={() => {
+            setOver(false);
+            pressing.current = false;
+          }}
+          onPointerDown={() => {
+            pressing.current = true;
+          }}
+          onPointerUp={() => {
+            pressing.current = false;
+          }}
           onClick={() => grab && setMenu(grab.from)}
           onBlur={() => setTabbed(null)}
           onKeyDown={(e) => {
@@ -396,6 +417,7 @@ export function BlockGrip({
           }}
           onDragEnd={() => {
             held.current = null;
+            pressing.current = false;
             setDragging(null);
             setOver(false);
           }}

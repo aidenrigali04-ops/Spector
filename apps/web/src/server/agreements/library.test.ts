@@ -257,7 +257,15 @@ describe("clauses", () => {
     expect(await move({ section: "Fees" })).toMatchObject({ ok: false, error: "invalid" });
     expect(await move({ section: "Fees", before: "Term", after: "Notices" })).toMatchObject({ ok: false, error: "invalid" });
 
-    expect(await runAgreementAction("remove_agreement_section", { agreement_id: id, section: "Term" }, "chat")).toMatchObject({ ok: true, data: { renumbered: 2, check: ["Section 1"] } });
+    expect(await runAgreementAction("remove_agreement_section", { agreement_id: id, section: "Notice" }, "chat")).toMatchObject({
+      ok: false,
+      error: "invalid",
+      message: "No section is called “Notice”. Closest: “3. Notices”.",
+    });
+    expect(await runAgreementAction("remove_agreement_section", { agreement_id: id, section: "Term" }, "chat")).toMatchObject({
+      ok: true,
+      data: { section: "1. Term", renumbered: 2, check: ["Section 1"], uncounted: false },
+    });
     expect(await headings()).toEqual(["1. Fees", "2. Notices"]);
   });
 

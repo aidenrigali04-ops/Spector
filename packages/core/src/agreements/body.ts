@@ -1,7 +1,7 @@
 /* An agreement's body as the editor and the chat change it: checked to the nodes the page draws, and changed in the few ways the chat asks for. */
 import { cleanChoices, DEFAULT_CHOICES, FIELD_KINDS, fieldsIn, type FieldKind } from "./fields";
 import { markupToDoc, walk, type PMDoc, type PMMark, type PMNode } from "./markup";
-import { spotAfter, textEnd } from "./sections";
+import { inStyle, spotAfter, textEnd } from "./sections";
 import { VARIABLE_KEY } from "./variables";
 
 /** The most a body may weigh as JSON: a long engagement letter is a few tens of kilobytes. */
@@ -162,7 +162,7 @@ export function insertMarkup(doc: PMDoc, markup: string, after?: string): { doc:
   const at = placeFor(doc, blocks, after);
   if (at === null) return { doc, found: false };
   const content = [...doc.content];
-  content.splice(at, 0, ...blocks);
+  content.splice(at, 0, ...inStyle(doc, blocks));
   return { doc: { type: "doc", content }, found: true };
 }
 
@@ -174,7 +174,7 @@ export function insertDoc(doc: PMDoc, insert: PMDoc, after?: string): { doc: PMD
   const at = placeFor(doc, insert.content, after);
   if (at === null) return { doc, found: false };
   const content = [...doc.content];
-  content.splice(at, 0, ...insert.content);
+  content.splice(at, 0, ...inStyle(doc, insert.content));
   const checked = checkAgreementBody({ type: "doc", content });
   // Text the page couldn't draw (too long, say) leaves the document as it was, saying why.
   return checked.ok ? { doc: checked.doc, found: true } : { doc, found: true, problem: checked.reason };

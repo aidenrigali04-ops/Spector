@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { docToMarkup, markupToDoc, type PMDoc } from "./markup";
-import { dropSpots, grabAt, isSigning, nextSpot, planMove, planRemove, rearrange, sectionsNamed, sectionsOf, spotAfter, textEnd, unnumbered } from "./sections";
+import { readFileSync } from "node:fs";
+import { insertDoc, insertMarkup } from "./body";
+import { fieldsIn } from "./fields";
+import { dropSpots, grabAt, inStyle, nextSpot, openSpots, planMove, planRemove, rearrange, sectionsLike, sectionsNamed, sectionsOf, signingFrom, spotAfter, textEnd, unnumbered } from "./sections";
 
 const letter = (...blocks: string[]) => markupToDoc(blocks.join("\n\n"));
 const titles = (doc: PMDoc) => sectionsOf(doc).map((s) => s.title);
@@ -235,9 +238,20 @@ describe("a section named in words", () => {
   it("is the one called that, with its number or without, before any that only says it", () => {
     expect(named("fees")).toEqual(["1. Fees"]);
     expect(named("1. Fees")).toEqual(["1. Fees"]);
-    expect(named("Costs")).toEqual(["2. Costs and fees"]);
     expect(named("Section 2. Costs and fees")).toEqual(["2. Costs and fees"]);
     expect(named("Notices")).toEqual([]);
+  });
+
+  it("is never one that only says it: that's something to ask about", () => {
+    expect(named("Costs")).toEqual([]);
+    expect(sectionsLike(doc, "costs").map((s) => s.title)).toEqual(["2. Costs and fees"]);
+    const ending = letter("# L", "## 1. Fees", "Words.", "## 2. Termination", "Words.");
+    expect(sectionsNamed(ending, "Term")).toEqual([]);
+  });
+
+  it("is read with its variables filled in", () => {
+    const work = letter("# L", "## Work for {{Client.Name}}", "Words.");
+    expect(sectionsNamed(work, "Work for Bellhaven", { "Client.Name": "Bellhaven" })).toHaveLength(1);
   });
 
   it("is every one it could mean, when that's more than one", () => {
@@ -277,14 +291,219 @@ describe("where something new goes when nothing says where", () => {
 
   it("knows the lines people sign on, and not an exhibit after them", () => {
     const doc = letter("# L", "## Fees", "We bill you each month for the work.", "**Client**", "[[signature:client]]", "# Exhibit A", "The rates are as follows.");
-    expect(doc.content.map((_, i) => isSigning(doc, i))).toEqual([false, false, false, true, true, false, false]);
+    expect(doc.content.map((_, i) => signingFrom(doc, i))).toEqual([null, null, null, 3, 3, null, null]);
     const headed = letter("# L", "## Fees", "We bill monthly.", "## Signatures", "**Client**", "[[signature:client]]");
     expect(textEnd(headed)).toBe(3);
-    expect(headed.content.map((_, i) => isSigning(headed, i))).toEqual([false, false, false, true, true, true]);
+    expect(headed.content.map((_, i) => signingFrom(headed, i))).toEqual([null, null, null, 3, 3, 3]);
   });
 
   it("leaves a blank page with something to write on", () => {
     const only = letter("Just this.");
     expect(rearrange(only, planRemove(only, grabAt(only, 0)!)).content).toEqual([{ type: "paragraph" }]);
+  });
+});
+
+describe("what the agreement says is never renumbered", () => {
+  it("leaves an amendment pointing at the sections it amends", () => {
+    const doc = letter("# First amendment", "Section 2 is amended to read: The hourly rate is $500.", "Section 3 is deleted in its entirety.");
+    const moved = move(doc, "Section 3", "Section 2")!;
+    expect(moved.edits).toEqual([]);
+    expect(lines(moved.doc).slice(1)).toEqual(["Section 3 is deleted in its entirety.", "Section 2 is amended to read: The hourly rate is $500."]);
+    expect(planRemove(doc, grabAt(doc, 1)!).edits).toEqual([]);
+    for (const set of ["**Section 2** is amended to read: $500.", "**Section 12** is deleted.", "**Section 2. Fees** is hereby deleted.", "**Section 2 is deleted in its entirety.**", "## Section 2 is deleted"]) {
+      const heading = set.startsWith("#");
+      const one = letter("# A", heading ? "## Section 1 is amended" : "**Section 1** is amended.", set, "Words that follow.");
+      expect(planMove(one, grabAt(one, 2)!, 1)!.edits, set).toEqual([]);
+    }
+  });
+
+  it("leaves the limits a survival section puts on each", () => {
+    const doc = letter("# L", "## 1. Scope", "We act.", "## 2. Fees", "We bill.", "## 3. Survival", "Section 2 survives the end of this letter.", "Section 3 survives for one year only.");
+    expect(move(doc, "Section 3 survives", "Section 2 survives")!.edits).toEqual([]);
+    // And says they point at numbers that changed, when they do.
+    expect(move(doc, "2. Fees", "1. Scope")!.mentions).toEqual(["Section 2"]);
+  });
+
+  it("takes a figure for a figure", () => {
+    const doc = letter("# L", "## 1. Late payment", "1.5 percent per month is charged on what is overdue.", "## 2. Fees", "We bill monthly.");
+    expect(lines(move(doc, "2. Fees", "1. Late")!.doc)).toContain("1.5 percent per month is charged on what is overdue.");
+    const one = letter("# L", "## 1. Late payment", "1.1 Times the rate is charged on what is overdue.", "## 2. Fees", "We bill monthly.");
+    expect(move(one, "2. Fees", "1. Late")).toMatchObject({ uncounted: true });
+    expect(lines(move(one, "2. Fees", "1. Late")!.doc)).toContain("1.1 Times the rate is charged on what is overdue.");
+    // "**30 days** after…" opens no section.
+    expect(titles(letter("# L", "**30 days** after the matter ends we return the file.", "**12 Main Street**"))).toEqual([]);
+  });
+
+  it("finds what points at a number however it's written", () => {
+    const doc = letter("# L", "## 1. Scope", "See Sec. 2, Subsection 2.1 and § 2.2.", "## 2. Fees", "2.1 Our rate is $450.", "2.2 We ask for a retainer.");
+    expect(move(doc, "2. Fees", "1. Scope")!.mentions).toEqual(["Sec. 2", "Subsection 2.1", "§ 2.2"]);
+  });
+});
+
+describe("numbering Spector can't count", () => {
+  const uncounted = (doc: PMDoc, what: string, before: string) => move(doc, what, before)!.uncounted;
+
+  it("is left as it was, and said so when it reads wrong", () => {
+    expect(uncounted(letter("# L", "## I. Scope", "We act.", "## II. Fees", "We bill."), "II. Fees", "I. Scope")).toBe(true);
+    expect(uncounted(letter("# L", "## Article I Scope", "We act.", "## Article II Fees", "We bill."), "Article II", "Article I ")).toBe(true);
+    expect(uncounted(letter("# L", "(a) We act.", "(b) You pay."), "(b)", "(a)")).toBe(true);
+    expect(uncounted(letter("# L", "## 1. A", "Words.", "## 4. B", "Words.", "## 5. C", "Words."), "5. C", "1. A")).toBe(true);
+    const lists = letter("# L", "1. **Definitions.**", "Words mean what they say.", "2. **Exclusions.**", "Not tax.");
+    expect(planMove(lists, grabAt(lists, 3)!, 1)!.uncounted).toBe(true);
+    const doc = letter("# L", "(a) We act.", "(b) You pay.", "(c) It ends.");
+    expect(planRemove(doc, grabAt(doc, 2)!).uncounted).toBe(true);
+  });
+
+  it("isn't mentioned while it still reads right", () => {
+    const doc = letter("# L", "## Scope", "(a) We act.", "(b) You help.", "## Fees", "(a) We bill.", "(b) You pay.", "- one", "- two");
+    expect(uncounted(doc, "Fees", "Scope")).toBe(false);
+    expect(planRemove(doc, grabAt(doc, 6)!).uncounted).toBe(false);
+    const lists = letter("# L", "## Scope", "1. One", "## Fees", "1. Two");
+    expect(uncounted(lists, "Fees", "Scope")).toBe(false);
+    expect(uncounted(letter("# L", "## 1. A", "Words.", "## 2. B", "Words."), "2. B", "1. A")).toBe(false);
+  });
+});
+
+describe("the signature block stays whole", () => {
+  const BODY = ["# Agreement", "## 1. Scope", "The Firm acts for the Client in the lease.", "## 2. Fees", "The Client pays the Firm each month.", "## 3. Governing law", "The law of New York governs this agreement."];
+  const SIGNED: Record<string, string[]> = {
+    "entities by their full names": [
+      "IN WITNESS WHEREOF, the parties have signed this agreement on the dates written below.",
+      "ACME HOLDINGS, LLC, a Delaware limited liability company",
+      "By: [[signature:party_a]]",
+      "Name: [[name:party_a]]",
+      "BETA INDUSTRIES, INC., a New York corporation",
+      "By: [[signature:party_b]]",
+      "Title: Managing Director",
+    ],
+    "addresses under each": ["**Client**", "[[signature:client]]", "1200 Avenue of the Americas, New York, NY 10036", "**Firm**", "[[signature:firm]]", "One Very Long Building Name Plaza, 45th Floor, Suite 4500"],
+    "a heading for each party": ["## Client", "[[signature:client]]", "## Firm", "[[signature:firm]]"],
+    "a heading for each, under Signatures": ["## Signatures", "### Client", "**{{Client.Name}}**", "[[signature:client]]", "### Firm", "[[signature:firm]]"],
+    "a heading for each company": ["## Acme Holdings", "Jane Roe", "[[signature:party_a]]", "## Beta", "John Doe", "[[signature:party_b]]"],
+    "a sentence under Signatures": ["## Signatures", "The parties have signed this agreement on the dates below.", "[[signature:client]]", "[[date:client]]"],
+    "any sentence under Signatures": ["## 4. Signatures", "Each of us has read this agreement and had time to ask a lawyer about it.", "[[signature:client]]"],
+    "words that ask for a signature": ["Please sign below to confirm these terms.", "**Client**", "[[signature:client]]"],
+    "labels in bold with a colon": ["**Client:** Jane Roe", "[[signature:client]]", "**Firm:** Okafor LLP", "[[signature:firm]]"],
+    "a letter's close": ["Yours sincerely,", "Dana Okafor", "[[signature:firm]]", "If you agree, sign and return a copy of this letter.", "[[signature:client]]"],
+  };
+  const EXHIBITS: Record<string, string[]> = {
+    nothing: [],
+    "an exhibit set as big as the title": ["# Exhibit A", "The rates the Firm charges for each of its lawyers are listed here."],
+    "an exhibit set as a section": ["## Exhibit A: Rates", "The rates the Firm charges for each of its lawyers are listed here.", "## Exhibit B", "The costs the Client pays are listed here."],
+    "an exhibit that's signed too": ["## Exhibit A", "The Client lets the Firm ask for these records on their behalf.", "**Client**", "[[signature:client]]"],
+  };
+
+  for (const [how, signed] of Object.entries(SIGNED)) {
+    for (const [then, exhibit] of Object.entries(EXHIBITS)) {
+      it(`with ${how}, then ${then}`, () => {
+        const doc = letter(...BODY, ...signed, ...exhibit);
+        const block = doc.content.slice(BODY.length, BODY.length + signed.length);
+        const text = JSON.stringify(block).slice(1, -1);
+        const whole = (d: PMDoc) => JSON.stringify(d.content).includes(text);
+        expect(whole(doc)).toBe(true);
+        expect(titles(doc).slice(0, 3)).toEqual(["1. Scope", "2. Fees", "3. Governing law"]);
+        expect(sectionsOf(doc)[2]).toMatchObject({ from: 5, to: 7 });
+        expect(textEnd(doc)).toBe(7);
+        for (const s of sectionsOf(doc)) {
+          const grab = grabAt(doc, s.from)!;
+          for (const spot of dropSpots(doc, grab)) {
+            const next = rearrange(doc, planMove(doc, grab, spot)!);
+            expect(whole(next), `${s.title} to ${spot}`).toBe(true);
+            // Each side keeps its own sections.
+            const where = next.content.findIndex((b) => JSON.stringify(b) === JSON.stringify(block[0]));
+            expect(where).toBe(7);
+          }
+        }
+        for (const add of ["You pay costs.", "## Costs\n\nYou pay them."]) {
+          const { doc: next } = insertMarkup(doc, add);
+          expect(whole(next)).toBe(true);
+          expect(lines(next)[7]).toBe(add.split("\n\n")[0]);
+        }
+      });
+    }
+  }
+
+  it("leaves a section its own signature wherever it goes, all headings one size", () => {
+    const doc = letter("# Fee agreement", "# Arbitration", "Any dispute between us is settled by an arbitrator.", "[[signature:client]]", "# Term", "This agreement lasts until the matter closes.", "**Client**", "[[signature:client]]", "[[signature:firm]]");
+    expect(sectionsOf(doc).map((s) => [s.title, s.from, s.to])).toEqual([["Arbitration", 1, 4], ["Term", 4, 6]]);
+    expect(lines(move(doc, "Term", "Arbitration")!.doc).slice(1, 6)).toEqual(["# Term", "This agreement lasts until the matter closes.", "# Arbitration", "Any dispute between us is settled by an arbitrator.", "[[signature:client]]"]);
+  });
+
+  it("keeps a cover page's signatures apart from the terms after them", () => {
+    const doc = letter("# Order form", "## Fees", "The fee is $500 a month.", "**Client**", "[[signature:client]]", "# Terms", "## 1. Scope", "We act for you.", "## 2. Ending", "Either of us may end it.");
+    expect(dropSpots(doc, grabAt(doc, 6)!)).toEqual([10]);
+    expect(textEnd(doc)).toBe(3);
+  });
+
+  it("leaves a last section what it says, however short", () => {
+    const law = letter("# L", "## Term", "It lasts two years.", "## Governing law", "New York", "**Client**", "[[signature:client]]");
+    expect(sectionsOf(law).at(-1)).toMatchObject({ title: "Governing law", from: 3, to: 5 });
+    const bare = letter("# L", "## Term", "It lasts two years.", "## Governing law", "New York", "[[signature:client]]");
+    expect(sectionsOf(bare).at(-1)).toMatchObject({ from: 3, to: 5 });
+    const filled = letter("# L", "## Your consent", "You agree to it.", "## The conflict", "{{Conflict.Description}}", "[[signature:client]]", "[[name:client]]");
+    expect(sectionsOf(filled).at(-1)).toMatchObject({ title: "The conflict", from: 3, to: 5 });
+    // One still to be written is a section once it has a number.
+    const fresh = letter("# L", "## 1. Term", "It lasts two years.", "## 2. Notices", "**Client**", "[[signature:client]]");
+    expect(sectionsOf(fresh).at(-1)).toMatchObject({ title: "2. Notices", from: 3, to: 4 });
+  });
+});
+
+describe("a letter whose sections open in bold", () => {
+  const numbered = letter("# L", "**1. Scope.** We act for you.", "Only in the lease.", "**2. Fees.** We bill monthly.", "**3. Ending.** Either of us may end it.", "**Client**", "[[signature:client]]");
+  const plain = letter("# L", "**Scope.** We act for you.", "**Fees.** We bill monthly.", "**Ending.** Either of us may end it.", "**Client**", "[[signature:client]]");
+  const clause = markupToDoc("## Costs\n\nYou pay them as they come up.");
+
+  it("keeps them beside a heading put among them", () => {
+    for (const doc of [numbered, plain]) {
+      const at = spotAfter(doc, clause.content, 1);
+      const next = { ...doc, content: [...doc.content.slice(0, at), ...clause.content, ...doc.content.slice(at)] };
+      expect(sectionsOf(next).map((s) => unnumbered(s.title))).toEqual(["Scope", "Costs", "Fees", "Ending"]);
+      const costs = sectionsOf(next)[1]!;
+      expect(costs.to - costs.from).toBe(2);
+    }
+  });
+
+  it("sets a clause as it sets its own", () => {
+    const next = insertDoc(plain, clause, "We act").doc;
+    expect(lines(next).slice(1, 4)).toEqual(["**Scope.** We act for you.", "**Costs.** You pay them as they come up.", "**Fees.** We bill monthly."]);
+    expect(titles(next)).toEqual(["Scope", "Costs", "Fees", "Ending"]);
+    // Not over a list, and not in an agreement with headings.
+    const list = markupToDoc("## Costs\n\n- Filing fees").content;
+    expect(inStyle(plain, list)).toBe(list);
+    expect(inStyle(FEE, clause.content)).toBe(clause.content);
+  });
+
+  it("still has them inside a heading they're numbered afresh under", () => {
+    const doc = letter("# L", "**1. Parties.** Us.", "## Part A", "**1. Scope.** We act.", "**2. Fees.** We bill.", "## Part B", "**1. Ending.** It ends.");
+    expect(sectionsOf(doc).find((s) => s.title === "Part A")).toMatchObject({ from: 2, to: 5 });
+  });
+});
+
+describe("Spector's own starters", () => {
+  const sql = readFileSync(new URL("../../../../supabase/migrations/20261224001000_agreements.sql", import.meta.url), "utf8");
+  const bodies = [...sql.matchAll(/\$body\$([\s\S]*?)\$body\$/g)].map((m) => markupToDoc(m[1]!)).filter((d) => d.content[0]?.type === "heading" && d.content[0]?.attrs?.level === 1);
+
+  it("are found", () => expect(bodies.length).toBeGreaterThan(5));
+
+  it("keep their signatures together and last, whatever section goes where, however often", () => {
+    for (const doc of bodies) {
+      const name = docToMarkup({ type: "doc", content: [doc.content[0]!] });
+      const end = textEnd(doc);
+      const signed = JSON.stringify(doc.content.slice(end));
+      expect(fieldsIn({ type: "doc", content: doc.content.slice(end) }).some((f) => f.kind === "signature"), name).toBe(true);
+      expect(sectionsOf(doc).at(-1)!.to, name).toBe(end);
+      const places = (d: PMDoc) => sectionsOf(d).flatMap((s) => dropSpots(d, grabAt(d, s.from)!).map((spot) => [s.from, spot] as const));
+      for (const [from, spot] of places(doc)) {
+        const once = rearrange(doc, planMove(doc, grabAt(doc, from)!, spot)!);
+        expect(textEnd(once), `${name}: ${from} to ${spot}`).toBe(end);
+        expect(JSON.stringify(once.content.slice(end))).toBe(signed);
+        expect(titles(once).sort()).toEqual(titles(doc).sort());
+        for (const [from2, spot2] of places(once)) {
+          const twice = rearrange(once, planMove(once, grabAt(once, from2)!, spot2)!);
+          expect(JSON.stringify(twice.content.slice(end)), `${name}: ${from} to ${spot}, ${from2} to ${spot2}`).toBe(signed);
+        }
+      }
+      expect(openSpots(doc)).toContain(end);
+    }
   });
 });

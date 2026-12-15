@@ -111,9 +111,10 @@ describe("adding to the text", () => {
     expect(newSpot(editor)).toBe(4);
     caretIn(1);
     expect(newSpot(editor)).toBe(2);
-    act(() => putIn(editor, clause, newSpot(editor), "Costs"));
-    expect(lines().slice(2, 4)).toEqual(["## Costs", "The Client pays costs."]);
-    expect(caretBlock(editor.state)).toBe(3);
+    act(() => putIn(editor, clause, newSpot(editor, clause), "Costs"));
+    // Set as this letter sets its own sections, so it's one of them.
+    expect(lines().slice(1, 4)).toEqual(["**1. Scope.** We act in the lease.", "**Costs.** The Client pays costs.", "**2. Fees.** We bill monthly, as Section 1 says."]);
+    expect(caretBlock(editor.state)).toBe(2);
     expect(document.querySelector("[role=status]")?.textContent).toBe("Added “Costs”.");
   });
 
@@ -168,8 +169,39 @@ describe("the keys and the grip", () => {
     expect(lines()).toHaveLength(4);
     const [said, { undo }] = notify.mock.calls.at(-1)! as [string, { undo: { run: () => Promise<boolean | string> } }];
     expect(said).toBe("Deleted “2. Fees”.");
+    // Something typed and taken back since doesn't stand in its way.
+    act(() => void editor.commands.insertContentAt(3, "x"));
+    act(() => void editor.commands.deleteRange({ from: 3, to: 4 }));
     await act(async () => expect(await undo.run()).toBe(true));
     expect(docOf(editor)).toEqual(before);
+    act(() => void editor.commands.insertContentAt(3, "x"));
+    await act(async () => expect(await undo.run()).toBe("The text has changed since. Press ⌘Z in it to go back."));
+  });
+
+  it("is for the caret's block once it's reached with ⇧Tab, wherever the pointer rests", async () => {
+    await open();
+    act(() => void editor.commands.focus());
+    caretIn(2);
+    await vi.waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
+    const grip = document.querySelector<HTMLButtonElement>("button[aria-haspopup=menu][draggable=true]")!;
+    const page = editor.view.dom.parentElement!;
+    const rest = () => act(() => void page.dispatchEvent(Object.assign(new MouseEvent("pointermove", { bubbles: true, clientY: 0 }), { pointerType: "mouse" })));
+    // jsdom lays nothing out: everything is at 0, so the pointer rests on the title, which has no grip.
+    rest();
+    act(() => grip.focus());
+    expect(grip.getAttribute("aria-label")).toBe("Move section: 2. Fees");
+    rest();
+    expect(grip.getAttribute("aria-label")).toBe("Move section: 2. Fees");
+    act(() => void grip.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, shiftKey: true, bubbles: true, cancelable: true })));
+    expect(lines()[1]).toMatch(/^\*\*1\. Fees/);
+    expect(grip.getAttribute("aria-label")).toBe("Move section: 1. Fees");
+  });
+
+  it("says when some of the numbers were left as they were", async () => {
+    await open(markupToDoc("# L\n\n## I. Scope\n\nWe act.\n\n## II. Fees\n\nWe bill."));
+    caretIn(3);
+    press("ArrowUp");
+    expect(notify).toHaveBeenCalledWith("Check the numbers: some couldn't be updated.", { tone: "info" });
   });
 
   it("keeps the focus once its menu closes, where the same keys move it and ⌘Z takes that back", async () => {

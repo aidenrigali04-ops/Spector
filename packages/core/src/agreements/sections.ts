@@ -4,147 +4,58 @@
  * signature block at the end stays at the end. When the sections were numbered in order, they still are afterwards,
  * and whatever text points at a number that changed is handed back to check: Spector never rewrites it.
  */
-import { fieldsIn, type FieldKind } from "./fields";
+import { headsOf, numberOf, textOf, unnumbered, type Num } from "./headings";
 import type { PMDoc, PMNode } from "./markup";
-import { boldLead, isBold, LABEL_LENGTH, plainWordsOf, spaced, wordsOf } from "./places";
+import { isBold, spaced } from "./places";
+import { EXHIBIT, signatureBlocks, type SignatureBlock } from "./signature-block";
+import type { VariableValues } from "./variables";
+
+export { unnumbered } from "./headings";
 
 export interface Section {
   /** Its blocks: from its heading to just before `to`. */
   from: number;
   to: number;
-  /** 1 to 3, a heading's; 4 and more, a paragraph that opens with its own heading in bold ("**2. Fees.** Our…"). */
+  /** How far in it is: 1 to 3 as a heading's, more for what's numbered in bold under one. */
   level: number;
   /** Its heading, as it reads: "Fees and billing", "2. Fees". */
   title: string;
 }
 
-/** A number a block opens with: "2." is [2], "2.1" is [2, 1]. Where its digits are, in the block's first piece of text. */
-interface Num {
-  path: number[];
-  /** How it's written around the digits ("section|."), so "1." and "(Section) 1" are never one sequence. */
-  style: string;
-  at: number;
-  length: number;
-}
-
-interface Head {
-  level: number;
-  title: string;
-  /** Only its heading: what it says is under it. One set in bold at the start of its paragraph says more there. */
-  bare: boolean;
-}
-
-const NUMBER = /^(\s*)(§\s*|section\s+|article\s+|paragraph\s+|clause\s+)?(\d{1,2}(?:\.\d{1,2})*)([.):]?)(?=\s|$)/i;
-
-/** Its text, with one character standing for anything that isn't text. */
-const textOf = (block: PMNode) => (block.content ?? []).map((n) => (n.type === "text" ? (n.text ?? "") : "￼")).join("");
-
-function numberOf(block: PMNode, isHead: boolean): Num | null {
-  if (block.type !== "heading" && block.type !== "paragraph") return null;
-  const first = block.content?.[0];
-  if (first?.type !== "text") return null;
-  const text = textOf(block);
-  const m = NUMBER.exec(text);
-  if (!m || !text.slice(m[0].length).trim()) return null;
-  const path = m[3]!.split(".").map(Number);
-  // "30 days after…" is a sentence; "2. The Firm…" and "2.1 The Firm…" are numbered.
-  if (!isHead && !m[2] && !m[4] && path.length === 1) return null;
-  const at = m[1]!.length + (m[2]?.length ?? 0);
-  if (at + m[3]!.length > (first.text ?? "").length) return null;
-  return { path, style: `${(m[2] ?? "").trim().toLowerCase()}|${m[4] ?? ""}`, at, length: m[3]!.length };
-}
-
-/** A whole line of bold that opens with a number, as many letters set a heading: "**2. Fees**". */
-function boldLine(block: PMNode): string | null {
-  const inline = block.content ?? [];
-  if (block.type !== "paragraph" || inline.length === 0 || !inline.every((n) => n.type === "text" && isBold(n))) return null;
-  const text = spaced(textOf(block));
-  return text.length <= 80 && numberOf(block, true) ? text : null;
-}
-
 const titleAt = (blocks: PMNode[]) => blocks[0]?.type === "heading";
 
-function headsOf(blocks: PMNode[]): (Head | null)[] {
-  const headed = blocks.some((b, i) => b.type === "heading" && i > 0);
-  return blocks.map((b, i) => {
-    if (b.type === "heading") return i === 0 ? null : { level: Math.min(3, Math.max(1, Number(b.attrs?.level ?? 2))), title: wordsOf(b, {}), bare: true };
-    const lead = boldLead(b, {}, headed);
-    const title = lead ?? boldLine(b);
-    return title === null ? null : { level: 3 + (numberOf(b, true)?.path.length ?? 1), title, bare: lead === null };
+/** The sections, with the signature blocks they stop at. */
+function layout(doc: PMDoc, values: VariableValues = {}) {
+  const blocks = doc.content;
+  const heads = headsOf(blocks, values);
+  const signed = signatureBlocks(blocks, heads);
+  const sections = heads.flatMap((h, from): Section[] => {
+    if (!h || signed.some((s) => from >= s.from && from < s.to)) return [];
+    const end = signed.find((s) => s.from > from)?.from ?? blocks.length;
+    let to = from + 1;
+    while (to < end && !(heads[to] && heads[to]!.level <= h.level)) to += 1;
+    return [{ from, to, level: h.level, title: h.title }];
   });
-}
-
-/** What's written over a signature: "IN WITNESS WHEREOF, the parties…", "Agreed and accepted.", or any line that leads into one. */
-const SIGN_OFF = /^(in witness whereof|by signing (below|here|this)|signed|agreed|accepted|acknowledged)\b|[,:]$/i;
-
-/** A sentence however short ("Invoices are due monthly."), not a name that ends in a full stop ("Acme Inc."). */
-const isSentence = (text: string) =>
-  /[.;?!]$/.test(text) && text.split(" ").slice(1).some((w) => /^[a-z]/.test(w) && !/^(and|of|the|for|de|von|van)$/.test(w));
-
-/** Whether a block says something of the agreement's, rather than labelling a signature. */
-function says(block: PMNode): boolean {
-  if (block.type !== "paragraph") return true;
-  const text = plainWordsOf(block);
-  return (text.length > LABEL_LENGTH || isSentence(text)) && !SIGN_OFF.test(text);
-}
-
-const kindsIn = (block: PMNode): FieldKind[] => fieldsIn({ type: "doc", content: [block] }).map((f) => f.kind);
-
-/** What a signer answers in the text itself: it belongs with the words above it, not with the signature below. */
-const ANSWERS: FieldKind[] = ["initials", "checkbox", "text", "dropdown"];
-
-/** Where the signature block begins in a run of blocks, or `to` when there's none. */
-function signaturesFrom(blocks: PMNode[], from: number, to: number): number {
-  const signs = (i: number) => !says(blocks[i]!) && kindsIn(blocks[i]!).includes("signature");
-  let last = to - 1;
-  while (last >= from && !signs(last)) last -= 1;
-  if (last < from) return to;
-  let start = last;
-  for (let i = last; i >= from && !says(blocks[i]!); i -= 1) if (signs(i)) start = i;
-  while (start > from && !says(blocks[start - 1]!) && !kindsIn(blocks[start - 1]!).some((k) => ANSWERS.includes(k))) start -= 1;
-  return start;
+  return { heads, signed, sections };
 }
 
 /**
  * The agreement's sections, in order, each inside the one above it when its heading is smaller. The title isn't one,
- * nor is a heading with nothing under it but the signatures.
+ * nor is what's over the signatures.
  */
-export function sectionsOf(doc: PMDoc): Section[] {
-  const blocks = doc.content;
-  const heads = headsOf(blocks);
-  const out: Section[] = [];
-  heads.forEach((h, from) => {
-    if (!h) return;
-    let to = from + 1;
-    while (to < blocks.length && !(heads[to] && heads[to]!.level <= h.level)) to += 1;
-    // The signatures at the end, or before an exhibit, are the agreement's; a section that has its own signed keeps it.
-    if (to === blocks.length || heads[to]?.level === 1) {
-      const signed = signaturesFrom(blocks, from + 1, to);
-      if (h.bare && signed === from + 1 && signed < to) return;
-      to = signed;
-    }
-    out.push({ from, to, level: h.level, title: h.title });
-  });
-  return out;
-}
+export const sectionsOf = (doc: PMDoc, values: VariableValues = {}): Section[] => layout(doc, values).sections;
 
-/** A section's name without its number: "2. Fees" is "Fees". */
-export const unnumbered = (title: string) => title.replace(/^(?:§\s*|section\s+|article\s+)?\d{1,2}(?:\.\d+)*[.):]?\s+/i, "");
-
-/** The sections someone means by a name: the one called exactly that, with its number or without, else any whose heading says it. */
-export function sectionsNamed(doc: PMDoc, name: string): Section[] {
+/** The sections someone means by a name: the ones called exactly that, with their number or without. */
+export function sectionsNamed(doc: PMDoc, name: string, values: VariableValues = {}): Section[] {
   const plain = (text: string) => spaced(text).toLowerCase().replace(/[.:]$/, "");
-  const all = sectionsOf(doc);
-  for (const called of [
-    (s: Section) => plain(s.title) === plain(name),
-    (s: Section) => plain(unnumbered(s.title)) === plain(unnumbered(name)),
-    (s: Section) => plain(s.title).includes(plain(name)),
-  ]) {
-    const found = all.filter(called);
-    if (found.length > 0) return found;
-  }
-  return [];
+  const all = sectionsOf(doc, values);
+  const called = all.filter((s) => plain(s.title) === plain(name));
+  return called.length > 0 ? called : all.filter((s) => plain(unnumbered(s.title)) === plain(unnumbered(name)));
 }
+
+/** The sections whose heading only says a name somewhere: what to ask about when none is called that. */
+export const sectionsLike = (doc: PMDoc, name: string, values: VariableValues = {}): Section[] =>
+  sectionsOf(doc, values).filter((s) => s.title.toLowerCase().includes(spaced(name).toLowerCase()));
 
 /** What's picked up: a section (its heading was), or one block. */
 export interface Grab {
@@ -164,12 +75,20 @@ export function grabAt(doc: PMDoc, index: number): Grab | null {
 export const openSpots = (doc: PMDoc): number[] =>
   Array.from({ length: doc.content.length + 1 }, (_, i) => i).slice(titleAt(doc.content) ? 1 : 0);
 
-/** The places between blocks where it can land (0 is before the first), in order, never where it already is. */
+/** The signature blocks before a place: a section and where it's put down have the same ones before them. */
+const past = (signed: SignatureBlock[], at: number) => signed.filter((s) => s.to <= at).length;
+
+/**
+ * The places between blocks where it can land (0 is before the first), in order, never where it already is. A
+ * section stays on its side of the signatures: the agreement's before them, an exhibit's after.
+ */
 export function dropSpots(doc: PMDoc, grab: Grab): number[] {
   const spots = new Set<number>();
   if (grab.section) {
     const { level } = grab.section;
-    for (const s of sectionsOf(doc)) {
+    const { sections, signed } = layout(doc);
+    for (const s of sections) {
+      if (past(signed, s.from) !== past(signed, grab.from)) continue;
       if (s.level === level) spots.add(s.from);
       if (s.level <= level) spots.add(s.to);
     }
@@ -200,19 +119,28 @@ export interface Rearranged {
   edits: NumberEdit[];
   /** What the text says of a number that changed or went ("Section 3"), each once: for the writer to check. */
   mentions: string[];
+  /** Some numbering reads wrong now and was left as it was, being no sequence Spector can count: "II.", "(b)". */
+  uncounted: boolean;
 }
 
 const same = (a: number[], b: number[]) => a.length === b.length && a.every((n, i) => n === b[i]);
 const counts = (values: number[], start: number) => values.every((v, i) => v === start + i);
 
-/** The numbers once the blocks are in `order`, by old place. Only a sequence that ran in order is renumbered. */
-function renumbered(blocks: PMNode[], order: number[]): Map<number, { was: Num; path: number[] }> {
+/** A block that opens with something like a number, in whatever hand: "II.", "(b)", "Section 2.", a list going on from 4. */
+const COUNTS = /^\s*(?:(?:§|section|article|paragraph|clause|part)\s+)?\(?(?:\d{1,2}(?:\.\d{1,2})*|[ivxlc]+|[a-z])[.):]/i;
+const COUNTS_HEAD = /^\s*(?:section|article|part)\s+(?:\d|[ivxlc]+\b)/i;
+
+/**
+ * The numbers once the blocks are in `order`, by old place, and whether some that look like numbers were left wrong.
+ * Only a sequence that ran in order is renumbered.
+ */
+function renumbered(blocks: PMNode[], order: number[]): { changed: Map<number, { was: Num; path: number[] }>; uncounted: boolean } {
   const heads = headsOf(blocks);
   const nodes = blocks.map((b, i) => {
     if (i === 0 && b.type === "heading") return null;
-    const num = numberOf(b, heads[i] !== null);
-    const level = heads[i]?.level ?? (num ? 10 + num.path.length : 0);
-    return level ? { level, num } : null;
+    const num = heads[i] ? heads[i]!.num : numberOf(b, false);
+    const level = heads[i]?.level ?? (num ? 10 + num.path.length : 20);
+    return { level, num };
   });
   // Each block's section, and the nearest numbered one it's in: what "2.1" counts from.
   const family = (places: number[]) => {
@@ -238,6 +166,8 @@ function renumbered(blocks: PMNode[], order: number[]): Map<number, { was: Num; 
   const path = (i: number) => nodes[i]!.num!.path;
   /** How each kind of number runs: through the whole agreement from its first, afresh in each section, or not at all. */
   const runs = new Map<string, { whole: number } | "afresh" | null>();
+  /** Kinds with gaps in them ("2.1", "2.3"), each still under its own section's number. */
+  const follows = new Set<string>();
   for (const [kind, of] of kinds) {
     const dotted = path(of[0]!).length > 1;
     const start = path(of[0]!)[0]!;
@@ -250,10 +180,12 @@ function renumbered(blocks: PMNode[], order: number[]): Map<number, { was: Num; 
       const g = dotted ? before.get(i)!.numbered : before.get(i)!.parent;
       groups.set(g, [...(groups.get(g) ?? []), i]);
     }
-    const inOrder = [...groups].every(
-      ([g, is]) => counts(is.map((i) => path(i).at(-1)!), 1) && (!dotted || (g >= 0 && is.every((i) => same(path(i).slice(0, -1), path(g))))),
-    );
-    runs.set(kind, inOrder ? "afresh" : null);
+    const under = (g: number, is: number[]) => !dotted || (g >= 0 && is.every((i) => same(path(i).slice(0, -1), path(g))));
+    const ends = (is: number[]) => is.map((i) => path(i).at(-1)!);
+    // One paragraph that opens "1.1" may be a figure: it takes two to be a sequence, unless it's a heading.
+    const sure = !dotted || of.length > 1 || heads[of[0]!] !== null;
+    runs.set(kind, sure && [...groups].every(([g, is]) => counts(ends(is), 1) && under(g, is)) ? "afresh" : null);
+    if (sure && dotted && [...groups].every(([g, is]) => under(g, is) && ends(is).every((n, k) => k === 0 || n > ends(is)[k - 1]!))) follows.add(kind);
   }
 
   const next = new Map<number, number[]>();
@@ -275,15 +207,41 @@ function renumbered(blocks: PMNode[], order: number[]): Map<number, { was: Num; 
     const over = next.get(now.numbered);
     if (run === "afresh" && over) next.set(i, [...over, count(`${kind}|${now.numbered}`)]);
     // Out of order, it keeps its own count, and follows the section it's in when that one's number changes.
-    else if (over && now.numbered === before.get(i)!.numbered && same(own.slice(0, -1), path(now.numbered))) next.set(i, [...over, own.at(-1)!]);
+    else if (over && follows.has(kind) && now.numbered === before.get(i)!.numbered && same(own.slice(0, -1), path(now.numbered))) next.set(i, [...over, own.at(-1)!]);
     else next.set(i, own);
   }
-  const out = new Map<number, { was: Num; path: number[] }>();
-  for (const [i, p] of next) if (!same(p, path(i))) out.set(i, { was: nodes[i]!.num!, path: p });
-  return out;
+  const changed = new Map<number, { was: Num; path: number[] }>();
+  for (const [i, p] of next) if (!same(p, path(i))) changed.set(i, { was: nodes[i]!.num!, path: p });
+
+  // What's left: anything else that counts, still right only where it runs on as it did from its first.
+  const left = (i: number) => {
+    const b = blocks[i]!;
+    if (!nodes[i] || (nodes[i]!.num && runs.get(kindOf(i)))) return false;
+    if (b.type === "orderedList") return true;
+    return (b.type === "paragraph" || b.type === "heading") && (nodes[i]!.num !== null || COUNTS.test(textOf(b)) || (heads[i] !== null && COUNTS_HEAD.test(textOf(b))));
+  };
+  const grouped = (places: number[], family: typeof before) => {
+    const out = new Map<number, number[]>();
+    for (const i of places.filter(left)) out.set(family.get(i)!.parent, [...(out.get(family.get(i)!.parent) ?? []), i]);
+    return out;
+  };
+  // Lists that each start at 1 don't count on from one another.
+  const runsOn = (is: number[]) => is.some((i) => blocks[i]!.type !== "orderedList" || Number(blocks[i]!.attrs?.start ?? 1) > 1);
+  const was = [...grouped(blocks.map((_, i) => i), before).values()];
+  const uncounted =
+    [...grouped(order, after).values()].some((is) => {
+      const ran = was.find((g) => g.includes(is[0]!))!;
+      return runsOn([...is, ...ran]) && !is.every((i, k) => i === ran[k]);
+    }) ||
+    // "1.1" still under what was Section 1, and is now 2.
+    order.some((i) => {
+      const { numbered } = before.get(i) ?? { numbered: -1 };
+      return left(i) && nodes[i]!.num && numbered >= 0 && changed.has(numbered) && !changed.has(i) && same(path(i).slice(0, -1), path(numbered));
+    });
+  return { changed, uncounted };
 }
 
-const MENTION = /(?:\b(?:sections?|paragraphs?|articles?|clauses?)\s+|§§?\s*)\d{1,2}(?:\.\d{1,2})*(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|to|through)\s+|\s*[-–]\s*)\d{1,2}(?:\.\d{1,2})*)*(?![\d.]*\d)/gi;
+const MENTION = /(?:\b(?:(?:sub-?)?sections?|(?:sub-?)?paragraphs?|articles?|(?:sub-?)?clauses?|secs?\.|paras?\.|arts?\.)\s*|§§?\s*)\d{1,2}(?:\.\d{1,2})*(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|to|through)\s+|\s*[-–]\s*)\d{1,2}(?:\.\d{1,2})*)*(?![\d.]*\d)/gi;
 
 /** A line of text per block and list item, so nothing reads across two of them. */
 function* linesOf(block: PMNode): Generator<string> {
@@ -292,27 +250,28 @@ function* linesOf(block: PMNode): Generator<string> {
 }
 
 function rearranged(doc: PMDoc, order: number[]): Rearranged {
-  const changed = renumbered(doc.content, order);
+  const { changed, uncounted } = renumbered(doc.content, order);
   const edits = [...changed]
     .map(([i, c]) => ({ block: order.indexOf(i), at: c.was.at, length: c.was.length, text: c.path.join(".") }))
     .sort((a, b) => a.block - b.block);
 
   const heads = headsOf(doc.content);
-  const gone = doc.content.flatMap((b, i) => (order.includes(i) ? [] : (numberOf(b, heads[i] !== null) ?? [])));
+  const ownNumber = (i: number) => (heads[i] ? heads[i]!.num : numberOf(doc.content[i]!, false));
+  const gone = doc.content.flatMap((_, i) => (order.includes(i) ? [] : (ownNumber(i) ?? [])));
   const old = new Set([...[...changed.values()].map((c) => c.was), ...gone].map((n) => n.path.join(".")));
   const mentions = new Set<string>();
   for (const i of old.size > 0 ? [...order].sort((a, b) => a - b) : []) {
     for (const line of linesOf(doc.content[i]!)) {
       for (const m of line.matchAll(MENTION)) {
         // "Section 2. Fees" is the section's own heading, not something pointing at it.
-        const own = numberOf(doc.content[i]!, heads[i] !== null);
+        const own = ownNumber(i);
         if (own && m.index <= own.at && own.at < m.index + m[0].length) continue;
         const points = (m[0].match(/\d+(?:\.\d+)*/g) ?? []).some((n) => n.split(".").some((_, k, parts) => old.has(parts.slice(0, k + 1).join("."))));
         if (points) mentions.add(spaced(m[0]));
       }
     }
   }
-  return { order, edits, mentions: [...mentions] };
+  return { order, edits, mentions: [...mentions], uncounted };
 }
 
 /** Puts `grab` down at `spot` (counted before it's picked up), or null when it can't go there. */
@@ -339,29 +298,50 @@ export function rearrange(doc: PMDoc, plan: Rearranged): PMDoc {
   return { ...doc, content: content.length > 0 ? content : [{ type: "paragraph" }] };
 }
 
-/** Where the agreement's words end and its signatures begin: where something new goes when nothing says where. */
+/** Where the agreement's words end, before its signatures or its first exhibit: where something new goes when nothing says where. */
 export function textEnd(doc: PMDoc): number {
-  const blocks = doc.content;
-  const signed = signaturesFrom(blocks, titleAt(blocks) ? 1 : 0, blocks.length);
-  // "Signatures", over them and nothing else, is theirs.
-  return signed < blocks.length && headsOf(blocks)[signed - 1]?.bare ? signed - 1 : signed;
+  const { heads, signed } = layout(doc);
+  const exhibit = heads.findIndex((h) => h !== null && EXHIBIT.test(unnumbered(h.title)));
+  return signed[0]?.from ?? (exhibit < 0 ? doc.content.length : exhibit);
 }
 
-/** Whether block `at` is one of the lines people sign on, or their heading. */
-export function isSigning(doc: PMDoc, at: number): boolean {
-  const from = textEnd(doc);
-  return at >= from && doc.content.slice(from, at + 1).every((b, i) => !says(b) || i === 0);
-}
+/** Where the signatures block `at` is among begin, or null when it isn't one of the lines people sign on. */
+export const signingFrom = (doc: PMDoc, at: number): number | null => layout(doc).signed.find((s) => at >= s.from && at < s.to)?.from ?? null;
 
 /**
  * Where blocks go when they're put in after block `at`: straight after it, unless they bring a heading of their own.
  * Then it's after the section `at` is in, so what that section goes on to say is never left under the new heading,
- * nor a heading parted from its words.
+ * nor a heading parted from its words; and never among the signatures.
  */
 export function spotAfter(doc: PMDoc, nodes: PMNode[], at: number): number {
   const level = nodes[0] && headsOf([...doc.content, nodes[0]]).at(-1)?.level;
   if (!level) return at + 1;
-  const sections = sectionsOf(doc);
-  const edges = sections.filter((s) => s.level <= level).flatMap((s) => [s.from, s.to]).filter((i) => i > at);
-  return edges.length > 0 ? Math.min(...edges) : (sections.find((s) => s.from <= at && at < s.to)?.to ?? at + 1);
+  const { sections, signed } = layout(doc);
+  const among = signed.find((s) => at >= s.from && at < s.to);
+  if (among) return among.from;
+  const near = sections.filter((s) => past(signed, s.from) === past(signed, at));
+  const edges = near.filter((s) => s.level <= level).flatMap((s) => [s.from, s.to]).filter((i) => i > at);
+  return edges.length > 0 ? Math.min(...edges) : (near.find((s) => s.from <= at && at < s.to)?.to ?? at + 1);
+}
+
+/**
+ * Blocks set the way this agreement sets its sections: in a letter whose sections open in bold ("**Fees.** Our…"), a
+ * clause that comes with a heading opens in bold too. Left as they are when one of its headings has no paragraph to open.
+ */
+export function inStyle(doc: PMDoc, nodes: PMNode[]): PMNode[] {
+  const headed = doc.content.some((b, i) => b.type === "heading" && i > 0);
+  if (headed || !headsOf(doc.content).some((h) => h && !h.bare)) return nodes;
+  const opens = (i: number) => nodes[i]?.type === "heading" && (nodes[i]!.content?.length ?? 0) > 0;
+  if (nodes.some((n, i) => n.type === "heading" && !(opens(i) && nodes[i + 1]?.type === "paragraph" && spaced(textOf(nodes[i + 1]!))))) return nodes;
+  return nodes.flatMap((n, i) => {
+    if (n.type === "heading") return [];
+    if (i === 0 || !opens(i - 1)) return [n];
+    const heading = nodes[i - 1]!;
+    const words = [...heading.content!];
+    const last = words.at(-1)!;
+    if (last.type !== "text") words.push({ type: "text", text: "." });
+    else if (!/[.:?!]\s*$/.test(last.text ?? "")) words[words.length - 1] = { ...last, text: `${(last.text ?? "").trimEnd()}.` };
+    const bold = words.map((c) => (c.type === "text" && !isBold(c) ? { ...c, marks: [...(c.marks ?? []), { type: "bold" }] } : c));
+    return [{ ...n, content: [...bold, { type: "text", text: " " }, ...n.content!] }];
+  });
 }

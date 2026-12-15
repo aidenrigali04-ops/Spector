@@ -1,10 +1,11 @@
 import {
   FIELD_INFO,
   grabAt,
-  isSigning,
+  inStyle,
   nextSpot,
   planMove,
   planRemove,
+  signingFrom,
   spotAfter,
   textEnd,
   type FieldKind,
@@ -46,7 +47,9 @@ export interface Done {
   /** The section or block as it was picked up, and where its first block is now. */
   grab: Grab;
   at: number;
+  /** What points at a number that changed, and whether some numbering was left reading wrong: for the writer to check. */
   mentions: string[];
+  uncounted: boolean;
 }
 
 function renumber(tr: Transaction, plan: Rearranged) {
@@ -83,7 +86,7 @@ export function moveTo(editor: Editor, index: number, spot: number): Done | null
   }
   renumber(tr, plan);
   view.dispatch(tr);
-  return { grab, at: plan.order.indexOf(grab.from), mentions: plan.mentions };
+  return { grab, at: plan.order.indexOf(grab.from), mentions: plan.mentions, uncounted: plan.uncounted };
 }
 
 /** One step up or down: past the section (or block) next to it. */
@@ -108,7 +111,7 @@ export function takeOut(editor: Editor, index: number): Done | null {
   else tr.delete(start, end);
   renumber(tr, plan);
   view.dispatch(tr);
-  return { grab, at: Math.min(grab.from, tr.doc.childCount - 1), mentions: plan.mentions };
+  return { grab, at: Math.min(grab.from, tr.doc.childCount - 1), mentions: plan.mentions, uncounted: plan.uncounted };
 }
 
 const isBlank = (n: PMModelNode | null | undefined) => n?.type.name === "paragraph" && n.content.size === 0;
@@ -121,8 +124,9 @@ export interface Placed {
   title: string;
 }
 
-/** Puts blocks in at `spot`, taking the place of an empty line next to it. The caret goes after them. */
-export function putIn(editor: Editor, nodes: PMNode[], spot: number, title: string): void {
+/** Puts blocks in at `spot`, set as the agreement sets its own, taking the place of an empty line next to it. The caret goes after them. */
+export function putIn(editor: Editor, clause: PMNode[], spot: number, title: string): void {
+  const nodes = inStyle(docOf(editor), clause);
   const { state, view } = editor;
   const { doc, schema } = state;
   const blank = isBlank(doc.maybeChild(spot)) ? spot : spot > 0 && isBlank(doc.maybeChild(spot - 1)) ? spot - 1 : null;
@@ -141,8 +145,8 @@ export const untouched = (state: EditorState) => state.selection.empty && state.
 
 /**
  * Where something new goes when it's picked from a list: the empty line the caret is on, or after the paragraph it's
- * in (after the section, for a clause with a heading of its own). With the caret nowhere yet, or among the
- * signatures, it's after the agreement's last words.
+ * in (after the section, for a clause with a heading of its own). With the caret nowhere yet it's after the
+ * agreement's last words; with it among the signatures, before them.
  */
 export function newSpot(editor: Editor, nodes: PMNode[] = []): number {
   const { state } = editor;
@@ -150,7 +154,13 @@ export function newSpot(editor: Editor, nodes: PMNode[] = []): number {
   const at = caretBlock(state);
   if (untouched(state)) return textEnd(doc);
   if (isBlank(state.doc.child(at))) return at;
-  return isSigning(doc, at) ? textEnd(doc) : spotAfter(doc, nodes, at);
+  return signingFrom(doc, at) ?? spotAfter(doc, nodes, at);
+}
+
+/** Takes the text back to how it was `before`, through whatever has been typed and untyped since; false when it can't. */
+export function undoTo(editor: Editor, before: PMModelNode): boolean {
+  while (!editor.state.doc.eq(before)) if (!editor.commands.undo()) return false;
+  return true;
 }
 
 /** What a block reads as on the page: an empty variable shows its name there. */

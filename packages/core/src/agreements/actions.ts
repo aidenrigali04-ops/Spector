@@ -245,7 +245,7 @@ export const AGREEMENT_ACTIONS = {
   move_agreement_section: {
     title: "Move a section",
     description:
-      "Move a section of a draft (a heading and everything under it) to just before or just after another, each named by its heading. Sections numbered in order are renumbered; `check` lists what the text still says of a number that changed, such as “Section 3”, for someone to check.",
+      "Move a section of a draft (a heading and everything under it) to just before or just after another, each named by its heading. Sections numbered in order are renumbered; `check` lists what the text still says of a number that changed, such as “Section 3”, for someone to check; `uncounted` says some numbering (“II.”, “(b)”) was left as it was and needs a look.",
     effect: "write",
     approval: "none",
     input: z
@@ -255,7 +255,7 @@ export const AGREEMENT_ACTIONS = {
   remove_agreement_section: {
     title: "Delete a section",
     description:
-      "Take a section (a heading and everything under it) out of a draft, named by its heading. The sections after it are renumbered; `check` lists what the text still says of a number that changed or went.",
+      "Take a section (a heading and everything under it) out of a draft, named by its heading. The sections after it are renumbered; `section` is the one it took out; `check` lists what the text still says of a number that changed or went; `uncounted` says some numbering was left as it was and needs a look.",
     effect: "write",
     approval: "none",
     input: z.object({ agreement_id: id, section: heading }),

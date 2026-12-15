@@ -39,7 +39,9 @@ export function boldLead(block: PMNode, values: VariableValues, headed: boolean)
   const lead = spaced(inline.slice(0, end).map((n) => reads(n, values)).join(""));
   const after = spaced(inline.slice(end).map((n) => reads(n, values)).join(""));
   if (!after || !lead || lead.length > 80) return null;
-  const numbered = /^(§|section\s|article\s)?\s*\d+[.)]?\s*\S/i.test(lead);
+  // "**2. Fees.** Our…", never "**30 days** after…", nor "**Section 2** is deleted", which points at one.
+  const opens = /^(§\s*|(?:section|article|paragraph|clause)\s+)?\d{1,2}(?:\.\d{1,2})*(?:([.):])\s*|\s+)\S*[A-Za-z]/i.exec(lead);
+  const numbered = opens !== null && (/[.:]$/.test(lead) || ((opens[1] !== undefined || opens[2] !== undefined) && !/^[a-z]/.test(after)));
   const titled = !headed && /[.:]$/.test(lead) && /^[“"]?[A-Z]/.test(after);
   return numbered || titled ? lead.replace(/[.:]$/, "") : null;
 }
