@@ -33,6 +33,8 @@ async function Calendar({ searchParams }: { searchParams: PageProps<"/calendar">
   const today = zonedParts(now, timeZone).date;
   const phone = isPhone(request);
   const { view, date } = parseCalendarQuery(params, today, phone ? "schedule" : "week");
+  const openEvent = openEventOf(params);
+  const openAt = openOccurrenceOf(params);
   return (
     <CalendarView
       key={viewer.id}
@@ -43,9 +45,9 @@ async function Calendar({ searchParams }: { searchParams: PageProps<"/calendar">
       timeZone={timeZone}
       viewerId={viewer.id}
       now={now.toISOString()}
-      openEvent={openEventOf(params)}
-      openAt={openOccurrenceOf(params)}
-      week={calendarWeek(date, view).catch(unread)}
+      openEvent={openEvent}
+      openAt={openAt}
+      week={calendarWeek(date, view, openEvent ? { id: openEvent, at: openAt } : null).catch(unread)}
     />
   );
 }

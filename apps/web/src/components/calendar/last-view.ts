@@ -17,6 +17,12 @@ export function useLastView(viewerId: string) {
 
 const isView = (text: string | undefined): text is CalendarView => text !== undefined && Object.hasOwn(VIEW, text);
 
+/** The calendar as it was last, or as it opens when it hasn't been yet. */
+export function lastHref(last: string, today: string): string {
+  const [home, view, date] = last.split(":");
+  return isView(home) && isView(view) && isCalendarDate(date) ? calendarHref({ view, date }, { today, home }) : "/calendar";
+}
+
 /** The calendar with `day` on screen, in the last view: on the days it showed when they hold it, else on the day. */
 export function returnHref(last: string, day: string): string {
   const [home, view, date] = last.split(":");

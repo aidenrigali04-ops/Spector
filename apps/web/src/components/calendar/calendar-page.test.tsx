@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, Activity } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
@@ -117,6 +117,10 @@ const WEEK: CalendarWeek = {
 
 // Under load (a busy CI runner, the whole gate at once) one mount of the calendar takes seconds. A test past its time
 // limit isn't stopped: it goes on rendering into this file's shared root, and most tests after it fail too.
+const scrollWithin = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/scroll-within", () => ({ scrollWithin }));
+const { takeTypedAhead } = await import("./type-ahead");
+
 vi.setConfig({ testTimeout: 20_000 });
 
 beforeAll(() => {
@@ -126,6 +130,7 @@ beforeAll(() => {
     unobserve() {}
     disconnect() {}
   };
+  Element.prototype.scrollIntoView ??= () => {};
   window.matchMedia = ((query: string) => ({
     matches: query.includes("min-width"),
     media: query,
@@ -151,7 +156,7 @@ afterEach(() => {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA, openEvent: string | null = null, openAt: string | null = null) {
+async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA, openEvent: string | null = null, openAt: string | null = null, mode: "visible" | "hidden" = "visible") {
   if (!root) {
     host = document.createElement("div");
     document.body.append(host);
@@ -160,17 +165,19 @@ async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, vie
   const data = week && { ...week, date };
   await act(async () => {
     root!.render(
-      <TooltipProvider>
-        <CalendarView
-          date={date}
-          today="2026-12-16"
-          timeZone={NY}
-          viewerId={viewerId}
-          openEvent={openEvent}
-          openAt={openAt}
-          week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })}
-        />
-      </TooltipProvider>,
+      <Activity mode={mode}>
+        <TooltipProvider>
+          <CalendarView
+            date={date}
+            today="2026-12-16"
+            timeZone={NY}
+            viewerId={viewerId}
+            openEvent={openEvent}
+            openAt={openAt}
+            week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })}
+          />
+        </TooltipProvider>
+      </Activity>,
     );
     await tick();
   });
@@ -210,6 +217,37 @@ describe("the calendar's week", () => {
     await press("k");
     await press("ArrowRight");
     expect(push).toHaveBeenCalledTimes(4);
+  });
+
+  it("opens search from its button, and with / even when the shell heard the key first", async () => {
+    await render();
+    await click(byLabel("Search the calendar"));
+    expect(push).toHaveBeenLastCalledWith("/calendar/search");
+    expect(takeTypedAhead()).toBe("");
+    push.mockClear();
+    // The shell's own / (the composer) listens on the same window, and stops the browser's quick find.
+    const shell = (e: KeyboardEvent) => e.preventDefault();
+    window.addEventListener("keydown", shell, true);
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+      await tick();
+    });
+    window.removeEventListener("keydown", shell, true);
+    expect(push).toHaveBeenCalledExactlyOnceWith("/calendar/search");
+    // What's typed before search is on screen is for search: "m" isn't Month.
+    push.mockClear();
+    for (const key of ["m", "o", "x", "Backspace"]) await press(key);
+    expect(push).not.toHaveBeenCalled();
+    expect(takeTypedAhead()).toBe("mo");
+    await press("m");
+    expect(push).toHaveBeenCalledExactlyOnceWith("/calendar?view=month", { scroll: false });
+    push.mockClear();
+    // Not while typing.
+    const input = document.createElement("input");
+    document.body.append(input);
+    await press("/", input);
+    input.remove();
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("goes back to today with t", async () => {
@@ -554,6 +592,37 @@ describe("deadlines on the week", () => {
       await tick();
     });
     expect(document.querySelector("[role='dialog']")).toBeNull();
+  });
+
+  it("opens that card again when the same result is opened again: Next only hid the page", async () => {
+    const card = () => document.querySelector("[role='dialog']");
+    const settle = () => act(async () => void (await tick()));
+    await render("2026-12-16", withDeadlines, DANA, "d1");
+    await settle();
+    await click(card()!.querySelector("[aria-label='Close']")!);
+    await settle();
+    expect(card()).toBeNull();
+    // Something else on the page changing doesn't bring it back.
+    await render("2026-12-16", withDeadlines, DANA, "d1");
+    await settle();
+    expect(card()).toBeNull();
+    await render("2026-12-16", withDeadlines, DANA, "d1", null, "hidden");
+    await render("2026-12-16", withDeadlines, DANA, "d1");
+    await settle();
+    expect(card()!.textContent).toContain("Opposition due");
+  });
+
+  it("opens the card of a named event whose calendar is hidden, and draws nothing else of that calendar", async () => {
+    scrollWithin.mockClear();
+    const hidden = { ...withDeadlines, events: withDeadlines.events.map((e) => (e.id === "d1" ? { ...e, named: true as const } : e)), calendars: WEEK.calendars.map((c) => ({ ...c, shown: false })) };
+    await render("2026-12-16", hidden, DANA, "d1");
+    await act(async () => {
+      await tick();
+    });
+    expect(document.querySelector("[role='dialog']")!.textContent).toContain("Opposition due");
+    expect([...document.querySelectorAll("[data-event-id]")].map((e) => e.getAttribute("data-event-id"))).toEqual(["d1"]);
+    // An evening event is below the hours on screen: the grid scrolls to it.
+    expect(scrollWithin).toHaveBeenCalledExactlyOnceWith(chip("d1"), { block: "nearest" });
   });
 
   it("draws a done deadline struck through, with a check in place of its flag", async () => {
