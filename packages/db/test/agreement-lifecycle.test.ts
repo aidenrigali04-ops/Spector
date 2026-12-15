@@ -1,7 +1,7 @@
 import { markupToDoc } from "@spector/core/agreements";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Queryable } from "../src/types";
-import { asAnon, createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
+import { createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
 
 /*
  * After sending (Agreements, slice 4): a lawyer reminds whoever is still to sign, voids an agreement with a reason,
@@ -21,6 +21,11 @@ let walledMatter: string;
 async function one<T>(sql: string, params: unknown[] = [], on: Queryable = db): Promise<T> {
   const r = await on.query<T>(sql, params);
   return r.rows[0]!;
+}
+
+/** Whether a visitor (anon) may execute a function, read from the grants. */
+async function visitorMay(fn: string): Promise<boolean> {
+  return (await one<{ ok: boolean }>("select has_function_privilege('anon', $1, 'execute') as ok", [fn])).ok;
 }
 const id = async (sql: string, params: unknown[], on: Queryable = db) => (await one<{ id: string }>(sql, params, on)).id;
 const asUser = <T>(user: string, fn: (tx: Queryable) => Promise<T>) => testSpectorDb(db).asMember(user, fn);
@@ -197,8 +202,9 @@ describe("the sweep", () => {
   });
 
   it("isn't anyone's but a signed-in member's", async () => {
-    const e = await refused(asAnon(db, (tx) => tx.query("select public.agreement_sweep()")));
-    expect(e.code).toBe("42501");
+    // A visitor can't run it at all. Asked of the grants, not by calling it: a call the database refuses for want
+    // of EXECUTE crashes the Supabase image's backend (supabase/tests/record-work-crash-probe.sh).
+    expect(await visitorMay("public.agreement_sweep()")).toBe(false);
   });
 });
 
