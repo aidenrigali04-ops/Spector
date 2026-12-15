@@ -239,7 +239,7 @@ function movesNotes(tr: Transaction, notes: readonly NoteAt[]): boolean {
  * The steps that put a mark on or took one off, a step's undo among them: ProseMirror makes one step of the several
  * that takes (its MarkSetStep, which it doesn't export), and says nothing of where it was in its map.
  */
-function markSteps(step: Step): (AddMarkStep | RemoveMarkStep)[] {
+export function markSteps(step: Step): (AddMarkStep | RemoveMarkStep)[] {
   if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) return [step];
   const { steps } = step as { steps?: unknown };
   return Array.isArray(steps) ? (steps as Step[]).flatMap(markSteps) : [];
