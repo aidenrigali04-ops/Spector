@@ -85,8 +85,9 @@ export function ChatColumn({
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
       <div
         className={cn(
-          "flex min-h-0 flex-col items-center px-4 md:px-6",
-          empty ? "flex-1 justify-end pt-12 pb-8" : "flex-1 overflow-y-auto",
+          "flex flex-col items-center px-4 md:px-6",
+          // The first screen keeps its heading's full height: when what's under it is tall, the page scrolls.
+          empty ? "flex-1 justify-end pt-8 pb-8" : "min-h-0 flex-1 overflow-y-auto",
         )}
       >
         <div className={cn("flex w-full max-w-[760px] flex-col", empty ? "" : "gap-6 py-6")}>

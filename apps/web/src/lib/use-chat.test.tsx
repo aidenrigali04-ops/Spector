@@ -189,6 +189,18 @@ describe("postTurn", () => {
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({ text: "Q?", mode: "quick", keepDocument: true });
   });
+
+  it("sends what the question is for (Research, Strategy) with text and with a file", async () => {
+    const fetchMock = vi.fn(async () => new Response(""));
+    const focus = { kind: "strategy", side: "defendant", stage: null } as const;
+    await postTurn("c1", { text: "Q?", mode: "thorough", document: null, matterId: null, focus }, undefined, fetchMock);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ text: "Q?", mode: "thorough", focus });
+    const file = new File(["x"], "brief.pdf");
+    await postTurn("c1", { text: "Q?", mode: "thorough", document: { name: "brief.pdf", file }, matterId: null, focus }, undefined, fetchMock);
+    const form = (fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as FormData;
+    expect(JSON.parse(form.get("focus") as string)).toEqual(focus);
+  });
 });
 
 describe("removeChatDocument", () => {

@@ -12,8 +12,8 @@
  *     links and focus. It is never decoration. The product logos are the one exception: they
  *     are the brand, drawn in the blue family.
  *  3. Corners are soft and few: 8px for anything you type into or pick (fields, chips, buttons,
- *     rows), 12px for anything that holds things (cards, menus, popovers, dialogs, panels), 16px
- *     for the composer, and full for pills and avatars. Use the rounded-* tokens below, never a
+ *     rows), 12px for anything that holds things (cards, menus, popovers, dialogs, panels), 20px
+ *     for the composer and its quick actions (owner, 2026-12-14), and full for pills and avatars. Use the rounded-* tokens below, never a
  *     pixel value.
  *  4. Flat by default. One hairline (--line, or the `divider` utility) separates things that sit
  *     on the same plane, and never inside a card that already has an edge: there, space or a
@@ -298,9 +298,9 @@
   --radius-sm: 8px; /* Chips, rows, small buttons. */
   --radius-md: 8px; /* Buttons, fields, menu items. */
   --radius-lg: 12px; /* Cards, menus, popovers, dialogs, panels. */
-  --radius-xl: 16px; /* The composer. */
-  --radius-2xl: 16px;
-  --radius-3xl: 16px;
+  --radius-xl: 16px; /* The composer's tabs, and what sits inside its cards. */
+  --radius-2xl: 20px; /* The composer and its quick actions. */
+  --radius-3xl: 24px; /* The integrations overlay. */
 }
 
 /*

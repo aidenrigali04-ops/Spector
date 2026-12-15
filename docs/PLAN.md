@@ -257,6 +257,8 @@ Proposed lineup (names fixed, mapping is a proposal to tune with evals):
 | **Sylis** | Deep research and drafting: memos, briefs | Deep | Claude Opus 5.5, high/xhigh effort | Opposing counsel | Paid |
 | **Anton 3** | Flagship, maximum rigor: filings, high-stakes questions | Deep+ | Claude Opus 5.5, max effort | Opposing counsel ×2, self-consistency (multiple drafts compared), tie-breaker on every disputed claim | Paid (top tier / metered) |
 
+Owner, 2026-12-14: the next models to be released are named **Mike**, **Harvery** and **Sparta**. The composer's model menu lists them as coming soon, and none can be picked; until they ship every answer runs on Auto, at Quick or Thorough. How they map to the profiles above isn't decided.
+
 Rules that never change across models:
 1. **The picker changes speed and depth, never safety.** Every Spector model runs the same verification: code checks + an independent auditor (second family until 2026-12-08; Claude Sonnet since). No model can show an unverified green badge. The auditor is not user-selectable.
 2. **Learn / Work is a separate switch**, not a model. Any model can run in Learn mode.

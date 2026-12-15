@@ -4,6 +4,7 @@ import {
   composerReducer,
   canSend,
   checkCitationsLabel,
+  depthOf,
   INITIAL_COMPOSER,
   initComposer,
   isLongPaste,
@@ -19,6 +20,7 @@ import {
   type ComposerAction,
   type ComposerState,
 } from "./composer-state";
+import type { ComposerTab } from "./composer-tabs";
 
 const reduce = (actions: ComposerAction[], from: ComposerState = INITIAL_COMPOSER) => actions.reduce(composerReducer, from);
 const file = (name: string, size: number, type = "application/pdf") => new File([new Uint8Array(1)], name, { type });
@@ -269,6 +271,14 @@ describe("the mode and the status line", () => {
     );
   });
 
+  it("names the chosen matter, beside a document or on its own", () => {
+    const s = reduce([{ type: "setMatter", matter: { id: "m1", name: "Bellhaven contract dispute", locked: false } }]);
+    expect(statusLine(s, true)).toBe("In context: Bellhaven contract dispute · Quick");
+    expect(statusLine(reduce([{ type: "addFiles", files: [sized("brief.pdf", 2048)] }], s), true)).toBe(
+      "In context: 1 file, Bellhaven contract dispute · Quick",
+    );
+  });
+
   it("never names a model or provider", () => {
     const all = JSON.stringify([statusLine(INITIAL_COMPOSER), SLASH_COMMANDS, ANSWERS_NOT_OPEN_COPY, NEED_DOCUMENT_COPY]);
     expect(all).not.toMatch(/claude|anthropic|openai|gpt|lyxe|fyse|sylis|anton/i);
@@ -393,5 +403,59 @@ describe("with chat on (C4)", () => {
 
   it("/remember is a slash command", () => {
     expect(SLASH_COMMANDS).toContainEqual({ id: "remember", name: "/remember", description: "Remember this for later answers" });
+  });
+});
+
+describe("the tabs", () => {
+  const on = (tab: ComposerTab, over: Partial<ComposerState> = {}): ComposerState => ({
+    ...composerReducer(INITIAL_COMPOSER, { type: "tab", tab }),
+    ...over,
+  });
+  const file = new File(["x"], "brief.pdf");
+
+  it("Research and Strategy ask for their own kind of answer, at Thorough unless changed", () => {
+    expect(submission(on("research", { input: " Is it enforceable? " }), { chatOn: true })).toEqual({
+      kind: "ask",
+      ask: { text: "Is it enforceable?", mode: "thorough", document: null, matterId: null, focus: { kind: "research", jurisdiction: null } },
+    });
+    let s = on("strategy", { input: "We want to settle." });
+    s = composerReducer(s, { type: "options", options: { side: "defendant", deepMode: "quick" } });
+    expect(submission(s, { chatOn: true })).toMatchObject({
+      kind: "ask",
+      ask: { mode: "quick", focus: { kind: "strategy", side: "defendant", stage: null } },
+    });
+  });
+
+  it("a question from Ask has no focus, and keeps the remembered depth", () => {
+    const sub = submission(on("ask", { input: "What is a tort?" }), { chatOn: true });
+    expect(sub).toEqual({ kind: "ask", ask: { text: "What is a tort?", mode: "quick", document: null, matterId: null } });
+  });
+
+  it("Research asks about a long brief instead of checking it, and needs words with a document", () => {
+    const brief = "Smith v. Jones, 123 F.3d 456 (9th Cir. 1997). Roe v. Wade, 410 U.S. 113 (1973).";
+    expect(submission(on("research", { input: brief }), { chatOn: true }).kind).toBe("ask");
+    const attached = composerReducer(on("research"), { type: "addFiles", files: [file] });
+    expect(canSend(attached)).toBe(false);
+    expect(submission(attached, { chatOn: true }).kind).toBe("none");
+  });
+
+  it("Citations checks what is typed or attached, and never asks", () => {
+    const cite = "Roe v. Wade, 410 U.S. 113 (1973)";
+    expect(submission(on("citations", { input: cite }), { chatOn: true })).toEqual({ kind: "check", input: { text: cite, mode: "quick" } });
+    expect(submission(on("citations", { input: "What is a tort?" }), { chatOn: true }).kind).toBe("none");
+    const attached = composerReducer(on("citations", { input: "a note" }), { type: "addFiles", files: [file] });
+    expect(submission(attached, { chatOn: true })).toEqual({ kind: "check", input: { file, mode: "quick" } });
+    expect(typedTextNotSent(attached, true)).toBe(true);
+  });
+
+  it("switching keeps the text and the document, and a sent question goes back to Ask", () => {
+    let s = composerReducer({ ...INITIAL_COMPOSER, input: "Is it timely?" }, { type: "addFiles", files: [file] });
+    s = composerReducer(s, { type: "tab", tab: "strategy" });
+    expect(s.input).toBe("Is it timely?");
+    expect(s.chips).toHaveLength(1);
+    expect(depthOf(s)).toBe("thorough");
+    s = composerReducer(s, { type: "askSent" });
+    expect(s.tab).toBe("ask");
+    expect(depthOf(s)).toBe("quick");
   });
 });

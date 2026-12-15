@@ -65,11 +65,13 @@ describe("the composer's placeholder", () => {
   it("says what the next question is about", () => {
     const base = initComposer("quick");
     expect(composerPlaceholder(base, false)).toBe(PLACEHOLDER);
-    expect(composerPlaceholder(base, true)).toBe(PLACEHOLDER);
+    expect(composerPlaceholder(base, true)).toBe("Ask anything about your matters, clients or the law…");
     const matter = composerReducer(base, { type: "setMatter", matter: { id: "m1", name: "Bellhaven", locked: true } });
     expect(composerPlaceholder(matter, true)).toBe(MATTER_PLACEHOLDER);
     const doc = composerReducer(matter, { type: "attachDocument", document: { name: "brief.pdf", text: "x" } });
     expect(composerPlaceholder(doc, true)).toBe(DOCUMENT_PLACEHOLDER);
+    // Another tab says what it needs, whatever is attached.
+    expect(composerPlaceholder({ ...doc, tab: "research" }, true)).toMatch(/^What should Spector research\?/);
   });
 
   it("shows on the input inside a matter chat", () => {

@@ -5,12 +5,9 @@ import {
   Chip,
   Dialog,
   DialogClose,
-  Menu,
-  MenuContent,
-  MenuRichItem,
-  MenuTrigger,
   FOCUS_RING,
 } from "@/components/ui";
+import type { FilingTarget } from "@/lib/check-filing";
 import type { CheckInput } from "@/lib/check-session";
 import { cn } from "@/lib/cn";
 import {
@@ -18,9 +15,11 @@ import {
   canSend,
   checkCitationsLabel,
   composerReducer,
+  depthOf,
   initComposer,
   isDocumentChip,
   isLongPaste,
+  NOTHING_TO_RESEARCH_COPY,
   NOTHING_TO_SEND_COPY,
   slashMatches,
   statusLine,
@@ -37,10 +36,13 @@ import {
   type SlashCommand,
   type Submission,
 } from "@/lib/composer-state";
+import { isDeepTab, tabInfo } from "@/lib/composer-tabs";
+import { IntegrationsButton } from "@/components/integrations/integrations-overlay";
 import { contextLineText } from "@/components/chat/context-line";
+import { fileProblem } from "@/lib/run-ui";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
-import { ArrowUp, FileUp, MessageSquare, Plus, Square } from "lucide-react";
+import { ArrowUp, FileUp, MessageSquare, Paperclip, Square } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -62,7 +64,10 @@ import {
   type PickerChat,
 } from "./chat-picker";
 import { ContextChips } from "./context-chips";
-import { ModeSelect } from "./mode-select";
+import { MatterPicker } from "./matter-picker";
+import { BAR_CHIP, ModeSelect } from "./mode-select";
+import { ModeTabs, TabOptionPills, tabId } from "./mode-tabs";
+import { DEBRIEF_PROMPT, QuickActions, REVIEW_PROMPT } from "./quick-actions";
 import { optionId, SlashMenu } from "./slash-menu";
 
 const ACCEPT = ".pdf,.docx,.doc,.txt,image/*";
@@ -73,12 +78,18 @@ export const MATTER_PLACEHOLDER = "Ask about this matter…";
 export const DOCUMENT_PLACEHOLDER = "Ask about this document…";
 export const STOP_ANSWER_LABEL = "Stop answering";
 
-/** The input's hint, from what the next question is about: a document first, then the chat's matter. */
+/** The input's hint: the tab's own words; on Ask, what the next question is about, a document first, then the chat's matter. */
 export function composerPlaceholder(state: ComposerState, chatOn: boolean): string {
   if (!chatOn) return PLACEHOLDER;
+  if (state.tab !== "ask") return tabInfo(state.tab).placeholder;
   if (state.chips.some((c) => c.kind !== "matter")) return DOCUMENT_PLACEHOLDER;
   if (state.chips.some((c) => c.kind === "matter")) return MATTER_PLACEHOLDER;
-  return PLACEHOLDER;
+  return tabInfo("ask").placeholder;
+}
+
+/** The send button's words: the tab's, or "Check citations" when what's there would be checked rather than asked. */
+export function sendLabel(state: ComposerState, kind: Submission["kind"]): string {
+  return tabInfo(state.tab === "ask" && kind === "check" ? "citations" : state.tab).send;
 }
 
 export interface ComposerProps {
@@ -103,8 +114,8 @@ export interface ComposerProps {
 }
 
 export interface ComposerChat {
-  /** Sends a question. Resolves true once it is on its way; the input then clears. */
-  onAsk: (ask: ChatAsk) => Promise<boolean>;
+  /** Sends a question, with the matter it is about (its chip). Resolves true once it is on its way; the input then clears. */
+  onAsk: (ask: ChatAsk, matter: { id: string; name: string } | null) => Promise<boolean>;
   /** The check on screen's document, sent with a question when nothing is attached. */
   currentDocument?: { name: string; text: string } | null;
   /** The chat's matter, shown as a chip; `locked` once the chat has a message. */
@@ -143,6 +154,14 @@ export interface ComposerChat {
    * question as `recall`. `chatId`: the chat in view, never offered (null before it exists).
    */
   recall?: { chatId: string | null };
+  /** The member's matters, for "Client" on the first screen. Left out in a chat, whose matter is set from its menu. */
+  matters?: () => Promise<FilingTarget[]>;
+}
+
+/** The matter chip, as a chat is started on it. */
+function chosenMatter(state: ComposerState): { id: string; name: string } | null {
+  const chip = state.chips.find((c) => c.kind === "matter");
+  return chip?.kind === "matter" ? { id: chip.matterId, name: chip.name } : null;
 }
 
 /** The first state with the chat's matter and starting document as chips. */
@@ -189,6 +208,9 @@ export function Composer({
   );
   const [confirmStop, setConfirmStop] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [pickingMatter, setPickingMatter] = useState(false);
+  // "Review document" opened the file picker: its words go in with the file, and not at all if none is chosen.
+  const reviewNext = useRef(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const sending = useRef(false);
@@ -208,6 +230,9 @@ export function Composer({
   const menuOpen = state.menu.open && matches.length > 0;
   const active = matches[Math.min(state.menu.active, matches.length - 1)];
   const sendable = canSend(state) && !starting;
+  // What Send would do, for its words: a brief typed or attached on Ask is checked, not asked.
+  const would = submission(state, { chatOn: chat !== undefined, currentDocument: chat?.currentDocument ?? null });
+  const sendWords = starting ? "Starting…" : sendLabel(state, would.kind);
 
   // The @ picker: where the caret is, an @ whose list Esc closed, the picked chats and a refused pick's notice.
   const [caret, setCaret] = useState<number | null>(null);
@@ -265,7 +290,7 @@ export function Composer({
       sending.current = true;
       const ask = picked.length > 0 ? { ...sub.ask, recall: picked.map((c) => c.id) } : sub.ask;
       try {
-        if (await chat.onAsk(ask)) {
+        if (await chat.onAsk(ask, chosenMatter(state))) {
           dispatch({ type: "askSent" });
           // The picked chats go with that question only.
           setPicked([]);
@@ -287,11 +312,12 @@ export function Composer({
 
   async function sendText(text: string): Promise<boolean> {
     if (!chat || starting || sending.current) return false;
-    const sub = submission({ ...state, input: text }, { chatOn: true, currentDocument: chat.currentDocument ?? null });
+    // A next prompt is a plain question, whichever tab is in front.
+    const sub = submission({ ...state, input: text, tab: "ask" }, { chatOn: true, currentDocument: chat.currentDocument ?? null });
     if (sub.kind !== "ask") return false;
     sending.current = true;
     try {
-      return await chat.onAsk(sub.ask);
+      return await chat.onAsk(sub.ask, chosenMatter(state));
     } finally {
       sending.current = false;
     }
@@ -310,12 +336,31 @@ export function Composer({
 
   function send() {
     if (!sendable) return;
-    void run(
-      submission(state, {
-        chatOn: chat !== undefined,
-        currentDocument: chat?.currentDocument ?? null,
-      }),
-    );
+    // Citations with nothing to check in what was typed: say what it needs, and keep the text.
+    if (would.kind === "none") dispatch({ type: "needDocument" });
+    else void run(would);
+  }
+
+  /** Puts a quick action's words in an empty input, the caret after them; never over what someone has typed. */
+  function startWith(text: string) {
+    dispatch({ type: "tab", tab: "ask" });
+    if (!state.input.trim()) {
+      placeCaret.current = text.length;
+      dispatch({ type: "input", value: text });
+    }
+    focusInput();
+  }
+
+  function reviewDocument() {
+    if (state.chips.some(isDocumentChip)) return startWith(REVIEW_PROMPT);
+    reviewNext.current = true;
+    fileInput.current?.click();
+  }
+
+  function debriefClient() {
+    startWith(DEBRIEF_PROMPT);
+    // The debrief goes on the client's matter: ask which, unless one is chosen. The caret is in the notes after.
+    if (chat?.matters && !chosenMatter(state)) setPickingMatter(true);
   }
 
   function pick(command: SlashCommand) {
@@ -323,8 +368,11 @@ export function Composer({
     focusInput();
     switch (command.id) {
       case "cite-check":
-        if (state.chips.length > 0) void run(submission({ ...state, input: "" }));
-        else dispatch({ type: "needDocument" });
+        if (state.chips.some((c) => c.kind === "file" || c.kind === "paste")) void run(submission({ ...state, input: "", tab: "citations" }));
+        else {
+          if (chat) dispatch({ type: "tab", tab: "citations" });
+          dispatch({ type: "needDocument" });
+        }
         break;
       case "remember":
         // What to remember is typed after the command; the menu stays closed once a space follows it.
@@ -338,6 +386,10 @@ export function Composer({
 
   function addFiles(files: File[]) {
     if (files.length === 0) return;
+    const review = reviewNext.current;
+    reviewNext.current = false;
+    // A refused file leaves the input as it was: the refusal is under it.
+    if (review && files.some((f) => fileProblem(f) === null)) startWith(REVIEW_PROMPT);
     dispatch({ type: "addFiles", files });
     focusInput();
   }
@@ -442,9 +494,21 @@ export function Composer({
     };
   }, []);
 
+  const depth = (
+    <ModeSelect
+      value={depthOf(state)}
+      models={chat !== undefined}
+      onChange={(mode) => {
+        if (isDeepTab(state.tab)) return dispatch({ type: "options", options: { deepMode: mode } });
+        dispatch({ type: "mode", mode });
+        setStoredMode(mode);
+      }}
+    />
+  );
+
   return (
     <>
-      <div className="flex flex-col gap-2" onKeyDown={onComposerKeyDown}>
+      <div className="group/composer flex flex-col gap-2" onKeyDown={onComposerKeyDown}>
         <div className="relative">
           {pickerOpen ? (
             <ChatPickerList
@@ -466,21 +530,44 @@ export function Composer({
             active={state.menu.active}
             onPick={pick}
           />
+          {chat ? (
+            <div className="@container flex items-end justify-between gap-1">
+              <ModeTabs
+                base={id}
+                value={state.tab}
+                onChange={(tab) => dispatch({ type: "tab", tab })}
+                onPointerPick={focusInput}
+              />
+              {depth}
+            </div>
+          ) : null}
           <form
+            id={chat ? `${id}-panel` : undefined}
+            role={chat ? "tabpanel" : undefined}
+            aria-labelledby={chat ? tabId(id, state.tab) : undefined}
             onSubmit={(e) => {
               e.preventDefault();
               send();
             }}
             className={cn(
               // 12px inside on every side; chips, the input text and the control row all start on that edge.
-              // One edge only: the shell's field border and corner, with a soft lift that has no ring of its own.
-              "flex flex-col gap-2 rounded-xl border border-line-strong bg-card p-3 shadow-raise transition-[border-color,box-shadow] duration-[var(--dur)] ease-out",
+              // One edge only: the shell's field border, with a soft lift that has no ring of its own.
+              "flex flex-col gap-2 rounded-2xl border border-line-strong bg-card p-3 shadow-raise transition-[border-color,box-shadow] duration-[var(--dur)] ease-out",
+              // The first tab stands on the box's corner, so that corner is square while it is in front.
+              chat && state.tab === "ask" && "rounded-tl-none",
               // The soft halo outside a --ring edge (3:1) marks focus anywhere in the bar.
               "focus-within:border-ring focus-within:shadow-halo",
               // Forced colours drop the halo: a transparent outline, painted in the system colour, marks focus there.
               "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-solid focus-within:outline-transparent forced-colors:focus-within:outline-[Highlight]",
             )}
           >
+            {chat && (!chat.reads || isDeepTab(state.tab)) ? (
+              <div className="flex min-h-7 flex-wrap items-center gap-2 px-1">
+                {/* In a chat the line is only for the options: the tabs are known by then. */}
+                {chat.reads ? null : <p className="mr-1 text-sm text-muted">{tabInfo(state.tab).description}</p>}
+                <TabOptionPills tab={state.tab} options={state.options} onChange={(options) => dispatch({ type: "options", options })} />
+              </div>
+            ) : null}
             <ContextChips
               chips={state.chips}
               onRemove={(chipId) => {
@@ -542,52 +629,45 @@ export function Composer({
               }
               aria-describedby={statusId}
               // A bare field inside the bar: no box of its own, the shell's field text.
-              className="max-h-[40dvh] min-h-12 w-full resize-none border-0 bg-transparent px-0 py-1 font-sans text-base text-ink outline-none placeholder:text-faint [field-sizing:content]"
+              className="max-h-[40dvh] min-h-12 w-full resize-none border-0 bg-transparent px-1 py-1 font-sans text-base text-ink outline-none placeholder:text-faint [field-sizing:content]"
             />
             <div className="flex items-center gap-2">
-              <Menu>
-                <MenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Add"
-                    className="size-9 rounded-full text-muted hover:text-ink data-[state=open]:bg-surface"
-                  >
-                    <Plus aria-hidden />
-                  </Button>
-                </MenuTrigger>
-                <MenuContent
-                  side="top"
-                  align="start"
-                  sideOffset={8}
-                  collisionPadding={16}
-                  className="w-[300px] max-w-[calc(100vw-2rem)]"
+              {/* Pulled out by the chips' own padding, so their icons start on the text's edge. */}
+              <div className="-ml-2 flex items-center">
+                <button
+                  type="button"
+                  aria-label="Attach a file"
+                  title={FILE_KINDS_COPY}
+                  onClick={() => {
+                    reviewNext.current = false;
+                    fileInput.current?.click();
+                  }}
+                  className={cn(BAR_CHIP, "max-sm:size-9 max-sm:justify-center max-sm:px-0")}
                 >
-                  <MenuRichItem
-                    icon={<FileUp />}
-                    title="Upload a file"
-                    description={FILE_KINDS_COPY}
-                    onSelect={() => fileInput.current?.click()}
+                  <Paperclip aria-hidden className="size-4" />
+                  <span className="max-sm:hidden">Attach</span>
+                </button>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept={ACCEPT}
+                  hidden
+                  onChange={(e) => {
+                    addFiles(Array.from(e.target.files ?? []));
+                    e.target.value = "";
+                  }}
+                />
+                {chat?.matters ? (
+                  <MatterPicker
+                    load={chat.matters}
+                    open={pickingMatter}
+                    onOpenChange={setPickingMatter}
+                    onPick={(m) => dispatch({ type: "setMatter", matter: { id: m.id, name: m.name, locked: false } })}
+                    focusInput={focusInput}
                   />
-                </MenuContent>
-              </Menu>
-              <input
-                ref={fileInput}
-                type="file"
-                accept={ACCEPT}
-                hidden
-                onChange={(e) => {
-                  addFiles(Array.from(e.target.files ?? []));
-                  e.target.value = "";
-                }}
-              />
-              <ModeSelect
-                value={state.mode}
-                onChange={(mode) => {
-                  dispatch({ type: "mode", mode });
-                  setStoredMode(mode);
-                }}
-              />
+                ) : null}
+                {chat ? null : depth}
+              </div>
               <div className="flex-1" />
               {running && canStop ? (
                 <Button
@@ -601,6 +681,8 @@ export function Composer({
                   {stopping ? STOP_ONGOING_LABEL : STOP_LABEL}
                 </Button>
               ) : null}
+              {/* Clear of the send button, so a press on one is never the other. */}
+              {chat ? <IntegrationsButton className="mr-3 sm:mr-4" /> : null}
               {chat?.answering && chat.onStopAnswer ? (
                 <button
                   type="button"
@@ -608,7 +690,7 @@ export function Composer({
                   onClick={chat.onStopAnswer}
                   aria-label={STOP_ANSWER_LABEL}
                   className={cn(
-                    "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-ink text-paper transition-[background-color,transform] duration-[var(--dur-fast)] ease-out select-none hover:bg-ink-2 motion-safe:active:scale-[0.98] [&_svg]:size-3.5 [&_svg]:fill-current",
+                    "tap-target inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-ink text-paper transition-[background-color,transform] duration-[var(--dur-fast)] ease-out select-none hover:bg-ink-2 motion-safe:active:scale-[0.98] [&_svg]:size-3.5 [&_svg]:fill-current",
                     FOCUS_RING,
                   )}
                 >
@@ -618,28 +700,34 @@ export function Composer({
               <button
                 type="submit"
                 className={cn(
-                  // The round send button: 36px, an 18px arrow, a 44px touch target, flat brand fill.
-                  "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-cta text-cta-fg transition-[background-color,transform] duration-[var(--dur-fast)] ease-out select-none hover:bg-cta-hover motion-safe:active:scale-[0.98]",
+                  // The send button: it says what will happen, with the arrow after it. 40px, a 44px touch target.
+                  "tap-target inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-cta pr-3 pl-4 max-[379px]:pl-3 text-base font-semibold whitespace-nowrap text-cta-fg transition-[background-color,transform] duration-[var(--dur-fast)] ease-out select-none hover:bg-cta-hover motion-safe:active:scale-[0.98]",
                   "disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-[18px] [&_svg]:shrink-0",
                   FOCUS_RING,
                   // Nothing to send: a solid muted fill, not a faded primary. The reason is in aria-describedby.
                   !sendable && "bg-surface text-muted hover:bg-surface aria-disabled:opacity-100",
                 )}
-                aria-label={starting ? "Starting the check" : "Send"}
                 aria-disabled={!sendable || undefined}
                 aria-describedby={!canSend(state) ? reasonId : undefined}
               >
+                {/* On the narrowest phones the arrow alone; the words are still read out. */}
+                <span className="max-[379px]:sr-only">{sendWords}</span>
                 <ArrowUp aria-hidden />
               </button>
               )}
               <span id={reasonId} hidden>
-                {NOTHING_TO_SEND_COPY}
+                {isDeepTab(state.tab) ? NOTHING_TO_RESEARCH_COPY : NOTHING_TO_SEND_COPY}
               </span>
             </div>
           </form>
         </div>
 
-        <p id={statusId} data-testid="composer-status" className="px-3 text-xs text-muted">
+        <p
+          id={statusId}
+          data-testid="composer-status"
+          // On the first screen the line is shown once there is something in context: the rest is on the tabs' row.
+          className={cn("px-3 text-xs text-muted", chat && !chat.reads && state.chips.length === 0 && "sr-only")}
+        >
           {chat?.reads ? chatStatusLine(state, chat) : statusLine(state, chat !== undefined)}
         </p>
 
@@ -681,7 +769,9 @@ export function Composer({
           ) : null}
         </div>
 
-        {firstRun && state.chips.length === 0 ? (
+        {firstRun && chat ? (
+          <QuickActions onReview={reviewDocument} onDebrief={debriefClient} onCollectSignature={chat.onStartAgreement} />
+        ) : firstRun && state.chips.length === 0 ? (
           // 16 + the column gap of 8 = 24 between the composer group and the suggestions.
           <ul aria-label="Suggestions" className="mt-4 flex flex-wrap gap-2">
             <li>
@@ -705,11 +795,11 @@ export function Composer({
         {dragging ? (
           <div
             aria-hidden
-            className="pointer-events-none fixed inset-3 z-[60] flex items-center justify-center rounded-lg border-2 border-dashed border-cta bg-paper/90"
+            className="pointer-events-none fixed inset-3 z-[var(--z-toast)] flex items-center justify-center rounded-2xl border-2 border-dashed border-cta bg-paper/90"
           >
             <div className="text-center">
               <FileUp className="mx-auto mb-3 size-8 text-cta-ink" />
-              <p className="text-lg font-medium tracking-headline">Drop to check citations</p>
+              <p className="text-lg font-medium tracking-headline">{!chat || state.tab === "citations" ? "Drop to check citations" : "Drop to attach it"}</p>
               <p className="text-sm text-muted">{FILE_KINDS_COPY}</p>
             </div>
           </div>
@@ -762,5 +852,5 @@ export function chatStatusLine(state: ComposerState, chat: ComposerChat): string
     matter: matter?.name ?? null,
     filedChecks: matter ? (chat.filedChecks ?? 0) : 0,
   });
-  return `${reads.replace(/\.$/, "")} · ${MODE_LABELS[state.mode]}`;
+  return `${reads.replace(/\.$/, "")} · ${MODE_LABELS[depthOf(state)]}`;
 }
