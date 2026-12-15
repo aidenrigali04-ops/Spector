@@ -73,7 +73,7 @@ const recipient = (ag: string, email: string) =>
 const outbox = (ag: string) =>
   db
     .query<{ kind: string; to_name: string; to_email: string; recipient_id: string | null; link_path: string | null; handled_how: string | null }>(
-      "select kind, to_name, to_email, recipient_id, link_path, handled_how from public.agreement_outbox where agreement_id = $1 order by created_at, to_email",
+      "select kind, to_name, to_email, recipient_id, link_path, handled_how from public.agreement_outbox where agreement_id = $1 order by created_at, to_email collate \"C\"",
       [ag],
     )
     .then((r) => r.rows);
