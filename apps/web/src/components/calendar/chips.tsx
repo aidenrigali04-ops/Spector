@@ -1,6 +1,6 @@
 "use client";
 
-import { clockLabel, longDay, timeRange, wallMinutes, zonedParts, type CalendarColor, type CalendarId } from "@spector/core";
+import { addDays, clockLabel, longDay, timeRange, wallMinutes, type CalendarColor, type CalendarId } from "@spector/core";
 import { Check, Lock } from "lucide-react";
 import type { CSSProperties, PointerEvent } from "react";
 import { Checkbox } from "@/components/ui";
@@ -51,6 +51,16 @@ export function standing(event: WeekEvent) {
   };
 }
 
+/** When it is, for a screen reader: in a month nothing else says which day a chip is on. */
+function whenSaid({ timed, startDate, endDate }: DayEntry, timeZone: string): string {
+  const first = longDay(startDate);
+  const last = longDay(addDays(endDate, -1));
+  if (!timed) return first === last ? `all day, ${first}` : `all day, ${first} to ${last}`;
+  if (first === last) return `${timeRange(timed.startsAt, timed.endsAt, timeZone)}, ${first}`;
+  const clock = (at: string) => clockLabel(wallMinutes(new Date(at), timeZone));
+  return `${clock(timed.startsAt)}, ${first} to ${clock(timed.endsAt)}, ${last}`;
+}
+
 export function ItemChip({
   entry,
   timeZone,
@@ -76,7 +86,7 @@ export function ItemChip({
   // One of a day or more is drawn across its days, as an all-day one is.
   const bar = !entry.timed || entry.endDate > nextDay(entry.startDate);
   const time = entry.timed ? clockLabel(wallMinutes(new Date(entry.timed.startsAt), timeZone)) : null;
-  const when = entry.timed ? `${timeRange(entry.timed.startsAt, entry.timed.endsAt, timeZone)}, ${longDay(zonedParts(new Date(entry.timed.startsAt), timeZone).date)}` : "all day";
+  const when = whenSaid(entry, timeZone);
   if (entry.type === "busy") {
     return (
       <button

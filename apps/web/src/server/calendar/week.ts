@@ -343,14 +343,16 @@ export async function calendarWeek(date: string, view: CalendarView = "week"): P
                  when e.all_day then e.start_date < $5::date and e.end_date > $4::date
                  else e.starts_at < $3 and e.ends_at > $2
                end
-               and ($10 or e.kind = 'deadline')
+               -- A year marks its open deadlines alone.
+               and ($10 or (e.kind = 'deadline' and e.done_at is null))
                and ((e.kind <> 'deadline' and e.organizer_id = any($6::uuid[]))
                  or exists (select 1 from public.event_guests g
                    where g.event_id = e.id and g.user_id = any($6::uuid[]) and (g.response <> 'no' or g.user_id = $9 or e.recurrence is not null))
                  or e.matter_id = any($7::uuid[])
                  or ($8 and e.kind = 'deadline' and (e.organizer_id = $9 or e.responsible_id = $9 or e.backup_id = $9
                    or exists (select 1 from public.matter_team t where t.matter_id = e.matter_id and t.user_id = $9))))
-             order by e.all_day desc, e.starts_at, e.start_date, e.id
+             -- Open deadlines first: what's past the limit is left out, and a deadline must never be.
+             order by (e.kind = 'deadline' and e.done_at is null) desc, e.all_day desc, e.starts_at, e.start_date, e.id
              limit ${MAX_EVENTS + 1}`,
             [viewer.firm.id, range.from, range.to, days[0], addDay(days.at(-1)!), organizers, shownMatters, deadlines, viewer.id, whole],
           )

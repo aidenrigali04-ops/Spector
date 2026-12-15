@@ -1,12 +1,13 @@
 "use client";
 
 import { longDay, moveTimed, packAllDay, wallMinutes, zonedParts } from "@spector/core";
+import { Flag } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Popover } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { WeekEvent } from "@/server/calendar/week";
 import { ItemChip, type ItemActions } from "./chips";
-import { dayEntries, entriesOn, nextDay, type DayEntry, type WeekItems } from "./entries";
+import { dayEntries, entriesOn, nextDay, openDeadline, type DayEntry, type WeekItems } from "./entries";
 import { calendarColor } from "./kinds";
 import type { Draft } from "./quick-create";
 
@@ -167,10 +168,12 @@ export function MonthGrid({
         aria-label="Month"
         tabIndex={-1}
         onPointerDownCapture={() => (dragged.current = false)}
-        className={cn("scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto outline-none [scrollbar-gutter:stable]", held?.moved && "cursor-grabbing select-none")}
+        // On a narrow screen the last week ends above Create, which would cover its events.
+        className={cn("scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto outline-none [scrollbar-gutter:stable] max-md:pb-20", held?.moved && "cursor-grabbing select-none")}
       >
         {weeks.map((week) => {
           const { placed, more } = packAllDay(entries, week, rows);
+          const drawn = new Set(placed.map((p) => p.id));
           return (
             <div key={week[0]} className="relative flex flex-1 flex-col border-b border-line last:border-b-0" style={{ minHeight: AROUND + MIN_ROWS * ROW }}>
               {/* Behind the chips: each day, whose empty part starts an event. The c key does it by keyboard. */}
@@ -234,6 +237,7 @@ export function MonthGrid({
                     <More
                       key={`more:${day}`}
                       count={more[day]}
+                      due={entriesOn(entries, day).filter((e) => e.type === "event" && openDeadline(e.event) && !drawn.has(e.id)).length}
                       day={day}
                       entries={entriesOn(entries, day)}
                       timeZone={timeZone}
@@ -275,13 +279,22 @@ function MonthDay({ day, today, inMonth, onPick }: { day: string; today: string;
 /** What a day has no room for: a line that lists the whole day. Opening one of its events closes the list. */
 function More({
   count,
+  due,
   day,
   entries,
   timeZone,
   style,
   onOpenEvent,
   ...on
-}: ItemActions & { count: number; day: string; entries: DayEntry[]; timeZone: string; style: React.CSSProperties }) {
+}: ItemActions & {
+  count: number;
+  /** How many of those are deadlines not yet done: the line shows a flag for them. */
+  due: number;
+  day: string;
+  entries: DayEntry[];
+  timeZone: string;
+  style: React.CSSProperties;
+}) {
   const [open, setOpen] = useState(false);
   const line = useRef<HTMLButtonElement>(null);
   // The card opens beside this line and takes the keyboard, so closing the list doesn't take it back.
@@ -305,9 +318,12 @@ function More({
         <button
           ref={line}
           type="button"
+          data-more
+          aria-label={`${count} more${due ? `, ${due} ${due === 1 ? "deadline" : "deadlines"}` : ""}, ${longDay(day)}`}
           style={style}
-          className="mx-0.5 truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium text-ink-2 outline-none hover:bg-surface-strong focus-visible:ring-2 focus-visible:ring-cta"
+          className="mx-0.5 flex min-w-0 items-center gap-1 truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium text-ink-2 outline-none hover:bg-surface-strong focus-visible:ring-2 focus-visible:ring-cta"
         >
+          {due ? <Flag aria-hidden className="size-3 shrink-0 text-danger" /> : null}
           {count} more
         </button>
       }
@@ -331,7 +347,8 @@ function useRows(body: React.RefObject<HTMLDivElement | null>, weeks: number): n
     const el = body.current;
     if (!el) return;
     const measure = () => {
-      if (el.clientHeight) setRows(Math.max(MIN_ROWS, Math.floor((el.clientHeight / weeks - AROUND) / ROW)));
+      const height = el.clientHeight - (parseFloat(getComputedStyle(el).paddingBottom) || 0);
+      if (height > 0) setRows(Math.max(MIN_ROWS, Math.floor((height / weeks - AROUND) / ROW)));
     };
     measure();
     const seen = new ResizeObserver(measure);

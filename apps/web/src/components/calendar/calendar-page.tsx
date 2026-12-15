@@ -262,27 +262,27 @@ export function CalendarView({
             <ChevronRight />
           </IconButton>
         </div>
-        <h2 className="min-w-0 truncate text-base font-medium text-ink md:text-lg" aria-live="polite">
+        <h2 className="min-w-0 truncate text-base font-medium text-ink max-md:order-last max-md:basis-full md:text-lg" aria-live="polite">
           {viewLabel(at.view, at.date, CALENDAR_WEEK_START)}
         </h2>
         {moving ? <Spinner aria-label="Loading" className="size-4 text-muted" /> : null}
         <div className="ml-auto flex items-center gap-1">
           <ViewMenu view={at.view} phone={phone} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
-        </div>
-        <div className="md:hidden">
-          <Sheet
-            open={sheet}
-            onOpenChange={setSheet}
-            title="Calendars"
-            width={320}
-            trigger={
-              <IconButton label="Calendars" size="sm">
-                <PanelLeft />
-              </IconButton>
-            }
-          >
-            {sheet ? side : null}
-          </Sheet>
+          <div className="md:hidden">
+            <Sheet
+              open={sheet}
+              onOpenChange={setSheet}
+              title="Calendars"
+              width={320}
+              trigger={
+                <IconButton label="Calendars" size="sm">
+                  <PanelLeft />
+                </IconButton>
+              }
+            >
+              {sheet ? side : null}
+            </Sheet>
+          </div>
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
@@ -430,6 +430,15 @@ function GridFrom({
   // The event being made on the grid, and how many have been, so each draft opens a fresh quick create.
   const [draft, setDraft] = useState<{ n: number; draft: Draft } | null>(null);
   const draftBlock = useRef<HTMLDivElement>(null);
+  // What was open belongs to the days it was opened on. Other days may hold the same event, so going back would leave
+  // its card open there, beside nothing, with its keys still working.
+  const place = `${frame.view}:${days[0]}:${days.length}`;
+  const [openedAt, setOpenedAt] = useState(place);
+  if (openedAt !== place) {
+    setOpenedAt(place);
+    setCard(null);
+    setDraft(null);
+  }
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
   const [, startEdit] = useTransition();
   const [question, ask] = useRecurringChoice();
@@ -588,7 +597,8 @@ function GridFrom({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div role="status">
         {data.cut && current ? (
-          <p className="border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">Too many events to show them all. Hide a calendar to see the rest.</p>
+          <p className="border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">{frame.view === "year" ? "Too many deadlines to mark them all. Open a month to see its own." : "Too many events to show them all. Deadlines come first. Hide a calendar to see the rest."}
+          </p>
         ) : null}
         {deadlinesHidden ? (
           <div className="flex items-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">

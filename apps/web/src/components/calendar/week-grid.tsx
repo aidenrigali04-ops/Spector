@@ -305,7 +305,7 @@ export function WeekGrid({
 
       <div
         ref={scroller}
-        className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] max-md:pb-20"
         data-week-hours
         data-view-body
         // Where the keyboard lands when the event it was on is deleted and none is left to go to.

@@ -983,23 +983,24 @@ describe("the other views", () => {
     expect(year.busy).toEqual([]);
   });
 
-  it("reads only deadlines for a year, done ones included", async () => {
+  it("reads only a year's open deadlines", async () => {
     const day = `${Number(today.slice(0, 4)) + 2}-06-15`;
     await put("Lease option notice due", day, { kind: "deadline", allDay: true });
     await put("Annual report due", day, { kind: "deadline", allDay: true, done: true });
     await put("Partner lunch", day);
     const year = await calendarWeek(day, "year");
     expect(year.days).toHaveLength(viewDays("year", day, 0).length);
-    expect(year.events.map((e) => [e.title, e.deadline?.done != null]).sort()).toEqual([
-      ["Annual report due", true],
-      ["Lease option notice due", false],
-    ]);
+    // Done ones aren't marked, so they mustn't take an open one's place among the 2,000.
+    expect(titles(year)).toEqual(["Lease option notice due"]);
     expect([year.busy, year.tasks]).toEqual([[], []]);
   });
 
   it("says when there are more events than it reads", async () => {
     const day = addDays(today, 900);
     const { startsAt, endsAt } = timedAt(day, 10 * 60, 11 * 60, NY);
+    // Due after every call on the day, and still never one of those left out.
+    const due = await put("Notice of appeal due", day, { kind: "deadline" });
+    await q("update public.events set starts_at = starts_at + interval '7 hours', ends_at = ends_at + interval '7 hours' where id = $1", [due]);
     await q(
       `insert into public.events (workspace_id, title, organizer_id, created_by, time_zone, starts_at, ends_at)
        select $1, 'Call ' || n, $2, $2, $3, $4, $5 from generate_series(1, 2001) n`,
@@ -1008,7 +1009,8 @@ describe("the other views", () => {
     const full = await calendarWeek(day, "day");
     expect(full.cut).toBe(true);
     expect(full.events.length).toBeLessThanOrEqual(2000);
-    await q("delete from public.events where title like 'Call %' and length(title) = 8 and starts_at = $1", [startsAt]);
+    expect(titles(full)).toContain("Notice of appeal due");
+    await q("delete from public.events where title like 'Call %' and length(title) <= 8 and starts_at = $1", [startsAt]);
     expect((await calendarWeek(day, "day")).cut).toBe(false);
     await q("delete from public.events where title like 'Call %' and starts_at = $1", [startsAt]);
   });

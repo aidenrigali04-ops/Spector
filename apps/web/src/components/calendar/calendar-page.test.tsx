@@ -564,7 +564,7 @@ describe("deadlines on the week", () => {
       expect(chip(id).querySelector(".lucide-check")).not.toBeNull();
       expect(chip(id).querySelector(".lucide-flag")).toBeNull();
     }
-    expect(chip("d2").getAttribute("aria-label")).toBe("Initial disclosures served, all day, done");
+    expect(chip("d2").getAttribute("aria-label")).toBe("Initial disclosures served, all day, Friday, December 18, done");
     expect(chip("d3").textContent).toContain(", done");
     expect(chip("d1").hasAttribute("data-done")).toBe(false);
     expect(chip("d1").querySelector(".lucide-flag")).not.toBeNull();
@@ -677,7 +677,7 @@ describe("invitations on the week", () => {
     expect(chip("i2").hasAttribute("data-declined")).toBe(true);
     expect(chip("i2").querySelector(".line-through")).not.toBeNull();
     expect(chip("i2").textContent).toContain(", declined");
-    expect(chip("i3").getAttribute("aria-label")).toBe("Bellhaven offsite, all day, not answered");
+    expect(chip("i3").getAttribute("aria-label")).toBe("Bellhaven offsite, all day, Tuesday, December 15, not answered");
     expect(chip("e1").hasAttribute("data-unanswered")).toBe(false);
     expect(chip("e1").hasAttribute("data-declined")).toBe(false);
   });

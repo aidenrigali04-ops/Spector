@@ -231,7 +231,34 @@ describe("coming back from the editor", () => {
 
 it("says when there were more events than it read", async () => {
   await render("week", { on: { cut: true } });
-  expect(document.querySelector("[role='status']")!.textContent).toContain("Too many events to show them all");
+  const said = () => document.querySelector("[role='status']")!.textContent;
+  expect(said()).toBe("Too many events to show them all. Deadlines come first. Hide a calendar to see the rest.");
+  // A year has only deadlines, and hiding their calendar would show none of them.
+  await render("year", { on: { cut: true } });
+  expect(said()).toBe("Too many deadlines to mark them all. Open a month to see its own.");
+});
+
+describe("what's open when the view changes", () => {
+  const on = { events: [anEvent()] };
+  const dialog = () => document.querySelector("[role='dialog']");
+
+  it("closes the card, so going back doesn't leave it open over another view", async () => {
+    await render("day", { on });
+    await click(document.querySelector("[data-calendar-view] [data-event-id='e1']")!);
+    expect(dialog()).not.toBeNull();
+    await render("month", { on });
+    expect(dialog()).toBeNull();
+    await press("Backspace");
+    expect(deleteEvent).not.toHaveBeenCalled();
+  });
+
+  it("closes quick create", async () => {
+    await render("month");
+    await click(document.querySelector("[data-month-day='2026-12-22']")!);
+    expect(document.querySelector("input[aria-label='Title']")).not.toBeNull();
+    await render("day", { date: "2026-12-18" });
+    expect(document.querySelector("input[aria-label='Title']")).toBeNull();
+  });
 });
 
 describe("the keyboard after a delete", () => {

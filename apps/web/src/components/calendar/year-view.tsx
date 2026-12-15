@@ -4,7 +4,7 @@ import { fullDate, monthLabel, type CalendarColor, type CalendarId, type WeekSta
 import { useLayoutEffect, useRef } from "react";
 import { Tip } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { dayEntries, type WeekItems } from "./entries";
+import { dayEntries, openDeadline, type WeekItems } from "./entries";
 import { calendarColor } from "./kinds";
 
 /*
@@ -51,7 +51,7 @@ export function YearView({
   const body = useRef<HTMLDivElement>(null);
   const due = new Map<string, Due>();
   for (const e of items ? dayEntries(items, timeZone) : []) {
-    if (e.type !== "event" || e.event.kind !== "deadline" || e.event.deadline?.done) continue;
+    if (e.type !== "event" || !openDeadline(e.event)) continue;
     const on = due.get(e.startDate);
     if (on) on.titles.push(e.event.title);
     else due.set(e.startDate, { titles: [e.event.title], calendar: e.event.calendar });

@@ -151,6 +151,36 @@ describe("a crowded day", () => {
     return more;
   };
 
+  it("keeps an open deadline in sight on a crowded day, whatever else is on it", () => {
+    const busy = ["a", "b"].map((key) => aBusyBlock("2026-12-16", { key, allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-16", endDate: "2026-12-17" }));
+    month({ busy, events: [allDay("2026-12-15", "2026-12-18", { id: "leave", title: "Leave" }), anEvent(), aDeadline("2026-12-16", "2026-12-17", "Opposition due"), aDeadline("2026-12-16", "2026-12-17", "Served", true)] });
+    expect(place(block("d-Opposition due")!)).toEqual(["4 / span 1", "1"]);
+    expect(block("d-Served")).toBeNull();
+    // What's behind the line has no deadline still open.
+    expect(document.querySelector("[data-more]")!.getAttribute("aria-label")).toMatch(/^\d more, Tuesday, December 15$|^\d more, Wednesday, December 16$/);
+  });
+
+  it("says when a deadline is behind the line", () => {
+    const due = ["One", "Two", "Three", "Four"].map((t) => aDeadline("2026-12-16", "2026-12-17", t));
+    month({ events: due });
+    const more = document.querySelector<HTMLElement>("[data-more]")!;
+    expect([more.textContent, more.getAttribute("aria-label")]).toEqual(["2 more", "2 more, 2 deadlines, Wednesday, December 16"]);
+    expect(more.querySelector("svg")).not.toBeNull();
+  });
+
+  it("says which day an all-day event is on, and the days of one that spans several", () => {
+    month({
+      events: [
+        aDeadline("2026-12-16", "2026-12-17", "Opposition due"),
+        allDay("2026-12-21", "2026-12-24", { id: "trial", title: "Trial" }),
+        anEvent({ id: "trip", title: "Site visit", startsAt: "2026-12-08T14:00:00.000Z", endsAt: "2026-12-10T22:00:00.000Z" }),
+      ],
+    });
+    expect(block("d-Opposition due")!.getAttribute("aria-label")).toBe("Opposition due, all day, Wednesday, December 16");
+    expect(block("trial")!.getAttribute("aria-label")).toBe("Trial, all day, Monday, December 21 to Wednesday, December 23");
+    expect(block("trip")!.getAttribute("aria-label")).toBe("Site visit, 9 AM, Tuesday, December 8 to 5 PM, Thursday, December 10");
+  });
+
   it("shows what fits, all day first and then by the clock, and lists the day behind the rest", async () => {
     month({ events: five });
     expect([...document.querySelectorAll<HTMLElement>("[data-calendar-view] [data-event-id]")].map((b) => b.dataset.eventId)).toEqual(["z", "c"]);

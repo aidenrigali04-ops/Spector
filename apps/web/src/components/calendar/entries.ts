@@ -4,7 +4,8 @@ import { eventKey } from "./occurrence";
 
 /*
  * What's on the calendar as items on days: the row above the hours, a month's days and the schedule's lines are all
- * made of these. An all-day item sorts before a timed one, and timed ones by when they start (`order`).
+ * made of these. An all-day item sorts before a timed one, and timed ones by when they start (`order`). An open
+ * deadline is placed before either (`first`), so a crowded day never hides it behind a colleague's Busy.
  */
 
 /** The events, Busy blocks and tasks on screen. */
@@ -21,6 +22,9 @@ export type DayEntry = AllDayItem &
   };
 
 export const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/** A deadline not yet done. */
+export const openDeadline = (event: WeekEvent) => event.kind === "deadline" && !event.deadline?.done;
 
 type When = Pick<WeekEvent, "allDay" | "startsAt" | "endsAt" | "startDate" | "endDate">;
 
@@ -39,7 +43,7 @@ function daysOf(e: When, timeZone: string): Pick<DayEntry, "startDate" | "endDat
 /** Everything on screen as items on the firm's days, in no order yet. */
 export function dayEntries(items: WeekItems, timeZone: string): DayEntry[] {
   return [
-    ...items.events.map((event): DayEntry => ({ id: `e:${eventKey(event)}`, ...daysOf(event, timeZone), type: "event", event })),
+    ...items.events.map((event): DayEntry => ({ id: `e:${eventKey(event)}`, ...daysOf(event, timeZone), first: openDeadline(event), type: "event", event })),
     ...items.busy.map((busy): DayEntry => ({ id: `b:${busy.key}`, ...daysOf(busy, timeZone), type: "busy", busy })),
     ...items.tasks.map((task): DayEntry => {
       const day = zonedParts(new Date(task.dueAt), timeZone).date;
