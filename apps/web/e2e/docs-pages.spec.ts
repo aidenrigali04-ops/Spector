@@ -28,6 +28,8 @@ import {
 
 const PREFIX = "Pages spec:";
 const MAC = process.platform === "darwin";
+/** To a paragraph's end: on a Mac, End goes to the document's end and ⌃E is the editor's own key for it. */
+const LINE_END = MAC ? "Control+e" : "End";
 const PAGE_H = 1056;
 const TEXT_TOP = 96;
 const TEXT_H = 864;
@@ -112,6 +114,41 @@ const pagesOf = (page: Page) =>
       text: el.innerText,
     };
   });
+
+/** Each page after the first has one gap before it: a block, a line in a paragraph, or a table row. */
+async function expectOneGapAPage(page: Page) {
+  const { gaps, sheets } = await pagesOf(page);
+  expect(gaps.length).toBe(sheets - 1);
+}
+
+/** Every line of text, the copied header rows' included, is inside a page's text: none on the desk or in a margin. */
+async function expectNoStrayLines(page: Page) {
+  const stray = await page.evaluate(
+    ({ top, height }) => {
+      const sheets = [...document.querySelectorAll("[data-doc-sheet] > [data-page]")].map((el) =>
+        el.getBoundingClientRect(),
+      );
+      const root = document.querySelector('[aria-label="Document text"]')!;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      const out: string[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.trim()) continue;
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) {
+          if (r.height < 1) continue;
+          const inside = sheets.some(
+            (s) => r.top >= s.top + top - 1 && r.bottom <= s.top + top + height + 1,
+          );
+          if (!inside) out.push(`${node.textContent.slice(0, 24)} at ${Math.round(r.top)}`);
+        }
+      }
+      return out;
+    },
+    { top: TEXT_TOP, height: TEXT_H },
+  );
+  expect(stray).toEqual([]);
+}
 
 /** The caret's line on the screen. */
 const caretTop = (page: Page) =>
@@ -471,6 +508,148 @@ test.describe("real pages, as Dana Okafor", () => {
     await zoom.click();
     await page.getByRole("menu").getByRole("menuitemradio", { name: "100%", exact: true }).click();
     await expect(zoom).toHaveAccessibleName("Zoom: 100%");
+  });
+
+  test("pages that start inside paragraphs, from page 3 on, stay right when typed on, undone and reopened", async ({
+    page,
+  }) => {
+    // Thirty 7-line paragraphs: most pages start inside one, and the first turns on opening start
+    // again from such a page.
+    const id = await make(
+      "lines",
+      doc(...Array.from({ length: 30 }, (_, i) => lined(`P${i + 1}`, 7))),
+    );
+    await openDocument(page, id);
+    const first = await pagesOf(page);
+    expect(first.sheets).toBeGreaterThanOrEqual(6);
+    await expectOneGapAPage(page);
+    await expectNoStrayLines(page);
+
+    // The first page from the 4th on whose page before starts inside a paragraph: typed on there, the
+    // layout starts again from that page, at its line.
+    const target = await page.evaluate(() => {
+      const gaps = [...document.querySelectorAll('[aria-label="Document text"] [data-page-gap]')];
+      for (let j = 3; j <= gaps.length; j++)
+        if (gaps[j - 2]?.parentElement?.tagName === "P") return j;
+      return -1;
+    });
+    expect(target).toBeGreaterThanOrEqual(3);
+    const sheet = await rect(sheets(page).nth(target));
+    await page.evaluate((y) => {
+      const desk = document.querySelector<HTMLElement>("[data-doc-desk]")!;
+      desk.scrollTop += y - desk.getBoundingClientRect().top - 200;
+    }, sheet.top);
+    const at = await rect(sheets(page).nth(target));
+    const left = (await rect(body(page))).left;
+    await page.mouse.click(left + 560, at.top + TEXT_TOP + LINE * 2.5);
+    await expect(body(page)).toBeFocused();
+    expect(await pageAt(page, (await caretTop(page)) + 2)).toBe(target);
+    // Long enough to wrap its line: every page after it moves by a line.
+    await page.keyboard.type(
+      " and the words typed here run on past the end of the line, onto one more",
+      {
+        delay: 10,
+      },
+    );
+    await laidOut(page);
+    const typed = await pagesOf(page);
+    expect(typed.gaps).not.toEqual(first.gaps);
+    await expectOneGapAPage(page);
+    await expectNoStrayLines(page);
+
+    // Undone, the pages are as they were; redone, as typed.
+    for (let i = 0; i < 5; i++) await page.keyboard.press("ControlOrMeta+z");
+    await laidOut(page);
+    expect(await pagesOf(page)).toEqual(first);
+    for (let i = 0; i < 5; i++) await page.keyboard.press(MAC ? "Meta+Shift+z" : "Control+y");
+    await laidOut(page);
+    expect(await pagesOf(page)).toEqual(typed);
+    await expectNoStrayLines(page);
+    // The pages the same text gets when it's opened.
+    await expect(status(page)).toHaveText("Saved");
+    await openDocument(page, id);
+    expect(await pagesOf(page)).toEqual(typed);
+  });
+
+  test("a table across three pages keeps its header copies and pages right when its rows and header change", async ({
+    page,
+  }) => {
+    const rows = [
+      ["Item", "Due", "Fee"],
+      ...Array.from({ length: 75 }, (_, i) => [`Report ${i + 1}`, `Day ${(i + 1) * 30}`, "$4,500"]),
+    ];
+    const table: TestDocContent = {
+      type: "table",
+      content: rows.map((cells, r) => ({
+        type: "tableRow",
+        content: cells.map((value) => ({
+          type: r === 0 ? "tableHeader" : "tableCell",
+          content: [para(value)],
+        })),
+      })),
+    };
+    const id = await make("long table", doc(...filler(10), table, ...filler(10, "After")));
+    await openDocument(page, id);
+    const grid = body(page).locator("table");
+    const copies = grid.locator("tr[data-page-clone]");
+    const rowGaps = await grid.locator("tr[data-page-gap]").count();
+    expect(rowGaps).toBeGreaterThanOrEqual(3);
+    await expect(copies).toHaveCount(rowGaps);
+    await expectOneGapAPage(page);
+    await expectNoStrayLines(page);
+
+    // A row on the third page or later gets a line longer: the rows after it move down.
+    const pageOf = async (locator: Locator) => pageAt(page, (await rect(locator)).top + 2);
+    const cells = grid.locator("tr:not([data-page-gap]):not([data-page-clone]) td");
+    let cell = -1;
+    for (let r = 40; r < 75 && cell < 0; r++)
+      if ((await pageOf(cells.nth(r * 3))) >= 2) cell = r * 3;
+    expect(cell).toBeGreaterThan(0);
+    const report = cells.nth(cell).locator("p");
+    await centre(report);
+    await report.click();
+    await page.keyboard.press(LINE_END);
+    await page.keyboard.type(
+      " delivered with its appendices, schedules and the signed certificate",
+      {
+        delay: 5,
+      },
+    );
+    await laidOut(page);
+    await expectOneGapAPage(page);
+    await expectNoStrayLines(page);
+    await expect(copies).toHaveCount(await grid.locator("tr[data-page-gap]").count());
+    const typed = await pagesOf(page);
+    await expect(status(page)).toHaveText("Saved");
+    await openDocument(page, id);
+    expect(await pagesOf(page)).toEqual(typed);
+
+    // The header changes, as tall: every copy of it changes too.
+    const header = grid.locator("th").first().locator("p");
+    await centre(header);
+    await header.click();
+    await page.keyboard.press(LINE_END);
+    await page.keyboard.type(" name", { delay: 10 });
+    await laidOut(page);
+    for (const text of await copies.allTextContents())
+      expect(text).toMatch(/^Item name\s*Due\s*Fee$/);
+    // Then taller, by a line: every copy as tall, and every page's text still inside it.
+    await page.keyboard.type(" and its full description as the schedule lists it", { delay: 5 });
+    await laidOut(page);
+    const height =
+      (await rect(grid.locator("tr").first())).bottom -
+      (await rect(grid.locator("tr").first())).top;
+    for (const copy of await copies.all()) {
+      const r = await rect(copy);
+      expect(Math.abs(r.bottom - r.top - height)).toBeLessThan(1);
+      expect(await copy.textContent()).toContain("its full description");
+    }
+    await expectOneGapAPage(page);
+    await expectNoStrayLines(page);
+    const retitled = await pagesOf(page);
+    await expect(status(page)).toHaveText("Saved");
+    await openDocument(page, id);
+    expect(await pagesOf(page)).toEqual(retitled);
   });
 
   test("Pageless and a narrow window have no pages or gaps", async ({ page }) => {
