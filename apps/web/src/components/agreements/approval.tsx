@@ -210,9 +210,12 @@ export function AskApproval({
 /** Where a draft's approval stands, above the agreement, with what the reader can do about it. */
 export function ApprovalBanner({
   agreement: a,
+  problem = null,
   timeZone,
 }: {
   agreement: AgreementDetail;
+  /** The first thing that still stops it going out, approved or not. */
+  problem?: string | null;
   timeZone: string;
 }) {
   const x = a.approval;
@@ -283,11 +286,12 @@ export function ApprovalBanner({
     );
   }
   return (
-    <Callout tone="ok" title={`Approved by ${approver}`}>
+    <Callout tone={problem ? "warn" : "ok"} title={`Approved by ${approver}`}>
       <p>
         {decided ? `${decided[0]!.toUpperCase()}${decided.slice(1)}. ` : ""}
-        {a.canSend ? "Ready to send as it is." : "A lawyer can send it as it is."} Changing it asks
-        again.
+        {problem
+          ? `It can't go out yet: ${problem} Changing it asks again.`
+          : `${a.canSend ? "Ready to send as it is." : "A lawyer can send it as it is."} Changing it asks again.`}
       </p>
       {x.decision_note ? <p className="mt-1 break-words">“{x.decision_note}”</p> : null}
     </Callout>

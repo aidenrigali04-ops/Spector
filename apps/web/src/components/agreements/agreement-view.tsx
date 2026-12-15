@@ -11,6 +11,7 @@ import {
   inPersonText,
   missingVariables,
   money,
+  sendProblems,
   signingSteps,
   stepNumbers,
   variablesIn,
@@ -32,6 +33,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
+import { scrollWithin } from "@/lib/scroll-within";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
@@ -98,12 +100,12 @@ export function AgreementView({
   );
   const [panel, setPanel] = useState<Panel>(!draft ? "recipients" : saved.missing.length > 0 ? "variables" : "fields");
   const roleLabels = useMemo(() => Object.fromEntries(a.fields.map((f) => [f.role, roleName(f.role)])), [a.fields]);
-  const steps = useMemo(() => signingSteps(a, reader, new Date(now), timeZone), [a, reader, now, timeZone]);
+  // What still stops a draft going out, as Send says it: an approval doesn't make it ready.
+  const problems = useMemo(() => (draft ? sendProblems(a) : []), [draft, a]);
+  const steps = useMemo(() => signingSteps({ ...a, unready: problems.length > 0 }, reader, new Date(now), timeZone), [a, problems, reader, now, timeZone]);
   // The firm's own view numbers each signature box with its signer's step; Preview, what they'll see, doesn't.
-  const numbered = useMemo(() => {
-    const numbers = stepNumbers(steps);
-    return a.recipients.map((r) => ({ ...r, step: numbers[r.id] }));
-  }, [a.recipients, steps]);
+  const numbers = useMemo(() => stepNumbers(steps), [steps]);
+  const numbered = useMemo(() => a.recipients.map((r) => ({ ...r, step: numbers[r.id] })), [a.recipients, numbers]);
   const facts = useMemo(() => ({ variables: a.variables, recipients: numbered, roleLabels }), [a.variables, numbered, roleLabels]);
   const colors = useMemo(() => Object.fromEntries(a.recipients.map((r) => [r.id, r.color])), [a.recipients]);
   const parties = useMemo(() => partiesOf(a, doc), [a, doc]);
@@ -111,8 +113,8 @@ export function AgreementView({
   const waiting = useMemo(() => saved.outbox.filter((m) => m.link_path && !m.handled_at && m.kind !== "completed"), [saved.outbox]);
   const [sending, setSending] = useState(false);
   const [passing, setPassing] = useState(justSigned && waiting.length > 0);
-  // The signers a step of its progress just pointed to, in Recipients.
-  const [pointed, setPointed] = useState<string[]>([]);
+  // The signers a step of its progress just pointed to, in Recipients (none yet: where they're added).
+  const [pointed, setPointed] = useState<string[] | null>(null);
   const { change, flush, settle } = saves;
   const { notify } = useShell();
   const router = useRouter();
@@ -249,7 +251,7 @@ export function AgreementView({
           ) : null}
           {draft && a.approval.status !== null ? (
             <div className="mx-auto mb-3 max-w-[816px]">
-              <ApprovalBanner agreement={a} timeZone={timeZone} />
+              <ApprovalBanner agreement={a} problem={problems[0] ?? null} timeZone={timeZone} />
             </div>
           ) : null}
           <article
@@ -293,7 +295,10 @@ export function AgreementView({
           <Warnings agreement={a} timeZone={timeZone} onFill={() => setPanel("variables")} />
           <Tabs<Panel>
             value={panel}
-            onValueChange={setPanel}
+            onValueChange={(next) => {
+              setPanel(next);
+              setPointed(null);
+            }}
             aria-label="Panels"
             className="flex min-h-0 flex-1 flex-col [&>[role=tablist]]:px-4"
             tabs={[
@@ -310,7 +315,7 @@ export function AgreementView({
                 </TabPanel>
               ) : null}
               <TabPanel value="recipients">
-                <Recipients agreement={a} timeZone={timeZone} pointed={pointed} />
+                <Recipients agreement={a} numbers={numbers} timeZone={timeZone} pointed={pointed} />
               </TabPanel>
               <TabPanel value="variables">
                 <Variables agreement={a} />
@@ -375,9 +380,18 @@ function SignNow({ me, size = "md" }: { me: NonNullable<AgreementDetail["me"]>; 
 function SaveState({ status }: { status: BodySaveStatus }) {
   const trouble = status === "error" || status === "stale" || status === "locked";
   return (
-    <span role="status" aria-live="polite" className={clsx("inline-flex items-center gap-1 text-xs", trouble ? "text-warn" : "text-muted")}>
+    <span role="status" aria-live="polite" className={clsx("inline-flex shrink-0 items-center gap-1 text-xs whitespace-nowrap", trouble ? "text-warn" : "text-muted")}>
       {trouble ? <CloudOff aria-hidden className="size-3.5" /> : null}
-      {status === "stale" ? "Not saved" : status === "locked" ? "Not saved" : SAVE_LABEL[status]}
+      {status === "error" ? (
+        <>
+          <span className="sm:hidden">Not saved</span>
+          <span className="max-sm:hidden">{SAVE_LABEL.error}</span>
+        </>
+      ) : trouble ? (
+        "Not saved"
+      ) : (
+        SAVE_LABEL[status]
+      )}
     </span>
   );
 }
@@ -545,16 +559,34 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
   );
 }
 
-function Recipients({ agreement: a, timeZone, pointed }: { agreement: AgreementDetail; timeZone: string; pointed: string[] }) {
+function Recipients({
+  agreement: a,
+  numbers,
+  timeZone,
+  pointed,
+}: {
+  agreement: AgreementDetail;
+  /** Each signer's step, as the progress strip and their signature box number it. */
+  numbers: Record<string, number>;
+  timeZone: string;
+  pointed: string[] | null;
+}) {
   const router = useRouter();
   const { notify } = useShell();
   const draft = a.status === "draft";
   const people = useRef<HTMLOListElement>(null);
-  // Pointed to from the progress strip: brought into view and lit for a moment.
+  const add = useRef<HTMLDivElement>(null);
+  // Pointed to from the progress strip: brought into view and lit for a moment. With nobody to show, where to add one.
   useEffect(() => {
-    const rows = [...(people.current?.children ?? [])].filter((li) => pointed.includes((li as HTMLElement).dataset.recipient ?? ""));
+    if (!pointed) return;
+    if (pointed.length === 0) {
+      scrollWithin(add.current, { block: "center" });
+      add.current?.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
+      return;
+    }
+    const rows = [...(people.current?.querySelectorAll<HTMLElement>("[data-recipient]") ?? [])].filter((li) => pointed.includes(li.dataset.recipient!));
     if (rows.length === 0) return;
-    rows[0]!.scrollIntoView({ block: "nearest" });
+    scrollWithin(rows[0], { block: "nearest" });
     for (const li of rows) li.setAttribute("data-pointed", "");
     const off = () => rows.forEach((li) => li.removeAttribute("data-pointed"));
     const timer = setTimeout(off, 1600);
@@ -617,7 +649,11 @@ function Recipients({ agreement: a, timeZone, pointed }: { agreement: AgreementD
           const c = RECIPIENT_COLORS[r.color % RECIPIENT_COLORS.length]!;
           return (
             <li key={r.id} data-recipient={r.id} className="flex items-start gap-3 rounded-md border border-line p-3 transition-colors duration-[var(--dur-fast)] data-pointed:bg-cta-soft" style={{ borderLeft: `3px solid ${c.edge}` }}>
-              {a.signing_order ? <span className="mt-1 w-4 text-xs text-muted tabular-nums">{draft ? i + 1 : r.signing_order}</span> : null}
+              {a.signing_order ? (
+                <span className="mt-1 w-4 text-xs text-muted tabular-nums" title={numbers[r.id] ? `Step ${numbers[r.id]}` : undefined}>
+                  {numbers[r.id]}
+                </span>
+              ) : null}
               <RecipientDot r={r} />
               <div className="min-w-0 flex-1">
                 <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-ink">
@@ -635,7 +671,7 @@ function Recipients({ agreement: a, timeZone, pointed }: { agreement: AgreementD
                 {r.access_code || (!r.in_app && r.role !== "cc") ? (
                   <AccessCode agreementId={a.id} recipient={r} editable={canSetAccessCode(a, r)} removable={r.access_code && canRemoveAccessCode(a)} />
                 ) : null}
-                {r.in_app && draft ? <p className="mt-1 text-xs text-muted">Signs in Spector</p> : null}
+                {r.in_app && draft ? <p className="mt-1 text-xs text-muted">{r.role === "approver" ? "Approves" : "Signs"} in Spector</p> : null}
                 {!draft && r.in_app && r.turn ? (
                   // Someone at the firm, whose turn it is: nothing to pass on. Their own turn is a button; anyone
                   // else's, a note (a colleague's own link is shown to no one else).
@@ -643,7 +679,7 @@ function Recipients({ agreement: a, timeZone, pointed }: { agreement: AgreementD
                     {r.id === a.me?.recipient_id && a.me.turn ? <SignNow me={a.me} size="xs" /> : null}
                     <p className="flex items-center gap-1 text-xs font-medium text-accent">
                       <PenLine aria-hidden className="size-3" />
-                      Signs in Spector
+                      {r.role === "approver" ? "Approves" : "Signs"} in Spector
                     </p>
                   </div>
                 ) : !r.in_app && link(r.id) ? (
@@ -706,14 +742,16 @@ function Recipients({ agreement: a, timeZone, pointed }: { agreement: AgreementD
         </Callout>
       ) : null}
       {draft ? (
-        adding ? (
-          <AddRecipient agreement={a} roles={unassigned} onDone={() => setAdding(false)} />
-        ) : (
-          <Button variant="secondary" className="self-start" onClick={() => setAdding(true)}>
-            <Plus aria-hidden />
-            Add recipient
-          </Button>
-        )
+        <div ref={add}>
+          {adding ? (
+            <AddRecipient agreement={a} roles={unassigned} onDone={() => setAdding(false)} />
+          ) : (
+            <Button variant="secondary" onClick={() => setAdding(true)}>
+              <Plus aria-hidden />
+              Add recipient
+            </Button>
+          )}
+        </div>
       ) : null}
       {a.fields.length > 0 ? (
         <section aria-label="Fields" className="mt-2">

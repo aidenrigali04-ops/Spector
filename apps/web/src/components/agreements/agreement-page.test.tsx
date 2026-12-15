@@ -1,0 +1,165 @@
+// @vitest-environment jsdom
+import { markupToDoc } from "@spector/core/agreements";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui";
+import type { AgreementDetail, OutboxMessage } from "@/server/agreements/queries";
+
+/*
+ * A sent agreement's page as the firm reads it: what its header says it's filed under, what a step of its progress
+ * opens, and the copies to pass on. Drafts load the editor, which has its own tests.
+ */
+
+vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ agreementAction: vi.fn(), approvalStateFor: vi.fn(), markOutboxHandled: vi.fn(), saveAgreementBody: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("next/dynamic", () => ({ default: () => () => null }));
+
+const { AgreementView } = await import("./agreement-view");
+const { ShellContext } = await import("../shell/shell-context");
+
+const NOW = "2026-12-14T15:00:00Z";
+const person = (id: string, name: string, over: object = {}) => ({
+  id,
+  name,
+  email: `${id}@example.com`,
+  role: "signer",
+  status: "sent",
+  color: 0,
+  signing_order: 1,
+  role_key: id,
+  person_id: null,
+  viewed_at: null,
+  completed_at: null,
+  decline_reason: null,
+  in_app: false,
+  turn: false,
+  access_code: false,
+  ...over,
+});
+const copy = (id: string, to_name: string, link_path: string | null) =>
+  ({ id, agreement_id: "a1", agreement_title: "Engagement letter", client_name: "Bellhaven", recipient_id: id, kind: "completed", to_name, to_email: `${id}@example.com`, subject: "Signed", body: "Signed.", link_path, created_at: NOW, handled_at: null, handled_how: null, handled_by_name: null }) as OutboxMessage;
+
+const agreement = (over: object = {}) =>
+  ({
+    id: "a1",
+    title: "Engagement letter",
+    status: "sent",
+    client_id: "c1",
+    client_name: "Bellhaven Marine Supply",
+    matter_id: "m1",
+    matter_number: "2026-0107",
+    matter_title: "Harbor lease",
+    owner_id: "u-dana",
+    owner_name: "Dana Okafor",
+    value_cents: 500_000,
+    currency: "USD",
+    template_name: "Engagement letter",
+    sent_at: "2026-12-12T15:00:00Z",
+    expires_at: "2027-01-11T15:00:00Z",
+    completed_at: null,
+    voided_at: null,
+    deleted_at: null,
+    signing_order: true,
+    content: markupToDoc("# Engagement letter\n\n[[signature:marcus]]"),
+    variables: {},
+    body_version: "v1",
+    recipients: [person("marcus", "Marcus Hale"), person("lena", "Lena Ortiz", { signing_order: 2, status: "pending", color: 1 })],
+    me: null,
+    approval: { status: null, approver_id: null, approver_name: null, requested_at: null, decided_at: null, current: false, approver_can_decide: false },
+    approvers: [],
+    events: [],
+    values: [],
+    outbox: [],
+    missing: [],
+    usedVariables: [],
+    fields: [],
+    exclusions: [],
+    canSend: true,
+    ...over,
+  }) as unknown as AgreementDetail;
+
+let host: HTMLDivElement;
+let root: Root;
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
+beforeEach(() => {
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.innerHTML = "";
+});
+
+const show = (a: AgreementDetail) =>
+  act(() =>
+    root.render(
+      <ShellContext.Provider value={{ notify: vi.fn() } as never}>
+        <TooltipProvider>
+          <AgreementView agreement={a} reader={{ id: "u-dana" }} now={NOW} timeZone="America/New_York" />
+        </TooltipProvider>
+      </ShellContext.Provider>,
+    ),
+  );
+const button = (text: string) => [...document.querySelectorAll<HTMLElement>("button, [role=tab]")].find((b) => b.textContent?.includes(text))!;
+const tab = (name: string) => act(() => button(name).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+const lit = () => [...document.querySelectorAll<HTMLElement>("[data-pointed]")].map((li) => li.dataset.recipient);
+
+describe("an agreement's page", () => {
+  it("says what it's filed under, with its value and expiry while it's open", () => {
+    show(agreement());
+    const line = host.querySelector("header p")!;
+    expect(line.textContent).toBe("Bellhaven Marine Supply · 2026-0107 Harbor lease · $5,000 · expires Jan 11, 2027 · from Engagement letter");
+    expect([...line.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/clients/c1", "/matters/m1"]);
+    show(agreement({ status: "voided", voided_at: NOW, matter_id: null }));
+    expect(host.querySelector("header p")!.textContent).not.toContain("expires");
+  });
+
+  it("lights a step's signer in Recipients, once: coming back to the tab doesn't do it again", () => {
+    show(agreement());
+    tab("Variables");
+    act(() => button("Lena signs").click());
+    expect(lit()).toEqual(["lena"]);
+    tab("Variables");
+    tab("Recipients");
+    expect(document.querySelector("[data-recipient]")).not.toBeNull();
+    expect(lit()).toEqual([]);
+  });
+
+  it("numbers a signer the same in the list as in the steps", () => {
+    show(agreement());
+    expect([...document.querySelectorAll("[data-recipient] [title^=Step]")].map((n) => n.textContent)).toEqual(["2", "3"]);
+  });
+
+  it("hands each copy over: a signer's by link, and for someone only copied in, the copy made for outside the firm", async () => {
+    const signed = { status: "signed", completed_at: NOW };
+    show(
+      agreement({
+        status: "completed",
+        completed_at: NOW,
+        recipients: [person("marcus", "Marcus Hale", signed), person("lena", "Lena Ortiz", { role: "cc", role_key: null, signing_order: 2 })],
+        outbox: [copy("marcus", "Marcus Hale", "/sign/t1"), copy("lena", "Lena Ortiz", null)],
+      }),
+    );
+    const step = button("2 copies to pass on");
+    step.focus();
+    act(() => step.click());
+    const dialog = document.querySelector("[role=dialog]")!;
+    expect(dialog.textContent).toContain("Pass the signed copy on");
+    const rows = [...dialog.querySelectorAll("li")];
+    expect(rows[0]!.querySelector("a")).toBeNull();
+    expect(rows[1]!.querySelector("a")!.getAttribute("href")).toBe("/agreements/a1/certificate?for=outside");
+    // And the keyboard goes back to the step it was opened from.
+    act(() => [...dialog.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Done")!.click());
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.activeElement).toBe(step);
+  });
+});

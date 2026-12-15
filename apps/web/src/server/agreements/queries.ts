@@ -1156,6 +1156,8 @@ export interface SignedCopy {
   /** The text and values as they were sent: what was signed, whatever the agreement holds now. */
   sent: { content: PMDoc; variables: VariableValues };
   firm: string;
+  /** For someone outside the firm: who signed and when, without how the firm handled it. */
+  outside: boolean;
 }
 
 /** An agreement as it went out, with everything its certificate shows; null when it hasn't been sent or can't be seen. */
@@ -1164,5 +1166,41 @@ export async function signedCopyOn(q: Queryable, reader: AgreementReader, id: st
   if (!agreement || agreement.status === "draft") return null;
   const sent = await row<{ sent_content: SignedCopy["sent"] | null }>(q, "select sent_content from public.agreements where id = $1", [id]);
   if (!sent?.sent_content) return null;
-  return { agreement, sent: sent.sent_content, firm: reader.firm.name };
+  return { agreement, sent: sent.sent_content, firm: reader.firm.name, outside: false };
+}
+
+/**
+ * A completed agreement's signed copy for someone outside the firm, as their signing link would show it
+ * (agreement_for_signing): its signers, and an approver on the other side. The firm's own approver, whoever else was
+ * copied in, the matter, and the trail (every void, change and reminder, with its reasons) stay the firm's.
+ */
+export async function outsideCopyOn(q: Queryable, reader: AgreementReader, id: string): Promise<SignedCopy | null> {
+  const copy = await signedCopyOn(q, reader, id);
+  if (copy?.agreement.status !== "completed") return null;
+  const firm = await rows<{ email: string }>(
+    q,
+    `select lower(p.email) as email from public.workspace_members m join public.profiles p on p.id = m.user_id
+      where m.workspace_id = $1 and p.email is not null`,
+    [reader.firm.id],
+  );
+  const inFirm = new Set(firm.map((m) => m.email));
+  const a = copy.agreement;
+  const recipients = a.recipients.filter((r) => r.role === "signer" || (r.role === "approver" && !inFirm.has(r.email.toLowerCase())));
+  const named = new Set(recipients.map((r) => r.id));
+  return {
+    ...copy,
+    outside: true,
+    agreement: {
+      ...a,
+      matter_id: null,
+      matter_number: null,
+      matter_title: null,
+      recipients,
+      values: a.values.filter((v) => named.has(v.recipient_id)),
+      // The fingerprint of the text as sent is read from the last of these; nothing else of the trail goes.
+      events: a.events.filter((e) => e.kind === "completed").slice(-1),
+      outbox: [],
+      approvers: [],
+    },
+  };
 }

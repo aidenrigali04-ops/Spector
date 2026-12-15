@@ -69,8 +69,8 @@ describe("a draft's steps", () => {
       "Draft | You're editing it | current",
       "You sign | First to sign | todo",
       "Marcus signs | Gets the link after you | todo",
-      "Filed to Clients | Bellhaven Marine Supply | todo",
-      "Copies sent | To Marcus and Lena | todo",
+      "Files to Clients | Bellhaven Marine Supply | todo",
+      "Copies go out | To Marcus and Lena | todo",
     ]);
     expect(stepNow(steps(agreement()))).toBe(1);
   });
@@ -84,7 +84,7 @@ describe("a draft's steps", () => {
     expect(read(agreement({ recipients: [] }))).toEqual([
       "Draft | You're editing it | current",
       "Who signs? | Add them in Recipients | todo",
-      "Filed to Clients | Bellhaven Marine Supply | todo",
+      "Files to Clients | Bellhaven Marine Supply | todo",
     ]);
     // Someone copied in signs nothing.
     expect(step(agreement({ recipients: [lena()] }), "sign")?.tone).toBe("warn");
@@ -99,11 +99,23 @@ describe("a draft's steps", () => {
     expect(step(three, "sign:1")?.names).toBe("Dana Okafor, Marcus Hale and Ana Ruiz");
   });
 
-  it("word an approver's part as approving, and write names in full when first names are shared", () => {
+  it("word an approver's part as approving, and tell apart two people who share a first name", () => {
     const a = agreement({ me: null, recipients: [party("m1", "Marcus Hale", { role: "approver" }), party("m2", "Marcus Lee", { signing_order: 2 })] });
-    expect(read(a).slice(1, 3)).toEqual(["Marcus Hale approves | First to approve | todo", "Marcus Lee signs | Gets the link after Marcus Hale | todo"]);
+    expect(read(a).slice(1, 3)).toEqual(["Marcus H. approves | First to approve | todo", "Marcus L. signs | Gets the link after Marcus H. | todo"]);
+    const closer = agreement({ me: null, recipients: [party("m1", "Marcus Hale"), party("m2", "Marcus Hall", { signing_order: 2 })] });
+    expect(read(closer).slice(1, 3)).toEqual(["Marcus Hale signs | First to sign | todo", "Marcus Hall signs | Gets the link after Marcus Hale | todo"]);
     const mixed = agreement({ signing_order: false, recipients: [dana(), marcus({ role: "approver" })] });
     expect(step(mixed, "sign:0")?.label).toBe("You and Marcus sign or approve");
+  });
+
+  it("promise a link only where everyone in a place gets one", () => {
+    const a = agreement({ recipients: [marcus({ signing_order: 1 }), dana({ signing_order: 2 }), party("ana", "Ana Ruiz", { signing_order: 2 })] });
+    expect(read(a)[2]).toBe("You and Ana sign | After Marcus | todo");
+  });
+
+  it("call people by a title or an organisation's whole name, not by its first word", () => {
+    const a = agreement({ me: null, recipients: [party("e", "Dr. Elaine Marsh"), party("t", "The Smith Family Trust", { signing_order: 2 }), party("h", "Harbor Supply Co.", { signing_order: 3 })] });
+    expect(steps(a).slice(1, 4).map((s) => s.label)).toEqual(["Dr. Marsh signs", "The Smith Family Trust signs", "Harbor Supply Co. signs"]);
   });
 
   it("has no copies to send when everyone is at the firm", () => {
@@ -141,6 +153,16 @@ describe("its approval to send", () => {
     expect(step(sent({ approval: { ...given, current: false } }), "approval")).toMatchObject({ label: "Priya approved", detail: "1h ago", state: "done" });
   });
 
+  it("isn't ready to send, whoever approved it, while something still stops it going", () => {
+    const given = priya({ status: "approved", current: true, decided_at: hours(-1) });
+    expect(step(agreement({ approval: given, unready: true }), "approval")).toMatchObject({ label: "Priya approved", detail: "Not ready to send yet", tone: "warn", state: "current" });
+  });
+
+  it("tells the approver from a signer with the same first name, and one asked since the page was read", () => {
+    const a = agreement({ approval: priya({ status: "pending", approver_name: "Marcus Lee", requested_at: hours(0.5) }) });
+    expect(read(a).slice(1, 4)).toEqual(["Marcus L. approves | Asked just now | current", "You sign | First to sign | todo", "Marcus H. signs | Gets the link after you | todo"]);
+  });
+
   it("isn't a step of an agreement sent without one", () => {
     expect(step(sent({ approval: priya({ status: "changes" }) }), "approval")).toBeUndefined();
   });
@@ -173,6 +195,8 @@ describe("out for signature", () => {
   it("never asks to pass a link to someone at the firm", () => {
     const a = sent({ me: null, recipients: [dana({ status: "sent" }), marcus()], outbox: [request("dana", "Dana Okafor", null)] });
     expect(step(a, "sign:1")).toMatchObject({ label: "Dana signs", detail: "Signs in Spector", tone: "blue" });
+    const approver = sent({ me: null, recipients: [dana({ status: "sent", role: "approver" }), marcus()] });
+    expect(step(approver, "sign:1")).toMatchObject({ label: "Dana approves", detail: "Approves in Spector" });
   });
 
   it("counts those who have signed when several sign together", () => {
@@ -221,8 +245,8 @@ describe("how it ended", () => {
       "You signed | Yesterday | done",
       "Marcus declined | 2h ago | stopped",
       "Ana signs | It didn't get this far | skipped",
-      "Filed to Clients | Bellhaven Marine Supply | skipped",
-      "Copies sent | To Marcus and Ana | skipped",
+      "Not filed to Clients | Bellhaven Marine Supply | skipped",
+      "No copies sent | To Marcus and Ana | skipped",
     ]);
     expect(stepNow(steps(a))).toBe(3);
     expect(step(a, "sign:2")?.tone).toBe("danger");

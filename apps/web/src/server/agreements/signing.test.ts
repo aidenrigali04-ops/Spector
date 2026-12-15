@@ -487,4 +487,43 @@ describe("after sending", () => {
     expect(copy!.sent.variables["Fee.Retainer"]).toBe("$5,000");
     expect(copy!.agreement.events.find((e) => e.kind === "completed")?.details.sent_hash).toMatch(/^[0-9a-f]{64}$/);
   });
+
+  it("has a copy for people outside the firm: who signed, and nothing of how the firm handled it", async () => {
+    const id = await readyDraft({ ordered: false });
+    const { asViewer } = await import("../sql");
+    const { outsideCopyOn } = await import("./queries");
+    await agreementAction("send_agreement", { agreement_id: id });
+    expect(await asViewer((q, v) => outsideCopyOn(q, v, id))).toBeNull();
+    // Taken back with a reason of the firm's own, then sent again with a colleague approving and someone copied in.
+    await agreementAction("void_agreement", { agreement_id: id, reason: "Marcus may be insolvent." });
+    await agreementAction("revert_agreement", { agreement_id: id });
+    await agreementAction("add_agreement_recipient", { agreement_id: id, name: "Dana Okafor", email: people.dana.email, role: "approver" });
+    await agreementAction("add_agreement_recipient", { agreement_id: id, name: "Rosa Counsel", email: "rosa@example.com", role: "approver" });
+    await agreementAction("add_agreement_recipient", { agreement_id: id, name: "Lena Ortiz", email: "lena@example.com", role: "cc" });
+    await agreementAction("send_agreement", { agreement_id: id });
+    const sign = async (token: string) => {
+      const view = (await signingView(token))!;
+      expect(await finishSigning(token, view.me.role_key ? fill(view.agreement.content, view.me.role_key) : {}, true)).toMatchObject({ ok: true });
+    };
+    for (const name of ["Marcus Hale", "Rosa Counsel"]) await sign(tokenOf((await detail(id)).outbox.find((m) => m.to_name === name && m.link_path)!.link_path));
+    for (const who of ["sam", "dana"] as const) {
+      as(who);
+      const mine = (await runAgreementAction("get_my_signing_link", { agreement_id: id })) as { data: { link_path: string } };
+      await sign(tokenOf(mine.data.link_path));
+    }
+    as("sam");
+    expect((await detail(id)).status).toBe("completed");
+
+    const copy = (await asViewer((q, v) => outsideCopyOn(q, v, id)))!;
+    expect(copy.outside).toBe(true);
+    expect(copy.agreement.recipients.map((r) => r.name).sort()).toEqual(["Marcus Hale", "Rosa Counsel", "Sam Reyes"]);
+    const { latestRound } = await import("@/components/agreements/signed-copy");
+    expect(latestRound(copy.agreement).sentHash).toMatch(/^[0-9a-f]{64}$/);
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { SignedCopy } = await import("@/components/agreements/signed-copy");
+    const page = renderToStaticMarkup(createElement(SignedCopy, { copy, timeZone: "America/New_York" }));
+    expect(page).toContain("Marcus Hale");
+    for (const inside of ["insolvent", "Lena", people.dana.email, "marcus.hale@example.com", "203.0.113.5", "Trail", "Sent again"]) expect(page).not.toContain(inside);
+  });
 });

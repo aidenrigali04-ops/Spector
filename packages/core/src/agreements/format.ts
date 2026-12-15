@@ -33,6 +33,18 @@ export function ago(iso: string, now: Date = new Date(), timeZone = "UTC"): stri
   return dateText(at, now, timeZone);
 }
 
+/** A name that isn't one person's: a firm, a trust, an agency. */
+const ORGANISATION = /^the\s|,|\b(llc|llp|pllc|lp|inc|incorporated|corp|corporation|co|company|ltd|limited|trust|estate|bank|group|partners|association|foundation)\.?$/i;
+const HONORIFIC = /^(mr|mrs|ms|miss|mx|dr|prof|hon|judge|justice|rev|fr|sir|dame)\.?$/i;
+
+/** What someone is called where there's only room for a word: "Marcus", "Dr. Marsh"; an organisation, in full. */
+export function shortName(name: string): string {
+  const whole = name.trim();
+  const words = whole.split(/\s+/);
+  if (words.length < 2 || ORGANISATION.test(whole)) return whole;
+  return HONORIFIC.test(words[0]!) ? `${words[0]} ${words.at(-1)}` : words[0]!;
+}
+
 /** "in 3 days", "in 5h", "tomorrow", for a time ahead (an expiry). */
 export function until(iso: string, now: Date = new Date(), timeZone = "UTC"): string {
   const at = new Date(iso);

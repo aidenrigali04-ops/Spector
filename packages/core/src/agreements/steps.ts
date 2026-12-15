@@ -4,7 +4,7 @@
  * every bar, chip and number that shows how far it has gone, so they can't disagree.
  */
 import { expiresSoon } from "./desk";
-import { ago, until } from "./format";
+import { ago, shortName, until } from "./format";
 import type { AgreementStatus, RecipientRole, RecipientStatus } from "./status";
 
 export type StepKind = "draft" | "approval" | "sign" | "filed" | "copies";
@@ -63,11 +63,11 @@ export interface StepsAgreement {
     current: boolean;
     approver_can_decide: boolean;
   };
+  /** A draft that can't go out yet, whoever approved it: something in `sendProblems`. */
+  unready?: boolean;
   /** The messages the firm passes on, newest first. */
   outbox: { kind: string; recipient_id: string | null; to_name: string; handled_at: string | null }[];
 }
-
-const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /** "just now" and "yesterday" inside a line; a date keeps its capital. */
 const inLine = (when: string) => when.replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
@@ -77,16 +77,19 @@ const finished = (r: { status: RecipientStatus }) => r.status === "signed" || r.
 const list = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 export function signingSteps(a: StepsAgreement, reader: { id: string }, now: Date, timeZone = "UTC"): SigningStep[] {
-  const when = (iso: string | null) => (iso ? inLine(ago(iso, now, timeZone)) : null);
-  const sentence = (iso: string | null) => (iso ? ago(iso, now, timeZone) : "");
+  // Something read after the page was (a colleague just asked for approval) is "just now", never still to come.
+  const sentence = (iso: string | null) => (iso ? ago(iso, new Date(Math.max(now.getTime(), new Date(iso).getTime())), timeZone) : "");
+  const when = (iso: string | null) => (iso ? inLine(sentence(iso)) : null);
   const draft = a.status === "draft";
   const out = a.status === "sent" || a.status === "viewed";
   const ended = a.status === "declined" || a.status === "expired" || a.status === "voided";
   const x = a.approval;
 
-  // First names, unless two people on it share one: then both are written in full.
-  const firsts = a.recipients.map((r) => first(r.name).toLowerCase());
-  const short = (name: string) => (firsts.filter((f) => f === first(name).toLowerCase()).length > 1 ? name : first(name));
+  // First names; "Marcus H." and "Marcus L." when two people on it share one, in full when that's the same too.
+  const everyone = [...new Set([...a.recipients.map((r) => r.name.trim()), ...(x.approver_name ? [x.approver_name.trim()] : [])])];
+  const initialled = (name: string) => `${shortName(name)} ${name.trim().split(/\s+/).at(-1)!.charAt(0)}.`;
+  const alone = (name: string, as: (n: string) => string) => everyone.filter((n) => as(n).toLowerCase() === as(name).toLowerCase()).length < 2;
+  const short = (name: string) => (alone(name, shortName) ? shortName(name) : alone(name, initialled) ? initialled(name) : name.trim());
   const isMe = (r: StepsRecipient) => r.id === a.me?.recipient_id;
   const called = (r: StepsRecipient) => (isMe(r) ? "you" : short(r.name));
   const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -117,7 +120,7 @@ export function signingSteps(a: StepsAgreement, reader: { id: string }, now: Dat
               : a.owner_id === reader.id
                 ? "You're editing it"
                 : a.owner_name
-                  ? `${first(a.owner_name)}'s draft`
+                  ? `${shortName(a.owner_name)}'s draft`
                   : "Not sent yet",
     names: null,
     state: draft && !asked && !ready ? "current" : "done",
@@ -128,7 +131,7 @@ export function signingSteps(a: StepsAgreement, reader: { id: string }, now: Dat
   // ── Its approval to send: only once someone was asked; nobody asked, it sends without one ──
   if (x.status !== null && (draft || x.status === "approved")) {
     const you = x.approver_id === reader.id;
-    const who = you ? "You" : x.approver_name ? first(x.approver_name) : "A lawyer";
+    const who = you ? "You" : x.approver_name ? short(x.approver_name) : "A lawyer";
     const given = x.status === "approved" && !changed;
     steps.push({
       key: "approval",
@@ -137,7 +140,9 @@ export function signingSteps(a: StepsAgreement, reader: { id: string }, now: Dat
       detail: !draft
         ? sentence(x.decided_at)
         : ready
-          ? "Ready to send"
+          ? a.unready
+            ? "Not ready to send yet"
+            : "Ready to send"
           : asked
             ? !x.approver_can_decide
               ? "Can't approve it any more"
@@ -150,7 +155,7 @@ export function signingSteps(a: StepsAgreement, reader: { id: string }, now: Dat
       names: x.approver_name,
       // Approved and not sent yet, it stays the step it's on: the next thing is to send it.
       state: !draft ? "done" : asked || ready ? "current" : "todo",
-      tone: given ? "ok" : asked ? (x.approver_can_decide ? "blue" : "warn") : "neutral",
+      tone: given ? (ready && a.unready ? "warn" : "ok") : asked ? (x.approver_can_decide ? "blue" : "warn") : "neutral",
       recipients: [],
     });
   }
@@ -221,7 +226,7 @@ export function signingSteps(a: StepsAgreement, reader: { id: string }, now: Dat
         detail = links === 1 ? "Link to pass on" : `${links} links to pass on`;
         tone = "warn";
       } else if (signedSoFar > 0) detail = `${signedSoFar} of ${g.length} ${past}`;
-      else if (only) detail = only.status === "viewed" ? `Opened ${when(only.viewed_at) ?? "it"}` : only.in_app ? "Signs in Spector" : "Hasn't opened it yet";
+      else if (only) detail = only.status === "viewed" ? `Opened ${when(only.viewed_at) ?? "it"}` : only.in_app ? `${capital(verb)}s in Spector` : "Hasn't opened it yet";
       else {
         const opened = g.filter((r) => r.status === "viewed").length;
         detail = opened > 0 ? `${opened} of ${g.length} opened it` : "Nobody has opened it yet";
@@ -231,7 +236,7 @@ export function signingSteps(a: StepsAgreement, reader: { id: string }, now: Dat
       const before = groups[i - 1];
       if (before) {
         const whom = before.length > 2 ? `all ${before.length}` : before.length === 2 ? "both" : called(before[0]!);
-        detail = `${g.every((r) => r.in_app) ? "After" : only ? "Gets the link after" : "Get the links after"} ${whom}`;
+        detail = `${g.some((r) => r.in_app) ? "After" : only ? "Gets the link after" : "Get the links after"} ${whom}`;
       } else if (only) detail = groups.length > 1 ? `First to ${verb}` : "Once it's sent";
       else detail = a.signing_order ? "At the same time" : "In any order";
     }
@@ -244,7 +249,7 @@ export function signingSteps(a: StepsAgreement, reader: { id: string }, now: Dat
   steps.push({
     key: "filed",
     kind: "filed",
-    label: "Filed to Clients",
+    label: complete ? "Filed to Clients" : ended ? "Not filed to Clients" : "Files to Clients",
     detail: a.client_name,
     names: null,
     state: complete ? "done" : later,
@@ -260,7 +265,7 @@ export function signingSteps(a: StepsAgreement, reader: { id: string }, now: Dat
     steps.push({
       key: "copies",
       kind: "copies",
-      label: waiting.length > 0 ? (waiting.length === 1 ? "Copy to pass on" : `${waiting.length} copies to pass on`) : outside.length === 1 ? "Copy sent" : "Copies sent",
+      label: copiesLabel(complete ? "done" : later, waiting.length, outside.length),
       detail: `To ${to.length > 2 ? `${to.length} people` : to.map(short).join(" and ")}`,
       names: list(to),
       state: complete ? (waiting.length > 0 ? "current" : "done") : later,
@@ -269,6 +274,14 @@ export function signingSteps(a: StepsAgreement, reader: { id: string }, now: Dat
     });
   }
   return steps;
+}
+
+/** What's said of the copies: only once they've gone does it say so. */
+function copiesLabel(state: StepState, waiting: number, outside: number): string {
+  if (state === "skipped") return "No copies sent";
+  if (state === "todo") return outside === 1 ? "Copy goes out" : "Copies go out";
+  if (waiting > 0) return waiting === 1 ? "Copy to pass on" : `${waiting} copies to pass on`;
+  return outside === 1 ? "Copy sent" : "Copies sent";
 }
 
 /** Which step an agreement is on, from 1: where it is or ended, else the last (all of them are done). */
