@@ -42,7 +42,9 @@ export function propositionSupportCheck(params: {
     };
   }
 
-  const verdict = (tiebreak ?? audit).verdict;
+  // The reviewer whose verdict stands also gives its reason and supporting words.
+  const decider = tiebreak ?? audit;
+  const verdict = decider.verdict;
   const performedBy = tiebreak ? "tiebreaker_model" : "auditor_model";
 
   if (verdict === "unsupported" || verdict === "contradicted") {
@@ -52,12 +54,12 @@ export function propositionSupportCheck(params: {
       performedBy,
       reason:
         verdict === "contradicted"
-          ? `The cited source says the opposite: ${audit.reason}`
-          : `The cited source does not support this: ${audit.reason}`,
+          ? `The cited source says the opposite: ${decider.reason}`
+          : `The cited source does not support this: ${decider.reason}`,
     };
   }
 
-  const quote = audit.supportingQuote.trim();
+  const quote = decider.supportingQuote.trim();
   const passage = citedPassageIds
     .map((id) => ledger.get(id))
     .find((p) => p && quote.length > 0 && quoteAppearsIn(p.text, quote));
@@ -76,7 +78,7 @@ export function propositionSupportCheck(params: {
       ...base,
       outcome: "warn",
       performedBy,
-      reason: `Partly supported: ${audit.reason}`,
+      reason: `Partly supported: ${decider.reason}`,
       evidencePassageId: passage.id,
       evidenceText: quote,
     };
