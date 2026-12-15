@@ -85,6 +85,8 @@ export interface AllDayItem {
   startDate: string;
   /** Exclusive, as in iCalendar: an item on Dec 11 alone ends Dec 12. */
   endDate: string;
+  /** Where it goes among its day's items: one without it (all day) first, then by it (when a timed one starts). */
+  order?: string;
 }
 
 export interface AllDayPlaced {
@@ -107,12 +109,12 @@ export function packAllDay(items: AllDayItem[], days: string[], rows = 3): { pla
     .map((i) => {
       const start = i.startDate <= first ? 0 : days.indexOf(i.startDate);
       const end = i.endDate >= afterLast ? days.length : days.indexOf(i.endDate);
-      return { id: i.id, start, span: end - start };
+      return { id: i.id, start, span: end - start, order: i.order ?? "" };
     })
-    .sort((a, b) => a.start - b.start || b.span - a.span || a.id.localeCompare(b.id));
+    .sort((a, b) => a.start - b.start || b.span - a.span || (a.order < b.order ? -1 : a.order > b.order ? 1 : 0) || a.id.localeCompare(b.id));
 
   const taken: boolean[][] = [];
-  const packed = spans.map((s) => {
+  const packed = spans.map(({ order: _, ...s }) => {
     let row = 0;
     while (Array.from({ length: s.span }, (_, k) => taken[row]?.[s.start + k]).some(Boolean)) row += 1;
     taken[row] ??= [];

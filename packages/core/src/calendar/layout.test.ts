@@ -111,4 +111,10 @@ describe("the all-day row", () => {
       more: {},
     });
   });
+
+  it("puts a day's all-day items first, then timed ones by when they start, whatever their ids", () => {
+    const day = (id: string, order?: string) => ({ ...item(id, "2026-12-10", "2026-12-11"), ...(order ? { order } : {}) });
+    const { placed } = packAllDay([day("a", "2026-12-10T20:00:00.000Z"), day("z"), day("b", "2026-12-10T14:00:00.000Z")], days);
+    expect(placed.map((p) => p.id)).toEqual(["z", "b", "a"]);
+  });
 });
