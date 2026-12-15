@@ -27,6 +27,7 @@ export function NewAgreementDialog({
   templates,
   initialTemplate,
   initialClient,
+  initialMatter,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -34,6 +35,8 @@ export function NewAgreementDialog({
   initialTemplate: AgreementTemplate | null;
   /** Started from a client's record: filed under it. */
   initialClient?: PickedClient | null;
+  /** Started from a matter's record: filed on it (its client is `initialClient`). */
+  initialMatter?: string | null;
 }) {
   const [template, setTemplate] = useState<AgreementTemplate | null>(initialTemplate);
   const [shownFor, setShownFor] = useState(open);
@@ -54,6 +57,7 @@ export function NewAgreementDialog({
           key={template.id}
           template={template}
           initialClient={initialClient ?? null}
+          initialMatter={initialMatter ?? null}
           onBack={() => setTemplate(null)}
         />
       ) : (
@@ -155,10 +159,12 @@ type Fetched = { for: string; data: ClientForAgreement | null };
 function Filing({
   template,
   initialClient,
+  initialMatter,
   onBack,
 }: {
   template: AgreementTemplate;
   initialClient: PickedClient | null;
+  initialMatter: string | null;
   onBack: () => void;
 }) {
   const router = useRouter();
@@ -181,13 +187,14 @@ function Filing({
       setFetched({ for: id, data });
       if (!data) return;
       const open = data.matters.filter((m) => !m.closed);
-      setMatter(open.length === 1 ? open[0]!.id : NO_MATTER);
+      // The matter it was started from, while it's this client's; else the client's one open matter.
+      setMatter(data.matters.some((m) => m.id === initialMatter) ? initialMatter! : open.length === 1 ? open[0]!.id : NO_MATTER);
       setContact(data.people[0]?.id ?? "");
     });
     return () => {
       live = false;
     };
-  }, [client]);
+  }, [client, initialMatter]);
 
   const loaded = !client ? "idle" : fetched?.for !== client.id ? "loading" : fetched.data ? "ready" : "failed";
   const data = loaded === "ready" ? fetched!.data : null;

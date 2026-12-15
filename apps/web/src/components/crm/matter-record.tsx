@@ -13,6 +13,7 @@ import type { RecordCustom } from "@/server/crm/record-custom";
 import type { RecordRef } from "@/server/crm/timeline";
 import { tabTitle } from "@/lib/title";
 import { MatterRecords } from "../records/matter-records";
+import { RecordAgreements } from "../agreements/record-agreements";
 import { RecordDocuments } from "../docs/record-documents";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
@@ -446,6 +447,7 @@ function Connected({
       </Section>
 
       <RecordDocuments kind="matter" id={matterId} />
+      <RecordAgreements kind="matter" id={matterId} />
     </>
   );
 }

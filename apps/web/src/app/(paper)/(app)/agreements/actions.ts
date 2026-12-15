@@ -3,7 +3,14 @@
 import { AGREEMENT_ACTIONS, CLAUSE_CATEGORIES, MAX_BODY_BYTES, type AgreementActionName, type ClauseCategory } from "@spector/core/agreements";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
-import { clientForAgreementOn, markOutboxHandledOn, saveAgreementBodyOn, type ClientForAgreement } from "@/server/agreements/queries";
+import {
+  clientForAgreementOn,
+  listAgreementTemplatesOn,
+  markOutboxHandledOn,
+  saveAgreementBodyOn,
+  type AgreementTemplate,
+  type ClientForAgreement,
+} from "@/server/agreements/queries";
 import { createClauseOn, duplicateClauseOn, listClausesOn, saveTemplateBodyOn, updateClauseOn, type Clause } from "@/server/agreements/library";
 import { refusalOf, runAgreementAction, type ActionResult } from "@/server/agreements/run";
 import { asViewer } from "@/server/sql";
@@ -26,6 +33,17 @@ export async function clientForAgreement(clientId: string): Promise<ClientForAgr
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't read a client for a new agreement", err);
+    return null;
+  }
+}
+
+/** The firm's templates, for New agreement started from a client's or a matter's record; none when they can't be read. */
+export async function templatesForNewAgreement(): Promise<AgreementTemplate[] | null> {
+  try {
+    return await asViewer((q, viewer) => listAgreementTemplatesOn(q, viewer));
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[spector] Couldn't read the templates for a new agreement", err);
     return null;
   }
 }

@@ -132,11 +132,12 @@ describe("e-sign exclusions", () => {
 describe("the home's address", () => {
   it("round-trips, writing only what differs from the defaults", () => {
     const client = "5eed0000-0000-4000-8000-0000000c11e1";
-    const q = parseAgreementsQuery(new URLSearchParams(`status=viewed&q=lease&owner=me&client=${client}&sort=value`));
-    expect(q).toEqual({ status: "viewed", q: "lease", owner: "me", client, sort: "value" });
-    expect(agreementsHref(q)).toBe(`/agreements?status=viewed&q=lease&owner=me&client=${client}&sort=value`);
+    const matter = "5eed0000-0000-4000-8000-0000000a7701";
+    const q = parseAgreementsQuery(new URLSearchParams(`status=viewed&q=lease&owner=me&client=${client}&matter=${matter}&sort=value`));
+    expect(q).toEqual({ status: "viewed", q: "lease", owner: "me", client, matter, sort: "value" });
+    expect(agreementsHref(q)).toBe(`/agreements?status=viewed&q=lease&owner=me&client=${client}&matter=${matter}&sort=value`);
     expect(agreementsHref({})).toBe("/agreements");
-    expect(parseAgreementsQuery(new URLSearchParams("status=signed&sort=x&client=nope"))).toMatchObject({ status: "all", sort: "activity", client: null });
+    expect(parseAgreementsQuery(new URLSearchParams("status=signed&sort=x&client=nope&matter=nope"))).toMatchObject({ status: "all", sort: "activity", client: null, matter: null });
   });
 });
 
