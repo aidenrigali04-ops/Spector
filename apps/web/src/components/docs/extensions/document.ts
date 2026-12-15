@@ -47,7 +47,7 @@ export const HEADER_FOOTER_SETTINGS: ReadonlySet<string> = new Set<DocAttribute>
 /** The parts of prosemirror-view's own view of the top node that keepTextOnSettings uses. */
 interface TopNodeView {
   node: ProseMirrorNode;
-  damage?: number;
+  damage: number;
   update: (...args: [ProseMirrorNode, unknown, unknown, EditorView, number]) => boolean;
   updateInner: (...args: [ProseMirrorNode, unknown, unknown, EditorView, number]) => void;
   keepsText?: true;
@@ -58,12 +58,18 @@ const STRUCTURE_DAMAGE = 4;
 
 /**
  * The top node's view takes a node whose settings changed, its blocks' DOM kept. Only where the view
- * is as this was written for: otherwise ProseMirror redraws, as it would anyway.
+ * is as this was written for, its mark of damage included (without it a text that must be redrawn
+ * would be kept): otherwise ProseMirror redraws, as it would anyway.
  */
 export function keepTextOnSettings(view: EditorView): boolean {
   const top = (view as unknown as { docView?: Partial<TopNodeView> }).docView;
   if (!top || top.keepsText) return Boolean(top);
-  if (typeof top.update !== "function" || typeof top.updateInner !== "function" || !top.node)
+  if (
+    !top.node ||
+    typeof top.damage !== "number" ||
+    typeof top.update !== "function" ||
+    typeof top.updateInner !== "function"
+  )
     return false;
   const update = top.update;
   const desc = top as TopNodeView;
@@ -72,7 +78,7 @@ export function keepTextOnSettings(view: EditorView): boolean {
       pos === -1 &&
       node.type === this.node.type &&
       !node.sameMarkup(this.node) &&
-      !((this.damage ?? 0) & STRUCTURE_DAMAGE)
+      !(this.damage & STRUCTURE_DAMAGE)
     ) {
       this.updateInner(node, outer, inner, editorView, pos);
       return true;

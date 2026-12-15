@@ -19,7 +19,7 @@ import {
   runFromHeaderKeys,
   type DocUi,
 } from "./commands";
-import { DocumentAttributes, setDocAttribute } from "./extensions/document";
+import { DocumentAttributes, keepTextOnSettings, setDocAttribute } from "./extensions/document";
 import {
   FROM_DOCUMENT,
   headersOf,
@@ -114,6 +114,18 @@ describe("the document's settings", () => {
     expect(main.view.dom.textContent).toBe("One!Two");
     main.commands.undo();
     expect(main.view.dom.textContent).toBe("OneTwo");
+  });
+
+  it("leave the text to ProseMirror's own redraw where its view isn't the one this knows", () => {
+    const view = (parts: object) => {
+      const docView = { node: {}, update: () => false, updateInner: () => undefined, ...parts };
+      const kept = keepTextOnSettings({ docView } as unknown as Editor["view"]);
+      return { kept, own: Object.hasOwn(docView, "keepsText") };
+    };
+    expect(view({ damage: 0 })).toEqual({ kept: true, own: true });
+    // Its mark of what must be redrawn under another name: without it, a stale text would be kept.
+    expect(view({ dirty: 0 })).toEqual({ kept: false, own: false });
+    expect(view({ damage: 0, updateInner: undefined })).toEqual({ kept: false, own: false });
   });
 });
 
