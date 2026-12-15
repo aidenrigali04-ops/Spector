@@ -6,8 +6,9 @@ import { firmMembers } from "./members";
 /*
  * What happened with a client, a person or a matter, as one list, newest first, a page at a time:
  * notes, calls, meetings, finished tasks, the email threads filed from your mailbox (on a client or a
- * matter), a matter's moves between stages (on the matter and its client), and merges (on both
- * records). Read as the signed-in person, through `public.timeline`, so the firm's rules apply.
+ * matter), a matter's moves between stages (on the matter and its client), merges (on both records),
+ * and agreements once everyone has signed them (on the client, the matter and the people who signed).
+ * Read as the signed-in person, through `public.timeline`, so the firm's rules apply.
  */
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -92,10 +93,22 @@ export type TimelineItem =
       other: { object: "client" | "person"; id: string; name: string };
       /** What moved to the kept record, by kind: matters, people, activities and so on. */
       moved: Record<string, number>;
+    })
+  | (Happened & {
+      kind: "agreement";
+      /** Who sent it. */
+      by: string | null;
+      title: string;
+      /** Everyone who signed or approved it, in the order they did. */
+      signers: string[];
+      valueCents: number | null;
+      currency: string;
+      /** The signed copy's fingerprint. */
+      hash: string | null;
     });
 
 export type TimelineKind = TimelineItem["kind"];
-export const TIMELINE_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task", "stage"];
+export const TIMELINE_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task", "stage", "agreement"];
 /** What people did, as against what happened to a matter: the last of these is a record's last activity. */
 export const ACTIVITY_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task"];
 
@@ -150,7 +163,7 @@ interface Cursor {
   key: string;
 }
 
-const KEY = /^(?:(?:note|call|meeting|task|email):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|stage:\d{19})$/i;
+const KEY = /^(?:(?:note|call|meeting|task|email|agreement):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|stage:\d{19})$/i;
 
 /** A page's place, opaque to the browser: where the last item it showed sits. */
 export function encodeCursor(cursor: Cursor): string {
@@ -257,6 +270,17 @@ function toItem(target: RecordRef, row: Row, names: ReadonlyMap<string, string>,
         // Only two clients or two people merge, so the other record is of the timeline's own kind.
         other: { object: target.object === "person" ? "person" : "client", id: (data.other_id as string) ?? row.id, name: (data.other_name as string | null) ?? "another record" },
         moved: (data.moved as Record<string, number> | null) ?? {},
+      };
+    case "agreement":
+      return {
+        ...base,
+        kind: "agreement",
+        by: row.by_name,
+        title: row.title ?? "",
+        signers: (data.signers as string[] | undefined) ?? [],
+        valueCents: (data.value_cents as number | null) ?? null,
+        currency: (data.currency as string | undefined) ?? "USD",
+        hash: (data.hash as string | null) ?? null,
       };
     default:
       return { ...base, kind: "task", by: row.by_name, title: row.title ?? "" };

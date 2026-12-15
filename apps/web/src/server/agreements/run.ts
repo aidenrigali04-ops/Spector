@@ -76,7 +76,12 @@ export type ActionResult<T = unknown> = { ok: true; data: T } | ({ ok: false } &
 /** What each action does, given its checked input. */
 const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader, input: AgreementActionInput<N>) => Promise<unknown> } = {
   list_agreements: (q, r, i) =>
-    listAgreementsOn(q, r, { ...DEFAULT_AGREEMENTS_QUERY, status: i.status, owner: i.owner, q: i.q, client: i.client_id ?? null }, i.limit),
+    listAgreementsOn(
+      q,
+      r,
+      { ...DEFAULT_AGREEMENTS_QUERY, status: i.status, owner: i.owner, q: i.q, client: i.client_id ?? null, matter: i.matter_id ?? null },
+      i.limit,
+    ),
   get_agreement: async (q, r, i) => {
     const a = await getAgreementOn(q, r, i.agreement_id);
     if (!a) throw new AgreementNotFound();

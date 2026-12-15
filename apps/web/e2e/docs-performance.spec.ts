@@ -29,7 +29,8 @@ import {
  * made, or from its making when that frame wasn't long, to the end of the long animation frame in
  * which the element joined the page, whose rendering laid the text out and painted page 1; when that
  * frame wasn't long, to the timestamp of the second `requestAnimationFrame` after it joined, which
- * starts only once the frame that drew page 1 has ended.
+ * starts only once the frame that drew page 1 has ended. The pages after the first few are laid out
+ * while the editor is idle; it prints how long after page 1 the last one was.
  */
 
 const PREFIX = "Performance spec:";
@@ -148,19 +149,24 @@ test.describe("a 300-page agreement, as Dana Okafor", () => {
     const from = frameAt(shown.made)?.start ?? shown.made;
     const firstPage = (frameAt(shown.joined)?.end ?? shown.painted) - from;
 
-    // The page has whole pages: its dashed lines say how many.
-    const pages = (await page.locator("[data-page-end]").count()) + 1;
+    // The text is laid out on pages after the first frame, a few at a time while the editor is idle:
+    // a sheet for each.
+    const layoutFrom = Date.now();
+    await expect(body(page)).toHaveAttribute("data-layout", "done", { timeout: 120_000 });
+    const layoutMs = Date.now() - layoutFrom;
+    const sheets = "[data-doc-sheet] > [data-page]";
+    const pages = await page.locator(sheets).count();
     console.log(
-      `[spector] docs performance: ${pages} pages, page 1 in ${Math.round(firstPage)} ms`,
+      `[spector] docs performance: ${pages} pages, page 1 in ${Math.round(firstPage)} ms, all pages laid out ${layoutMs} ms later`,
     );
 
-    // The caret in a paragraph on page 150: the first one below the line where page 149 ends.
+    // The caret in a paragraph on page 150: the first one below page 149's sheet.
     const blocks = body(page).locator("xpath=./p");
-    const target = await blocks.evaluateAll((all) => {
-      const ends = [...document.querySelectorAll<HTMLElement>("[data-page-end]")];
-      const line = ends[148]?.getBoundingClientRect().top ?? Infinity;
+    const target = await blocks.evaluateAll((all, sheets) => {
+      const ends = [...document.querySelectorAll<HTMLElement>(sheets)];
+      const line = ends[148]?.getBoundingClientRect().bottom ?? Infinity;
       return all.findIndex((p) => p.getBoundingClientRect().top > line);
-    });
+    }, sheets);
     expect(target, "a paragraph on page 150").toBeGreaterThanOrEqual(0);
     const paragraph = blocks.nth(target);
     await paragraph.scrollIntoViewIfNeeded();
@@ -178,11 +184,11 @@ test.describe("a 300-page agreement, as Dana Okafor", () => {
     // Enter and Backspace at the end of the last clause that starts on page 150: a new numbered item
     // there runs across the page's end, and Backspace takes it away. Each renumbers the list.
     const clauses = body(page).locator("xpath=.//li/p");
-    const clause = await clauses.evaluateAll((all) => {
-      const ends = [...document.querySelectorAll<HTMLElement>("[data-page-end]")];
-      const line = ends[149]?.getBoundingClientRect().top ?? -Infinity;
+    const clause = await clauses.evaluateAll((all, sheets) => {
+      const ends = [...document.querySelectorAll<HTMLElement>(sheets)];
+      const line = ends[149]?.getBoundingClientRect().bottom ?? -Infinity;
       return all.findLastIndex((p) => p.getBoundingClientRect().top < line);
-    });
+    }, sheets);
     expect(clause, "a clause on page 150").toBeGreaterThanOrEqual(0);
     const last = clauses.nth(clause);
     await last.scrollIntoViewIfNeeded();
@@ -205,6 +211,7 @@ test.describe("a 300-page agreement, as Dana Okafor", () => {
       firstPageMs: Math.round(firstPage),
       viewToPaintMs: Math.round(shown.painted - shown.made),
       viewsMade: loaded.views.length,
+      allPagesLaidOutMs: layoutMs,
       keydownP95Ms: p95,
       keydownsOver16Ms: keys.length,
       slowestKeydownMs: Math.max(0, ...keys),

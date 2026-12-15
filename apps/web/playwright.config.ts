@@ -37,6 +37,14 @@ if (!dataDir.includes("e2e"))
     `SPECTOR_E2E_DATA_DIR must have "e2e" in its path: ${dataDir} is emptied on every run.`,
   );
 
+/*
+ * SPECTOR_E2E_BUILD=production serves a production build instead of the dev server, for Docs' measurements
+ * (`SPECTOR_E2E_BUILD=production SPECTOR_E2E_PORT=3200 pnpm e2e:docs:perf`): `next build`, then `next start`. The
+ * start runs with NODE_ENV=test, so local mode stays on (a production NODE_ENV refuses the local database,
+ * lib/local-db.ts); the bundles are the production ones. The build sits beside the dev server's in .next-e2e.
+ */
+const production = process.env.SPECTOR_E2E_BUILD === "production";
+
 export default defineConfig({
   testDir: "./e2e",
   // One seeded firm, one mailbox: tests run one at a time.
@@ -101,10 +109,12 @@ export default defineConfig({
   webServer: {
     // Empties the run's data first, then binds this computer only (as main's `pnpm dev` does): in local mode
     // "Sign in as" and the test-data route are for the machine in front of it, not the network.
-    command: `rm -rf ${JSON.stringify(dataDir)} && pnpm exec next dev --port ${port} -H 127.0.0.1`,
+    command: production
+      ? `rm -rf ${JSON.stringify(dataDir)} && pnpm exec next build && NODE_ENV=test pnpm exec next start --port ${port} -H 127.0.0.1`
+      : `rm -rf ${JSON.stringify(dataDir)} && pnpm exec next dev --port ${port} -H 127.0.0.1`,
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,
-    timeout: 180_000,
+    timeout: production ? 900_000 : 180_000,
     env: {
       SPECTOR_NEXT_DIST_DIR: ".next-e2e",
       // Next doesn't override a variable that's already set, even to nothing: this keeps the

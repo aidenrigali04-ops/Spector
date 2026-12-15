@@ -4,10 +4,10 @@ import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 /*
  * Insert > Page break (⌘Enter): a block atom, `pageBreak`, that holds no text, so the body text,
  * search and find read nothing for it (find's lines are the text blocks on either side, never
- * joined across it). On the paged view it pushes what follows to the next page: page-break-fill.ts
- * sizes it to the rest of its page. In Pageless, or a window too narrow for the whole page, it's a
- * dashed rule; printed, the page breaks there (`break-after: page`). Copied, it's an empty div that
- * a Docs document reads back as one.
+ * joined across it). On the paged view it ends its page and draws nothing: the block after it starts
+ * the next page (extensions/page-layout.ts). In Pageless, or a window too narrow for the whole page,
+ * it's a dashed rule; printed, the page breaks there (`break-after: page`). Copied, it's an empty div
+ * that a Docs document reads back as one.
  */
 
 declare module "@tiptap/core" {
@@ -19,7 +19,7 @@ declare module "@tiptap/core" {
   }
 }
 
-/** Set on the transaction that put a page break in: the caret follows it to the next page. */
+/** Set on the transaction that put a page break in: the caret follows it to the next page once it's laid out. */
 export const PAGE_BREAK_INSERTED = "docPageBreakInserted";
 
 export const PageBreak = Node.create({
@@ -48,7 +48,6 @@ export const PageBreak = Node.create({
       dom.contentEditable = "false";
       dom.setAttribute("role", "separator");
       dom.setAttribute("aria-label", "Page break");
-      // Its height is set as the page lays out (page-break-fill.ts): not a change to the document.
       return { dom, ignoreMutation: () => true };
     };
   },

@@ -3,7 +3,7 @@
 import {
   fitZoom,
   pageBox,
-  pageCount,
+  pageTextGap,
   textWidthInches,
   upgradeLegacyIndents,
   type DocJSON,
@@ -12,13 +12,14 @@ import {
   type ShortcutId,
 } from "@spector/core/docs";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { clsx } from "clsx";
 import { Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import {
   markDocumentOpened,
   renameDocument,
@@ -54,10 +55,10 @@ import { savesFor, savingStopped, type Snapshot } from "./doc-saves";
 import { DocTitleBar, type DocFiling, type LeaseNote } from "./doc-title-bar";
 import { replaceDocument } from "./extensions/document";
 import { endFind } from "./extensions/find-highlight";
+import { pageLayoutKey, pageLayoutOf, setPageGeometry } from "./extensions/page-layout";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
 import { FindReplaceDialog } from "./find-replace-dialog";
-import { usePageBreakFill } from "./page-break-fill";
 import { PageSetupDialog } from "./page-setup-dialog";
 import { setSaveNavigator } from "./save-alerts";
 import { useAutosave } from "./use-autosave";
@@ -366,21 +367,42 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         : 1
       : zoom / 100;
 
-  // How many pages the text takes, from its height at 100%: the page is always whole pages tall.
-  const sheet = useRef<HTMLDivElement>(null);
-  const [textHeight, setTextHeight] = useState(0);
+  // Real pages: the editor lays the text out on them (extensions/page-layout.ts) where the desk has
+  // room for a whole page and the document isn't pageless, and says how many there are.
+  const [deskWide, setDeskWide] = useState(true);
   useEffect(() => {
-    const text = sheet.current?.querySelector<HTMLElement>("[data-doc-text]");
-    if (!text || !liveEditor || pageless) return;
-    const measure = () => setTextHeight(text.getBoundingClientRect().height / scale);
-    const observer = new ResizeObserver(measure);
-    observer.observe(text);
-    measure();
+    const el = canvas.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setDeskWide(el.clientWidth >= WHOLE_PAGE_WIDTH));
+    observer.observe(el);
     return () => observer.disconnect();
-  }, [liveEditor, scale, pageless]);
-  const pages = pageless ? 1 : pageCount(textHeight, box);
-  // A page break pushes what follows to the next page.
-  usePageBreakFill({ sheet, editor: liveEditor, pageless, pageHeight: box.textHeightPx, scale });
+  }, []);
+  const paged = !pageless && deskWide;
+  const laidOutOnce = useRef(false);
+  useEffect(() => {
+    if (!liveEditor) return;
+    const geometry = paged
+      ? { textHeight: box.textHeightPx, gap: pageTextGap(box), textWidth: box.textWidthPx, scale }
+      : null;
+    if (laidOutOnce.current) {
+      setPageGeometry(liveEditor, geometry);
+      return;
+    }
+    // The first time, once the browser has drawn page 1: it lays the text out after that anyway, and
+    // page 1 isn't kept waiting for the change.
+    const run = () => {
+      laidOutOnce.current = true;
+      setPageGeometry(liveEditor, geometry);
+    };
+    if (typeof requestIdleCallback !== "function") {
+      const id = setTimeout(run, 50);
+      return () => clearTimeout(id);
+    }
+    const id = requestIdleCallback(run, { timeout: 300 });
+    return () => cancelIdleCallback(id);
+  }, [liveEditor, paged, box, scale]);
+  // The pages as the counts' dialog opens: its counts are those of the moment it opened.
+  const pagesNow = liveEditor && paged ? pageLayoutOf(liveEditor.state).pages : null;
 
   // The outline sits beside the page when the desk has room for both, and is an icon with less; in a
   // window too narrow for the whole page it's hidden, as the ruler is.
@@ -753,7 +775,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       <div ref={area} className="relative flex min-h-0 flex-1">
         <DocCanvas ref={canvas} pageless={pageless}>
           <DocColumn pageless={pageless}>
-            <DocSheet ref={sheet} zoom={scale} box={box} pageless={pageless} pages={pages}>
+            <LaidOutSheet editor={liveEditor} zoom={scale} box={box} pageless={pageless}>
               <DocBody
                 content={currentContent}
                 editable={editable}
@@ -763,7 +785,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
                 ui={ui}
                 textWidth={textWidth}
               />
-            </DocSheet>
+            </LaidOutSheet>
             {/* Drawn above the page, reached after the text. */}
             {pageless || !showRuler ? null : (
               <DocRuler
@@ -813,7 +835,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         open={countOpen}
         onOpenChange={setCountOpen}
         editor={liveEditor}
-        pages={pageless ? null : pages}
+        pages={pagesNow}
         showWhileTyping={showCount}
         onShowWhileTyping={(on) => show("wordCount", on)}
         onCloseAutoFocus={returnToText}
@@ -834,6 +856,37 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
 }
 
 /** The top bar's trail, as every record page has: the way back to Docs, then this document. */
+/**
+ * The pages, as many as the editor has laid the text out on (extensions/page-layout.ts). Only this redraws
+ * when the layout changes, not the editor around it: the text inside is the same element. Until the first
+ * pages are laid out, the text is on one sheet that runs to its end.
+ */
+function LaidOutSheet({
+  editor,
+  ...sheet
+}: Omit<ComponentProps<typeof DocSheet>, "pages" | "laidOut"> & { editor: Editor | null }) {
+  const [layout, setLayout] = useState({ pages: 1, done: false });
+  useEffect(() => {
+    if (!editor) return;
+    const read = () => {
+      // Pageless or a narrow desk has no layout: the last one stands, and nothing redraws for it.
+      if (!pageLayoutKey.getState(editor.state)?.geometry) return;
+      const now = pageLayoutOf(editor.state);
+      setLayout((was) => (was.pages === now.pages && was.done === now.done ? was : now));
+    };
+    // Only the layout's own transactions change the pages.
+    const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+      if (transaction.getMeta(pageLayoutKey)) read();
+    };
+    editor.on("transaction", onTransaction);
+    read();
+    return () => {
+      editor.off("transaction", onTransaction);
+    };
+  }, [editor]);
+  return <DocSheet {...sheet} pages={Math.max(1, layout.pages)} laidOut={layout.done} />;
+}
+
 function DocCrumbs({ title }: { title: string }) {
   return (
     <TopBarCrumbs>
