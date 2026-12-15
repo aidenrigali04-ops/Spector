@@ -99,8 +99,23 @@ describe("Keyboard shortcuts", () => {
     root = null;
     mount(<ShortcutsDialog open onOpenChange={() => {}} />);
     expect(groups()).toEqual(["Calendar", "Anywhere", "Lists", "Board"]);
-    expect(document.body.textContent).toContain("Next week");
-    expect(document.body.textContent).toContain("New event");
+    const calendar = [...document.querySelectorAll("[data-shortcut]")].slice(0, 14).map((r) => r.textContent);
+    expect(calendar).toEqual([
+      "TodayT",
+      "The next day, week or monthJor→",
+      "The one beforeKor←",
+      "DayD",
+      "WeekW",
+      "MonthM",
+      "YearY",
+      "ScheduleA",
+      "4 days, or 3 on a phoneX",
+      "New eventC",
+      "Edit the open eventE",
+      "Delete the open eventDelete",
+      "Close the event, or drop a dragEsc",
+      expect.any(String),
+    ]);
   });
 
   it("names the keys as this computer does: ⌘ on a Mac, Ctrl elsewhere", () => {

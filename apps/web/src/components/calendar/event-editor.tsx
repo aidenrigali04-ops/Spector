@@ -35,6 +35,7 @@ import { FindATime } from "./find-a-time";
 import { countHint, formOf, inputOf, returnDay, ruleChanged, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
 import { GuestsField } from "./guests-field";
 import { KIND } from "./kinds";
+import { returnHref, useLastView } from "./last-view";
 import { MatterField } from "./matter-field";
 import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice } from "./recurring-choice";
 import { RepeatField } from "./repeat-field";
@@ -117,7 +118,9 @@ export function EventEditor({
   // brings them here); its times and kind don't.
   const [pristine] = useState(() => (event.id ? initial : { ...initial, title: "", location: "", matter: null }));
   const dirty = !readOnly && JSON.stringify(form) !== JSON.stringify(pristine);
-  const back = `/calendar?date=${returnDay(event, timeZone)}`;
+  // Back to the view it was opened from.
+  const [last] = useLastView(viewerId ?? "");
+  const back = returnHref(last, returnDay(event, timeZone));
   const at = problem ? (problem.field ? (AT[problem.field] ?? problem.field) : "form") : null;
   const note = (field: string) => (at === field ? problem!.message : undefined);
   const set = (patch: Partial<EventForm>) => {
@@ -234,7 +237,7 @@ export function EventEditor({
     setReview(null);
     if (!result.ok) return setProblem(result);
     notify(move?.length ? `Deadline saved, and ${move.length} more moved` : value.kind === "deadline" ? "Deadline saved" : "Event saved");
-    router.replace(`/calendar?date=${returnDay(value, timeZone)}`);
+    router.replace(returnHref(last, returnDay(value, timeZone)));
   };
 
   /** A deadline comes with the reason the person gave, which goes to the audit log. */

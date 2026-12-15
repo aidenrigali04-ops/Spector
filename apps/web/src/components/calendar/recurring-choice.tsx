@@ -17,6 +17,8 @@ export interface ScopeQuestion {
   scopes: Scope[];
   /** What a choice costs, shown under it. */
   warn?: Partial<Record<Scope, string>>;
+  /** Where the keyboard goes once it's answered (null is Cancel), when what it came from is gone. */
+  returnTo?: (scope: Scope | null) => HTMLElement | null;
 }
 
 /** What a choice costs when occurrences changed on their own no longer line up. */
@@ -57,19 +59,33 @@ export function useRecurringChoice(): [React.ReactNode, (question: ScopeQuestion
 
 export function RecurringChoice({ question, onAnswer }: { question: ScopeQuestion; onAnswer: (scope: Scope | null) => void }) {
   const [scope, setScope] = useState<Scope>(question.scopes[0]!);
+  const answered = useRef<Scope | null>(null);
+  const answer = (choice: Scope | null) => {
+    answered.current = choice;
+    onAnswer(choice);
+  };
+  const { returnTo } = question;
   return (
     <Dialog
       open
-      onOpenChange={(open) => (open ? null : onAnswer(null))}
+      onOpenChange={(open) => (open ? null : answer(null))}
+      onCloseAutoFocus={
+        returnTo
+          ? (e) => {
+              e.preventDefault();
+              returnTo(answered.current)?.focus({ preventScroll: true });
+            }
+          : undefined
+      }
       title={question.title}
       width={360}
       showClose={false}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onAnswer(null)}>
+          <Button variant="secondary" onClick={() => answer(null)}>
             Cancel
           </Button>
-          <Button onClick={() => onAnswer(scope)}>OK</Button>
+          <Button onClick={() => answer(scope)}>OK</Button>
         </>
       }
     >
@@ -78,7 +94,7 @@ export function RecurringChoice({ question, onAnswer }: { question: ScopeQuestio
         onKeyDown={(e) => {
           if (e.key !== "Enter") return;
           e.preventDefault();
-          onAnswer(scope);
+          answer(scope);
         }}
       >
         <Radios

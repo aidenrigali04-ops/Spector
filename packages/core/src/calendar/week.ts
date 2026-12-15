@@ -27,10 +27,6 @@ export function weekDays(date: string, weekStart: WeekStart): string[] {
   return Array.from({ length: 7 }, (_, i) => addDays(first, i));
 }
 
-export function shiftWeek(date: string, by: number): string {
-  return addDays(date, 7 * by);
-}
-
 /** The instants the days cover in a time zone: midnight starting the first, to midnight after the last. */
 export function rangeFor(days: string[], timeZone: string): { from: string; to: string } {
   return { from: zonedTime(days[0]!, "00:00", timeZone), to: zonedTime(addDays(days.at(-1)!, 1), "00:00", timeZone) };

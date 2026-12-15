@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { openEventOf, openOccurrenceOf, parseCalendarQuery } from "./query";
-import { addDays, nowLine, rangeFor, shiftWeek, snapMinutes, weekDays, weekLabel } from "./week";
+import { addDays, nowLine, rangeFor, snapMinutes, weekDays, weekLabel } from "./week";
 
 const NY = "America/New_York";
 
@@ -47,9 +47,7 @@ describe("the week", () => {
     expect(weekDays("2026-12-31", 0)).toEqual(["2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
   });
 
-  it("moves by weeks and days", () => {
-    expect(shiftWeek("2026-12-09", 1)).toBe("2026-12-16");
-    expect(shiftWeek("2026-12-09", -1)).toBe("2026-12-02");
+  it("moves by days, across a month's end", () => {
     expect(addDays("2026-02-28", 1)).toBe("2026-03-01");
   });
 
