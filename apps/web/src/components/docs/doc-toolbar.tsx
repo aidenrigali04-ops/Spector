@@ -60,13 +60,13 @@ import {
   isActive,
   isEnabled,
   runCommand,
-  setAlign,
   setFontFamily,
   setFontSize,
   setHighlight,
   setLineSpacing,
   setStyle,
   setTextColor,
+  worksInHeader,
   type Alignment,
   type DocUi,
 } from "./commands";
@@ -107,6 +107,8 @@ export interface DocToolbarProps {
   onReturn: () => void;
   /** What a command may open around the editor: the page's own, so the toolbar, the keys and the menus open the same. */
   ui: DocUi;
+  /** The header or footer being edited, if one is: the controls it has work on it, and the rest are off. */
+  header?: Editor | null;
 }
 
 const ICONS: Partial<Record<ShortcutId, React.ReactNode>> = {
@@ -134,6 +136,8 @@ const ALIGN_ICONS: Record<Alignment, React.ReactNode> = {
   right: <AlignRight aria-hidden />,
   justify: <AlignJustify aria-hidden />,
 };
+
+const ALIGNMENTS = ["left", "center", "right", "justify"] as const satisfies Alignment[];
 
 const STYLES: { style: NamedStyle; id: ShortcutId; className: string }[] = [
   { style: "normal", id: "style.normal", className: "text-sm" },
@@ -188,6 +192,19 @@ function snapshot(editor: Editor | null) {
   };
 }
 
+/** What the toolbar shows of a header or footer being edited: the formatting it has. */
+function headerSnapshot(header: Editor | null) {
+  if (!header || header.isDestroyed) return null;
+  return {
+    active: {
+      bold: header.isActive("bold"),
+      italic: header.isActive("italic"),
+      underline: header.isActive("underline"),
+    } as Record<string, boolean>,
+    align: currentAlign(header),
+  };
+}
+
 /** Restart and Continue, under the schemes in Numbered list's arrow menu. */
 const NUMBERING_STEPS = ["numbering.restart", "numbering.continue"] as const;
 
@@ -201,16 +218,22 @@ export default function DocToolbar({
   onLinkOpenChange,
   onReturn,
   ui,
+  header = null,
 }: DocToolbarProps) {
   const [platform] = useState<Platform>(detectPlatform);
-  const state = useEditorState({ editor, selector: ({ editor }) => snapshot(editor) });
+  const text = useEditorState({ editor, selector: ({ editor }) => snapshot(editor) });
+  const inHeader = useEditorState({
+    editor: header,
+    selector: ({ editor }) => headerSnapshot(editor),
+  });
+  const state = text && inHeader ? { ...text, ...inHeader } : text;
   const live = editable && Boolean(state);
 
   const run = useCallback((id: ShortcutId) => void runCommand(id, editor, ui), [editor, ui]);
 
   /** One control, by its id: the same in the row and under More. */
   const control = (id: ToolbarId): React.ReactNode => {
-    const off = !live;
+    const off = !live || (inHeader !== null && id !== "align" && !worksInHeader(id));
     switch (id) {
       case "print":
         return (
@@ -403,10 +426,10 @@ export default function DocToolbar({
                 value={state?.align ?? "left"}
                 onValueChange={(value) => {
                   chosen();
-                  if (editor) setAlign(editor, value as Alignment);
+                  run(`align.${value as Alignment}`);
                 }}
               >
-                {(["left", "center", "right", "justify"] as const).map((a) => (
+                {ALIGNMENTS.filter((a) => !inHeader || worksInHeader(`align.${a}`)).map((a) => (
                   <MenuChoice
                     key={a}
                     value={a}

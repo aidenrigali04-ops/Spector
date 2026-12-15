@@ -7,7 +7,8 @@ import { STYLE_IDS } from "./styles";
  * An entry is a command of the shortcut table (by its id), a submenu, or a separator: a command's
  * label and keys are only ever the table's, so the menus, the toolbar, the shortcut list and the keys
  * never disagree. A submenu takes its name from the table where the table names it (Special
- * characters, Line & paragraph spacing, each paragraph style, Table). Only what works is in a menu: History, Comments, Share,
+ * characters, Headers & footers, Page numbers, Line & paragraph spacing, each paragraph style,
+ * Table). Only what works is in a menu: History, Comments, Share,
  * Spelling, Image, Download, the mode menu and the assistant come with their slices.
  *
  * A menu opens from the keyboard with Ctrl+⌥+its letter on a Mac and Alt+its letter elsewhere, as
@@ -83,6 +84,17 @@ export const MENUS: readonly Menu[] = [
       SEPARATOR,
       c("table"),
       c("horizontal_line"),
+      SEPARATOR,
+      sub(shortcut("headers_footers").label, c("header"), c("footer")),
+      sub(
+        shortcut("page_numbers").label,
+        c("page_numbers.top"),
+        c("page_numbers.top_from_2"),
+        c("page_numbers.bottom"),
+        c("page_numbers.bottom_from_2"),
+        SEPARATOR,
+        c("page_count"),
+      ),
       c("page_break"),
       SEPARATOR,
       c("insert_date"),

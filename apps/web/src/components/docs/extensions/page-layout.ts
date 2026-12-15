@@ -12,6 +12,7 @@ import {
   type Step,
 } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { HEADER_FOOTER_SETTINGS } from "./document";
 import { PAGE_BREAK_INSERTED } from "./page-break";
 
 /*
@@ -38,14 +39,31 @@ import { PAGE_BREAK_INSERTED } from "./page-break";
  * (most keys) is seen to move no page without measuring anything. On opening, pages 1 to 3 are laid
  * out first and the rest in idle time. Pageless, or a desk too narrow for a whole page, has no pages:
  * the plugin draws nothing. Heights are pixels at 100%; the zoom scales the sheet.
+ *
+ * Headers and footers (header-footer.tsx) are drawn on the sheets, not here. One taller than its
+ * margin changes the pages' text height (page 1's alone, with Different first page): the geometry,
+ * which lays everything out again. Typing in one changes a setting of the document's, never its text,
+ * so it lays nothing out.
  */
+
+declare module "@tiptap/core" {
+  interface EditorEvents {
+    /**
+     * The pages are all laid out, the last of the work having moved none of them: there's no
+     * transaction then to say so (PageLayoutView.turn).
+     */
+    pagesDone: void;
+  }
+}
 
 /** The page the editor lays out on, in pixels at 100%: null on Pageless or a narrow desk. */
 export interface PageGeometry {
-  /** A page's text height. */
+  /** A page's text height, after page 1. */
   textHeight: number;
-  /** From one page's text to the next page's: foot margin, the desk between, head margin. */
+  /** From one page's text to the next page's, after page 1: foot margin, the desk between, head margin. */
   gap: number;
+  /** Page 1's text height, and from its text to page 2's: its header and footer can be its own. */
+  first?: { textHeight: number; gap: number };
   /** The text's width: a change moves every line. */
   textWidth: number;
   /** The zoom the sheet is drawn at: measurements are divided by it. */
@@ -151,7 +169,13 @@ export function setPageGeometry(editor: Editor, geometry: PageGeometry | null): 
 
 function sameGeometry(a: PageGeometry | null, b: PageGeometry | null): boolean {
   if (!a || !b) return a === b;
-  return a.textHeight === b.textHeight && a.gap === b.gap && a.textWidth === b.textWidth;
+  return (
+    a.textHeight === b.textHeight &&
+    a.gap === b.gap &&
+    a.textWidth === b.textWidth &&
+    (a.first?.textHeight ?? a.textHeight) === (b.first?.textHeight ?? b.textHeight) &&
+    (a.first?.gap ?? a.gap) === (b.first?.gap ?? b.gap)
+  );
 }
 
 /* ───────────────────────────── changes ───────────────────────────── */
@@ -177,6 +201,8 @@ export function touchedRange(tr: Transaction): Range | null {
   let to = -Infinity;
   let inline = true;
   tr.steps.forEach((step, i) => {
+    // A header or footer: drawn on the sheets, nothing in the text moves.
+    if (step instanceof DocAttrStep && HEADER_FOOTER_SETTINGS.has(step.attr)) return;
     const after = tr.mapping.slice(i);
     const size = tr.docs[i]!.content.size;
     inline &&= inlineStep(step, tr.docs[i]!);
@@ -247,7 +273,9 @@ function apply(tr: Transaction, value: PageLayoutState, newState: EditorState): 
     const geometry = meta.geometry;
     if (!geometry) return NONE;
     // Another page or zoom: laid out again, the gaps drawn now kept until the new ones replace them.
-    return { ...next, geometry, todo: everything };
+    // It's no change at the caret, so the desk stays where it is: a header may be growing on a page
+    // far from the text last typed.
+    return { ...next, geometry, todo: everything, follow: false };
   }
   if ("relayout" in meta) return next.geometry ? { ...next, todo: everything } : next;
   return { ...next, ...meta.laidOut, follow: false };
@@ -733,34 +761,41 @@ export function layOut(
     return -1;
   };
 
+  const { first: one = { textHeight: geometry.textHeight, gap: geometry.gap } } = geometry;
   try {
-    paginate((i) => measure(i), geometry.textHeight, {
-      gap: geometry.gap,
-      ...(from ? { from } : {}),
-      until: (page, index) => {
-        if (index === 0) return false;
-        const mark = markOf(page) ?? { pos: doc.content.size, kind: "block" as const, gap: 0 };
-        marks.push(mark);
-        while (then && mark.pos >= then.from) {
-          to = Math.max(to, then.to);
-          then = then.then;
-        }
-        if (mark.pos > to) {
-          const j = findOld(mark);
-          if (j > 0 && matched >= 0 && matched === j - 1) {
-            stop = { match: j };
+    paginate(
+      (i) => measure(i),
+      (page) => (page === 0 ? one.textHeight : geometry.textHeight),
+      {
+        gap: (page) => (page === 0 ? one.gap : geometry.gap),
+        // The page it starts from: page 1 has its own height.
+        page: r,
+        ...(from ? { from } : {}),
+        until: (page, index) => {
+          if (index === 0) return false;
+          const mark = markOf(page) ?? { pos: doc.content.size, kind: "block" as const, gap: 0 };
+          marks.push(mark);
+          while (then && mark.pos >= then.from) {
+            to = Math.max(to, then.to);
+            then = then.then;
+          }
+          if (mark.pos > to) {
+            const j = findOld(mark);
+            if (j > 0 && matched >= 0 && matched === j - 1) {
+              stop = { match: j };
+              return true;
+            }
+            matched = j;
+          } else matched = -1;
+          // A turn out of time stops once it has laid out a page past where the last one stopped.
+          if ((first && index >= FIRST_PAGES) || (until() && mark.pos > todo.from)) {
+            stop = { budget: true };
             return true;
           }
-          matched = j;
-        } else matched = -1;
-        // A turn out of time stops once it has laid out a page past where the last one stopped.
-        if ((first && index >= FIRST_PAGES) || (until() && mark.pos > todo.from)) {
-          stop = { budget: true };
-          return true;
-        }
-        return false;
+          return false;
+        },
       },
-    });
+    );
   } finally {
     for (const gap of hidden) gap.style.display = "";
   }
@@ -952,7 +987,11 @@ class PageLayoutView {
       this.view.dispatch(this.view.state.tr.setMeta(pageLayoutKey, { relayout: true }));
   };
 
-  constructor(private view: EditorView) {
+  constructor(
+    private view: EditorView,
+    /** Says the layout is done where no transaction does. */
+    private readonly done: () => void,
+  ) {
     document.fonts?.addEventListener?.("loadingdone", this.onFonts);
     this.update(view);
   }
@@ -1030,7 +1069,10 @@ class PageLayoutView {
     ) {
       settled.add(todo);
       if (laidOut.todo) this.schedule();
-      else this.mark("done");
+      else {
+        this.mark("done");
+        this.done();
+      }
       return;
     }
     view.dispatch(view.state.tr.setMeta(pageLayoutKey, { laidOut }).setMeta("addToHistory", false));
@@ -1074,6 +1116,7 @@ export const PageLayout = Extension.create({
   name: "pageLayout",
 
   addProseMirrorPlugins() {
+    const { editor } = this;
     return [
       new Plugin<PageLayoutState>({
         key: pageLayoutKey,
@@ -1084,7 +1127,7 @@ export const PageLayout = Extension.create({
         props: {
           decorations: (state) => pageLayoutKey.getState(state)?.decorations,
         },
-        view: (view) => new PageLayoutView(view),
+        view: (view) => new PageLayoutView(view, () => editor.emit("pagesDone", undefined)),
       }),
     ];
   },

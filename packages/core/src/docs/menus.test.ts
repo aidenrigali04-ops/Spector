@@ -84,6 +84,18 @@ describe("the menus", () => {
       "—",
       "table",
       "horizontal_line",
+      "—",
+      { "Headers & footers": ["header", "footer"] },
+      {
+        "Page numbers": [
+          "page_numbers.top",
+          "page_numbers.top_from_2",
+          "page_numbers.bottom",
+          "page_numbers.bottom_from_2",
+          "—",
+          "page_count",
+        ],
+      },
       "page_break",
       "—",
       "insert_date",
@@ -218,6 +230,8 @@ describe("the menus", () => {
       .items.concat(menu("format").items)
       .flatMap((e) => ("items" in e ? [e.label] : []));
     expect(names).toContain(shortcut("special_characters").label);
+    expect(names).toContain(shortcut("headers_footers").label);
+    expect(names).toContain(shortcut("page_numbers").label);
     expect(names).toContain(shortcut("line_spacing").label);
     expect(names).toContain(shortcut("table").label);
     const inner = menu("format").items.flatMap((e) =>

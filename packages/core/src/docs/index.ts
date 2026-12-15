@@ -2,6 +2,7 @@ export * from "./build";
 export * from "./find";
 export * from "./fonts";
 export * from "./format";
+export * from "./header-footer";
 export * from "./home-query";
 export * from "./indent";
 export * from "./locks";

@@ -1,12 +1,17 @@
 import {
   DEFAULT_PAGE_SETUP,
+  HEADER_EDGE_PX,
   MENUS,
   PAGE_GAP_PX,
   PAGELESS_TEXT_WIDTH_PX,
   pageBox,
+  type DocJSON,
+  type HeaderFooterKind,
   type PageBox,
+  type PageFrame,
 } from "@spector/core/docs";
 import { clsx } from "clsx";
+import { memo } from "react";
 import { ProductLogo } from "../brand/logos";
 import { Skeleton } from "../ui";
 import { RulerTrack } from "./ruler-track";
@@ -83,12 +88,23 @@ export function DocColumn({
   );
 }
 
+/** What the pages draw over and under their text: page 1's header and footer, and every other page's. */
+export interface SheetHeaders {
+  first: Record<HeaderFooterKind, React.ReactNode>;
+  rest: Record<HeaderFooterKind, React.ReactNode>;
+  /** The one being edited in place: its page draws the editor instead. */
+  editing: { page: number; kind: HeaderFooterKind } | null;
+  /** False until the text has been laid out once: the last page so far isn't the last, and has text at its foot. */
+  lastFooter: boolean;
+}
+
 /**
  * The pages, at the zoom asked for: as wide as the page setup's paper, with its margins, `pages`
  * sheets tall with the desk between them. While the layout is still going (`laidOut` false), the
  * text below the last laid-out page is on one more sheet that runs to its end. In a narrow window
  * it's one sheet the window's width with small margins. Its first child is the text; the sheets are
- * drawn behind it.
+ * drawn behind it, each with its header and footer. `frame`: where page 1's text is, when its header
+ * takes more room than the margin.
  */
 export function DocSheet({
   children,
@@ -98,31 +114,36 @@ export function DocSheet({
   pageless = false,
   pages = 1,
   laidOut = true,
-  ref,
-}: {
+  frame,
+  headers,
+  style,
+  ...props
+}: Omit<React.ComponentProps<"div">, "children"> & {
   children: React.ReactNode;
-  className?: string;
   zoom?: number;
   box?: PageBox;
   pageless?: boolean;
   pages?: number;
   laidOut?: boolean;
-  ref?: React.Ref<HTMLDivElement>;
+  frame?: PageFrame;
+  headers?: SheetHeaders | null;
 }) {
   const { margins } = box;
   const vars = {
     "--page-w": `${box.widthPx}px`,
     "--page-h": `${pages * box.heightPx + (pages - 1) * PAGE_GAP_PX}px`,
-    "--page-text-h": `${pageless ? LETTER_BOX.textHeightPx : box.textHeightPx}px`,
-    "--page-mt": `${margins.top}px`,
+    "--page-text-h": `${pageless ? LETTER_BOX.textHeightPx : (frame?.first.textHeight ?? box.textHeightPx)}px`,
+    "--page-mt": `${frame?.first.top ?? margins.top}px`,
     "--page-mr": `${margins.right}px`,
     "--page-mb": `${margins.bottom}px`,
     "--page-ml": `${margins.left}px`,
     "--pageless-w": `${PAGELESS_TEXT_WIDTH_PX}px`,
+    "--doc-page-count": JSON.stringify(String(pages)),
+    ...style,
   } as React.CSSProperties;
   return (
     <div
-      ref={ref}
+      {...props}
       data-doc-sheet=""
       className={clsx(
         // Its own stacking context, so the sheets drawn behind the text stay in front of the desk.
@@ -131,6 +152,8 @@ export function DocSheet({
         // passes down to everything inside: the text doesn't take it, so a page more restyles the
         // sheet, not every paragraph of a long document.
         "[&>*]:[--page-h:initial]",
+        // So for the page count, which only the sheets' headers and footers draw.
+        "[&>[data-doc-text]]:[--doc-page-count:initial]",
         pageless
           ? "@min-[880px]/doc:max-w-none @min-[880px]/doc:px-12 @min-[880px]/doc:py-10 @min-[880px]/doc:[&>[data-doc-text]]:mx-auto @min-[880px]/doc:[&>[data-doc-text]]:max-w-[var(--pageless-w)]"
           : clsx(
@@ -145,7 +168,15 @@ export function DocSheet({
       style={zoom === 1 ? vars : { ...vars, zoom }}
     >
       {children}
-      {pageless ? null : <Sheets box={box} pages={pages} more={!laidOut} />}
+      {pageless ? null : (
+        <Sheets
+          box={box}
+          pages={pages}
+          more={!laidOut}
+          frame={frame ?? null}
+          headers={headers ?? null}
+        />
+      )}
     </div>
   );
 }
@@ -158,28 +189,160 @@ const SHEET =
  * Each page's sheet, the desk between them. `more`: the text past the last laid-out page isn't on
  * pages yet, so that page's sheet runs on to the end, with no gap the text could cross.
  */
-function Sheets({ box, pages, more }: { box: PageBox; pages: number; more: boolean }) {
+function Sheets({
+  box,
+  pages,
+  more,
+  frame,
+  headers,
+}: {
+  box: PageBox;
+  pages: number;
+  more: boolean;
+  frame: PageFrame | null;
+  headers: SheetHeaders | null;
+}) {
   const step = box.heightPx + PAGE_GAP_PX;
+  /** A header's or footer's room: from half an inch inside the page's edge to its text. */
+  const room = (toText: number | undefined) =>
+    toText === undefined ? undefined : Math.max(0, toText - HEADER_EDGE_PX);
+  const last = Math.max(1, pages) - 1;
   return (
     <>
-      {Array.from({ length: Math.max(1, pages) }, (_, i) => (
-        <div
-          key={i}
-          aria-hidden
-          data-page=""
-          className={SHEET}
-          style={{ top: i * step, height: box.heightPx }}
-        />
-      ))}
-      {more ? (
-        <div
-          aria-hidden
-          className={SHEET}
-          style={{ top: (Math.max(1, pages) - 1) * step, bottom: 0 }}
-        />
-      ) : null}
+      {Array.from({ length: last + 1 }, (_, i) => {
+        const own = i === 0 ? headers?.first : headers?.rest;
+        const text = i === 0 ? frame?.first : frame?.rest;
+        const editing = headers?.editing?.page === i ? headers.editing.kind : null;
+        return (
+          <Sheet
+            key={i}
+            index={i}
+            top={i * step}
+            height={box.heightPx}
+            header={editing === "header" ? null : own?.header}
+            footer={
+              editing === "footer" || (i === last && !headers?.lastFooter) ? null : own?.footer
+            }
+            headerRoom={room(text?.top)}
+            footerRoom={room(text?.bottom)}
+          />
+        );
+      })}
+      {more ? <div aria-hidden className={SHEET} style={{ top: last * step, bottom: 0 }} /> : null}
     </>
   );
+}
+
+/**
+ * One page's sheet, its header half an inch from its top edge and its footer half an inch from its
+ * bottom, each cut where the page's text starts: one too tall for its page never runs over the text or
+ * the next page. The header's elements are the same for every page; its page number is the sheet's
+ * own, from a variable (PAGE_FIELD), and the page count the document's, so a page more redraws no sheet
+ * but its own.
+ */
+const Sheet = memo(function Sheet({
+  index,
+  top,
+  height,
+  header,
+  footer,
+  headerRoom,
+  footerRoom,
+}: {
+  index: number;
+  top: number;
+  height: number;
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
+  headerRoom?: number;
+  footerRoom?: number;
+}) {
+  return (
+    <div
+      aria-hidden
+      data-page=""
+      className={SHEET}
+      style={{ top, height, ...pageNumberStyle(index) }}
+    >
+      {header ? (
+        <div
+          data-page-header=""
+          className={clsx(
+            HEADER_FOOTER_TEXT,
+            "absolute right-[var(--page-mr)] left-[var(--page-ml)] overflow-y-clip",
+          )}
+          style={{ top: HEADER_EDGE_PX, maxHeight: headerRoom }}
+        >
+          {header}
+        </div>
+      ) : null}
+      {footer ? (
+        <div
+          data-page-footer=""
+          className={clsx(
+            HEADER_FOOTER_TEXT,
+            "absolute right-[var(--page-mr)] left-[var(--page-ml)] overflow-y-clip",
+          )}
+          style={{ bottom: HEADER_EDGE_PX, maxHeight: footerRoom }}
+        >
+          {footer}
+        </div>
+      ) : null}
+    </div>
+  );
+});
+
+/**
+ * A header's or footer's type: Normal text's, as the page's variables say, its lines with no space
+ * between them, its letters never joined (ProseMirror's rule for text being edited). The same where
+ * it's drawn, measured and edited, so nothing moves between them. On screen only: printed, the
+ * browser makes its own pages.
+ */
+export const HEADER_FOOTER_TEXT =
+  "leading-[1.5] wrap-break-word whitespace-break-spaces outline-none [font-feature-settings:'liga'_0] [font-variant-ligatures:none] [font-family:var(--doc-style-normal-font)] [font-size:var(--doc-style-normal-size)] [font-weight:var(--doc-style-normal-weight)] [font-style:var(--doc-style-normal-style)] [color:var(--doc-style-normal-color)] print:hidden [&_[data-link]]:text-cta-ink [&_[data-link]]:underline [&_a]:text-cta-ink [&_a]:underline [&_p]:m-0";
+
+/**
+ * The page number and the page count, drawn from variables: the page's number is set on its sheet
+ * and the count on them all, so neither is in the header's content. Plain declarations, not before:
+ * utilities, as the text's labels are (doc-body.tsx).
+ */
+export const PAGE_FIELD = {
+  pageNumber: "[&::before]:[content:var(--doc-page-number,'1')]",
+  pageCount: "[&::before]:[content:var(--doc-page-count,'1')]",
+} as const;
+
+/** Page `index`'s number (from 0), as its fields draw it. */
+export const pageNumberStyle = (index: number) =>
+  ({ "--doc-page-number": JSON.stringify(String(index + 1)) }) as React.CSSProperties;
+
+/** A header or footer as it's drawn on every page it's on: what its editor shows, not to edit. */
+export function HeaderFooterText({ content }: { content: DocJSON }) {
+  return content.content?.map((paragraph, i) => (
+    <p key={i} style={{ textAlign: paragraph.attrs?.textAlign as "center" | "right" | undefined }}>
+      {paragraph.content?.length ? (
+        paragraph.content.map((node, k) => <HeaderInline key={k} node={node} />)
+      ) : (
+        <br />
+      )}
+    </p>
+  ));
+}
+
+function HeaderInline({ node }: { node: DocJSON }) {
+  const field = node.type === "pageNumber" || node.type === "pageCount" ? node.type : null;
+  let drawn: React.ReactNode = field ? (
+    <span data-page-field={field} className={PAGE_FIELD[field]} />
+  ) : (
+    node.text
+  );
+  for (const mark of node.marks ?? []) {
+    if (mark.type === "bold") drawn = <strong>{drawn}</strong>;
+    else if (mark.type === "italic") drawn = <em>{drawn}</em>;
+    else if (mark.type === "underline") drawn = <u>{drawn}</u>;
+    // Not a link to follow here: the sheet isn't reached by the pointer or the keyboard.
+    else if (mark.type === "link") drawn = <span data-link="">{drawn}</span>;
+  }
+  return drawn;
 }
 
 /** Lines of text while the editor loads: a heading, then paragraphs of ragged lines. */

@@ -83,7 +83,20 @@ function fontCss(font: string | null): string {
   return FONTS.find((f) => f.value === font)?.css ?? "var(--font-serif)";
 }
 
+/** The CSS variables the page draws one style from, by name: its font, size, weight, slant and colour. */
+function variablesOf(id: NamedStyle, style: DocStyle): Record<string, string> {
+  const v = `--doc-style-${VARIABLE[id]}`;
+  return {
+    [`${v}-font`]: fontCss(style.font),
+    [`${v}-size`]: `${style.size}pt`,
+    [`${v}-weight`]: String(style.bold ? 600 : 400),
+    [`${v}-style`]: style.italic ? "italic" : "normal",
+    [`${v}-color`]: style.color ?? PAGE_INK[id],
+  };
+}
+
 const variables = new WeakMap<object, string>();
+const normals = new WeakMap<object, Readonly<Record<string, string>>>();
 
 /**
  * The CSS variables the page draws each style from, as a `style` attribute: for each style its
@@ -93,20 +106,22 @@ const variables = new WeakMap<object, string>();
 export function styleVariables(styles: Readonly<DocStyles>): string {
   let css = variables.get(styles);
   if (css === undefined) {
-    css = STYLE_IDS.map((id) => {
-      const style = styles[id];
-      const v = `--doc-style-${VARIABLE[id]}`;
-      return [
-        `${v}-font: ${fontCss(style.font)}`,
-        `${v}-size: ${style.size}pt`,
-        `${v}-weight: ${style.bold ? 600 : 400}`,
-        `${v}-style: ${style.italic ? "italic" : "normal"}`,
-        `${v}-color: ${style.color ?? PAGE_INK[id]}`,
-      ].join("; ");
-    }).join("; ");
+    css = STYLE_IDS.flatMap((id) =>
+      Object.entries(variablesOf(id, styles[id])).map(([name, value]) => `${name}: ${value}`),
+    ).join("; ");
     variables.set(styles, css);
   }
   return css;
+}
+
+/** Normal text's variables alone: headers and footers, outside the text, are drawn in it. */
+export function normalVariables(styles: Readonly<DocStyles>): Readonly<Record<string, string>> {
+  let found = normals.get(styles);
+  if (!found) {
+    found = variablesOf("normal", styles.normal);
+    normals.set(styles, found);
+  }
+  return found;
 }
 
 /** The marks on the selection's first text: what Update to match reads. */

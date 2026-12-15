@@ -77,6 +77,9 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     mayEditFirmStyles: () => true,
     saveFirmStyles: vi.fn(),
     notify: vi.fn(),
+    openHeaderFooter: vi.fn(() => true),
+    leaveHeaderFooter: vi.fn(),
+    headerEditor: () => null,
   } satisfies DocUi;
 }
 

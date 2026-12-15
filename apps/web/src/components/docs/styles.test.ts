@@ -70,6 +70,9 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     mayEditFirmStyles: () => admin,
     saveFirmStyles: vi.fn(),
     notify: vi.fn(),
+    openHeaderFooter: vi.fn(() => true),
+    leaveHeaderFooter: vi.fn(),
+    headerEditor: () => null,
   } satisfies DocUi;
 }
 

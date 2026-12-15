@@ -18,6 +18,10 @@
  * first says how tall the gap before it is: from where the page before stopped to the next page's
  * text, the page's foot margin, the space between the sheets and the next page's head margin among
  * it. The editor draws that gap as a decoration (apps/web extensions/page-layout.ts).
+ *
+ * A page's text height, and the gap after it, can differ from page to page: a header or footer taller
+ * than its margin takes room from every page that draws it, and page 1 can have its own (Different
+ * first page). They're asked for by the page's index, from 0.
  */
 
 /** A block as the editor measured it, in pixels at 100%. */
@@ -60,11 +64,19 @@ export interface LaidOutPage {
 /** The blocks in order, or a function that measures the block at an index (undefined past the last). */
 export type PageBlocks = readonly PageBlock[] | ((index: number) => PageBlock | undefined);
 
+/** A measurement for every page, or one per page by its index (from 0). */
+export type PerPage = number | ((page: number) => number);
+
 export interface PaginateOptions {
-  /** From one page's text to the next page's text: the foot margin, the space between sheets, the head margin. */
-  gap?: number;
+  /**
+   * From a page's text to the next page's text: the foot margin, the space between sheets, the head
+   * margin. Per page, the gap after page `page`.
+   */
+  gap?: PerPage;
   /** Lay out from here, the start of a page of an earlier layout (never one `within` a block). The first page. */
   from?: PageStart;
+  /** Which page `from` starts, by its index (0 when not given): what the per-page heights are asked for. */
+  page?: number;
   /** Asked after each page is added (its index among the pages returned): true stops there. */
   until?: (page: LaidOutPage, index: number) => boolean;
 }
@@ -137,12 +149,12 @@ function firstPart(block: PageBlock): number {
 }
 
 /**
- * Where each page starts, the first page first. `textHeight` is a page's text height. The same
- * arguments always give the same pages.
+ * Where each page starts, the first page first. `textHeight` is a page's text height, or each page's
+ * by its index. The same arguments always give the same pages.
  */
 export function paginate(
   blocks: PageBlocks,
-  textHeight: number,
+  textHeight: PerPage,
   options: PaginateOptions = {},
 ): LaidOutPage[] {
   const source = typeof blocks === "function" ? blocks : (i: number) => blocks[i];
@@ -155,8 +167,19 @@ export function paginate(
     return seen.get(i);
   };
   const whole = (v: number | undefined) => Math.floor(px(v));
-  const H = Math.max(1, px(textHeight));
-  const pitch = H + px(options.gap);
+  const perPage = (value: PerPage | undefined) =>
+    typeof value === "function" ? (p: number) => px(value(p)) : () => px(value);
+  const heightOf = perPage(textHeight);
+  const gapAfter = perPage(options.gap);
+  // The page being filled: its index, its text height, and from its text to the next page's text.
+  let page = whole(options.page);
+  let H = Math.max(1, heightOf(page));
+  let pitch = H + gapAfter(page);
+  const enter = (next: number) => {
+    page = next;
+    H = Math.max(1, heightOf(page));
+    pitch = H + gapAfter(page);
+  };
   const from: PageStart = { block: whole(options.from?.block) };
   if (options.from?.line !== undefined) from.line = whole(options.from.line);
   else if (options.from?.row !== undefined) from.row = whole(options.from.row);
@@ -179,10 +202,12 @@ export function paginate(
 
   /** A page starts here, the page before stopping `end` down its text; `top` is drawn above its text (a header row). */
   const turn = (start: PageStart, end: number, top = 0): boolean => {
+    const gap = Math.max(0, pitch - end);
     y = Math.max(0, end - pitch) + top;
     empty = true;
     full = false;
-    return add({ start, gap: Math.max(0, pitch - end) });
+    enter(page + 1);
+    return add({ start, gap });
   };
 
   /** Content that ends `bottom` down the page, past its text: a page starts within it for each one it crosses. */
@@ -197,6 +222,7 @@ export function paginate(
         return false;
       }
       end -= pitch;
+      enter(page + 1);
       if (add({ start: { ...within, within: true }, gap: 0 })) return true;
     }
     y = end;

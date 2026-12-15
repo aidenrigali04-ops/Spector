@@ -270,7 +270,7 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
         ) : null
       ) : (
         <>
-          <span className="flex-1">Notifications</span>
+          <span className="flex-1">Notifications</span>{" "}
           {unread ? (
             <span aria-hidden className="min-w-5 rounded-full bg-cta px-1.5 text-center text-[11px] leading-5 font-semibold text-cta-fg tabular-nums">
               {countText(unread)}
