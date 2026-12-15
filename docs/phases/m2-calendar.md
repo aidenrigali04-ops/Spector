@@ -910,6 +910,26 @@ Slice 4b is done when the done gate passes and the demo shows each of these, by 
 
 The pull request is then open.
 
+**Review (Slice 4b, 2026-12-14).** A fresh reviewer read the whole branch and found no leak: exceptions' keys, occurrence answers and notices all stay behind the event's RLS. Fixed, each with a test that failed first:
+- a new date for one occurrence in the editor rewrote its rule, so "This event" was never offered, and on the first occurrence the change saved for all events without asking, dropping every single change. A rule that only follows the new day now keeps "This event", and a lone choice that loses changes still asks;
+- "this and following" to another day gave the new series the whole count again, or the old weekday. It now shares the count and takes the new day;
+- Yes to all events after a No to one week left that No when the series' answer was already Yes;
+- editing a changed occurrence for all events left that occurrence as it was and gave the series its one-off fields. Only what the person changed is written, on both;
+- a series made private, or moved to another matter, left its changed occurrences readable as before. They now go with it;
+- an occurrence deleted on its own came back after a change for all or following events. It now stays deleted, moving with the series (a rule the person changes still drops it: the dialog says single changes go);
+- an occurrence restored from Trash was a frozen copy that no longer followed its series. One that only stood for a deletion now goes back to being the series' own;
+- Undo of "Delete this and following" failed when the series' first occurrence was in the trash;
+- an answer to a changed occurrence reached the organizer without its date.
+
+Deferred minors (Slice 5, unless noted):
+- "This and following" invites the series' guests to the new series again, with their answers reset, and drops their later single answers, without saying so.
+- Undo of an answer to all events notifies the organizer again for each single answer it puts back.
+- `busy_blocks` and `member_busy` return each member's answer to a walled or private series, where only whether they attend is needed.
+- After deleting one occurrence from its card, keyboard focus skips the series' other occurrences that week (`focusAfterDelete` compares event ids, not occurrence keys).
+- Two changes to the same occurrence at once: the second shows the generic save error rather than "This event just changed".
+- Opening a series without `?at=` when its first occurrence is in the trash gives Not found.
+- The optimistic block for an all or following move moves only the dragged occurrence until the week refreshes; "Changes to single events after this one will be lost" shows even when there are none.
+
 ---
 
 ## Slices 5 and 6 (outlined; each gets its tasks when it starts)
