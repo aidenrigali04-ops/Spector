@@ -543,6 +543,55 @@ test.describe("headers and footers, as Dana Okafor", () => {
     await expect(first).toHaveText("Filler 1.");
   });
 
+  test("a header longer than its page is cut to its room, and all of it is reached to edit", async ({
+    page,
+  }) => {
+    const long = (name: string) =>
+      doc(Array.from({ length: 60 }, (_, i) => para(text(`${name} ${i + 1}.`))));
+    const id = await make(
+      "longer than a page",
+      doc(filler(12), {
+        firstHeader: long("Head"),
+        footer: long("Foot"),
+        differentFirstPage: true,
+      }),
+    );
+    await openDocument(page, id);
+    const inch = 96;
+    const sheet = await rect(sheets(page).first());
+    const head = sheets(page).first().locator("[data-page-header]");
+    // Down to the inch of text page 1 keeps above its foot, and no more of it drawn than a page holds.
+    expect((await rect(head)).bottom).toBeCloseTo(sheet.bottom - 2 * inch, 0);
+    expect(await head.locator("p").count()).toBeLessThanOrEqual((sheet.bottom - sheet.top) / LINE);
+    await expect(head).toContainText("Head 1.");
+    const last = sheets(page).last();
+    const foot = last.locator("[data-page-footer]");
+    expect((await rect(foot)).top).toBeCloseTo((await rect(last)).top + 2 * inch, 0);
+    await expect(foot).toContainText("Foot 1.");
+
+    // Edited, it keeps to its room too, and scrolls in it.
+    await clickMargin(page, 0, "header");
+    const header = editing(page, "First page header, page 1");
+    await expect(header).toBeFocused();
+    await expect(header.locator("p")).toHaveCount(60);
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
+    await page.keyboard.type(" End");
+    const end = header.locator("p").last();
+    await expect(end).toHaveText("Head 60. End");
+    await expect(end).toBeInViewport();
+    const foreground = await rect(sheets(page).first());
+    expect((await rect(end)).bottom).toBeLessThanOrEqual(foreground.bottom - 2 * inch + 1);
+    // The text is kept whole.
+    await expect
+      .poll(async () => {
+        const stored = (await documentContent(id)) as TestDocContent;
+        return (stored.attrs?.firstHeader as TestDocContent).content?.map(
+          (line) => line.content?.[0]?.text,
+        );
+      })
+      .toEqual(Array.from({ length: 60 }, (_, i) => `Head ${i + 1}.${i === 59 ? " End" : ""}`));
+  });
+
   test("Pageless and a narrow window have none, and Insert says so", async ({ page }) => {
     const id = await make(
       "pageless",

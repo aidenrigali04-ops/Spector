@@ -3,6 +3,7 @@
 import {
   HEADER_EDGE_PX,
   PAGE_GAP_PX,
+  headerFooterRoom,
   type HeaderFooterAttr,
   type HeaderFooterKind,
   type PageBox,
@@ -31,7 +32,8 @@ import { detectPlatform } from "./platform";
  * A header or footer being edited (header-footer.tsx): an editor of its own over its page's header,
  * the same size and type as it's drawn, so opening it moves nothing. What's typed goes to the
  * document at once, where it saves and undoes; what changes the document's header from elsewhere comes
- * back here. The arrow keys stay in it: it's another editor from the text's. In the half inch between
+ * back here. The arrow keys stay in it: it's another editor from the text's. One longer than a page has
+ * room for scrolls in the most its page can give it. In the half inch between
  * it and the page's edge is Google Docs' bar: which one this is, Different first page, and Remove.
  */
 
@@ -200,11 +202,12 @@ export default function HeaderFooterEditor({
         }}
       >
         <div
-          className="pointer-events-auto absolute"
+          className="pointer-events-auto absolute scroll-quiet overflow-x-hidden overflow-y-auto"
           style={{
             left: box.margins.left,
             right: box.margins.right,
             [atTop ? "top" : "bottom"]: HEADER_EDGE_PX,
+            maxHeight: headerFooterRoom(box, frame, kind),
           }}
         >
           <EditorContent editor={header} data-header-text="" />

@@ -169,7 +169,13 @@ export function DocSheet({
     >
       {children}
       {pageless ? null : (
-        <Sheets box={box} pages={pages} more={!laidOut} headers={headers ?? null} />
+        <Sheets
+          box={box}
+          pages={pages}
+          more={!laidOut}
+          frame={frame ?? null}
+          headers={headers ?? null}
+        />
       )}
     </div>
   );
@@ -187,19 +193,25 @@ function Sheets({
   box,
   pages,
   more,
+  frame,
   headers,
 }: {
   box: PageBox;
   pages: number;
   more: boolean;
+  frame: PageFrame | null;
   headers: SheetHeaders | null;
 }) {
   const step = box.heightPx + PAGE_GAP_PX;
+  /** A header's or footer's room: from half an inch inside the page's edge to its text. */
+  const room = (toText: number | undefined) =>
+    toText === undefined ? undefined : Math.max(0, toText - HEADER_EDGE_PX);
   const last = Math.max(1, pages) - 1;
   return (
     <>
       {Array.from({ length: last + 1 }, (_, i) => {
         const own = i === 0 ? headers?.first : headers?.rest;
+        const text = i === 0 ? frame?.first : frame?.rest;
         const editing = headers?.editing?.page === i ? headers.editing.kind : null;
         return (
           <Sheet
@@ -211,6 +223,8 @@ function Sheets({
             footer={
               editing === "footer" || (i === last && !headers?.lastFooter) ? null : own?.footer
             }
+            headerRoom={room(text?.top)}
+            footerRoom={room(text?.bottom)}
           />
         );
       })}
@@ -221,8 +235,10 @@ function Sheets({
 
 /**
  * One page's sheet, its header half an inch from its top edge and its footer half an inch from its
- * bottom. The header's elements are the same for every page; its page number is the sheet's own, from
- * a variable (PAGE_FIELD), and the page count the document's, so a page more redraws no sheet but its own.
+ * bottom, each cut where the page's text starts: one too tall for its page never runs over the text or
+ * the next page. The header's elements are the same for every page; its page number is the sheet's
+ * own, from a variable (PAGE_FIELD), and the page count the document's, so a page more redraws no sheet
+ * but its own.
  */
 const Sheet = memo(function Sheet({
   index,
@@ -230,12 +246,16 @@ const Sheet = memo(function Sheet({
   height,
   header,
   footer,
+  headerRoom,
+  footerRoom,
 }: {
   index: number;
   top: number;
   height: number;
   header?: React.ReactNode;
   footer?: React.ReactNode;
+  headerRoom?: number;
+  footerRoom?: number;
 }) {
   return (
     <div
@@ -249,9 +269,9 @@ const Sheet = memo(function Sheet({
           data-page-header=""
           className={clsx(
             HEADER_FOOTER_TEXT,
-            "absolute right-[var(--page-mr)] left-[var(--page-ml)]",
+            "absolute right-[var(--page-mr)] left-[var(--page-ml)] overflow-y-clip",
           )}
-          style={{ top: HEADER_EDGE_PX }}
+          style={{ top: HEADER_EDGE_PX, maxHeight: headerRoom }}
         >
           {header}
         </div>
@@ -261,9 +281,9 @@ const Sheet = memo(function Sheet({
           data-page-footer=""
           className={clsx(
             HEADER_FOOTER_TEXT,
-            "absolute right-[var(--page-mr)] left-[var(--page-ml)]",
+            "absolute right-[var(--page-mr)] left-[var(--page-ml)] overflow-y-clip",
           )}
-          style={{ bottom: HEADER_EDGE_PX }}
+          style={{ bottom: HEADER_EDGE_PX, maxHeight: footerRoom }}
         >
           {footer}
         </div>

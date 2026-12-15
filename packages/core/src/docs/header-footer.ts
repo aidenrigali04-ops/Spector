@@ -12,7 +12,8 @@ import { MIN_TEXT, PAGE_GAP_PX, PX_PER_INCH, type PageBox } from "./page";
  * italic, underline and links, and the `pageNumber` and `pageCount` fields, which are drawn per page.
  * Nothing else: no lists, tables or images in a header. The header sits 0.5 inch from the page's top
  * edge and the footer 0.5 inch from its bottom (Google Docs' defaults); one taller than its margin
- * leaves pushes the text in, on every page it's drawn on (pageFrame).
+ * leaves pushes the text in, on every page it's drawn on (pageFrame). However long, it's kept whole;
+ * the pages draw what fits (pageWorth, and the room pageFrame gives it).
  */
 
 /** The four stored headers and footers, as the document's attribute names. */
@@ -208,6 +209,50 @@ export function placePageNumbers(
   return changes;
 }
 
+/* ───────────────────────────── what's drawn ───────────────────────────── */
+
+/** A header's lines, as a multiple of its type's size (HEADER_FOOTER_TEXT in the web app draws them so). */
+const LINE_HEIGHT = 1.5;
+/** A letter's width as a part of its size, as narrow as they come ("i", "l"): a page of them is never too few. */
+const NARROWEST = 0.2;
+
+/**
+ * As much of a header or footer as one page could show, drawn in type of `size` points: its first
+ * paragraphs, a line each at least, and their text, cut where even the narrowest letters would have
+ * filled the page. What every page draws and is measured by, so one pasted from a whole document costs
+ * each page no more than a page. The same object when it's all of it, as it nearly always is.
+ */
+export function pageWorth(
+  content: DocJSON,
+  box: Pick<PageBox, "heightPx" | "textWidthPx">,
+  size: number,
+): DocJSON {
+  const px = (size * PX_PER_INCH) / 72;
+  const lines = Math.ceil(box.heightPx / (px * LINE_HEIGHT));
+  let letters = lines * Math.ceil(box.textWidthPx / (px * NARROWEST));
+  const kept: DocJSON[] = [];
+  let whole = true;
+  for (const paragraph of content.content ?? []) {
+    if (kept.length >= lines || letters <= 0) {
+      whole = false;
+      break;
+    }
+    const inline: DocJSON[] = [];
+    for (const node of paragraph.content ?? []) {
+      if (letters <= 0) {
+        whole = false;
+        break;
+      }
+      const length = node.text?.length ?? 1;
+      if (length > letters) whole = false;
+      inline.push(length > letters ? { ...node, text: node.text!.slice(0, letters) } : node);
+      letters -= length;
+    }
+    kept.push(inline.length ? { ...paragraph, content: inline } : paragraph);
+  }
+  return whole ? content : { type: "doc", content: kept };
+}
+
 /* ───────────────────────────── the page ───────────────────────────── */
 
 /** How tall each header and footer is as drawn, in pixels at 100%: 0 for one that's empty. */
@@ -249,12 +294,14 @@ export interface PageFrame {
 
 const round = (px: number) => Math.round(px * 100) / 100;
 
+/** The inch of text a page keeps, whatever its header and footer. */
+const LEAST_TEXT_PX = MIN_TEXT * PX_PER_INCH;
+
 function frameOf(box: PageBox, header: number, footer: number): PageTextFrame {
-  const least = MIN_TEXT * PX_PER_INCH;
   let top = Math.max(box.margins.top, header > 0 ? HEADER_EDGE_PX + header : 0);
   let bottom = Math.max(box.margins.bottom, footer > 0 ? HEADER_EDGE_PX + footer : 0);
   // An inch of text at least: the footer gives way first, then the header, never past the margins.
-  const over = top + bottom - (box.heightPx - least);
+  const over = top + bottom - (box.heightPx - LEAST_TEXT_PX);
   if (over > 0) {
     const fromBottom = Math.min(over, bottom - box.margins.bottom);
     bottom -= fromBottom;
@@ -280,4 +327,17 @@ export function pageFrame(
     firstGap: round(first.bottom + PAGE_GAP_PX + rest.top),
     gap: round(rest.bottom + PAGE_GAP_PX + rest.top),
   };
+}
+
+/**
+ * The most room a header or footer may come to have on a page whose text is at `frame`, from half an
+ * inch inside its edge to the inch of text the page keeps: a footer gives way to the header.
+ */
+export function headerFooterRoom(
+  box: PageBox,
+  frame: PageTextFrame,
+  kind: HeaderFooterKind,
+): number {
+  const other = kind === "header" ? box.margins.bottom : frame.top;
+  return round(box.heightPx - LEAST_TEXT_PX - other - HEADER_EDGE_PX);
 }

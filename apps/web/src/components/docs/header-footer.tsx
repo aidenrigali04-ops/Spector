@@ -5,8 +5,10 @@ import {
   NO_HEADERS,
   NO_HEIGHTS,
   PAGE_GAP_PX,
+  SPECTOR_STYLES,
   headerFooterAttr,
   pageFrame,
+  pageWorth,
   type HeaderFooterHeights,
   type HeaderFooterKind,
   type HeaderFooterSet,
@@ -50,7 +52,8 @@ import type { HeaderRequest } from "./header-footer-editor";
  *
  * A header or footer taller than its margin pushes the text in on every page it's on: its height is
  * measured here, off the page, and the page layout (extensions/page-layout.ts) given the pages' text
- * heights. Pageless, or on a desk too narrow for a whole page, there are no pages and nothing is drawn.
+ * heights. One longer than a page can show is drawn and measured as far as a page of it goes
+ * (pageWorth) and cut to its room, the document keeping all of it. Pageless, or on a desk too narrow for a whole page, there are no pages and nothing is drawn.
  */
 
 const loadEditor = () => import("./header-footer-editor");
@@ -181,8 +184,9 @@ export function PagedSheet({
   const pages = Math.max(1, layout.pages);
   const attrs = useDocAttrs(editor);
   const set = paged ? headersOf(attrs) : (NO_HEADERS as HeaderFooterSet);
-  const look =
-    editor && !editor.isDestroyed ? normalVariables(stylesOf(editor.state.doc)) : undefined;
+  const styles = editor && !editor.isDestroyed ? stylesOf(editor.state.doc) : null;
+  const look = styles ? normalVariables(styles) : undefined;
+  const { size } = (styles ?? SPECTOR_STYLES).normal;
 
   // Every page's copy follows the header as it's typed, behind the typing.
   const drawn = useDeferredValue(set);
@@ -191,10 +195,10 @@ export function PagedSheet({
       Object.fromEntries(
         HEADER_FOOTER_ATTRS.map((attr) => [
           attr,
-          drawn[attr] ? <HeaderFooterText content={drawn[attr]} /> : null,
+          drawn[attr] ? <HeaderFooterText content={pageWorth(drawn[attr], box, size)} /> : null,
         ]),
       ) as Record<(typeof HEADER_FOOTER_ATTRS)[number], React.ReactNode>,
-    [drawn],
+    [drawn, box, size],
   );
 
   const measure = useRef<HTMLDivElement>(null);

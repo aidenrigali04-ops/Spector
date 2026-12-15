@@ -6,9 +6,11 @@ import {
   NO_HEIGHTS,
   hasHeaderFooter,
   headerFooterAttr,
+  headerFooterRoom,
   headerFooterSetOf,
   isEmptyHeaderFooter,
   pageFrame,
+  pageWorth,
   parseHeaderFooter,
   placePageNumbers,
   withPageNumber,
@@ -178,6 +180,38 @@ describe("Insert > Page numbers", () => {
   });
 });
 
+describe("what a page can show of a header", () => {
+  const worth = (content: DocJSON) => pageWorth(content, LETTER, 12);
+  const letters = (content: DocJSON) =>
+    (content.content ?? [])
+      .flatMap((line) => line.content ?? [])
+      .map((n) => n.text ?? "")
+      .join("").length;
+
+  it("is all of an ordinary one, the same object", () => {
+    const header = doc(p(t("Marrow & Lisle LLP", "bold")), p(), right(t("Page "), number));
+    expect(worth(header)).toBe(header);
+  });
+
+  it("is a page of lines of a long one, its first", () => {
+    const header = doc(...Array.from({ length: 150 }, (_, i) => p(t(`Line ${i + 1}`))));
+    const drawn = worth(header);
+    // 12 pt type on lines of 24 px: 44 on Letter's 1056.
+    expect(drawn.content).toEqual(header.content!.slice(0, 44));
+    expect(header.content).toHaveLength(150);
+    // Smaller type, more lines.
+    expect(pageWorth(header, LETTER, 8).content).toHaveLength(66);
+  });
+
+  it("is a page of text of a long paragraph, never less than fills the page", () => {
+    const drawn = worth(doc(p(t("i".repeat(50_000), "italic")), p(t("After"))));
+    expect(drawn.content).toHaveLength(1);
+    expect(drawn.content![0]!.content![0]!.marks).toEqual([{ type: "italic" }]);
+    // A 12 pt "i" is over 3.2 px wide: 44 lines of them fill 624 px each.
+    expect(letters(drawn)).toBe(44 * Math.ceil(624 / 3.2));
+  });
+});
+
 describe("pageFrame", () => {
   it("is the page's margins when no header or footer is taller than its room", () => {
     const frame = pageFrame(LETTER, NO_HEIGHTS, false);
@@ -221,5 +255,16 @@ describe("pageFrame", () => {
     expect(frame.rest.bottom).toBe(1056 - 648 - 96);
     const tall = pageFrame(LETTER, { ...NO_HEIGHTS, header: 2000 }, false).rest;
     expect(tall).toEqual({ top: 1056 - 96 - 96, bottom: 96, textHeight: 96 });
+  });
+
+  it("says the most room a header or footer may have: where the page's inch of text stops it", () => {
+    const heights = { ...NO_HEIGHTS, header: 2000, footer: 2000 };
+    const full = pageFrame(LETTER, heights, false).rest;
+    expect(HEADER_EDGE_PX + headerFooterRoom(LETTER, full, "header")).toBe(full.top);
+    expect(HEADER_EDGE_PX + headerFooterRoom(LETTER, full, "footer")).toBe(full.bottom);
+    // One with less in it may still grow that far; a footer, to where the header's text lets it.
+    const short = pageFrame(LETTER, { ...NO_HEIGHTS, header: 120, footer: 24 }, false).rest;
+    expect(headerFooterRoom(LETTER, short, "header")).toBe(1056 - 96 - 96 - 48);
+    expect(headerFooterRoom(LETTER, short, "footer")).toBe(1056 - 96 - 168 - 48);
   });
 });
