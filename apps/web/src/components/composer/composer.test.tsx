@@ -219,7 +219,9 @@ describe("files", () => {
     const f = sized("brief.pdf", 2048);
     choose([f]);
     await pickMode("Thorough");
-    act(() => button("Send")!.click());
+    // The button says what it will do.
+    expect(button("Send")).toBeUndefined();
+    act(() => button("Check citations")!.click());
     await flush();
     expect(onStart).toHaveBeenCalledWith({ file: f, mode: "thorough" });
     expect(document.body.textContent).not.toContain("brief.pdf ·");
@@ -319,7 +321,7 @@ describe("/remember (C6)", () => {
       mode: "quick",
       document: null,
       matterId: null,
-    });
+    }, null);
   });
 });
 
@@ -469,17 +471,15 @@ describe("the mode and the status line", () => {
   });
 });
 
-describe("the add menu and suggestions", () => {
-  it("offers only what works: Upload a file", async () => {
+describe("attaching and suggestions", () => {
+  it("'Attach a file' opens the file picker in one step, and says what it takes", () => {
     mount();
-    const add = button("Add")!;
-    act(() => add.focus());
-    press("Enter", {}, add);
-    await flush();
-    const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')];
-    expect(items.map((i) => i.textContent)).toEqual([
-      "Upload a filePDF, Word, text or a photo, up to 4 MB",
-    ]);
+    const attach = button("Attach a file")!;
+    expect(attach.title).toBe("PDF, Word, text or a photo, up to 4 MB");
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const opened = vi.spyOn(input, "click").mockImplementation(() => {});
+    act(() => attach.click());
+    expect(opened).toHaveBeenCalledTimes(1);
   });
 
   it("shows 'Check citations' on first run, which focuses the input with the hint", () => {
@@ -745,7 +745,7 @@ describe("fix round 1", () => {
       type("a typed note");
       choose([sized("brief.pdf", 2048)]);
       await pickMode("Thorough");
-      act(() => button("Send")!.click());
+      act(() => button("Check citations")!.click());
       await flush();
       expect(onStart).toHaveBeenCalled();
       type("What is a tort?");
@@ -779,7 +779,7 @@ describe("with chat on (C4)", () => {
       mode: "quick",
       document: null,
       matterId: null,
-    });
+    }, null);
     expect(onStart).not.toHaveBeenCalled();
     expect(field().value).toBe("");
     expect(document.body.textContent).not.toContain("Answers aren't open yet.");
@@ -799,7 +799,7 @@ describe("with chat on (C4)", () => {
       mode: "quick",
       document: { name: "brief.pdf", file: f },
       matterId: null,
-    });
+    }, null);
   });
 
   it("with nothing attached, asks about the check on screen's document", async () => {
@@ -809,7 +809,7 @@ describe("with chat on (C4)", () => {
     type("Is it timely?");
     press("Enter");
     await flush();
-    expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ document: current }));
+    expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ document: current }), null);
   });
 
   it("in a chat, says what the answer reads in the status line under the composer (nothing inside the form), with a fixed matter chip", () => {
@@ -837,7 +837,7 @@ describe("with chat on (C4)", () => {
     type("When does it end?");
     press("Enter");
     await flush();
-    expect(onAsk).toHaveBeenCalledWith({ text: "When does it end?", mode: "quick", document: { name: "lease.pdf", kept: true }, matterId: null });
+    expect(onAsk).toHaveBeenCalledWith({ text: "When does it end?", mode: "quick", document: { name: "lease.pdf", kept: true }, matterId: null }, null);
     expect(onDocumentRemoved).not.toHaveBeenCalled();
     act(() => button("Remove lease.pdf")!.click());
     expect(onDocumentRemoved).toHaveBeenCalledTimes(1);

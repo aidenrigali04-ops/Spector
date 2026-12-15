@@ -102,7 +102,7 @@ describe("Chat from a matter record", () => {
     mount({ text: "", refs: [{ kind: "matter", id: MATTER, label: "Bellhaven contract dispute" }], key: 2 });
     expect(composerProps.chat?.matter).toEqual({ id: MATTER, name: "Bellhaven contract dispute", locked: false });
     const ask: ChatAsk = { text: "What is due next?", mode: "quick", document: null, matterId: MATTER };
-    await act(async () => void (await composerProps.chat!.onAsk(ask)));
+    await act(async () => void (await composerProps.chat!.onAsk(ask, { id: MATTER, name: "Bellhaven contract dispute" })));
     // The chat opens in place, bound to the matter; it is made by the thread as the question goes (chat-thread tests).
     expect(threadProps).toMatchObject({ chatId: null, matter: { id: MATTER, name: "Bellhaven contract dispute" } });
     expect(threadProps!.start).toMatchObject({ ask, matter: { id: MATTER, name: "Bellhaven contract dispute" } });
@@ -138,7 +138,7 @@ describe("Chat from a matter record", () => {
   it("keeps the opened chat mounted as the address moves to it, and Back returns to the first screen", async () => {
     mount({ text: "", refs: [], key: 4 });
     const ask: ChatAsk = { text: "What does res judicata mean?", mode: "quick", document: null, matterId: null };
-    await act(async () => void (await composerProps.chat!.onAsk(ask)));
+    await act(async () => void (await composerProps.chat!.onAsk(ask, null)));
     expect(threadMounts).toBe(1);
     const pushState = vi.spyOn(window.history, "pushState").mockImplementation(() => {});
     act(() => threadProps!.start!.onCreated("c9"));
@@ -165,7 +165,7 @@ describe("Chat from a matter record", () => {
   it("a chat made after the reader left it (Back, New chat) doesn't move the address", async () => {
     mount({ text: "", refs: [], key: 5 });
     const ask: ChatAsk = { text: "What does res judicata mean?", mode: "quick", document: null, matterId: null };
-    await act(async () => void (await composerProps.chat!.onAsk(ask)));
+    await act(async () => void (await composerProps.chat!.onAsk(ask, null)));
     const late = threadProps!.start!.onCreated;
     // The reader leaves before the chat exists: Back to a matter, here, while this page is still drawn.
     pathname = "/matters/m1";

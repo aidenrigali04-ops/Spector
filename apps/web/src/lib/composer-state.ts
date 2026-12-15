@@ -1,6 +1,7 @@
-import { briefPasteOffer, countCitations, DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
+import { briefPasteOffer, countCitations, DEFAULT_RUN_MODE, MODE_LABELS, RunMode, type ChatFocus } from "@spector/core";
 import type { CheckInput } from "./check-session";
 import { PASTED_NAME } from "./check-session";
+import { focusOf, INITIAL_TAB_OPTIONS, isDeepTab, type ComposerTab, type TabOptions } from "./composer-tabs";
 import { fileProblem, formatBytes } from "./run-ui";
 
 /**
@@ -16,6 +17,8 @@ export const MAX_CHIPS = 1;
 
 export const ANSWERS_NOT_OPEN_COPY = "Answers aren't open yet. Spector can check the citations in a brief.";
 export const NEED_DOCUMENT_COPY = "Add a file or paste a brief to check.";
+/** Why Send waits on Research or Strategy: they answer what is typed, so a document alone isn't enough. */
+export const NOTHING_TO_RESEARCH_COPY = "Type what you want to know to send.";
 export const NOTHING_TO_SEND_COPY = "Type a message, paste a brief or add a file to send.";
 export const STOP_TITLE = "Stop this check?";
 export const STOP_DESCRIPTION = 'Citations not checked yet will be marked "Not finished". The results so far are kept.';
@@ -119,6 +122,8 @@ export interface ChatAsk {
   matterId: string | null;
   /** Chats picked with @ (chat recall), by id, at most three; left out when none. */
   recall?: string[];
+  /** Research or Strategy, with its options; left out for a plain question. */
+  focus?: ChatFocus;
 }
 
 const chipText = (name: string, detail: string, removeLabel: string): ChipText => ({
@@ -137,7 +142,11 @@ export interface ComposerMessage {
 export interface ComposerState {
   input: string;
   chips: ComposerChip[];
+  /** The remembered depth, for Ask and Citations; Research and Strategy have their own (`depthOf`). */
   mode: RunMode;
+  /** The tab in front. Ask when there are no tabs (a visitor). */
+  tab: ComposerTab;
+  options: TabOptions;
   /** The slash menu. `dismissed` holds the input it was closed on with Esc, so it stays closed until the text changes. */
   menu: { open: boolean; active: number; dismissed: string | null };
   /** Shown under the input: a refused file, or a hint. */
@@ -160,6 +169,8 @@ export const INITIAL_COMPOSER: ComposerState = {
   input: "",
   chips: [],
   mode: DEFAULT_RUN_MODE,
+  tab: "ask",
+  options: INITIAL_TAB_OPTIONS,
   menu: { open: false, active: 0, dismissed: null },
   message: null,
   reply: null,
@@ -186,6 +197,8 @@ export type ComposerAction =
   | { type: "addFiles"; files: File[] }
   | { type: "remove"; id: string }
   | { type: "mode"; mode: RunMode }
+  | { type: "tab"; tab: ComposerTab }
+  | { type: "options"; options: Partial<TabOptions> }
   | { type: "menuMove"; delta: number }
   | { type: "menuClose" }
   | { type: "pickCommand" }
@@ -287,6 +300,8 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
       return {
         ...state,
         input: "",
+        // A follow-up is most often a plain question: Research and Strategy are chosen each time, not left on.
+        tab: "ask",
         menu: INITIAL_COMPOSER.menu,
         message: null,
         reply: null,
@@ -295,6 +310,11 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
       };
     case "mode":
       return state.mode === action.mode ? state : { ...state, mode: action.mode };
+    case "tab":
+      // What is typed and attached stays; a hint about the tab left behind doesn't.
+      return state.tab === action.tab ? state : { ...state, tab: action.tab, message: null, announcement: null };
+    case "options":
+      return { ...state, options: { ...state.options, ...action.options } };
     case "menuMove": {
       const n = slashMatches(state.input, state).length;
       if (!state.menu.open || n === 0) return state;
@@ -339,16 +359,21 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
 
 // ---------------------------------------------------------------------------------------------
 
+/** How deep the next check or answer goes: the remembered depth, or Research's and Strategy's own. */
+export const depthOf = (state: ComposerState): RunMode => (isDeepTab(state.tab) ? state.options.deepMode : state.mode);
+
 /**
  * A document is attached and the input holds text that isn't a slash command: that text won't be sent.
- * Never with chat on, where the text is sent as a question about the document.
+ * Never with chat on, where the text is sent as a question about the document, except on Citations.
  */
 export function typedTextNotSent(state: ComposerState, chatOn = false): boolean {
-  if (chatOn) return false;
+  if (chatOn && state.tab !== "citations") return false;
   return state.chips.some(isDocumentChip) && state.input.trim().length > 0 && slashMatches(state.input, state).length === 0;
 }
 
 export function canSend(state: ComposerState): boolean {
+  // Research and Strategy answer what is typed: a document alone says nothing about what to look for.
+  if (isDeepTab(state.tab)) return state.input.trim().length > 0;
   // A kept document alone can't be checked (its text isn't here): it goes only with a question.
   return state.chips.some((c) => c.kind === "file" || c.kind === "paste") || state.input.trim().length > 0;
 }
@@ -370,12 +395,16 @@ export interface ChatSubmitOptions {
  * What Send does. An attached document with nothing typed is checked. Typed text that looks like a brief
  * (two or more citations, or long with one) is checked too. Anything else is a question: with chat on, a
  * chat turn (with the attached document, else the current check's); with chat off, it isn't answered yet.
+ * The other tabs say it outright: Research and Strategy always ask, and Citations always checks (text with no
+ * citation in it is nothing to check).
  */
 export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): Submission {
   const chip = documentChip(state);
   const text = state.input;
-  const asking = opts.chatOn === true && text.trim().length > 0 && slashMatches(text, state).length === 0;
-  if (asking && (chip || !briefPasteOffer(text))) {
+  const mode = depthOf(state);
+  const focus = focusOf(state.tab, state.options);
+  const asking = opts.chatOn === true && state.tab !== "citations" && text.trim().length > 0 && slashMatches(text, state).length === 0;
+  if (asking && (focus || chip || !briefPasteOffer(text))) {
     const document: ChatDocument | null = chip
       ? chip.kind === "file"
         ? { name: chip.file.name, file: chip.file }
@@ -384,12 +413,14 @@ export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): 
           : { name: chip.name, text: chip.text }
       : (opts.currentDocument ?? null);
     const matter = state.chips.find((c) => c.kind === "matter");
-    return { kind: "ask", ask: { text: text.trim(), mode: state.mode, document, matterId: matter?.kind === "matter" ? matter.matterId : null } };
+    return { kind: "ask", ask: { text: text.trim(), mode, document, matterId: matter?.kind === "matter" ? matter.matterId : null, ...(focus ? { focus } : {}) } };
   }
-  if (chip?.kind === "file") return { kind: "check", input: { file: chip.file, mode: state.mode } };
-  if (chip?.kind === "paste") return { kind: "check", input: { text: chip.text, name: chip.name, mode: state.mode } };
+  if (focus) return { kind: "none" };
+  if (chip?.kind === "file") return { kind: "check", input: { file: chip.file, mode } };
+  if (chip?.kind === "paste") return { kind: "check", input: { text: chip.text, name: chip.name, mode } };
   if (!text.trim()) return { kind: "none" };
-  if (briefPasteOffer(text)) return { kind: "check", input: { text, mode: state.mode } };
+  if (state.tab === "citations") return countCitations(text) > 0 ? { kind: "check", input: { text, mode } } : { kind: "none" };
+  if (briefPasteOffer(text)) return { kind: "check", input: { text, mode } };
   return { kind: "question", text, citations: countCitations(text) };
 }
 
@@ -397,8 +428,9 @@ export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): 
 export function statusLine(state: ComposerState, chatOn = false): string {
   const files = state.chips.filter((c) => c.kind === "file").length;
   const pasted = state.chips.some((c) => c.kind === "paste");
-  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null].filter(Boolean);
+  const matter = state.chips.find((c) => c.kind === "matter");
+  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null, matter?.name].filter(Boolean);
   const context = parts.length ? `In context: ${parts.join(", ")}` : "Nothing in context";
   const note = typedTextNotSent(state, chatOn) ? " · typed text not sent" : "";
-  return `${context}${note} · ${MODE_LABELS[state.mode]}`;
+  return `${context}${note} · ${MODE_LABELS[depthOf(state)]}`;
 }

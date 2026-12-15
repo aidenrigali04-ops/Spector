@@ -1,0 +1,390 @@
+"use client";
+
+import { SpectorMark } from "@/components/brand/logos";
+import { FOCUS_RING } from "@/components/ui";
+import { cn } from "@/lib/cn";
+import { ArrowLeft, ArrowUpRight, ChevronRight, Search, X } from "lucide-react";
+import { Dialog } from "radix-ui";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  categoryLabel,
+  COMING_SOON,
+  findIntegrations,
+  INTEGRATION_CATEGORIES,
+  INTEGRATIONS,
+  STACK_TOOLS,
+  type Integration,
+  type IntegrationCategory,
+} from "./integrations";
+import { IntegrationLogo } from "./logos";
+
+export const INTEGRATIONS_TITLE = "Integrations";
+export const INTEGRATIONS_INTRO =
+  "Bring your mail, files, CRM and billing into Spector. Nothing is shared until you connect it yourself.";
+export const BRANDS_COPY =
+  "Brand names and logos belong to their owners. Listing an integration doesn't mean Spector is affiliated with or endorsed by them.";
+
+const ROUND_BUTTON = cn(
+  "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface hover:text-ink",
+  FOCUS_RING,
+);
+
+/**
+ * The button on the composer: the three main tools' logos, stacked, which spread a little when pointed at. It opens
+ * the Integrations overlay over the page: every tool as a card, and a page for each.
+ */
+export function IntegrationsButton({ className }: { className?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger
+        type="button"
+        title={INTEGRATIONS_TITLE}
+        aria-label={`Integrations: ${STACK_TOOLS.map((t) => t.name).join(", ")} and more`}
+        className={cn("tap-target group flex h-9 shrink-0 cursor-pointer items-center rounded-full px-1.5", FOCUS_RING, className)}
+      >
+        {STACK_TOOLS.map((tool, i) => (
+          <span
+            key={tool.id}
+            className={cn(
+              "relative size-6 overflow-hidden rounded-sm ring-2 ring-card transition-transform duration-[var(--dur-slow)] ease-out",
+              i === 0 && "z-3",
+              i === 1 && "z-2 -ml-1 group-hover:translate-x-[3px] group-focus-visible:translate-x-[3px]",
+              i === 2 && "z-1 -ml-1 group-hover:translate-x-[6px] group-focus-visible:translate-x-[6px]",
+            )}
+          >
+            <IntegrationLogo tool={tool} className="size-6" />
+          </span>
+        ))}
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[var(--z-modal)] grid animate-fade place-items-center bg-[rgb(14_20_34/0.42)] sm:p-6">
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="relative flex h-dvh w-full max-w-[920px] animate-pop flex-col overflow-hidden bg-paper text-ink shadow-modal outline-none sm:h-[min(880px,100%)] sm:rounded-3xl"
+          >
+            <Panel />
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+/** The overlay's two views. What was searched, and where the list was, are kept while a tool's page is open. */
+function Panel() {
+  const [shown, setShown] = useState<Integration | null>(null);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<IntegrationCategory | null>(null);
+  // Back from a tool's page: the keyboard returns to the card it was opened from, and the list to where it was.
+  const [from, setFrom] = useState<string | null>(null);
+  const scrolled = useRef(0);
+  if (shown) {
+    return (
+      <ToolPage
+        tool={shown}
+        onBack={() => {
+          setFrom(shown.id);
+          setShown(null);
+        }}
+      />
+    );
+  }
+  return (
+    <Directory
+      query={query}
+      onQuery={setQuery}
+      category={category}
+      onCategory={setCategory}
+      returnTo={from}
+      scrolled={scrolled}
+      onOpen={setShown}
+    />
+  );
+}
+
+function Directory({
+  query,
+  onQuery,
+  category,
+  onCategory,
+  returnTo,
+  scrolled,
+  onOpen,
+}: {
+  query: string;
+  onQuery: (q: string) => void;
+  category: IntegrationCategory | null;
+  onCategory: (c: IntegrationCategory | null) => void;
+  returnTo: string | null;
+  scrolled: { current: number };
+  onOpen: (tool: Integration) => void;
+}) {
+  const tools = findIntegrations(query, category);
+  const list = useRef<HTMLDivElement>(null);
+  const countId = useId();
+  useEffect(() => {
+    const el = list.current;
+    if (!el || !returnTo) return;
+    el.scrollTop = scrolled.current;
+    el.querySelector<HTMLElement>(`[data-tool="${returnTo}"]`)?.focus({ preventScroll: true });
+    // Once, as the list comes back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const chips: { id: IntegrationCategory | null; label: string }[] = [{ id: null, label: "All" }, ...INTEGRATION_CATEGORIES];
+  return (
+    <>
+      <div className="flex items-start justify-between gap-6 border-b border-line px-4 pt-6 pb-4 sm:px-8">
+        <div className="flex flex-col gap-1">
+          <Dialog.Title className="text-xl font-semibold">{INTEGRATIONS_TITLE}</Dialog.Title>
+          <p className="text-base text-muted">{INTEGRATIONS_INTRO}</p>
+        </div>
+        <Dialog.Close aria-label="Close" className={cn(ROUND_BUTTON, "-mr-2")}>
+          <X aria-hidden className="size-[18px]" />
+        </Dialog.Close>
+      </div>
+      <div
+        ref={list}
+        onScroll={(e) => {
+          scrolled.current = e.currentTarget.scrollTop;
+        }}
+        className="scroll-quiet flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-6 pb-6 sm:px-8"
+      >
+        <div className="relative shrink-0">
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-icon" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => onQuery(e.target.value)}
+            aria-label="Search integrations"
+            aria-describedby={countId}
+            placeholder="Search mail, files, CRM and billing tools"
+            className="h-12 w-full rounded-xl border border-line-strong bg-card pr-4 pl-12 text-md text-ink outline-none placeholder:text-faint focus:border-ring focus:shadow-halo"
+          />
+        </div>
+        <div role="group" aria-label="Category" className="flex shrink-0 flex-wrap gap-2">
+          {chips.map((c) => {
+            const on = c.id === category;
+            return (
+              <button
+                key={c.label}
+                type="button"
+                aria-pressed={on}
+                onClick={() => onCategory(c.id)}
+                className={cn(
+                  "tap-target h-9 cursor-pointer rounded-full border px-4 text-sm font-medium transition-colors",
+                  on ? "border-cta-line bg-cta-soft text-cta-ink" : "border-line-strong bg-card text-ink-2 hover:border-cta-line",
+                  FOCUS_RING,
+                )}
+              >
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
+        <p id={countId} role="status" className="sr-only">
+          {tools.length} {tools.length === 1 ? "integration" : "integrations"}
+        </p>
+        {tools.length > 0 ? (
+          <ul className="grid shrink-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {tools.map((tool) => (
+              <li key={tool.id} className="flex">
+                <button
+                  type="button"
+                  data-tool={tool.id}
+                  onClick={() => onOpen(tool)}
+                  className={cn(
+                    "group flex w-full cursor-pointer gap-3 rounded-2xl border border-line-strong bg-card p-4 text-left transition-[border-color,box-shadow,transform] duration-[var(--dur)] ease-out",
+                    "hover:border-cta-line hover:shadow-raise motion-safe:hover:-translate-y-px",
+                    FOCUS_RING,
+                  )}
+                >
+                  <Tile tool={tool} className="size-11 rounded-lg" />
+                  <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <span className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1 text-md font-semibold">{tool.name}</span>
+                      <ChevronRight
+                        aria-hidden
+                        className="mt-1 size-4 shrink-0 text-icon transition-[transform,color] duration-[var(--dur)] ease-out group-hover:text-cta-ink motion-safe:group-hover:translate-x-0.5"
+                      />
+                    </span>
+                    <span className="text-xs text-muted">{categoryLabel(tool.category)}</span>
+                    <span className="text-sm text-muted">{tool.summary}</span>
+                    <Soon className="mt-1 self-start" />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+            <p className="text-base text-muted">
+              {query.trim() ? `No integrations match “${query.trim()}”.` : "Nothing here yet."} Try a tool&apos;s name or a category.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                onQuery("");
+                onCategory(null);
+              }}
+              className={cn("tap-target cursor-pointer rounded-sm text-sm font-medium text-cta-ink hover:underline", FOCUS_RING)}
+            >
+              Show all {INTEGRATIONS.length}
+            </button>
+          </div>
+        )}
+        <p className="shrink-0 text-xs text-muted">{BRANDS_COPY}</p>
+      </div>
+    </>
+  );
+}
+
+function ToolPage({ tool, onBack }: { tool: Integration; onBack: () => void }) {
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => back.current?.focus({ preventScroll: true }), []);
+  return (
+    <>
+      <div className="flex items-center justify-between border-b border-line py-3 pr-4 pl-3 sm:pr-6">
+        <button
+          ref={back}
+          type="button"
+          onClick={onBack}
+          className={cn(
+            "tap-target inline-flex h-9 cursor-pointer items-center gap-2 rounded-full pr-4 pl-3 text-base font-medium text-ink-2 transition-colors hover:bg-surface hover:text-ink",
+            FOCUS_RING,
+          )}
+        >
+          <ArrowLeft aria-hidden className="size-[18px]" />
+          All integrations
+        </button>
+        <Dialog.Close aria-label="Close" className={ROUND_BUTTON}>
+          <X aria-hidden className="size-[18px]" />
+        </Dialog.Close>
+      </div>
+      <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
+        <Banner tool={tool} />
+        <div className="flex flex-col gap-6 px-4 pt-6 pb-8 sm:px-8">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
+            <Tile tool={tool} className="size-[88px] rounded-3xl" />
+            <div className="flex min-w-64 flex-1 flex-col gap-2">
+              <Dialog.Title className="text-3xl font-semibold">{tool.name}</Dialog.Title>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex h-6 items-center rounded-full bg-surface px-3 text-xs font-medium text-ink-2">{tool.type}</span>
+                <Soon />
+              </div>
+              <p className="text-md text-ink-2">{tool.summary}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled
+                className="h-11 rounded-full bg-surface px-6 text-base font-semibold text-muted"
+              >
+                Connect
+              </button>
+              <a
+                href={`https://${tool.site}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(
+                  "inline-flex h-11 items-center gap-2 rounded-full border border-line-strong bg-card px-4 text-base font-medium text-ink transition-colors hover:bg-surface",
+                  FOCUS_RING,
+                )}
+              >
+                {tool.site}
+                <ArrowUpRight aria-hidden className="size-4 text-icon" />
+                <span className="sr-only">(opens in a new tab)</span>
+              </a>
+            </div>
+          </div>
+          <p className="text-base text-muted">
+            Connecting {tool.name} is coming soon. Nothing is shared until you connect it yourself.
+          </p>
+          <Facts
+            title="What it will do"
+            facts={[
+              ["Status", COMING_SOON],
+              ["Access", tool.access],
+              ["Syncs", tool.syncs],
+              ["Used for", tool.usedFor],
+            ]}
+          />
+          <section className="flex flex-col gap-3">
+            <h3 className="text-lg font-semibold">About {tool.name}</h3>
+            <p className="max-w-prose text-md text-ink-2">{tool.about}</p>
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Facts({ title, facts }: { title: string; facts: [string, ReactNode][] }) {
+  return (
+    <section className="flex flex-col gap-4 border-t border-line pt-6">
+      <h3 className="text-lg font-semibold">{title}</h3>
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        {facts.map(([term, value]) => (
+          <div key={term} className="flex flex-col gap-1">
+            <dt className="text-sm text-muted">{term}</dt>
+            <dd className="text-md font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function Tile({ tool, className }: { tool: Integration; className: string }) {
+  return (
+    <span className={cn("shrink-0 overflow-hidden shadow-raise", className)}>
+      <IntegrationLogo tool={tool} className="size-full" />
+    </span>
+  );
+}
+
+function Soon({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex h-6 items-center gap-1.5 rounded-full border border-warn-line bg-warn-soft px-2 text-xs font-medium text-warn",
+        className,
+      )}
+    >
+      <span aria-hidden className="size-1.5 rounded-full bg-warn-mark" />
+      {COMING_SOON}
+    </span>
+  );
+}
+
+/** The tool and Spector, side by side, on a drawn line. Decorative. */
+function Banner({ tool }: { tool: Integration }) {
+  return (
+    <div
+      aria-hidden
+      className="relative flex h-40 items-center justify-center gap-4 overflow-hidden border-b border-line bg-cta-soft bg-[linear-gradient(var(--color-cta-soft-hover)_1px,transparent_1px),linear-gradient(90deg,var(--color-cta-soft-hover)_1px,transparent_1px)] bg-size-[32px_32px] sm:h-48"
+    >
+      <svg viewBox="0 0 920 188" fill="none" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 size-full">
+        <path
+          d="M0 132 C 140 132, 200 94, 330 94 M590 94 C 720 94, 780 56, 920 56"
+          strokeWidth="2"
+          strokeDasharray="2 7"
+          strokeLinecap="round"
+          className="stroke-cta-line"
+        />
+        <circle cx="120" cy="128" r="3" className="fill-logo-light" />
+        <circle cx="800" cy="64" r="3" className="fill-logo-light" />
+      </svg>
+      <span className="relative size-[76px] overflow-hidden rounded-3xl shadow-float">
+        <IntegrationLogo tool={tool} className="size-full" />
+      </span>
+      <span className="relative flex gap-1.5">
+        <span className="size-1.5 rounded-full bg-logo-light" />
+        <span className="size-1.5 rounded-full bg-logo-mid" />
+        <span className="size-1.5 rounded-full bg-logo-base" />
+      </span>
+      <SpectorMark size={76} className="relative drop-shadow-lg" />
+    </div>
+  );
+}

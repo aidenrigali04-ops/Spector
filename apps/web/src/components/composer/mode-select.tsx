@@ -2,12 +2,14 @@
 
 import { cn } from "@/lib/cn";
 import { MODE_LABELS, RunMode } from "@spector/core";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Hexagon } from "lucide-react";
 import {
   Menu,
   MenuContent,
+  MenuLabel,
   MenuRadioGroup,
   MenuRichRadioItem,
+  MenuSeparator,
   MenuTrigger,
   Meter,
   FOCUS_RING,
@@ -30,6 +32,16 @@ export const MODE_USES: Readonly<Record<RunMode, string>> = {
   thorough: "Deepest review",
 };
 
+/**
+ * Spector's own models, named by the owner (2026-12-14) and not released: shown so they can be seen coming, never
+ * picked, and no answer claims to come from one. Until then Spector picks for every question ("Auto").
+ */
+export const COMING_MODELS: readonly { name: string; use: string }[] = [
+  { name: "Mike", use: "Everyday questions" },
+  { name: "Harvery", use: "Documents and citations" },
+  { name: "Sparta", use: "Research and strategy" },
+];
+
 /** The quiet chip inside the composer bar: transparent until hovered or open, then a soft tint. */
 export const BAR_CHIP = cn(
   "tap-target inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 text-sm font-medium text-muted",
@@ -41,24 +53,35 @@ export const BAR_CHIP = cn(
  * "Mode": a quiet chip ("Quick ▾") that opens a menu downward (it flips up only when there is no room
  * below): one row per mode with a check on the selected one, its short use and Speed and Depth meters. A Radix
  * menu with a radio group: Enter, Space or ↓ opens it, arrows move, Enter picks, Escape closes and returns
- * focus to the chip. It names depth, never a model; nothing is locked or gated.
+ * focus to the chip. With `models` (a signed-in member's composer), the chip reads "Auto · Quick" and the menu ends
+ * with Spector's own models, each coming soon.
  */
 export function ModeSelect({
   value,
   onChange,
+  models = false,
 }: {
   value: RunMode;
   onChange: (mode: RunMode) => void;
+  models?: boolean;
 }) {
   return (
     <Menu>
-      <MenuTrigger className={BAR_CHIP} aria-label={`Mode: ${MODE_LABELS[value]}`}>
-        {MODE_LABELS[value]}
+      <MenuTrigger className={cn(BAR_CHIP, models && "max-[379px]:px-1")} aria-label={`Mode: ${MODE_LABELS[value]}`}>
+        {models ? (
+          <>
+            <Hexagon aria-hidden className="size-3.5 fill-logo-base stroke-logo-base" />
+            {/* Where the row is narrow (a phone, or beside an open panel) the tabs need the room: the mark alone, with its name still said. */}
+            <span className="@max-[31rem]:hidden">Auto · {MODE_LABELS[value]}</span>
+          </>
+        ) : (
+          MODE_LABELS[value]
+        )}
         <ChevronDown aria-hidden className="size-3.5" />
       </MenuTrigger>
       <MenuContent
         side="bottom"
-        align="start"
+        align={models ? "end" : "start"}
         sideOffset={8}
         collisionPadding={16}
         className="w-[280px] max-w-[calc(100vw-2rem)]"
@@ -83,6 +106,21 @@ export function ModeSelect({
             />
           ))}
         </MenuRadioGroup>
+        {models ? (
+          <>
+            <MenuSeparator />
+            <MenuLabel>Spector models, coming soon</MenuLabel>
+            <ul className="pb-1">
+              {COMING_MODELS.map((m) => (
+                <li key={m.name} className="flex items-center gap-3 px-3 py-1.5 text-sm">
+                  <Hexagon aria-hidden className="size-4 shrink-0 fill-logo-light stroke-logo-light" />
+                  <span className="font-medium text-ink-2">{m.name}</span>
+                  <span className="text-xs text-muted">{m.use}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </MenuContent>
     </Menu>
   );

@@ -6,6 +6,8 @@ import { sentLine } from "@/components/results/results";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Button } from "@/components/ui";
+import { filingTargets } from "@/app/(paper)/(app)/checks/actions";
+import { useAgreementStarter } from "@/components/agreements/start-agreement";
 import { ChatThread } from "@/components/chat/chat-thread";
 import { Composer } from "@/components/composer/composer";
 import { DeleteCheck } from "@/components/history/delete-check";
@@ -121,11 +123,17 @@ export function CheckWorkspace({
     if (chatPath && heldPath !== pathname) router.refresh();
   }, [chatPath, heldPath, pathname, router]);
 
-  /** Opens a new chat and hands it the first question or the document; false (with a notice) when it can't start. */
-  async function openChat(h: HandOff): Promise<boolean> {
+  // "Collect Signature" and `/send-for-signature`: a new agreement, its client chosen in the dialog.
+  const agreement = useAgreementStarter({ client: null, matter: null });
+  const agreementsOn = nav?.foundation === true && member !== null;
+
+  /**
+   * Opens a new chat and hands it the first question (on `matter`, the composer's matter chip) or the document; false
+   * (with a notice) when it can't start.
+   */
+  async function openChat(h: HandOff, matter: { id: string; name: string } | null = null): Promise<boolean> {
     setChatNotice(null);
-    // A question opens its chat here, in place. Its matter is the seeded one, the only one Home's composer offers.
-    const matter = h.ask?.matterId && seedMatter?.id === h.ask.matterId ? { id: seedMatter.id, name: seedMatter.label } : null;
+    // A question opens its chat here, in place.
     if (h.ask && !h.document && (h.ask.matterId === null || matter)) {
       setChatStart({ key: Date.now(), ask: h.ask, matter, path: null });
       return true;
@@ -277,9 +285,11 @@ export function CheckWorkspace({
       <ChatColumn
         pending={!session.ready}
         empty={run === null}
-        intro={<FirstRunIntro />}
+        intro={<FirstRunIntro asking={chatOn} />}
         below={below}
         composer={
+          <>
+          {agreementsOn ? agreement.dialog : null}
           <Composer
             key={`${composerKey}:${seedKey}`}
             initialText={run === null ? seedStart.text : undefined}
@@ -294,7 +304,7 @@ export function CheckWorkspace({
             chat={
               chatOn
                 ? {
-                    onAsk: (ask: ChatAsk) => openChat({ ask }),
+                    onAsk: (ask: ChatAsk, matter) => openChat({ ask }, matter),
                     currentDocument,
                     // The @ picker: a new chat may use earlier ones.
                     recall: { chatId: null },
@@ -302,10 +312,14 @@ export function CheckWorkspace({
                       run === null && seedMatter
                         ? { id: seedMatter.id, name: seedMatter.label, locked: false }
                         : null,
+                    // A check's chat starts on the check's own page: its matter is where the check is filed.
+                    matters: run === null && nav?.foundation ? filingTargets : undefined,
+                    onStartAgreement: agreementsOn ? agreement.start : undefined,
                   }
                 : undefined
             }
           />
+          </>
         }
         notice={notice}
       >
