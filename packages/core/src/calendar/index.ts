@@ -4,5 +4,6 @@ export * from "./edit";
 export * from "./event-input";
 export * from "./format";
 export * from "./layout";
+export * from "./people";
 export * from "./query";
 export * from "./week";

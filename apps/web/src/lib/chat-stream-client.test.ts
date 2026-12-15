@@ -45,6 +45,12 @@ describe("readChatStream", () => {
     expect(events.map((e) => e.type)).toEqual(["source", "mention", "text_unchecked", "final"]);
   });
 
+  it("keeps a record quote's support review on its source event", async () => {
+    const support = { kind: "proposition_support", outcome: "warn", performedBy: "auditor_model", reason: "Partly supported." };
+    const [event] = await read([JSON.stringify({ type: "source", item: "why", index: 0, citation: null, quote: null, support }) + "\n"]);
+    expect(event).toMatchObject({ type: "source", support });
+  });
+
   it("ends with the error copy on a line that fails the schema, and reads nothing after it", async () => {
     const events = await read([
       JSON.stringify({ type: "routed", intent: "document_question" }) + "\n",

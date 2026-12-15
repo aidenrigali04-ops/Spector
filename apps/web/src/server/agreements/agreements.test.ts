@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DEFAULT_AGREEMENTS_QUERY } from "@spector/core/agreements";
+import { DEFAULT_AGREEMENTS_QUERY, type PMDoc } from "@spector/core/agreements";
 import { memberOf, openLocalDb, SEED, SEED_AGREEMENTS, SEED_CONTACTS, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -28,7 +28,7 @@ vi.mock("@/lib/member", async (importActual) => {
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 const { runAgreementAction } = await import("./run");
-const { agreementAction } = await import("@/app/(paper)/(app)/agreements/actions");
+const { agreementAction, saveAgreementBody } = await import("@/app/(paper)/(app)/agreements/actions");
 
 const { dana, sam, priya } = SEED.people;
 let dir: string;
@@ -206,5 +206,92 @@ describe("the action runner", () => {
     expect(del.ok).toBe(true);
     const list = (await runAgreementAction("list_agreements", { ...DEFAULT_AGREEMENTS_QUERY, status: "expired" })) as { data: Listed };
     expect(list.data.agreements).toEqual([]);
+  });
+});
+
+describe("the text", () => {
+  it("saves the editor's document against the version it was made from, and refuses a stale one", async () => {
+    as("priya");
+    const id = SEED_AGREEMENTS.engagementDraft;
+    const before = (await runAgreementAction("get_agreement", { agreement_id: id })) as { data: { body_version: string; content: PMDoc } };
+    const doc: PMDoc = {
+      type: "doc",
+      content: [
+        ...before.data.content.content,
+        { type: "paragraph", content: [{ type: "agreementField", attrs: { id: null, kind: "initials", role: "client" } }] },
+      ],
+    };
+    const saved = await saveAgreementBody(id, JSON.stringify(doc), before.data.body_version);
+    expect(saved.ok).toBe(true);
+    const version = (saved as { data: { version: string } }).data.version;
+    expect(version).not.toBe(before.data.body_version);
+
+    // Values change the agreement, not its text: the editor's next save isn't stale for it.
+    await runAgreementAction("set_agreement_variables", { agreement_id: id, values: { "Engagement.Scope": "the lease renewal" } });
+    const again = await saveAgreementBody(id, JSON.stringify(doc), version);
+    expect(again.ok).toBe(true);
+
+    // A save made from the first version, after another landed, is stale.
+    expect(await saveAgreementBody(id, JSON.stringify(doc), before.data.body_version)).toMatchObject({ ok: false, error: "stale" });
+
+    const after = (await runAgreementAction("get_agreement", { agreement_id: id })) as { data: { fields: { kind: string; id: string }[] } };
+    const initials = after.data.fields.filter((f) => f.kind === "initials");
+    expect(initials).toHaveLength(1);
+    expect(initials[0]!.id).toMatch(/^initials-client-\d+$/);
+  });
+
+  it("refuses a body the page can't draw, a sent agreement's and one behind a wall", async () => {
+    as("dana");
+    const draft = (await runAgreementAction("get_agreement", { agreement_id: SEED_AGREEMENTS.engagementDraft })) as { data: { body_version: string } };
+    const bad = await saveAgreementBody(SEED_AGREEMENTS.engagementDraft, JSON.stringify({ type: "doc", content: [{ type: "codeBlock" }] }), draft.data.body_version);
+    expect(bad).toMatchObject({ ok: false, error: "invalid" });
+    expect(await saveAgreementBody(SEED_AGREEMENTS.engagementDraft, "{not json", draft.data.body_version)).toMatchObject({ ok: false, error: "invalid" });
+    const sent = (await runAgreementAction("get_agreement", { agreement_id: SEED_AGREEMENTS.waiverSent })) as { data: { body_version: string } };
+    expect(await saveAgreementBody(SEED_AGREEMENTS.waiverSent, JSON.stringify({ type: "doc", content: [] }), sent.data.body_version)).toMatchObject({
+      ok: false,
+      error: "not_draft",
+    });
+    as("priya");
+    expect(await saveAgreementBody(SEED_AGREEMENTS.ndaWalledDraft, JSON.stringify({ type: "doc", content: [] }), "x")).toMatchObject({ ok: false, error: "not_found" });
+  });
+
+  it("lets the chat write a draft from markup, add a passage after a heading and place a field", async () => {
+    as("sam");
+    const made = (await runAgreementAction("create_agreement", {
+      template_id: "a9ee0000-0000-4000-8000-000000000005",
+      client_id: SEED.clients.bellhaven,
+      title: "Mutual NDA · Harbor supplier",
+    })) as { data: { agreement_id: string } };
+    const id = made.data.agreement_id;
+    const written = await runAgreementAction(
+      "write_agreement_body",
+      { agreement_id: id, markup: "# Mutual NDA\n\nBetween {{Client.Name}} and {{Firm.Name}}.\n\n## Term\n\nTwo years.\n\n## Signatures\n\n[[signature:party_a]]" },
+      "chat",
+    );
+    expect(written).toMatchObject({ ok: true, data: { fields: 1 } });
+    expect(
+      await runAgreementAction("add_agreement_text", { agreement_id: id, markup: "Either party may end it on 30 days' notice.", after: "two years" }, "chat"),
+    ).toMatchObject({ ok: true });
+    expect(
+      await runAgreementAction("add_agreement_field", { agreement_id: id, kind: "signature", party: "party_b", label: "Counterparty", after: "Signatures" }, "chat"),
+    ).toMatchObject({ ok: true, data: { fields: 2 } });
+    expect(await runAgreementAction("add_agreement_field", { agreement_id: id, kind: "date", party: "party_b", after: "no such words" }, "chat")).toMatchObject({
+      ok: false,
+      error: "invalid",
+    });
+
+    const got = (await runAgreementAction("get_agreement", { agreement_id: id })) as {
+      data: { body_text: string; fields: { role: string; label: string | null }[]; usedVariables: string[] };
+    };
+    expect(got.data.body_text).toContain("Two years.\nEither party may end it on 30 days' notice.");
+    expect(got.data.fields.map((f) => [f.role, f.label])).toEqual([
+      ["party_b", "Counterparty"],
+      ["party_a", null],
+    ]);
+    expect(got.data.usedVariables.sort()).toEqual(["Client.Name", "Firm.Name"]);
+    expect(await runAgreementAction("write_agreement_body", { agreement_id: SEED_AGREEMENTS.waiverSent, markup: "x" }, "chat")).toMatchObject({
+      ok: false,
+      error: "not_draft",
+    });
   });
 });

@@ -297,6 +297,20 @@ async function seedLocalEvents(db: SpectorDb): Promise<void> {
         ],
       );
     }
+    // Then the invitations, answered as planned, once every event is in: an out of office that declines invitations
+    // answers for its organizer.
+    for (const e of localEvents(row.today)) {
+      if (e.guests.length === 0) continue;
+      await q.query(
+        `insert into public.event_guests (event_id, workspace_id, user_id, response, note, responded_at, added_by)
+         select e.id, e.workspace_id, g.user_id, g.response, g.note, case when g.response <> 'needs_action' then now() end, e.organizer_id
+         from public.events e
+         cross join json_to_recordset($2::json) as g (user_id uuid, response text, note text)
+         where e.id = $1 and g.user_id <> e.organizer_id and private.linked_visible_to(g.user_id, e.workspace_id, e.client_id, e.matter_id)
+         on conflict do nothing`,
+        [e.id, JSON.stringify(e.guests.map((g) => ({ user_id: g.userId, response: g.response, note: g.note })))],
+      );
+    }
   });
 }
 

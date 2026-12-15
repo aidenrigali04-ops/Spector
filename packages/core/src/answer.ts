@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CheckResult } from "./checks";
 import { RecordPageSpan, type Passage } from "./legal";
 import type { CitationView } from "./run-view";
 
@@ -250,6 +251,11 @@ export type ChatEvent =
       /** Set for a case source, always with a status (Unchecked when it couldn't be read). Null for a document quote. */
       citation: CitationView | null;
       quote: QuoteResult | null;
+      /**
+       * For a record quote: whether the quoted passage supports the point (a proposition-support check). Pass is
+       * Verified; warn and uncertain need a lawyer's look; fail is a finding against the point. Absent elsewhere.
+       */
+      support?: CheckResult | null;
     }
   /**
    * A citation written in an answer's text that is not that item's own case source (in the bottom line, the

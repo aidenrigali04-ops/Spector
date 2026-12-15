@@ -1,0 +1,228 @@
+"use client";
+
+import { FIELD_KINDS, VARIABLE_KEY, type FieldKind, type PMDoc, type VariableValues } from "@spector/core/agreements";
+import { mergeAttributes, Node, type Editor } from "@tiptap/core";
+import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type ReactNodeViewProps } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { clsx } from "clsx";
+import { createContext, useContext, useEffect } from "react";
+import { FieldChip, type BodyRecipient } from "./agreement-body";
+import { FIELD_DRAG_TYPE } from "./parties";
+
+/*
+ * A draft's text, editable: Tiptap with the blocks an agreement uses (headings, paragraphs, lists, bold, italic,
+ * underline) and two atoms of its own, a variable (drawn as its value, or its name while empty) and a signer's
+ * field (a box in the signer's colour). Fields come from the Fields panel, by click or by dragging one onto the
+ * text; a selected field's settings are the panel's too. The page loads this module only for a draft, so a sent
+ * agreement's page carries no Tiptap.
+ */
+
+/** What the atoms are drawn with: the draft's values and recipients, as the page has them now. */
+export interface EditorFacts {
+  variables: VariableValues;
+  recipients: BodyRecipient[];
+  roleLabels: Record<string, string>;
+}
+
+const Facts = createContext<EditorFacts>({ variables: {}, recipients: [], roleLabels: {} });
+
+
+function VariableView({ node, selected }: ReactNodeViewProps) {
+  const { variables } = useContext(Facts);
+  const key = String(node.attrs.key ?? "");
+  const value = variables[key]?.trim();
+  return (
+    <NodeViewWrapper
+      as="span"
+      title={value ? key : `${key} is empty`}
+      className={clsx(
+        "rounded-sm",
+        value ? "bg-cta-soft/70 px-0.5 text-ink" : "border border-dashed border-warn-line bg-warn-soft px-1 font-mono text-[0.85em] text-warn",
+        selected && "ring-2 ring-cta ring-offset-1",
+      )}
+    >
+      {value || key}
+    </NodeViewWrapper>
+  );
+}
+
+function FieldView({ node, selected }: ReactNodeViewProps) {
+  const { recipients, roleLabels } = useContext(Facts);
+  const role = String(node.attrs.role ?? "");
+  const recipient = recipients.find((r) => r.role_key === role);
+  return (
+    <NodeViewWrapper as="span" data-drag-handle className={clsx("cursor-grab rounded-sm", selected && "ring-2 ring-cta ring-offset-1")}>
+      <FieldChip
+        kind={node.attrs.kind as FieldKind}
+        role={role}
+        label={(node.attrs.label as string | null) ?? null}
+        required={node.attrs.required !== false}
+        recipient={recipient}
+        roleLabels={roleLabels}
+      />
+    </NodeViewWrapper>
+  );
+}
+
+export const AgreementVariable = Node.create({
+  name: "agreementVariable",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes() {
+    return { key: { default: "" } };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "span[data-agreement-variable]",
+        getAttrs: (el) => {
+          const key = (el as HTMLElement).getAttribute("data-agreement-variable") ?? "";
+          return VARIABLE_KEY.test(key) ? { key } : false;
+        },
+      },
+    ];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    return ["span", mergeAttributes(HTMLAttributes, { "data-agreement-variable": node.attrs.key }), `{{${node.attrs.key}}}`];
+  },
+  renderText({ node }) {
+    return `{{${node.attrs.key}}}`;
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(VariableView, { as: "span" });
+  },
+});
+
+export const AgreementField = Node.create({
+  name: "agreementField",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      id: { default: null },
+      kind: { default: "signature" },
+      role: { default: "client" },
+      required: { default: true },
+      label: { default: null },
+    };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "span[data-agreement-field]",
+        getAttrs: (el) => {
+          const e = el as HTMLElement;
+          const kind = e.getAttribute("data-kind");
+          if (!FIELD_KINDS.includes(kind as FieldKind)) return false;
+          // A pasted field is a new one: the server gives it its own id.
+          return { id: null, kind, role: e.getAttribute("data-role") ?? "client", required: e.getAttribute("data-required") !== "false", label: e.getAttribute("data-label") };
+        },
+      },
+    ];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    return [
+      "span",
+      mergeAttributes(HTMLAttributes, {
+        "data-agreement-field": "",
+        "data-kind": node.attrs.kind,
+        "data-role": node.attrs.role,
+        "data-required": String(node.attrs.required !== false),
+        ...(node.attrs.label ? { "data-label": node.attrs.label } : {}),
+      }),
+      `[${node.attrs.label ?? node.attrs.kind}]`,
+    ];
+  },
+  renderText({ node }) {
+    return `[${node.attrs.label ?? node.attrs.kind}]`;
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(FieldView, { as: "span" });
+  },
+});
+
+const EXTENSIONS = [
+  StarterKit.configure({
+    heading: { levels: [1, 2, 3] },
+    code: false,
+    codeBlock: false,
+    blockquote: false,
+    horizontalRule: false,
+    strike: false,
+    link: false,
+  }),
+  AgreementVariable,
+  AgreementField,
+];
+
+/** The page's type, as the read-only body sets it, so editing doesn't move a line. */
+const TEXT = clsx(
+  "min-h-[24rem] text-[14px] leading-[1.65] text-ink-2 outline-none focus-visible:outline-none",
+  "[&_h1]:mb-5 [&_h1]:text-[22px] [&_h1]:font-semibold [&_h1]:text-ink",
+  "[&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:text-[15px] [&_h2]:font-semibold [&_h2]:text-ink",
+  "[&_h3]:mt-5 [&_h3]:mb-2 [&_h3]:text-[14px] [&_h3]:font-semibold [&_h3]:text-ink",
+  "[&_p]:mb-3 [&_p]:min-h-[1.6em] [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:mb-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:mb-1 [&_li>p]:mb-0",
+  "[&_.ProseMirror-selectednode]:outline-none",
+);
+
+export interface AgreementEditorProps {
+  doc: PMDoc;
+  facts: EditorFacts;
+  /** Every change to the text, as the document to save. */
+  onChange: (doc: PMDoc) => void;
+  onReady: (editor: Editor | null) => void;
+}
+
+export default function AgreementEditor({ doc, facts, onChange, onReady }: AgreementEditorProps) {
+  const editor = useEditor({
+    extensions: EXTENSIONS,
+    content: doc,
+    immediatelyRender: false,
+    editorProps: {
+      attributes: { class: TEXT, "aria-label": "Agreement text", "aria-multiline": "true", role: "textbox", spellcheck: "true" },
+      handleDrop: (view, event) => {
+        const raw = event.dataTransfer?.getData(FIELD_DRAG_TYPE);
+        if (!raw) return false;
+        let field: { kind?: string; role?: string };
+        try {
+          field = JSON.parse(raw);
+        } catch {
+          return false;
+        }
+        if (!FIELD_KINDS.includes(field.kind as FieldKind) || !field.role) return false;
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (!at) return false;
+        event.preventDefault();
+        const node = view.state.schema.nodes.agreementField!.create({
+          id: `${field.kind}-${field.role}-${Math.random().toString(36).slice(2, 8)}`,
+          kind: field.kind,
+          role: field.role,
+          required: field.kind !== "checkbox",
+          label: null,
+        });
+        // Dropped where the pointer is, so already in view: no scroll, which would move the page under the app.
+        view.dispatch(view.state.tr.insert(at.pos, node));
+        view.focus();
+        return true;
+      },
+    },
+    onUpdate: ({ editor: e }) => onChange(e.getJSON() as PMDoc),
+  });
+
+  useEffect(() => {
+    onReady(editor);
+    return () => onReady(null);
+  }, [editor, onReady]);
+
+  return (
+    <Facts.Provider value={facts}>
+      <EditorContent editor={editor} />
+    </Facts.Provider>
+  );
+}

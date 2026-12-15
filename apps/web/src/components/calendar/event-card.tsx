@@ -1,6 +1,20 @@
 "use client";
 
-import { countSentence, dueIn, eventWhen, shortDate, timeRange, zonedParts, zoneCity, type CalendarColor, type CalendarId } from "@spector/core";
+import {
+  countSentence,
+  dueIn,
+  eventWhen,
+  guestSummary,
+  MAX_GUEST_NOTE,
+  responseLabel,
+  shortDate,
+  timeRange,
+  zonedParts,
+  zoneCity,
+  type CalendarColor,
+  type CalendarId,
+  type GuestResponse,
+} from "@spector/core";
 import {
   AlignLeft,
   Bell,
@@ -25,9 +39,10 @@ import {
 import { Popover as RadixPopover } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useShell, type ContextRef } from "@/components/shell/shell-context";
-import { Button, buttonClass, floating, FOCUS_RING, IconButton, PILL_BASE } from "@/components/ui";
+import { Button, buttonClass, floating, FOCUS_RING, IconButton, Input, PILL_BASE } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import type { BusyBlock, WeekEvent } from "@/server/calendar/week";
+import type { BusyBlock, Guest, WeekEvent } from "@/server/calendar/week";
+import { AnswerMark } from "./answer-mark";
 import { DeleteDeadline } from "./delete-deadline";
 import { calendarColor, deadlineDue, KIND } from "./kinds";
 
@@ -40,6 +55,9 @@ import { calendarColor, deadlineDue, KIND } from "./kinds";
  *
  * A deadline's card says, under its date, how far off it is, then what it counts from, its rule, its people and
  * its reminders. Its people (and its organizer) can Mark done, and its Delete asks why first.
+ *
+ * Guests are listed under the organizer, each with their answer and note. A guest's own card asks "Going?" with Yes,
+ * No and Maybe, as Google Calendar's does, and takes a note for the organizer.
  */
 
 /** What opens a card in the grid: a click on one while a card is open moves the card there. */
@@ -76,6 +94,7 @@ export function EventCard({
   today,
   viewerId,
   onDone,
+  onRespond,
 }: {
   /** The event or busy block whose card is open, and the block it opens beside; null when none is. */
   target: CardTarget | null;
@@ -94,6 +113,8 @@ export function EventCard({
   viewerId?: string;
   /** Mark done, and Mark not done. */
   onDone?: (event: WeekEvent, done: boolean) => void;
+  /** A guest's answer, and the note with it when they wrote one ("" clears it). */
+  onRespond?: (event: WeekEvent, response: GuestResponse, note?: string) => void;
 }) {
   const titleId = useId();
   const content = useRef<HTMLDivElement>(null);
@@ -184,6 +205,10 @@ export function EventCard({
               // A click on an event (this one, or another the card moves to) is the event's to answer.
               if ((e.target as Element | null)?.closest?.(OPENS_CARD)) e.preventDefault();
             }}
+            onEscapeKeyDown={(e) => {
+              // Esc in a note being written puts the note away; the card stays.
+              if ((e.target as Element | null)?.closest?.("[data-note]")) e.preventDefault();
+            }}
           >
             <div className="flex justify-end gap-0.5 px-2 pt-2">
               {editable ? (
@@ -205,6 +230,9 @@ export function EventCard({
             ) : (
               <BusyBody busy={card.busy} titleId={titleId} />
             )}
+            {card.type === "event" && card.event.myResponse !== null && onRespond ? (
+              <Going key={card.event.id} event={card.event} note={card.event.guests.find((g) => g.id === viewerId)?.note ?? null} onRespond={onRespond} />
+            ) : null}
             {editable?.deadline ? (
               <div className="flex justify-end px-4 pb-4">
                 {editable.deadline.done ? (
@@ -331,6 +359,8 @@ function EventBody({
         Organized by {event.organizer.name}
       </Row>
 
+      {event.guests.length ? <GuestRows guests={event.guests} /> : null}
+
       {details.length ? (
         <Row icon={Scale}>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
@@ -355,6 +385,144 @@ function EventBody({
           <span className="text-ink-2">Private: colleagues see only Busy</span>
         </Row>
       ) : null}
+    </div>
+  );
+}
+
+/** "3 guests: 2 yes, 1 awaiting", then each guest with their answer and the note they left. */
+function GuestRows({ guests }: { guests: Guest[] }) {
+  return (
+    <Row icon={UsersRound}>
+      <p>
+        {`${guests.length} ${guests.length === 1 ? "guest" : "guests"}: `}
+        <span className="text-ink-2">{guestSummary(guests)}</span>
+      </p>
+      <ul className="mt-2 grid gap-2">
+        {guests.map((g) => {
+          return (
+            <li key={g.id} data-guest={g.id} className="flex items-start gap-2">
+              <AnswerMark response={g.response} className="mt-0.5" />
+              <div className="min-w-0">
+                <p data-guest-name className="[overflow-wrap:anywhere]">
+                  {g.name}
+                  <span className="sr-only">, {responseLabel(g.response).toLowerCase()}</span>
+                </p>
+                {g.note ? (
+                  <p data-guest-note className="text-ink-2 [overflow-wrap:anywhere]">
+                    {g.note}
+                  </p>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Row>
+  );
+}
+
+const ANSWERS = [
+  { value: "yes", label: "Yes" },
+  { value: "no", label: "No" },
+  { value: "maybe", label: "Maybe" },
+] as const;
+
+/**
+ * A guest's own answer, at the foot of the card: Yes, No or Maybe, each saved as it's pressed, and a note for the
+ * organizer. Esc, or Cancel, puts a note away unsaved and the keyboard goes back to Add a note.
+ */
+function Going({ event, note, onRespond }: { event: WeekEvent; note: string | null; onRespond: NonNullable<Parameters<typeof EventCard>[0]["onRespond"]> }) {
+  const answer = event.myResponse!;
+  const [writing, setWriting] = useState(false);
+  const [draft, setDraft] = useState("");
+  const box = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  useEffect(() => {
+    if (writing) box.current?.focus();
+    else if (back.current) {
+      back.current = false;
+      opener.current?.focus();
+    }
+  }, [writing]);
+  const close = () => {
+    back.current = true;
+    setWriting(false);
+  };
+  return (
+    <div className="border-t border-line px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span aria-hidden className="font-medium text-ink">
+          Going?
+        </span>
+        <div role="group" aria-label="Going?" className="flex gap-1.5">
+          {ANSWERS.map((a) => {
+            const on = answer === a.value;
+            return (
+              <button
+                key={a.value}
+                type="button"
+                aria-pressed={on}
+                onClick={() => (on ? undefined : onRespond(event, a.value))}
+                className={cn(
+                  PILL_BASE,
+                  FOCUS_RING,
+                  "h-7 px-3",
+                  on ? "border-cta-line bg-cta-soft font-medium text-cta-ink" : "border-line bg-card text-ink hover:bg-surface",
+                )}
+              >
+                {on ? <Check aria-hidden className="size-3.5 shrink-0" /> : null}
+                {a.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {writing ? (
+        <form
+          data-note
+          className="mt-2.5 flex items-center gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onRespond(event, answer, draft.trim());
+            close();
+          }}
+        >
+          <Input
+            ref={box}
+            inputSize="sm"
+            className="min-w-0 flex-1"
+            aria-label={`Note for ${event.organizer.name}`}
+            placeholder={`A note for ${event.organizer.name}`}
+            maxLength={MAX_GUEST_NOTE}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              close();
+            }}
+          />
+          <Button type="submit" variant="primary" size="sm">
+            Save note
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={close}>
+            Cancel
+          </Button>
+        </form>
+      ) : (
+        <button
+          ref={opener}
+          type="button"
+          onClick={() => {
+            setDraft(note ?? "");
+            setWriting(true);
+          }}
+          className={cn(FOCUS_RING, "mt-2 rounded-sm text-sm font-medium text-cta-ink hover:underline")}
+        >
+          {note ? "Edit note" : "Add a note"}
+        </button>
+      )}
     </div>
   );
 }

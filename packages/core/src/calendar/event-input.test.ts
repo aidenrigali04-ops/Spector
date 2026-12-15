@@ -45,6 +45,9 @@ describe("parseEventInput", () => {
         triggerEvent: null,
         triggerDate: null,
         countDays: null,
+        guestIds: [],
+        declineInvites: null,
+        declineNote: null,
       },
     });
   });
@@ -126,6 +129,30 @@ describe("parseEventInput", () => {
         ok: true,
         value: { responsibleId: null, backupId: null, rule: null, triggerEvent: null, triggerDate: null, countDays: null },
       });
+    });
+  });
+
+  describe("guests and out of office", () => {
+    it("keeps a meeting's guests, once each and up to 50; a deadline and out of office take none", () => {
+      expect(parseEventInput({ ...timed, guestIds: [SAM, DEV] })).toMatchObject({ ok: true, value: { guestIds: [SAM, DEV] } });
+      expect(parseEventInput(timed)).toMatchObject({ ok: true, value: { guestIds: [] } });
+      expect(parseEventInput({ ...timed, guestIds: [SAM, SAM] })).toEqual({ ok: false, field: "guestIds", message: "Each guest once" });
+      expect(parseEventInput({ ...timed, guestIds: ["someone"] })).toEqual({ ok: false, field: "guestIds", message: "Choose guests from the firm" });
+      expect(parseEventInput({ ...timed, guestIds: SAM })).toEqual({ ok: false, field: "guestIds", message: "Choose guests from the firm" });
+      const many = Array.from({ length: 51 }, (_, i) => `5eed0000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+      expect(parseEventInput({ ...timed, guestIds: many })).toEqual({ ok: false, field: "guestIds", message: "Up to 50 guests" });
+      expect(parseEventInput({ ...timed, kind: "deadline", guestIds: [SAM] })).toMatchObject({ ok: true, value: { guestIds: [] } });
+      expect(parseEventInput({ ...timed, kind: "out_of_office", guestIds: [SAM] })).toMatchObject({ ok: true, value: { guestIds: [] } });
+    });
+
+    it("out of office declines new invitations unless turned off, with its message; another kind has neither", () => {
+      expect(parseEventInput({ ...timed, kind: "out_of_office", declineNote: "  Back Monday.  " })).toMatchObject({
+        ok: true,
+        value: { declineInvites: true, declineNote: "Back Monday." },
+      });
+      expect(parseEventInput({ ...timed, kind: "out_of_office", declineInvites: false })).toMatchObject({ ok: true, value: { declineInvites: false, declineNote: null } });
+      expect(parseEventInput({ ...timed, declineInvites: true, declineNote: "Away" })).toMatchObject({ ok: true, value: { declineInvites: null, declineNote: null } });
+      expect(parseEventInput({ ...timed, kind: "out_of_office", declineNote: "x".repeat(301) })).toMatchObject({ ok: false, field: "declineNote" });
     });
   });
 });

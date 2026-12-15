@@ -1,4 +1,4 @@
-import { Badge, ChatAnswer, FactProposal, Intent, RecallSource, Suggestions, type ChatEvent } from "@spector/core";
+import { Badge, ChatAnswer, CheckResult, FactProposal, Intent, RecallSource, Suggestions, type ChatEvent } from "@spector/core";
 import { z } from "zod";
 
 /**
@@ -46,6 +46,7 @@ export const ChatEventSchema = z.discriminatedUnion("type", [
     index: z.number().int().min(0),
     citation: CitationSchema.nullable(),
     quote: QuoteSchema.nullable(),
+    support: CheckResult.nullable().optional(),
   }),
   z.object({ type: z.literal("mention"), field: FieldSchema, index: z.number().int().min(0).nullable(), text: z.string(), citation: CitationSchema }),
   z.object({ type: z.literal("text_unchecked") }),

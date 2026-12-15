@@ -2,8 +2,9 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import { TooltipProvider } from "@/components/ui";
-import type { CalendarWeek } from "@/server/calendar/week";
+import type { CalendarWeek, WeekEvent } from "@/server/calendar/week";
 
 const push = vi.fn();
 const refresh = vi.fn();
@@ -19,6 +20,8 @@ const moveEvent = vi.fn<(id: string, to: unknown) => Promise<Saved>>(async () =>
 const deleteEvent = vi.fn<(id: string, reason?: string) => Promise<Saved>>(async () => ({ ok: true }));
 const markDeadlineDone = vi.fn<(id: string, done: boolean) => Promise<Saved>>(async () => ({ ok: true }));
 const restoreEvent = vi.fn<(id: string) => Promise<Saved>>(async () => ({ ok: true }));
+const respond = vi.fn<(id: string, response: string, note?: string) => Promise<Saved>>(async () => ({ ok: true }));
+const saveWorkingHours = vi.fn<(raw: unknown) => Promise<Saved>>(async () => ({ ok: true }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useRouter: () => ({ push, refresh }) }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify, openRecord: vi.fn() }) }));
@@ -32,10 +35,12 @@ vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({
   deleteEvent,
   restoreEvent,
   markDeadlineDone,
+  respond,
+  saveWorkingHours,
 }));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 
-const { CalendarView } = await import("./calendar-page");
+const { CalendarView, newEventHref } = await import("./calendar-page");
 const { WeekGrid, HOUR } = await import("./week-grid");
 
 const DANA = "5eed0000-0000-4000-8000-00000000da7a";
@@ -51,6 +56,7 @@ const WEEK: CalendarWeek = {
   timeZone: NY,
   now: "2026-12-16T17:00:00.000Z",
   today: "2026-12-16",
+  hours: { timeZone: NY, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" },
   events: [
     {
       id: "e1",
@@ -76,6 +82,8 @@ const WEEK: CalendarWeek = {
       matter: { id: "m1", name: "Bellhaven contract dispute" },
       organizer: { id: DANA, name: "Dana Okafor" },
       deadline: null,
+      guests: [],
+      myResponse: null,
     },
   ],
   busy: [
@@ -602,5 +610,240 @@ describe("deadlines on the week", () => {
       await undo.run();
     });
     expect(restoreEvent).toHaveBeenCalledWith("d1");
+  });
+});
+
+describe("invitations on the week", () => {
+  const base = WEEK.events[0]!;
+  const me = { id: DANA, name: "Dana Okafor", note: null };
+  const INVITE: WeekEvent = {
+    ...base,
+    id: "i1",
+    kind: "meeting",
+    title: "Lunch with Bellhaven's GC",
+    startsAt: "2026-12-17T17:00:00.000Z",
+    endsAt: "2026-12-17T18:00:00.000Z",
+    location: null,
+    court: null,
+    judge: null,
+    courtroom: null,
+    organizer: { id: SAM, name: "Sam Reyes" },
+    guests: [{ ...me, response: "needs_action" }],
+    myResponse: "needs_action",
+  };
+  const DECLINED: WeekEvent = {
+    ...INVITE,
+    id: "i2",
+    title: "Coastline privilege log",
+    startsAt: "2026-12-18T15:00:00.000Z",
+    endsAt: "2026-12-18T16:00:00.000Z",
+    guests: [{ ...me, response: "no", note: "In court" }],
+    myResponse: "no",
+  };
+  const OFFSITE: WeekEvent = { ...INVITE, id: "i3", title: "Bellhaven offsite", allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-15", endDate: "2026-12-16" };
+  const invited: CalendarWeek = { ...WEEK, events: [...WEEK.events, INVITE, DECLINED, OFFSITE] };
+  const chip = (id: string) => document.querySelector<HTMLElement>(`[data-event-id='${id}']`)!;
+  const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
+  const toast = (text: string) => {
+    const call = notify.mock.calls.find((c) => c[0] === text) as [string, { undo: { run: () => Promise<boolean | string>; done: string } }] | undefined;
+    if (!call) throw new Error(`No toast saying ${text}`);
+    return call[1].undo;
+  };
+
+  it("outlines an invitation not yet answered in dashes, and fades a declined one, struck through", async () => {
+    await render("2026-12-16", invited);
+    expect(chip("i1").hasAttribute("data-unanswered")).toBe(true);
+    expect(chip("i1").textContent).toContain(", not answered");
+    expect(chip("i2").hasAttribute("data-declined")).toBe(true);
+    expect(chip("i2").querySelector(".line-through")).not.toBeNull();
+    expect(chip("i2").textContent).toContain(", declined");
+    expect(chip("i3").getAttribute("aria-label")).toBe("Bellhaven offsite, all day, not answered");
+    expect(chip("e1").hasAttribute("data-unanswered")).toBe(false);
+    expect(chip("e1").hasAttribute("data-declined")).toBe(false);
+  });
+
+  it("answers from the card at once, says so, and Undo puts the answer back", async () => {
+    let saved!: (r: Saved) => void;
+    respond.mockImplementationOnce(() => new Promise((r) => (saved = r)));
+    await render("2026-12-16", invited);
+    await click(chip("i1"));
+    await act(async () => button("Yes")!.click());
+    expect(respond).toHaveBeenCalledWith("i1", "yes");
+    // Drawn answered at once, while the save is on its way.
+    expect(chip("i1").hasAttribute("data-unanswered")).toBe(false);
+    expect(button("Yes")!.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => saved({ ok: true }));
+    const undo = toast("Answered Yes");
+    expect(undo.done).toBe("Answer undone");
+    await act(async () => {
+      await undo.run();
+    });
+    expect(respond).toHaveBeenLastCalledWith("i1", "needs_action", "");
+  });
+
+  it("puts the answer back with a toast when the save fails", async () => {
+    respond.mockResolvedValueOnce({ ok: false, message: "You aren't invited to this event." });
+    await render("2026-12-16", invited);
+    await click(chip("i2"));
+    await act(async () => button("Maybe")!.click());
+    expect(notify).toHaveBeenCalledWith("You aren't invited to this event.", { tone: "danger" });
+    expect(chip("i2").hasAttribute("data-declined")).toBe(true);
+  });
+
+  it("saves a note with the answer as it stands, and Undo puts the old note back", async () => {
+    await render("2026-12-16", invited);
+    await click(chip("i2"));
+    await act(async () => button("Edit note")!.click());
+    const box = document.querySelector<HTMLInputElement>("input[aria-label='Note for Sam Reyes']")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, "In court until noon");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    let saved!: (r: Saved) => void;
+    respond.mockImplementationOnce(() => new Promise((r) => (saved = r)));
+    await act(async () => box.form!.requestSubmit());
+    expect(respond).toHaveBeenCalledWith("i2", "no", "In court until noon");
+    // The card says the new note at once, while the save is on its way.
+    expect([...document.querySelectorAll("[data-guest-note]")].map((n) => n.textContent)).toEqual(["In court until noon"]);
+    await act(async () => saved({ ok: true }));
+    const undo = toast("Note saved");
+    await act(async () => {
+      await undo.run();
+    });
+    expect(respond).toHaveBeenLastCalledWith("i2", "no", "In court");
+  });
+});
+
+describe("newEventHref", () => {
+  it("carries quick create's guests to the full editor", () => {
+    const href = newEventHref({
+      kind: "meeting",
+      title: "Board prep",
+      allDay: false,
+      startsAt: "2026-12-16T19:00:00.000Z",
+      endsAt: "2026-12-16T20:00:00.000Z",
+      startDate: null,
+      endDate: null,
+      timeZone: "America/New_York",
+      location: null,
+      matterId: null,
+      guestIds: ["u2", "u3"],
+    });
+    expect(new URL(href, "http://x").searchParams.getAll("guest")).toEqual(["u2", "u3"]);
+  });
+});
+
+describe("working hours on the week", () => {
+  const shade = (day: string) =>
+    [...document.querySelectorAll<HTMLElement>(`[data-week-hours] [data-day='${day}'] [data-off-hours]`)].map((s) => [s.style.top, s.style.height]);
+
+  it("shades the hours outside the viewer's working hours, on their days", async () => {
+    await render();
+    expect(shade("2026-12-16")).toEqual([
+      ["0px", `${9 * HOUR}px`],
+      [`${17 * HOUR}px`, `${7 * HOUR}px`],
+    ]);
+    expect(shade("2026-12-19")).toEqual([["0px", `${24 * HOUR}px`]]);
+  });
+
+  it("opens from your own calendar's menu, and says when they're saved", async () => {
+    await render();
+    await click(byLabel("Options for Sam Reyes"));
+    expect([...document.querySelectorAll("[role=menuitem]")].some((el) => el.textContent === "Working hours")).toBe(false);
+    await press("Escape");
+    await click(byLabel("Options for Dana Okafor"));
+    await click([...document.querySelectorAll("[role=menuitem]")].find((el) => el.textContent === "Working hours")!);
+    const dialog = document.querySelector("[role=dialog]")!;
+    await click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Save")!);
+    expect(saveWorkingHours).toHaveBeenCalledWith(WEEK.hours);
+    expect(notify).toHaveBeenCalledWith("Working hours saved");
+    expect(refresh).toHaveBeenCalled();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+
+  it("shades nothing for someone who keeps no hours", async () => {
+    await render("2026-12-16", { ...WEEK, hours: { ...WEEK.hours, days: [] } });
+    expect(document.querySelector("[data-off-hours]")).toBeNull();
+  });
+});
+
+describe("meet with", () => {
+  const typeIn = (input: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await tick();
+    });
+  const meetWith = async (search: string, name: string) => {
+    const box = document.querySelector<HTMLInputElement>("input[aria-label='Meet with']")!;
+    await typeIn(box, search);
+    await click([...document.querySelectorAll("[role='option']")].find((o) => o.textContent === name)!);
+  };
+  const meeting = () => [...document.querySelectorAll("[aria-label='Meeting with'] li")].map((li) => li.textContent);
+  const draftOn = async (day: string) => {
+    const column = document.querySelector<HTMLElement>(`[data-week-hours] [data-day='${day}']`)!;
+    for (const type of ["pointerdown", "pointerup"]) {
+      await act(async () => {
+        column.dispatchEvent(new MouseEvent(type, { bubbles: true, clientY: 15 * HOUR + 5, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+        await tick();
+      });
+    }
+  };
+  const guestChips = () => [...document.querySelectorAll("[data-guest-chip]")].map((c) => c.textContent);
+
+  beforeEach(() => {
+    setCalendarShown.mockClear();
+    push.mockClear();
+    sessionStorage.clear();
+    forgetPersistentStateForTests();
+  });
+
+  it("shows a colleague's calendar and lists them as Meeting with", async () => {
+    await render();
+    await meetWith("pri", "Priya Natarajan");
+    expect(setCalendarShown).toHaveBeenCalledWith(`member:${PRIYA}`, true);
+    expect(meeting()).toEqual(["Priya Natarajan"]);
+    expect(document.querySelector<HTMLInputElement>("input[aria-label='Meet with']")!.value).toBe("");
+  });
+
+  it("starts the next event made on the grid, or with c, with them as guests", async () => {
+    await render();
+    await meetWith("pri", "Priya Natarajan");
+    await meetWith("sam", "Sam Reyes");
+    await draftOn("2026-12-17");
+    expect(guestChips()).toEqual(["Priya Natarajan, awaiting", "Sam Reyes, awaiting"]);
+    await press("Escape", document.querySelector("input[aria-label='Title']")!);
+    await press("c");
+    expect(push).toHaveBeenCalledWith(`/calendar/event/new?guest=${PRIYA}&guest=${SAM}`);
+  });
+
+  it("keeps the people it's meeting with after a trip to the editor, until they're cleared", async () => {
+    await render();
+    await meetWith("pri", "Priya Natarajan");
+    // The editor is its own page: coming back mounts the week afresh.
+    act(() => root?.unmount());
+    root = undefined;
+    host.remove();
+    await render();
+    expect(meeting()).toEqual(["Priya Natarajan"]);
+    await press("c");
+    expect(push).toHaveBeenCalledWith(`/calendar/event/new?guest=${PRIYA}`);
+    await click(byLabel("Stop meeting with Priya Natarajan"));
+    expect(setCalendarShown).toHaveBeenCalledWith(`member:${PRIYA}`, false);
+  });
+
+  it("stops when the chips are cleared, hiding only the calendars it showed", async () => {
+    await render();
+    await meetWith("pri", "Priya Natarajan");
+    await meetWith("sam", "Sam Reyes");
+    // Sam's calendar was already shown, so Meet with leaves it as it was.
+    expect(setCalendarShown).not.toHaveBeenCalledWith(`member:${SAM}`, true);
+    await click(byLabel("Stop meeting with Priya Natarajan"));
+    await click(byLabel("Stop meeting with Sam Reyes"));
+    expect(setCalendarShown).toHaveBeenCalledWith(`member:${PRIYA}`, false);
+    expect(setCalendarShown).not.toHaveBeenCalledWith(`member:${SAM}`, false);
+    expect(meeting()).toEqual([]);
+    await draftOn("2026-12-17");
+    expect(guestChips()).toEqual([]);
   });
 });

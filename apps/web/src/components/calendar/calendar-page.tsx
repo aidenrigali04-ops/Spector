@@ -1,14 +1,15 @@
 "use client";
 
-import { CALENDAR_WEEK_START, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId } from "@spector/core";
+import { CALENDAR_WEEK_START, MAX_GUESTS, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId, type GuestResponse } from "@spector/core";
 import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Suspense, use, useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { Suspense, use, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import {
   addMatterCalendar,
   deleteEvent,
   markDeadlineDone,
+  respond,
   moveEvent,
   removeMatterCalendar,
   restoreEvent,
@@ -21,12 +22,14 @@ import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { ProductLogo } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
-import type { BusyBlock, CalendarEntry, CalendarWeek, WeekEvent, WeekTask } from "@/server/calendar/week";
-import { CalendarList, type ListActions } from "./calendar-list";
+import { usePersistentState } from "@/lib/use-persistent-state";
+import type { BusyBlock, CalendarEntry, CalendarWeek, Named, WeekEvent, WeekTask } from "@/server/calendar/week";
+import { CalendarList, type ListActions, type MeetWithList } from "./calendar-list";
 import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
 import { MiniMonth } from "./mini-month";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
+import { WorkingHoursDialog } from "./working-hours";
 import { WeekGrid } from "./week-grid";
 
 /*
@@ -40,7 +43,11 @@ type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only
 type EventPatch =
   | { id: string; gone: true }
   | { id: string; startsAt: string; endsAt: string }
-  | { id: string; done: { at: string; by: { id: string; name: string } } | null };
+  | { id: string; done: { at: string; by: { id: string; name: string } } | null }
+  /** The viewer's answer, and their note when it changed (null clears it). */
+  | { id: string; response: GuestResponse; note?: string | null };
+
+const ANSWERED: Record<GuestResponse, string> = { yes: "Answered Yes", no: "Answered No", maybe: "Answered Maybe", needs_action: "Answer cleared" };
 
 const NO_TICKS: Record<string, boolean> = {};
 
@@ -78,6 +85,11 @@ export function CalendarView({
   const [ticked, setTicked] = useState<{ week: Promise<CalendarWeek | null>; done: Record<string, boolean> }>({ week, done: {} });
   const taskDone = ticked.week === week ? ticked.done : NO_TICKS;
   const [sheet, setSheet] = useState(false);
+  // Meet with: who's picked, and whether Meet with turned their calendar on (so clearing them turns it off again).
+  // Kept for this tab, so the editor and back (its own page) doesn't drop them while their calendars stay on.
+  const [storedMeeting, storeMeeting] = usePersistentState(`spector:calendar:meeting:${viewerId}`, "", { session: true });
+  const meeting = useMemo(() => meetingFrom(storedMeeting), [storedMeeting]);
+  const setMeeting = (next: Meeting[]) => storeMeeting(next.length ? JSON.stringify(next) : "");
   const days = weekDays(shownDate, CALENDAR_WEEK_START);
 
   const go = useCallback(
@@ -98,13 +110,13 @@ export function CalendarView({
       if (key === "t") go(today);
       else if (key === "j" || key === "ArrowRight") go(shiftWeek(shownDate, 1));
       else if (key === "k" || key === "ArrowLeft") go(shiftWeek(shownDate, -1));
-      else if (key === "c") router.push("/calendar/event/new");
+      else if (key === "c") router.push(newEventWith(meeting));
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, router, shownDate, today]);
+  }, [go, meeting, router, shownDate, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -119,6 +131,20 @@ export function CalendarView({
     onColor: (id, color) => change({ id, color }, () => setCalendarColor(id, color)),
     onAddMatter: (matterId) => change({ id: `matter:${matterId}`, shown: true }, () => addMatterCalendar(matterId)),
     onRemoveMatter: (matterId) => change({ id: `matter:${matterId}`, shown: false }, () => removeMatterCalendar(matterId)),
+  };
+
+  const meetWith: MeetWithList = {
+    meeting,
+    onPick: (m, shown) => {
+      if (meeting.some((x) => x.id === m.id)) return;
+      setMeeting([...meeting, { id: m.id, name: m.name, showed: !shown }]);
+      if (!shown) actions.onShown(`member:${m.id}`, true);
+    },
+    onRemove: (m) => {
+      const was = meeting.find((x) => x.id === m.id);
+      setMeeting(meeting.filter((x) => x.id !== m.id));
+      if (was?.showed) actions.onShown(`member:${m.id}`, false);
+    },
   };
 
   const toggleTask = (task: WeekTask, done: boolean) => {
@@ -147,7 +173,7 @@ export function CalendarView({
         }}
       />
       <Suspense fallback={<ListSkeleton />}>
-        <ListFrom week={week} patches={patches} actions={actions} />
+        <ListFrom week={week} patches={patches} actions={actions} meetWith={meetWith} />
       </Suspense>
       <Link href="/calendar/trash" className="flex h-8 w-fit items-center gap-2 rounded-md px-2 text-sm text-ink-2 transition-colors hover:bg-surface hover:text-ink">
         <Trash2 aria-hidden className="size-4 text-icon" />
@@ -206,6 +232,7 @@ export function CalendarView({
             patches={patches}
             taskDone={taskDone}
             onToggleTask={toggleTask}
+            meeting={meeting}
             onShowDeadlines={() => actions.onShown("deadlines", true)}
             onRetry={() => startMove(() => router.refresh())}
           />
@@ -226,10 +253,35 @@ function applied(calendars: CalendarEntry[], patches: Patch[]): CalendarEntry[] 
   );
 }
 
-function ListFrom({ week, patches, actions }: { week: Promise<CalendarWeek | null>; patches: Patch[]; actions: ListActions }) {
+function ListFrom({ week, patches, actions, meetWith }: { week: Promise<CalendarWeek | null>; patches: Patch[]; actions: ListActions; meetWith: MeetWithList }) {
   const data = use(week);
+  const router = useRouter();
+  const { notify } = useShell();
+  // Counted, so each opening starts from the hours the week has now.
+  const [hours, setHours] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
   if (!data) return null;
-  return <CalendarList calendars={applied(data.calendars, patches)} actions={actions} />;
+  return (
+    <>
+      <CalendarList
+        calendars={applied(data.calendars, patches)}
+        actions={{ ...actions, onWorkingHours: () => setHours((h) => ({ n: h.n + 1, open: true })) }}
+        meetWith={meetWith}
+      />
+      <WorkingHoursDialog
+        key={hours.n}
+        open={hours.open}
+        onOpenChange={(open) => setHours((h) => ({ ...h, open }))}
+        hours={data.hours}
+        firmZone={data.timeZone}
+        day={data.today}
+        onSaved={() => {
+          setHours((h) => ({ ...h, open: false }));
+          notify("Working hours saved");
+          router.refresh();
+        }}
+      />
+    </>
+  );
 }
 
 function GridFrom({
@@ -243,6 +295,7 @@ function GridFrom({
   patches,
   taskDone,
   onToggleTask,
+  meeting,
   onShowDeadlines,
   onRetry,
 }: {
@@ -256,6 +309,8 @@ function GridFrom({
   patches: Patch[];
   taskDone: Record<string, boolean>;
   onToggleTask: (task: WeekTask, done: boolean) => void;
+  /** Meet with's colleagues: the next event made on the week starts with them as guests. */
+  meeting: Named[];
   onShowDeadlines: () => void;
   onRetry: () => void;
 }) {
@@ -293,6 +348,7 @@ function GridFrom({
         events: patched(
           data.events.filter((e) => shown(e.calendar)),
           edits,
+          viewerId,
         ),
         busy: data.busy.filter((b) => shown(b.calendar)),
         tasks: shown("tasks") ? data.tasks.map((t) => (t.id in taskDone ? { ...t, done: taskDone[t.id]! } : t)) : [],
@@ -357,6 +413,25 @@ function GridFrom({
       });
     });
   };
+  // An answer draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
+  // A note goes with the answer as it stands; Undo puts back the answer and note there were.
+  const answer = (event: WeekEvent, response: GuestResponse, note?: string) => {
+    const was = { response: event.myResponse ?? "needs_action", note: event.guests.find((g) => g.id === viewerId)?.note ?? null };
+    startEdit(async () => {
+      patchEvent({ id: event.id, response, ...(note === undefined ? {} : { note: note || null }) });
+      const result = await (note === undefined ? respond(event.id, response) : respond(event.id, response, note)).catch(() => ({
+        ok: false as const,
+        message: "Couldn't save your answer. Try again.",
+      }));
+      if (!result.ok) {
+        notify(result.message, { tone: "danger" });
+        return;
+      }
+      notify(note === undefined ? ANSWERED[response] : "Note saved", {
+        undo: { run: async () => (await respond(event.id, was.response, was.note ?? "")).ok, done: note === undefined ? "Answer undone" : "Change undone" },
+      });
+    });
+  };
   // A deadline can't slip quietly, so a hidden Deadlines calendar says so above the week until it's shown again.
   const deadlinesHidden = byId.has("deadlines") && !shown("deadlines");
   return (
@@ -398,6 +473,7 @@ function GridFrom({
         canMove={mine}
         onMove={move}
         onEdit={edit}
+        hours={data.hours}
       />
       <EventCard
         target={open}
@@ -410,6 +486,7 @@ function GridFrom({
         today={today}
         viewerId={viewerId}
         onDone={markDone}
+        onRespond={answer}
       />
       <QuickCreate
         key={draft?.n ?? 0}
@@ -422,18 +499,55 @@ function GridFrom({
           notify(kind === "deadline" ? "Deadline saved" : "Event saved");
         }}
         onMore={(fields) => router.push(newEventHref(fields))}
+        members={calendars.filter((c) => c.group === "firm").map((c) => ({ id: c.id.slice(7), name: c.name }))}
+        organizerId={viewerId}
+        initialGuests={meeting}
       />
     </div>
   );
 }
 
 /** The week's events with the changes on their way applied. */
-function patched(events: WeekEvent[], edits: EventPatch[]): WeekEvent[] {
+function patched(events: WeekEvent[], edits: EventPatch[], viewerId: string): WeekEvent[] {
   return edits.reduce((list, p) => {
     if ("gone" in p) return list.filter((e) => e.id !== p.id);
     if ("done" in p) return list.map((e) => (e.id === p.id && e.deadline ? { ...e, deadline: { ...e.deadline, done: p.done } } : e));
+    if ("response" in p) {
+      return list.map((e) =>
+        e.id === p.id
+          ? {
+              ...e,
+              myResponse: p.response,
+              guests: e.guests.map((g) => (g.id === viewerId ? { ...g, response: p.response, ...(p.note === undefined ? {} : { note: p.note }) } : g)),
+            }
+          : e,
+      );
+    }
     return list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e));
   }, events);
+}
+
+/** The full editor for a new event, with Meet with's colleagues as its guests. */
+type Meeting = Named & { showed: boolean };
+
+/** Meet with's people as this tab kept them; anything that isn't a list of them reads as no one. */
+function meetingFrom(stored: string): Meeting[] {
+  if (!stored) return [];
+  try {
+    const list: unknown = JSON.parse(stored);
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((m): m is Meeting => typeof m?.id === "string" && typeof m?.name === "string" && typeof m?.showed === "boolean")
+      .slice(0, MAX_GUESTS)
+      .map(({ id, name, showed }) => ({ id, name, showed }));
+  } catch {
+    return [];
+  }
+}
+
+function newEventWith(meeting: Named[]): string {
+  const params = new URLSearchParams(meeting.map((m) => ["guest", m.id]));
+  return meeting.length ? `/calendar/event/new?${params}` : "/calendar/event/new";
 }
 
 /** The full editor for a new event, filled in with what quick create had. */
@@ -444,6 +558,7 @@ export function newEventHref(f: QuickFields): string {
   params.set("end", (f.allDay ? f.endDate : f.endsAt)!);
   if (f.location) params.set("location", f.location);
   if (f.matterId) params.set("matter", f.matterId);
+  for (const id of f.guestIds) params.append("guest", id);
   return `/calendar/event/new?${params}`;
 }
 

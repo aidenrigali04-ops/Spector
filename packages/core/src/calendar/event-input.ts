@@ -41,6 +41,11 @@ export interface EventInput {
   triggerDate: string | null;
   /** Calendar days from the trigger: negative counts back. */
   countDays: number | null;
+  /** Firm members invited (Slice 4a), once each; none on a deadline or out of office. */
+  guestIds: string[];
+  /** Out of office only: whether it declines new invitations, and with what message. */
+  declineInvites: boolean | null;
+  declineNote: string | null;
 }
 
 export type EventInputField = keyof EventInput | "when";
@@ -62,6 +67,7 @@ const LIMITS = {
   courtReporter: 200,
   rule: 500,
   triggerEvent: 200,
+  declineNote: 300,
 } as const;
 
 const LABELS: Record<keyof typeof LIMITS, string> = {
@@ -76,6 +82,7 @@ const LABELS: Record<keyof typeof LIMITS, string> = {
   courtReporter: "the court reporter",
   rule: "the rule",
   triggerEvent: "what it counts from",
+  declineNote: "the message",
 };
 
 class Refused extends Error {
@@ -109,6 +116,25 @@ function id(raw: Record<string, unknown>, field: keyof typeof ID_REFUSALS): stri
   if (value === undefined || value === null || value === "") return null;
   if (typeof value !== "string" || !UUID.test(value)) throw new Refused(field, ID_REFUSALS[field]);
   return value;
+}
+
+const UUID_LIST_MAX = 50;
+
+/** The firm members invited, once each; none for a kind that takes no guests. */
+function guests(r: Record<string, unknown>, kind: EventKind): string[] {
+  const raw = r.guestIds ?? [];
+  if (!Array.isArray(raw) || raw.some((g) => typeof g !== "string" || !UUID.test(g))) throw new Refused("guestIds", "Choose guests from the firm");
+  if (kind === "deadline" || kind === "out_of_office") return [];
+  const ids = raw.map((g: string) => g.toLowerCase());
+  if (new Set(ids).size !== ids.length) throw new Refused("guestIds", "Each guest once");
+  if (ids.length > UUID_LIST_MAX) throw new Refused("guestIds", `Up to ${UUID_LIST_MAX} guests`);
+  return ids;
+}
+
+/** Out of office declines new invitations unless turned off; another kind has neither. */
+function declining(r: Record<string, unknown>, kind: EventKind): { declineInvites: boolean | null; declineNote: string | null } {
+  if (kind !== "out_of_office") return { declineInvites: null, declineNote: null };
+  return { declineInvites: r.declineInvites !== false, declineNote: text(r, "declineNote") };
 }
 
 /** A deadline's people, rule and trigger, checked the way the table checks them; null for every other kind. */
@@ -211,6 +237,8 @@ export function parseEventInput(raw: unknown): ParsedEventInput {
         deponent: deposition ? deponent : null,
         courtReporter: deposition ? courtReporter : null,
         ...deadline,
+        guestIds: guests(r, kind),
+        ...declining(r, kind),
       },
     };
   } catch (err) {

@@ -135,6 +135,11 @@ Case theory and change propagation (R27), grounded demand drafting in M4 Docs (R
 | Finding precision | Measured and reported. The gate is set after a baseline with a real reviewer |
 | Cost and time per 500-page file | Measured, reported, and shown to the firm (R37) |
 
+**Measured so far (2026-12-14).**
+
+- *Span support* (`records.span_support`, `records.span_unsupported_passed`): one live run over 40 constructed cases (`case-review.support.jsonl`). 18 of 18 supported statements passed. 0 of 22 unsupported ones passed: 18 had one fact changed, and 4 had their support elsewhere on the page but not in the quoted passage. Cost $0.61. `pnpm evals` replays the recorded answers for free (`fixtures/records/support.json`; re-record with `pnpm record:support` after a prompt or case change). Still provisional: the labels are constructed. One label was corrected after the run: "took no medications" became "had no current medications", which is what the passage says; both reviewers had flagged the first wording as overstating it. When a statement mixes a supported part with a contradicted one, the first reviewer tends to say "partly supported" and the second "contradicted". The check turns that disagreement into Needs review, never Verified.
+- *Cost and time per 500-page file* (`pnpm record:cost`): a synthetic record with 325 text-layer pages, 150 scanned typed pages (150 DPI, slight skew and speckle) and 25 blank pages, run through the real verify service and the production page reader. All 500 pages stored (475 ok, 25 blank). The 150 page reads cost $1.36, or $0.009 a page. That puts an all-scanned 500-page file at about $4.50 for reading. It took 224 s, about 22 s per 50-page batch, run one batch after another in one process. Scanned-page word recall was 100%, but these were clean typed scans: handwriting, faxes and bad photocopies will do worse, and the unreadable-page gate above still needs labelled real pages.
+
 Eval cases follow CLAUDE.md: `source`, `reviewed`, `labelBasis`. Constructed mock files count once confirmed by the build script. Anything judged by a model stays provisional until a law-trained or paralegal reviewer labels it.
 
 ---

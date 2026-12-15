@@ -11,8 +11,12 @@ import type { Queryable } from "@spector/db";
 import { unstable_rethrow } from "next/navigation";
 import { asViewer, pgCode } from "../sql";
 import {
+  addAgreementFieldOn,
+  addAgreementTextOn,
   addRecipientOn,
+  AgreementInvalid,
   AgreementNotFound,
+  AgreementStale,
   createAgreementOn,
   deleteAgreementOn,
   getAgreementOn,
@@ -21,6 +25,7 @@ import {
   removeRecipientOn,
   renameAgreementOn,
   setAgreementVariablesOn,
+  writeAgreementBodyOn,
   type AgreementReader,
 } from "./queries";
 
@@ -34,6 +39,7 @@ export type ActionRefusal =
   | { error: "invalid"; message: string }
   | { error: "not_found"; message: string }
   | { error: "not_draft"; message: string }
+  | { error: "stale"; message: string }
   | { error: "duplicate"; message: string }
   | { error: "forbidden"; message: string }
   | { error: "approval_required"; message: string }
@@ -55,6 +61,9 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
   rename_agreement: (q, r, i) => renameAgreementOn(q, r, i.agreement_id, i.title),
   set_agreement_variables: async (q, r, i) => ({ variables: await setAgreementVariablesOn(q, r, i.agreement_id, i.values) }),
   add_agreement_recipient: async (q, r, i) => ({ recipient_id: await addRecipientOn(q, r, i.agreement_id, i) }),
+  write_agreement_body: (q, r, i) => writeAgreementBodyOn(q, r, i.agreement_id, i.markup),
+  add_agreement_text: (q, r, i) => addAgreementTextOn(q, r, i.agreement_id, i.markup, i.after),
+  add_agreement_field: (q, r, i) => addAgreementFieldOn(q, r, i.agreement_id, i),
   remove_agreement_recipient: (q, r, i) => removeRecipientOn(q, r, i.agreement_id, i.recipient_id),
   delete_agreement: (q, r, i) => deleteAgreementOn(q, r, i.agreement_id),
 };
@@ -62,6 +71,8 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
 /** A database refusal, as the caller words it. */
 export function refusalOf(err: unknown): ActionRefusal {
   if (err instanceof AgreementNotFound) return { error: "not_found", message: err.message };
+  if (err instanceof AgreementStale) return { error: "stale", message: err.message };
+  if (err instanceof AgreementInvalid) return { error: "invalid", message: err.message };
   const code = pgCode(err);
   const hint = (err as { hint?: unknown } | null)?.hint;
   if (hint === "agreement_not_draft") return { error: "not_draft", message: "A sent agreement can't be changed. Revert it to a draft first." };

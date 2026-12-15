@@ -1,10 +1,10 @@
 "use server";
 
-import type { AgreementActionName } from "@spector/core/agreements";
+import { MAX_BODY_BYTES, type AgreementActionName } from "@spector/core/agreements";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
-import { clientForAgreementOn, type ClientForAgreement } from "@/server/agreements/queries";
-import { runAgreementAction, type ActionResult } from "@/server/agreements/run";
+import { clientForAgreementOn, saveAgreementBodyOn, type ClientForAgreement } from "@/server/agreements/queries";
+import { refusalOf, runAgreementAction, type ActionResult } from "@/server/agreements/run";
 import { asViewer } from "@/server/sql";
 
 /*
@@ -17,6 +17,9 @@ const WRITES = new Set<AgreementActionName>([
   "rename_agreement",
   "set_agreement_variables",
   "add_agreement_recipient",
+  "write_agreement_body",
+  "add_agreement_text",
+  "add_agreement_field",
   "remove_agreement_recipient",
   "delete_agreement",
 ]);
@@ -35,5 +38,35 @@ export async function clientForAgreement(clientId: string): Promise<ClientForAgr
     unstable_rethrow(err);
     console.error("[spector] Couldn't read a client for a new agreement", err);
     return null;
+  }
+}
+
+/**
+ * The editor's save of a draft's text: the whole document, naming the version it was made from. Not revalidated:
+ * the editor keeps its own text, and the page reads the saved one next time it loads.
+ */
+export async function saveAgreementBody(
+  agreementId: string,
+  /** The document as JSON text: ProseMirror's attributes are objects without a prototype, which actions don't carry. */
+  contentJson: string,
+  base: string,
+): Promise<ActionResult<{ version: string; fields: number }>> {
+  if (typeof contentJson !== "string" || contentJson.length > MAX_BODY_BYTES) {
+    return { ok: false, error: "invalid", message: "The agreement is too long." };
+  }
+  let content: unknown;
+  try {
+    content = JSON.parse(contentJson);
+  } catch {
+    return { ok: false, error: "invalid", message: "The body isn't a document." };
+  }
+  try {
+    const data = await asViewer((q, viewer) => saveAgreementBodyOn(q, viewer, agreementId, content, base));
+    return { ok: true, data };
+  } catch (err) {
+    unstable_rethrow(err);
+    const refusal = refusalOf(err);
+    if (refusal.error === "failed") console.error("[spector] Saving an agreement's text failed", err);
+    return { ok: false, ...refusal };
   }
 }

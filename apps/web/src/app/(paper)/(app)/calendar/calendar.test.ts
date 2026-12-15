@@ -79,8 +79,10 @@ describe("calendarWeek", () => {
       judge: "Hon. Ellen Marsh",
     });
     expect(hearing!.startsAt! >= week.range.from && hearing!.startsAt! < week.range.to).toBe(true);
-    // Colleagues' calendars start hidden: Sam's board call isn't there.
-    expect(titles(week)).not.toContain("Ridgeway board call");
+    // Colleagues' calendars start hidden: Sam's call with Ridgeway's CFO isn't there. His board call is, on Dana's
+    // own calendar, because she's invited and said yes.
+    expect(titles(week)).not.toContain("Call with Ridgeway's CFO");
+    expect(week.events.find((e) => e.title === "Ridgeway board call")).toMatchObject({ calendar: "me", myResponse: "yes", organizer: { id: sam } });
     expect(week.busy).toEqual([]);
   });
 
@@ -419,5 +421,131 @@ describe("deadlines", () => {
     expect(await actions.deadlineMoves(alone, "2027-03-08")).toEqual({ ok: true, moves: [] });
     expect(await actions.deadlineMoves("not-an-id", "2027-03-08")).toEqual({ ok: false, message: "That deadline can't be found." });
     expect(await actions.deadlineMoves(alone, "soon")).toEqual({ ok: false, message: "Choose the trigger date" });
+  });
+});
+
+describe("people", () => {
+  const NY = "America/New_York";
+  /** A meeting on the contract dispute, 2 to 3 PM on New York's clock, `days` from today. */
+  const lunch = (title: string, days: number, extra: Record<string, unknown> = {}) => ({
+    kind: "meeting",
+    title,
+    allDay: false,
+    ...timedAt(addDays(today, days), 14 * 60, 15 * 60, NY),
+    timeZone: NY,
+    matterId: SEED.matters.contractDispute,
+    ...extra,
+  });
+  const created = async (input: Record<string, unknown>) => {
+    const r = await actions.createEvent(input);
+    if (!r.ok) throw new Error(r.message);
+    return r.id;
+  };
+  const weekOf = (days: number) => calendarWeek(addDays(today, days));
+
+  it("Dana invites Sam: it's on Sam's own calendar, waiting for his answer, and Dana's card lists him", async () => {
+    const id = await created(lunch("Lunch with Bellhaven's GC", 9, { guestIds: [sam] }));
+    const mine = (await weekOf(9)).events.find((e) => e.id === id);
+    expect(mine).toMatchObject({ calendar: "me", myResponse: null, guests: [{ id: sam, name: "Sam Reyes", response: "needs_action", note: null }] });
+    const his = (await as(sam, () => weekOf(9))).events.find((e) => e.id === id);
+    expect(his).toMatchObject({ calendar: "me", myResponse: "needs_action" });
+  });
+
+  it("Sam answers No with a note; Dana sees it, and it stays on Sam's week as his", async () => {
+    const id = await created(lunch("Witness prep", 10, { guestIds: [sam] }));
+    expect(await as(sam, () => actions.respond(id, "no", "  In court all morning  "))).toEqual({ ok: true });
+    expect((await as(dana, () => eventForEdit(id)))?.guests).toEqual([{ id: sam, name: "Sam Reyes", response: "no", note: "In court all morning" }]);
+    expect((await as(sam, () => weekOf(10))).events.find((e) => e.id === id)?.myResponse).toBe("no");
+    // Changing the answer alone keeps the note.
+    expect(await as(sam, () => actions.respond(id, "maybe"))).toEqual({ ok: true });
+    expect((await as(dana, () => eventForEdit(id)))?.guests[0]).toMatchObject({ response: "maybe", note: "In court all morning" });
+    // Undo can put an answer back to unanswered.
+    expect(await as(sam, () => actions.respond(id, "needs_action"))).toEqual({ ok: true });
+    expect((await as(sam, () => weekOf(10))).events.find((e) => e.id === id)?.myResponse).toBe("needs_action");
+    expect(await as(priya, () => actions.respond(id, "yes"))).toEqual({ ok: false, message: "You aren't invited to this event." });
+    expect(await as(sam, () => actions.respond(id, "later" as "yes"))).toEqual({ ok: false, message: "Choose Yes, No or Maybe." });
+  });
+
+  it("taking Sam off the guest list takes it off his week; his answer to another stays", async () => {
+    const id = await created(lunch("Settlement call", 11, { guestIds: [sam, priya] }));
+    await as(priya, () => actions.respond(id, "yes"));
+    expect(await as(dana, () => actions.updateEvent(id, lunch("Settlement call", 11, { guestIds: [priya] })))).toEqual({ ok: true });
+    expect(titles(await as(sam, () => weekOf(11)))).not.toContain("Settlement call");
+    expect((await as(dana, () => eventForEdit(id)))?.guests).toEqual([{ id: priya, name: "Priya Natarajan", response: "yes", note: null }]);
+  });
+
+  it("a guest who has left the firm stays on the list and doesn't stop the event being changed", async () => {
+    const gone = "5eed0000-0000-4000-8000-0000000002c1";
+    await q("insert into auth.users (id, email) values ($1, 'rowan.ellis@marrowlisle.example')", [gone]);
+    await q("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [SEED.firmId, gone]);
+    const id = await created(lunch("Weekly docket review", 17, { guestIds: [gone, sam] }));
+    await q("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [SEED.firmId, gone]);
+    expect(await actions.updateEvent(id, lunch("Docket review", 17, { guestIds: [gone, sam] }))).toEqual({ ok: true });
+    expect((await eventForEdit(id))?.guests.map((g) => g.id).sort()).toEqual([gone, sam].sort());
+    // They can't be invited to anything new, and taking them off still works.
+    expect(await actions.createEvent(lunch("Docket follow-up", 17, { guestIds: [gone] }))).toEqual({ ok: false, field: "guestIds", message: "Choose guests from the firm" });
+    expect(await actions.updateEvent(id, lunch("Docket review", 17, { guestIds: [sam] }))).toEqual({ ok: true });
+    expect((await eventForEdit(id))?.guests.map((g) => g.id)).toEqual([sam]);
+  });
+
+  it("a meeting a shown colleague is invited to is drawn in their calendar; one they declined isn't on it", async () => {
+    const id = await as(sam, () => created(lunch("Coastline exhibits review", 15, { guestIds: [priya] })));
+    const passed = await as(sam, () => created(lunch("Coastline privilege log", 15, { guestIds: [priya], ...timedAt(addDays(today, 15), 16 * 60, 17 * 60, NY) })));
+    await as(priya, () => actions.respond(passed, "no"));
+    await as(dana, () => actions.showOnly(`member:${priya}`));
+    const week = await as(dana, () => weekOf(15));
+    expect(week.events.find((e) => e.id === id)?.calendar).toBe(`member:${priya}`);
+    expect(week.events.map((e) => e.id)).not.toContain(passed);
+  });
+
+  it("Priya can't be invited to the walled Ridgeway matter's meeting, and the Guests field says why", async () => {
+    expect(await actions.createEvent(lunch("Ridgeway board prep", 12, { matterId: SEED.matters.ridgewayAcquisition, guestIds: [sam, priya] }))).toEqual({
+      ok: false,
+      field: "guestIds",
+      message: "Priya Natarajan can't open this matter, so they can't be invited.",
+    });
+    expect(titles(await weekOf(12))).not.toContain("Ridgeway board prep");
+  });
+
+  it("the organizer isn't their own guest, and out of office takes none", async () => {
+    const id = await created(lunch("Brief review", 13, { guestIds: [dana, sam] }));
+    expect((await eventForEdit(id))?.guests.map((g) => g.id)).toEqual([sam]);
+    const away = await created(lunch("Out of office", 13, { kind: "out_of_office", matterId: null, guestIds: [sam], declineNote: "Back Monday." }));
+    expect(await eventForEdit(away)).toMatchObject({ guests: [], declineInvites: true, declineNote: "Back Monday." });
+  });
+
+  it("Find a time gives each person's hours and busy times, without a word of what they are", async () => {
+    await created(lunch("Confidential: Bellhaven merger talk", 14, { guestIds: [sam] }));
+    const day = addDays(today, 14);
+    const r = await actions.findTime(day, [sam, priya]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const samRow = r.people.find((p) => p.id === sam)!;
+    expect(samRow).toMatchObject({ name: "Sam Reyes", hours: { timeZone: NY, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" } });
+    const talk = timedAt(day, 14 * 60, 15 * 60, NY);
+    expect(samRow.busy).toContainEqual({ from: talk.startsAt, to: talk.endsAt, away: false });
+    expect(r.people.map((p) => p.id).sort()).toEqual([sam, priya].sort());
+    expect(JSON.stringify(r)).not.toContain("Confidential");
+    expect(await actions.findTime("nope", [sam])).toEqual({ ok: false, message: "Choose a day." });
+  });
+
+  it("Find a time leaves out the event being edited", async () => {
+    const id = await created(lunch("Board prep", 16, { guestIds: [sam] }));
+    const day = addDays(today, 16);
+    const slot = timedAt(day, 14 * 60, 15 * 60, NY);
+    const busy = async (except?: string) => {
+      const r = except ? await actions.findTime(day, [sam], except) : await actions.findTime(day, [sam]);
+      return r.ok ? r.people[0]!.busy : null;
+    };
+    expect(await busy()).toContainEqual({ from: slot.startsAt, to: slot.endsAt, away: false });
+    expect(await busy(id)).not.toContainEqual({ from: slot.startsAt, to: slot.endsAt, away: false });
+    expect(await actions.findTime(day, [sam], "nope")).toEqual({ ok: false, message: "That event can't be found." });
+  });
+
+  it("working hours save and come back with the week; a wrong one names its field", async () => {
+    expect(await actions.saveWorkingHours({ timeZone: "America/Chicago", days: [1, 2, 3, 4], start: "08:00", end: "16:00" })).toEqual({ ok: true });
+    expect((await weekOf(0)).hours).toEqual({ timeZone: "America/Chicago", days: [1, 2, 3, 4], start: "08:00", end: "16:00" });
+    expect((await as(sam, () => weekOf(0))).hours).toEqual({ timeZone: NY, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" });
+    expect(await actions.saveWorkingHours({ timeZone: "America/Chicago", days: [1], start: "16:00", end: "08:00" })).toEqual({ ok: false, field: "end", message: "Ends before it starts" });
   });
 });

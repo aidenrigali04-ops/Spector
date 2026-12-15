@@ -74,7 +74,7 @@ const meeting = (tx: TestTx, e: Timed = {}) =>
 const titles = async (tx: TestTx) => (await tx.query<{ title: string }>("select title from public.events where deleted_at is null order by title")).rows.map((r) => r.title);
 
 interface Busy {
-  organizer_id: string;
+  member_id: string;
   all_day: boolean;
   starts_at: string | null;
   ends_at: string | null;
@@ -82,7 +82,7 @@ interface Busy {
 const busy = async (tx: TestTx, members: string[], from = "2026-12-06T05:00:00Z", to = "2026-12-13T05:00:00Z") =>
   (
     await tx.query<Busy>(
-      "select organizer_id, all_day, to_json(starts_at) #>> '{}' as starts_at, to_json(ends_at) #>> '{}' as ends_at from public.busy_blocks($1, $2::uuid[], $3, $4) order by starts_at",
+      "select member_id, all_day, to_json(starts_at) #>> '{}' as starts_at, to_json(ends_at) #>> '{}' as ends_at from public.busy_blocks($1, $2::uuid[], $3, $4) order by starts_at",
       [firm, members, from, to],
     )
   ).rows;
@@ -246,7 +246,7 @@ describe("events", () => {
     // Sam reads both, so nothing of his is only busy to him.
     expect(got.sam).toEqual([]);
     expect(got.titles).not.toContain("Doctor");
-    expect(got.dev).toEqual([{ organizer_id: SAM, all_day: false, starts_at: "2026-12-08T19:00:00+00:00", ends_at: "2026-12-08T20:00:00+00:00" }]);
+    expect(got.dev).toEqual([{ member_id: SAM, all_day: false, starts_at: "2026-12-08T19:00:00+00:00", ends_at: "2026-12-08T20:00:00+00:00" }]);
   });
 
   it("a walled matter's event is hidden outside the wall, and busy_blocks gives its times only", async () => {
@@ -261,7 +261,7 @@ describe("events", () => {
       return { dev, write, rachel, olu: await busy(tx, [PRIYA]) };
     });
     expect(got.dev.titles).not.toContain("Falcon diligence");
-    expect(got.dev.busy).toEqual([{ organizer_id: PRIYA, all_day: false, starts_at: "2026-12-09T14:00:00+00:00", ends_at: "2026-12-09T15:30:00+00:00" }]);
+    expect(got.dev.busy).toEqual([{ member_id: PRIYA, all_day: false, starts_at: "2026-12-09T14:00:00+00:00", ends_at: "2026-12-09T15:30:00+00:00" }]);
     // Writing onto it fails like a matter that doesn't exist.
     expect(got.write).toBe("23503");
     expect(got.rachel).not.toContain("Falcon diligence");
