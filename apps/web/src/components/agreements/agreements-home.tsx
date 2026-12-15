@@ -11,7 +11,7 @@ import {
   type AgreementsQuery,
 } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { ArrowDownUp, FileSignature, Inbox, MoreHorizontal, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowDownUp, Copy, FileSignature, Inbox, MoreHorizontal, Plus, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -350,6 +350,15 @@ function RowMenu({ agreement }: { agreement: AgreementRow }) {
     notify(`Moved “${agreement.title}” to the trash`);
     router.refresh();
   };
+  const duplicate = async () => {
+    const r = await agreementAction("duplicate_agreement", { agreement_id: agreement.id });
+    if (!r.ok) {
+      notify(r.message);
+      return;
+    }
+    notify(`Made a copy of “${agreement.title}”`);
+    router.push(`/agreements/${(r.data as { agreement_id: string }).agreement_id}`);
+  };
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -365,6 +374,10 @@ function RowMenu({ agreement }: { agreement: AgreementRow }) {
         <MenuItem onSelect={() => router.push(`/agreements/${agreement.id}`)}>Open</MenuItem>
         <MenuItem onSelect={() => router.push(agreementsHref({ client: agreement.client_id }))}>
           More for {agreement.client_name}
+        </MenuItem>
+        <MenuItem onSelect={duplicate}>
+          <Copy aria-hidden />
+          Duplicate
         </MenuItem>
         <MenuItem onSelect={remove} destructive>
           <Trash2 aria-hidden />

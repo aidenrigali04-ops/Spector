@@ -233,3 +233,22 @@ describe("sending for signature", () => {
     expect(parsed.ok && parsed.value).toMatchObject({ expires_in_days: 30, remind_every_days: 3 });
   });
 });
+
+describe("after sending", () => {
+  const ag = "6a3c3f53-0f0e-4f7e-9a51-2a8b9c1d0e11";
+
+  it("reminding, voiding and reverting wait for a lawyer; duplicating and the signed copy don't", () => {
+    const approval = (name: agreements.AgreementActionName) => agreements.AGREEMENT_ACTIONS[name].approval;
+    expect(approval("remind_agreement")).toBe("lawyer");
+    expect(approval("void_agreement")).toBe("lawyer");
+    expect(approval("revert_agreement")).toBe("lawyer");
+    expect(approval("duplicate_agreement")).toBe("none");
+    expect(approval("get_signed_copy")).toBe("none");
+  });
+
+  it("voids only with a reason", () => {
+    expect(agreements.parseAgreementAction("void_agreement", { agreement_id: ag, reason: "   " }).ok).toBe(false);
+    const parsed = agreements.parseAgreementAction("void_agreement", { agreement_id: ag, reason: "  Terms changed.  " });
+    expect(parsed.ok && parsed.value).toEqual({ agreement_id: ag, reason: "Terms changed." });
+  });
+});

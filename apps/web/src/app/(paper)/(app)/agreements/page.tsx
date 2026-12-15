@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { AgreementsHome, AgreementsHomeError, AgreementsHomeSkeleton } from "@/components/agreements/agreements-home";
 import { toSearchParams } from "@/lib/search-params";
 import { listAgreementsOn, listAgreementTemplatesOn, waitingInOutboxOn } from "@/server/agreements/queries";
+import { sweepAgreements } from "@/server/agreements/run";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Agreements" };
@@ -23,6 +24,7 @@ export default function AgreementsPage({ searchParams }: PageProps<"/agreements"
 
 async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchParams">) {
   const query = parseAgreementsQuery(toSearchParams(await searchParams));
+  await sweepAgreements();
   let loaded;
   try {
     loaded = await asViewer(async (q, v) => {

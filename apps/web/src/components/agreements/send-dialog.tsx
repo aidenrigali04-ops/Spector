@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementDetail, OutboxMessage } from "@/server/agreements/queries";
-import { Button, Callout, Dialog, Field, Input, Select, Textarea } from "../ui";
-import { HandledNote, MessageActions } from "./outbox";
+import { Badge, Button, Callout, Dialog, Field, Input, Select, Textarea } from "../ui";
+import { HandledNote, MessageActions, OUTBOX_KIND } from "./outbox";
 
 /*
  * Send for signature, as PandaDoc's send screen: who gets it and in what order, the message they get, how long it
@@ -15,6 +15,7 @@ import { HandledNote, MessageActions } from "./outbox";
  */
 
 const EXPIRY = [7, 14, 30, 60, 90] as const;
+const REMIND = [1, 2, 3, 5, 7] as const;
 
 export function SendDialog({ agreement: a, onClose, onSent }: { agreement: AgreementDetail; onClose: () => void; onSent: () => void }) {
   const router = useRouter();
@@ -23,6 +24,9 @@ export function SendDialog({ agreement: a, onClose, onSent }: { agreement: Agree
   const [subject, setSubject] = useState(a.email_subject ?? defaultSubject);
   const [message, setMessage] = useState(a.email_message ?? "");
   const [expires, setExpires] = useState<number>(DEFAULT_EXPIRES_IN_DAYS);
+  // As saved on the draft (every 3 days unless changed); off is null.
+  const [remind, setRemind] = useState<number | null>(a.remind_every_days);
+  const remindDays = remind === null || (REMIND as readonly number[]).includes(remind) ? REMIND : [...REMIND, remind].sort((x, y) => x - y);
   const [error, setError] = useState<string | null>(null);
   const [sending, start] = useTransition();
   const signers = a.recipients.filter((r) => r.role !== "cc");
@@ -37,6 +41,7 @@ export function SendDialog({ agreement: a, onClose, onSent }: { agreement: Agree
         subject: subject.trim() && subject.trim() !== defaultSubject ? subject.trim() : undefined,
         message: message.trim() || undefined,
         expires_in_days: expires,
+        remind_every_days: remind,
       });
       if (!r.ok) {
         setError(r.message);
@@ -126,18 +131,36 @@ export function SendDialog({ agreement: a, onClose, onSent }: { agreement: Agree
             />
           )}
         </Field>
-        <Field label="Open for">
-          {({ id }) => (
-            <div className="w-40">
-              <Select
-                id={id}
-                value={String(expires)}
-                onValueChange={(v) => setExpires(Number(v))}
-                options={EXPIRY.map((d) => ({ value: String(d), label: `${d} days` }))}
-              />
-            </div>
-          )}
-        </Field>
+        <div className="flex flex-wrap gap-4">
+          <Field label="Open for">
+            {({ id }) => (
+              <div className="w-40">
+                <Select
+                  id={id}
+                  value={String(expires)}
+                  onValueChange={(v) => setExpires(Number(v))}
+                  options={EXPIRY.map((d) => ({ value: String(d), label: `${d} days` }))}
+                />
+              </div>
+            )}
+          </Field>
+          <Field label="Remind" hint="Whoever hasn't signed, in the outbox.">
+            {({ id, describedBy }) => (
+              <div className="w-44">
+                <Select
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={remind === null ? "off" : String(remind)}
+                  onValueChange={(v) => setRemind(v === "off" ? null : Number(v))}
+                  options={[
+                    ...remindDays.map((d) => ({ value: String(d), label: d === 1 ? "Every day" : `Every ${d} days` })),
+                    { value: "off", label: "Don't remind" },
+                  ]}
+                />
+              </div>
+            )}
+          </Field>
+        </div>
         {error ? (
           <Callout tone="danger" title="Not sent">
             {error}
@@ -161,7 +184,7 @@ export function PassItOnDialog({ messages, timeZone, onClose }: { messages: Outb
       }}
       width={600}
       title="Pass the links on"
-      description="Spector doesn't send email yet. Copy each signer's link into your own email, or open it in your mail app. Spector notes which went."
+      description="Spector doesn't send email yet. Copy each link into your own email, or open it in your mail app. Spector notes which went."
       footer={
         <Button variant="primary" onClick={onClose}>
           Done
@@ -175,7 +198,10 @@ export function PassItOnDialog({ messages, timeZone, onClose }: { messages: Outb
           {messages.map((m) => (
             <li key={m.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-ink">{m.to_name}</p>
+                <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink">
+                  <span className="truncate">{m.to_name}</span>
+                  {m.kind !== "request" ? <Badge tone={OUTBOX_KIND[m.kind].tone}>{OUTBOX_KIND[m.kind].label}</Badge> : null}
+                </p>
                 <p className="truncate text-xs text-muted">{m.to_email}</p>
                 <HandledNote message={m} timeZone={timeZone} />
               </div>

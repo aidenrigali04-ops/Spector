@@ -244,3 +244,91 @@ describe("signing", () => {
     expect(seeded!.agreement.content.type).toBe("doc");
   });
 });
+
+describe("after sending", () => {
+  // Many steps against the database (send, remind, void, revert, duplicate): slow on a busy runner.
+  it("a lawyer reminds, voids and reverts (the chat only proposes them), and anyone can duplicate", async () => {
+    const id = await readyDraft();
+    await agreementAction("send_agreement", { agreement_id: id, remind_every_days: null });
+    for (const name of ["remind_agreement", "void_agreement", "revert_agreement"] as const) {
+      expect(await runAgreementAction(name, { agreement_id: id, reason: "Changed" }, "chat")).toMatchObject({ ok: false, error: "approval_required" });
+    }
+    as("priya");
+    expect(await agreementAction("remind_agreement", { agreement_id: id })).toMatchObject({ ok: false, error: "forbidden", message: "Only a lawyer can do that." });
+
+    as("sam");
+    expect(await agreementAction("remind_agreement", { agreement_id: id })).toEqual({ ok: true, data: { reminded: 1 } });
+    const reminded = await detail(id);
+    const request = reminded.outbox.find((m) => m.kind === "request")!;
+    expect(reminded.outbox.find((m) => m.kind === "reminder")).toMatchObject({ to_name: "Marcus Hale", link_path: request.link_path });
+    expect(await runAgreementAction("get_signed_copy", { agreement_id: id }, "chat")).toMatchObject({
+      ok: true,
+      data: { path: `/agreements/${id}/certificate`, status: "sent", final: false },
+    });
+
+    expect(await agreementAction("void_agreement", { agreement_id: id, reason: " " })).toMatchObject({ ok: false, error: "invalid" });
+    expect(await agreementAction("void_agreement", { agreement_id: id, reason: "Wrong retainer." })).toEqual({ ok: true, data: null });
+    expect((await detail(id)).status).toBe("voided");
+    expect(await agreementAction("void_agreement", { agreement_id: id, reason: "Again." })).toMatchObject({
+      ok: false,
+      error: "conflict",
+      message: "Only an agreement out for signature can be voided.",
+    });
+    expect(await signingView(tokenOf(request.link_path))).toMatchObject({ agreement: { status: "voided" } });
+
+    expect(await agreementAction("revert_agreement", { agreement_id: id })).toEqual({ ok: true, data: null });
+    expect((await detail(id)).status).toBe("draft");
+    expect(await signingView(tokenOf(request.link_path))).toBeNull();
+    expect(await runAgreementAction("get_signed_copy", { agreement_id: id })).toMatchObject({ ok: false, error: "conflict" });
+
+    // Changed and sent again: the copy and audit trail fingerprint this round's text, not the first one's.
+    await agreementAction("set_agreement_variables", { agreement_id: id, values: { "Fee.Retainer": "$7,500" } });
+    await agreementAction("send_agreement", { agreement_id: id });
+    const { asViewer } = await import("../sql");
+    const { signedCopyOn } = await import("./queries");
+    const { latestRound } = await import("@/components/agreements/signed-copy");
+    const again = (await asViewer((q, v) => signedCopyOn(q, v, id)))!;
+    const firstSent = again.agreement.events.find((e) => e.kind === "sent")!.details.hash;
+    expect(latestRound(again.agreement).sentHash).toBe(again.agreement.content_hash);
+    expect(latestRound(again.agreement).sentHash).not.toBe(firstSent);
+    expect(latestRound(again.agreement).round[0]!.kind).toBe("sent");
+    expect(again.sent.variables["Fee.Retainer"]).toBe("$7,500");
+    expect(await agreementAction("revert_agreement", { agreement_id: id })).toEqual({ ok: true, data: null });
+
+    as("priya");
+    const copy = await agreementAction("duplicate_agreement", { agreement_id: id });
+    expect(copy).toMatchObject({ ok: true });
+    const made = await detail((copy as { data: { agreement_id: string } }).data.agreement_id);
+    expect(made).toMatchObject({ status: "draft", missing: [] });
+    expect(made.recipients.map((r) => [r.name, r.status])).toEqual([
+      ["Marcus Hale", "pending"],
+      ["Sam Reyes", "pending"],
+    ]);
+  }, 30_000);
+
+  it("leaves a completed agreement as the signed record: its copy is final, and it's duplicated to change it", async () => {
+    const id = await readyDraft({ ordered: false });
+    await agreementAction("send_agreement", { agreement_id: id });
+    const sent = await detail(id);
+    for (const m of sent.outbox.filter((x) => x.kind === "request")) {
+      const token = tokenOf(m.link_path);
+      const view = (await signingView(token))!;
+      await finishSigning(token, fill(view.agreement.content, view.me.role_key!), true);
+    }
+    as("sam");
+    expect((await detail(id)).status).toBe("completed");
+    expect(await agreementAction("revert_agreement", { agreement_id: id })).toMatchObject({
+      ok: false,
+      error: "conflict",
+      message: "A completed agreement is a signed record. Duplicate it to make changes.",
+    });
+    expect(await runAgreementAction("get_signed_copy", { agreement_id: id })).toMatchObject({ ok: true, data: { status: "completed", final: true } });
+
+    const { asViewer } = await import("../sql");
+    const { signedCopyOn } = await import("./queries");
+    const copy = await asViewer((q, v) => signedCopyOn(q, v, id));
+    expect(copy!.sent.content.type).toBe("doc");
+    expect(copy!.sent.variables["Fee.Retainer"]).toBe("$5,000");
+    expect(copy!.agreement.events.find((e) => e.kind === "completed")?.details.sent_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+});

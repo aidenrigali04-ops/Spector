@@ -28,6 +28,7 @@ import type { AgreementDetail } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
 import { Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
 import { AgreementBody, type BodyValue } from "./agreement-body";
+import { AgreementMenu } from "./agreement-menu";
 import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
 import { partiesOf, roleName } from "./parties";
 import { HandledNote, MessageActions } from "./outbox";
@@ -132,6 +133,7 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
               {waiting.length === 1 ? "1 link to pass on" : `${waiting.length} links to pass on`}
             </Button>
           ) : null}
+          <AgreementMenu agreement={a} onReminded={() => setPassing(true)} />
         </div>
       </header>
 
@@ -253,7 +255,11 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
       ) : null}
       {passing ? (
         <PassItOnDialog
-          messages={saved.outbox.filter((m) => m.link_path && m.kind === "request")}
+          // Out for signature, every request (and whatever else waits); after, only what still waits: a voided
+          // agreement's requests are dead links, its notices aren't.
+          messages={saved.outbox.filter(
+            (m) => m.link_path && (!m.handled_at || ((saved.status === "sent" || saved.status === "viewed") && m.kind === "request")),
+          )}
           timeZone={timeZone}
           onClose={() => setPassing(false)}
         />
@@ -334,8 +340,19 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
           : a.sent_at
             ? `Sent ${stampText(a.sent_at, timeZone)}.`
             : null}{" "}
-        {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at)}.` : null} A sent
-        agreement can&apos;t be edited.
+        {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at)}.` : null}{" "}
+        {a.status === "completed"
+          ? "It's signed: duplicate it to make changes."
+          : a.canSend
+            ? "To change it, revert it to a draft (More)."
+            : "A sent agreement can't be edited."}
+        {a.status === "voided" && a.voided_at ? (
+          <span className="mt-2 block text-ink-2">
+            Voided {stampText(a.voided_at, timeZone)}
+            {a.voided_by_name ? ` by ${a.voided_by_name}` : ""}
+            {a.void_reason ? `: “${a.void_reason}”` : "."}
+          </span>
+        ) : null}
         {a.content_hash ? (
           <span className="mt-1 block font-mono text-[10px] break-all text-faint" title="SHA-256 of the agreement as sent">
             {a.status === "completed" ? "Signed copy" : "Sent copy"} {a.content_hash}
@@ -656,6 +673,17 @@ function History({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZ
             {e.ip ? ` · IP ${e.ip}` : ""}
           </p>
           {typeof e.details.reason === "string" ? <p className="mt-1 text-xs text-ink-2">“{e.details.reason}”</p> : null}
+          {e.kind === "reminded" && typeof e.details.reminded === "number" ? (
+            <p className="mt-1 text-xs text-ink-2">
+              {e.details.reminded === 1 ? "1 reminder" : `${e.details.reminded} reminders`} to pass on
+              {e.details.auto ? ", as they came due" : ""}
+            </p>
+          ) : null}
+          {e.kind === "reverted" && typeof e.details.signatures_cleared === "number" && e.details.signatures_cleared > 0 ? (
+            <p className="mt-1 text-xs text-ink-2">
+              {e.details.signatures_cleared === 1 ? "1 signature cleared" : `${e.details.signatures_cleared} signatures cleared`}
+            </p>
+          ) : null}
           {typeof e.details.hash === "string" && e.kind === "completed" ? (
             <p className="mt-1 font-mono text-[10px] break-all text-faint">SHA-256 {e.details.hash}</p>
           ) : null}

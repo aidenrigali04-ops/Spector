@@ -1,6 +1,6 @@
 "use server";
 
-import { MAX_BODY_BYTES, type AgreementActionName } from "@spector/core/agreements";
+import { AGREEMENT_ACTIONS, MAX_BODY_BYTES, type AgreementActionName } from "@spector/core/agreements";
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { clientForAgreementOn, markOutboxHandledOn, saveAgreementBodyOn, type ClientForAgreement } from "@/server/agreements/queries";
@@ -9,27 +9,12 @@ import { asViewer } from "@/server/sql";
 
 /*
  * Agreements' server actions: each runs one action from the shared registry, as the signed-in member, exactly as
- * the chat will. Reads stay on the pages; these write.
+ * the chat will. Reads stay on the pages; whatever isn't a read refreshes them.
  */
-
-const WRITES = new Set<AgreementActionName>([
-  "create_agreement",
-  "rename_agreement",
-  "set_agreement_variables",
-  "add_agreement_recipient",
-  "write_agreement_body",
-  "add_agreement_text",
-  "add_agreement_field",
-  "remove_agreement_recipient",
-  "set_agreement_signing_order",
-  "move_agreement_recipient",
-  "send_agreement",
-  "delete_agreement",
-]);
 
 export async function agreementAction(name: AgreementActionName, input: unknown): Promise<ActionResult> {
   const result = await runAgreementAction(name, input, "ui");
-  if (result.ok && WRITES.has(name)) revalidatePath("/agreements", "layout");
+  if (result.ok && AGREEMENT_ACTIONS[name].effect !== "read") revalidatePath("/agreements", "layout");
   return result;
 }
 

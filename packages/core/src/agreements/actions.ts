@@ -172,6 +172,46 @@ export const AGREEMENT_ACTIONS = {
       limit: z.number().int().min(1).max(100).default(50),
     }),
   },
+  remind_agreement: {
+    title: "Remind",
+    description:
+      "Remind whoever an agreement out for signature is waiting on, now: a reminder for each goes in the outbox, carrying their signing link, for the firm to pass on. Reminders also come due on their own every few days when the agreement was sent with them on.",
+    effect: "send",
+    approval: "lawyer",
+    input: z.object({ agreement_id: id }),
+  },
+  void_agreement: {
+    title: "Void",
+    description:
+      "Withdraw an agreement out for signature, saying why (the reason stays with the firm). Its signing links stop working, and anyone already sent one gets a notice in the outbox. To change it and send it again instead, revert it to a draft.",
+    effect: "send",
+    approval: "lawyer",
+    input: z.object({ agreement_id: id, reason: z.string().trim().min(1).max(500) }),
+  },
+  revert_agreement: {
+    title: "Revert to draft",
+    description:
+      "Take a sent, declined, expired or voided agreement back to a draft to change it. Every signature and signing link on it is cleared, so it has to be sent again. A completed agreement is a signed record and can't be reverted: duplicate it.",
+    effect: "write",
+    approval: "lawyer",
+    input: z.object({ agreement_id: id }),
+  },
+  duplicate_agreement: {
+    title: "Duplicate",
+    description:
+      'A new draft from any agreement, sent or not: the same text, values and recipients, nobody signed, under the same client and matter. Titled "Copy of …" unless a title is given.',
+    effect: "write",
+    approval: "none",
+    input: z.object({ agreement_id: id, title: z.string().trim().max(200).optional() }),
+  },
+  get_signed_copy: {
+    title: "Signed copy and certificate",
+    description:
+      "Where to open an agreement's signed copy with its certificate of completion (who signed, when, from where, and the document's SHA-256 fingerprints), to print or save as PDF. Available once it's sent; final once it's completed.",
+    effect: "read",
+    approval: "none",
+    input: z.object({ agreement_id: id }),
+  },
   delete_agreement: {
     title: "Delete",
     description: "Move an agreement to the trash. It can be restored for 30 days.",
