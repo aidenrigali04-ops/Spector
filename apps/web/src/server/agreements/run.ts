@@ -33,6 +33,7 @@ import {
   AgreementInvalid,
   AgreementNotFound,
   AgreementStale,
+  changeRecipientOn,
   createAgreementOn,
   deleteAgreementOn,
   duplicateAgreementOn,
@@ -119,6 +120,7 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
   remind_agreement: (q, r, i) => remindAgreementOn(q, r, i.agreement_id),
   void_agreement: (q, r, i) => voidAgreementOn(q, r, i.agreement_id, i.reason),
   revert_agreement: (q, r, i) => revertAgreementOn(q, r, i.agreement_id),
+  change_agreement_recipient: (q, r, i) => changeRecipientOn(q, r, i),
   duplicate_agreement: async (q, r, i) => ({ agreement_id: await duplicateAgreementOn(q, r, i.agreement_id, i.title) }),
   get_signed_copy: async (q, r, i) => {
     const a = await getAgreementOn(q, r, i.agreement_id);
@@ -146,6 +148,7 @@ const CONFLICTS = new Set([
   "agreement_not_signer",
   "signing_not_turn",
   "signing_done",
+  "recipient_done",
 ]);
 
 /** A database refusal, as the caller words it. */
@@ -162,6 +165,9 @@ export function refusalOf(err: unknown): ActionRefusal {
   if (hint === "agreement_not_found") return { error: "not_found", message: "That agreement isn't there, or is behind a wall." };
   if (typeof hint === "string" && CONFLICTS.has(hint)) return { error: "conflict", message: (err as Error).message };
   if (hint === "agreement_reason") return { error: "invalid", message: (err as Error).message };
+  if (hint === "recipient_invalid" || hint === "recipient_unchanged") return { error: "invalid", message: (err as Error).message };
+  if (hint === "recipient_duplicate") return { error: "duplicate", message: (err as Error).message };
+  if (hint === "recipient_not_found") return { error: "not_found", message: "That recipient isn't on this agreement." };
   if (code === "22023") return { error: "invalid", message: (err as Error).message };
   if (code === "23503") return { error: "not_found", message: "That client, matter or person isn't there, or is behind a wall." };
   if (code === "23505") {

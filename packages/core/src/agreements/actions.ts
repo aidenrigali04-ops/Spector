@@ -329,6 +329,21 @@ export const AGREEMENT_ACTIONS = {
     approval: "lawyer",
     input: z.object({ agreement_id: id, reason: z.string().trim().min(1).max(500) }),
   },
+  change_agreement_recipient: {
+    title: "Change a recipient",
+    description:
+      "Put someone else in a recipient's place on an agreement out for signature, without reverting it, so nobody who already signed has to sign again (the client's contact changed, an email was wrong). Only someone still to sign or approve, or a CC, can be changed. A different email is a different person: the old link stops working, the old recipient is told they needn't sign if their link had been passed on, and the new one gets a link of their own now if it was their turn (else when it comes). The same email corrects their name and keeps the link. The agreement's text stays as sent: if it names the old recipient, revert it to a draft instead. The result's link says which: new, kept, later or none (a CC).",
+    effect: "send",
+    approval: "lawyer",
+    input: z.object({
+      agreement_id: id,
+      recipient_id: id,
+      name: z.string().trim().min(1).max(200),
+      email: z.email().max(320),
+      person_id: id.nullable().default(null),
+      reason: z.string().trim().max(500).nullable().default(null),
+    }),
+  },
   revert_agreement: {
     title: "Revert to draft",
     description:
