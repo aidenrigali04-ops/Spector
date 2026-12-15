@@ -21,7 +21,7 @@ export const AGREEMENT_ACTIONS = {
   list_agreements: {
     title: "Find agreements",
     description:
-      "List agreements the member can see, newest activity first. Filter by status, client, matter, owner (me: the member's own; turn: waiting on the member to sign or approve now, or a draft waiting on their approval before it's sent) or words in the title and body.",
+      "List agreements the member can see, newest activity first. Filter by status, client, matter, owner (me: the ones the member made, sent or signs; turn: waiting on the member to sign or approve now, or a draft waiting on their approval before it's sent, or sent back to them to change) or words in the title, client, matter and body.",
     effect: "read",
     approval: "none",
     input: z.object({
@@ -170,11 +170,11 @@ export const AGREEMENT_ACTIONS = {
   create_agreement: {
     title: "Create an agreement",
     description:
-      "Start a draft from a template, filed under a client (and optionally one of its matters). Variables the record knows are filled in; recipients default to the client's contact and the responsible lawyer.",
+      "Start a draft from a template, filed under a client (and optionally one of its matters). Variables the record knows are filled in; recipients default to the client's contact and the responsible lawyer. template_id null starts a blank one, with a line each for the client and the firm to sign.",
     effect: "write",
     approval: "none",
     input: z.object({
-      template_id: id,
+      template_id: id.nullable(),
       client_id: id,
       matter_id: id.nullable().default(null),
       title: z.string().trim().min(1).max(200).optional(),

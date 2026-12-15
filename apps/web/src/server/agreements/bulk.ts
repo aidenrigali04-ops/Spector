@@ -55,7 +55,7 @@ export async function createForClientsOn(
       agreement_id: agreementId,
       title: a.title,
       client_signer: signer ? signer.name : null,
-      problems: sendProblems({ recipients: a.recipients, fields: a.fields, missing: a.missing }),
+      problems: sendProblems({ recipients: a.recipients, fields: a.fields, missing: a.missing, content: a.content }),
       exclusions: a.exclusions,
     });
   }
