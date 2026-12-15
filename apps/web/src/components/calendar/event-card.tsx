@@ -48,6 +48,7 @@ import type { BusyBlock, Guest, WeekEvent } from "@/server/calendar/week";
 import { AnswerMark } from "./answer-mark";
 import { DeleteDeadline } from "./delete-deadline";
 import { calendarColor, deadlineDue, KIND } from "./kinds";
+import { blockAfter, eventKey } from "./occurrence";
 
 /*
  * An event's card, as Google Calendar opens one: beside the event, over the grid, without hiding it. It says
@@ -77,14 +78,6 @@ const DETAILS: { key: "court" | "judge" | "courtroom" | "deponent" | "courtRepor
   { key: "deponent", label: "Deponent" },
   { key: "courtReporter", label: "Court reporter" },
 ];
-
-/** Where the keyboard goes once an event's block is gone: the next event on the week, the one before, or the week. */
-function focusAfterDelete(from: HTMLElement | null, eventId: string): HTMLElement | null {
-  const blocks = [...document.querySelectorAll<HTMLElement>("[data-week-grid] [data-event-id]")];
-  const at = from ? blocks.indexOf(from) : -1;
-  const other = (list: HTMLElement[]) => list.find((b) => b.dataset.eventId !== eventId);
-  return other(blocks.slice(at + 1)) ?? other(blocks.slice(0, Math.max(at, 0)).reverse()) ?? document.querySelector<HTMLElement>("[data-week-hours]");
-}
 
 export function EventCard({
   target,
@@ -139,12 +132,12 @@ export function EventCard({
       deleted.current = false;
       return setAsking(event);
     }
-    afterDelete.current = focusAfterDelete(from, event.id);
+    afterDelete.current = blockAfter(eventKey(event), (key) => key !== eventKey(event), from);
     onDelete?.(event);
   };
   const removeDeadline = (event: WeekEvent, reason: string) => {
     deleted.current = true;
-    afterDelete.current = focusAfterDelete(from, event.id);
+    afterDelete.current = blockAfter(eventKey(event), (key) => key !== eventKey(event), from);
     setAsking(null);
     onDelete?.(event, reason);
   };
@@ -176,7 +169,7 @@ export function EventCard({
         {card ? (
           <RadixPopover.Content
             // A new event's card is a new card: it takes focus as it opens.
-            key={card.type === "event" ? `e:${card.event.id}` : `b:${card.busy.key}`}
+            key={card.type === "event" ? `e:${eventKey(card.event)}` : `b:${card.busy.key}`}
             ref={content}
             side="right"
             align="start"

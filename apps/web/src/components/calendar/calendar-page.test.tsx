@@ -104,6 +104,7 @@ const WEEK: CalendarWeek = {
       endDate: null,
     },
   ],
+  cut: false,
   tasks: [{ id: "t1", title: "Send Bellhaven the hearing summary", dueAt: "2026-12-17T22:00:00.000Z", done: false, client: { id: "c1", name: "Bellhaven Marine Supply Inc." }, matter: null }],
   calendars: [
     { id: "me", group: "mine", name: "Dana Okafor", shown: true, color: "blue" },
@@ -323,7 +324,7 @@ describe("the calendar's week", () => {
   it("keeps the frame when the week can't be read, and offers to try again", async () => {
     await render("2026-12-16", null);
     expect(document.querySelector("h2")?.textContent).toBe("December 13 – 19, 2026");
-    expect(document.body.textContent).toContain("Couldn't load this week.");
+    expect(document.body.textContent).toContain("Couldn't load the calendar.");
     const retry = [...document.querySelectorAll("button")].find((b) => b.textContent === "Try again")!;
     await click(retry);
     expect(refresh).toHaveBeenCalled();
@@ -337,8 +338,16 @@ describe("the calendar's week", () => {
     await act(async () =>
       root!.render(<WeekGrid days={monday} today="2026-12-16" timeZone={NY} now={null} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />),
     );
-    const labels = [...document.querySelectorAll("[data-week-grid] [aria-label]")].slice(0, 7).map((el) => el.textContent!.replace(/\d+/g, ""));
-    expect(labels).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+    const heads = [...document.querySelectorAll("[data-day-head]")].map((el) => [el.querySelector("[aria-hidden]")!.textContent, el.querySelector(".sr-only")!.textContent]);
+    expect(heads).toEqual([
+      ["Mon", "Monday, December 14"],
+      ["Tue", "Tuesday, December 15"],
+      ["Wed", "Wednesday, December 16"],
+      ["Thu", "Thursday, December 17"],
+      ["Fri", "Friday, December 18"],
+      ["Sat", "Saturday, December 19"],
+      ["Sun", "Sunday, December 20"],
+    ]);
   });
 
   it("draws the mini month's dates from other months as dates to pick, not as disabled text", async () => {
@@ -555,7 +564,7 @@ describe("deadlines on the week", () => {
       expect(chip(id).querySelector(".lucide-check")).not.toBeNull();
       expect(chip(id).querySelector(".lucide-flag")).toBeNull();
     }
-    expect(chip("d2").getAttribute("aria-label")).toBe("Initial disclosures served, all day, done");
+    expect(chip("d2").getAttribute("aria-label")).toBe("Initial disclosures served, all day, Friday, December 18, done");
     expect(chip("d3").textContent).toContain(", done");
     expect(chip("d1").hasAttribute("data-done")).toBe(false);
     expect(chip("d1").querySelector(".lucide-flag")).not.toBeNull();
@@ -668,7 +677,7 @@ describe("invitations on the week", () => {
     expect(chip("i2").hasAttribute("data-declined")).toBe(true);
     expect(chip("i2").querySelector(".line-through")).not.toBeNull();
     expect(chip("i2").textContent).toContain(", declined");
-    expect(chip("i3").getAttribute("aria-label")).toBe("Bellhaven offsite, all day, not answered");
+    expect(chip("i3").getAttribute("aria-label")).toBe("Bellhaven offsite, all day, Tuesday, December 15, not answered");
     expect(chip("e1").hasAttribute("data-unanswered")).toBe(false);
     expect(chip("e1").hasAttribute("data-declined")).toBe(false);
   });
