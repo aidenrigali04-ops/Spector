@@ -150,6 +150,15 @@ describe("who signs", () => {
     // As a CC, or an approver with no fields, they can still be on it.
     expect(await agreementAction("add_agreement_recipient", { agreement_id: id, name: "Ivy Hale", email: "ivy@example.com", role: "cc", role_key: "client" })).toMatchObject({ ok: true });
   });
+
+  it("says so on the hosted database too, whose driver names the index constraint_name", async () => {
+    const { refusalOf } = await import("./run");
+    const hosted = Object.assign(new Error("duplicate key value violates unique constraint"), {
+      code: "23505",
+      constraint_name: "agreement_recipients_signer_role_idx",
+    });
+    expect(refusalOf(hosted)).toEqual({ error: "duplicate", message: "Someone already signs as that party. Each party has one signer." });
+  });
 });
 
 describe("the order they sign in", () => {

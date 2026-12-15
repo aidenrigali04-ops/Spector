@@ -91,7 +91,9 @@ export function refusalOf(err: unknown): ActionRefusal {
   if (code === "22023") return { error: "invalid", message: (err as Error).message };
   if (code === "23503") return { error: "not_found", message: "That client, matter or person isn't there, or is behind a wall." };
   if (code === "23505") {
-    const constraint = (err as { constraint?: unknown } | null)?.constraint;
+    // postgres.js (hosted) names it constraint_name; PGlite (local) names it constraint.
+    const e = err as { constraint_name?: unknown; constraint?: unknown } | null;
+    const constraint = e?.constraint_name ?? e?.constraint;
     if (constraint === "agreement_recipients_signer_role_idx") {
       return { error: "duplicate", message: "Someone already signs as that party. Each party has one signer." };
     }

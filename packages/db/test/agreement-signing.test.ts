@@ -310,7 +310,9 @@ describe("signing", () => {
       }),
     );
     expect(e.code).toBe("23505");
-    expect((e as { constraint?: string }).constraint).toBe("agreement_recipients_signer_role_idx");
+    // postgres.js (real Postgres) names it constraint_name; PGlite names it constraint.
+    const named = e as { constraint_name?: string; constraint?: string };
+    expect(named.constraint_name ?? named.constraint).toBe("agreement_recipients_signer_role_idx");
 
     // An approver tied with Ada at 1: Rachel (2) waits for both, not just the first to finish.
     const ag = await ready(SAM, {
