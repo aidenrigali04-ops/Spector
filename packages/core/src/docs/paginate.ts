@@ -81,6 +81,35 @@ function linesOf(block: PageBlock): readonly number[] | undefined {
   return lines && lines.length > 0 ? lines : undefined;
 }
 
+/** A measurement in pixels: one the browser couldn't give (not a number, or infinite) counts as none. */
+const px = (v: number | undefined) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.max(0, v) : 0;
+
+/**
+ * A block as paginate reads it: every measurement a number of pixels, each line's bottom below the one
+ * before and inside the block, and its lines asked for once. Whatever the editor measured, the layout
+ * always ends.
+ */
+function cleaned(block: PageBlock): PageBlock {
+  const height = px(block.height);
+  const out: PageBlock = { ...block, height, space: px(block.space) };
+  if (block.rows)
+    out.rows = { heights: block.rows.heights.map(px), headerRows: px(block.rows.headerRows) };
+  const source = block.lines;
+  if (source) {
+    let lines: readonly number[] | undefined | null = null;
+    out.lines = () => {
+      if (lines === null) {
+        const raw = typeof source === "function" ? source() : source;
+        let last = 0;
+        lines = raw?.map((v) => (last = Math.min(height, Math.max(last, px(v)))));
+      }
+      return lines ?? undefined;
+    };
+  }
+  return out;
+}
+
 /** The tops of a table's rows from its top, and its bottom: `tops[n]` is the last row's bottom. */
 function rowTops(heights: readonly number[]): number[] {
   const tops = [0];
@@ -116,12 +145,21 @@ export function paginate(
   textHeight: number,
   options: PaginateOptions = {},
 ): LaidOutPage[] {
-  const at = typeof blocks === "function" ? blocks : (i: number) => blocks[i];
-  const H = Math.max(1, textHeight);
-  const pitch = H + Math.max(0, options.gap ?? 0);
-  const from: PageStart = { block: options.from?.block ?? 0 };
-  if (options.from?.line !== undefined) from.line = options.from.line;
-  else if (options.from?.row !== undefined) from.row = options.from.row;
+  const source = typeof blocks === "function" ? blocks : (i: number) => blocks[i];
+  const seen = new Map<number, PageBlock | undefined>();
+  const at = (i: number): PageBlock | undefined => {
+    if (!seen.has(i)) {
+      const block = source(i);
+      seen.set(i, block ? cleaned(block) : undefined);
+    }
+    return seen.get(i);
+  };
+  const whole = (v: number | undefined) => Math.floor(px(v));
+  const H = Math.max(1, px(textHeight));
+  const pitch = H + px(options.gap);
+  const from: PageStart = { block: whole(options.from?.block) };
+  if (options.from?.line !== undefined) from.line = whole(options.from.line);
+  else if (options.from?.row !== undefined) from.row = whole(options.from.row);
   const pages: LaidOutPage[] = [{ start: from, gap: 0 }];
   let stopped = false;
 
@@ -193,12 +231,15 @@ export function paginate(
     top: number,
   ) => {
     const n = lines.length;
-    let s = first;
+    // A page can't start past the last line.
+    let s = Math.min(first, n);
     let yTop = top;
     for (;;) {
       const base = s > 0 ? lines[s - 1]! : 0;
-      if (fits(yTop + block.height - base)) {
-        y = yTop + block.height - base;
+      const rest = block.height - base;
+      // What's left fits, or is no more lines (the block's foot only): the paragraph ends here.
+      if (s >= n || fits(yTop + rest)) {
+        y = yTop + rest;
         empty = false;
         return;
       }
@@ -214,6 +255,11 @@ export function paginate(
         // At the page's top: as many lines as fit (one at least), leaving two for the next page if it can.
         if (left - k < KEEP_LINES && left - KEEP_LINES >= 1) k = left - KEEP_LINES;
         k = Math.max(1, Math.min(k, left - 1));
+        // One line left and it doesn't fit: a line taller than the page runs across it.
+        if (k >= left) {
+          runAcross({ block: i, line: s }, yTop + rest);
+          return;
+        }
       }
       if (k === 0) {
         if (turn({ block: i }, yTop)) return;
@@ -234,10 +280,11 @@ export function paginate(
     const header = headerRowsOf(rows);
     const headerHeight = tops[header]!;
     const below = Math.max(0, block.height - tops[n]!);
-    let r = first;
+    // A page can't start past the last row.
+    let r = Math.min(first, n);
     let yTop = top;
     for (;;) {
-      if (fits(yTop + tops[n]! - tops[r]! + below)) {
+      if (r >= n || fits(yTop + tops[n]! - tops[r]! + below)) {
         y = yTop + tops[n]! - tops[r]! + below;
         empty = false;
         return;

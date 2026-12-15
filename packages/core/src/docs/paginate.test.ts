@@ -253,4 +253,31 @@ describe("paginate", () => {
     const all = layout(blocks);
     expect(layout(blocks, { from: all[1]!.start }).slice(1)).toEqual(all.slice(2));
   });
+
+  it("always ends, with every gap a number, whatever the measurements", () => {
+    const finite = (pages: LaidOutPage[]) =>
+      pages.every((p) => Number.isFinite(p.gap) && p.gap >= 0);
+    // A page starting past a paragraph's last line, or a table's last row: the block ends there.
+    const past = layout([para(30), para(3)], { from: { block: 0, line: 40 } });
+    expect(finite(past)).toBe(true);
+    expect(past.length).toBeLessThan(4);
+    const rows = layout([table([20, 20, 20]), para(3)], { from: { block: 0, row: 9 } });
+    expect(finite(rows)).toBe(true);
+    expect(rows.length).toBeLessThan(3);
+    // Heights the browser couldn't give count as none, and lines out of order are put in order.
+    const odd = layout([
+      para(5, { height: Number.NaN }),
+      box(Number.POSITIVE_INFINITY),
+      para(12, { lines: [10, 20, Number.NaN, 5, 50, 60, 70, 80, 90, 100, 110, 400] }),
+      table([20, Number.NaN, 30], 1, { space: Number.NaN }),
+      para(30),
+    ]);
+    expect(finite(odd)).toBe(true);
+    expect(odd.length).toBeLessThan(6);
+    // One line taller than a page, left at a page's top: it runs across, and the next block follows.
+    const tall = layout([{ height: 260, lines: [40, 80, 120, 260] }, para(2)]);
+    expect(finite(tall)).toBe(true);
+    expect(starts(tall).at(-1)?.block).toBeLessThanOrEqual(1);
+    expect(tall.length).toBeLessThan(6);
+  });
 });
