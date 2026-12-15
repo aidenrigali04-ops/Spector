@@ -12,10 +12,14 @@ import {
 } from "@spector/core/docs";
 import { getMarkRange, type Editor } from "@tiptap/core";
 import { redoNoScroll, undoNoScroll } from "@tiptap/pm/history";
-import { TextSelection } from "@tiptap/pm/state";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
-import { insertPageField, placePageNumbersIn } from "./extensions/header-footer";
+import {
+  changesOnlyHeaders,
+  insertPageField,
+  placePageNumbersIn,
+} from "./extensions/header-footer";
 import { DEFAULT_LINE_SPACING, lineSpacingOf, type LineSpacing } from "./extensions/line-spacing";
 import { insertChip } from "./extensions/mention";
 import {
@@ -61,9 +65,9 @@ export { pointsOf };
  * - The valued controls (font, size, colors, style, spacing, link) have their own setters and
  *   readers below, which the menus' submenus call too.
  *
- * While a header or footer is being edited (header-footer.tsx), a command that changes text acts on
- * it where it can (bold, italic, underline, alignment, Page count), runs as ever where its change is
- * the document's (undo, page numbers), and is off otherwise, with the reason.
+ * While a header or footer is being edited (header-footer.tsx), a command that works on text acts on
+ * it where it can (bold, italic, underline, alignment, Page count, Edit's items), runs as ever where
+ * its change is the document's (undo, page numbers), and is off otherwise, with the reason.
  */
 
 /** What a command may ask of the screen around the editor. */
@@ -122,6 +126,8 @@ export interface DocUi {
    * false where there are no pages (Pageless, a narrow window).
    */
   openHeaderFooter: (kind: HeaderFooterKind) => boolean;
+  /** Back to the text from the header or footer being edited: the text takes the keyboard. */
+  leaveHeaderFooter: () => void;
   /** The header's or footer's own editor while one is being edited, else null. */
   headerEditor: () => Editor | null;
 }
@@ -160,12 +166,17 @@ export interface DocCommand {
   /** Why it can't run now, said beside it in a menu ("Not in a table"); null to say nothing. */
   whyDisabled?: (editor: Editor) => string | null;
   /**
-   * While a header or footer is being edited: what it does there, on that editor, and whether it's on
-   * there; "document" when it runs as ever (its change is the document's: undo, page numbers). Unset,
-   * a command that changes text is off there.
+   * While a header or footer is being edited: what it does there, on that editor, whether it's on
+   * there and whether it can run; "document" when it runs as ever (its change is the document's: undo,
+   * page numbers). Unset, a command that changes text is off there.
    */
   inHeader?:
-    "document" | { run: (header: Editor) => boolean; isActive?: (header: Editor) => boolean };
+    | "document"
+    | {
+        run: (header: Editor, ui: DocUi) => boolean;
+        isActive?: (header: Editor) => boolean;
+        isEnabled?: (header: Editor) => boolean;
+      };
 }
 
 /* ───────────────────────────── readers ───────────────────────────── */
@@ -473,20 +484,56 @@ const view = (part: DocView): DocCommand => ({
 
 const hasSelection = (editor: Editor) => !editor.state.selection.empty;
 
+/** One of Edit's items that does the same to the text or to a header being edited, whichever has the keyboard. */
+const onEither = (
+  command: Pick<DocCommand, "edits" | "browserKeys"> & {
+    run: (editor: Editor, ui: DocUi) => boolean;
+    isEnabled?: (editor: Editor) => boolean;
+  },
+): DocCommand => ({
+  ...command,
+  inHeader: { run: command.run, isEnabled: command.isEnabled },
+});
+
 /** Edit's clipboard items, from the menu (their keys are the browser's). */
 const clipboard = (
   id: ClipboardCommand,
   act: (editor: Editor) => Promise<"done" | "refused">,
-  options: Pick<DocCommand, "edits" | "isEnabled"> = {},
-): DocCommand => ({
-  ...options,
-  browserKeys: true,
+  options: { edits?: boolean; isEnabled?: (editor: Editor) => boolean } = {},
+): DocCommand =>
+  onEither({
+    ...options,
+    browserKeys: true,
+    run: (editor, ui) => {
+      void act(editor).then((outcome) => {
+        if (outcome === "refused") ui.clipboardRefused(id);
+      });
+      return true;
+    },
+  });
+
+/**
+ * Undo or redo, in the one history the text and its headers share. From a header, a step that changes
+ * headers alone leaves the page where it is rather than going to the text's caret; one that changes
+ * the text goes back to the text to show it, as Google Docs does, or it would be changed unseen.
+ */
+const history = (name: "undo" | "redo"): DocCommand => ({
   run: (editor, ui) => {
-    void act(editor).then((outcome) => {
-      if (outcome === "refused") ui.clipboardRefused(id);
-    });
-    return true;
+    if (ui.headerEditor()) {
+      const next: Transaction[] = [];
+      const step = name === "undo" ? undoNoScroll : redoNoScroll;
+      step(editor.state, (tr) => next.push(tr));
+      if (!next[0]) return false;
+      if (changesOnlyHeaders(next[0])) {
+        editor.view.dispatch(next[0]);
+        return true;
+      }
+      ui.leaveHeaderFooter();
+    }
+    return editor.chain()[name]().run();
   },
+  isEnabled: (editor) => editor.can()[name](),
+  inHeader: "document",
 });
 
 /** Insert > Special characters: the character at the caret, in the caret's formatting. */
@@ -528,24 +575,8 @@ function typeAt(editor: Editor): boolean {
 }
 
 export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
-  // A header's changes are the document's, undone with the text's; from the header, the page stays
-  // where it is rather than going to the text's caret.
-  undo: {
-    run: (editor, ui) =>
-      ui.headerEditor()
-        ? undoNoScroll(editor.state, editor.view.dispatch)
-        : editor.chain().undo().run(),
-    isEnabled: (editor) => editor.can().undo(),
-    inHeader: "document",
-  },
-  redo: {
-    run: (editor, ui) =>
-      ui.headerEditor()
-        ? redoNoScroll(editor.state, editor.view.dispatch)
-        : editor.chain().redo().run(),
-    isEnabled: (editor) => editor.can().redo(),
-    inHeader: "document",
-  },
+  undo: history("undo"),
+  redo: history("redo"),
   print: {
     edits: false,
     run: () => {
@@ -719,15 +750,15 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   }),
   paste: clipboard("paste", pasteClipboard),
   paste_plain: clipboard("paste_plain", pastePlainClipboard),
-  select_all: {
+  select_all: onEither({
     edits: false,
     browserKeys: true,
     run: (editor) => editor.commands.selectAll(),
-  },
-  delete: {
+  }),
+  delete: onEither({
     run: (editor) => editor.chain().deleteSelection().run(),
     isEnabled: hasSelection,
-  },
+  }),
 
   // View.
   show_ruler: view("ruler"),
@@ -804,16 +835,16 @@ const IN_HEADER = "Not in a header or footer";
 
 /**
  * How a command takes a header or footer being edited: on that editor ("header", with it), as ever
- * ("document"), or not at all ("off"). Commands that don't change text always run as ever.
+ * ("document"), or not at all ("off"). One that doesn't change text, and doesn't say, runs as ever.
  */
 function headerMode(
   command: DocCommand,
   ui: DocUi | undefined,
 ): { kind: "document" } | { kind: "off" } | { kind: "header"; header: Editor } {
   const header = ui?.headerEditor() ?? null;
-  if (!header || header.isDestroyed || command.edits === false || command.inHeader === "document")
-    return { kind: "document" };
-  return command.inHeader ? { kind: "header", header } : { kind: "off" };
+  if (!header || header.isDestroyed || command.inHeader === "document") return { kind: "document" };
+  if (command.inHeader) return { kind: "header", header };
+  return { kind: command.edits === false ? "document" : "off" };
 }
 
 /** Whether a command works in a header or footer too, or the same from one: the toolbar's controls that stay on. */
@@ -841,7 +872,8 @@ export function isEnabled(id: ShortcutId, editor: Editor | null, ui?: DocUi): bo
   if (command.edits !== false && !editor.isEditable) return false;
   const mode = headerMode(command, ui);
   if (mode.kind === "off") return false;
-  if (mode.kind === "header") return true;
+  if (mode.kind === "header" && typeof command.inHeader === "object")
+    return command.inHeader.isEnabled?.(mode.header) ?? true;
   return command.isEnabled?.(editor, ui) ?? true;
 }
 
@@ -869,18 +901,19 @@ export function runCommand(id: ShortcutId, editor: Editor | null, ui: DocUi): bo
   const mode = headerMode(command, ui);
   if (mode.kind === "off") return false;
   if (mode.kind === "header" && typeof command.inHeader === "object")
-    return command.inHeader.run(mode.header);
+    return command.inHeader.run(mode.header, ui);
   return command.run(editor, ui);
 }
 
 /**
- * Runs the command for a key press in a header or footer: one that's off there stops there too, so
- * ⌘K, say, doesn't open the app's search from it.
+ * Runs the command for a key press in a header or footer. One that changes the document stops there
+ * whether or not it did: ⌘K doesn't open the app's search from it, and an undo with nothing left to
+ * undo isn't left to the browser's own.
  */
 export function runFromHeaderKeys(id: ShortcutId, editor: Editor | null, ui: DocUi): boolean {
   const command = COMMANDS[id];
   if (!command || command.browserKeys) return false;
-  return runCommand(id, editor, ui) || headerMode(command, ui).kind !== "document";
+  return runCommand(id, editor, ui) || command.edits !== false;
 }
 
 /** Runs the command for a key press: the browser's own keys (⌘C, ⌘V, ⌘A…) are left to it. */

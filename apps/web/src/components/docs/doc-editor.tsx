@@ -343,6 +343,10 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       saveFirmStyles: (styles) => void saveStyles(styles),
       notify: (message) => notify(message),
       openHeaderFooter: (kind) => headers.current?.open(kind) ?? false,
+      leaveHeaderFooter: () => {
+        headers.current?.close();
+        editor.current?.view.focus();
+      },
       headerEditor: () => headers.current?.editor() ?? null,
     }),
     [openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],

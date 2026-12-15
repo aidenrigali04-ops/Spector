@@ -27,7 +27,7 @@ import {
   receiveHeaderFooter,
   sendHeaderFooter,
 } from "./extensions/header-footer";
-import { HEADER_EXTENSIONS } from "./extensions/header-schema";
+import { headerExtensions } from "./extensions/header-schema";
 import { PageLayout, pageLayoutKey, pageLayoutOf, setPageGeometry } from "./extensions/page-layout";
 import { headerFooterAt } from "./header-footer";
 
@@ -48,6 +48,8 @@ const doc = (...content: JSONContent[]): JSONContent => ({ type: "doc", content 
 const made: Editor[] = [];
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "clipboard");
   for (const editor of made.splice(0)) editor.destroy();
 });
 
@@ -67,11 +69,16 @@ function open(content: JSONContent): Editor {
 }
 
 /** A header's editor over a document, wired as header-footer-editor.tsx wires it. */
-function openHeader(main: Editor, attr: HeaderFooterAttr = "header"): Editor {
+function openHeader(main: Editor, attr: HeaderFooterAttr = "header", itsUi?: DocUi): Editor {
+  const ui = itsUi ?? uiWith(() => header);
   let sending = false;
-  const header = new Editor({
+  const header: Editor = new Editor({
     element: document.createElement("div"),
-    extensions: HEADER_EXTENSIONS,
+    extensions: headerExtensions({
+      platform: "mac",
+      run: (id) => runFromHeaderKeys(id, main, ui),
+      refused: () => undefined,
+    }),
     onUpdate: ({ editor, transaction }) => {
       if (transaction.getMeta(FROM_DOCUMENT)) return;
       sending = true;
@@ -97,8 +104,11 @@ function uiWith(header: () => Editor | null) {
   return {
     headerEditor: header,
     openHeaderFooter: vi.fn(() => true),
+    leaveHeaderFooter: vi.fn(),
+    clipboardRefused: vi.fn(),
     openLink: vi.fn(),
-  } as unknown as DocUi & { openHeaderFooter: ReturnType<typeof vi.fn> };
+  } as unknown as DocUi &
+    Record<"openHeaderFooter" | "leaveHeaderFooter" | "clipboardRefused", ReturnType<typeof vi.fn>>;
 }
 
 describe("the document's settings", () => {
@@ -195,6 +205,158 @@ describe("a header's editor", () => {
       for (const mark of node.marks) types.add(mark.type.name);
     });
     expect([...types].sort()).toEqual(["bold", "paragraph", "text"]);
+  });
+});
+
+describe("undo and redo in a header", () => {
+  /** The browser's own undo or redo, as its Edit menu asks for it. */
+  const browsers = (editor: Editor, inputType: "historyUndo" | "historyRedo") => {
+    const event = new InputEvent("beforeinput", { inputType, bubbles: true, cancelable: true });
+    editor.view.dom.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("do nothing past the end, and never leave the key to the browser", () => {
+    const main = open(doc(p(text("Body"))));
+    setDocAttribute(main, "header", doc(p(text("Acme"))));
+    const stored = open(main.getJSON());
+    const header = openHeader(stored);
+    const ui = uiWith(() => header);
+    expect(isEnabled("undo", stored, ui)).toBe(false);
+    for (const id of ["undo", "redo"] as const)
+      expect(runFromHeaderKeys(id, stored, ui), id).toBe(true);
+    expect(header.state.doc.textContent).toBe("Acme");
+    expect(stored.state.doc.attrs.header).toEqual(doc(p(text("Acme"))));
+  });
+
+  it("from the browser's own menu are the document's", () => {
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main);
+    type(header, "Acme");
+    expect(browsers(header, "historyUndo")).toBe(true);
+    expect(header.state.doc.textContent).toBe("");
+    expect(browsers(header, "historyUndo")).toBe(true);
+    expect(browsers(header, "historyRedo")).toBe(true);
+    expect(header.state.doc.textContent).toBe("Acme");
+    expect(textOf(headersOf(main.state.doc.attrs).header)).toEqual(["Acme"]);
+  });
+
+  it("stay in the header while they change headers, and go to the text once they change it", () => {
+    const main = open(doc(p(text("Body"))));
+    main.view.dispatch(main.state.tr.insertText("A sentence. ", 1));
+    let editing: Editor | null = null;
+    const ui = uiWith(() => editing);
+    ui.leaveHeaderFooter.mockImplementation(() => (editing = null));
+    const header = openHeader(main, "header", ui);
+    editing = header;
+    type(header, "Head");
+    setDocAttribute(main, "differentFirstPage", true);
+    const scrolls: boolean[] = [];
+    main.on("transaction", ({ transaction }) => scrolls.push(transaction.scrolledIntoView));
+
+    expect(runFromHeaderKeys("undo", main, ui)).toBe(true);
+    expect(runFromHeaderKeys("undo", main, ui)).toBe(true);
+    expect(headersOf(main.state.doc.attrs)).toMatchObject({
+      header: null,
+      differentFirstPage: false,
+    });
+    expect(ui.leaveHeaderFooter).not.toHaveBeenCalled();
+    expect(scrolls).toEqual([false, false]);
+
+    expect(runFromHeaderKeys("undo", main, ui)).toBe(true);
+    expect(ui.leaveHeaderFooter).toHaveBeenCalledTimes(1);
+    expect(main.state.doc.textContent).toBe("Body");
+    expect(scrolls).toEqual([false, false, true]);
+
+    // Redo, from a header opened again.
+    editing = header;
+    expect(runFromHeaderKeys("redo", main, ui)).toBe(true);
+    expect(ui.leaveHeaderFooter).toHaveBeenCalledTimes(2);
+    expect(main.state.doc.textContent).toBe("A sentence. Body");
+    editing = header;
+    expect(runFromHeaderKeys("redo", main, ui)).toBe(true);
+    expect(ui.leaveHeaderFooter).toHaveBeenCalledTimes(2);
+    expect(header.state.doc.textContent).toBe("Head");
+  });
+});
+
+describe("Edit's items in a header", () => {
+  /** The system's clipboard, holding text as the menu's Copy wrote it. */
+  function clipboard() {
+    const held: Record<string, Blob> = {};
+    // jsdom has none, and ProseMirror makes one for a paste it's handed.
+    vi.stubGlobal("ClipboardEvent", class extends Event {});
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(readonly data: Record<string, Blob>) {}
+      },
+    );
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        write: ([item]: { data: Record<string, Blob> }[]) =>
+          Promise.resolve(void Object.assign(held, item!.data)),
+        read: () =>
+          Promise.resolve([
+            { types: Object.keys(held), getType: (type: string) => Promise.resolve(held[type]) },
+          ]),
+        readText: () => held["text/plain"]!.text(),
+      },
+    });
+    return () => held["text/plain"]?.text();
+  }
+
+  it("act on it, on by its own selection, and leave the text as it is", async () => {
+    const copied = clipboard();
+    const main = open(doc(p(text("A clause of the text"))));
+    const header = openHeader(main);
+    const ui = uiWith(() => header);
+    type(header, "Marrow Lisle");
+    main.commands.setTextSelection({ from: 1, to: 9 });
+    const inText = main.state.doc.textContent;
+
+    // Nothing selected in the header, though there is in the text.
+    for (const id of ["cut", "copy", "delete"] as const)
+      expect(isEnabled(id, main, ui), id).toBe(false);
+    for (const id of ["paste", "paste_plain", "select_all"] as const)
+      expect(isEnabled(id, main, ui), id).toBe(true);
+    expect(disabledReason("copy", main, ui)).toBeNull();
+
+    header.commands.setTextSelection({ from: 1, to: 7 });
+    expect(isEnabled("copy", main, ui)).toBe(true);
+    expect(runCommand("copy", main, ui)).toBe(true);
+    await vi.waitFor(async () => expect(await copied()).toBe("Marrow"));
+
+    expect(runCommand("delete", main, ui)).toBe(true);
+    expect(header.state.doc.textContent).toBe(" Lisle");
+    expect(runCommand("select_all", main, ui)).toBe(true);
+    expect(main.state.selection).toMatchObject({ from: 1, to: 9 });
+    expect(runCommand("cut", main, ui)).toBe(true);
+    await vi.waitFor(() => expect(main.state.doc.attrs.header).toBeNull());
+    expect(await copied()).toBe(" Lisle");
+
+    expect(runCommand("paste", main, ui)).toBe(true);
+    await vi.waitFor(() => expect(header.state.doc.textContent).toBe(" Lisle"));
+    expect(main.state.doc.textContent).toBe(inText);
+  });
+
+  it("Paste without formatting takes no marks, the caret's included", async () => {
+    clipboard();
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main);
+    const ui = uiWith(() => header);
+    type(header, "Bold");
+    header.commands.setTextSelection({ from: 1, to: 5 });
+    header.commands.toggleBold();
+    runCommand("copy", main, ui);
+    header.commands.setTextSelection(5);
+    runCommand("paste_plain", main, ui);
+    await vi.waitFor(() =>
+      expect(headersOf(main.state.doc.attrs).header).toEqual(
+        doc(p(text("Bold", "bold"), text("Bold"))),
+      ),
+    );
   });
 });
 

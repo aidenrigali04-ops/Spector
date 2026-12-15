@@ -71,6 +71,7 @@ function testUi(): DocUi {
     saveFirmStyles: vi.fn(),
     notify: vi.fn(),
     openHeaderFooter: vi.fn(() => true),
+    leaveHeaderFooter: vi.fn(),
     headerEditor: () => null,
   };
 }

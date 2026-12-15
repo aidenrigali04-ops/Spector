@@ -24,8 +24,7 @@ import {
   receiveHeaderFooter,
   sendHeaderFooter,
 } from "./extensions/header-footer";
-import { HEADER_EXTENSIONS } from "./extensions/header-schema";
-import { DocShortcuts } from "./extensions/shortcuts";
+import { headerExtensions } from "./extensions/header-schema";
 import { detectPlatform } from "./platform";
 
 /*
@@ -97,13 +96,13 @@ export default function HeaderFooterEditor({
   const zone = useRef<HTMLDivElement>(null);
   const sending = useRef(false);
 
-  const [extensions] = useState(() => [
-    ...HEADER_EXTENSIONS,
-    DocShortcuts.configure({
+  const [extensions] = useState(() =>
+    headerExtensions({
       platform: detectPlatform(),
       run: (id) => runFromHeaderKeys(id, main, ui),
+      refused: () => ui.clipboardRefused("paste_plain", "keys"),
     }),
-  ]);
+  );
   const [editorProps] = useState(() => ({
     attributes: () => ({
       "aria-label": labelNow.current,

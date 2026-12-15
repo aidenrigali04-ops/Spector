@@ -121,6 +121,38 @@ async function textTop(page: Page, i: number) {
   return (await rect(gaps(page).nth(i - 1))).bottom - sheet;
 }
 
+/**
+ * Undo or redo as the system asks the browser for it: with its keys, which do it unless the page
+ * takes them (Playwright's own ⌘Z on a Mac is the key alone), or from the browser's Edit menu.
+ */
+async function browsers(page: Page, command: "undo" | "redo", from: "keys" | "menu") {
+  const devtools = await page.context().newCDPSession(page);
+  const mac = process.platform === "darwin";
+  const key = {
+    ...(from === "menu"
+      ? { key: "F13", code: "F13", windowsVirtualKeyCode: 124 }
+      : { key: "z", code: "KeyZ", windowsVirtualKeyCode: 90 }),
+    modifiers: from === "menu" ? 0 : (mac ? 4 : 2) + (command === "redo" ? 8 : 0),
+  };
+  await devtools.send("Input.dispatchKeyEvent", {
+    type: "rawKeyDown",
+    commands: [command],
+    ...key,
+  });
+  await devtools.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+  await devtools.detach();
+}
+
+/** An item of the page's Edit menu. */
+async function edit(page: Page, item: string) {
+  await page
+    .getByRole("menubar", { name: "Menus" })
+    .getByRole("menuitem", { name: "Edit" })
+    .click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
 /** Insert > a submenu > an item. */
 async function insert(page: Page, submenu: string, item: string) {
   await page
@@ -402,6 +434,113 @@ test.describe("headers and footers, as Dana Okafor", () => {
     await laidOut(page);
     expect(await scrollTop(page)).toBe(before);
     await expect(header).toBeFocused();
+  });
+
+  test("undo and redo past the end change nothing in a header", async ({ page }) => {
+    const acme = doc([para(text("Acme"))]);
+    const id = await make("past the end", doc(filler(60), { header: acme }));
+    await openDocument(page, id);
+    await clickMargin(page, 0, "header");
+    const header = editing(page, "Header, page 1");
+    await expect(header).toBeFocused();
+    await page.keyboard.press(LINE_END);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("x");
+    await expect(header).toHaveText("Acxme");
+    // Each way of asking for it, at and past each end.
+    const steps = [
+      ["undo", "keys", "Acme"],
+      ["undo", "keys", "Acme"],
+      ["undo", "menu", "Acme"],
+      ["redo", "keys", "Acxme"],
+      ["redo", "keys", "Acxme"],
+      ["redo", "menu", "Acxme"],
+      ["undo", "menu", "Acme"],
+      ["undo", "menu", "Acme"],
+      // (The browser offers Redo in its menu only after an undo of its own.)
+      ["redo", "keys", "Acxme"],
+      ["undo", "keys", "Acme"],
+    ] as const;
+    for (const [i, [command, from, left]] of steps.entries()) {
+      await browsers(page, command, from);
+      await page.waitForTimeout(100);
+      expect(await header.textContent(), `${i + 1}: ${command} from the ${from}`).toBe(left);
+    }
+    await expect(header).toBeFocused();
+    await saved(page);
+    expect(((await documentContent(id)) as TestDocContent).attrs?.header).toEqual(acme);
+  });
+
+  test("undo from a header goes to the text once it's the text it changes", async ({ page }) => {
+    const id = await make("undo to the text", doc(filler(60)));
+    await openDocument(page, id);
+    const clause = body(page).locator("p", { hasText: "Filler 55." });
+    await clause.click();
+    await page.keyboard.press(LINE_END);
+    await page.keyboard.type(" A sentence.");
+    await expect(clause).toHaveText("Filler 55. A sentence.");
+
+    await clickMargin(page, 0, "header");
+    const header = editing(page, "Header, page 1");
+    await expect(header).toBeFocused();
+    await page.keyboard.type("Draft");
+    await page.keyboard.press(`${MOD}+z`);
+    await expect(header).toHaveText("");
+    await expect(header).toBeFocused();
+    await expect(clause).not.toBeInViewport();
+
+    await page.keyboard.press(`${MOD}+z`);
+    await expect(clause).toHaveText("Filler 55.");
+    await expect(header).toHaveCount(0);
+    await expect(body(page)).toBeFocused();
+    await expect(clause).toBeInViewport();
+
+    // So from the menu, and for Redo.
+    await clickMargin(page, 0, "header");
+    await expect(header).toBeFocused();
+    await expect(clause).not.toBeInViewport();
+    await edit(page, "Redo");
+    await expect(clause).toHaveText("Filler 55. A sentence.");
+    await expect(header).toHaveCount(0);
+    await expect(body(page)).toBeFocused();
+    await expect(clause).toBeInViewport();
+    await page.keyboard.press(`${MOD}+z`);
+    await expect(clause).toHaveText("Filler 55.");
+    await page.keyboard.type(" Kept.");
+    await expect(clause).toHaveText("Filler 55. Kept.");
+  });
+
+  test("Edit's items act on the header being edited, not on the text", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const id = await make(
+      "edit menu",
+      doc(filler(60), { header: doc([para(text("Marrow & Lisle"))]) }),
+    );
+    await openDocument(page, id);
+    const first = body(page).locator("p").first();
+    await first.click({ clickCount: 3 });
+    await clickMargin(page, 0, "header");
+    const header = editing(page, "Header, page 1");
+    await expect(header).toBeFocused();
+
+    await edit(page, "Select all");
+    await expect(header).toBeFocused();
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe("Marrow & Lisle");
+    await edit(page, "Cut");
+    await expect(header).toHaveText("");
+    await expect.poll(() => drawn(page, "header")).toEqual([null, null, null]);
+    await edit(page, "Paste");
+    await expect(header).toHaveText("Marrow & Lisle");
+    await expect(header).toBeFocused();
+    await page.keyboard.type(" LLP");
+    await expect
+      .poll(() => drawn(page, "header"))
+      .toEqual([null, "Marrow & Lisle LLP", "Marrow & Lisle LLP"]);
+    await expect(first).toHaveText("Filler 1.");
   });
 
   test("Pageless and a narrow window have none, and Insert says so", async ({ page }) => {

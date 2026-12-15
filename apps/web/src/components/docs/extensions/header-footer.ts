@@ -9,7 +9,9 @@ import {
 } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { TextSelection } from "@tiptap/pm/state";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { DocAttrStep } from "@tiptap/pm/transform";
+import { HEADER_FOOTER_SETTINGS } from "./document";
 
 /*
  * Headers and footers in the editor (Task 16), the document's side. Each is stored as a setting of
@@ -59,6 +61,10 @@ export function placePageNumbersIn(editor: Editor, placement: PageNumberPlacemen
   editor.view.dispatch(tr);
   return true;
 }
+
+/** Whether a change is to headers and footers alone, nothing of the text or its other settings. */
+export const changesOnlyHeaders = (tr: Transaction): boolean =>
+  tr.steps.every((step) => step instanceof DocAttrStep && HEADER_FOOTER_SETTINGS.has(step.attr));
 
 /** A page field at a header's caret (Insert > Page numbers > Page count), the caret after it. */
 export function insertPageField(header: Editor, name: "pageNumber" | "pageCount"): boolean {
