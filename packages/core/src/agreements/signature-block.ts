@@ -20,12 +20,15 @@ export interface SignatureBlock {
 const SIGNED = "signed|agreed|accepted|acknowledged|executed";
 /** What leads into the signatures, sentence by sentence: each of them is about signing this, and nothing else. */
 const LEADS_IN = [
-  /^(please|kindly)\s+(sign|countersign|initial)\b/i,
+  /^(please|kindly)\s+(sign|countersign|initial)(,|\s+(and|below|here|where|this|both|your|one|a copy|the (enclosed|attached|extra|copy|letter|agreement|space|line))\b)/i,
+  /^(please|kindly)\s+(confirm|indicate|show|signify|acknowledge|accept)\b[^.]*\b(by|and)\s+(\w+\s+)?(sign|signing|countersign|countersigning|executing)\b/i,
   /^(to|if)\b[^.]*(,\s*(please\s+|kindly\s+)?|\bplease\s+)(sign|countersign)\b/i,
   new RegExp(`^(${SIGNED})(\\s*(,|and|&)\\s*(${SIGNED}))*(\\s+(to|by|on|as of|this|and delivered|for)\\b[^.]*)?[.:,]?$`, "i"),
-  /^(the |each |both )?(parties|party|undersigned|of us|we)\b[^.]*\b(have|has|are|hereby|now)\b[^.]{0,20}\b(sign|signed|signing|execute|executed)\s+((below|here)\b|this\s+\w+\b[^.]*\b(below|above|dates?|day)\b)/i,
-  /^by signing (below|here|this)\b/i,
+  /^(the |each |both )?(parties|party|undersigned|of us|we)\b[^.]*\b(have|has|are|hereby|now)\b[^.]{0,20}\b(sign|signed|signing|execute|executed)\s+((below|here)\b|this\s+\w+(\s*[.:]?$|\b[^.]*\b(below|above|dates?|day)\b))/i,
+  /^(i|we|you|the undersigned|the (parties|clients?)|each party|both parties)\b[^.]*\b(have|has) (\w+ )?read\b[^.]*\b(this|the (foregoing|above|agreement|letter|terms))\b[^.]*\b(agrees?|accepts?|understands?|consents?)\b/i,
+  /^by signing\b[^.]*\b(agrees?|accepts?|confirms?|acknowledges?|consents?)\b/i,
   /^signatures? (appears?|are|is|follows?)\b/i,
+  /^(the|my|our|your) signatures? below\b/i,
 ];
 /** A heading over the signatures and nothing else. */
 const SIGNING_TITLE = /^(signatures?|signature (page|block|lines?)s?|signed( by)?|signatories|execution( page)?|agreed|agreed (to )?and accepted|accepted and agreed|acknowledged and agreed|in witness whereof)$/i;
@@ -148,8 +151,15 @@ export function signatureBlocks(blocks: PMNode[], all: (Head | null)[]): Signatu
     // A cover page, with the terms after it under a bigger heading than any of its own.
     if (after >= 0 && heads.every((h, i) => !h || i >= after || h.level > heads[after]!.level)) return false;
     const signsAgain = [...group.roles].every((r) => later.some((l) => l.roles.has(r)));
-    // Not signed at the end yet: one signature under a section is still that section's.
-    return signsAgain || (later.length === 0 && after >= 0 && group.roles.size === 1);
+    // Nobody signs after it: with a name over it or a date under it, it's the agreement's; alone under a section, the section's.
+    const labels: Line[] = ["names", "line", "leads"];
+    const labelled = group.first < group.last || [...blocks.slice(over + 1, group.first), ...blocks.slice(group.last + 1, to)].some((b) => labels.includes(lineOf(b)));
+    return signsAgain || (later.length === 0 && after >= 0 && !labelled);
+  }
+
+  /** "I have read this agreement and I accept its terms.", under "Acceptance". */
+  function accepts(heading: number): boolean {
+    return ACCEPTING_TITLE.test(title(heading)) && !heads[heading]!.num && /^(i|we|you|by signing|the undersigned)\b/i.test(fullText(blocks[heading + 1]!));
   }
 
   /** Where the lines over the first signature begin, going up from it. */
@@ -158,24 +168,41 @@ export function signatureBlocks(blocks: PMNode[], all: (Head | null)[]): Signatu
     const over = heads.findLastIndex((h, i) => i >= floor && i < signature && h !== null);
     const base = over < 0 ? floor : over + 1;
     const line = (i: number) => lineOf(blocks[i]!);
+    const opensList = (i: number) => fullText(blocks[i]!).endsWith(":") && (line(i) === "says" || line(i) === "bare");
+    /** Where the short lines that end at `i` begin, when they're under a line that ends in a colon. */
+    const listFrom = (i: number): number | null => {
+      let k = i;
+      while (k - 1 >= base && line(k - 1) === "bare" && !opensList(k - 1)) k -= 1;
+      return k - 1 >= base && opensList(k - 1) ? k : null;
+    };
 
     if (over >= 0 && heads[over]!.bare) {
       const named = title(over);
       const said = blocks.slice(base, signature).some(isSaid);
       const party = named === "" || PARTY_TITLE.test(named) || ENTITY_END.test(named) || group.roles.has(named.toLowerCase().replace(/ /g, "_"));
       const alike = heads.some((h, k) => k > signature && k < group.last && h?.level === heads[over]!.level);
-      const accepts = ACCEPTING_TITLE.test(named) && /^(i|we|you|by signing|the undersigned)\b/i.test(fullText(blocks[base]!));
-      if (signing(over) || (!heads[over]!.num && ((!said && (party || alike)) || accepts))) return climb(over, floor);
+      if (signing(over) || accepts(over) || (!heads[over]!.num && !said && (party || alike))) return climb(over, floor);
     }
 
     let start = signature;
     let named = false;
+    let led = false;
     for (let i = signature - 1; i >= base; i -= 1) {
       const is = line(i);
       if (is === "says" || is === "answer") break;
-      // Over a name in bold, or under "Notices go to:", a short line is the section's.
-      if (is === "bare" && (named || (i > base && line(i - 1) === "bare" && fullText(blocks[i - 1]!).endsWith(":")))) break;
+      // Over "IN WITNESS WHEREOF…" or a name in bold, a short line is the section's.
+      if (led && is !== "leads" && is !== "blank") break;
+      if (is === "bare") {
+        if (named) break;
+        const list = listFrom(i);
+        if (list !== null) {
+          // Under "Notices go to:" they're what it lists, but for a name right over the signature.
+          if (i > list && !ADDRESS.test(fullText(blocks[i]!))) start = i;
+          break;
+        }
+      }
       if (is === "names") named = true;
+      if (is === "leads") led = true;
       start = i;
     }
     if (over < 0 || !heads[over]!.bare) return start;
@@ -196,7 +223,7 @@ export function signatureBlocks(blocks: PMNode[], all: (Head | null)[]): Signatu
   /** A heading over signatures, with what leads into it: the bigger "Signatures" it's under, or "IN WITNESS WHEREOF…". */
   function climb(heading: number, floor: number): number {
     const over = heads.findLastIndex((h, i) => i >= floor && i < heading && h !== null);
-    if (over >= 0 && signing(over)) return over;
+    if (over >= 0 && (signing(over) || accepts(over))) return over;
     let start = heading;
     while (start - 1 > Math.max(over, floor - 1) + (over >= 0 && heads[over]!.bare ? 1 : 0) && ["leads", "blank"].includes(lineOf(blocks[start - 1]!))) start -= 1;
     return start;

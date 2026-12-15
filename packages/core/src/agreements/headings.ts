@@ -65,12 +65,15 @@ export function headsOf(blocks: PMNode[], values: VariableValues = {}): (Head | 
   const headings = levels.filter(Boolean).length;
   const firstHeading = levels.findIndex(Boolean);
 
-  const bolds = (headed: boolean) =>
-    blocks.map((b) => {
-      const lead = boldLead(b, values, headed);
+  const bolds = (headed: boolean) => {
+    let begun = false;
+    return blocks.map((b) => {
+      const lead = boldLead(b, values, headed, begun);
       const title = lead ?? boldLine(b);
+      begun ||= title !== null;
       return title === null ? null : { title, bare: lead === null, num: numberOf(b, true) };
     });
+  };
   // A letter whose sections open in bold keeps them when a heading is put among them.
   const opens = (leads: typeof all) => {
     const first = leads.findIndex((l) => l !== null);

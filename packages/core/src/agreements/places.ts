@@ -33,9 +33,10 @@ export const plainWordsOf = (block: PMNode) => spaced([...walk(block)].map((n) =
  * A paragraph that opens with its own heading in bold, as many letters are set: "2. Fees. Our hourly rate is …". A
  * numbered one always is. Without a number, only in an agreement with no headings of its own, closed with a full
  * stop before something begins ("Fees. Our hourly…", never "Acme Inc. (the Client) …") or a colon before a sentence
- * ("Fees: We bill monthly.", never "Re: Lease of 12 Main Street"). A variable there reads as a name would.
+ * ("Fees: We bill monthly.", never "Re: Lease of 12 Main Street"); once one has (`begun`), before anything ("Term:
+ * One year"). A variable there reads as a name would.
  */
-export function boldLead(block: PMNode, values: VariableValues, headed: boolean): string | null {
+export function boldLead(block: PMNode, values: VariableValues, headed: boolean, begun = false): string | null {
   if (block.type !== "paragraph") return null;
   const inline = block.content ?? [];
   const isLead = (n: PMNode, i: number) => (n.type === "text" && isBold(n)) || (n.type === "agreementVariable" && i > 0);
@@ -47,7 +48,7 @@ export function boldLead(block: PMNode, values: VariableValues, headed: boolean)
   // "**2. Fees.** Our…", never "**30 days** after…", nor "**Section 2** is deleted", which points at one.
   const opens = /^(§\s*|(?:section|article|paragraph|clause)\s+)?\d{1,2}(?:\.\d{1,2})*(?:([.):])\s*|\s+)\S*[A-Za-z]/i.exec(lead);
   const numbered = opens !== null && (/[.:]$/.test(lead) || ((opens[1] !== undefined || opens[2] !== undefined) && !/^[a-z]/.test(after)));
-  const titled = !headed && /^[“"]?[A-Z$]/.test(after) && (lead.endsWith(".") || (lead.endsWith(":") && isSentence(after)));
+  const titled = !headed && /^[“"]?[A-Z$]/.test(after) && (lead.endsWith(".") || (lead.endsWith(":") && (begun || isSentence(after))));
   return numbered || titled ? lead.replace(/[.:]$/, "") : null;
 }
 
@@ -66,10 +67,15 @@ export function fieldPlaces(doc: PMDoc, values: VariableValues = {}): Record<str
 
   const out: Record<string, string | null> = {};
   let section: string | null = null;
+  let begun = false;
   blocks.forEach((b, i) => {
     // The first heading is the agreement's title: everything comes under it.
     if (b.type === "heading" && i > 0) section = wordsOf(b, values) || section;
-    else section = boldLead(b, values, headed) ?? section;
+    else {
+      const lead = boldLead(b, values, headed, begun);
+      begun ||= lead !== null;
+      section = lead ?? section;
+    }
     for (const n of walk(b)) {
       if (n.type !== "agreementField" || typeof n.attrs?.id !== "string") continue;
       out[n.attrs.id] = lastWords >= 0 && i > lastWords ? AT_THE_END : section;

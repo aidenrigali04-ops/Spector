@@ -486,6 +486,56 @@ describe("what a last section says stays the section's", () => {
     expect(sectionsOf(letter("# L", "## Acceptance", "The Client accepts the work within ten days.", ...S))).toHaveLength(1);
   });
 
+  const CLOSING = [
+    "Please confirm your agreement by signing below and returning a copy to us.",
+    "Please confirm your agreement by signing below.",
+    "Please indicate your acceptance of these terms by signing below and returning a copy to us.",
+    "Kindly confirm your agreement by countersigning this letter.",
+    "The parties have executed this Agreement.",
+    "I have read this agreement and agree to its terms.",
+    "The undersigned have read and understood this agreement and agree to be bound by it.",
+    "THE PARTIES HAVE READ AND UNDERSTOOD THE FOREGOING TERMS AND AGREE TO THEM.",
+    "By signing below, you confirm that you have read this letter and agree to its terms.",
+    "Your signature below means that you agree.",
+    "To accept these terms, please sign below.",
+  ];
+  it.each(CLOSING)("leads into the signatures: “%s”", (line) => {
+    const doc = letter("# L", "## Fees", "We bill monthly.", "## Ending", "You may end our representation at any time.", line, "Sincerely,", "**Reyes Law LLP**", "[[signature:firm]]", ...S);
+    expect(sectionsOf(doc).at(-1)).toMatchObject({ title: "Ending", from: 3, to: 5 });
+    expect(textEnd(doc)).toBe(5);
+  });
+
+  it.each([
+    "Please do not sign anything the insurer sends you before you talk to us.",
+    "Please sign any release we send you within a week.",
+    "By signing this letter, you authorize us to speak with your accountant.",
+    "The Client has read the lease and agrees to pay the rent.",
+    "If you sign a new lease without us, our fee is still due.",
+  ])("doesn't: “%s”", (line) => {
+    const doc = letter("# L", "## Fees", "We bill monthly.", "## Ending", "You may end our representation at any time.", line, ...S);
+    expect(sectionsOf(doc).at(-1)).toMatchObject({ title: "Ending", from: 3, to: 6 });
+  });
+
+  it("the addresses notices go to are the section's, whatever is under them", () => {
+    const notices = ["## 2. Notices", "Notices under this agreement are in writing and sent to:", "Acme Inc., 1200 Avenue of the Americas, New York, NY 10036", "Beta LLC, 500 Boylston Street, Suite 900, Boston, MA 02116"];
+    for (const signed of [
+      ["IN WITNESS WHEREOF, the parties have signed this agreement.", "ACME INC., a Delaware corporation", "By: [[signature:party_a]]", "BETA LLC, a Massachusetts limited liability company", "By: [[signature:party_b]]"],
+      ["Client: [[signature:client]] Date: [[date:client]]"],
+      ["Jane Roe", "[[signature:client]]"],
+    ]) {
+      const doc = letter("# L", "## 1. Fees", "We bill monthly.", ...notices, ...signed);
+      expect(sectionsOf(doc).at(-1), signed[0]).toMatchObject({ title: "2. Notices", from: 3, to: 7 });
+    }
+  });
+
+  it("the one signature an agreement has is its own, whatever page comes after", () => {
+    const doc = letter("# Flat fee agreement", "## The work", "We review the lease.", "## The fee", "The fee is earned as the work is done.", "**Client**", "[[signature:client]]", "[[name:client]]", "## Statement of client's rights", "You are entitled to be treated with courtesy.");
+    expect(sectionsOf(doc).map((s) => [s.title, s.from, s.to])).toEqual([["The work", 1, 3], ["The fee", 3, 5], ["Statement of client's rights", 8, 10]]);
+    expect(textEnd(doc)).toBe(5);
+    const accepted = letter("# L", "## Fees", "We bill monthly.", "## Acknowledgment", "I have read this agreement and I agree to its terms.", "### Client", "[[signature:client]]", "### Firm", "[[signature:firm]]");
+    expect(textEnd(accepted)).toBe(3);
+  });
+
   it("lines over the first signature are the signature's: a title to fill in, a name in full", () => {
     const acme = ["**ACME, INC.**", "Name: [[text:party_a:Name]]", "Title: [[text:party_a:Title]]", "Signature: [[signature:party_a]]"];
     const doc = letter("# L", "## Fees", "We bill monthly.", ...acme, "**BETA, LLC**", "Signature: [[signature:party_b]]");
@@ -542,6 +592,11 @@ describe("a letter whose sections open in bold", () => {
     expect(sectionsOf(re).map((s) => [s.title, s.from, s.to])).toEqual([["Scope", 3, 6], ["1. Services", 4, 5], ["2. Limits", 5, 6], ["Fees", 6, 8], ["3. Rates", 7, 8], ["Ending", 8, 10]]);
     const top = letter("# L", "**Client:** Acme Inc.", "**Matter:** Lease of 12 Main Street", "## Scope", "We act.", "## Fees", "**Hourly rates.** We bill monthly.", "**Costs.** You pay them.", "## Ending", "It ends.");
     expect(sectionsOf(top).map((s) => [s.title, s.from, s.to])).toEqual([["Scope", 3, 5], ["Fees", 5, 8], ["Ending", 8, 10]]);
+  });
+
+  it("has short ones after a colon, once one has opened", () => {
+    const doc = letter("# L", "**Re:** Your new office", "**Scope:** We represent you in the lease of your new office.", "**Fee:** {{Fee.Flat}}", "**Retainer:** $2,000, held in trust", "**Term:** One year", "**Ending:** You may end this at any time.", "**Client:** Jane Roe", "[[signature:client]]");
+    expect(sectionsOf(doc).map((s) => [s.title, s.from, s.to])).toEqual([["Scope", 2, 3], ["Fee", 3, 4], ["Retainer", 4, 5], ["Term", 5, 6], ["Ending", 6, 7]]);
   });
 
   it("has sections that open on a value to fill in", () => {
