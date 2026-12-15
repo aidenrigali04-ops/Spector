@@ -86,7 +86,26 @@ export const EVENT_LABELS: Record<string, string> = {
   access_set: "Access code",
   verified: "Access code entered",
   access_locked: "Access code locked",
+  approval_requested: "Sent for approval",
+  approval_given: "Approved to send",
+  approval_changes: "Changes asked for",
+  approval_withdrawn: "Approval request withdrawn",
 };
+
+/** What the trail adds to a step of an approval to send: who was asked, and what they said. */
+export function approvalText(kind: string, details: Record<string, unknown>): string | null {
+  const note = typeof details.note === "string" && details.note ? `: “${details.note}”` : "";
+  if (kind === "approval_requested")
+    return typeof details.approver === "string" ? `Of ${details.approver}${note}` : null;
+  if (kind === "approval_withdrawn")
+    return typeof details.approver === "string" ? `It was waiting on ${details.approver}` : null;
+  if (kind === "approval_given" || kind === "approval_changes") {
+    const asked =
+      typeof details.requested_by === "string" ? `Asked by ${details.requested_by}` : "";
+    return asked || note ? `${asked}${asked ? note : note.slice(2)}` : null;
+  }
+  return null;
+}
 
 /** What the trail adds to a step about an access code: for whom it was set, changed or removed, or why it locked. */
 export function accessText(kind: string, details: Record<string, unknown>): string | null {

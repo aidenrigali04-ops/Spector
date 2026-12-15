@@ -42,6 +42,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     event: null,
     stage: null,
     agreement: null,
+    approval: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -343,5 +344,27 @@ describe("a turn to sign", () => {
     const approved = turn({ title: "Engagement letter", role: "signer", after: "Lee Park", afterApproved: true });
     expect(`${noticeBy(approved)} ${noticeText(approved)}`).toBe("Lee Park approved Engagement letter. It's your turn to sign");
     expect(noticeText(turn(null, 2))).toBe("asked you to sign 2 agreements");
+  });
+});
+
+describe("an approval to send", () => {
+  const approval = (outcome: "asked" | "approved" | "changes", count = 1) =>
+    notice({
+      actor: "u-priya",
+      actorName: "Priya Natarajan",
+      kind: "approval",
+      count,
+      approval: { title: "Engagement letter", outcome },
+      href: "/agreements/a1",
+    });
+
+  it("says who asked for it, and what the approver decided", () => {
+    const asked = approval("asked");
+    expect(`${noticeBy(asked)} ${noticeText(asked)}`).toBe(
+      "Priya Natarajan asked you to approve Engagement letter before it's sent",
+    );
+    expect(noticeText(approval("approved"))).toBe("approved Engagement letter: it can be sent");
+    expect(noticeText(approval("changes"))).toBe("asked for changes to Engagement letter");
+    expect(noticeText(approval("asked", 3))).toBe("asked you to approve 3 agreements");
   });
 });

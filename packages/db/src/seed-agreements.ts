@@ -70,6 +70,8 @@ interface SeedAgreement {
   valueCents?: number;
   variables: VariableValues;
   recipients: SeedRecipient[];
+  /** A draft someone asked a lawyer to approve before it's sent, still waiting: who asked whom, hours ago. */
+  approval?: { by: string; approver: string; note: string; asked: number };
 }
 
 const BELLHAVEN_VARS = {
@@ -228,12 +230,22 @@ const AGREEMENTS: SeedAgreement[] = [
     owner: PRIYA,
     status: "draft",
     made: 26,
+    approval: {
+      by: PRIYA,
+      approver: DANA,
+      asked: 5,
+      note: "Scope and rates match what Jordan agreed on Thursday's call. OK to send?",
+    },
     variables: {
       ...BELLHAVEN_VARS,
       "Contact.Name": "Jordan Pike",
       "Contact.Email": "jordan.pike@example.com",
       "Matter.Name": "Bellhaven lease renewal",
       "Agreement.Date": "December 12, 2026",
+      // Filled in, as it was when Priya asked Dana to approve it.
+      "Engagement.Scope": "the renewal of Bellhaven's lease at 410 Harbor Road, through signing",
+      "Fee.HourlyRate": "$450",
+      "Fee.Retainer": "$3,000",
     },
     recipients: [
       { who: JORDAN, roleKey: "client", status: "pending" },
@@ -371,6 +383,29 @@ async function seedOne(q: Queryable, a: SeedAgreement, bodies: Map<string, strin
       [a.id],
     );
     await event("completed", completedAt, null, { details: { hash: sealed.rows[0]!.content_hash, sent_hash: hash } });
+  }
+  if (a.approval) {
+    // Asked as public.request_agreement_approval asks: the request, its step on the trail, and the approver's notice.
+    const { by, approver, note, asked } = a.approval;
+    const names = await q.query<{ id: string; name: string }>(
+      "select id, coalesce(nullif(display_name, ''), email) as name from public.profiles where id in ($1, $2)",
+      [by, approver],
+    );
+    const nameOf = (id: string) => names.rows.find((r) => r.id === id)?.name ?? "Someone";
+    await q.query(
+      `insert into public.agreement_approvals (agreement_id, workspace_id, requested_by, approver_id, note, status, requested_at)
+       values ($1, $2, $3, $4, $5, 'pending', $6)`,
+      [a.id, FIRM, by, approver, note, ago(asked)],
+    );
+    await event("approval_requested", ago(asked), nameOf(by), {
+      actorId: by,
+      details: { approver: nameOf(approver), approver_id: approver, note },
+    });
+    await q.query(
+      `insert into public.notifications (workspace_id, user_id, kind, object, record_id, agreement_id, actor_id, created_at)
+       values ($1, $2, 'approval', $3, $4, $5, $6, $7)`,
+      [FIRM, approver, a.matter ? "matter" : "client", a.matter ?? a.client, a.id, by, ago(asked)],
+    );
   }
   if (a.status === "expired") await event("expired", new Date(now + (a.expiresIn ?? 0) * 3600_000).toISOString(), null);
 }

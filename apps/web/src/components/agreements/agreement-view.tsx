@@ -3,6 +3,7 @@
 import {
   accessText,
   ago,
+  approvalText,
   EVENT_LABELS,
   FIELD_INFO,
   fieldsIn,
@@ -34,6 +35,7 @@ import { AgreementBody, type BodyValue } from "./agreement-body";
 import { AgreementMenu } from "./agreement-menu";
 import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
 import { AccessCode, canRemoveAccessCode, canSetAccessCode } from "./access-code";
+import { ApprovalBanner, approvalHold, AskApproval, canAskApproval, useApprovalAfterSaves } from "./approval";
 import { canChangeRecipient, ChangeRecipient } from "./change-recipient";
 import { canSignInPerson, SignInPerson } from "./in-person";
 import { partiesOf, roleName } from "./parties";
@@ -76,12 +78,13 @@ export function AgreementView({
   const [editor, setEditor] = useState<Editor | null>(null);
   const [mode, setMode] = useState<Mode>("edit");
   const saves = useBodySaves(saved.id, saved.body_version);
+  const approval = useApprovalAfterSaves(saved.id, saved.approval, draft, saves.status);
   const a = useMemo<AgreementDetail>(
     () =>
       draft
-        ? { ...saved, content: doc, fields: fieldsIn(doc), missing: missingVariables(doc, saved.variables), usedVariables: variablesIn(doc) }
+        ? { ...saved, approval, content: doc, fields: fieldsIn(doc), missing: missingVariables(doc, saved.variables), usedVariables: variablesIn(doc) }
         : saved,
-    [draft, saved, doc],
+    [draft, saved, doc, approval],
   );
   const [panel, setPanel] = useState<Panel>(!draft ? "recipients" : saved.missing.length > 0 ? "variables" : "fields");
   const roleLabels = useMemo(() => Object.fromEntries(a.fields.map((f) => [f.role, roleName(f.role)])), [a.fields]);
@@ -134,8 +137,11 @@ export function AgreementView({
         <StatusPill status={a.status} />
         {draft ? <SaveState status={saves.status} /> : null}
         <div className="ml-auto flex items-center gap-2">
+          {draft && canAskApproval(a) && a.approval.status === null ? (
+            <AskApproval agreementId={a.id} approvers={a.approvers} />
+          ) : null}
           {draft ? (
-            a.canSend ? (
+            a.canSend && !approvalHold(a.approval) ? (
               <Button
                 variant="primary"
                 onClick={async () => {
@@ -148,7 +154,9 @@ export function AgreementView({
                 Send
               </Button>
             ) : (
-              <Tip label="Only a lawyer sends agreements.">
+              <Tip
+                label={a.canSend ? approvalHold(a.approval)! : "Only a lawyer sends agreements."}
+              >
                 <span>
                   <Button variant="primary" disabled>
                     <Send aria-hidden />
@@ -207,6 +215,11 @@ export function AgreementView({
                   Reload
                 </button>
               </Callout>
+            </div>
+          ) : null}
+          {draft && a.approval.status !== null ? (
+            <div className="mx-auto mb-3 max-w-[816px]">
+              <ApprovalBanner agreement={a} timeZone={timeZone} />
             </div>
           ) : null}
           <article
@@ -803,6 +816,7 @@ function History({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZ
           {e.kind === "reassigned" && reassignedText(e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{reassignedText(e.details)}</p> : null}
           {inPersonText(e.kind, e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{inPersonText(e.kind, e.details)}</p> : null}
           {accessText(e.kind, e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{accessText(e.kind, e.details)}</p> : null}
+          {approvalText(e.kind, e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{approvalText(e.kind, e.details)}</p> : null}
           {e.kind === "reverted" && typeof e.details.signatures_cleared === "number" && e.details.signatures_cleared > 0 ? (
             <p className="mt-1 text-xs text-ink-2">
               {e.details.signatures_cleared === 1 ? "1 signature cleared" : `${e.details.signatures_cleared} signatures cleared`}
