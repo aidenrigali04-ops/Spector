@@ -11,6 +11,7 @@ import {
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { textIndex, toDocRange } from "../text-index";
+import { textOf } from "./footnote";
 
 /*
  * Find's matches, highlighted as Google Docs does: every match tinted, the current one darker. The
@@ -165,7 +166,7 @@ export function startingQuery(editor: Editor): string {
   const { selection, doc } = editor.state;
   const { $from, $to } = selection;
   if (!selection.empty && $from.parent.isTextblock && $from.sameParent($to)) {
-    const text = doc.textBetween(selection.from, selection.to);
+    const text = textOf(doc, selection.from, selection.to);
     if (text.trim() && text.length <= 200) return text;
   }
   const find = findStateOf(editor.state);

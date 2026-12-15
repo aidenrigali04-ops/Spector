@@ -14,6 +14,7 @@ import {
   type ChipAttrs,
   type ChipKind,
 } from "../chips";
+import { textOf } from "./footnote";
 
 /*
  * Smart chips in the text (Task 12): Tiptap's MIT Mention node, as `mention`, an inline atom that is one
@@ -156,13 +157,14 @@ function chipDom(node: ProseMirrorNode): HTMLElement {
 
 /**
  * Where the menu's @ is, by main's mention field's rules: the caret's line up to the caret, a chip in it one
- * character and a line break a line break, read back far enough to see the character before the @.
+ * character and a line break a line break (a footnote a character for each of its places), read back far enough to
+ * see the character before the @.
  */
 export function findChipQuery({ $position }: Trigger): SuggestionMatch {
   const end = $position.parentOffset;
   const start = Math.max(0, end - (LONGEST_QUERY + 2));
-  const text = $position.parent.textBetween(start, end, "\n", (leaf) =>
-    leaf.type.name === "hardBreak" ? "\n" : STAND_IN,
+  const text = textOf($position.parent, start, end, "\n", (leaf) =>
+    leaf.type.name === "hardBreak" ? "\n" : STAND_IN.repeat(leaf.nodeSize),
   );
   const found = chipQueryAt(text);
   if (!found) return null;

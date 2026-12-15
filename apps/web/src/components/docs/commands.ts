@@ -10,11 +10,13 @@ import {
   type ShortcutId,
   type SpecialCharacterId,
 } from "@spector/core/docs";
-import { getMarkRange, type Editor } from "@tiptap/core";
+import { getMarkAttributes, getMarkRange, type Editor } from "@tiptap/core";
 import { redoNoScroll, undoNoScroll } from "@tiptap/pm/history";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
+import { bodyState, isFootnote, isMarkOn, outsideNotes, textOf } from "./extensions/footnote";
 import {
   changesOnlyHeaders,
   insertPageField,
@@ -210,7 +212,7 @@ export function currentTextColor(editor: Editor): string | null {
 }
 
 export function currentHighlight(editor: Editor): string | null {
-  if (!editor.isActive("highlight")) return null;
+  if (!isMarkOn(editor.state, "highlight")) return null;
   const color = editor.getAttributes("highlight").color;
   return typeof color === "string" && color ? color.toLowerCase() : "#ffff00";
 }
@@ -232,15 +234,15 @@ export function currentLink(
 ): { href: string; text: string; from: number; to: number } | null {
   const { state } = editor;
   const type = state.schema.marks.link;
-  if (!type || !editor.isActive("link")) return null;
+  if (!type || !isMarkOn(editor.state, "link")) return null;
   const range =
     getMarkRange(state.selection.$from, type) ??
     getMarkRange(state.doc.resolve(state.selection.from + 1), type);
   if (!range) return null;
-  const href = editor.getAttributes("link").href;
+  const href = getMarkAttributes(bodyState(state), "link").href;
   return {
     href: typeof href === "string" ? href : "",
-    text: state.doc.textBetween(range.from, range.to, " "),
+    text: textOf(state.doc, range.from, range.to, " "),
     ...range,
   };
 }
@@ -307,7 +309,8 @@ export function normalizeHref(input: string): string | null {
 /**
  * Makes the selection (or the link it's in) a link to `href`, with `text` as its words: what's
  * selected is replaced when the text was changed, and inserted when nothing was selected. The caret
- * ends after the link, as in Google Docs. False when the address isn't one.
+ * ends after the link, as in Google Docs. Footnotes among the old words come after the new ones. False
+ * when the address isn't one.
  */
 export function applyLink(editor: Editor, { text, href }: { text: string; href: string }): boolean {
   const url = normalizeHref(href);
@@ -315,13 +318,19 @@ export function applyLink(editor: Editor, { text, href }: { text: string; href: 
   if (!url || !type) return false;
   const existing = currentLink(editor);
   const { from, to } = existing ?? editor.state.selection;
-  const current = editor.state.doc.textBetween(from, to, " ");
+  const current = textOf(editor.state.doc, from, to, " ");
   const label = text.trim() || current || url;
+  const notes: ProseMirrorNode[] = [];
+  if (label !== current)
+    outsideNotes(editor.state.doc, from, to, (node) => {
+      if (isFootnote(node)) notes.push(node);
+    });
   return editor
     .chain()
     .command(({ tr }) => {
       if (label !== current) tr.insertText(label, from, to);
-      const end = from + label.length;
+      const end = label === current ? to : from + label.length;
+      if (notes.length) tr.insert(end, notes);
       tr.removeMark(from, end, type).addMark(from, end, type.create({ href: url }));
       tr.setSelection(TextSelection.create(tr.doc, end));
       tr.removeStoredMark(type);
@@ -339,7 +348,9 @@ export function removeLink(editor: Editor): boolean {
 
 const toggle = (name: string, run: (editor: Editor) => boolean): DocCommand => ({
   run: (editor) => run(editor),
-  isActive: (editor) => editor.isActive(name),
+  // Read off the text alone: what's in a footnote among it is neither here nor there.
+  isActive: (editor) =>
+    editor.schema.marks[name] ? isMarkOn(editor.state, name) : editor.isActive(name),
 });
 /** A toggle a header's text has too (bold, italic, underline). */
 const headerToggle = (name: string, run: (editor: Editor) => boolean): DocCommand => ({
@@ -596,7 +607,7 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       ui.openLink();
       return true;
     },
-    isActive: (editor) => editor.isActive("link"),
+    isActive: (editor) => isMarkOn(editor.state, "link"),
     menuCheck: false,
   },
   page_setup: {

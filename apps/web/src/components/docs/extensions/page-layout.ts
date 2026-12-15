@@ -1,18 +1,21 @@
-import { paginate, type LaidOutPage, type PageBlock, type PageStart } from "@spector/core/docs";
+import {
+  paginate,
+  type CarriedNote,
+  type LaidOutPage,
+  type PageBlock,
+  type PageNote,
+  type PageStart,
+} from "@spector/core/docs";
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { TableMap } from "@tiptap/pm/tables";
-import {
-  AddMarkStep,
-  DocAttrStep,
-  RemoveMarkStep,
-  ReplaceStep,
-  type Mapping,
-  type Step,
-} from "@tiptap/pm/transform";
+import { DocAttrStep, ReplaceStep, type Mapping, type Step } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { HEADER_FOOTER_SETTINGS } from "./document";
+import { footnoteAt, footnotesOf, FROM_NOTE, markSteps, type NoteAt } from "./footnote";
+import { lineBottoms, linesOf, type Line } from "./lines";
+import { forgetNoteLines, noteMeasurer } from "./note-lines";
 import { PAGE_BREAK_INSERTED } from "./page-break";
 
 /*
@@ -39,6 +42,11 @@ import { PAGE_BREAK_INSERTED } from "./page-break";
  * (most keys) is seen to move no page without measuring anything. On opening, pages 1 to 3 are laid
  * out first and the rest in idle time. Pageless, or a desk too narrow for a whole page, has no pages:
  * the plugin draws nothing. Heights are pixels at 100%; the zoom scales the sheet.
+ *
+ * Footnotes go at the foot of their reference's page and take their room from its text. Each page of the
+ * layout says which lines of which notes are on it, and footnotes.tsx draws them there; here they're only
+ * measured (note-lines.ts) and laid out, so a note that grows by a line may move the text after it. A page
+ * that's all note has no text: the next one starts at the same place, and their gaps are drawn as one.
  *
  * Headers and footers (header-footer.tsx) are drawn on the sheets, not here. One taller than its
  * margin changes the pages' text height (page 1's alone, with Different first page): the geometry,
@@ -70,7 +78,15 @@ export interface PageGeometry {
   scale: number;
 }
 
-type PageKind = "block" | "line" | "row" | "within";
+/** `end`: a page after the text ends, for what's left of the last notes. */
+type PageKind = "block" | "line" | "row" | "within" | "end";
+
+/** The lines of a footnote on a page: `from` up to `to`, of the note whose reference is at `pos`. */
+export interface NoteMark {
+  pos: number;
+  from: number;
+  to: number;
+}
 
 /** A page of the layout: where its text starts in the document, and the gap drawn before it. */
 export interface PageMark {
@@ -82,6 +98,10 @@ export interface PageMark {
   line?: number;
   /** A page that starts at a table row: the header rows drawn again above it (their ids), if any. */
   header?: string;
+  /** Notes the page before didn't finish, from the line each goes on at: they're first at this page's foot. */
+  carried?: readonly Pick<NoteMark, "pos" | "from">[];
+  /** The notes at its foot. Not part of where it starts: the page is laid out before they're known. */
+  notes?: readonly NoteMark[];
 }
 
 /** A part of the document whose pages must be laid out again. */
@@ -182,7 +202,7 @@ function sameGeometry(a: PageGeometry | null, b: PageGeometry | null): boolean {
 
 /** Whether a step changed only text, inside one text block, or marks: no block made, joined or taken away. */
 function inlineStep(step: Step, doc: ProseMirrorNode): boolean {
-  if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) return true;
+  if (markSteps(step).length > 0) return true;
   if (!(step instanceof ReplaceStep) || step.slice.openStart > 0 || step.slice.openEnd > 0)
     return false;
   let inline = true;
@@ -191,7 +211,8 @@ function inlineStep(step: Step, doc: ProseMirrorNode): boolean {
   });
   if (!inline) return false;
   const $from = doc.resolve(step.from);
-  return $from.parent.isTextblock && $from.sameParent(doc.resolve(step.to));
+  // Inside a footnote too: its own text, in the block its reference is in.
+  return $from.parent.inlineContent && $from.sameParent(doc.resolve(step.to));
 }
 
 /** The part of the document a transaction changed, in its new positions: null if none. */
@@ -207,7 +228,14 @@ export function touchedRange(tr: Transaction): Range | null {
     const size = tr.docs[i]!.content.size;
     inline &&= inlineStep(step, tr.docs[i]!);
     // Attribute and mark steps move no positions, but they change how the text is drawn.
-    const { from: a, to: b, pos } = step as unknown as { from?: number; to?: number; pos?: number };
+    const marks = markSteps(step);
+    const {
+      from: a,
+      to: b,
+      pos,
+    }: { from?: number; to?: number; pos?: number } = marks.length
+      ? { from: Math.min(...marks.map((m) => m.from)), to: Math.max(...marks.map((m) => m.to)) }
+      : (step as object);
     const start = step instanceof DocAttrStep ? 0 : (a ?? pos ?? 0);
     const end = step instanceof DocAttrStep ? size : (b ?? (pos !== undefined ? pos + 1 : size));
     from = Math.min(from, after.map(start, -1));
@@ -217,7 +245,15 @@ export function touchedRange(tr: Transaction): Range | null {
 }
 
 function mapPages(pages: readonly PageMark[], mapping: Mapping): PageMark[] {
-  return pages.map((p) => ({ ...p, pos: mapping.map(p.pos, -1) }));
+  // A note stays its reference's, whatever is typed before it.
+  const moved = <T extends { pos: number }>(notes: readonly T[]) =>
+    notes.map((n) => ({ ...n, pos: mapping.map(n.pos, 1) }));
+  return pages.map((p) => {
+    const page = { ...p, pos: mapping.map(p.pos, -1) };
+    if (p.notes) page.notes = moved(p.notes);
+    if (p.carried) page.carried = moved(p.carried);
+    return page;
+  });
 }
 
 function mapTodo(todo: Todo | null, mapping: Mapping): Todo | null {
@@ -263,7 +299,10 @@ function apply(tr: Transaction, value: PageLayoutState, newState: EditorState): 
       pages: mapPages(value.pages, tr.mapping),
       decorations: value.decorations.map(tr.mapping, tr.doc),
       todo: touched ? chain([touched, ...rangesOf(left)]) : left,
-      follow: value.follow || tr.scrolledIntoView || Boolean(tr.getMeta(PAGE_BREAK_INSERTED)),
+      // Not to the text's caret while a note is typed in: the note grows at the foot of its page.
+      follow:
+        !tr.getMeta(FROM_NOTE) &&
+        (value.follow || tr.scrolledIntoView || Boolean(tr.getMeta(PAGE_BREAK_INSERTED))),
     };
   }
   const meta = tr.getMeta(pageLayoutKey) as PageLayoutMeta | undefined;
@@ -430,44 +469,41 @@ const isGap = (spec: Partial<GapSpec>) => typeof spec.pageGap === "number";
 
 /* ───────────────────────────── measuring ───────────────────────────── */
 
-interface Line {
-  /** Drawn, from the text's top. */
-  top: number;
-  bottom: number;
-}
-
 interface Measured extends PageBlock {
   entry: Entry;
   el: HTMLElement;
   lineBoxes?: Line[];
 }
 
-/** Each block's height when it was last measured, at 100%, with no gaps in it. */
-const heights = new WeakMap<HTMLElement, number>();
-
-/** Lines of a text block, as drawn: the gaps drawn in it (`gaps`) are boxes of their own, not lines. */
-function linesOf(el: HTMLElement, y: (v: number) => number, gaps: readonly Line[]): Line[] {
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const rects = [...range.getClientRects()]
-    .map((r) => ({ top: y(r.top), bottom: y(r.bottom) }))
-    .filter((r) => r.bottom - r.top > 0.5)
-    .filter(
-      (r) =>
-        !gaps.some((g) => Math.abs(r.top - g.top) < 0.5 && Math.abs(r.bottom - g.bottom) < 0.5),
-    )
-    .sort((a, b) => a.top - b.top);
-  const lines: Line[] = [];
-  for (const r of rects) {
-    const line = lines[lines.length - 1];
-    // Boxes on one line overlap by most of the shorter one; lines never do.
-    if (line && r.top < line.bottom - Math.min(r.bottom - r.top, line.bottom - line.top) / 2) {
-      line.top = Math.min(line.top, r.top);
-      line.bottom = Math.max(line.bottom, r.bottom);
-    } else lines.push({ ...r });
-  }
-  return lines;
+/** A footnote as it's measured for paginate, and where its reference is. */
+interface MeasuredNote extends PageNote {
+  pos: number;
 }
+
+/** Each block's height when it was last measured, at 100%, with no gaps in it, and its notes' lines. */
+const heights = new WeakMap<
+  HTMLElement,
+  { height: number; notes: readonly (readonly number[])[] }
+>();
+
+const NO_NOTES: readonly NoteAt[] = [];
+
+/** The notes with references in [from, to), from all of them in order. */
+function notesWithin(notes: readonly NoteAt[], from: number, to: number): readonly NoteAt[] {
+  let lo = 0;
+  let hi = notes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (notes[mid]!.pos < from) lo = mid + 1;
+    else hi = mid;
+  }
+  let end = lo;
+  while (end < notes.length && notes[end]!.pos < to) end++;
+  return end > lo ? notes.slice(lo, end) : NO_NOTES;
+}
+
+const sameLines = (a: readonly number[], b: readonly number[]) =>
+  a === b || (a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) <= 0.5 / 64));
 
 /** The first position of the line drawn below `threshold` in a text block (y as drawn). */
 function lineStart(
@@ -478,11 +514,15 @@ function lineStart(
 ): number {
   let lo = entry.pos + 1;
   let hi = entry.pos + entry.node.nodeSize - 1;
+  const notes = notesWithin(footnotesOf(view.state), lo, hi);
   while (lo < hi) {
-    const mid = (lo + hi) >> 1;
+    const half = (lo + hi) >> 1;
+    // A footnote is one thing on its line: a place in it is the reference's.
+    const note = notes.find((n) => n.pos < half && half < n.pos + n.node.nodeSize);
+    const mid = note ? note.pos : half;
     const c = view.coordsAtPos(mid, 1);
     if (y((c.top + c.bottom) / 2) >= threshold) hi = mid;
-    else lo = mid + 1;
+    else lo = note ? note.pos + note.node.nodeSize : mid + 1;
   }
   return lo;
 }
@@ -535,17 +575,31 @@ function unchanged(view: EditorView, layout: PageLayoutState, todo: Todo, scale:
   if (!todo.inline) return false;
   const touched = blocksTouching(view.state.doc, todo.from, todo.to, QUICK_BLOCKS);
   if (touched.length === 0 || touched.length > QUICK_BLOCKS) return false;
+  const notes = footnotesOf(view.state);
+  const measureNote = notes.length
+    ? noteMeasurer(view, layout.geometry?.textWidth ?? 0, scale)
+    : null;
   for (const entry of touched) {
     const el = view.nodeDOM(entry.pos);
     const was = el instanceof HTMLElement ? heights.get(el) : undefined;
     if (!(el instanceof HTMLElement) || was === undefined) return false;
+    // Its notes as tall as they were: only one whose own text was typed in is measured.
+    const own = notesWithin(notes, entry.pos, entry.pos + entry.node.nodeSize);
+    if (own.length !== was.notes.length) return false;
+    if (own.some((note, i) => !sameLines(measureNote!(note.node), was.notes[i]!))) return false;
+    // A note of its that runs on: what's left for it hangs on the line its reference is on.
+    if (own.length && runsOn(layout.pages, own)) return false;
     // A page starting inside it: its lines can move across the page's start with no change of height.
     // (Its gap may be gone already, mapped away with the text it was in.)
     if (startsInside(layout.pages, entry.pos, entry.pos + entry.node.nodeSize)) return false;
-    if (Math.abs(el.getBoundingClientRect().height / scale - was) > 0.5 / 64) return false;
+    if (Math.abs(el.getBoundingClientRect().height / scale - was.height) > 0.5 / 64) return false;
   }
   return true;
 }
+
+/** Whether a page carries over any of these notes. */
+const runsOn = (pages: readonly PageMark[], notes: readonly NoteAt[]) =>
+  pages.some((page) => page.carried?.some((c) => notes.some((note) => note.pos === c.pos)));
 
 /**
  * One turn of layout: from the page before the change, measuring as it goes, until two pages start
@@ -575,6 +629,12 @@ export function layOut(
   // The page to start from: the one before the change's page. Its start, and the text above it, are as
   // they were: a block's top, or a line or a table row inside one, from which paginate goes on.
   let r = 0;
+  // A page that's all note starts where the next one does, and their gaps are drawn as one before the last:
+  // laying out from there has that one drawn already.
+  const noteOnly = (i: number) =>
+    old[i]!.kind !== "within" &&
+    old[i + 1]?.pos === old[i]!.pos &&
+    old[i + 1]!.kind === old[i]!.kind;
   let from: PageStart | undefined;
   let startPos = 0;
   if (!first) {
@@ -587,11 +647,12 @@ export function layOut(
     }
     for (r = Math.max(0, lo - 1); r > 0; r--) {
       const page = old[r]!;
+      if (noteOnly(r)) continue;
       if (page.kind === "block") {
         startPos = page.pos;
         break;
       }
-      if (page.kind === "within") continue;
+      if (page.kind === "within" || page.kind === "end") continue;
       const $page = doc.resolve(page.pos);
       if ($page.depth === 0) continue;
       const blockPos = $page.before();
@@ -634,6 +695,8 @@ export function layOut(
   let origin = 0;
   let flowBottom = 0;
   const measured: Measured[] = [];
+  const notes = footnotesOf(view.state);
+  const measureNote = notes.length ? noteMeasurer(view, geometry.textWidth, scale) : null;
   /*
    * A page's start inside a text block whose text changed since its gaps were drawn may no longer be at
    * a line's start: it would break the line it's in short, and the layout would keep it there. So such
@@ -682,6 +745,7 @@ export function layOut(
       const flowTop = top - origin - removed;
       let height = drawnHeight - shown.reduce((sum, g) => sum + g.bottom - g.top, 0);
       const block: Measured = { entry, el, height };
+      const own = notesWithin(notes, entry.pos, end);
       if (isTable(entry.node)) {
         const rows = measureRows(el, entry.node, y);
         if (rows) {
@@ -703,7 +767,25 @@ export function layOut(
       block.breakBefore = entry.breakBefore;
       flowBottom = flowTop + block.height;
       removed += drawnHeight - block.height;
-      heights.set(el, block.height);
+      if (own.length) {
+        const rows = block.rows?.heights;
+        block.notes = own.map(({ pos, node }): MeasuredNote => ({
+          pos,
+          lines: measureNote!(node),
+          at: () =>
+            rows ? middleOfRow(entry, rows, pos) : middleOf(view, pos, y) - top - above(pos),
+        }));
+      }
+      /** How much of the gaps drawn in a paragraph are above the reference at `pos`. */
+      const above = (pos: number) => {
+        if (!shown.length) return 0;
+        const at = middleOf(view, pos, y);
+        return shown.reduce((sum, g) => (g.bottom <= at ? sum + g.bottom - g.top : sum), 0);
+      };
+      heights.set(el, {
+        height: block.height,
+        notes: block.notes?.map((note) => note.lines) ?? [],
+      });
       measured[k] = block;
     }
     return measured[i];
@@ -718,10 +800,9 @@ export function layOut(
   };
 
   // A new page as a mark in the document.
-  const markOf = (page: LaidOutPage): PageMark | null => {
-    const { start: at, gap } = page;
+  const placeOf = ({ start: at, gap }: LaidOutPage): PageMark => {
     const block = measure(at.block);
-    if (!block) return null;
+    if (!block) return { pos: doc.content.size, kind: "end", gap };
     const { entry } = block;
     if (at.row !== undefined) {
       const pos = rowPos(entry, at.row);
@@ -733,6 +814,22 @@ export function layOut(
     if (at.within) return { pos: pos ?? entry.pos, kind: "within", gap };
     if (pos !== null) return { pos, kind: "line", gap, line: at.line };
     return { pos: entry.pos, kind: "block", gap };
+  };
+  const markOf = (page: LaidOutPage): PageMark => {
+    const mark = placeOf(page);
+    if (page.carried)
+      mark.carried = page.carried.map((c) => ({ pos: posOf(c.note), from: c.from }));
+    return mark;
+  };
+  const posOf = (note: PageNote) => (note as MeasuredNote).pos;
+  /** The notes at a page's foot, once the layout is past it. */
+  const withNotes = (mark: PageMark, page: LaidOutPage | undefined): PageMark => {
+    const { notes: _, ...rest } = mark;
+    if (!page?.notes?.length) return rest;
+    return {
+      ...rest,
+      notes: page.notes.map((part) => ({ pos: posOf(part.note), from: part.from, to: part.to })),
+    };
   };
 
   const marks: PageMark[] = [];
@@ -761,9 +858,17 @@ export function layOut(
     return -1;
   };
 
+  // The notes carried to the page it starts from, measured as the rest are.
+  const carried = (old[r]?.carried ?? []).flatMap((c): CarriedNote[] => {
+    const note = footnoteAt(view.state, c.pos);
+    if (!note || !measureNote) return [];
+    const carriedNote: MeasuredNote = { pos: c.pos, at: 0, lines: measureNote(note.node) };
+    return [{ note: carriedNote, from: c.from }];
+  });
   const { first: one = { textHeight: geometry.textHeight, gap: geometry.gap } } = geometry;
+  let laid: LaidOutPage[] = [];
   try {
-    paginate(
+    laid = paginate(
       (i) => measure(i),
       (page) => (page === 0 ? one.textHeight : geometry.textHeight),
       {
@@ -771,9 +876,10 @@ export function layOut(
         // The page it starts from: page 1 has its own height.
         page: r,
         ...(from ? { from } : {}),
+        ...(carried.length ? { carried } : {}),
         until: (page, index) => {
           if (index === 0) return false;
-          const mark = markOf(page) ?? { pos: doc.content.size, kind: "block" as const, gap: 0 };
+          const mark = markOf(page);
           marks.push(mark);
           while (then && mark.pos >= then.from) {
             to = Math.max(to, then.to);
@@ -801,8 +907,15 @@ export function layOut(
   }
 
   // What changes: the new pages, and the gaps of the old ones they replace.
-  const head = first ? [{ pos: start.pos, kind: "block" as const, gap: 0 }] : old.slice(0, r + 1);
   const ended = stop as { match: number } | { budget: true } | null;
+  // A page's notes are known once the next page starts: not yet those of the last page of a turn cut short,
+  // which keeps the ones drawn there now.
+  for (let i = 0; i < marks.length; i++) {
+    const cut = ended && "budget" in ended && i === marks.length - 1;
+    marks[i] = cut ? standIn(marks[i]!, old) : withNotes(marks[i]!, laid[i + 1]);
+  }
+  const top: PageMark = first ? { pos: start.pos, kind: "block", gap: 0 } : old[r]!;
+  const head = [...old.slice(0, first ? 0 : r), withNotes(top, laid[0])];
   let fresh: PageMark[];
   let pages: PageMark[];
   let bound: number;
@@ -830,9 +943,20 @@ export function layOut(
     .find(keep + 1, bound)
     .filter((d) => d.from > keep && d.from < bound);
   // A gap drawn again where it was, as tall, stays as it is: the page's DOM changes only where a page moved.
+  // Pages that start at one place (all but the last of them all note) have one gap, as tall as all of theirs.
   const added = new Map<string, Decoration>();
-  for (const mark of fresh)
-    for (const deco of gapsFor(view, mark, measured, entries)) added.set(sameGap(deco), deco);
+  let tall = 0;
+  fresh.forEach((mark, i) => {
+    const after = pages[head.length + i + 1];
+    tall += mark.gap;
+    if (after && after.pos === mark.pos && after.kind === mark.kind && mark.kind !== "within") {
+      // The last of them may be the old page the new ones met: its gap is drawn already.
+      return;
+    }
+    for (const deco of gapsFor(view, { ...mark, gap: tall }, measured, entries))
+      added.set(sameGap(deco), deco);
+    tall = 0;
+  });
   const dropped = doomed.filter((deco) => !added.delete(sameGap(deco)));
   return {
     pages,
@@ -844,31 +968,62 @@ export function layOut(
   };
 }
 
-/** Two pages that start at one place, after as tall a gap, the same header rows drawn above. */
+/** The middle of the reference at `pos`, as drawn (y). */
+function middleOf(view: EditorView, pos: number, y: (v: number) => number): number {
+  const ref = view.nodeDOM(pos);
+  if (!(ref instanceof HTMLElement)) return 0;
+  const box = ref.getBoundingClientRect();
+  return y((box.top + box.bottom) / 2);
+}
+
+/** The middle of the table row a reference is in, from the table's top. */
+function middleOfRow(table: Entry, rows: readonly number[], pos: number): number {
+  let top = 0;
+  for (let r = 0; r < rows.length; r++) {
+    if (r === rows.length - 1 || rowPos(table, r + 1) > pos) return top + rows[r]! / 2;
+    top += rows[r]!;
+  }
+  return top;
+}
+
+/** A page whose notes aren't laid out yet, with the notes drawn on the pages there now from its start on. */
+function standIn(page: PageMark, old: readonly PageMark[]): PageMark {
+  const next = old.find((p) => p.pos > page.pos);
+  const notes: NoteMark[] = [];
+  for (const { notes: drawn = [] } of old)
+    for (const part of drawn) {
+      const here = part.from === 0 && part.pos >= page.pos && (!next || part.pos < next.pos);
+      if (here || page.carried?.some((c) => c.pos === part.pos && c.from === part.from))
+        notes.push(part);
+    }
+  return notes.length ? { ...page, notes } : page;
+}
+
+const sameParts = <T extends { pos: number; from: number; to?: number }>(
+  a: readonly T[] = [],
+  b: readonly T[] = [],
+) =>
+  a.length === b.length &&
+  a.every((n, i) => n.pos === b[i]!.pos && n.from === b[i]!.from && n.to === b[i]!.to);
+
+/** Two pages that start at one place, after as tall a gap, the same header rows drawn above and notes to finish. */
 const samePage = (a: PageMark, b: PageMark) =>
   a.pos === b.pos &&
   a.kind === b.kind &&
   keyOf(a.gap) === keyOf(b.gap) &&
   a.line === b.line &&
-  a.header === b.header;
+  a.header === b.header &&
+  sameParts(a.carried, b.carried);
 
 function samePages(a: readonly PageMark[], b: readonly PageMark[]): boolean {
-  return a.length === b.length && a.every((p, i) => samePage(p, b[i]!));
+  return (
+    a.length === b.length &&
+    a.every((p, i) => samePage(p, b[i]!) && sameParts(p.notes, b[i]!.notes))
+  );
 }
 
 /** A gap widget's place and key: two with the same draw the same. */
 const sameGap = (deco: Decoration) => `${deco.from} ${(deco.spec as { key?: string }).key}`;
-
-/** Each line's bottom from the block's top, as paginate reads them: halfway to the next line's top. */
-function lineBottoms(boxes: Line[], blockTop: number, height: number): number[] | undefined {
-  if (boxes.length === 0) return undefined;
-  const bottoms: number[] = [];
-  for (let j = 0; j < boxes.length; j++) {
-    const b = j < boxes.length - 1 ? (boxes[j]!.bottom + boxes[j + 1]!.top) / 2 - blockTop : height;
-    bottoms.push(Math.min(height, Math.max(bottoms[j - 1] ?? 0, b)));
-  }
-  return bottoms;
-}
 
 /** A table's rows as drawn, the gap rows and repeated headers taken out. */
 function measureRows(
@@ -916,7 +1071,7 @@ function gapsFor(
   measured: Measured[],
   entries: Entry[],
 ): Decoration[] {
-  if (mark.kind === "within" || mark.gap <= 0) return [];
+  if (mark.kind === "within" || mark.kind === "end" || mark.gap <= 0) return [];
   if (mark.kind === "line") {
     return [
       Decoration.widget(mark.pos, () => gapBlock(mark.gap), {
@@ -983,6 +1138,7 @@ class PageLayoutView {
   private changed = -Infinity;
   private continuing = false;
   private readonly onFonts = () => {
+    forgetNoteLines();
     if (!this.view.isDestroyed)
       this.view.dispatch(this.view.state.tr.setMeta(pageLayoutKey, { relayout: true }));
   };

@@ -24,10 +24,16 @@ export const bold = (value: string): Run => text(value, ["bold"]);
 export const italic = (value: string): Run => text(value, ["italic"]);
 
 /** Text nodes can't be empty in Tiptap, so empty strings are dropped. */
-const runs = (items: (string | Run)[]): Run[] =>
+const runs = (items: (string | DocJSON)[]): DocJSON[] =>
   items.filter((r) => r !== "").map((r) => (typeof r === "string" ? text(r) : r));
 
-export function para(...items: (string | Run)[]): DocJSON {
+/** A footnote, where its reference stands in a paragraph's text (footnotes.ts): its own text in it. */
+export function footnote(...items: (string | DocJSON)[]): DocJSON {
+  const content = runs(items);
+  return content.length ? { type: "footnote", content } : { type: "footnote" };
+}
+
+export function para(...items: (string | DocJSON)[]): DocJSON {
   const content = runs(items);
   return content.length ? { type: "paragraph", content } : { type: "paragraph" };
 }

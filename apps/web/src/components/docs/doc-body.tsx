@@ -10,7 +10,6 @@ import { Color, FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-s
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
 import { clsx } from "clsx";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ChipDatePicker } from "./chip-date";
@@ -18,6 +17,7 @@ import { ChipMenu, ChipMenuStore } from "./chip-menu";
 import { runFromKeys, type DocUi } from "./commands";
 import { DocumentAttributes } from "./extensions/document";
 import { FindHighlight } from "./extensions/find-highlight";
+import { bodyKit, Footnote, MarksOutsideNotes, textOf } from "./extensions/footnote";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
 import { LastEscape } from "./extensions/last-escape";
 import { LineSpacingExtension } from "./extensions/line-spacing";
@@ -40,7 +40,7 @@ import { detectPlatform } from "./platform";
  * (indent, line spacing, Title and Subtitle), paint format, find's highlights, smart chips (@, with
  * its menu and a date chip's picker), page breaks, paste without formatting, legal numbering
  * (numbered lists by scheme and numbered headings, their labels computed, with the document's own
- * settings on its top node), paragraph styles drawn from CSS variables, tables, and the paged view's
+ * settings on its top node), paragraph styles drawn from CSS variables, tables, footnotes, and the paged view's
  * real pages (their gaps drawn as decorations). Keys come from the one shortcut table. This is the
  * only module that
  * makes an editor, and the editor loads it on its route alone (see doc-editor.tsx), so no other
@@ -51,13 +51,15 @@ const BLOCKS = ["paragraph", "heading"];
 
 /** What the text is made of, apart from what each editor sets for itself (its indents, its chips, its keys). */
 export const DOC_EXTENSIONS = [
-  StarterKit.configure({
+  bodyKit({
     heading: { levels: [1, 2, 3] },
     // A click in the text puts the caret there, as in Google Docs; links open from their own menu (Slice 2).
     link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
     // Numbered lists number by scheme, their labels computed (extensions/numbering.ts).
     orderedList: false,
   }),
+  Footnote,
+  MarksOutsideNotes,
   NumberedList,
   Numbering,
   DocumentAttributes,
@@ -73,7 +75,7 @@ export const DOC_EXTENSIONS = [
     // Tiptap's own view of an item leaves its data-type off; the page's checklist styles find items by it.
     HTMLAttributes: { "data-type": "taskItem" },
     // Each box is named by its item, so a screen reader says what's being checked.
-    a11y: { checkboxLabel: (node) => node.textContent || "Empty checklist item" },
+    a11y: { checkboxLabel: (node) => textOf(node, 0, node.content.size) || "Empty checklist item" },
   }),
   Subscript,
   Superscript,
