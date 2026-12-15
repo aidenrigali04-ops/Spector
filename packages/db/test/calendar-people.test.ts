@@ -278,7 +278,8 @@ describe("busy times and working hours", () => {
       const outsider = (await tx.query("select * from public.member_busy($1, $2::uuid[], $3, $4)", [firm, [SAM], ...range])).rows.length;
       return { rows: res.rows, columns: Object.keys(res.rows[0] ?? {}), outsider };
     });
-    expect(got.columns).toEqual(["member_id", "starts_at", "ends_at", "away"]);
+    // A series comes once with what it takes to work out its occurrences (calendar-recurrence.test.ts); still no title.
+    expect(got.columns).toEqual(["member_id", "starts_at", "ends_at", "away", "all_day", "start_date", "end_date", "time_zone", "recurrence", "skips", "answer", "answers"]);
     expect(got.rows.map((r) => [r.member_id, new Date(r.starts_at as string).toISOString()])).toEqual([
       [SAM, "2026-12-21T14:00:00.000Z"],
       [SAM, "2026-12-21T16:00:00.000Z"],
