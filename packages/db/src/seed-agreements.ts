@@ -407,7 +407,26 @@ async function seedOne(q: Queryable, a: SeedAgreement, bodies: Map<string, strin
       [FIRM, approver, a.matter ? "matter" : "client", a.matter ?? a.client, a.id, by, ago(asked)],
     );
   }
-  if (a.status === "expired") await event("expired", new Date(now + (a.expiresIn ?? 0) * 3600_000).toISOString(), null);
+  const expiredAt = a.status === "expired" ? new Date(now + (a.expiresIn ?? 0) * 3600_000).toISOString() : null;
+  if (expiredAt) await event("expired", expiredAt, null);
+  // Its owner is told how it ended, as private.agreement_outcome tells them (not by their own signature).
+  const refused = a.recipients.find((r) => r.status === "declined");
+  if (expiredAt || refused) {
+    await q.query(
+      `insert into public.notifications (workspace_id, user_id, kind, object, record_id, agreement_id, detail, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        FIRM,
+        a.owner,
+        refused ? "agreement_declined" : "agreement_expired",
+        a.matter ? "matter" : "client",
+        a.matter ?? a.client,
+        a.id,
+        refused?.who.name ?? null,
+        refused ? ago(refused.done) : expiredAt,
+      ],
+    );
+  }
 }
 
 /** "Marcus Hale" → "MH": initials as a signer would type them. */

@@ -43,6 +43,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     stage: null,
     agreement: null,
     approval: null,
+    ending: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -366,5 +367,43 @@ describe("an approval to send", () => {
     expect(noticeText(approval("approved"))).toBe("approved Engagement letter: it can be sent");
     expect(noticeText(approval("changes"))).toBe("asked for changes to Engagement letter");
     expect(noticeText(approval("asked", 3))).toBe("asked you to approve 3 agreements");
+  });
+});
+
+describe("how an agreement ended", () => {
+  const ended = (kind: Notice["kind"], ending: Partial<NonNullable<Notice["ending"]>> = {}, count = 1) =>
+    notice({
+      actor: "",
+      actorName: "Former member",
+      kind,
+      count,
+      ending: { title: "Engagement letter", by: "Ada Moss", approver: false, reason: null, ...ending },
+      href: "/agreements/a1",
+    });
+  const reads = (n: Notice) => `${noticeBy(n)} ${noticeText(n)}`;
+
+  it("says who signed last or declined, as a signer or an approver", () => {
+    expect(reads(ended("agreement_signed"))).toBe("Ada Moss signed Engagement letter. Everyone has signed");
+    expect(reads(ended("agreement_signed", { approver: true }))).toBe("Ada Moss approved Engagement letter. Everyone has signed");
+    expect(reads(ended("agreement_declined"))).toBe("Ada Moss declined to sign Engagement letter");
+    expect(reads(ended("agreement_declined", { approver: true }))).toBe("Ada Moss declined to approve Engagement letter");
+  });
+
+  it("an expiry is from no one, and several read as one", () => {
+    expect(noticeText(ended("agreement_expired", { by: null }))).toBe("Expired before everyone signed: Engagement letter");
+    expect(noticeText(ended("agreement_expired", { by: null }, 3))).toBe("3 agreements expired before everyone signed");
+  });
+
+  it("the panel quotes the reason someone declined, and names no one for an expiry", async () => {
+    reminders = [ended("agreement_declined", { reason: "The fee is higher than we agreed." }), ended("agreement_expired", { by: null })];
+    await render();
+    await click(row());
+    await settle();
+    const [declined, expired] = [...document.querySelectorAll("a[data-notice]")];
+    expect(declined!.textContent).toContain("Ada Moss declined to sign Engagement letter");
+    expect(declined!.textContent).toContain("“The fee is higher than we agreed.”");
+    expect(expired!.textContent).toContain("Expired before everyone signed: Engagement letter");
+    expect(expired!.textContent).toContain("Bellhaven contract dispute");
+    expect(expired!.textContent).not.toContain("Former member");
   });
 });
