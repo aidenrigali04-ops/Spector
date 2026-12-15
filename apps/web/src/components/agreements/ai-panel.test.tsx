@@ -1,0 +1,256 @@
+// @vitest-environment jsdom
+import { signingSteps, type SendTodo } from "@spector/core/agreements";
+import { act, type ComponentProps } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/*
+ * Spector beside an agreement: what it says from the record, what a question carries, and what's left when the
+ * firm's chat is off. Opening it, ⌘J and the address are the page's (agreement-page.test.tsx).
+ */
+
+const send = vi.fn<(ask: { text: string; matterId: string | null; document: { name: string; text: string } }) => Promise<boolean>>(async () => true);
+const started = vi.fn();
+const retry = vi.fn();
+let chat = { turns: [] as object[], busy: false };
+vi.mock("@/lib/use-chat", () => ({
+  StartChatError: class extends Error {},
+  startChat: started,
+  useChat: () => ({ ...chat, send, retry, swap: vi.fn(), stop: vi.fn() }),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("../chat/chat-thread", () => ({ ChatTurn: ({ turn, onRetry }: { turn: { question: string }; onRetry: () => void }) => (
+    <p data-testid="turn">
+      {turn.question} <button onClick={onRetry}>Try again</button>
+    </p>
+  ), startCheckFrom: vi.fn() }));
+
+const { default: AiPanel, ASKING_OFF_COPY, ASK_LABEL } = await import("./ai-panel");
+const { TooltipProvider } = await import("../ui");
+type Props = ComponentProps<typeof AiPanel>;
+
+const NOW = "2026-12-14T15:00:00Z";
+const marcus = { id: "marcus", name: "Marcus Hale", email: "marcus@example.com", role: "signer", status: "pending", role_key: "client", signing_order: 1, viewed_at: null, completed_at: null, in_app: false };
+const agreement = (over: object = {}) =>
+  ({
+    id: "a1",
+    title: "Engagement letter",
+    status: "draft",
+    client_id: "c1",
+    client_name: "Bellhaven Marine Supply",
+    matter_id: "m1",
+    matter_title: "Harbor lease",
+    owner_id: "u-dana",
+    owner_name: "Dana Okafor",
+    template_name: "Engagement letter",
+    signing_order: true,
+    sent_at: null,
+    expires_at: null,
+    completed_at: null,
+    voided_at: null,
+    content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "We act for you in the lease." }] }] },
+    variables: {},
+    fields: [],
+    recipients: [marcus],
+    me: null,
+    approval: { status: null, approver_id: null, approver_name: null, requested_at: null, decided_at: null, current: false, approver_can_decide: false },
+    events: [{ id: "e1", kind: "created", at: "2026-12-14T13:00:00Z", actor_label: "Dana Okafor", details: {}, ip: null }],
+    outbox: [],
+    ...over,
+  }) as unknown as Props["agreement"];
+
+const onFix = vi.fn();
+const onPass = vi.fn();
+const onClose = vi.fn();
+let root: Root;
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  chat = { turns: [], busy: false };
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.innerHTML = "";
+});
+
+const show = (over: Partial<Props> = {}) => {
+  const a = over.agreement ?? agreement();
+  const steps = signingSteps({ ...a, unready: (over.todos ?? []).length > 0 }, { id: "u-dana" }, new Date(NOW), "America/New_York");
+  act(() =>
+    root.render(
+      <TooltipProvider>
+        <AiPanel agreement={a} steps={steps} todos={[]} timeZone="America/New_York" now={NOW} chatOn asked={1} modal={false} hidden={false} toPassOn={0} onFix={onFix} onPass={onPass} onClose={onClose} {...over} />
+      </TooltipProvider>,
+    ),
+  );
+};
+const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === text || b.getAttribute("aria-label") === text)!;
+const stands = () => document.querySelector("[aria-label='Where it stands']")!;
+const box = () => document.querySelector<HTMLTextAreaElement>("textarea")!;
+const type = (text: string) =>
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box(), text);
+    box().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const press = (on: Element, init: KeyboardEventInit) => act(async () => void on.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
+
+describe("Spector beside an agreement", () => {
+  it("says who made it and the step it's on", () => {
+    show();
+    expect(document.querySelector("aside")!.textContent).toContain("Dana Okafor made it from Engagement letter · 2h ago");
+    expect(stands().textContent).toMatch(/^Step 1 of \d · Draft/);
+  });
+
+  it("lists what's left before it can be sent, each with where it's put right", () => {
+    const todos: SendTodo[] = [
+      { problem: "Add someone who signs.", fix: "recipients" },
+      { problem: "Fee.HourlyRate is empty.", fix: "variables", variable: "Fee.HourlyRate" },
+    ];
+    show({ todos });
+    expect(stands().textContent).toContain("2 things are left before it can be sent:");
+    expect(stands().textContent).toContain("Hourly rate is empty. Fill it in");
+    act(() => button("Fill it in").click());
+    expect(onFix).toHaveBeenCalledWith(todos[1]);
+    show({ todos: Array.from({ length: 9 }, (_, i) => ({ problem: `Value ${i} is empty.`, fix: "variables" as const })) });
+    expect(stands().querySelectorAll("li")).toHaveLength(7);
+    expect(stands().textContent).toContain("and 3 more");
+  });
+
+  it("counts the approval it waits for, so filling in the rest never looks like enough", async () => {
+    const todos: SendTodo[] = [{ problem: "Fee.Retainer is empty.", fix: "variables", variable: "Fee.Retainer" }];
+    const approval = { status: "pending", approver_id: "u-priya", approver_name: "Priya Natarajan", requested_at: NOW, decided_at: null, current: true, approver_can_decide: true, mine: false };
+    show({ todos, agreement: agreement({ approval }) });
+    expect(stands().textContent).toContain("2 things are left before it can be sent:");
+    expect([...stands().querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Retainer is empty. Fill it in", "Waiting for Priya Natarajan to approve it."]);
+    await act(async () => button("Is anything missing from it?").click());
+    expect(send.mock.calls[0]![0].document.text).toContain("Before it can be sent:\n- Fee.Retainer is empty.\n- Waiting for Priya Natarajan to approve it.");
+    show({ todos, agreement: agreement({ approval: { ...approval, status: "changes" } }) });
+    expect(stands().textContent).toContain("Priya Natarajan asked for changes.");
+    // Their own approval comes after the rest: what changes once it's approved has to be approved again.
+    show({ todos, agreement: agreement({ approval: { ...approval, mine: true } }) });
+    expect([...stands().querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Retainer is empty. Fill it in", "Then it needs your approval."]);
+    // Nothing else left: its step says it.
+    show({ agreement: agreement({ approval }) });
+    expect(stands().querySelector("li")).toBeNull();
+    expect(stands().textContent).toMatch(/^Step \d of \d/);
+  });
+
+  it("offers the links that wait to be passed on", () => {
+    show({ toPassOn: 2 });
+    expect(stands().textContent).toContain("2 links wait for you to pass on.");
+    act(() => button("Pass them on").click());
+    expect(onPass).toHaveBeenCalledOnce();
+  });
+
+  it("asks with the agreement as it reads now, under its matter, and empties the box", async () => {
+    show();
+    expect(document.activeElement).toBe(box());
+    type("  Is anything missing?  ");
+    await press(box(), { key: "Enter", shiftKey: true });
+    expect(send).not.toHaveBeenCalled();
+    await press(box(), { key: "Enter" });
+    expect(send).toHaveBeenCalledOnce();
+    const ask = send.mock.calls[0]![0];
+    expect(ask).toMatchObject({ text: "Is anything missing?", matterId: "m1", document: { name: "Engagement letter" } });
+    expect(ask.document.text).toContain("We act for you in the lease.");
+    expect(ask.document.text).not.toContain("marcus@example.com");
+    expect(box().value).toBe("");
+  });
+
+  it("suggests questions until one is asked, and waits while one is answered", async () => {
+    show();
+    await act(async () => button("What could the client object to?").click());
+    expect(send.mock.calls[0]![0].text).toBe("What could the client object to?");
+    chat = { turns: [{ id: "t1", question: "What could the client object to?", reply: { kind: "none" } }], busy: true };
+    show();
+    expect(document.querySelectorAll("[data-testid=turn]")).toHaveLength(1);
+    expect(button("What could the client object to?")).toBeUndefined();
+    expect(button("Stop answering")).toBeDefined();
+    type("And this?");
+    await press(box(), { key: "Enter" });
+    expect(send).toHaveBeenCalledOnce();
+    expect(box().value).toBe("And this?");
+  });
+
+  it("leaves a half-typed question alone when a suggestion is picked", async () => {
+    show();
+    type("What about the ret");
+    await act(async () => button("Explain this in plain words").click());
+    expect(send).toHaveBeenCalledOnce();
+    expect(box().value).toBe("What about the ret");
+  });
+
+  it("tries again with the agreement as it reads now", () => {
+    chat = { turns: [{ id: "t1", question: "Is anything missing?", reply: { kind: "error" } }], busy: false };
+    show();
+    show({ agreement: agreement({ content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "We act for you in the sale." }] }] } }) });
+    act(() => button("Try again").click());
+    expect(retry).toHaveBeenCalledWith("t1", { name: "Engagement letter", text: expect.stringContaining("in the sale") });
+  });
+
+  it("keeps the keyboard in it when the button it was on goes", async () => {
+    for (const modal of [false, true]) {
+      chat = { turns: [], busy: false };
+      show({ modal });
+      const picked = button("How does it end?") ?? button("Is anything missing from it?");
+      act(() => picked.focus());
+      await act(async () => picked.click());
+      chat = { turns: [{ id: "t1", question: "Is anything missing from it?", reply: { kind: "none" } }], busy: true };
+      show({ modal });
+      expect(picked.isConnected).toBe(false);
+      expect(document.activeElement).toBe(modal ? document.querySelector("[role=dialog]") : box());
+    }
+    // Never taken from the page: a click there, then an answer arrives.
+    const outside = document.body.appendChild(document.createElement("button"));
+    act(() => outside.focus());
+    outside.remove();
+    chat = { ...chat, busy: false };
+    show();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("takes the keyboard when it covers the page, however it was opened, and leaves it alone beside one", () => {
+    show({ asked: 0 });
+    expect(document.activeElement).toBe(document.body);
+    show({ asked: 0, modal: true });
+    expect(document.activeElement).toBe(document.querySelector("[role=dialog]"));
+  });
+
+  it("still says where it stands when the firm's chat is off, and that questions aren't open", () => {
+    show({ chatOn: false });
+    expect(stands().textContent).toContain("Draft");
+    expect(document.querySelector("textarea")).toBeNull();
+    expect(document.querySelector("aside")!.textContent).toContain(ASKING_OFF_COPY);
+    expect(button("Is anything missing from it?")).toBeUndefined();
+  });
+
+  it("closes on Escape, and over the page on a phone keeps Tab inside", async () => {
+    show({ modal: true });
+    const panel = document.querySelector("[role=dialog]")!;
+    expect(panel.getAttribute("aria-modal")).toBe("true");
+    // Not the box: a phone's keyboard would cover what it says.
+    expect(document.activeElement).toBe(panel);
+    type("x");
+    button("Send").focus();
+    await press(button("Send"), { key: "Tab" });
+    expect(document.activeElement).toBe(button("Close Spector"));
+    await press(button("Close Spector"), { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(button("Send"));
+    await press(box(), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("is named for what it's on", () => {
+    show();
+    expect(box().getAttribute("aria-label")).toBe(ASK_LABEL);
+    expect(document.getElementById(document.querySelector("aside")!.getAttribute("aria-labelledby")!)!.textContent).toBe("Spector on this agreement");
+  });
+});

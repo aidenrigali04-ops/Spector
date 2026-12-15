@@ -10,6 +10,16 @@ export const MAX_BODY_BYTES = 512_000;
 /** A party's key, as a template names it ("client", "party_a", "firm"). */
 export const ROLE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
 
+/** A party made for a signer who isn't one the text names: "signer_3". They're called by their name, never by it. */
+export const isOwnParty = (role: string) => /^signer_\d+$/.test(role);
+
+/** The next one, given the parties already signed for. The same signer taken off and added again gets theirs back. */
+export function ownParty(taken: readonly string[]): string {
+  let n = taken.filter((role) => !isOwnParty(role)).length + 1;
+  while (taken.includes(`signer_${n}`)) n += 1;
+  return `signer_${n}`;
+}
+
 const FIELD_ID = /^[a-z0-9][a-z0-9_-]{0,79}$/;
 const BLOCKS = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem"]);
 const MARKS = new Set(["bold", "italic", "underline"]);

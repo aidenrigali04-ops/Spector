@@ -651,7 +651,7 @@ const stampDay = (at: string, timeZone: string) =>
 /** The page's shape while the agreement loads: the letter, and its panel beside or under it. */
 export function SigningPageSkeleton() {
   return (
-    <div aria-busy aria-label="Loading the agreement" className="flex flex-1 flex-col">
+    <div role="status" aria-busy aria-label="Loading the agreement" className="flex flex-1 flex-col">
       <div className="flex h-14 flex-col justify-center gap-1.5 border-b border-line bg-paper px-4 lg:px-5">
         <Skeleton className="h-4 w-40" />
         <Skeleton className="h-3 w-56" />

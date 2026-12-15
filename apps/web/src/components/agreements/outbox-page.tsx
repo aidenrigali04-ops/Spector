@@ -51,7 +51,7 @@ export function OutboxPage({ messages, all, timeZone }: { messages: OutboxMessag
 
 export function OutboxPageSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-[960px] px-4 pt-4 md:px-8" aria-busy aria-label="Loading the outbox">
+    <div className="mx-auto w-full max-w-[960px] px-4 pt-4 md:px-8" role="status" aria-busy aria-label="Loading the outbox">
       <Skeleton className="h-7 w-32" />
       <Skeleton className="mt-6 h-16 w-full" />
       <Skeleton className="mt-2 h-16 w-full" />

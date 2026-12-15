@@ -571,7 +571,7 @@ function SaveState({ status }: { status: BodySaveStatus }) {
 
 function BodyLoading() {
   return (
-    <div aria-busy aria-label="Loading the editor" className="flex flex-col gap-3">
+    <div role="status" aria-busy aria-label="Loading the editor" className="flex flex-col gap-3">
       <Skeleton className="h-7 w-1/2" />
       <Skeleton className="h-4 w-full" />
       <Skeleton className="h-4 w-5/6" />
@@ -581,7 +581,7 @@ function BodyLoading() {
 
 export function TemplateViewSkeleton() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col" aria-busy aria-label="Loading the template">
+    <div className="flex min-h-0 flex-1 flex-col" role="status" aria-busy aria-label="Loading the template">
       <div className="border-b border-line px-6 py-3">
         <Skeleton className="h-6 w-64" />
       </div>

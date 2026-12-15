@@ -285,7 +285,7 @@ function copiesLabel(state: StepState, waiting: number, outside: number): string
 }
 
 /** Which step an agreement is on, from 1: where it is or ended, else the last (all of them are done). */
-export function stepNow(steps: SigningStep[]): number {
+export function stepNow(steps: readonly SigningStep[]): number {
   const i = steps.findIndex((s) => s.state === "current" || s.state === "stopped");
   return i >= 0 ? i + 1 : steps.length;
 }
