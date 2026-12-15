@@ -17,7 +17,7 @@ import {
   type StructuredModel,
   recordExcerpts,
 } from "@spector/brain";
-import { RunMode, type ChatEvent, type RecallSource } from "@spector/core";
+import { ChatFocus, RunMode, type ChatEvent, type RecallSource } from "@spector/core";
 import {
   addMemory,
   addMessage,
@@ -158,6 +158,8 @@ const TurnBody = z
     retry: z.boolean().optional(),
     /** Chats picked with @ (chat recall): their ids, used as given. */
     recall: z.array(z.string().uuid()).max(RECALL_PICK_MAX).optional(),
+    /** What the member chose the turn to be (the composer's Research or Strategy). */
+    focus: ChatFocus.optional(),
   })
   .strict();
 
@@ -171,6 +173,8 @@ export interface Turn {
   retry: boolean;
   /** Chats picked with @ (chat recall), at most RECALL_PICK_MAX; absent when none. */
   recall?: string[];
+  /** Research or Strategy, as the member chose it; absent for a plain question. */
+  focus?: ChatFocus;
 }
 
 export type ParsedTurn = { ok: true; turn: Turn } | { ok: false; status: number; message: string };
@@ -183,7 +187,7 @@ function turnFrom(body: unknown): ParsedTurn {
   if (!parsed.success) {
     return fail(400, parsed.error.issues.some((i) => i.message === EMPTY_QUESTION_COPY) ? EMPTY_QUESTION_COPY : BAD_REQUEST_COPY);
   }
-  const { text, mode, slash, document, keepDocument, retry, recall } = parsed.data;
+  const { text, mode, slash, document, keepDocument, retry, recall, focus } = parsed.data;
   // Up to 4 MB, as checks: the question and the document together.
   if (bytes(text) + (document ? bytes(document.text) : 0) > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
   return {
@@ -196,8 +200,18 @@ function turnFrom(body: unknown): ParsedTurn {
       keepDocument: !document && keepDocument === true,
       retry: retry === true,
       ...(recall && recall.length > 0 ? { recall: [...new Set(recall)] } : {}),
+      ...(focus ? { focus } : {}),
     },
   };
+}
+
+/** A form field holding JSON; null when it doesn't (which the turn's schema then refuses). */
+function jsonOrNull(value: FormDataEntryValue | null): unknown {
+  try {
+    return typeof value === "string" ? JSON.parse(value) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -226,6 +240,7 @@ export async function parseTurnRequest(
       ...(form.get("slash") ? { slash: form.get("slash") } : {}),
       ...(form.get("retry") === "true" ? { retry: true } : {}),
       ...(form.getAll("recall").length > 0 ? { recall: form.getAll("recall") } : {}),
+      ...(form.get("focus") ? { focus: jsonOrNull(form.get("focus")) } : {}),
     };
     if (!(file instanceof Blob)) return turnFrom(fields);
     if (file.size > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
@@ -608,6 +623,7 @@ export async function* runTurn(opts: {
         messageId: "pending",
         ...(opts.documentGone ? { documentGone: true } : {}),
         ...(turn.recall && turn.recall.length > 0 ? { recallPick: turn.recall } : {}),
+        ...(turn.focus ? { focus: turn.focus } : {}),
       },
       {
         model,

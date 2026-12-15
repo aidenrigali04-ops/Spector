@@ -4,6 +4,7 @@ export * from "./legal";
 export * from "./events";
 export * from "./spector-models";
 export * from "./modes";
+export * from "./focus";
 export * from "./run-view";
 export * from "./infer";
 export * from "./diff";

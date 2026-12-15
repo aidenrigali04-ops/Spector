@@ -1,3 +1,4 @@
+import { STRATEGY_STAGE_LABELS, type ChatFocus } from "@spector/core";
 import { escapeAttr, escapeText } from "../citecheck/prompts/escape";
 import { jurisdictionTag, type SystemLayer } from "../prompt";
 import type { UserBlock } from "../providers/types";
@@ -9,7 +10,7 @@ export const ROUTE_PROMPT_VERSION = "2026-12-09.2";
  * Bump on any change to ANSWER_PLAYBOOK, GENERAL_PLAYBOOK, either preferences layer or either answer turn, and add
  * a line to VERSIONS.md.
  */
-export const ANSWER_PROMPT_VERSION = "2026-12-13.1";
+export const ANSWER_PROMPT_VERSION = "2026-12-14.1";
 
 /** Every tag that wraps data. Text inside any of them is escaped so it cannot open or close one. */
 export const WRAPPED_TAGS = [
@@ -210,6 +211,20 @@ export function todayIn(timezone: string | null, now: Date = new Date()): string
  */
 const todayBlock = (today: string) => `<today>${today}</today>`;
 
+/**
+ * What the member chose the answer to be (the composer's Research or Strategy), in code's own words: it is written
+ * outside the data tags, so every value in it is a fixed choice, never typed text. A research jurisdiction isn't
+ * repeated here: it is the turn's jurisdiction (`converse`).
+ */
+export function focusRequest(focus: ChatFocus): string {
+  if (focus.kind === "research") {
+    return "The member chose Research: go deeper than a quick answer. Give the rule and the authority it comes from, the authority that cuts the other way, what is unsettled, and what to check next.";
+  }
+  const acting = focus.side ? ` They act for the ${focus.side}.` : "";
+  const stage = focus.stage ? ` Where the matter is: ${STRATEGY_STAGE_LABELS[focus.stage].toLowerCase()}.` : "";
+  return `The member chose Strategy: give the realistic options, the main risk of each, the one you would take and why, and the next moves in order.${acting}${stage}`;
+}
+
 /** The router's turn: document names (never their text), the jurisdiction, recent turns and the question. */
 export function routeUserTurn(question: string, ctx: ConversationContext): string {
   return [
@@ -282,6 +297,7 @@ export function answerUserTurn(question: string, ctx: ConversationContext, today
   volatile.push(historyBlock(ctx.history, HISTORY_TURNS));
   volatile.push(todayBlock(today));
   volatile.push(questionBlock(question));
+  if (ctx.focus) volatile.push(focusRequest(ctx.focus));
   volatile.push("Answer the question in the fixed order, naming one source for every point.");
   return joinText([
     ...ctx.documents.flatMap(documentBlocks),
@@ -339,6 +355,8 @@ export function generalUserTurn(question: string, ctx: ConversationContext, toda
   parts.push(historyBlock({ summary: null, turns: own }, HISTORY_TURNS));
   parts.push(todayBlock(today));
   parts.push(questionBlock(question));
+  // A continued answer is asked for the same thing as its start.
+  if (ctx.focus) parts.push(focusRequest(ctx.focus));
   if (partial === undefined) parts.push("Answer the question.");
   else {
     parts.push(`<partial_answer>\n${text(partial)}\n</partial_answer>`);

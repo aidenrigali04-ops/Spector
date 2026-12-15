@@ -12,6 +12,7 @@ import {
   type Answer,
   type ChatAnswer,
   type ChatEvent,
+  type ChatFocus,
   type FactProposal,
   type GeneralAnswer,
   type RecallRequest,
@@ -46,6 +47,17 @@ export interface TurnInput {
   documentGone?: boolean;
   /** Chats the member picked with @ (chat recall), at most RECALL_PICK_MAX: used as given, with no search. */
   recallPick?: string[];
+  /** What the member chose this turn to be (Research or Strategy); none for a plain question. */
+  focus?: ChatFocus | null;
+}
+
+/**
+ * The turn's context with the member's choice on it. A research jurisdiction takes the place of the matter's or the
+ * member's default for this turn, so the router doesn't ask for one and the answer treats that law as binding.
+ */
+function withFocus(ctx: ConversationContext, focus: ChatFocus | null | undefined): ConversationContext {
+  if (!focus) return ctx;
+  return { ...ctx, focus, ...(focus.kind === "research" && focus.jurisdiction ? { jurisdiction: focus.jurisdiction } : {}) };
 }
 
 /** The most chats a turn may pick with @. */
@@ -509,7 +521,7 @@ async function newFacts(
  */
 export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGenerator<ChatEvent> {
   const { text, slash, mode, messageId } = input;
-  let ctx = input.ctx;
+  let ctx = withFocus(input.ctx, input.focus);
   const picked = (input.recallPick ?? []).slice(0, RECALL_PICK_MAX);
   const stop = new AbortController();
   const signal = deps.signal ? AbortSignal.any([deps.signal, stop.signal]) : stop.signal;

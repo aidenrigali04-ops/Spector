@@ -34,13 +34,14 @@ export function postTurn(
     form.set("mode", ask.mode);
     if (retry) form.set("retry", "true");
     for (const id of ask.recall ?? []) form.append("recall", id);
+    if (ask.focus) form.set("focus", JSON.stringify(ask.focus));
     form.set("file", doc.file, doc.name);
     return fetchImpl(url, { method: "POST", body: form, signal });
   }
   // A kept document (the chat's stored one, after a reload) goes as a flag: the server attaches it by its file.
   const document = doc && "kept" in doc ? { keepDocument: true } : doc ? { document: { name: doc.name, text: doc.text } } : {};
   const recall = ask.recall && ask.recall.length > 0 ? { recall: ask.recall } : {};
-  const body = { text: ask.text, mode: ask.mode, ...document, ...(retry ? { retry: true } : {}), ...recall };
+  const body = { text: ask.text, mode: ask.mode, ...document, ...(retry ? { retry: true } : {}), ...recall, ...(ask.focus ? { focus: ask.focus } : {}) };
   return fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
 }
 

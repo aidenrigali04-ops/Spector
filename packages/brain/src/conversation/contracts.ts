@@ -1,4 +1,4 @@
-import type { RecallSource } from "@spector/core";
+import type { ChatFocus, RecallSource } from "@spector/core";
 import type { RecordExcerpt } from "./records";
 
 /**
@@ -42,6 +42,11 @@ export interface ConversationContext {
    * instructions. Absent or empty: none (an unfiled chat, or nothing matched).
    */
   records?: RecordExcerpt[];
+  /**
+   * What the member chose this turn to be (the composer's Research or Strategy), as fixed choices: the composer and
+   * the general answer are asked for it in code's words (`focusRequest`). Absent or null: a plain question.
+   */
+  focus?: ChatFocus | null;
 }
 
 /** A context with nothing in it: no document, no matter, default preferences. */
