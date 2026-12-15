@@ -323,6 +323,31 @@ describe("/remember (C6)", () => {
   });
 });
 
+describe("/send-for-signature", () => {
+  const options = () =>
+    [...document.querySelectorAll('[role="listbox"] [role="option"]')].map((o) => o.textContent);
+
+  it("isn't offered in a chat that can't open an agreement", () => {
+    mount({ chat: { onAsk: vi.fn(async () => true), remember: true } });
+    type("/send");
+    expect(field().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("picked, it opens a new agreement, clears the input and sends nothing to the chat", async () => {
+    const onAsk = vi.fn(async () => true);
+    const onStartAgreement = vi.fn();
+    mount({ chat: { onAsk, remember: true, reads: true, onStartAgreement } });
+    type("/sign");
+    expect(options()).toEqual(["/send-for-signatureStart an agreement to send for signature"]);
+    press("Enter");
+    await flush();
+    expect(onStartAgreement).toHaveBeenCalledTimes(1);
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(field().value).toBe("");
+    expect(field().getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
 describe("sending", () => {
   it("Enter sends and Shift+Enter doesn't", async () => {
     const { onStart } = mount();

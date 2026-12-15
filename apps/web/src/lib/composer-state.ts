@@ -45,18 +45,23 @@ export interface SlashCommand {
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { id: "cite-check", name: "/cite-check", description: "Check the citations in this draft" },
   { id: "remember", name: "/remember", description: "Remember this for later answers" },
+  { id: "send-for-signature", name: "/send-for-signature", description: "Start an agreement to send for signature" },
 ];
 
 /** Commands that do something yet; the menu offers only these ("only what works is shown"). */
 const WIRED_COMMANDS: ReadonlySet<string> = new Set(["cite-check"]);
 /** Offered only where it works: a signed-in member's chat (C6). */
 const MEMBER_CHAT_COMMANDS: ReadonlySet<string> = new Set(["remember"]);
+/** Offered only where an agreement can be started from: a member's chat that opens the New agreement dialog. */
+const AGREEMENT_COMMANDS: ReadonlySet<string> = new Set(["send-for-signature"]);
 
 const SLASH_QUERY = /^\/(\S*)$/;
 
 export interface SlashOptions {
   /** `/remember` works here (a member's chat). Default false. */
   remember?: boolean;
+  /** `/send-for-signature` works here (a member's chat that can open a new agreement). Default false. */
+  agreements?: boolean;
 }
 
 /** The commands matching the input, when the input is a slash command being typed; else none. */
@@ -64,7 +69,10 @@ export function slashMatches(input: string, opts: SlashOptions = {}): SlashComma
   const query = SLASH_QUERY.exec(input)?.[1];
   if (query === undefined) return [];
   const q = query.toLowerCase();
-  const offered = (c: SlashCommand) => WIRED_COMMANDS.has(c.id) || (opts.remember === true && MEMBER_CHAT_COMMANDS.has(c.id));
+  const offered = (c: SlashCommand) =>
+    WIRED_COMMANDS.has(c.id) ||
+    (opts.remember === true && MEMBER_CHAT_COMMANDS.has(c.id)) ||
+    (opts.agreements === true && AGREEMENT_COMMANDS.has(c.id));
   return SLASH_COMMANDS.filter(offered).filter(
     (c) => c.id.startsWith(q) || c.description.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)),
   );
@@ -144,6 +152,8 @@ export interface ComposerState {
   nextId: number;
   /** The slash menu offers `/remember` (a member's chat). */
   remember: boolean;
+  /** The slash menu offers `/send-for-signature` (a member's chat that can open a new agreement). */
+  agreements: boolean;
 }
 
 export const INITIAL_COMPOSER: ComposerState = {
@@ -157,6 +167,7 @@ export const INITIAL_COMPOSER: ComposerState = {
   announcement: null,
   nextId: 1,
   remember: false,
+  agreements: false,
 };
 
 /**

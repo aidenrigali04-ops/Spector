@@ -48,6 +48,7 @@ they were built in; the inventory above groups features by PandaDoc's screens, s
 | 7 | `agreements/slice7-in-clients` | Signed agreements on the Clients timeline, an Agreements card on client and matter records, a matter filter | 20261224002500 |
 | 8 | `agreements/slice8-reports` | Reports: sent, viewed, signed, time to sign, value, by owner and template; `agreement_report` | none |
 | 9 | `agreements/slice9-bulk-send` | Bulk send: one template to several clients; `create_agreements_for_clients` | none |
+| 10 | `agreements/slice10-chat-command` | `/send-for-signature` in a member's chat opens New agreement, filed under the chat's client and matter | none |
 
 **Whose turn it is** has one rule, `private.agreement_can_act`: the agreement is open and not past its
 expiry, the person signs or approves, their link is open, and no one ahead of them in signing order is
@@ -55,10 +56,14 @@ still to sign. The agreement page, the list's "Your turn", the notifications, th
 all read it, and a trigger refuses to open anyone's link out of turn.
 
 **Not built yet, and why:**
-- Chat pieces that need the live model: agreement chips in answers, approval cards, `/send-for-signature`
-  wired to the brain. The actions are ready for it; nothing here calls a model.
+- Chat pieces that need the live model: agreement chips in answers, approval cards, and the model drafting
+  from `/send-for-signature` (today the command opens the New agreement dialog; nothing here calls a model).
+  The actions are ready for it.
 - Fee tables and a retainer request on the envelope (waits on M5 Invoicing's payments).
 - Forms (a public link anyone fills and signs).
+- Dropdown choices: the `dropdown` field exists but is typed like a text line. Choices want a `choices` attribute
+  on the field (body.ts, fields.ts, the editor's node and its field settings, markup), a select on the signing
+  page, and `public.agreement_sign` (only in 20261224002100) refusing a value that isn't one of them.
 - Email delivery: links go through the outbox, Copy link and mailto until an email service is added.
 - Binding an in-app signing link to the signed-in member: today the link is a bearer token, masked from
   colleagues in the outbox.
