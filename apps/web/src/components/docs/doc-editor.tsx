@@ -37,7 +37,7 @@ import { DOC_COMMAND_EVENT, runCommand, type DocUi } from "./commands";
 import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
-import { GoneNotice, KeptNotice, RemovedNotice, StaleNotice } from "./doc-notices";
+import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } from "./doc-notices";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
 import {
   DESK_PADDING,
@@ -50,7 +50,7 @@ import {
 import { DocRuler } from "./doc-ruler";
 import { savesFor, savingStopped, type Snapshot } from "./doc-saves";
 import { DocTitleBar, type DocFiling, type LeaseNote } from "./doc-title-bar";
-import { replaceDocument } from "./extensions/document";
+import { canShow, replaceDocument } from "./extensions/document";
 import { endFind } from "./extensions/find-highlight";
 import { pageLayoutOf } from "./extensions/page-layout";
 import type { DocFiling as Filing } from "./filing";
@@ -124,7 +124,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const stale = status === "stale";
   // Moved to the trash while open: a save was refused for it.
   const lost = status === "removed";
-  // Saving stopped for good (a newer revision, someone else editing, the trash, gone): the text stays to copy.
+  // Saving stopped for good (a newer revision, someone else editing, the trash, a newer build, gone): the text
+  // stays to copy.
   const stopped = savingStopped(status);
 
   const [title, setTitle] = useState(doc.title);
@@ -194,8 +195,13 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         return;
       }
       pendingNewer.current = null;
-      if (!saves.adopt(revision)) return;
       const next = upgradeLegacyIndents(content);
+      // Saved by a newer build than this tab's, with something this one can't show: it reads only until a reload.
+      if (!canShow(live, next)) {
+        saves.outdate();
+        return;
+      }
+      if (!saves.adopt(revision)) return;
       base.current = next;
       latest.current = null;
       replaceDocument(live, next, { emitUpdate: false });
@@ -591,6 +597,9 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     window.location.reload();
   }, [saves]);
 
+  // Outdated: what was typed is kept in this browser, and the new version offers it back.
+  const reloadForNewVersion = useCallback(() => window.location.reload(), []);
+
   const ask = useCallback(async () => {
     if (!(await askToEdit())) notify("Couldn't ask to edit. Try again.", { tone: "danger" });
   }, [askToEdit, notify]);
@@ -653,9 +662,11 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         ? "This document changed in another tab or by someone else. Reload it to make changes."
         : status === "locked"
           ? `${saves.newer?.by ?? "Someone else"} is editing this document now. Reload it to read their changes.`
-          : holderName
-            ? `${holderName} is editing. Ask to edit to make changes.`
-            : null;
+          : status === "outdated"
+            ? "There's a new version of Spector. Reload the page to make changes."
+            : holderName
+              ? `${holderName} is editing. Ask to edit to make changes.`
+              : null;
   const firstAsk = lock.kind === "held" ? lock.asks[0] : undefined;
   const lease: LeaseNote | null =
     lock.kind === "other"
@@ -752,6 +763,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           timeZone={firm.timezone}
           editing={status === "locked"}
           onReload={reload}
+        />
+      ) : status === "outdated" ? (
+        <OutdatedNotice
+          typed={saves.dirty()}
+          kept={saves.keptForReload}
+          onReload={reloadForNewVersion}
         />
       ) : status === "gone" ? (
         <GoneNotice because={saves.goneBecause} />

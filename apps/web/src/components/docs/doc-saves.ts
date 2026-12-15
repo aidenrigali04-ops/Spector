@@ -1,3 +1,4 @@
+import { DOC_SCHEMA } from "@spector/core/docs";
 import { keptKey, textKeeper, type KeptText } from "./doc-keep";
 import { hideSaveAlert, showSaveAlert, type SaveAlert } from "./save-alerts";
 
@@ -26,6 +27,9 @@ import { hideSaveAlert, showSaveAlert, type SaveAlert } from "./save-alerts";
  *   or their access removed: "gone") stops saving and keeps the text for the person to copy, or to
  *   save after Restore. A gone document's text is let go once its editor leaves the screen: there's
  *   no document to go back to.
+ * - Every save says the document schema this build knows (DOC_SCHEMA). Refused because the server's is newer
+ *   ("outdated": the tab was left open on an older build), it stops too, with the text kept in the browser: the
+ *   person is told to reload for the new version, leaving doesn't ask, and the text is offered back.
  * - A save whose answer was lost may have landed: its attempt is remembered, and when the next save
  *   is refused for a newer revision made by that very attempt, the editor carries on from it.
  */
@@ -41,12 +45,13 @@ export type SaveStatus =
   | "stale"
   | "locked"
   | "removed"
+  | "outdated"
   | "gone";
 
 /** Not saved, and not saving by itself until something changes: the connection, a sign-in, Retry. */
 const WAITING_FOR_CHANCE = new Set<SaveStatus>(["error", "offline", "signed_out"]);
 /** Saving stopped for good: the text stays to copy (or, in the trash, to save after Restore). */
-const STOPPED = new Set<SaveStatus>(["stale", "locked", "removed", "gone"]);
+const STOPPED = new Set<SaveStatus>(["stale", "locked", "removed", "outdated", "gone"]);
 /** Whether saving has stopped for good: the editor can't be edited, and holds no lease. */
 export const savingStopped = (status: SaveStatus) => STOPPED.has(status);
 /** The statuses a notice raises for while the editor isn't on screen. */
@@ -57,6 +62,7 @@ const ALERTED = new Set<SaveStatus>([
   "stale",
   "locked",
   "removed",
+  "outdated",
 ]);
 
 /** The document as the editor has it: ProseMirror's node, read as JSON only when it's sent. */
@@ -79,6 +85,7 @@ type Answer =
   | { locked: string | null }
   | { removed: true }
   | { gone: GoneBecause }
+  | { outdated: true }
   | { signedOut: true }
   /** Worth trying again (the connection, the server), or not until the text changes. */
   | { failed: "retry" | "final"; tooLarge?: true };
@@ -107,6 +114,8 @@ export class DocSaves {
   tooLarge = false;
   /** Why it's gone, when it is. */
   goneBecause: GoneBecause | null = null;
+  /** Outdated: what was typed is kept in the browser, where the page this one reloads into finds it. */
+  keptForReload = false;
 
   /** Changed and not sent yet. */
   private waiting: Snapshot | null = null;
@@ -157,6 +166,9 @@ export class DocSaves {
   /** Whether something typed isn't saved: waiting, on its way, failed, or refused. */
   dirty = () => this.waiting !== null || this.sending !== null || this.kept !== null;
 
+  /** Whether the browser asks before the tab closes or reloads: not for text the next page finds again. */
+  asksBeforeLeaving = () => this.dirty() && !this.keptForReload;
+
   /**
    * What an editor made now should show instead of the page it read: text that isn't saved, or text
    * saved here since that page was read. Null when the page is current.
@@ -182,7 +194,14 @@ export class DocSaves {
 
   /** The content changed: it saves when typing pauses, and at the latest 5 seconds into a burst. */
   change = (snapshot: Snapshot) => {
-    if (this.stopped) return;
+    if (this.stopped) {
+      // Typed in the moment before the editor reads only: what the reload offers back has it too.
+      if (this.status === "outdated") {
+        this.kept = snapshot;
+        void this.keepInBrowser(snapshot);
+      }
+      return;
+    }
     const now = Date.now();
     if (!this.waiting) this.since = now;
     this.waiting = snapshot;
@@ -248,13 +267,27 @@ export class DocSaves {
   /** Lets go of the text kept in this browser (saved, discarded, or nowhere to save it). */
   forgetKept = () => textKeeper().forget(this.keptAt);
 
-  private keepInBrowser(snapshot: Snapshot) {
-    void textKeeper().keep(this.keptAt, {
+  /** Keeps the text in this browser; whether it outlives the page. */
+  private keepInBrowser(snapshot: Snapshot): Promise<boolean> {
+    return textKeeper().keep(this.keptAt, {
       revision: this.revision,
+      schema: DOC_SCHEMA,
       content: snapshot.toJSON(),
       at: Date.now(),
     });
   }
+
+  /**
+   * This build is older than the document: text came that it can't show (an editor handed over from a newer build).
+   * Nothing more is saved from it.
+   */
+  outdate = () => {
+    if (this.stopped) return;
+    this.clearTimer();
+    this.clearRetry();
+    this.stopped = true;
+    this.set("outdated");
+  };
 
   /** Saving again after a removal was undone (Restore): what was kept goes first. */
   resume = () => {
@@ -352,9 +385,27 @@ export class DocSaves {
         );
         return;
       }
+      if ("outdated" in answer) {
+        // Kept in the browser before it's said, with what's typed meanwhile: a reload offers it back.
+        this.waiting ??= snapshot;
+        let kept: Snapshot;
+        let lasts: boolean;
+        do {
+          kept = this.waiting;
+          lasts = await this.keepInBrowser(kept);
+        } while (this.waiting !== kept && this.waiting !== null && !this.stopped);
+        if (this.stopped) return;
+        this.stopped = true;
+        this.kept = kept;
+        this.waiting = null;
+        this.clearTimer();
+        this.keptForReload = lasts;
+        this.set("outdated");
+        return;
+      }
       // Kept to try again, unless something newer is already waiting; and in the browser, should the tab close.
       this.waiting ??= snapshot;
-      this.keepInBrowser(this.waiting);
+      void this.keepInBrowser(this.waiting);
       this.failures += 1;
       if ("signedOut" in answer) {
         this.tooLarge = false;
@@ -383,10 +434,15 @@ export class DocSaves {
     }, wait);
   }
 
-  /** One save, as the route handler takes it: the revision it read, an attempt id, and the content. */
+  /** One save, as the route handler takes it: the schema this build knows, the revision it read, an attempt id, and the content. */
   private async send(snapshot: Snapshot): Promise<Answer> {
     const attempt = newAttempt();
-    const body = JSON.stringify({ revision: this.revision, attempt, content: snapshot.toJSON() });
+    const body = JSON.stringify({
+      schema: DOC_SCHEMA,
+      revision: this.revision,
+      attempt,
+      content: snapshot.toJSON(),
+    });
     const inflight = new AbortController();
     this.inflight = inflight;
     let res: Response;
@@ -441,6 +497,7 @@ export class DocSaves {
       const locked = data?.locked as Record<string, unknown> | undefined;
       return { locked: typeof locked?.holder_name === "string" ? locked.holder_name : null };
     }
+    if (res.status === 400 && data?.error === "outdated") return { outdated: true };
     // Signed out: a sign-in elsewhere (another tab) lets the same text save.
     if (res.status === 401) return { signedOut: true };
     // Not there for this person (deleted, or now behind a wall), or refused outright: nothing will save it.
@@ -510,10 +567,10 @@ function retrySignedOut() {
   for (const saves of entries.values()) if (saves.status === "signed_out") void saves.flush();
 }
 
-const anyDirty = () => [...entries.values()].some((s) => s.dirty());
+const asksBeforeLeaving = () => [...entries.values()].some((s) => s.asksBeforeLeaving());
 
 function onBeforeUnload(event: BeforeUnloadEvent) {
-  if (!anyDirty()) return;
+  if (!asksBeforeLeaving()) return;
   flushAll();
   event.preventDefault();
   // Older browsers ask only when this is set.
@@ -538,10 +595,10 @@ function listen() {
 function changed(saves: DocSaves) {
   if (typeof window === "undefined") return;
   // The guard is there only while something isn't saved: a page with it can't be kept for Back by the browser.
-  const dirty = anyDirty();
-  if (dirty && !guarded) window.addEventListener("beforeunload", onBeforeUnload);
-  else if (!dirty && guarded) window.removeEventListener("beforeunload", onBeforeUnload);
-  guarded = dirty;
+  const asks = asksBeforeLeaving();
+  if (asks && !guarded) window.addEventListener("beforeunload", onBeforeUnload);
+  else if (!asks && guarded) window.removeEventListener("beforeunload", onBeforeUnload);
+  guarded = asks;
 
   if (saves.visible) return;
   if (ALERTED.has(saves.status) && saves.dirty())

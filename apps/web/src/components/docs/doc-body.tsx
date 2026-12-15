@@ -49,7 +49,8 @@ import { detectPlatform } from "./platform";
 
 const BLOCKS = ["paragraph", "heading"];
 
-const EXTENSIONS = [
+/** What the text is made of, apart from what each editor sets for itself (its indents, its chips, its keys). */
+export const DOC_EXTENSIONS = [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
     // A click in the text puts the caret there, as in Google Docs; links open from their own menu (Slice 2).
@@ -195,7 +196,7 @@ function DocBody({
   const [datePicker, setDatePicker] = useState<{ pos: number; key: number } | null>(null);
   const closeDatePicker = useCallback(() => setDatePicker(null), []);
   const [extensions] = useState(() => [
-    ...EXTENSIONS,
+    ...DOC_EXTENSIONS,
     Indent.configure({ types: BLOCKS }),
     DocShortcuts.configure({
       platform: detectPlatform(),
