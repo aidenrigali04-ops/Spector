@@ -9,9 +9,11 @@ import {
   FIELD_INFO,
   fieldsIn,
   inPersonText,
+  isClosed,
+  isOwnParty,
   missingVariables,
   money,
-  sendProblems,
+  sendTodos,
   signingSteps,
   stepNumbers,
   variablesIn,
@@ -24,17 +26,19 @@ import {
   until,
   variableInfo,
   type RecipientRole,
+  type SendTodo,
 } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
-import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, History as History2, Link2, PenLine, Plus, Send, TriangleAlert, UserPen, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, History as History2, Link2, PenLine, Plus, Send, Sparkles, TriangleAlert, UserPen, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { AgreementDetail } from "@/server/agreements/queries";
+import { useIsWide } from "../shell/use-layout";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Skeleton, Switch, TabPanel, Tabs, Tip } from "../ui";
 import { AgreementBody, type BodyValue } from "./agreement-body";
@@ -46,7 +50,7 @@ import { canChangeRecipient, ChangeRecipient } from "./change-recipient";
 import { canSignInPerson, SignInPerson } from "./in-person";
 import { partiesOf, roleName } from "./parties";
 import { HandledNote, MessageActions } from "./outbox";
-import { ProgressStrip } from "./progress-strip";
+import { ProgressChip, ProgressStrip } from "./progress-strip";
 import { RecipientDot } from "./recipients";
 import { names, PassItOnDialog, SendDialog } from "./send-dialog";
 import { SheetHandle } from "./sheet-handle";
@@ -59,11 +63,21 @@ import { StatusPill } from "./status-pill";
  * signer's link to pass on. The editor loads only for a draft.
  */
 
+/** The tools and Spector take the same place at the same width: changing one for the other doesn't move the page. */
+const PANEL_WIDTH = "lg:w-[360px] 2xl:w-[400px]";
+
 /** The editor and its tools load with Tiptap, for a draft's page alone. */
 const AgreementEditor = dynamic(() => import("./agreement-editor"), { ssr: false, loading: () => <BodyLoading /> });
 const DraftToolbar = dynamic(() => import("./draft-tools").then((m) => m.DraftToolbar), { ssr: false, loading: () => <div className="h-8" /> });
 const FieldsPanel = dynamic(() => import("./draft-tools").then((m) => m.FieldsPanel), { ssr: false });
 const ClausesPanel = dynamic(() => import("./clause-tools").then((m) => m.ClausesPanel), { ssr: false });
+
+const loadAiPanel = () => import("./ai-panel");
+const AiPanel = dynamic(loadAiPanel, {
+  ssr: false,
+  // As wide as it will be, so the page is laid out once.
+  loading: () => <div aria-busy className={clsx("shrink-0 border-l border-line bg-paper max-lg:hidden", PANEL_WIDTH)} />,
+});
 
 type Panel = "fields" | "clauses" | "recipients" | "variables" | "history";
 type Mode = "edit" | "preview";
@@ -77,6 +91,8 @@ export function AgreementView({
   now,
   timeZone,
   justSigned = false,
+  chatOn = false,
+  openAi = false,
 }: {
   agreement: AgreementDetail;
   reader: { id: string };
@@ -85,6 +101,10 @@ export function AgreementView({
   timeZone: string;
   /** Back from signing it in Spector: say so, and hand over the links that opened. */
   justSigned?: boolean;
+  /** The firm's chat answers here. */
+  chatOn?: boolean;
+  /** Opened with Spector beside it (?ai=1). */
+  openAi?: boolean;
 }) {
   const draft = saved.status === "draft";
   // A draft's text is the editor's from the moment it opens; what's derived from it (fields, empty values) follows it.
@@ -103,8 +123,8 @@ export function AgreementView({
   const [panel, setPanel] = useState<Panel>(!draft ? "recipients" : saved.missing.length > 0 ? "variables" : "fields");
   const roleLabels = useMemo(() => Object.fromEntries(a.fields.map((f) => [f.role, roleName(f.role)])), [a.fields]);
   // What still stops a draft going out, as Send says it: an approval doesn't make it ready.
-  const problems = useMemo(() => (draft ? sendProblems(a) : []), [draft, a]);
-  const steps = useMemo(() => signingSteps({ ...a, unready: problems.length > 0 }, reader, new Date(now), timeZone), [a, problems, reader, now, timeZone]);
+  const todos = useMemo(() => (draft ? sendTodos(a) : []), [draft, a]);
+  const steps = useMemo(() => signingSteps({ ...a, unready: todos.length > 0 }, reader, new Date(now), timeZone), [a, todos, reader, now, timeZone]);
   // The firm's own view numbers each signature box with its signer's step; Preview, what they'll see, doesn't.
   const numbers = useMemo(() => stepNumbers(steps), [steps]);
   const numbered = useMemo(() => a.recipients.map((r) => ({ ...r, step: numbers[r.id] })), [a.recipients, numbers]);
@@ -113,7 +133,12 @@ export function AgreementView({
   const colors = useMemo(() => Object.fromEntries(a.recipients.map((r) => [r.id, r.color])), [a.recipients]);
   const parties = useMemo(() => partiesOf(a, doc), [a, doc]);
   const values = useMemo(() => Object.fromEntries(saved.values.map((v) => [v.field_id, v as BodyValue])), [saved.values]);
-  const waiting = useMemo(() => saved.outbox.filter((m) => m.link_path && !m.handled_at && m.kind !== "completed"), [saved.outbox]);
+  // Once it's over, a request nobody passed on leads nowhere: only the notices still wait.
+  const passable = useMemo(
+    () => saved.outbox.filter((m) => m.link_path && !(isClosed(saved.status) && (m.kind === "request" || m.kind === "reminder"))),
+    [saved.outbox, saved.status],
+  );
+  const waiting = useMemo(() => passable.filter((m) => !m.handled_at && m.kind !== "completed"), [passable]);
   const [sending, setSending] = useState(false);
   const [passing, setPassing] = useState(justSigned && waiting.length > 0);
   // The signers a step of its progress just pointed to, in Recipients (none yet: where they're added).
@@ -122,10 +147,56 @@ export function AgreementView({
   const [sheet, setSheet] = useState(false);
   // Counts the toolbar's asks for a clause: each puts the keyboard in the library's search.
   const [clauseAsks, setClauseAsks] = useState(0);
+  // Spector in place of the tools, as the AI button, ⌘J and the address (?ai=1) say. Once opened it's kept, closed or not.
+  const [ai, setAi] = useState(openAi);
+  const [aiUsed, setAiUsed] = useState(openAi);
+  const [aiAsks, setAiAsks] = useState(0);
+  const aiButton = useRef<HTMLButtonElement>(null);
+  const before = useRef<HTMLElement | null>(null);
+  const wide = useIsWide();
+  const covered = ai && !wide;
+  const openSpector = useCallback(() => {
+    before.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setAi(true);
+    setAiUsed(true);
+    setAiAsks((n) => n + 1);
+  }, []);
+  /** Back to the tools, with the keyboard where it was before Spector opened. */
+  const closeSpector = useCallback(() => {
+    setAi(false);
+    const back = before.current;
+    before.current = null;
+    requestAnimationFrame(() => {
+      (back?.isConnected && back !== document.body ? back : aiButton.current)?.focus({ preventScroll: true });
+    });
+  }, []);
   const show = (next: Panel) => {
     setPanel(next);
     setPointed(null);
     setSheet(true);
+    // The tools are behind Spector while it's open.
+    setAi(false);
+  };
+  // Whose fields are being placed, once it's been said.
+  const [party, setParty] = useState<string | null>(null);
+  const tools = useRef<HTMLElement>(null);
+  const focusTab = () => tools.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus({ preventScroll: true });
+  /** Where something Spector says is left gets done: its panel, with the keyboard on the value to fill in or on its tab. */
+  const fix = ({ fix: where, variable, party: whose }: SendTodo) => {
+    if (where === "text") {
+      setMode("edit");
+      if (!wide) setAi(false);
+      editor?.commands.focus("start");
+      return;
+    }
+    show(where);
+    if (whose) setParty(whose);
+    requestAnimationFrame(() => {
+      const value = variable ? [...(tools.current?.querySelectorAll<HTMLElement>("[data-variable]") ?? [])].find((el) => el.dataset.variable === variable) : null;
+      if (!value) return focusTab();
+      value.focus({ preventScroll: true });
+      scrollWithin(value, { block: "center" });
+    });
   };
   const { change, flush, settle } = saves;
   const { notify } = useShell();
@@ -136,7 +207,8 @@ export function AgreementView({
     if (!justSigned) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("signed");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    // With no state of its own, Next's router takes the address in, and the next refresh keeps it.
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     const verb = saved.me?.status === "approved" ? "approved" : "signed";
     if (saved.status === "completed") notify(`You've ${verb} it. Everyone has signed: it's complete.`);
     else if (waiting.length > 0) notify(`You've ${verb} it. ${waiting.length === 1 ? `${waiting[0]!.to_name}'s link is` : "Their links are"} ready to pass on.`);
@@ -144,6 +216,28 @@ export function AgreementView({
     // Once, as the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("ai") === ai) return;
+    if (ai) url.searchParams.set("ai", "1");
+    else url.searchParams.delete("ai");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }, [ai]);
+
+  // ⌘J opens Spector and puts it away, from the text too. Not under a dialog, which has the keyboard.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "j") return;
+      e.preventDefault();
+      const dialogs = [...document.querySelectorAll("[role=dialog][data-state=open]")];
+      if (dialogs.some((d) => !d.closest("[data-radix-popper-content-wrapper]"))) return;
+      if (ai) closeSpector();
+      else openSpector();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ai, openSpector, closeSpector]);
 
   // ⌘S saves now, as everywhere else text is typed.
   useEffect(() => {
@@ -158,9 +252,22 @@ export function AgreementView({
     return () => window.removeEventListener("keydown", onKey);
   }, [draft, flush]);
 
+  const progress = {
+    steps,
+    colors,
+    clientHref: `/clients/${a.client_id}`,
+    onSigners: (ids: string[]) => {
+      show("recipients");
+      setPointed([...ids]);
+      // Chosen from the chip, which goes as Spector closes: the keyboard goes where it led.
+      if (ai && ids.length > 0) requestAnimationFrame(focusTab);
+    },
+    onCopies: () => setPassing(true),
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center gap-3 border-b border-line bg-paper px-4 py-2.5 md:px-6">
+      <header inert={covered} className="flex flex-wrap items-center gap-3 border-b border-line bg-paper px-4 py-2.5 md:px-6">
         <Tip label="Back to Agreements">
           <Link href="/agreements" aria-label="Back to Agreements" className="-ml-1.5 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink">
             <ChevronLeft aria-hidden className="size-[18px]" />
@@ -174,7 +281,22 @@ export function AgreementView({
           </div>
           <FiledUnder agreement={a} now={now} timeZone={timeZone} />
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+          {ai ? <ProgressChip {...progress} /> : null}
+          <Tip label={ai ? "Close Spector" : "Ask Spector about this agreement"} shortcut="⌘J">
+            <Button
+              ref={aiButton}
+              variant="secondary"
+              aria-pressed={ai}
+              aria-label="AI: ask Spector about this agreement"
+              className="aria-pressed:border-cta-line aria-pressed:bg-cta-soft aria-pressed:text-cta-ink"
+              onClick={ai ? closeSpector : openSpector}
+              onPointerEnter={() => void loadAiPanel()}
+            >
+              <Sparkles aria-hidden className="text-cta" />
+              AI
+            </Button>
+          </Tip>
           {draft && canAskApproval(a) && a.approval.status === null ? (
             <AskApproval agreementId={a.id} approvers={a.approvers} />
           ) : null}
@@ -217,20 +339,15 @@ export function AgreementView({
           <AgreementMenu agreement={a} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
         </div>
       </header>
-      <ProgressStrip
-        steps={steps}
-        colors={colors}
-        clientHref={`/clients/${a.client_id}`}
-        onSigners={(ids) => {
-          show("recipients");
-          setPointed([...ids]);
-        }}
-        onCopies={() => setPassing(true)}
-      />
+      {ai && wide ? null : (
+        <div inert={covered}>
+          <ProgressStrip {...progress} />
+        </div>
+      )}
 
       {/* The page and its panel each scroll: side by side, or on a narrow screen the panel under the page as a sheet. */}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main className="@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 md:px-8">
+        <main inert={covered} className="@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 md:px-8">
           {draft ? (
             <div className="@container/tools sticky top-0 z-20 mx-auto mb-3 flex max-w-[816px] items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
               {mode === "edit" ? (
@@ -269,7 +386,7 @@ export function AgreementView({
           ) : null}
           {draft && a.approval.status !== null ? (
             <div className="mx-auto mb-3 max-w-[816px]">
-              <ApprovalBanner agreement={a} problem={problems[0] ?? null} timeZone={timeZone} />
+              <ApprovalBanner agreement={a} problem={todos[0]?.problem ?? null} timeZone={timeZone} />
             </div>
           ) : null}
           <article
@@ -313,8 +430,13 @@ export function AgreementView({
         </main>
 
         <aside
+          ref={tools}
           aria-label="Agreement details"
-          className="scroll-quiet flex w-full shrink-0 flex-col border-t border-line bg-paper max-lg:max-h-[55dvh] max-lg:overflow-y-auto lg:min-h-0 lg:w-[360px] lg:border-t-0 lg:border-l"
+          hidden={ai}
+          className={clsx(
+            "scroll-quiet flex w-full shrink-0 flex-col border-t border-line bg-paper max-lg:max-h-[55dvh] max-lg:overflow-y-auto lg:min-h-0 lg:border-t-0 lg:border-l",
+            PANEL_WIDTH,
+          )}
         >
           <SheetHandle open={sheet} onToggle={() => setSheet((o) => !o)} />
           <div className={clsx("shrink-0", !sheet && "max-lg:hidden")}>
@@ -346,7 +468,7 @@ export function AgreementView({
               {draft ? (
                 <>
                   <TabPanel value="fields">
-                    <FieldsPanel editor={editor} parties={parties} doc={doc} variables={a.variables} steps={partySteps} />
+                    <FieldsPanel editor={editor} parties={parties} doc={doc} variables={a.variables} steps={partySteps} party={party} onParty={setParty} />
                   </TabPanel>
                   <TabPanel value="clauses">
                     <ClausesPanel editor={editor} focused={clauseAsks} />
@@ -365,6 +487,24 @@ export function AgreementView({
             </div>
           </Tabs>
         </aside>
+        {aiUsed ? (
+          <AiPanel
+            agreement={a}
+            steps={steps}
+            todos={todos}
+            timeZone={timeZone}
+            now={now}
+            chatOn={chatOn}
+            asked={aiAsks}
+            modal={!wide}
+            hidden={!ai}
+            toPassOn={waiting.length}
+            className={PANEL_WIDTH}
+            onFix={fix}
+            onPass={() => setPassing(true)}
+            onClose={closeSpector}
+          />
+        ) : null}
       </div>
       {sending ? (
         <SendDialog
@@ -388,9 +528,8 @@ export function AgreementView({
           messages={
             saved.status === "completed"
               ? saved.outbox.filter((m) => m.kind === "completed")
-              : saved.outbox.filter(
+              : passable.filter(
                   (m) =>
-                    m.link_path &&
                     m.handled_how !== "in_app" &&
                     (!m.handled_at || ((saved.status === "sent" || saved.status === "viewed") && m.kind === "request")),
                 )
@@ -447,7 +586,7 @@ function SaveState({ status }: { status: BodySaveStatus }) {
 
 function BodyLoading() {
   return (
-    <div aria-busy aria-label="Loading the editor" className="flex flex-col gap-3">
+    <div role="status" aria-busy aria-label="Loading the editor" className="flex flex-col gap-3">
       <Skeleton className="h-7 w-1/2" />
       <Skeleton className="h-4 w-full" />
       <Skeleton className="h-4 w-5/6" />
@@ -712,7 +851,7 @@ function Recipients({
                 <p className="truncate text-xs text-muted">{r.email}</p>
                 <p className="mt-1 text-xs text-ink-2">
                   {RECIPIENT_ROLE_LABELS[r.role]}
-                  {r.role_key ? ` as ${r.role_key.replace(/_/g, " ")}` : ""} · {fields.length} {fields.length === 1 ? "field" : "fields"}
+                  {r.role_key && !isOwnParty(r.role_key) ? ` as ${r.role_key.replace(/_/g, " ")}` : ""} · {fields.length} {fields.length === 1 ? "field" : "fields"}
                   {draft ? "" : ` · ${RECIPIENT_STATUS_LABELS[r.status]}`}
                   {!draft && r.completed_at && (r.status === "signed" || r.status === "approved") ? ` ${stampText(r.completed_at, timeZone)}` : ""}
                 </p>
@@ -853,7 +992,8 @@ function AddRecipient({ agreement: a, roles, onDone }: { agreement: AgreementDet
             setError(r.message);
             return;
           }
-          notify(`Added ${name.trim()}`);
+          // A party of their own has no field yet, and they can't sign without one.
+          notify(role === "signer" && !a.fields.some((f) => f.role === roleKey) ? `Added ${name.trim()}. Place a signature for them in Fields.` : `Added ${name.trim()}`);
           onDone();
           router.refresh();
         });
@@ -883,7 +1023,7 @@ function AddRecipient({ agreement: a, roles, onDone }: { agreement: AgreementDet
               value={roleKey || NO_ROLE}
               onValueChange={(v) => setRoleKey(v === NO_ROLE ? "" : v)}
               options={[
-                { value: NO_ROLE, label: "No fields" },
+                { value: NO_ROLE, label: role === "signer" ? "Themselves" : "No fields" },
                 // A party already signed for takes no second signer.
                 ...[...new Set([...roles, ...a.fields.map((f) => f.role)])]
                   .filter((k) => role !== "signer" || !a.recipients.some((r) => r.role === "signer" && r.role_key === k))
@@ -937,6 +1077,7 @@ function Variables({ agreement: a }: { agreement: AgreementDetail }) {
                 {({ id, describedBy }) => (
                   <Input
                     id={id}
+                    data-variable={k}
                     aria-describedby={describedBy}
                     defaultValue={a.variables[k] ?? ""}
                     disabled={!draft}
@@ -999,7 +1140,7 @@ function History({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZ
 
 export function AgreementViewSkeleton() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col" aria-busy aria-label="Loading the agreement">
+    <div className="flex min-h-0 flex-1 flex-col" role="status" aria-busy aria-label="Loading the agreement">
       <div className="flex items-center gap-3 border-b border-line px-6 py-3">
         <Skeleton className="h-5 w-24" />
         <Skeleton className="h-5 w-72" />

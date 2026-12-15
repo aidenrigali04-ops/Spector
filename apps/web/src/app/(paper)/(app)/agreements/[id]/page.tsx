@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { AgreementView, AgreementViewSkeleton } from "@/components/agreements/agreement-view";
+import { chatOn } from "@/lib/chat-server";
 import { getAgreementOn } from "@/server/agreements/queries";
 import { sweepAgreements } from "@/server/agreements/run";
 import { asViewer } from "@/server/sql";
@@ -21,7 +22,7 @@ export default function AgreementPage({ params, searchParams }: PageProps<"/agre
 }
 
 async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]">, "params" | "searchParams">) {
-  const [{ id }, { signed }] = await Promise.all([params, searchParams]);
+  const [{ id }, { signed, ai }] = await Promise.all([params, searchParams]);
   await sweepAgreements();
   let loaded;
   try {
@@ -37,6 +38,6 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]
     throw error;
   }
   if (!loaded.agreement || loaded.agreement.deleted_at) notFound();
-  // ?signed=1: back from signing it in Spector.
-  return <AgreementView {...loaded} agreement={loaded.agreement} justSigned={signed === "1"} />;
+  // ?signed=1: back from signing it in Spector. ?ai=1: with Spector open beside it.
+  return <AgreementView {...loaded} agreement={loaded.agreement} justSigned={signed === "1"} chatOn={chatOn(process.env)} openAi={ai === "1"} />;
 }

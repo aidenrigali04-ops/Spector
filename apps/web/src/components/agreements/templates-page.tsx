@@ -315,7 +315,7 @@ export function RemoveTemplateDialog({ template, onClose, onRemoved }: { templat
 
 export function TemplatesPageSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-[1280px] px-4 pt-4 md:px-8" aria-busy aria-label="Loading templates">
+    <div className="mx-auto w-full max-w-[1280px] px-4 pt-4 md:px-8" role="status" aria-busy aria-label="Loading templates">
       <Skeleton className="h-7 w-40" />
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (

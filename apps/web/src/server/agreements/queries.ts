@@ -13,6 +13,7 @@ import {
   markupToDoc,
   missingVariables,
   NO_WORDS,
+  ownParty,
   planMove,
   planRemove,
   rearrange,
@@ -750,23 +751,28 @@ export interface NewRecipient {
   person_id: string | null;
 }
 
-/** Adds a recipient after the last one, in the next colour. */
-export async function addRecipientOn(q: Queryable, reader: AgreementReader, agreementId: string, r: NewRecipient): Promise<string> {
-  const a = await row<{ next: number; n: number }>(
+/**
+ * Adds a recipient after the last one, in the next colour. A signer always signs as someone: with no party named, they
+ * get one of their own, or no field could ever be theirs.
+ */
+export async function addRecipientOn(q: Queryable, reader: AgreementReader, agreementId: string, r: NewRecipient): Promise<{ recipient_id: string; party: string | null }> {
+  const a = await row<{ next: number; n: number; taken: string[] }>(
     q,
-    `select coalesce(max(r.signing_order), 0) + 1 as next, count(r.id)::int as n
+    `select coalesce(max(r.signing_order), 0) + 1 as next, count(r.id)::int as n,
+       coalesce(array_agg(r.role_key) filter (where r.role = 'signer' and r.role_key is not null), '{}') as taken
      from public.agreements a left join public.agreement_recipients r on r.agreement_id = a.id
      where a.workspace_id = $1 and a.id = $2 and a.deleted_at is null group by a.id`,
     [reader.firm.id, agreementId],
   );
   if (!a) throw new AgreementNotFound();
+  const party = r.role_key ?? (r.role === "signer" ? ownParty(a.taken) : null);
   const created = await row<{ id: string }>(
     q,
     `insert into public.agreement_recipients (agreement_id, workspace_id, person_id, name, email, role, role_key, signing_order, color)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
-    [agreementId, reader.firm.id, r.person_id, r.name.trim(), r.email.trim(), r.role, r.role_key, a.next, a.n % 8],
+    [agreementId, reader.firm.id, r.person_id, r.name.trim(), r.email.trim(), r.role, party, a.next, a.n % 8],
   );
-  return created!.id;
+  return { recipient_id: created!.id, party };
 }
 
 /** Signing order on (one after another) or off (all at once), for a draft. */

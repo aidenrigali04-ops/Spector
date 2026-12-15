@@ -235,13 +235,44 @@ describe("sending for signature", () => {
       }),
     ).toEqual([
       "No recipient signs as party b, who has fields to fill.",
-      "Sam Reyes has nothing to sign: place a field for them.",
+      "Sam Reyes can't be given a field: remove them, then add them again.",
       "Fee.Retainer is empty.",
     ]);
     // A CC never signs, and an approver needs no field.
     expect(
       agreements.sendProblems({ recipients: [{ name: "Lee", role: "approver", role_key: null }], fields: [], missing: [] }),
     ).toEqual([]);
+  });
+
+  it("says where each is put right, and which value is missing", () => {
+    expect(
+      agreements.sendTodos({
+        recipients: [client, { ...firm, role_key: null }],
+        fields: [{ role: "client" }, { role: "party_b" }],
+        missing: ["Fee.Retainer"],
+        content: agreements.blankAgreement(),
+      }),
+    ).toEqual([
+      { problem: agreements.NO_WORDS, fix: "text" },
+      { problem: "No recipient signs as party b, who has fields to fill.", fix: "recipients" },
+      { problem: "Sam Reyes can't be given a field: remove them, then add them again.", fix: "recipients" },
+      { problem: "Fee.Retainer is empty.", fix: "variables", variable: "Fee.Retainer" },
+    ]);
+    expect(agreements.sendTodos({ recipients: [], fields: [], missing: [] })).toEqual([{ problem: "Add someone who signs.", fix: "recipients" }]);
+    // Someone who signs, with no field yet: whose it is, so the next one placed is theirs.
+    expect(agreements.sendTodos({ recipients: [client, { name: "Pat Lee", role: "signer", role_key: "signer_3" }], fields: [{ role: "client" }], missing: [] })).toEqual([
+      { problem: "Pat Lee has nothing to sign: place a field for them.", fix: "fields", party: "signer_3" },
+    ]);
+  });
+
+  it("gives a signer who isn't a party in the text one of their own", () => {
+    expect(agreements.ownParty([])).toBe("signer_1");
+    expect(agreements.ownParty(["client", "firm"])).toBe("signer_3");
+    expect(agreements.ownParty(["client", "firm", "signer_3"])).toBe("signer_4");
+    // Taken off and added again, they get theirs back, with the fields already placed for them.
+    expect(agreements.ownParty(["client", "firm", "signer_4"])).toBe("signer_3");
+    expect(agreements.isOwnParty("signer_3")).toBe(true);
+    expect(agreements.isOwnParty("signer")).toBe(false);
   });
 
   it("asks a signer only for what they fill themselves", () => {

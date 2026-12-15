@@ -158,6 +158,18 @@ describe("who signs", () => {
     expect(await agreementAction("add_agreement_recipient", { agreement_id: id, name: "Ivy Hale", email: "ivy@example.com", role: "cc", role_key: "client" })).toMatchObject({ ok: true });
   });
 
+  it("gives a signer who is no party in the text one of their own, whose fields they fill", async () => {
+    const id = await readyDraft();
+    const added = (await runAgreementAction("add_agreement_recipient", { agreement_id: id, name: "Ivy Hale", email: "ivy@example.com" })) as { ok: boolean; data: { recipient_id: string; party: string } };
+    expect(added).toMatchObject({ ok: true, data: { party: expect.stringMatching(/^signer_\d$/) } });
+    expect(await runAgreementAction("send_agreement", { agreement_id: id })).toMatchObject({ ok: false, message: "Ivy Hale has nothing to sign: place a field for them." });
+    expect(await runAgreementAction("add_agreement_field", { agreement_id: id, kind: "signature", party: added.data.party })).toMatchObject({ ok: true });
+    // Taken off and added again, the field is theirs again.
+    await runAgreementAction("remove_agreement_recipient", { agreement_id: id, recipient_id: added.data.recipient_id });
+    expect(await runAgreementAction("add_agreement_recipient", { agreement_id: id, name: "Ivy Hale", email: "ivy@example.com" })).toMatchObject({ ok: true, data: { party: added.data.party } });
+    expect(await runAgreementAction("add_agreement_recipient", { agreement_id: id, name: "Lee Park", email: "lee@example.com", role: "cc" })).toMatchObject({ ok: true, data: { party: null } });
+  });
+
   it("says so on the hosted database too, whose driver names the index constraint_name", async () => {
     const { refusalOf } = await import("./run");
     const hosted = Object.assign(new Error("duplicate key value violates unique constraint"), {

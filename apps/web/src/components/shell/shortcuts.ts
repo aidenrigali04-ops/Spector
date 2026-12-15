@@ -64,6 +64,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
     title: "Agreement",
     where: (path) => /^\/agreements\/(templates\/)?[^/]+$/.test(path) && !/^\/agreements\/(templates|clauses|outbox|reports)$/.test(path),
     items: [
+      { keys: [["⌘", "J"]], does: "Open or close Spector beside an agreement" },
       { keys: [["⌥", "⇧", "↑"], ["⌥", "⇧", "↓"]], does: "Move the section or block up or down" },
       { keys: [["⇧", "Tab"]], does: "From the text to its grip" },
       { keys: [["⌘", "S"]], does: "Save a draft now" },

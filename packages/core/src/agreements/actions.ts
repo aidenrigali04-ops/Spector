@@ -210,7 +210,7 @@ export const AGREEMENT_ACTIONS = {
   },
   add_agreement_recipient: {
     title: "Add a recipient",
-    description: "Add a signer, approver or CC to a draft, optionally as one of the template's parties (role_key).",
+    description: "Add a signer, approver or CC to a draft, optionally as one of the template's parties (role_key). A signer added without one gets a party of their own: the reply's `party`, to place their fields with.",
     effect: "write",
     approval: "none",
     input: z.object({

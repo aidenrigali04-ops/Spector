@@ -107,8 +107,8 @@ export interface UseChat {
   busy: boolean;
   /** Sends a question. False when a turn is already streaming. */
   send: (ask: ChatAsk) => Promise<boolean>;
-  /** Asks a failed turn's question again, in its place. */
-  retry: (turnId: string) => void;
+  /** Asks a failed turn's question again, in its place, with the document as it was or as it reads now. */
+  retry: (turnId: string, document?: ChatAsk["document"]) => void;
   /** Asks a turn's question again in its place, using the chat picked with Swap (`recall: [chatId]`). */
   swap: (turnId: string, chatId: string) => void;
   /** Stops the answer being written (the composer's stop button). What arrived stays, marked as stopped. */
@@ -235,9 +235,9 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
   );
 
   const retry = useCallback(
-    (turnId: string) => {
+    (turnId: string, document?: ChatAsk["document"]) => {
       const ask = askOf(turnId);
-      if (ask) start(ask, turnId);
+      if (ask) start(document ? { ...ask, document } : ask, turnId);
     },
     [start, askOf],
   );

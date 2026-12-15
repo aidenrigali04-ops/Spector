@@ -346,7 +346,7 @@ function FilterPill({ label, remove, onRemove }: { label: string; remove: string
 /** The desk while it loads: the header, pages to start from and recent ones, in their places. */
 export function AgreementsHomeSkeleton() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col" aria-busy aria-label="Loading agreements">
+    <div className="flex min-h-0 flex-1 flex-col" role="status" aria-busy aria-label="Loading agreements">
       <div className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-2.5 md:px-6">
         <ProductLogo product="agreements" size={28} />
         <span className="text-xl font-semibold text-ink">Agreements</span>

@@ -7,12 +7,15 @@ import {
   VARIABLES,
   fieldPlaces,
   fieldsIn,
+  isOwnParty,
   newFieldAttrs,
+  signingEnd,
   type FieldKind,
   type PMDoc,
   type VariableValues,
 } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection } from "@tiptap/pm/state";
 import { useEditorState } from "@tiptap/react";
 import { clsx } from "clsx";
@@ -43,7 +46,7 @@ import { SaveAsClause } from "./clause-tools";
 import { dragGhost } from "./drag-ghost";
 import { DropdownChoices } from "./dropdown-choices";
 import { FIELD_DRAG_TYPE, roleName, type Party } from "./parties";
-import { newSpot, posOf, untouched } from "./rearrange";
+import { docOf, newSpot, posOf, untouched } from "./rearrange";
 
 /*
  * The tools around a draft's text: the toolbar over the page (styles, lists, undo, variables) and the Fields panel
@@ -65,20 +68,47 @@ export const FIELD_ICON: Record<FieldKind, typeof Signature> = {
 
 const newFieldId = (kind: string, role: string) => `${kind}-${role}-${Math.random().toString(36).slice(2, 8)}`;
 
-export function insertFieldAt(editor: Editor, kind: FieldKind, role: string) {
+/** `name`: who it's for, as the text calls them over their signature. */
+export function insertFieldAt(editor: Editor, kind: FieldKind, role: string, name?: string) {
   const field = { type: "agreementField", attrs: newFieldAttrs(kind, role, newFieldId(kind, role)) };
-  // The caret is nowhere yet: on a line of its own after the agreement's words, not in its title.
+  const { selection, doc } = editor.state;
+  const onItsLine = (at: number, over?: string) => {
+    const line = { type: "paragraph", content: [field] };
+    const label = over ? [{ type: "paragraph", content: [{ type: "text", text: over, marks: [{ type: "bold" }] }] }] : [];
+    const to = at + (over ? over.length + 2 : 0) + 1;
+    chainApart(editor).insertContentAt(at, [...label, line]).setNodeSelection(to).run();
+    showField(editor, to);
+  };
+  // The caret is nowhere yet: on a line of its own, not in its title. Who signs goes under the signatures there are;
+  // anything else, after the agreement's words.
   if (untouched(editor.state)) {
-    const at = posOf(editor.state.doc, newSpot(editor));
-    editor.chain().insertContentAt(at, { type: "paragraph", content: [field] }).setNodeSelection(at + 1).run();
-    showField(editor, at + 1);
-    return;
+    if (!SIGNS_WITH.includes(kind)) return onItsLine(posOf(doc, newSpot(editor)));
+    const text = docOf(editor);
+    // Someone who signs as themselves has their name over it: under the firm's signature it would read as the firm's.
+    const first = isOwnParty(role) && !fieldsIn(text).some((f) => f.role === role);
+    return onItsLine(posOf(doc, signingEnd(text)), first ? name : undefined);
   }
-  editor
-    .chain()
-    .focus()
-    .insertContent(field)
-    .run();
+  // The one just placed is still selected: the next goes under it, never in its place.
+  if (selection instanceof NodeSelection && selection.node.isInline && selection.$from.parent.childCount === 1) return onItsLine(selection.$from.after());
+  insertAtCaret(editor, field);
+}
+
+/** What goes with a signature, one under the other. */
+const SIGNS_WITH: FieldKind[] = ["signature", "name", "date", "email"];
+
+/** A change of its own to undo, however soon after the last one. */
+const chainApart = (editor: Editor) =>
+  editor.chain().command(({ tr }) => {
+    closeHistory(tr);
+    return true;
+  });
+
+/** Puts a field or a variable at the caret; after a field or variable that's selected, not in its place. */
+function insertAtCaret(editor: Editor, node: { type: string; attrs: Record<string, unknown> }) {
+  const { selection } = editor.state;
+  const chain = chainApart(editor).focus();
+  if (selection instanceof NodeSelection && selection.node.isInline) chain.setTextSelection(selection.to);
+  chain.insertContent(node).run();
 }
 
 /** Brings a field into view in the page's own scroller, with the keyboard on it. */
@@ -116,6 +146,8 @@ export function FieldsPanel({
   doc,
   variables,
   steps = {},
+  party: picked,
+  onParty,
 }: {
   editor: Editor | null;
   parties: Party[];
@@ -124,8 +156,12 @@ export function FieldsPanel({
   variables?: VariableValues;
   /** Each party's step in the signing, as the progress strip and their signature box number it. */
   steps?: Record<string, number | undefined>;
+  /** Whose fields are placed, where the page says (a signer with none, pointed to by what's left to do). */
+  party?: string | null;
+  onParty?: (role: string) => void;
 }) {
-  const [role, setRole] = useState(parties[0]?.role ?? "client");
+  const [own, setOwn] = useState(parties[0]?.role ?? "client");
+  const role = picked ?? own;
   const party = parties.find((p) => p.role === role) ?? parties[0]!;
   const selected = useEditorState({ editor, selector: ({ editor: e }) => selectedField(e) });
   const fields = fieldsIn(doc);
@@ -145,7 +181,10 @@ export function FieldsPanel({
                 type="button"
                 role="radio"
                 aria-checked={on}
-                onClick={() => setRole(p.role)}
+                onClick={() => {
+                  setOwn(p.role);
+                  onParty?.(p.role);
+                }}
                 className={clsx(
                   "inline-flex h-7 items-center gap-1.5 rounded-sm border px-2 text-xs",
                   on ? "border-ink text-ink" : "border-line text-ink-2 hover:border-line-strong",
@@ -176,7 +215,7 @@ export function FieldsPanel({
                     e.dataTransfer.effectAllowed = "copy";
                     dragGhost(e, `${FIELD_INFO[kind].label} · ${party.label}`);
                   }}
-                  onClick={() => editor && insertFieldAt(editor, kind, party.role)}
+                  onClick={() => editor && insertFieldAt(editor, kind, party.role, party.label)}
                   title={FIELD_INFO[kind].hint}
                   className="flex h-9 w-full cursor-grab items-center gap-2 rounded-md border border-line bg-paper px-2.5 text-left text-sm text-ink hover:border-line-strong hover:bg-surface disabled:opacity-50"
                 >
@@ -399,7 +438,7 @@ export function DraftToolbar({ editor, onClauses }: { editor: Editor | null; onC
               {VARIABLES.filter((v) => v.group === g).map((v) => (
                 <MenuItem
                   key={v.key}
-                  onSelect={() => editor?.chain().focus().insertContent({ type: "agreementVariable", attrs: { key: v.key } }).run()}
+                  onSelect={() => editor && insertAtCaret(editor, { type: "agreementVariable", attrs: { key: v.key } })}
                 >
                   <span className="flex-1">{v.label}</span>
                   <span className="font-mono text-[11px] text-faint">{v.key}</span>
