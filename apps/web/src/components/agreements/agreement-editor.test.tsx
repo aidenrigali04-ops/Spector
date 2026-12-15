@@ -2,7 +2,7 @@
 import { blankAgreement, type PMDoc } from "@spector/core/agreements";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import AgreementEditor from "./agreement-editor";
 
 /*
@@ -35,7 +35,7 @@ const hint = () => document.querySelector("[data-hint]")?.getAttribute("data-hin
 describe("a blank page", () => {
   it("is ready to write on, and says so, in an agreement", async () => {
     const { text } = await open(blankAgreement(), true);
-    expect(document.activeElement).toBe(text);
+    await vi.waitFor(() => expect(document.activeElement).toBe(text));
     expect(hint()).toBe("Write the agreement here, or add a clause");
   });
 

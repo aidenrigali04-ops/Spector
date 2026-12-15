@@ -344,6 +344,18 @@ describe("everyone else's banner", () => {
     expect(button("Ask again")).toBeDefined();
   });
 
+  it("doesn't call an approved draft ready while something still stops it going", () => {
+    const approved = agreement(state({ status: "approved", current: true, decided_at: new Date(Date.now() - 3600_000).toISOString() }));
+    render(<ApprovalBanner agreement={approved} timeZone="America/New_York" />);
+    expect(host.textContent).toContain("Ready to send as it is.");
+    act(() => root!.unmount());
+    root = null;
+    host.remove();
+    render(<ApprovalBanner agreement={approved} problem="Client.Name is empty." timeZone="America/New_York" />);
+    expect(host.textContent).toContain("It can't go out yet: Client.Name is empty. Changing it asks again.");
+    expect(host.textContent).not.toContain("Ready to send");
+  });
+
   it("shows nothing when nobody has asked, or once it's sent", () => {
     render(
       <ApprovalBanner agreement={agreement(state({ status: null }))} timeZone="America/New_York" />,

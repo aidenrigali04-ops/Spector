@@ -210,9 +210,12 @@ export function AskApproval({
 /** Where a draft's approval stands, above the agreement, with what the reader can do about it. */
 export function ApprovalBanner({
   agreement: a,
+  problem = null,
   timeZone,
 }: {
   agreement: AgreementDetail;
+  /** The first thing that still stops it going out, approved or not. */
+  problem?: string | null;
   timeZone: string;
 }) {
   const x = a.approval;
@@ -283,11 +286,12 @@ export function ApprovalBanner({
     );
   }
   return (
-    <Callout tone="ok" title={`Approved by ${approver}`}>
+    <Callout tone={problem ? "warn" : "ok"} title={`Approved by ${approver}`}>
       <p>
         {decided ? `${decided[0]!.toUpperCase()}${decided.slice(1)}. ` : ""}
-        {a.canSend ? "Ready to send as it is." : "A lawyer can send it as it is."} Changing it asks
-        again.
+        {problem
+          ? `It can't go out yet: ${problem} Changing it asks again.`
+          : `${a.canSend ? "Ready to send as it is." : "A lawyer can send it as it is."} Changing it asks again.`}
       </p>
       {x.decision_note ? <p className="mt-1 break-words">“{x.decision_note}”</p> : null}
     </Callout>
@@ -334,7 +338,8 @@ function Decide({ agreement: a, asked }: { agreement: AgreementDetail; asked: st
     >
       <div className="flex flex-wrap items-start gap-3">
         <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-cta" />
-        <div className="min-w-0 flex-1 text-sm">
+        {/* On a phone the buttons go under the words, not beside a sliver of them. */}
+        <div className="min-w-52 flex-1 text-sm">
           <p className="font-medium text-ink">{who} asked you to approve this before it&apos;s sent</p>
           <p className="mt-0.5 text-ink-2">
             {asked ? `${asked[0]!.toUpperCase()}${asked.slice(1)}. ` : ""}Read it through; it can&apos;t
@@ -343,7 +348,7 @@ function Decide({ agreement: a, asked }: { agreement: AgreementDetail; asked: st
           {x.note ? <p className="mt-1 break-words text-ink-2">“{x.note}”</p> : null}
         </div>
         {changing ? null : (
-          <div className="flex shrink-0 gap-2 self-center">
+          <div className="ml-auto flex shrink-0 gap-2 self-center">
             <Button variant="secondary" size="sm" onClick={() => setChanging(true)} disabled={busy}>
               Ask for changes
             </Button>

@@ -25,7 +25,12 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]
   await sweepAgreements();
   let loaded;
   try {
-    loaded = await asViewer(async (q, viewer) => ({ agreement: await getAgreementOn(q, viewer, id), timeZone: viewer.firm.timezone }));
+    loaded = await asViewer(async (q, viewer) => ({
+      agreement: await getAgreementOn(q, viewer, id),
+      reader: { id: viewer.id },
+      now: new Date().toISOString(),
+      timeZone: viewer.firm.timezone,
+    }));
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load an agreement:", error);
@@ -33,5 +38,5 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]
   }
   if (!loaded.agreement || loaded.agreement.deleted_at) notFound();
   // ?signed=1: back from signing it in Spector.
-  return <AgreementView agreement={loaded.agreement} timeZone={loaded.timeZone} justSigned={signed === "1"} />;
+  return <AgreementView {...loaded} agreement={loaded.agreement} justSigned={signed === "1"} />;
 }
