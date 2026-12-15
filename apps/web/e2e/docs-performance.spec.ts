@@ -230,7 +230,7 @@ test.describe("a 300-page agreement, as Dana Okafor", () => {
       .toBeLessThan(16);
   });
 
-  test("a header and Page N of M on every page cost typing nothing, and the header keeps up", async ({
+  test("measures typing in the text and in the header, with a header and Page N of M on every page", async ({
     page,
   }) => {
     test.setTimeout(240_000);
@@ -258,8 +258,10 @@ test.describe("a 300-page agreement, as Dana Okafor", () => {
     await page.goto(`/docs/${id}`);
     await expect(body(page)).toBeVisible({ timeout: 60_000 });
     await expectLeaseSettled(page);
-    await expect(body(page)).toHaveAttribute("data-layout", "done", { timeout: 120_000 });
+    // Before the layout starts (in idle time after page 1 is drawn) there's none to do, which is "done" too.
     const sheets = page.locator("[data-doc-sheet] > [data-page]");
+    await expect.poll(() => sheets.count(), { timeout: 60_000 }).toBeGreaterThan(1);
+    await expect(body(page)).toHaveAttribute("data-layout", "done", { timeout: 120_000 });
     const pages = await sheets.count();
     await expect(page.locator("[data-page-footer]")).toHaveCount(pages);
 

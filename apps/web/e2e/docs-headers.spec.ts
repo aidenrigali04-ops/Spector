@@ -54,6 +54,8 @@ async function settled(page: Page) {
   await expect(body(page)).toBeVisible();
   await expectHydrated(page.getByRole("button", { name: "Star", exact: true }));
   await expectLeaseSettled(page);
+  // Before the layout starts there's none to do, which is "done" too: every document here has pages.
+  await expect.poll(() => sheets(page).count()).toBeGreaterThan(1);
   await laidOut(page);
 }
 const laidOut = (page: Page) => expect(body(page)).toHaveAttribute("data-layout", "done");
