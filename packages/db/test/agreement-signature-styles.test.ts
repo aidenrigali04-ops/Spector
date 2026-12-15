@@ -46,7 +46,7 @@ const sign = (token: string, values: object) =>
 const kept = (ag: string) =>
   db
     .query<{ field_id: string; value: string; method: string; image: string | null; style: string | null }>(
-      "select field_id, value, method, image, style from public.agreement_field_values where agreement_id = $1 order by field_id",
+      "select field_id, value, method, image, style from public.agreement_field_values where agreement_id = $1 order by field_id collate \"C\"",
       [ag],
     )
     .then((r) => r.rows);
