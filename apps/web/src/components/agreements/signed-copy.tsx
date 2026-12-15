@@ -145,7 +145,8 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
 
         <h3 className="mt-6 text-sm font-semibold text-ink">Trail</h3>
         <ol className="mt-2 flex flex-col text-xs">
-          {a.events.map((e) => (
+          {/* The firm's own review before sending (asking for approval, changes) isn't part of the signing. */}
+          {a.events.filter((e) => !e.kind.startsWith("approval_")).map((e) => (
             <li key={e.id} className="grid grid-cols-[11rem_1fr] gap-3 border-b border-line py-1.5 break-inside-avoid">
               <span className="text-muted tabular-nums">{at(e.at)}</span>
               <span className="text-ink">

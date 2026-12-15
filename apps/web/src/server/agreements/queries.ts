@@ -85,8 +85,10 @@ export interface AgreementRow {
   last_event_at: string | null;
   last_event_actor: string | null;
   last_activity_at: string;
-  /** It's the reader's to sign or approve now (private.agreement_can_act). */
+  /** It's the reader's to sign or approve now (private.agreement_can_act), or a draft waiting on their approval. */
   my_turn: boolean;
+  /** A draft's approval to send, while it holds it back: waiting on the reader, on someone else, or changes asked for. */
+  approval_hold: "mine" | "pending" | "changes" | null;
 }
 
 export type StatusCounts = Record<AgreementStatus | "all", number>;
@@ -108,6 +110,13 @@ const readerCanAct = (agreementId: string, emailParam: number) =>
            where r.agreement_id = ${agreementId} and lower(r.email) = lower($${emailParam})
              and private.agreement_can_act(ag, r))`;
 
+/** Whether a draft waits on the reader (by user id, at parameter `idParam`) to approve it before it's sent. */
+const readerApproves = (agreementId: string, idParam: number) =>
+  `exists (select 1 from public.agreement_approvals x join public.agreements ag on ag.id = x.agreement_id
+           where x.agreement_id = ${agreementId} and x.status = 'pending' and ag.status = 'draft' and x.approver_id = $${idParam}
+             and exists (select 1 from public.workspace_members m
+                         where m.workspace_id = ag.workspace_id and m.user_id = x.approver_id and m.role::text in ('owner', 'admin', 'attorney')))`;
+
 export async function listAgreementsOn(
   q: Queryable,
   reader: AgreementReader,
@@ -125,9 +134,11 @@ export async function listAgreementsOn(
     where.push(`owner_id = $${params.length}`);
   }
   if (query.owner === "turn") {
-    // Theirs to sign or approve now.
-    params.push(reader.email);
-    where.push(readerCanAct("agreement_index.id", params.length));
+    // Theirs to sign or approve now, or to approve before it's sent.
+    params.push(reader.email, reader.id);
+    where.push(
+      `(${readerCanAct("agreement_index.id", params.length - 1)} or ${readerApproves("agreement_index.id", params.length)})`,
+    );
   }
   if (query.client) {
     params.push(query.client);
@@ -158,13 +169,18 @@ export async function listAgreementsOn(
   }
   listParams.push(reader.email);
   const email = listParams.length;
+  listParams.push(reader.id);
+  const me = listParams.length;
   listParams.push(limit + 1);
   const found = await rows<AgreementRow>(
     q,
     `select id, title, status, client_id, client_name, matter_id, matter_number, matter_title, owner_id, owner_name,
        value_cents, currency, expires_at, sent_at, completed_at, created_at, recipients,
        last_event_kind, last_event_at, last_event_actor, last_activity_at,
-       ${readerCanAct("agreement_index.id", email)} as my_turn
+       ${readerCanAct("agreement_index.id", email)} or ${readerApproves("agreement_index.id", me)} as my_turn,
+       (select case when x.status = 'pending' and x.approver_id = $${me} and ${readerApproves("agreement_index.id", me)} then 'mine' else x.status end
+        from public.agreement_approvals x
+        where x.agreement_id = agreement_index.id and agreement_index.status = 'draft' and x.status in ('pending', 'changes')) as approval_hold
      from public.agreement_index where ${filtered} order by ${ORDER[query.sort]} limit $${listParams.length}`,
     listParams,
   );
@@ -244,7 +260,7 @@ export interface AgreementEvent {
   details: Record<string, unknown>;
 }
 
-export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | "last_event_at" | "last_event_actor"> {
+export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | "last_event_at" | "last_event_actor" | "approval_hold"> {
   content: PMDoc;
   variables: VariableValues;
   body_text: string;
@@ -290,6 +306,139 @@ export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | 
   fields: AgreementField[];
   exclusions: Exclusion[];
   canSend: boolean;
+  /** Where its approval to send stands: who was asked, their answer, and whether it's still as approved. */
+  approval: ApprovalState;
+  /** For a draft, the lawyers the reader could ask to approve it (never themselves); none once it's sent. */
+  approvers: Approver[];
+}
+
+/** Where an agreement's approval to send stands (public.agreement_approval_state), and what the reader may do. */
+export interface ApprovalState {
+  /** Null when nobody has asked; then it sends without one. */
+  status: "pending" | "approved" | "changes" | null;
+  requested_by: string | null;
+  requested_by_name: string | null;
+  approver_id: string | null;
+  approver_name: string | null;
+  note: string | null;
+  decision_note: string | null;
+  requested_at: string | null;
+  decided_at: string | null;
+  /** Approved, and still as it was approved: its text, values and who it goes to. */
+  current: boolean;
+  /** Waiting on someone who is still a lawyer who can open it; if not, it waits for a withdrawal. */
+  approver_can_decide: boolean;
+  /** The agreement as it stands: what an approval now would be of, so nobody approves a version they didn't see. */
+  fingerprint: string | null;
+  /** The reader is the one asked, and it's waiting on them. */
+  mine: boolean;
+  /** The reader may take the request back: they asked, or they're an owner or admin. */
+  can_withdraw: boolean;
+}
+
+/** A lawyer who could approve an agreement. */
+export interface Approver {
+  user_id: string;
+  name: string;
+  role: FirmRole;
+}
+
+const NO_APPROVAL: ApprovalState = {
+  status: null,
+  requested_by: null,
+  requested_by_name: null,
+  approver_id: null,
+  approver_name: null,
+  note: null,
+  decision_note: null,
+  requested_at: null,
+  decided_at: null,
+  current: false,
+  approver_can_decide: false,
+  fingerprint: null,
+  mine: false,
+  can_withdraw: false,
+};
+
+/** An agreement's approval state for the reader; nobody-asked when it isn't theirs to see. */
+export async function approvalStateOn(
+  q: Queryable,
+  reader: AgreementReader,
+  agreementId: string,
+): Promise<ApprovalState> {
+  if (!UUID.test(agreementId)) throw new AgreementNotFound();
+  const raw = await call<Partial<ApprovalState> | null>(q, "public.agreement_approval_state($1)", [
+    agreementId,
+  ]);
+  if (!raw) return NO_APPROVAL;
+  const state = { ...NO_APPROVAL, ...raw };
+  return {
+    ...state,
+    mine: state.status === "pending" && state.approver_id === reader.id && state.approver_can_decide,
+    can_withdraw:
+      state.status === "pending" &&
+      (state.requested_by === reader.id || reader.role === "owner" || reader.role === "admin"),
+  };
+}
+
+/** The lawyers who could approve an agreement for the reader: those who can open it, never the reader. */
+export async function listApproversOn(
+  q: Queryable,
+  _reader: AgreementReader,
+  agreementId: string,
+): Promise<Approver[]> {
+  if (!UUID.test(agreementId)) throw new AgreementNotFound();
+  return rows<Approver>(q, "select user_id, name, role from public.agreement_approvers($1)", [
+    agreementId,
+  ]);
+}
+
+/** Asks a lawyer to approve a draft before it's sent (public.request_agreement_approval says who can't be asked). */
+export async function requestApprovalOn(
+  q: Queryable,
+  _reader: AgreementReader,
+  input: { agreement_id: string; approver_id: string; note?: string | null },
+): Promise<{ status: "pending"; approver_id: string; approver_name: string }> {
+  if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
+  if (!UUID.test(input.approver_id))
+    throw Object.assign(new Error("Only a lawyer who can open this agreement approves it."), {
+      hint: "approval_approver",
+    });
+  return call(q, "public.request_agreement_approval($1, $2, $3)", [
+    input.agreement_id,
+    input.approver_id,
+    input.note ?? null,
+  ]);
+}
+
+/** The approver's answer: approve it, or ask for changes (saying what), of the version they saw when given. */
+export async function decideApprovalOn(
+  q: Queryable,
+  _reader: AgreementReader,
+  input: {
+    agreement_id: string;
+    approve: boolean;
+    note?: string | null;
+    fingerprint?: string | null;
+  },
+): Promise<{ status: "approved" | "changes"; fingerprint: string }> {
+  if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
+  return call(q, "public.decide_agreement_approval($1, $2, $3, $4)", [
+    input.agreement_id,
+    input.approve,
+    input.note ?? null,
+    input.fingerprint ?? null,
+  ]);
+}
+
+/** Takes back a request still waiting: the agreement is as if nobody had asked. */
+export async function withdrawApprovalOn(
+  q: Queryable,
+  _reader: AgreementReader,
+  agreementId: string,
+): Promise<{ status: "approved" | "changes" | null }> {
+  if (!UUID.test(agreementId)) throw new AgreementNotFound();
+  return call(q, "public.withdraw_agreement_approval($1)", [agreementId]);
 }
 
 /** The reader's own place on an agreement they sign or approve. */
@@ -341,7 +490,7 @@ export function myPlaceIn(
 export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: string): Promise<AgreementDetail | null> {
   if (!UUID.test(id)) return null;
   const a = await row<
-    Omit<AgreementDetail, "events" | "recipients" | "values" | "outbox" | "missing" | "usedVariables" | "fields" | "exclusions" | "canSend" | "me">
+    Omit<AgreementDetail, "events" | "recipients" | "values" | "outbox" | "missing" | "usedVariables" | "fields" | "exclusions" | "canSend" | "me" | "approval" | "approvers">
   >(
     q,
     `select i.id, i.title, i.status, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title,
@@ -358,7 +507,7 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
   );
   if (!a) return null;
   const sent = a.status !== "draft";
-  const [recipients, events, values, outbox, myLinks] = await Promise.all([
+  const [recipients, events, values, outbox, myLinks, approval, approvers] = await Promise.all([
     rows<AgreementDetail["recipients"][number]>(
       q,
       `select r.id, r.name, r.email, r.role, r.status, r.signing_order, r.color, r.role_key, r.person_id, r.viewed_at, r.completed_at,
@@ -389,6 +538,8 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
           [id, reader.email],
         )
       : Promise.resolve([]),
+    approvalStateOn(q, reader, id),
+    sent || a.deleted_at ? Promise.resolve([]) : listApproversOn(q, reader, id),
   ]);
   return {
     ...a,
@@ -402,6 +553,8 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
     fields: fieldsIn(a.content),
     exclusions: esignExclusions(a.title, agreementText(a.content, a.variables)),
     canSend: canSend(reader.role),
+    approval,
+    approvers,
   };
 }
 
@@ -825,14 +978,14 @@ export async function waitingInOutboxOn(q: Queryable, reader: AgreementReader): 
   return r?.n ?? 0;
 }
 
-/** How many agreements wait on the reader to sign or approve now: the home's "Your turn". */
+/** How many agreements wait on the reader to sign or approve now, or to approve before they're sent: the home's "Your turn". */
 export async function yourTurnCountOn(q: Queryable, reader: AgreementReader): Promise<number> {
   const r = await row<{ n: number }>(
     q,
     `select count(*)::int as n from public.agreements a
-     where a.workspace_id = $1 and a.deleted_at is null and a.status in ('sent', 'viewed')
-       and ${readerCanAct("a.id", 2)}`,
-    [reader.firm.id, reader.email],
+     where a.workspace_id = $1 and a.deleted_at is null
+       and ((a.status in ('sent', 'viewed') and ${readerCanAct("a.id", 2)}) or ${readerApproves("a.id", 3)})`,
+    [reader.firm.id, reader.email, reader.id],
   );
   return r?.n ?? 0;
 }

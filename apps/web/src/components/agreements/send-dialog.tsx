@@ -66,6 +66,8 @@ export function SendDialog({
       });
       if (!r.ok) {
         setError(r.message);
+        // Held back by where it stands (an approval it needs, say): the page shows that once it's read again.
+        if (r.error === "conflict") router.refresh();
         return;
       }
       onSent((r.data as SendResult).sign_path);

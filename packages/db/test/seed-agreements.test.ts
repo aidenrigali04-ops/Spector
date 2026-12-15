@@ -35,7 +35,8 @@ describe("the sample agreements", () => {
     const kinds = async (id: string) =>
       (await db.query<{ kind: string }>("select kind from public.agreement_events where agreement_id = $1 order by at, id", [id])).rows.map((r) => r.kind);
     expect(await kinds(SEED_AGREEMENTS.engagementCompleted)).toEqual(["created", "sent", "viewed", "signed", "viewed", "signed", "completed"]);
-    expect(await kinds(SEED_AGREEMENTS.engagementDraft)).toEqual(["created"]);
+    // Priya asked Dana to approve it before it goes to Jordan.
+    expect(await kinds(SEED_AGREEMENTS.engagementDraft)).toEqual(["created", "approval_requested"]);
     expect(await kinds(SEED_AGREEMENTS.flatDeclined)).toEqual(["created", "sent", "viewed", "declined"]);
   });
 

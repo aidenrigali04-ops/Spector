@@ -21,7 +21,7 @@ export const AGREEMENT_ACTIONS = {
   list_agreements: {
     title: "Find agreements",
     description:
-      "List agreements the member can see, newest activity first. Filter by status, client, matter, owner (me: the member's own; turn: waiting on the member to sign or approve now) or words in the title and body.",
+      "List agreements the member can see, newest activity first. Filter by status, client, matter, owner (me: the member's own; turn: waiting on the member to sign or approve now, or a draft waiting on their approval before it's sent) or words in the title and body.",
     effect: "read",
     approval: "none",
     input: z.object({
@@ -281,7 +281,7 @@ export const AGREEMENT_ACTIONS = {
   send_agreement: {
     title: "Send for signature",
     description:
-      "Send a ready draft for signature: its text and values are frozen, each signer gets a signing link (one at a time, in order, when signing order is on), and the messages wait in the outbox for the firm to pass on (copy the link or open it in their mail app: there is no email service). Ready means: someone signs, every party with fields has a signer, every signer has a field, and no variable is empty. With sign_first, the lawyer sending it (who must be one of its signers) signs first: they go to the front of the signing order, the result's sign_path is their own signing page, and everyone else's link opens once they've signed, so the client receives a copy the firm has already signed. Someone at the firm signs in Spector, never by a link passed on to themselves. The chat never signs for anyone: it hands the lawyer the page.",
+      "Send a ready draft for signature: its text and values are frozen, each signer gets a signing link (one at a time, in order, when signing order is on), and the messages wait in the outbox for the firm to pass on (copy the link or open it in their mail app: there is no email service). Ready means: someone signs, every party with fields has a signer, every signer has a field, and no variable is empty. With sign_first, the lawyer sending it (who must be one of its signers) signs first: they go to the front of the signing order, the result's sign_path is their own signing page, and everyone else's link opens once they've signed, so the client receives a copy the firm has already signed. Someone at the firm signs in Spector, never by a link passed on to themselves. A draft someone was asked to approve sends only once approved, and only as it was approved (see request_agreement_approval). The chat never signs for anyone: it hands the lawyer the page.",
     effect: "send",
     approval: "lawyer",
     input: z.object({
@@ -359,6 +359,51 @@ export const AGREEMENT_ACTIONS = {
     effect: "write",
     approval: "lawyer",
     input: z.object({ agreement_id: id, recipient_id: id, code: z.string().trim().min(1).max(40).nullable() }),
+  },
+  list_agreement_approvers: {
+    title: "Who can approve it",
+    description:
+      "The lawyers who could approve a draft before it's sent: the firm's owners, admins and attorneys who can open it (its matter's wall applies), never the one asking. Use their user_id with request_agreement_approval.",
+    effect: "read",
+    approval: "none",
+    input: z.object({ agreement_id: id }),
+  },
+  request_agreement_approval: {
+    title: "Ask for approval",
+    description:
+      "Ask a lawyer to approve a draft before it's sent (PandaDoc's approval workflow), with an optional note: a paralegal or junior associate's draft checked by a supervising attorney. They're told in Spector. Until they approve it, it can't be sent; their approval is of the agreement as they saw it (its text, values and who it goes to), so any change after it asks again. Not yourself; not while someone is already asked, nor when it's approved as it stands. After changes were asked for, asking again (of anyone) starts over. Where it stands is on get_agreement as approval.",
+    effect: "write",
+    approval: "none",
+    input: z.object({
+      agreement_id: id,
+      approver_id: id,
+      note: z.string().trim().max(1000).optional(),
+    }),
+  },
+  decide_agreement_approval: {
+    title: "Approve, or ask for changes",
+    description:
+      "The approver's answer to a request to approve a draft: approve it (it can then be sent as it is), or ask for changes with a note saying what (it then can't be sent until someone approves it again). Only the lawyer who was asked decides; whoever asked is told. Pass approval.fingerprint from get_agreement so it's refused if the agreement changed since it was read. The chat never decides for them: propose it, and the lawyer confirms it.",
+    effect: "write",
+    approval: "lawyer",
+    input: z.object({
+      agreement_id: id,
+      approve: z.boolean(),
+      note: z.string().trim().max(1000).optional(),
+      /** approval.fingerprint as get_agreement gave it: refused if the agreement changed since, so nobody approves a version they didn't read. */
+      fingerprint: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
+    }),
+  },
+  withdraw_agreement_approval: {
+    title: "Withdraw the approval request",
+    description:
+      "Take back a request to approve a draft that's still waiting: whoever asked, or an owner or admin. A first request leaves the draft as if nobody had asked, so it sends without an approval; one asked again after a decision brings that decision back (changes asked for, or the approval of what it was then), so a decision always stands.",
+    effect: "write",
+    approval: "none",
+    input: z.object({ agreement_id: id }),
   },
   revert_agreement: {
     title: "Revert to draft",

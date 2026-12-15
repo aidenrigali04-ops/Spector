@@ -13,7 +13,7 @@ import { asViewer, rows } from "@/server/sql";
  * invitation and a guest's answer (Slice 4a) group by their event the same way.
  */
 
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "invite" | "rsvp" | "sign";
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "invite" | "rsvp" | "sign" | "approval";
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
@@ -54,6 +54,8 @@ export interface Notice {
    * and which of the two that was.
    */
   agreement: { title: string; role: "signer" | "approver"; after: string | null; afterApproved: boolean } | null;
+  /** An approval to send: the agreement, and whether they're asked to approve it or someone decided on it. */
+  approval: { title: string; outcome: "asked" | "approved" | "changes" } | null;
   /** When it happened, exactly. */
   at: string;
   read: boolean;
@@ -67,7 +69,7 @@ const WINDOW = "interval '90 days'";
 const EXCERPT = 140;
 
 export const NoticeKeySchema = z.object({
-  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "invite", "rsvp", "sign"]),
+  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "invite", "rsvp", "sign", "approval"]),
   object: z.union([z.enum(["client", "person", "matter"]), z.uuid()]).nullable(),
   actor: z.uuid().nullable(),
   at: z.iso.datetime({ offset: true }),
@@ -157,6 +159,7 @@ function hrefOf(r: Row): string {
   }
   if (r.kind === "deadline" || r.kind === "invite" || r.kind === "rsvp") return r.event_id && r.due ? `/calendar?date=${r.due}&event=${r.event_id}` : "/calendar";
   if (r.kind === "sign") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements?owner=turn";
+  if (r.kind === "approval") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements";
   if (r.count > 1) {
     if (!r.object) return "/clients";
     return r.kind === "assigned" && r.object !== "person" ? `${RECORD_PATH[r.object]}?view=mine` : RECORD_PATH[r.object];
@@ -255,6 +258,14 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
     agreement:
       r.kind === "sign" && r.agreement_title
         ? { title: r.agreement_title, role: r.agreement_role ?? "signer", after: r.count === 1 ? r.detail : null, afterApproved: r.after_approved }
+        : null,
+    approval:
+      r.kind === "approval" && r.agreement_title
+        ? {
+            title: r.agreement_title,
+            outcome:
+              r.detail === "approved" ? "approved" : r.detail === "changes" ? "changes" : "asked",
+          }
         : null,
     at: r.at,
     read: r.read,

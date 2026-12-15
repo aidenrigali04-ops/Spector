@@ -254,6 +254,59 @@ describe("after sending", () => {
   });
 });
 
+describe("approval before sending", () => {
+  const ag = "6a3c3f53-0f0e-4f7e-9a51-2a8b9c1d0e11";
+  const sam = "7b4d4f64-1f1f-4f8f-8b62-3b9c0d2e1f22";
+
+  it("asking and withdrawing are anyone's; deciding waits for the lawyer asked", () => {
+    const approval = (name: agreements.AgreementActionName) =>
+      agreements.AGREEMENT_ACTIONS[name].approval;
+    expect(approval("request_agreement_approval")).toBe("none");
+    expect(approval("withdraw_agreement_approval")).toBe("none");
+    expect(approval("decide_agreement_approval")).toBe("lawyer");
+    expect(agreements.AGREEMENT_ACTIONS.list_agreement_approvers.effect).toBe("read");
+    const parsed = agreements.parseAgreementAction("request_agreement_approval", {
+      agreement_id: ag,
+      approver_id: sam,
+      note: "  Rates ok?  ",
+    });
+    expect(parsed.ok && parsed.value).toEqual({
+      agreement_id: ag,
+      approver_id: sam,
+      note: "Rates ok?",
+    });
+    expect(
+      agreements.parseAgreementAction("decide_agreement_approval", { agreement_id: ag }).ok,
+    ).toBe(false);
+  });
+
+  it("says on the trail who was asked and what they said", () => {
+    expect(agreements.EVENT_LABELS.approval_given).toBe("Approved to send");
+    expect(
+      agreements.approvalText("approval_requested", { approver: "Sam Ortiz", note: "Rates ok?" }),
+    ).toBe("Of Sam Ortiz: “Rates ok?”");
+    expect(agreements.approvalText("approval_requested", { approver: "Sam Ortiz" })).toBe(
+      "Of Sam Ortiz",
+    );
+    expect(
+      agreements.approvalText("approval_given", { name: "Sam Ortiz", requested_by: "Priya Shah" }),
+    ).toBe("Asked by Priya Shah");
+    expect(
+      agreements.approvalText("approval_changes", {
+        requested_by: "Priya Shah",
+        note: "Use the 2026 rates.",
+      }),
+    ).toBe("Asked by Priya Shah: “Use the 2026 rates.”");
+    expect(agreements.approvalText("approval_changes", { note: "Use the 2026 rates." })).toBe(
+      "“Use the 2026 rates.”",
+    );
+    expect(agreements.approvalText("approval_withdrawn", { approver: "Sam Ortiz" })).toBe(
+      "It was waiting on Sam Ortiz",
+    );
+    expect(agreements.approvalText("signed", {})).toBeNull();
+  });
+});
+
 describe("the library", () => {
   const ENGAGEMENT = "# Engagement\n\nFor **our client** {{Client.Name}}, in {{Matter.Name}}.\nSecond line.\n\n- Scope\n- Fees\n\n[[signature:client]] [[checkbox:client:I agree]]";
 

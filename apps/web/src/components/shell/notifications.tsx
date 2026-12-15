@@ -92,6 +92,13 @@ export function noticeText(n: Notice): string {
       if (!n.agreement?.after) return `asked you to ${verb} ${title}`;
       return `${n.agreement.afterApproved ? "approved" : "signed"} ${title}. It's your turn to ${verb}`;
     }
+    case "approval": {
+      if (n.count > 1) return `asked you to approve ${n.count} agreements`;
+      const title = n.approval?.title ?? "an agreement";
+      if (n.approval?.outcome === "approved") return `approved ${title}: it can be sent`;
+      if (n.approval?.outcome === "changes") return `asked for changes to ${title}`;
+      return `asked you to approve ${title} before it's sent`;
+    }
   }
 }
 
