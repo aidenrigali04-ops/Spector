@@ -10,13 +10,16 @@
 /** Text that wasn't saved: the editor's ProseMirror JSON, the revision it was typed on, and when it was kept. */
 export interface KeptText {
   revision: number;
+  /** The document schema the build that kept it knew (DOC_SCHEMA); the builds from before it was kept have none. */
+  schema?: number;
   content: unknown;
   /** Epoch milliseconds. */
   at: number;
 }
 
 export interface TextKeeper {
-  keep(key: string, text: KeptText): Promise<void>;
+  /** Whether it will still be there once the page is gone (a browser that refuses it keeps it for this page only). */
+  keep(key: string, text: KeptText): Promise<boolean>;
   read(key: string): Promise<KeptText | null>;
   forget(key: string): Promise<void>;
 }
@@ -30,6 +33,7 @@ export function memoryKeeper(): TextKeeper {
   return {
     keep: async (key, text) => {
       held.set(key, text);
+      return false;
     },
     read: async (key) => held.get(key) ?? null,
     forget: async (key) => {
@@ -75,7 +79,8 @@ export function browserKeeper(fallback: TextKeeper = memoryKeeper()): TextKeeper
   };
   return {
     keep: async (key, text) => {
-      if (!(await run("readwrite", (s) => s.put(text, key))).ok) await fallback.keep(key, text);
+      if ((await run("readwrite", (s) => s.put(text, key))).ok) return true;
+      return fallback.keep(key, text);
     },
     read: async (key) => {
       const found = await run("readonly", (s) => s.get(key) as IDBRequest<unknown>);

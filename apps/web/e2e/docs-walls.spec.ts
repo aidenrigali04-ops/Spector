@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { DOC_SCHEMA } from "@spector/core/docs";
 import {
   ACQUISITION,
   AUTH_STATE,
@@ -183,6 +184,7 @@ test.describe("Priya, off the walled matter's team", () => {
     const save = (id: string) =>
       page.request.post(`/api/docs/${id}/save`, {
         data: {
+          schema: DOC_SCHEMA,
           revision: 0,
           attempt: crypto.randomUUID(),
           content: { type: "doc", content: [{ type: "paragraph" }] },

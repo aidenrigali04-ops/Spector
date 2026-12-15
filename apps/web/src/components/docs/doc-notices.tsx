@@ -7,9 +7,9 @@ import type { GoneBecause, Newer } from "./doc-saves";
 
 /*
  * The bands under the editor's chrome that say why its text isn't saving, and what to do: someone saved a newer
- * revision (Reload), someone else is editing now (Reload), it went to the trash (Restore), it's gone for this
- * person (copy what you typed), and text kept in this browser from a visit that didn't save (Restore or
- * Discard).
+ * revision (Reload), someone else is editing now (Reload), the tab is on an older version of Spector (Reload, the
+ * text kept), it went to the trash (Restore), it's gone for this person (copy what you typed), and text kept in
+ * this browser from a visit that didn't save (Restore or Discard).
  */
 
 const BAND =
@@ -46,6 +46,41 @@ export function StaleNotice({
         <p className="text-ink-2">
           {editing ? "" : who}What you typed since isn&apos;t saved: copy anything you want to keep,
           then reload.
+        </p>
+      </div>
+      <Button size="sm" variant="primary" onClick={onReload}>
+        Reload
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Saving stopped because the tab is on an older version of Spector, whose saves would leave out what that version
+ * doesn't know. Reload gets the new one, and what was typed (`typed`) is offered back there when the browser kept
+ * it (`kept`); otherwise it's to copy first.
+ */
+export function OutdatedNotice({
+  typed,
+  kept,
+  onReload,
+}: {
+  typed: boolean;
+  kept: boolean;
+  onReload: () => void;
+}) {
+  return (
+    <div role="alert" className={BAND}>
+      <RotateCw aria-hidden className="size-4 shrink-0 text-warn-mark" />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-medium text-ink">Reload the page to get the new version of Spector</p>
+        <p className="text-ink-2">
+          This tab has an older version, which can&apos;t save this document any more.
+          {!typed
+            ? null
+            : kept
+              ? " This browser kept what you typed since: restore it after reloading."
+              : " What you typed since isn't saved: copy anything you want to keep, then reload."}
         </p>
       </div>
       <Button size="sm" variant="primary" onClick={onReload}>

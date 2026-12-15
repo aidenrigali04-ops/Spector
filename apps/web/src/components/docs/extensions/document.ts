@@ -125,6 +125,19 @@ export function setDocAttribute(editor: Editor, name: DocAttribute, value: unkno
   return true;
 }
 
+/**
+ * Whether the editor can show this text whole: false when it holds a node or mark this build doesn't have (a newer
+ * build saved it), which Tiptap would otherwise answer with an empty document.
+ */
+export function canShow(editor: Editor, content: DocJSON): boolean {
+  try {
+    editor.schema.nodeFromJSON(content);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Puts this text in place of the editor's, with its settings, in one transaction. */
 export function replaceDocument(
   editor: Editor,

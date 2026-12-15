@@ -42,6 +42,8 @@ export function unsavedForCopy(saves: FileSaves): string | null {
       : "Couldn't save, so a copy would leave out your latest changes. Retry, then make the copy.";
   if (saves.status === "stale")
     return "What you typed since it changed elsewhere isn't saved, so a copy would leave it out.";
+  if (saves.status === "outdated")
+    return "Your latest changes aren't saved, so a copy would leave them out. Reload for the new version of Spector, then make the copy.";
   return null;
 }
 

@@ -355,6 +355,49 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     await expect.poll(() => keptCopies(again, id)).toBe(0);
   });
 
+  test("a tab left open on an older build: its save is refused, it says to reload for the new version, and the text is offered back", async ({
+    page,
+  }) => {
+    const id = await make("outdated", text("Opening text."));
+    await openDocument(page, id);
+    await expect(status(page)).toHaveText("Saved");
+
+    // An older build's saves don't say which document schema they know.
+    await page.route(`**/api/docs/${id}/save`, async (route) => {
+      const { schema, ...older } = JSON.parse(route.request().postData() ?? "{}") as {
+        schema?: number;
+      };
+      expect(schema).toBeGreaterThan(0);
+      await route.continue({ postData: JSON.stringify(older) });
+    });
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Typed in the old tab.");
+    const notice = page.getByRole("alert").filter({ hasText: "new version of Spector" });
+    await expect(notice).toContainText("Reload the page to get the new version of Spector");
+    await expect(notice).toContainText("This browser kept what you typed since");
+    await expect(body(page)).toHaveAttribute("contenteditable", "false");
+    await expectAccessible(page);
+    expect((await documentRow(id)).body_text).toBe("Opening text.");
+
+    // Reloading doesn't ask, and the new build offers the text back.
+    let asked = false;
+    page.on("dialog", (dialog) => {
+      asked = true;
+      void dialog.accept();
+    });
+    await page.unroute(`**/api/docs/${id}/save`);
+    await notice.getByRole("button", { name: "Reload" }).click();
+    const offer = page.getByRole("region", { name: "Unsaved changes" });
+    await expect(offer).toBeVisible();
+    expect(asked).toBe(false);
+    await expect(body(page)).toHaveText("Opening text.");
+    await offer.getByRole("button", { name: "Restore" }).click();
+    await expect(body(page)).toHaveText("Opening text. Typed in the old tab.");
+    await expect(status(page)).toHaveText("Saved");
+    expect((await documentRow(id)).body_text).toBe("Opening text. Typed in the old tab.");
+    await expect.poll(() => keptCopies(page, id)).toBe(0);
+  });
+
   test("kept text offered, then the document opened again after Sam saved: the offer goes, and typing saves on Sam's text", async ({
     page,
     context,

@@ -1,3 +1,4 @@
+import { DOC_SCHEMA } from "@spector/core/docs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keptKey, memoryKeeper, setTextKeeper, type TextKeeper } from "./doc-keep";
 import { DocSaves, type Snapshot } from "./doc-saves";
@@ -171,6 +172,85 @@ describe("a save refused for a reason that saving again can't change, said as th
     saves.change(snapshot("More"));
     await waitOut();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a tab left open on an older build", () => {
+  /** A browser whose copy outlives the page, as IndexedDB's does. */
+  const lasting = (): TextKeeper => ({
+    ...keeper,
+    keep: async (key, text) => {
+      await keeper.keep(key, text);
+      return true;
+    },
+  });
+
+  it("every save says the document schema this build knows, and so does the text kept in the browser", async () => {
+    fetchMock.mockResolvedValue(json(500, { error: "unavailable" }));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("Typed"));
+    await saves.flush();
+    const sent = JSON.parse((fetchMock.mock.calls[0]![1] as RequestInit).body as string) as unknown;
+    expect(sent).toMatchObject({ schema: DOC_SCHEMA, revision: 0 });
+    expect(await keeper.read(KEY)).toMatchObject({ schema: DOC_SCHEMA, revision: 0 });
+  });
+
+  it("refused as outdated: it stops, keeps the text in the browser for after a reload, and leaving doesn't ask", async () => {
+    setTextKeeper(lasting());
+    fetchMock.mockResolvedValue(json(400, { error: "outdated" }));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("Typed in the old tab"));
+    await saves.flush();
+    expect(saves.getStatus()).toBe("outdated");
+    expect(saves.keptForReload).toBe(true);
+    expect(saves.asksBeforeLeaving()).toBe(false);
+    await waitOut();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(textOf(await keeper.read(KEY))).toBe("Typed in the old tab");
+
+    // Reloaded: the new build opens the same revision, and offers it back.
+    const reopened = new DocSaves(DOC);
+    expect(textOf(await reopened.keptCopy())).toBe("Typed in the old tab");
+  });
+
+  it("what's typed while it's refused, and before the editor reads only, is kept too", async () => {
+    setTextKeeper(lasting());
+    let answer!: (res: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("One"));
+    const flushed = saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    saves.change(snapshot("One, two"));
+    answer(json(400, { error: "outdated" }));
+    await flushed;
+    expect(textOf(await keeper.read(KEY))).toBe("One, two");
+    saves.change(snapshot("One, two, three"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(textOf(await keeper.read(KEY))).toBe("One, two, three");
+    expect(saves.getStatus()).toBe("outdated");
+    await waitOut();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("where the browser keeps nothing past the page, leaving still asks", async () => {
+    fetchMock.mockResolvedValue(json(400, { error: "outdated" }));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("Only here"));
+    await saves.flush();
+    expect(saves.getStatus()).toBe("outdated");
+    expect(saves.keptForReload).toBe(false);
+    expect(saves.asksBeforeLeaving()).toBe(true);
+  });
+
+  it("text arriving from a newer build that this one can't show stops it too, with nothing typed", async () => {
+    const saves = new DocSaves(DOC);
+    saves.outdate();
+    expect(saves.getStatus()).toBe("outdated");
+    expect(saves.dirty()).toBe(false);
+    saves.change(snapshot("Typed after"));
+    await waitOut();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

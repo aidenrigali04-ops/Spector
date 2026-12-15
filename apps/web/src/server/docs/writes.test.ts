@@ -10,7 +10,7 @@ import {
   type LocalDb,
   type MemberRow,
 } from "@spector/db";
-import { parseStyles } from "@spector/core/docs";
+import { DOC_SCHEMA, parseStyles } from "@spector/core/docs";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -490,7 +490,7 @@ describe("stars and opening", () => {
 
 describe("saving a document's text", () => {
   const save = (id: string, revision: number, content: unknown, attempt: string = randomUUID()) =>
-    saveDocumentText(id, { revision, attempt, content }, member!);
+    saveDocumentText(id, { schema: DOC_SCHEMA, revision, attempt, content }, member!);
 
   it("saves the revision it read, with its plain text for search, and names the next revision", async () => {
     const id = await started({ clientId: bellhaven, matterId: null });
@@ -575,7 +575,7 @@ describe("the save route", () => {
       { params: Promise.resolve({ id }) } as never,
     );
   const body = (revision: number, content: unknown = text("Saved through the route")) =>
-    JSON.stringify({ revision, attempt: randomUUID(), content });
+    JSON.stringify({ schema: DOC_SCHEMA, revision, attempt: randomUUID(), content });
   const answer = async (res: Response) => ({
     status: res.status,
     cache: res.headers.get("cache-control"),
@@ -759,6 +759,57 @@ describe("the save route", () => {
       ),
     ).resolves.toEqual({ status: 403, cache: PRIVATE, body: { error: "forbidden" } });
     expect((await docRow(id))?.revision).toBe(1);
+  });
+
+  describe("from a tab left open on an older build", () => {
+    /** What a build sends that knows `schema`; the builds before the number existed send none. */
+    const older = (schema: number | undefined, revision: number, attempt = randomUUID()) =>
+      JSON.stringify({ schema, revision, attempt, content: text("Typed in an older build") });
+    const outdated = { status: 400, cache: PRIVATE, body: { error: "outdated" } };
+
+    it("400 outdated without the document's schema, or with a lower one, and nothing is written", async () => {
+      const id = await started({ clientId: bellhaven, matterId: null });
+      await post(id, body(0, text("As it stands")));
+      await expect(answer(await post(id, older(undefined, 1)))).resolves.toEqual(outdated);
+      await expect(answer(await post(id, older(DOC_SCHEMA - 1, 1)))).resolves.toEqual(outdated);
+      expect(await docRow(id)).toMatchObject({ revision: 1, body_text: "As it stands" });
+      // This build's, and a newer one's (a server put back to an older build), save.
+      await expect(answer(await post(id, body(1)))).resolves.toMatchObject({ status: 200 });
+      await expect(answer(await post(id, older(DOC_SCHEMA + 1, 2)))).resolves.toMatchObject({
+        status: 200,
+      });
+    });
+
+    it("409 when someone saved since, as any other tab hears it: what it typed can't be offered back, so it says to copy it", async () => {
+      const id = await started({ clientId: bellhaven, matterId: null });
+      const attempt = randomUUID();
+      await saveDocumentText(
+        id,
+        { schema: DOC_SCHEMA, revision: 0, attempt, content: text("Newer") },
+        member!,
+      );
+      await expect(answer(await post(id, older(undefined, 0)))).resolves.toMatchObject({
+        status: 409,
+        body: { stale: { revision: 1, updated_by_name: "Dana Okafor", save_id: attempt } },
+      });
+      expect(await docRow(id)).toMatchObject({ revision: 1, body_text: "Newer" });
+    });
+
+    it("410 for the trash and 404 for missing and walled, as for any save", async () => {
+      const removed = await started({ clientId: bellhaven, matterId: null });
+      await actions.removeDocument(removed);
+      await expect(answer(await post(removed, older(undefined, 0)))).resolves.toMatchObject({
+        status: 410,
+      });
+      await expect(answer(await post(MISSING, older(undefined, 0)))).resolves.toMatchObject({
+        status: 404,
+      });
+      const walled = await started({ clientId: ridgeway, matterId: ridgewayAcquisition });
+      as("priya");
+      await expect(answer(await post(walled, older(undefined, 0)))).resolves.toMatchObject({
+        status: 404,
+      });
+    });
   });
 
   it("500 when the database fails, worth trying again", async () => {
