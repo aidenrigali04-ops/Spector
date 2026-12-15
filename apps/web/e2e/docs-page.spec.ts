@@ -14,7 +14,7 @@ import {
 
 /*
  * The page as Google Docs draws it: the paper and margins from File > Page setup (Letter, Legal or
- * A4, portrait or landscape, margins in inches, or Pageless), a line where each page ends, and the
+ * A4, portrait or landscape, margins in inches, or Pageless), each page its own sheet with the desk between them, and the
  * ruler above the page with the paragraph's left, first line and right indents, which move by
  * dragging or by the arrow keys, an eighth of an inch at a time. Every document a test changes is
  * made for it.
@@ -35,7 +35,8 @@ const body = (page: Page) => page.getByRole("textbox", { name: "Document text" }
 const status = (page: Page) => page.getByRole("status", { name: "Document status" });
 /** The page: the text's editor sits in it. */
 const sheet = (page: Page) => body(page).locator("xpath=../..");
-const breaks = (page: Page) => sheet(page).locator("[data-page-end]");
+/** Each page's sheet, behind the text. */
+const pages = (page: Page) => sheet(page).locator("[data-page]");
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Page setup" });
 const slider = (page: Page, name: string) => page.getByRole("slider", { name, exact: true });
 const block = (page: Page, text: string) => body(page).locator("p", { hasText: text }).first();
@@ -89,17 +90,18 @@ test.describe("the page and the ruler, as Dana Okafor", () => {
     await deleteDocumentsTitledLike(PREFIX);
   });
 
-  test("Page setup to Legal landscape with 1.5-inch margins changes the page and its breaks, and survives a reload", async ({
+  test("Page setup to Legal landscape with 1.5-inch margins changes the pages, and survives a reload", async ({
     page,
   }) => {
     const id = await make("legal landscape", longText(48));
     await openDocument(page, id);
 
-    // Letter, upright, 1-inch margins: 816 by 1056, and page 1's text ends 864 pixels below its top margin.
+    // Letter, upright, 1-inch margins: pages of 816 by 1056, the second 12 pixels of desk below the first.
     expect((await size(sheet(page))).width).toBe(816);
     expect((await size(body(page))).width).toBe(624);
-    await expect(breaks(page).first()).toBeAttached();
-    expect(await offsetTop(breaks(page).first())).toBe(96 + 864);
+    await expect(pages(page).nth(1)).toBeAttached();
+    expect(await size(pages(page).first())).toEqual({ width: 816, height: 1056 });
+    expect(await offsetTop(pages(page).nth(1))).toBe(1056 + 12);
 
     await openPageSetup(page);
     await expect(dialog(page).getByRole("radio", { name: "Portrait" })).toBeChecked();
@@ -122,16 +124,18 @@ test.describe("the page and the ruler, as Dana Okafor", () => {
     await expect(dialog(page)).toHaveCount(0);
     await expect(body(page)).toBeFocused();
 
-    // Legal on its side is 14 by 8.5 inches: 1344 by 816, with 144-pixel margins around 1056 by 528 of text.
+    // Legal on its side is 14 by 8.5 inches: 1344 by 816, with 144-pixel margins around 1056 by 528
+    // of text. 48 lines of 36 pixels, 14 to a page: four pages.
     const expectLegal = async () => {
       await expect.poll(async () => (await size(sheet(page))).width).toBe(1344);
       expect((await size(body(page))).width).toBe(1056);
-      await expect.poll(() => offsetTop(breaks(page).first())).toBe(144 + 528);
-      expect(await breaks(page).count()).toBeGreaterThanOrEqual(2);
-      expect(await offsetTop(breaks(page).nth(1))).toBe(144 + 2 * 528);
-      // The page is a whole number of pages tall.
-      const pages = (await breaks(page).count()) + 1;
-      expect((await size(sheet(page))).height).toBe(144 + pages * 528 + 144);
+      await expect(body(page)).toHaveAttribute("data-layout", "done");
+      await expect(pages(page)).toHaveCount(4);
+      expect(await size(pages(page).first())).toEqual({ width: 1344, height: 816 });
+      expect(await offsetTop(pages(page).nth(1))).toBe(816 + 12);
+      expect(await offsetTop(pages(page).nth(3))).toBe(3 * (816 + 12));
+      // The pages are a whole number of pages tall, with the desk between them.
+      expect((await size(sheet(page))).height).toBe(4 * 816 + 3 * 12);
     };
     await expectLegal();
 
@@ -149,12 +153,12 @@ test.describe("the page and the ruler, as Dana Okafor", () => {
     expect((await size(body(page))).width).toBe(1056);
   });
 
-  test("Pageless drops the page breaks and the ruler, widens the text to the window, and survives a reload", async ({
+  test("Pageless drops the pages and the ruler, widens the text to the window, and survives a reload", async ({
     page,
   }) => {
     const id = await make("pageless", longText(48));
     await openDocument(page, id);
-    await expect(breaks(page).first()).toBeAttached();
+    await expect(pages(page).nth(1)).toBeAttached();
     await expect(slider(page, "Left indent")).toBeVisible();
 
     await openPageSetup(page);
@@ -164,7 +168,7 @@ test.describe("the page and the ruler, as Dana Okafor", () => {
     await expect(dialog(page)).toHaveCount(0);
 
     const expectPageless = async () => {
-      await expect(breaks(page)).toHaveCount(0);
+      await expect(pages(page)).toHaveCount(0);
       await expect(slider(page, "Left indent")).toHaveCount(0);
       // Wider than Letter's 624 pixels of text, and no wider than pageless's 960.
       await expect.poll(async () => (await size(body(page))).width).toBeGreaterThan(624);
@@ -188,7 +192,7 @@ test.describe("the page and the ruler, as Dana Okafor", () => {
     await dialog(page).getByRole("tab", { name: "Pages" }).click();
     await expect(dialog(page).getByRole("textbox", { name: "Top" })).toHaveValue("1");
     await dialog(page).getByRole("button", { name: "OK" }).click();
-    await expect(breaks(page).first()).toBeAttached();
+    await expect(pages(page).nth(1)).toBeAttached();
     expect((await size(body(page))).width).toBe(624);
   });
 
@@ -332,6 +336,6 @@ test.describe("the page and the ruler, as Dana Okafor", () => {
     await page.setViewportSize({ width: 700, height: 800 });
     await openDocument(page, id);
     await expect(slider(page, "Left indent")).toBeHidden();
-    await expect(breaks(page).first()).toBeHidden();
+    await expect(pages(page).first()).toBeHidden();
   });
 });

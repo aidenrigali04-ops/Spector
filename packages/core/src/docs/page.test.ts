@@ -5,7 +5,8 @@ import {
   PAPER_SIZES,
   marginProblem,
   pageBox,
-  pageCount,
+  PAGE_GAP_PX,
+  pageTextGap,
   pageSetupProblem,
   parseMargin,
   parsePageSetup,
@@ -86,16 +87,11 @@ describe("textWidthInches", () => {
   });
 });
 
-describe("pageCount", () => {
-  it("counts whole pages of text, at least one", () => {
-    const box = pageBox(DEFAULT_PAGE_SETUP);
-    expect(pageCount(0, box)).toBe(1);
-    expect(pageCount(864, box)).toBe(1);
-    // Half a pixel over is rounding, not a new page.
-    expect(pageCount(864.4, box)).toBe(1);
-    expect(pageCount(865, box)).toBe(2);
-    expect(pageCount(864 * 3, box)).toBe(3);
-    expect(pageCount(Number.NaN, box)).toBe(1);
+describe("pageTextGap", () => {
+  it("runs from one page's text to the next: the foot margin, the desk between, the head margin", () => {
+    expect(PAGE_GAP_PX).toBe(12);
+    expect(pageTextGap(pageBox(DEFAULT_PAGE_SETUP))).toBe(96 + 12 + 96);
+    expect(pageTextGap(pageBox(setup({ margins: margins(0.5, 1, 2, 1) })))).toBe(192 + 12 + 48);
   });
 });
 

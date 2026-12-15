@@ -25,6 +25,7 @@ import { DocChips } from "./extensions/mention";
 import { NamedStyle } from "./extensions/named-style";
 import { NumberedList, Numbering } from "./extensions/numbering";
 import { PageBreak } from "./extensions/page-break";
+import { PageLayout, pageLayoutKey } from "./extensions/page-layout";
 import { isPainting, PaintFormat } from "./extensions/paint-format";
 import { PastePlain } from "./extensions/paste-plain";
 import { DocShortcuts } from "./extensions/shortcuts";
@@ -39,8 +40,9 @@ import { detectPlatform } from "./platform";
  * (indent, line spacing, Title and Subtitle), paint format, find's highlights, smart chips (@, with
  * its menu and a date chip's picker), page breaks, paste without formatting, legal numbering
  * (numbered lists by scheme and numbered headings, their labels computed, with the document's own
- * settings on its top node), paragraph styles drawn from CSS variables, and tables. Keys come from
- * the one shortcut table. This is the only module that
+ * settings on its top node), paragraph styles drawn from CSS variables, tables, and the paged view's
+ * real pages (their gaps drawn as decorations). Keys come from the one shortcut table. This is the
+ * only module that
  * makes an editor, and the editor loads it on its route alone (see doc-editor.tsx), so no other
  * page carries Tiptap.
  */
@@ -80,13 +82,15 @@ const EXTENSIONS = [
   FindHighlight,
   PageBreak,
   ...Tables,
+  PageLayout,
 ];
 
 /**
  * The page's type: each paragraph style drawn from the document's styles (extensions/styles.ts;
  * Spector's are serif at 12pt, as a legal document is set, with Google Docs' sizes: Title 26,
  * Subtitle 15, Heading 1 to 3 at 20, 16 and 14), lists indented from the margin, checklists with
- * their boxes, and tables the width of the text.
+ * their boxes, and tables the width of the text. No block has a top margin: a heading's space before
+ * it, and a rule's, is padding, so a page's gap (extensions/page-layout.ts) adds exactly its height.
  */
 const TEXT = clsx(
   "min-h-[16rem] leading-[1.5] outline-none @min-[880px]/doc:min-h-[var(--page-text-h,864px)] focus-visible:outline-none",
@@ -94,16 +98,16 @@ const TEXT = clsx(
   // document's styles (styleVariables): plain declarations, written out so Tailwind finds them.
   "[font-family:var(--doc-style-normal-font)] [font-size:var(--doc-style-normal-size)] [font-weight:var(--doc-style-normal-weight)] [font-style:var(--doc-style-normal-style)] [color:var(--doc-style-normal-color)]",
   "data-[painting=true]:cursor-copy",
-  "[&>*:first-child]:mt-0 [&_p]:mb-3",
+  "[&>*:first-child]:mt-0 [&>:is(h1,h2,h3,hr):first-child]:pt-0 [&_p]:mb-3",
   "[&_p[data-named-style=title]]:mb-2 [&_p[data-named-style=title]]:leading-[1.15]",
   "[&_p[data-named-style=title]]:[font-family:var(--doc-style-title-font)] [&_p[data-named-style=title]]:[font-size:var(--doc-style-title-size)] [&_p[data-named-style=title]]:[font-weight:var(--doc-style-title-weight)] [&_p[data-named-style=title]]:[font-style:var(--doc-style-title-style)] [&_p[data-named-style=title]]:[color:var(--doc-style-title-color)]",
   "[&_p[data-named-style=subtitle]]:mb-4 [&_p[data-named-style=subtitle]]:leading-snug",
   "[&_p[data-named-style=subtitle]]:[font-family:var(--doc-style-subtitle-font)] [&_p[data-named-style=subtitle]]:[font-size:var(--doc-style-subtitle-size)] [&_p[data-named-style=subtitle]]:[font-weight:var(--doc-style-subtitle-weight)] [&_p[data-named-style=subtitle]]:[font-style:var(--doc-style-subtitle-style)] [&_p[data-named-style=subtitle]]:[color:var(--doc-style-subtitle-color)]",
-  "[&_h1]:mt-6 [&_h1]:mb-3 [&_h1]:leading-tight",
+  "[&_h1]:pt-3 [&_h1]:mb-3 [&_h1]:leading-tight",
   "[&_h1]:[font-family:var(--doc-style-h1-font)] [&_h1]:[font-size:var(--doc-style-h1-size)] [&_h1]:[font-weight:var(--doc-style-h1-weight)] [&_h1]:[font-style:var(--doc-style-h1-style)] [&_h1]:[color:var(--doc-style-h1-color)]",
-  "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:leading-snug",
+  "[&_h2]:pt-2 [&_h2]:mb-2 [&_h2]:leading-snug",
   "[&_h2]:[font-family:var(--doc-style-h2-font)] [&_h2]:[font-size:var(--doc-style-h2-size)] [&_h2]:[font-weight:var(--doc-style-h2-weight)] [&_h2]:[font-style:var(--doc-style-h2-style)] [&_h2]:[color:var(--doc-style-h2-color)]",
-  "[&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:leading-snug",
+  "[&_h3]:pt-1 [&_h3]:mb-2 [&_h3]:leading-snug",
   "[&_h3]:[font-family:var(--doc-style-h3-font)] [&_h3]:[font-size:var(--doc-style-h3-size)] [&_h3]:[font-weight:var(--doc-style-h3-weight)] [&_h3]:[font-style:var(--doc-style-h3-style)] [&_h3]:[color:var(--doc-style-h3-color)]",
   "[&_ol]:mb-3 [&_ol]:list-none [&_ol]:pl-8 [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-8 [&_ul_ul]:list-[circle] [&_li:not([data-type=taskItem])]:pl-1 [&_li>p]:mb-1",
   // A numbered item's label (extensions/numbering.ts) stands where its list's hidden marker would, on
@@ -127,16 +131,18 @@ const TEXT = clsx(
   "[&_blockquote]:mb-3 [&_blockquote]:border-l-2 [&_blockquote]:border-line-strong [&_blockquote]:pl-4 [&_blockquote]:text-ink-2",
   "[&_code]:rounded-xs [&_code]:bg-surface [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.875em]",
   "[&_pre]:mb-3 [&_pre]:rounded-md [&_pre]:bg-surface [&_pre]:p-3 [&_pre]:text-sm [&_pre_code]:bg-transparent [&_pre_code]:p-0",
-  "[&_a]:text-cta-ink [&_a]:underline [&_hr]:my-6 [&_hr]:border-line-strong",
+  // A rule's space above it is padding, its line the bottom border, so it has no top margin.
+  "[&_a]:text-cta-ink [&_a]:underline [&_hr]:mb-6 [&_hr]:border-t-0 [&_hr]:border-b [&_hr]:pt-3 [&_hr]:border-line-strong",
   // Find's matches, as Google Docs tints them: each one pale yellow, the current one amber.
   "[&_[data-find]]:rounded-[2px] [&_[data-find=match]]:bg-[#fcefb4] [&_[data-find=current]]:bg-[#f7c64a]",
   // A page break: a dashed rule in Pageless (or a window too narrow for the whole page); on the
-  // paged view, the rest of its page (page-break-fill.ts), the next line at the top of the next
-  // page. Printed, the page breaks there.
+  // paged view nothing, the page ending there (extensions/page-layout.ts). Printed, the page breaks there.
   "[&_[data-page-break]]:my-6 [&_[data-page-break]]:h-0 [&_[data-page-break]]:border-t [&_[data-page-break]]:border-dashed [&_[data-page-break]]:border-line-ink",
-  "[&_[data-page-break][data-fill]]:my-0 [&_[data-page-break][data-fill]]:border-0 [&_[data-page-break]+*]:mt-0",
+  "[&[data-paged=true]_[data-page-break]]:my-0 [&[data-paged=true]_[data-page-break]]:border-0 [&_[data-page-break]+*]:mt-0",
   "[&_[data-page-break].ProseMirror-selectednode]:outline-2 [&_[data-page-break].ProseMirror-selectednode]:outline-offset-2 [&_[data-page-break].ProseMirror-selectednode]:outline-cta",
   "print:[&_[data-page-break]]:m-0! print:[&_[data-page-break]]:h-0! print:[&_[data-page-break]]:border-0 print:[&_[data-page-break]]:break-after-page",
+  // The pages' gaps and repeated header rows are the screen's: printed, the browser makes its own pages.
+  "print:[&_[data-page-gap]]:hidden print:[&_[data-page-clone]]:hidden",
   // Tables: the width of the text (columns dragged wider than it run into the margin); each cell a
   // box with a thin border, a header row's cells shaded and set in bold.
   "[&_table]:mb-3 [&_table]:w-full! [&_table]:table-fixed [&_table]:border-collapse",
@@ -230,6 +236,8 @@ function DocBody({
       // The document's paragraph styles, as the variables TEXT draws them from.
       style: styleVariables(stylesOf(state.doc)),
       "data-painting": String(isPainting(state)),
+      // Laid out on real pages: a page break ends its page rather than drawing a rule.
+      "data-paged": String(Boolean(pageLayoutKey.getState(state)?.geometry)),
     }),
   }));
 

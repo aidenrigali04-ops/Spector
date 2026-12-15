@@ -1,6 +1,7 @@
 import {
   DEFAULT_PAGE_SETUP,
   MENUS,
+  PAGE_GAP_PX,
   PAGELESS_TEXT_WIDTH_PX,
   pageBox,
   type PageBox,
@@ -11,15 +12,17 @@ import { Skeleton } from "../ui";
 import { RulerTrack } from "./ruler-track";
 
 /*
- * Where a document is written, as in Google Docs: a white page the size its page setup says (US
+ * Where a document is written, as in Google Docs: white pages the size its page setup says (US
  * Letter, 8.5 by 11 inches at 96 dpi, with 1-inch margins, unless set otherwise), lifted a little
- * off the app's neutral desk and centred on it, with the ruler above it. The text flows on one long
- * page; a dashed line marks where each page's text ends, and the page is always a whole number of
- * pages tall. Pageless has no page breaks or ruler: the page is the desk's width, its text up to
+ * off the app's neutral desk and centred on it, with the ruler above them. Each page is its own
+ * sheet, the desk showing between them: the text is laid out on them by the editor
+ * (extensions/page-layout.ts), which says how many there are, and the sheets are drawn behind it.
+ * Pageless has no pages or ruler: the page is the desk's width, its text up to
  * PAGELESS_TEXT_WIDTH_PX across. Where there isn't room for the whole width, the page takes what
- * there is and its margins shrink, as Google Docs does on a phone. The zoom scales the whole page;
- * one wider than the desk scrolls sideways. These are plain parts with no state, so the route's
- * loading skeleton (on the server) and the editor (in the browser) draw the same page and chrome.
+ * there is and its margins shrink, as Google Docs does on a phone, with no pages. The zoom scales the
+ * whole page; one wider than the desk scrolls sideways. These are plain parts with no state, so the
+ * route's loading skeleton (on the server) and the editor (in the browser) draw the same page and
+ * chrome.
  */
 
 /** A page set up as a new document is: Letter, upright, 1-inch margins. */
@@ -29,7 +32,12 @@ export const DESK_PADDING = 64;
 /** The desk's width from which the page is drawn whole (the `@min-[880px]/doc` below). */
 export const WHOLE_PAGE_WIDTH = 880;
 
-/** The desk around the page. It scrolls; the title bar and toolbar above it stay. Pageless, it's the page's white. */
+/**
+ * The desk around the page. It scrolls; the title bar and toolbar above it stay. Pageless, it's the page's white.
+ * The browser's scroll anchoring is off on it: the page layout moves the text by gaps of its own, hiding
+ * some while it measures a block, and keeps the caret in view itself (extensions/page-layout.ts).
+ * Anchoring would move the desk for those gaps too, and take the caret back out of view.
+ */
 export function DocCanvas({
   children,
   ref,
@@ -44,7 +52,7 @@ export function DocCanvas({
       ref={ref}
       data-doc-desk=""
       className={clsx(
-        "scroll-quiet @container/doc min-h-0 min-w-0 flex-1 overflow-auto",
+        "scroll-quiet @container/doc min-h-0 min-w-0 flex-1 overflow-auto [overflow-anchor:none]",
         pageless ? "bg-paper" : "bg-desk",
       )}
     >
@@ -76,9 +84,11 @@ export function DocColumn({
 }
 
 /**
- * The page itself, at the zoom asked for: as wide as the page setup's paper, with its margins, and
- * `pages` pages tall. In a narrow window it's the window's width with small margins. Its first child
- * is the text; the page breaks are drawn over it.
+ * The pages, at the zoom asked for: as wide as the page setup's paper, with its margins, `pages`
+ * sheets tall with the desk between them. While the layout is still going (`laidOut` false), the
+ * text below the last laid-out page is on one more sheet that runs to its end. In a narrow window
+ * it's one sheet the window's width with small margins. Its first child is the text; the sheets are
+ * drawn behind it.
  */
 export function DocSheet({
   children,
@@ -87,6 +97,7 @@ export function DocSheet({
   box = LETTER_BOX,
   pageless = false,
   pages = 1,
+  laidOut = true,
   ref,
 }: {
   children: React.ReactNode;
@@ -95,12 +106,13 @@ export function DocSheet({
   box?: PageBox;
   pageless?: boolean;
   pages?: number;
+  laidOut?: boolean;
   ref?: React.Ref<HTMLDivElement>;
 }) {
   const { margins } = box;
   const vars = {
     "--page-w": `${box.widthPx}px`,
-    "--page-h": `${margins.top + pages * box.textHeightPx + margins.bottom}px`,
+    "--page-h": `${pages * box.heightPx + (pages - 1) * PAGE_GAP_PX}px`,
     "--page-text-h": `${pageless ? LETTER_BOX.textHeightPx : box.textHeightPx}px`,
     "--page-mt": `${margins.top}px`,
     "--page-mr": `${margins.right}px`,
@@ -111,9 +123,11 @@ export function DocSheet({
   return (
     <div
       ref={ref}
+      data-doc-sheet=""
       className={clsx(
-        "relative h-fit w-full max-w-[816px] shrink-0 bg-paper px-6 py-8",
-        // The page's height changes whenever the text gains or loses a page, and a custom property
+        // Its own stacking context, so the sheets drawn behind the text stay in front of the desk.
+        "relative isolate h-fit w-full max-w-[816px] shrink-0 bg-paper px-6 py-8",
+        // The pages' height changes whenever the text gains or loses a page, and a custom property
         // passes down to everything inside: the text doesn't take it, so a page more restyles the
         // sheet, not every paragraph of a long document.
         "[&>*]:[--page-h:initial]",
@@ -121,6 +135,8 @@ export function DocSheet({
           ? "@min-[880px]/doc:max-w-none @min-[880px]/doc:px-12 @min-[880px]/doc:py-10 @min-[880px]/doc:[&>[data-doc-text]]:mx-auto @min-[880px]/doc:[&>[data-doc-text]]:max-w-[var(--pageless-w)]"
           : clsx(
               "shadow-raise ring-1 ring-line",
+              // Wide enough for whole pages: each page is its own sheet, behind the text.
+              "@min-[880px]/doc:bg-transparent @min-[880px]/doc:shadow-none @min-[880px]/doc:ring-0",
               "@min-[880px]/doc:min-h-[var(--page-h)] @min-[880px]/doc:w-[var(--page-w)] @min-[880px]/doc:max-w-none",
               "@min-[880px]/doc:pt-[var(--page-mt)] @min-[880px]/doc:pr-[var(--page-mr)] @min-[880px]/doc:pb-[var(--page-mb)] @min-[880px]/doc:pl-[var(--page-ml)]",
             ),
@@ -129,22 +145,41 @@ export function DocSheet({
       style={zoom === 1 ? vars : { ...vars, zoom }}
     >
       {children}
-      {pageless ? null : <PageBreaks box={box} pages={pages} />}
+      {pageless ? null : <Sheets box={box} pages={pages} more={!laidOut} />}
     </div>
   );
 }
 
-/** A dashed line across the page where each page's text ends, as print layout shows them. Only where the page has its own width. */
-function PageBreaks({ box, pages }: { box: PageBox; pages: number }) {
-  return Array.from({ length: Math.max(0, pages - 1) }, (_, i) => (
-    <div
-      key={i}
-      aria-hidden
-      data-page-end=""
-      className="pointer-events-none absolute inset-x-0 hidden border-t border-dashed border-line-ink @min-[880px]/doc:block"
-      style={{ top: box.margins.top + (i + 1) * box.textHeightPx }}
-    />
-  ));
+/** A sheet behind the text: white, lifted off the desk. Only where the page has its own width. */
+const SHEET =
+  "pointer-events-none absolute inset-x-0 -z-10 hidden bg-paper shadow-raise ring-1 ring-line @min-[880px]/doc:block";
+
+/**
+ * Each page's sheet, the desk between them. `more`: the text past the last laid-out page isn't on
+ * pages yet, so that page's sheet runs on to the end, with no gap the text could cross.
+ */
+function Sheets({ box, pages, more }: { box: PageBox; pages: number; more: boolean }) {
+  const step = box.heightPx + PAGE_GAP_PX;
+  return (
+    <>
+      {Array.from({ length: Math.max(1, pages) }, (_, i) => (
+        <div
+          key={i}
+          aria-hidden
+          data-page=""
+          className={SHEET}
+          style={{ top: i * step, height: box.heightPx }}
+        />
+      ))}
+      {more ? (
+        <div
+          aria-hidden
+          className={SHEET}
+          style={{ top: (Math.max(1, pages) - 1) * step, bottom: 0 }}
+        />
+      ) : null}
+    </>
+  );
 }
 
 /** Lines of text while the editor loads: a heading, then paragraphs of ragged lines. */
