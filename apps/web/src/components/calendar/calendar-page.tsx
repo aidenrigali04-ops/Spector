@@ -1,10 +1,12 @@
 "use client";
 
 import {
+  addDays,
   CALENDAR_WEEK_START,
   calendarHref,
   MAX_GUESTS,
   shiftView,
+  timedAt,
   VIEW,
   viewDays,
   viewLabel,
@@ -42,16 +44,20 @@ import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import type { BusyBlock, CalendarEntry, CalendarWeek, Named, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { CalendarList, type ListActions, type MeetWithList } from "./calendar-list";
+import { CreateButton } from "./create-button";
 import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
 import { lastView, useLastView } from "./last-view";
 import { MiniMonth } from "./mini-month";
+import { MonthGrid } from "./month-grid";
 import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
+import { ScheduleView } from "./schedule-view";
 import { ViewMenu } from "./view-menu";
-import { WorkingHoursDialog } from "./working-hours";
 import { WeekGrid } from "./week-grid";
+import { WorkingHoursDialog } from "./working-hours";
+import { YearView } from "./year-view";
 
 /*
  * Calendar, modeled on Google Calendar. The frame (the range, the mini month, the view's days) draws at once from
@@ -139,7 +145,21 @@ export function CalendarView({
     [at, home, router, setAt, today],
   );
   const step = useCallback((by: 1 | -1) => go({ date: shiftView(at.view, at.date, by, today) }), [at, go, today]);
-  const pickDay = useCallback((day: string) => go({ view: "day", date: day }), [go]);
+  const ways: Ways = {
+    onPickDay: (day) => go({ view: "day", date: day }),
+    // Today's month lands on today, so W from there shows this week.
+    onPickMonth: (first) => go({ view: "month", date: today.startsWith(first.slice(0, 7)) ? today : first }),
+    onNext: () => step(1),
+  };
+  // A new event starts at the next half hour when today is on screen, else on the day shown.
+  const { view: shownView, date: shownDate } = at;
+  const create = useCallback(
+    (kind: "meeting" | "deadline") => {
+      const onToday = ownDays(shownView, shownDate, viewDays(shownView, shownDate, CALENDAR_WEEK_START)).includes(today);
+      router.push(newEventWith(meeting, kind, onToday ? { today } : { day: shownDate, timeZone }));
+    },
+    [meeting, router, shownDate, shownView, timeZone, today],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -150,7 +170,7 @@ export function CalendarView({
       if (key === "t") go({ date: today });
       else if (key === "j" || key === "ArrowRight") step(1);
       else if (key === "k" || key === "ArrowLeft") step(-1);
-      else if (key === "c") router.push(newEventWith(meeting));
+      else if (key === "c") create("meeting");
       else if (other) {
         if (other !== at.view) go({ view: other });
       }
@@ -159,7 +179,7 @@ export function CalendarView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [at.view, go, meeting, phone, router, step, today]);
+  }, [at.view, create, go, phone, step, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -203,12 +223,13 @@ export function CalendarView({
     });
   };
 
+  const frame = { view: at.view, days, date: at.date, today, timeZone, now };
   const side = (
     <div className="grid gap-5">
       <MiniMonth
         date={at.date}
         today={today}
-        shown={shadedIn(at.view, at.date, days)}
+        shown={at.view === "year" ? [] : ownDays(at.view, at.date, days)}
         weekStart={CALENDAR_WEEK_START}
         onPick={(d) => {
           setSheet(false);
@@ -226,7 +247,7 @@ export function CalendarView({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-line px-4 py-2.5 md:px-6">
         <ProductLogo product="calendar" size={28} />
         <h1 className="mr-2 text-xl font-semibold text-ink max-sm:sr-only">Calendar</h1>
@@ -265,34 +286,70 @@ export function CalendarView({
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
-        <aside className="scroll-quiet hidden w-64 shrink-0 overflow-y-auto border-r border-line px-3 py-3 md:block">{side}</aside>
-        <Suspense fallback={<WeekGrid days={days} today={today} timeZone={timeZone} now={now} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />}>
+        <aside className="scroll-quiet hidden w-64 shrink-0 overflow-y-auto border-r border-line px-3 py-3 md:block">
+          <div className="mb-4">
+            <CreateButton onCreate={create} />
+          </div>
+          {side}
+        </aside>
+        <Suspense fallback={<OnScreen {...frame} {...ways} {...EMPTY} />}>
           <GridFrom
             week={week}
-            days={days}
-            today={today}
-            timeZone={timeZone}
+            {...frame}
+            ways={ways}
             viewerId={viewerId}
-            now={now}
             openEvent={openEvent}
             openAt={openAt}
             patches={patches}
             taskDone={taskDone}
             onToggleTask={toggleTask}
             meeting={meeting}
-            onPickDay={pickDay}
             onShowDeadlines={() => actions.onShown("deadlines", true)}
             onRetry={() => startMove(() => router.refresh())}
           />
         </Suspense>
       </div>
+      <div data-create-floating className="absolute right-4 bottom-4 z-30 md:hidden">
+        <CreateButton floating onCreate={create} />
+      </div>
     </div>
   );
 }
 
-/** The days the mini month shades: the ones on screen, a month's own without its neighbours', and not a whole year. */
-function shadedIn(view: View, date: string, days: string[]): string[] {
-  if (view === "year") return [];
+/** The view on screen: which one, its days, and the clock it's drawn by. */
+interface Frame {
+  view: View;
+  days: string[];
+  /** The day the address names. */
+  date: string;
+  today: string;
+  timeZone: string;
+  now: string | null;
+}
+
+/** The ways from one view to another. */
+interface Ways {
+  /** A day's number: opens Day on it. */
+  onPickDay: (day: string) => void;
+  /** A month's name in the year: opens Month on it, from its 1st. */
+  onPickMonth: (first: string) => void;
+  /** Schedule's last line: the next 4 weeks. */
+  onNext: () => void;
+}
+
+/** A view with nothing on it yet: its frame, while its events load or when they can't be read. */
+const EMPTY = { items: null, colorOf: () => "blue" as const, taskColor: "slate" as const, onToggleTask: () => {} };
+
+/** The view itself. Day, 3 days, 4 days and Week are one grid, which keeps its place in the day as they switch. */
+function OnScreen({ view, date, now, onPickDay, onPickMonth, onNext, ...grid }: Frame & Ways & Omit<Parameters<typeof WeekGrid>[0], "days" | "now">) {
+  if (view === "month") return <MonthGrid {...grid} date={date} onPickDay={onPickDay} />;
+  if (view === "year") return <YearView {...grid} date={date} weekStart={CALENDAR_WEEK_START} onPickDay={onPickDay} onPickMonth={onPickMonth} />;
+  if (view === "schedule") return <ScheduleView {...grid} onPickDay={onPickDay} onNext={onNext} />;
+  return <WeekGrid {...grid} now={now} onPickDay={onPickDay} />;
+}
+
+/** The days that are the view's own: a month's without its neighbours'. */
+function ownDays(view: View, date: string, days: string[]): string[] {
   return view === "month" ? days.filter((d) => d.startsWith(date.slice(0, 7))) : days;
 }
 
@@ -340,27 +397,21 @@ function ListFrom({ week, patches, actions, meetWith }: { week: Promise<Calendar
 
 function GridFrom({
   week,
-  days,
-  today,
-  timeZone,
+  ways,
   viewerId,
-  now,
   openEvent,
   openAt,
   patches,
   taskDone,
   onToggleTask,
   meeting,
-  onPickDay,
   onShowDeadlines,
   onRetry,
-}: {
+  ...frame
+}: Frame & {
   week: Promise<CalendarWeek | null>;
-  days: string[];
-  today: string;
-  timeZone: string;
+  ways: Ways;
   viewerId: string;
-  now: string | null;
   openEvent: string | null;
   openAt: string | null;
   patches: Patch[];
@@ -368,11 +419,10 @@ function GridFrom({
   onToggleTask: (task: WeekTask, done: boolean) => void;
   /** Meet with's colleagues: the next event made on the week starts with them as guests. */
   meeting: Named[];
-  /** A day's number: opens Day on it. */
-  onPickDay: (day: string) => void;
   onShowDeadlines: () => void;
   onRetry: () => void;
 }) {
+  const { days, today, timeZone, now } = frame;
   const data = use(week);
   const router = useRouter();
   const { notify } = useShell();
@@ -399,7 +449,7 @@ function GridFrom({
     }, 0);
     return () => window.clearTimeout(timer);
   });
-  if (!data) return <Unread days={days} today={today} timeZone={timeZone} now={now} onRetry={onRetry} />;
+  if (!data) return <Unread {...frame} {...ways} onRetry={onRetry} />;
   const calendars = applied(data.calendars, patches);
   const byId = new Map(calendars.map((c) => [c.id, c]));
   const shown = (id: CalendarId) => byId.get(id)?.shown ?? false;
@@ -550,10 +600,9 @@ function GridFrom({
           </div>
         ) : null}
       </div>
-      <WeekGrid
-        days={days}
-        today={today}
-        timeZone={timeZone}
+      <OnScreen
+        {...frame}
+        {...ways}
         now={now ?? data.now}
         items={items}
         colorOf={colorOf}
@@ -576,7 +625,6 @@ function GridFrom({
         canMove={mine}
         onMove={move}
         onEdit={edit}
-        onPickDay={onPickDay}
         hours={data.hours}
       />
       <EventCard
@@ -638,7 +686,7 @@ function patched(events: WeekEvent[], edits: EventPatch[], viewerId: string): We
   }, events);
 }
 
-/** The full editor for a new event, with Meet with's colleagues as its guests. */
+/** Meet with's colleagues, and whether it was Meet with that showed their calendar. */
 type Meeting = Named & { showed: boolean };
 
 /** Meet with's people as this tab kept them; anything that isn't a list of them reads as no one. */
@@ -656,9 +704,23 @@ function meetingFrom(stored: string): Meeting[] {
   }
 }
 
-function newEventWith(meeting: Named[]): string {
-  const params = new URLSearchParams(meeting.map((m) => ["guest", m.id]));
-  return meeting.length ? `/calendar/event/new?${params}` : "/calendar/event/new";
+/**
+ * The full editor for something new. With today on screen an event leaves its time to the editor (the next half hour)
+ * and a deadline is for today; else they're on the day shown, an event at 9 AM. A deadline has no guests.
+ */
+function newEventWith(meeting: Named[], kind: "meeting" | "deadline", on: { today: string } | { day: string; timeZone: string }): string {
+  const params = new URLSearchParams();
+  if (kind === "deadline") {
+    const day = "today" in on ? on.today : on.day;
+    for (const [k, v] of Object.entries({ kind, allDay: "true", start: day, end: addDays(day, 1) })) params.set(k, v);
+  } else {
+    if ("day" in on) {
+      const { startsAt, endsAt } = timedAt(on.day, 9 * 60, 10 * 60, on.timeZone);
+      for (const [k, v] of Object.entries({ kind, allDay: "false", start: startsAt, end: endsAt })) params.set(k, v);
+    }
+    for (const m of meeting) params.append("guest", m.id);
+  }
+  return params.size ? `/calendar/event/new?${params}` : "/calendar/event/new";
 }
 
 /** The full editor for a new event, filled in with what quick create had. */
@@ -687,11 +749,11 @@ function onScreen(card: CardTarget | null, items: { events: WeekEvent[]; busy: B
   return busy ? (busy === card.busy ? card : { ...card, busy }) : null;
 }
 
-/** The week couldn't be read: its frame, and a way to try again. */
-function Unread({ days, today, timeZone, now, onRetry }: { days: string[]; today: string; timeZone: string; now: string | null; onRetry: () => void }) {
+/** The calendar couldn't be read: the view's frame, and a way to try again. */
+function Unread({ onRetry, ...frame }: Frame & Ways & { onRetry: () => void }) {
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
-      <WeekGrid days={days} today={today} timeZone={timeZone} now={now} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />
+      <OnScreen {...frame} {...EMPTY} />
       <div role="alert" className="absolute inset-x-0 top-28 mx-auto flex w-fit items-center gap-3 surface-menu px-4 py-2.5 text-sm text-ink">
         Couldn&apos;t load the calendar.
         <Button variant="secondary" size="sm" onClick={onRetry}>

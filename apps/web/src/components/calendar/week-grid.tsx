@@ -18,18 +18,18 @@ import {
   wallMinutes,
   zoneLabel,
   zonedParts,
-  type AllDayItem,
   type CalendarColor,
   type CalendarId,
   type Placed,
   type WorkingHours,
 } from "@spector/core";
-import { Check, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { Checkbox } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { BusyBlock, WeekEvent, WeekTask } from "@/server/calendar/week";
-import { calendarColor, KIND } from "./kinds";
+import { ItemChip, standing, type ItemActions } from "./chips";
+import { dayEntries, type WeekItems } from "./entries";
+import { calendarColor } from "./kinds";
 import { eventKey } from "./occurrence";
 import type { Draft } from "./quick-create";
 
@@ -68,12 +68,6 @@ const DAY_MINUTES = 24 * 60;
 /** How far a pointer goes before a press on an event is a drag. */
 const DRAG_PX = 4;
 const snapRound = (minutes: number) => Math.round(minutes / SNAP) * SNAP;
-
-export interface WeekItems {
-  events: WeekEvent[];
-  busy: BusyBlock[];
-  tasks: WeekTask[];
-}
 
 export function WeekGrid({
   days,
@@ -302,6 +296,7 @@ export function WeekGrid({
           onToggleTask={onToggleTask}
           onOpenEvent={onOpenEvent}
           onOpenBusy={onOpenBusy}
+          onEdit={onEdit}
           draft={draft?.allDay ? draft : null}
           draftRef={draftRef}
           onCreate={onCreate}
@@ -506,10 +501,7 @@ function EventBlock({
   onOpen?: (event: WeekEvent, from: HTMLElement) => void;
   onEdit?: (event: WeekEvent) => void;
 }) {
-  const done = Boolean(event.deadline?.done);
-  const declined = event.myResponse === "no";
-  const unanswered = event.myResponse === "needs_action";
-  const Icon = done ? Check : KIND[event.kind].icon;
+  const { done, declined, unanswered, Icon, data } = standing(event);
   const when = timeRange(event.startsAt!, event.endsAt!, timeZone);
   const day = zonedParts(new Date(event.startsAt!), timeZone).date;
   const height = px(placed.height);
@@ -519,11 +511,7 @@ function EventBlock({
     // Its text is its name: the title as shown, then, for a screen reader, the time, day and place in full.
     <button
       type="button"
-      data-event-id={event.id}
-      data-event-key={eventKey(event)}
-      data-done={done || undefined}
-      data-declined={declined || undefined}
-      data-unanswered={unanswered || undefined}
+      {...data}
       onClick={(e) => onOpen?.(event, e.currentTarget)}
       onDoubleClick={() => onEdit?.(event)}
       onPointerDown={movable ? (e) => onGrab?.(event, e) : undefined}
@@ -611,52 +599,28 @@ function BusyBlockView({
   );
 }
 
-type AllDayEntry =
-  | (AllDayItem & { type: "event"; event: WeekEvent })
-  | (AllDayItem & { type: "busy"; busy: BusyBlock })
-  | (AllDayItem & { type: "task"; task: WeekTask });
-
-const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-
 function AllDayRow({
   days,
   timeZone,
   items,
-  colorOf,
-  taskColor,
   expanded,
   onExpand,
-  onToggleTask,
-  onOpenEvent,
-  onOpenBusy,
   draft,
   draftRef,
   onCreate,
-}: {
+  ...on
+}: ItemActions & {
   days: string[];
   timeZone: string;
   items: WeekItems | null;
-  colorOf: (calendar: CalendarId) => CalendarColor;
-  taskColor: CalendarColor;
   expanded: boolean;
   onExpand: () => void;
-  onToggleTask: (task: WeekTask, done: boolean) => void;
-  onOpenEvent?: (event: WeekEvent, from: HTMLElement) => void;
-  onOpenBusy?: (busy: BusyBlock, from: HTMLElement) => void;
   draft: Extract<Draft, { allDay: true }> | null;
   draftRef?: Ref<HTMLDivElement>;
   onCreate?: (draft: Draft) => void;
 }) {
-  const entries: AllDayEntry[] = items
-    ? [
-        ...items.events.filter((e) => e.allDay).map((e): AllDayEntry => ({ id: `e:${eventKey(e)}`, startDate: e.startDate!, endDate: e.endDate!, type: "event", event: e })),
-        ...items.busy.filter((b) => b.allDay).map((b): AllDayEntry => ({ id: `b:${b.key}`, startDate: b.startDate!, endDate: b.endDate!, type: "busy", busy: b })),
-        ...items.tasks.map((t): AllDayEntry => {
-          const day = zonedParts(new Date(t.dueAt), timeZone).date;
-          return { id: `t:${t.id}`, startDate: day, endDate: nextDay(day), type: "task", task: t };
-        }),
-      ]
-    : [];
+  // The hours below hold the timed ones.
+  const entries = items ? dayEntries(items, timeZone).filter((e) => !e.timed) : [];
   const { placed, more } = packAllDay(entries, days, expanded ? Number.MAX_SAFE_INTEGER : ALL_DAY_ROWS);
   const hidden = Object.keys(more).length > 0;
   return (
@@ -684,53 +648,7 @@ function AllDayRow({
         ) : null}
         {placed.map((p) => {
           const entry = entries.find((e) => e.id === p.id)!;
-          const style = { gridColumn: `${p.start + 1} / span ${p.span}`, gridRow: p.row + 1 };
-          if (entry.type === "task") return <TaskChip key={p.id} task={entry.task} color={taskColor} timeZone={timeZone} style={style} onToggle={onToggleTask} />;
-          if (entry.type === "busy")
-            return (
-              <button
-                key={p.id}
-                type="button"
-                data-busy
-                aria-label={`Busy: ${entry.busy.who.name}, all day`}
-                onClick={(e) => onOpenBusy?.(entry.busy, e.currentTarget)}
-                style={{ ...style, ...calendarColor(colorOf(entry.busy.calendar)) }}
-                className="calendar-busy mx-0.5 truncate rounded-sm border border-dashed border-[color-mix(in_srgb,var(--cal)_55%,transparent)] px-1.5 text-left text-xs leading-5 font-medium text-ink-2 outline-none focus-visible:ring-2 focus-visible:ring-cta"
-              >
-                Busy
-              </button>
-            );
-          // A done deadline steps back: lighter, struck through, with a check in place of its flag. A declined
-          // invitation steps back too; one not yet answered is outlined in dashes.
-          const done = Boolean(entry.event.deadline?.done);
-          const declined = entry.event.myResponse === "no";
-          const unanswered = entry.event.myResponse === "needs_action";
-          const Icon = done ? Check : KIND[entry.event.kind].icon;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              data-event-id={entry.event.id}
-              data-event-key={eventKey(entry.event)}
-              data-done={done || undefined}
-              data-declined={declined || undefined}
-              data-unanswered={unanswered || undefined}
-              aria-label={`${entry.event.title}, all day${done ? ", done" : ""}${declined ? ", declined" : unanswered ? ", not answered" : ""}`}
-              onClick={(e) => onOpenEvent?.(entry.event, e.currentTarget)}
-              style={{ ...style, ...calendarColor(colorOf(entry.event.calendar)) }}
-              className={cn(
-                "mx-0.5 flex min-w-0 items-center gap-1 rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-1",
-                done || declined
-                  ? "bg-[color-mix(in_srgb,var(--cal)_16%,var(--paper))] text-ink-2"
-                  : unanswered
-                    ? "border border-dashed border-[var(--cal)] bg-paper text-ink"
-                    : "bg-[var(--cal)] text-[var(--paper)]",
-              )}
-            >
-              <Icon aria-hidden className={cn("size-3 shrink-0", (done || declined || unanswered) && "text-[var(--cal)]")} />
-              <span className={cn("truncate", (done || declined) && "line-through")}>{entry.event.title}</span>
-            </button>
-          );
+          return <ItemChip key={p.id} entry={entry} timeZone={timeZone} style={{ gridColumn: `${p.start + 1} / span ${p.span}`, gridRow: p.row + 1 }} {...on} />;
         })}
         {days.map((day, d) =>
           more[day] ? (
@@ -751,39 +669,6 @@ function AllDayRow({
           </button>
         ) : null}
       </div>
-    </div>
-  );
-}
-
-function TaskChip({
-  task,
-  color,
-  timeZone,
-  style,
-  onToggle,
-}: {
-  task: WeekTask;
-  color: CalendarColor;
-  timeZone: string;
-  style: React.CSSProperties;
-  onToggle: (task: WeekTask, done: boolean) => void;
-}) {
-  const time = timeRange(task.dueAt, task.dueAt, timeZone).split(" – ")[1]!;
-  return (
-    <div
-      style={{ ...style, ...calendarColor(color) }}
-      className="mx-0.5 flex min-w-0 items-center gap-1.5 rounded-sm border border-[color-mix(in_srgb,var(--cal)_40%,transparent)] bg-paper px-1.5 text-xs leading-5 text-ink"
-      data-task-id={task.id}
-    >
-      <Checkbox
-        aria-label={`${task.done ? "Reopen" : "Complete"} ${task.title}`}
-        checked={task.done}
-        onCheckedChange={(v) => onToggle(task, v === true)}
-        className="size-3.5 rounded-full border-[var(--cal)] data-[state=checked]:border-[var(--cal)] data-[state=checked]:bg-[var(--cal)]"
-      />
-      <span className={cn("truncate", task.done && "text-muted line-through")}>
-        <span className="text-ink-2 tabular-nums">{time}</span> {task.title}
-      </span>
     </div>
   );
 }

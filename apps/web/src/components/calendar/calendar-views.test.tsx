@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { TooltipProvider } from "@/components/ui";
 import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import type { CalendarWeek } from "@/server/calendar/week";
-import { anEvent, aWeek, DANA, NY, TODAY } from "./fixtures";
+import { aBusyBlock, aDeadline, anEvent, aWeek, DANA, NY, SAM, TODAY } from "./fixtures";
 
 /*
  * Switching views (M2, Slice 5a): the menu and the keys, what Previous and Next move by, the days each view draws,
@@ -241,9 +241,13 @@ describe("the keyboard after a delete", () => {
     await click([...document.querySelectorAll("button")].find((b) => b.textContent === "OK")!);
     await act(tick);
   };
+  // The delete answers once the test is over. One that never did would hold every later test's view: React finishes no
+  // transition while another's action is unfinished.
+  let finish = () => {};
+  afterEach(() => act(async () => finish()));
   const remove = async (choice: string) => {
     await render("week", { on: { events: daily } });
-    deleteEvent.mockImplementationOnce(() => new Promise(() => {}));
+    deleteEvent.mockImplementationOnce(() => new Promise((answer) => (finish = () => answer({ ok: true }))));
     await click(document.querySelector("[data-event-key='s1@2026-12-16T14:30:00.000Z']")!);
     await press("Delete", document.querySelector("[role='dialog']")!);
     await choose(choice);
@@ -257,5 +261,90 @@ describe("the keyboard after a delete", () => {
   it("moves to the calendar when they all go", async () => {
     await remove("All events");
     expect(document.activeElement?.matches("[data-view-body]")).toBe(true);
+  });
+});
+
+describe("the same events in every view", () => {
+  const on = { events: [anEvent(), aDeadline("2026-12-18", "2026-12-19", "Opposition due")], busy: [aBusyBlock("2026-12-17")] };
+  it.each<[View, string[], number]>([
+    ["week", ["d-Opposition due", "e1"], 1],
+    ["4days", ["d-Opposition due", "e1"], 1],
+    ["month", ["d-Opposition due", "e1"], 1],
+    ["schedule", ["d-Opposition due", "e1"], 1],
+    ["year", [], 0],
+  ])("%s", async (view, events, busy) => {
+    await render(view, { on });
+    expect([...document.querySelectorAll<HTMLElement>("[data-calendar-view] [data-event-id]")].map((e) => e.dataset.eventId).sort()).toEqual(events);
+    expect(document.querySelectorAll("[data-calendar-view] [data-busy]")).toHaveLength(busy);
+  });
+
+  it("opens an event's card from the month and from the schedule", async () => {
+    for (const view of ["month", "schedule"] as const) {
+      await render(view, { on });
+      await click(document.querySelector("[data-calendar-view] [data-event-id='e1']")!);
+      expect(document.querySelector("[role='dialog']")!.textContent).toContain("Strategy call");
+      await press("Escape", document.querySelector("[role='dialog']")!);
+      await act(tick);
+    }
+  });
+
+  it("starts quick create from a day of the month, and keeps the month under it", async () => {
+    await render("month");
+    await click(document.querySelector("[data-month-day='2026-12-22']")!);
+    expect(document.querySelector("input[aria-label='Title']")).not.toBeNull();
+    expect(document.querySelector("[data-month-day='2026-12-22'] [data-draft]")!.textContent).toBe("(No title)");
+  });
+
+  it("goes from a year's day to Day, from its month to Month, and from the schedule on to the next 4 weeks", async () => {
+    await render("year", { on });
+    await click(labelled("December 18, 2026. Due: Opposition due"));
+    expect(lastHref()).toBe("/calendar?view=day&date=2026-12-18");
+    await click([...document.querySelectorAll("h3 button")].find((b) => b.textContent === "March")!);
+    expect(lastHref()).toBe("/calendar?view=month&date=2026-03-01");
+    await click([...document.querySelectorAll("h3 button")].find((b) => b.textContent === "December")!);
+    expect(lastHref()).toBe("/calendar?view=month");
+    await render("schedule", { on });
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Next 4 weeks")!);
+    expect(lastHref()).toBe("/calendar?view=schedule&date=2027-01-13");
+  });
+
+  it.each<View>(["day", "month", "year", "schedule"])("%s keeps its frame when it can't be read, and offers to try again", async (view) => {
+    await render(view, { week: null });
+    expect(document.querySelector("[data-calendar-view]")).not.toBeNull();
+    expect(document.querySelector("[role='alert']")!.textContent).toContain("Couldn't load the calendar.");
+  });
+});
+
+describe("Create", () => {
+  const create = async (kind: string, within: ParentNode = document.querySelector("aside")!) => {
+    const button = [...within.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === "Create")!;
+    button.focus();
+    await press("Enter", button);
+    await click([...document.querySelectorAll("[role='menuitem']")].find((i) => i.textContent === kind)!);
+    return lastHref();
+  };
+
+  it("starts an event at the next half hour when today is on screen, and a deadline today", async () => {
+    await render("week");
+    expect(await create("Event")).toBe("/calendar/event/new");
+    expect(await create("Deadline")).toBe("/calendar/event/new?kind=deadline&allDay=true&start=2026-12-16&end=2026-12-17");
+  });
+
+  it("starts on the day shown when today isn't, at 9 AM, and so does c", async () => {
+    await render("day", { date: "2026-12-23" });
+    const nine = "/calendar/event/new?kind=meeting&allDay=false&start=2026-12-23T14%3A00%3A00.000Z&end=2026-12-23T15%3A00%3A00.000Z";
+    expect(await create("Event")).toBe(nine);
+    push.mockClear();
+    await press("c");
+    expect(lastHref()).toBe(nine);
+    // January's first week begins in December, but the month on screen is January.
+    await render("month", { date: "2027-01-01" });
+    expect(await create("Deadline")).toBe("/calendar/event/new?kind=deadline&allDay=true&start=2027-01-01&end=2027-01-02");
+  });
+
+  it("floats over the calendar on a narrow screen, and brings Meet with's people", async () => {
+    sessionStorage.setItem(`spector:calendar:meeting:${DANA}`, JSON.stringify([{ id: SAM, name: "Sam Reyes", showed: false }]));
+    await render("schedule", { phone: true });
+    expect(await create("Event", document.querySelector("[data-create-floating]")!)).toBe(`/calendar/event/new?guest=${SAM}`);
   });
 });
