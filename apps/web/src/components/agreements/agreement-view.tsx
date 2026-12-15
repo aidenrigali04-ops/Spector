@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  accessText,
   ago,
   EVENT_LABELS,
   FIELD_INFO,
@@ -32,6 +33,7 @@ import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Sk
 import { AgreementBody, type BodyValue } from "./agreement-body";
 import { AgreementMenu } from "./agreement-menu";
 import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
+import { AccessCode, canRemoveAccessCode, canSetAccessCode } from "./access-code";
 import { canChangeRecipient, ChangeRecipient } from "./change-recipient";
 import { canSignInPerson, SignInPerson } from "./in-person";
 import { partiesOf, roleName } from "./parties";
@@ -539,6 +541,9 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
                   {!draft && r.completed_at && (r.status === "signed" || r.status === "approved") ? ` ${stampText(r.completed_at, timeZone)}` : ""}
                 </p>
                 {r.decline_reason ? <p className="mt-1 text-xs text-ink-2">“{r.decline_reason}”</p> : null}
+                {r.access_code || (!r.in_app && r.role !== "cc") ? (
+                  <AccessCode agreementId={a.id} recipient={r} editable={canSetAccessCode(a, r)} removable={r.access_code && canRemoveAccessCode(a)} />
+                ) : null}
                 {r.in_app && draft ? <p className="mt-1 text-xs text-muted">Signs in Spector</p> : null}
                 {!draft && r.in_app && r.turn ? (
                   // Someone at the firm, whose turn it is: nothing to pass on. Their own turn is a button; anyone
@@ -797,6 +802,7 @@ function History({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZ
           ) : null}
           {e.kind === "reassigned" && reassignedText(e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{reassignedText(e.details)}</p> : null}
           {inPersonText(e.kind, e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{inPersonText(e.kind, e.details)}</p> : null}
+          {accessText(e.kind, e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{accessText(e.kind, e.details)}</p> : null}
           {e.kind === "reverted" && typeof e.details.signatures_cleared === "number" && e.details.signatures_cleared > 0 ? (
             <p className="mt-1 text-xs text-ink-2">
               {e.details.signatures_cleared === 1 ? "1 signature cleared" : `${e.details.signatures_cleared} signatures cleared`}

@@ -352,6 +352,14 @@ export const AGREEMENT_ACTIONS = {
     approval: "lawyer",
     input: z.object({ agreement_id: id, recipient_id: id }),
   },
+  set_agreement_access_code: {
+    title: "Set an access code",
+    description:
+      "Require a code before a recipient outside the firm can open their signing link (PandaDoc's passcode): set it on a draft or an agreement out for signature, change it, or remove it with code null. The lawyer tells the code to the recipient themselves, by phone or in person; Spector never sends it and can't show it again. 6 to 20 letters or digits; spaces and case don't matter. Five wrong tries lock the link for 15 minutes. A new code makes anyone who entered the old one enter it again. Signing in person doesn't ask for it. Not for a CC or someone at the firm (removing one is always allowed while the agreement is open).",
+    effect: "write",
+    approval: "lawyer",
+    input: z.object({ agreement_id: id, recipient_id: id, code: z.string().trim().min(1).max(40).nullable() }),
+  },
   revert_agreement: {
     title: "Revert to draft",
     description:
