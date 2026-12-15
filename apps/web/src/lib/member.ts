@@ -69,9 +69,8 @@ export async function currentMember(): Promise<Member | null> {
   // The cookie first: it makes the caller request-time, so the database is never opened while prerendering.
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  // Request-only from here: the session secret may be made with randomBytes, which cacheComponents
-  // refuses while prerendering ("Blocking Route" in the dev overlay).
-  await connection();
+  // Request-only already (the connection() above): the session secret may be made with randomBytes, which
+  // cacheComponents refuses while prerendering ("Blocking Route" in the dev overlay).
   const db = await localDbFromEnv(env);
   if (!db) return null;
   return memberFromToken(db, token, sessionSecret(env, localDataDir(env)), Math.floor(Date.now() / 1000));
