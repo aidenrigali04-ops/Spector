@@ -38,8 +38,10 @@ export function SignatureDialog({
   name,
   ink,
   current,
+  like,
   onAdopt,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   kind: "signature" | "initials";
@@ -49,13 +51,18 @@ export function SignatureDialog({
   ink: string;
   /** The one they adopted before, to change. */
   current: SignatureValue | undefined;
+  /** Their other one (the initials they've just done, say): this starts the same way, in the same hand. */
+  like?: SignatureValue | undefined;
   onAdopt: (value: SignatureValue) => void;
   onOpenChange: (open: boolean) => void;
+  /** Where the keyboard goes once it has closed. */
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const initials = kind === "initials";
-  const [method, setMethod] = useState<Method>(current?.method ?? "typed");
+  const [method, setMethod] = useState<Method>((current ?? like)?.method ?? "typed");
   const [text, setText] = useState(current?.method === "typed" ? current.text : initials ? initialsOf(name) : name);
-  const [style, setStyle] = useState<SignatureStyle>(current?.method === "typed" ? (current.style ?? "script") : "script");
+  const hand = current ?? like;
+  const [style, setStyle] = useState<SignatureStyle>(hand?.method === "typed" ? (hand.style ?? "script") : "script");
   const [drawn, setDrawn] = useState<string | null>(current?.method === "drawn" ? current.image : null);
   const [uploaded, setUploaded] = useState<string | null>(current?.method === "uploaded" ? current.image : null);
 
@@ -76,14 +83,15 @@ export function SignatureDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus}
       width={560}
       title={initials ? "Adopt your initials" : "Adopt your signature"}
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" className="max-lg:min-h-11" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!ready} onClick={adopt}>
+          <Button variant="primary" className="max-lg:min-h-11" disabled={!ready} onClick={adopt}>
             Adopt and {initials ? "initial" : "sign"}
           </Button>
         </>
@@ -112,6 +120,8 @@ export function SignatureDialog({
                 if (e.key === "Enter") adopt();
               }}
               autoFocus
+              // 16px on a phone: smaller, and the browser zooms in on it.
+              className="max-lg:h-11 max-lg:text-[16px]"
             />
             <StylePicker text={text.trim() || (initials ? initialsOf(name) : name)} ink={ink} value={style} onChange={setStyle} />
           </div>
