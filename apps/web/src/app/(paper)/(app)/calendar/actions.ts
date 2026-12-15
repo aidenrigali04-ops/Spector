@@ -29,6 +29,9 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { busyOccurrences, instantsOf } from "@/server/calendar/series";
 import {
+  COPIED_COLUMNS,
+  deleteAgain,
+  deletedDays,
   dropChanges,
   EVENT_COLUMNS,
   EXCEPTION_COLUMNS,
@@ -36,6 +39,7 @@ import {
   findOccurrence,
   insertException,
   insertSplit,
+  readLite,
   repeatsUntil,
   saveGuests,
   SCOPES,
@@ -595,6 +599,14 @@ function moveTimes(to: MoveTo): Times | null {
 const toOf = (w: Times): MoveTo => (w.startsAt !== null ? { startsAt: w.startsAt, endsAt: w.endsAt! } : { startDate: w.startDate!, endDate: w.endDate! });
 const dayOf = (w: Times, timeZone: string) => w.startDate ?? zonedParts(new Date(w.startsAt!), timeZone).date;
 const sameTimes = (a: Times, b: Times) => a.startsAt === b.startsAt && a.endsAt === b.endsAt && a.startDate === b.startDate && a.endDate === b.endDate;
+const daysFrom = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+/** Whether the editor's rule is the person's own: not the series' rule, nor that rule following the occurrence to a new day. */
+const ownRule = (t: Target, v: EventInput, fromDay: string, toDay: string) =>
+  v.recurrence !== t.series.recurrence && v.recurrence !== ruleText(followDay(t.s.rule, fromDay, toDay));
+/** The columns "All events" always writes on the series: its times and rule. The rest only when the person changed them. */
+const SERIES_TIMES = new Set<string>(["all_day", "starts_at", "ends_at", "start_date", "end_date", "time_zone", "recurrence", "repeats_until"]);
+/** What a series and every occurrence changed on its own share: who may read them. */
+const CONFIDENTIAL = ["visibility", "client_id", "matter_id"];
 
 const SCOPE_UNKNOWN = "Choose which events to change.";
 const ONE_OCCURRENCE_KIND = "A deadline or out of office can't be one occurrence of a series. Change the kind for all events.";
@@ -661,20 +673,27 @@ async function moveOccurrence(q: Queryable, viewer: Viewer, t: Target, scope: Sc
   }
   const fromDay = dayOf(t.original, t.series.timeZone);
   const toDay = dayOf(when, t.series.timeZone);
+  // Occurrences deleted on their own stay deleted, moving with the series.
+  const shift = daysFrom(fromDay, toDay);
   if (scope === "all") {
     const shifted = moveTimes(shiftSeries(t.s, t.key, toOf(when)))!;
     const rule = ruleText(followDay(t.s.rule, fromDay, toDay));
+    const kept = await deletedDays(q, t.series);
     const dropped = await dropChanges(q, t.series.id);
     await q.query(
       "update public.events set starts_at = $3, ends_at = $4, start_date = $5, end_date = $6, recurrence = $7, repeats_until = $8 where id = $1 and workspace_id = $2",
       [t.series.id, firm, ...timesOf(shifted), rule, repeatsUntil({ ...t.series, ...shifted, recurrence: rule })],
     );
-    return dropped ? null : { move: { id: t.series.id, to: toOf(t.original), scope: "all", at: when.startsAt ?? when.startDate! } };
+    await deleteAgain(q, firm, t.series.id, kept, shift);
+    // Moving back moves the deleted ones back too: only a change made on its own is lost for good.
+    return dropped > kept.length ? null : { move: { id: t.series.id, to: toOf(t.original), scope: "all", at: when.startsAt ?? when.startDate! } };
   }
   const { before, after } = splitSeries(t.s, t.key);
+  const kept = await deletedDays(q, t.series, t.key);
   await dropChanges(q, t.series.id, t.key);
   await setRule(q, firm, t.series, ruleText(before!));
-  await insertSplit(q, firm, t, when, ruleText(followDay(after, fromDay, toDay)));
+  const made = await insertSplit(q, firm, t, when, ruleText(followDay(after, fromDay, toDay)));
+  await deleteAgain(q, firm, made, kept, shift);
   return null;
 }
 
@@ -699,30 +718,67 @@ async function updateOccurrence(q: Queryable, viewer: Viewer, t: Target, scope: 
     await saveGuests(q, firm, id, guests);
     return null;
   }
+  const fromDay = dayOf(t.original, t.series.timeZone);
+  const toDay = dayOf(when, v.timeZone);
+  const own = ownRule(t, v, fromDay, toDay);
   if (scope === "all") {
     const was = t.exception ?? { ...t.original, timeZone: t.series.timeZone };
     const retimed = v.allDay !== t.series.allDay || v.timeZone !== was.timeZone || !sameTimes(when, was);
     let times: Times = t.series;
     if (v.recurrence === null) times = when;
     else if (retimed) times = moveTimes(shiftSeries(t.s, t.key, toOf(when), v.timeZone))!;
+    // The form started from this occurrence (an exception's own fields, when it has them): the series takes only what
+    // the person changed, besides its times and rule.
+    const values = eventValues({ ...v, startsAt: times.startsAt, endsAt: times.endsAt, startDate: times.startDate, endDate: times.endDate });
+    const baseId = t.exception?.id ?? t.series.id;
+    const base = (await q.query<{ e: Record<string, unknown> }>("select to_jsonb(e) as e from public.events e where id = $1", [baseId])).rows[0]!.e;
+    const baseGuests = (await q.query<{ user_id: string }>("select user_id from public.event_guests where event_id = $1", [baseId])).rows.map((g) => g.user_id);
+    const changed = EVENT_COLUMNS.flatMap((c, i) => (!SERIES_TIMES.has(c) && (base[c] ?? null) !== (values[i] ?? null) ? [c] : []));
+    const written = EVENT_COLUMNS.flatMap((c, i) => (SERIES_TIMES.has(c) || changed.includes(c) ? [[c, values[i]] as const] : []));
+    const newGuests = guests.length !== baseGuests.length || guests.some((g) => !baseGuests.includes(g));
+    const kept = retimed && !own && v.recurrence !== null ? await deletedDays(q, t.series) : [];
     if (retimed || v.recurrence !== t.series.recurrence) await dropChanges(q, t.series.id);
-    await q.query(`update public.events set ${EVENT_COLUMNS.map((c, i) => `${c} = $${i + 3}`).join(", ")} where id = $1 and workspace_id = $2`, [
+    await q.query(`update public.events set ${written.map(([c], i) => `${c} = $${i + 3}`).join(", ")} where id = $1 and workspace_id = $2`, [
       t.series.id,
       firm,
-      ...eventValues({ ...v, startsAt: times.startsAt, endsAt: times.endsAt, startDate: times.startDate, endDate: times.endDate }),
+      ...written.map(([, value]) => value),
     ]);
-    await saveGuests(q, firm, t.series.id, guests);
+    if (newGuests) await saveGuests(q, firm, t.series.id, guests);
+    // The occurrence being edited shows the change too, when it's still changed on its own.
+    const fields = written.filter(([c]) => !SERIES_TIMES.has(c));
+    if (t.exception && !(retimed || v.recurrence !== t.series.recurrence)) {
+      if (fields.length) {
+        await q.query(`update public.events set ${fields.map(([c], i) => `${c} = $${i + 3}`).join(", ")} where id = $1 and workspace_id = $2`, [
+          t.exception.id,
+          firm,
+          ...fields.map(([, value]) => value),
+        ]);
+      }
+      if (newGuests) await saveGuests(q, firm, t.exception.id, guests);
+    }
+    // Who may read a series is who may read each of its occurrences.
+    if (changed.some((c) => CONFIDENTIAL.includes(c))) {
+      await q.query(
+        `update public.events x set visibility = s.visibility, client_id = s.client_id, matter_id = s.matter_id
+         from public.events s where s.id = $1 and x.series_id = s.id and x.workspace_id = $2`,
+        [t.series.id, firm],
+      );
+    }
+    await deleteAgain(q, firm, t.series.id, kept, daysFrom(fromDay, toDay));
     return null;
   }
+  // A rule that only followed the occurrence to a new day shares the series' count from there.
   const { before, after } = splitSeries(t.s, t.key);
+  const kept = own ? [] : await deletedDays(q, t.series, t.key);
   await dropChanges(q, t.series.id, t.key);
   await setRule(q, firm, t.series, ruleText(before!));
-  const rule = v.recurrence === t.series.recurrence ? ruleText(after) : v.recurrence;
+  const rule = own ? v.recurrence : ruleText(followDay(after, fromDay, toDay));
   const made = await q.query<{ id: string }>(
     `insert into public.events (workspace_id, ${EVENT_COLUMNS.join(", ")}) values ($1, ${EVENT_COLUMNS.map((_, i) => `$${i + 2}`).join(", ")}) returning id`,
     [firm, ...eventValues({ ...v, recurrence: rule })],
   );
   await saveGuests(q, firm, made.rows[0]!.id, guests);
+  await deleteAgain(q, firm, made.rows[0]!.id, kept, daysFrom(fromDay, toDay));
   return null;
 }
 
@@ -768,6 +824,22 @@ export async function deleteEvent(id: string, reason?: string, options?: { scope
 export async function restoreEvent(id: string): Promise<EventResult> {
   if (!EVENT_ID.safeParse(id).success) return { ok: false, message: NOT_FOUND };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
+    // An occurrence deleted on its own, and otherwise as its series has it, comes back as the series' own: its
+    // exception goes, so it follows the series again.
+    const plain = await q.query(
+      `delete from public.events x using public.events s
+       where x.id = $1 and x.workspace_id = $2 and x.deleted_at > now() - make_interval(days => $3)
+         and s.id = x.series_id and s.deleted_at is null
+         and (${COPIED_COLUMNS.map((c) => `x.${c}`).join(", ")}) is not distinct from (${COPIED_COLUMNS.map((c) => `s.${c}`).join(", ")})
+         and x.all_day = s.all_day
+         and case when x.all_day then x.start_date = x.occurrence::date and x.end_date - x.start_date = s.end_date - s.start_date
+                  else x.starts_at = x.occurrence::timestamptz and x.ends_at - x.starts_at = s.ends_at - s.starts_at end
+         and array(select g.user_id from public.event_guests g where g.event_id = x.id order by g.user_id)
+             = array(select g.user_id from public.event_guests g where g.event_id = s.id order by g.user_id)
+       returning x.id`,
+      [id, viewer.firm.id, RESTORE_DAYS],
+    );
+    if (plain.rows.length > 0) return null;
     const r = await q.query(
       `update public.events set deleted_at = null
        where id = $1 and workspace_id = $2 and deleted_at > now() - make_interval(days => $3) returning id`,
@@ -828,9 +900,10 @@ async function undoOnce(u: EventUndo): Promise<EventResult> {
       const r = await q.query("delete from public.events where id = $1 and workspace_id = $2 and series_id is not null returning id", [id, viewer.firm.id]);
       return r.rows.length > 0;
     }
-    const t = await findOccurrence(q, viewer.firm.id, id);
-    if (!t || t === "single" || t.series.organizerId !== viewer.id || typeof u.rule.recurrence !== "string") return false;
-    return setRule(q, viewer.firm.id, t.series, u.rule.recurrence);
+    // The series itself, even when its first occurrence is in the trash.
+    const series = await readLite(q, viewer.firm.id, id);
+    if (!series?.recurrence || series.organizerId !== viewer.id || typeof u.rule.recurrence !== "string") return false;
+    return setRule(q, viewer.firm.id, series, u.rule.recurrence);
   });
   if (error) return refused(error, "undo a change");
   if (!data) return { ok: false, message: UNDO_FAILED };

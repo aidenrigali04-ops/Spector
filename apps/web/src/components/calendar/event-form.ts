@@ -217,6 +217,17 @@ export function withStart(f: EventForm, day: string, time: string): EventForm {
   return { ...moved, recurrence: ruleText(followDay(rule, from, moved.startDay)) };
 }
 
+/**
+ * Whether the person changed the repeat, rather than it only following a new start day: a series' occurrence moved
+ * to Thursday still offers "This event", where a new rule is for the series.
+ */
+export function ruleChanged(initial: EventForm, f: EventForm): boolean {
+  if (f.recurrence === initial.recurrence) return false;
+  const rule = initial.recurrence ? parseRule(initial.recurrence) : null;
+  if (!rule || !f.recurrence || !isCalendarDate(initial.startDay) || !isCalendarDate(f.startDay)) return true;
+  return ruleText(followDay(rule, initial.startDay, f.startDay)) !== f.recurrence;
+}
+
 function moveStart(f: EventForm, day: string, time: string): EventForm {
   const whole = (d: string, t: string) => isCalendarDate(d) && (f.allDay || CLOCK.test(t));
   const from = whole(f.startDay, f.startTime) ? { day: f.startDay, time: f.startTime } : f.lastStart;

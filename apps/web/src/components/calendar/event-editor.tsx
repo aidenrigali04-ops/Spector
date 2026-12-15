@@ -32,7 +32,7 @@ import { Button, Callout, Checkbox, Dialog, Field, IconButton, Input, Select, Ta
 import { cn } from "@/lib/cn";
 import { DeleteDeadline } from "./delete-deadline";
 import { FindATime } from "./find-a-time";
-import { countHint, formOf, inputOf, returnDay, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
+import { countHint, formOf, inputOf, returnDay, ruleChanged, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
 import { GuestsField } from "./guests-field";
 import { KIND } from "./kinds";
 import { MatterField } from "./matter-field";
@@ -199,10 +199,14 @@ export function EventEditor({
     return commit(parsed.value);
   };
 
-  /** One occurrence of a series is changed or deleted for the events the person picks; null when they cancel. */
+  /**
+   * One occurrence of a series is changed or deleted for the events the person picks; null when they cancel. A single
+   * choice goes ahead without asking, unless it loses something the dialog has to say first.
+   */
   const occurrenceScope = async (title: string, scopes: Scope[], warn: Partial<Record<Scope, string>>) => {
     if (!event.seriesId || !event.occurrence) return {};
-    const scope = scopes.length === 1 ? scopes[0]! : await ask({ title, scopes, warn });
+    const only = scopes.length === 1 ? scopes[0]! : null;
+    const scope = only && !warn[only] ? only : await ask({ title, scopes, warn });
     return scope ? { scope, at: event.occurrence } : null;
   };
 
@@ -210,11 +214,12 @@ export function EventEditor({
   const commit = async (value: EventInput, move?: string[]) => {
     const was = inputOf(initial);
     const retimed = (["allDay", "startsAt", "endsAt", "startDate", "endDate", "timeZone"] as const).some((k) => value[k] !== was[k]);
-    const newRule = value.recurrence !== was.recurrence;
-    // A new rule is for the series, from this occurrence or from its start; so is one taken away.
+    // A rule the person changed is for the series, from this occurrence or from its start; so is one taken away. One
+    // that only followed a new day still lets this occurrence move on its own.
+    const newRule = ruleChanged(initial, form);
     const scoped = await occurrenceScope("Change repeating event", scopesFor(event).filter((s) => !newRule || s !== "this"), {
       following: DROPS_FOLLOWING,
-      ...(retimed || newRule ? { all: DROPS_ALL } : {}),
+      ...(retimed || value.recurrence !== was.recurrence ? { all: DROPS_ALL } : {}),
     });
     if (!scoped) return;
     setSaving(true);

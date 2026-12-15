@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addDays, timedAt, weekDays } from "@spector/core";
+import { addDays, followDay, parseRule, ruleText, timedAt, weekDays, withDefaults } from "@spector/core";
 import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -816,6 +816,101 @@ describe("changing a repeating event", () => {
     expect(await as(sam, () => actions.undoEventChange(all.undo!))).toEqual({ ok: true });
     expect(await card(15)).toMatchObject({ response: "no", note: "Out" });
     expect(await card(22)).toMatchObject({ response: "needs_action" });
+  });
+
+  /** A weekly rule as the Repeat menu writes it, on the weekday of `days` after today. */
+  const weeklyOn = (days: number, count?: number) => ruleText(withDefaults(parseRule(`FREQ=WEEKLY${count ? `;COUNT=${count}` : ""}`)!, addDays(today, days)));
+
+  it("'this and following' moved to another day shares the count and takes the new weekday, whatever the rule spells out", async () => {
+    const id = await weekly("Expert sync", 2, { recurrence: weeklyOn(2, 10) });
+    // The editor's rule follows the fourth occurrence to the next day.
+    const followed = ruleText(followDay(parseRule(weeklyOn(2, 10))!, addDays(today, 23), addDays(today, 24)));
+    expect(await actions.updateEvent(id, form("Expert sync", tenAM(24), { recurrence: followed }), { scope: "following", at: tenAM(23).startsAt })).toMatchObject({ ok: true });
+    // A rule with no weekday in it, as an import might write one, takes the new day too.
+    const plain = await weekly("Vendor sync", 2, { recurrence: "FREQ=WEEKLY;COUNT=10" });
+    expect(await actions.updateEvent(plain, form("Vendor sync", tenAM(24), { recurrence: "FREQ=WEEKLY;COUNT=10" }), { scope: "following", at: tenAM(23).startsAt })).toMatchObject({
+      ok: true,
+    });
+    const rows = await q<{ title: string; recurrence: string; starts_at: string }>(
+      `select title, recurrence, to_char(starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as starts_at
+       from public.events where title in ('Expert sync', 'Vendor sync') and deleted_at is null order by title, starts_at`,
+    );
+    const halves = (title: string) => [
+      { title, recurrence: weeklyOn(2, 3), starts_at: tenAM(2).startsAt },
+      { title, recurrence: weeklyOn(24, 7), starts_at: tenAM(24).startsAt },
+    ];
+    expect(rows).toEqual([...halves("Expert sync"), ...halves("Vendor sync")]);
+  });
+
+  it("answering all events with the answer the series has still clears the answers to single occurrences", async () => {
+    const id = await weekly("Docket review", 3, { guestIds: [sam] });
+    await as(sam, () => actions.respond(id, "yes", undefined, { scope: "all" }));
+    await as(sam, () => actions.respond(id, "no", "Away", { scope: "this", at: tenAM(10).startsAt }));
+    await actions.moveEvent(id, at(17, 14, 15), { scope: "this", at: tenAM(17).startsAt });
+    await as(sam, () => actions.respond(id, "no", undefined, { scope: "this", at: tenAM(17).startsAt }));
+    expect(await as(sam, () => actions.respond(id, "yes", undefined, { scope: "all", at: tenAM(10).startsAt }))).toMatchObject({ ok: true });
+    const card = async (days: number) => (await eventForEdit(id, tenAM(days).startsAt))?.guests[0];
+    expect(await card(10)).toMatchObject({ response: "yes", note: null });
+    expect(await card(17)).toMatchObject({ response: "yes" });
+  });
+
+  it("editing a changed occurrence for all events changes only what the person changed, on the series and on that occurrence", async () => {
+    const id = await weekly("Strategy session", 4, { location: "Room 1" });
+    await actions.updateEvent(id, form("Strategy session", tenAM(11), { location: "Room 9" }), { scope: "this", at: tenAM(11).startsAt });
+    expect(await actions.updateEvent(id, form("Strategy offsite", tenAM(11), { location: "Room 9" }), { scope: "all", at: tenAM(11).startsAt })).toMatchObject({ ok: true });
+    const where = async (days: number) => {
+      const e = await eventForEdit(id, tenAM(days).startsAt);
+      return e && { title: e.title, location: e.location };
+    };
+    expect(await where(11)).toEqual({ title: "Strategy offsite", location: "Room 9" });
+    expect(await where(18)).toEqual({ title: "Strategy offsite", location: "Room 1" });
+  });
+
+  it("making a series private for all events makes its changed occurrences private too", async () => {
+    const id = await weekly("Settlement strategy", 5);
+    await actions.moveEvent(id, at(12, 15, 16), { scope: "this", at: tenAM(12).startsAt });
+    expect(await actions.updateEvent(id, form("Settlement strategy", tenAM(19), { visibility: "private" }), { scope: "all", at: tenAM(19).startsAt })).toMatchObject({ ok: true });
+    const rows = await q<{ visibility: string }>("select visibility from public.events where id = $1 or series_id = $1", [id]);
+    expect(rows.map((r) => r.visibility)).toEqual(["private", "private"]);
+  });
+
+  it("an occurrence deleted on its own stays deleted when the series changes from before it, moving with the series", async () => {
+    const id = await weekly("Coastline status call", 6);
+    await actions.deleteEvent(id, undefined, { scope: "this", at: tenAM(20).startsAt });
+    const starts = async (days: number) => (await seen("Coastline status", days)).map((e) => e.startsAt);
+    // Renamed from the week before, for this and following: that week stays off.
+    await actions.updateEvent(id, form("Coastline status", tenAM(13)), { scope: "following", at: tenAM(13).startsAt });
+    expect(await starts(20)).not.toContain(tenAM(20).startsAt);
+    expect(await starts(27)).toContain(tenAM(27).startsAt);
+    // An hour later for all events: still off that week.
+    const next = (await q<{ id: string }>("select id from public.events where title = 'Coastline status' and recurrence is not null and deleted_at is null"))[0]!.id;
+    const rule = (await q<{ recurrence: string }>("select recurrence from public.events where id = $1", [next]))[0]!.recurrence;
+    expect(await actions.updateEvent(next, form("Coastline status", at(27, 11, 12), { recurrence: rule }), { scope: "all", at: tenAM(27).startsAt })).toEqual({ ok: true });
+    expect(await starts(20)).not.toContain(at(20, 11, 12).startsAt);
+    expect(await starts(27)).toContain(at(27, 11, 12).startsAt);
+    // Dragged a day later for all events: the week it's off moves with it.
+    await actions.moveEvent(next, at(28, 11, 12), { scope: "all", at: at(27, 11, 12).startsAt });
+    expect(await starts(21)).not.toContain(at(21, 11, 12).startsAt);
+    expect(await starts(28)).toContain(at(28, 11, 12).startsAt);
+  });
+
+  it("an occurrence restored from Trash follows its series again", async () => {
+    const id = await weekly("Team lunch", 7);
+    await actions.deleteEvent(id, undefined, { scope: "this", at: tenAM(14).startsAt });
+    const listed = (await deletedEvents()).find((t) => t.seriesId === id)!;
+    expect(await actions.restoreEvent(listed.id)).toEqual({ ok: true });
+    await actions.updateEvent(id, form("Team lunch (upstairs)", tenAM(21)), { scope: "all", at: tenAM(21).startsAt });
+    expect(await seen("Team lunch", 14)).toEqual([{ title: "Team lunch (upstairs)", startsAt: tenAM(14).startsAt }]);
+    expect(await q("select id from public.events where series_id = $1", [id])).toEqual([]);
+  });
+
+  it("Undo of deleting this and following works when the first occurrence is in the trash", async () => {
+    const id = await weekly("Morning standup", 1);
+    await actions.deleteEvent(id, undefined, { scope: "this", at: tenAM(1).startsAt });
+    const ended = await actions.deleteEvent(id, undefined, { scope: "following", at: tenAM(15).startsAt });
+    if (!ended.ok || !ended.undo) throw new Error("no undo");
+    expect(await actions.undoEventChange(ended.undo)).toEqual({ ok: true });
+    expect(await seen("Morning standup", 22)).toHaveLength(1);
   });
 
   it("refuses an occurrence that isn't one of the series'", async () => {

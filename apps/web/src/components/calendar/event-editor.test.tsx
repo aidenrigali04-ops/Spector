@@ -335,6 +335,27 @@ describe("a repeating event in the editor", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it("a new day for one occurrence of a rule on a weekday still offers This event, and saves only that one", async () => {
+    mount({ ...occurrence, repeat: "FREQ=WEEKLY;BYDAY=WE" });
+    type(field("Start date"), "2026-12-17");
+    // The rule follows the day for "following" and "all", but the person didn't change it.
+    expect(field<HTMLButtonElement>("Repeat").textContent).toContain("Weekly on Thursday");
+    await click(button("Save"));
+    expect(choices()).toEqual(["This event", "This and following events", "All events"]);
+    await pick("This event");
+    expect(actions.updateEvent).toHaveBeenCalledWith("e1", expect.objectContaining({ startsAt: "2026-12-17T19:00:00.000Z" }), { scope: "this", at: AT });
+  });
+
+  it("on the first occurrence a change that loses single changes still asks, with the warning", async () => {
+    mount({ ...occurrence, repeat: "FREQ=WEEKLY;BYDAY=WE", firstOccurrence: true });
+    await choose("Repeat", "Daily");
+    await click(button("Save"));
+    expect(choices()).toEqual(["All events"]);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Changes to single events in the series will be lost.");
+    await click(button("Cancel"));
+    expect(actions.updateEvent).not.toHaveBeenCalled();
+  });
+
   it("deletes the occurrence asked for, with Undo, and the first offers no following", async () => {
     actions.deleteEvent.mockResolvedValueOnce({ ok: true, undo: { drop: "x1" } });
     mount({ ...occurrence, firstOccurrence: true });

@@ -1,5 +1,5 @@
 import "server-only";
-import { lastOccurrenceDay, occurrenceAt, type EventInput, type GuestResponse, type Occurrence, type Series } from "@spector/core";
+import { addDays, lastOccurrenceDay, occurrenceAt, occurrences, zonedParts, zonedTime, type EventInput, type GuestResponse, type Occurrence, type Series } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { row } from "@/server/sql";
 import { firstKey, seriesOf, type SeriesColumns } from "./series";
@@ -116,6 +116,7 @@ const ONE_OFF = new Set<string>(["recurrence", "repeats_until"]);
 export const EXCEPTION_COLUMNS = EVENT_COLUMNS.filter((c) => !ONE_OFF.has(c));
 /** What an exception or a split-off series copies from its series: everything but the times and the rule. */
 const COPIED = EVENT_COLUMNS.filter((c) => !ONE_OFF.has(c) && !["all_day", "starts_at", "ends_at", "start_date", "end_date"].includes(c));
+export const COPIED_COLUMNS: readonly string[] = COPIED;
 
 const ISO = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
 
@@ -134,7 +135,7 @@ const LITE = `e.id, e.all_day as "allDay", to_char(e.starts_at at time zone 'UTC
   to_char(e.end_date, 'YYYY-MM-DD') as "endDate", e.time_zone as "timeZone", e.recurrence, e.series_id as "seriesId",
   e.occurrence, e.organizer_id as "organizerId"`;
 
-const readLite = (q: Queryable, firmId: string, id: string) =>
+export const readLite = (q: Queryable, firmId: string, id: string) =>
   row<EventLite>(q, `select ${LITE} from public.events e where e.id = $1 and e.workspace_id = $2 and e.deleted_at is null`, [id, firmId]);
 
 /** One occurrence of a series a change is for. */
@@ -247,6 +248,36 @@ export async function dropChanges(q: Queryable, seriesId: string, key?: string):
   const gone = await q.query("delete from public.events where series_id = $1 and ($2::text is null or occurrence >= $2) returning id", [seriesId, from]);
   const answers = await q.query("delete from public.event_occurrence_answers where event_id = $1 and ($2::text is null or occurrence >= $2) returning event_id", [seriesId, from]);
   return gone.rows.length + answers.rows.length;
+}
+
+/** The days, on the series' clock, of its occurrences deleted on their own: all, or those from `key` on. */
+export async function deletedDays(q: Queryable, series: EventLite, key?: string): Promise<string[]> {
+  const r = await q.query<{ occurrence: string }>(
+    "select occurrence from public.events where series_id = $1 and deleted_at is not null and ($2::text is null or occurrence >= $2) order by occurrence",
+    [series.id, key ?? null],
+  );
+  return r.rows.map((x) => (series.allDay ? x.occurrence : zonedParts(new Date(x.occurrence), series.timeZone).date));
+}
+
+/**
+ * Deletes again, on a series, its occurrences on these days moved by `shift` days. A change that drops the occurrences
+ * changed on their own keeps the ones deleted on their own off the calendar, moving with the series, wherever the
+ * series still has one that day.
+ */
+export async function deleteAgain(q: Queryable, firmId: string, seriesId: string, days: string[], shift: number): Promise<void> {
+  if (days.length === 0) return;
+  const series = await readLite(q, firmId, seriesId);
+  const s = series && seriesOf(series);
+  if (!s) return;
+  for (const d of days) {
+    const day = addDays(d, shift);
+    const range = { from: zonedTime(day, "00:00", s.timeZone), to: zonedTime(addDays(day, 1), "00:00", s.timeZone), timeZone: s.timeZone };
+    const o = occurrences(s, range).find((x) => (x.startDate ?? zonedParts(new Date(x.startsAt!), s.timeZone).date) === day);
+    const t = o ? await findOccurrence(q, firmId, seriesId, o.key) : null;
+    if (!t || t === "single" || t.exception) continue;
+    const id = await insertException(q, firmId, t, t.original);
+    await q.query("update public.events set deleted_at = now() where id = $1 and workspace_id = $2", [id, firmId]);
+  }
 }
 
 /** Puts a rule on a series, with the day it lasts until. */

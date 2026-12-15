@@ -130,6 +130,7 @@ type Row = {
   occurrence: string | null;
   /** The occurrence's day on the firm's clock. */
   occurrence_day: string | null;
+  exception: boolean | null;
 };
 
 const RECORD_PATH: Record<NoticeObject, string> = { client: "/clients", person: "/clients/people", matter: "/matters" };
@@ -190,6 +191,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
            g.event_id, e.title as event_title, g.days_left, case when g.occurrence is null then eg.note else oa.note end as note, g.occurrence,
            case when g.occurrence ~ '^\d{4}-\d{2}-\d{2}$' then g.occurrence
                 when g.occurrence is not null then to_char((g.occurrence::timestamptz at time zone w.timezone)::date, 'YYYY-MM-DD') end as occurrence_day,
+           e.series_id is not null as exception,
            to_char(case when e.kind = 'deadline' then private.deadline_due(e) when e.all_day then e.start_date
                         else (e.starts_at at time zone w.timezone)::date end, 'YYYY-MM-DD') as due
          from g
@@ -227,7 +229,8 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
             answer: r.kind === "rsvp" ? (r.detail as "yes" | "no" | "maybe" | null) : null,
             note: r.kind === "rsvp" ? r.note : null,
             occurrence: r.kind === "rsvp" ? r.occurrence : null,
-            day: r.kind === "rsvp" ? r.occurrence_day : null,
+            // An answer to one occurrence names its day: the one it was to, or a changed occurrence's own.
+            day: r.kind === "rsvp" ? (r.occurrence_day ?? (r.exception ? r.due : null)) : null,
           }
         : null,
     stage: r.kind === "stage" ? r.detail : null,

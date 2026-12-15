@@ -289,7 +289,8 @@ end;
 $$;
 
 -- Answering the series answers every occurrence: the guest's copies on its exceptions take the answer and note,
--- and their answers to single occurrences go.
+-- and their answers to single occurrences go, even when the series' own answer stays as it was (Yes to all events
+-- after a No to one week).
 create or replace function private.answer_series_occurrences()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -306,8 +307,7 @@ end;
 $$;
 revoke all on function private.answer_series_occurrences() from public, anon, authenticated;
 create trigger event_guests_answer_series after update of response, note on public.event_guests
-  for each row when (new.response is distinct from old.response or new.note is distinct from old.note)
-  execute function private.answer_series_occurrences();
+  for each row execute function private.answer_series_occurrences();
 
 -- ───────────────────────────── 4. guests of a series ─────────────────────────────
 -- As before (20261224001400), with two changes on adding a guest: a series guest copied onto an exception keeps

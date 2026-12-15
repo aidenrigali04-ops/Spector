@@ -367,6 +367,25 @@ describe("invitations and answers", () => {
     });
   });
 
+  it("an answer to a changed occurrence names its day, and opens its card", async () => {
+    const id = await lunch("Bellhaven: weekly lunch");
+    // Two weeks on, moved from Tuesday to Wednesday, March 19, 2031.
+    const exception = await db!.asMember(dana, async (q) => {
+      await q.query("update public.events set recurrence = 'FREQ=WEEKLY' where id = $1", [id]);
+      const { rows } = await q.query<{ id: string }>(
+        `insert into public.events (workspace_id, series_id, occurrence, kind, title, client_id, matter_id, visibility, all_day, starts_at, ends_at, time_zone)
+         select workspace_id, id, '2031-03-18T18:00:00.000Z', kind, title, client_id, matter_id, visibility, false, '2031-03-19T18:00:00Z', '2031-03-19T19:00:00Z', time_zone
+         from public.events where id = $1 returning id`,
+        [id],
+      );
+      await q.query("insert into public.event_guests (event_id, workspace_id, user_id) values ($1, $2, $3)", [rows[0]!.id, SEED.firmId, sam]);
+      return rows[0]!.id;
+    });
+    await answer(exception, "no", null);
+    const [declined] = await inbox({ unread: true });
+    expect(declined).toMatchObject({ kind: "rsvp", event: { title: "Bellhaven: weekly lunch", answer: "no", occurrence: null, day: "2031-03-19" }, href: `/calendar?date=2031-03-19&event=${exception}` });
+  });
+
   it("two invitations from one person at one moment are two notices, one per event", async () => {
     await db!.asMember(dana, async (q) => {
       const ids: string[] = [];
