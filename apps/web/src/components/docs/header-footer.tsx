@@ -112,14 +112,16 @@ function usePageLayout(editor: Editor | null) {
         was.pages === pages && was.done === done ? was : { pages, done, once: was.once || done },
       );
     };
-    // Only the layout's own transactions change the pages.
+    // Only the layout's own transactions change the pages, and it may be done without one.
     const onTransaction = ({ transaction }: { transaction: Transaction }) => {
       if (transaction.getMeta(pageLayoutKey)) read();
     };
     editor.on("transaction", onTransaction);
+    editor.on("pagesDone", read);
     read();
     return () => {
       editor.off("transaction", onTransaction);
+      editor.off("pagesDone", read);
     };
   }, [editor]);
   return layout;

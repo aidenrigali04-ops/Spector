@@ -46,6 +46,16 @@ import { PAGE_BREAK_INSERTED } from "./page-break";
  * so it lays nothing out.
  */
 
+declare module "@tiptap/core" {
+  interface EditorEvents {
+    /**
+     * The pages are all laid out, the last of the work having moved none of them: there's no
+     * transaction then to say so (PageLayoutView.turn).
+     */
+    pagesDone: void;
+  }
+}
+
 /** The page the editor lays out on, in pixels at 100%: null on Pageless or a narrow desk. */
 export interface PageGeometry {
   /** A page's text height, after page 1. */
@@ -975,7 +985,11 @@ class PageLayoutView {
       this.view.dispatch(this.view.state.tr.setMeta(pageLayoutKey, { relayout: true }));
   };
 
-  constructor(private view: EditorView) {
+  constructor(
+    private view: EditorView,
+    /** Says the layout is done where no transaction does. */
+    private readonly done: () => void,
+  ) {
     document.fonts?.addEventListener?.("loadingdone", this.onFonts);
     this.update(view);
   }
@@ -1053,7 +1067,10 @@ class PageLayoutView {
     ) {
       settled.add(todo);
       if (laidOut.todo) this.schedule();
-      else this.mark("done");
+      else {
+        this.mark("done");
+        this.done();
+      }
       return;
     }
     view.dispatch(view.state.tr.setMeta(pageLayoutKey, { laidOut }).setMeta("addToHistory", false));
@@ -1097,6 +1114,7 @@ export const PageLayout = Extension.create({
   name: "pageLayout",
 
   addProseMirrorPlugins() {
+    const { editor } = this;
     return [
       new Plugin<PageLayoutState>({
         key: pageLayoutKey,
@@ -1107,7 +1125,7 @@ export const PageLayout = Extension.create({
         props: {
           decorations: (state) => pageLayoutKey.getState(state)?.decorations,
         },
-        view: (view) => new PageLayoutView(view),
+        view: (view) => new PageLayoutView(view, () => editor.emit("pagesDone", undefined)),
       }),
     ];
   },

@@ -28,7 +28,7 @@ import {
   sendHeaderFooter,
 } from "./extensions/header-footer";
 import { HEADER_EXTENSIONS } from "./extensions/header-schema";
-import { PageLayout, setPageGeometry } from "./extensions/page-layout";
+import { PageLayout, pageLayoutOf, setPageGeometry } from "./extensions/page-layout";
 import { headerFooterAt } from "./header-footer";
 
 /*
@@ -264,6 +264,28 @@ describe("the commands", () => {
     expect(ui.openHeaderFooter).toHaveBeenCalledWith("header");
     expect(runCommand("page_numbers.bottom", main, ui)).toBe(true);
     expect(textOf(headersOf(main.state.doc.attrs).footer)).toEqual(["[pageNumber]"]);
+  });
+});
+
+describe("the pages drawn", () => {
+  it("are told when the layout is done, even when its last work moved no page", async () => {
+    const editor = open(doc(p(text("One.")), p(text("Two."))));
+    const geometry = { textHeight: 864, gap: 216, textWidth: 624, scale: 1 };
+    const layout = () => editor.view.dom.getAttribute("data-layout");
+    setPageGeometry(editor, { ...geometry, first: { textHeight: 864, gap: 216 } });
+    await vi.waitFor(() => expect(layout()).toBe("done"));
+
+    // A change that moves no page: the layout sends no transaction (typing would pay for it).
+    const pagesDone = vi.fn(() => pageLayoutOf(editor.state));
+    const laidOut = vi.fn();
+    editor.on("pagesDone", pagesDone);
+    editor.commands.insertContentAt(1, "More. ");
+    expect(layout()).toBe("pending");
+    editor.on("transaction", laidOut);
+    await vi.waitFor(() => expect(layout()).toBe("done"));
+    expect(laidOut).not.toHaveBeenCalled();
+    expect(pagesDone).toHaveBeenCalledTimes(1);
+    expect(pagesDone).toHaveReturnedWith({ pages: 1, done: true });
   });
 });
 
