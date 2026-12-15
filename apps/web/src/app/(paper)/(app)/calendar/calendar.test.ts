@@ -549,3 +549,112 @@ describe("people", () => {
     expect(await actions.saveWorkingHours({ timeZone: "America/Chicago", days: [1], start: "16:00", end: "08:00" })).toEqual({ ok: false, field: "end", message: "Ends before it starts" });
   });
 });
+
+describe("repeating events", () => {
+  const NY = "America/New_York";
+  const weekOf = (days: number) => calendarWeek(addDays(today, days));
+  /** 10 to 11 AM on New York's clock, `days` from today: a weekly series' occurrence that day. */
+  const tenAM = (days: number) => timedAt(addDays(today, days), 10 * 60, 11 * 60, NY);
+  /** A weekly series on the contract dispute from `days` after today, 10 to 11 AM in New York; Dana's unless told otherwise. */
+  const series = async (
+    title: string,
+    days: number,
+    extra: { rule?: string; until?: string; organizer?: string; matter?: string; guests?: string[] } = {},
+  ) => {
+    const at = tenAM(days);
+    const [made] = await q<{ id: string }>(
+      `insert into public.events (workspace_id, kind, title, matter_id, all_day, starts_at, ends_at, time_zone, recurrence, repeats_until, organizer_id, created_by)
+       values ($1, 'meeting', $2, $3, false, $4, $5, $6, $7, $8, $9, $9) returning id`,
+      [SEED.firmId, title, extra.matter ?? SEED.matters.contractDispute, at.startsAt, at.endsAt, NY, extra.rule ?? "FREQ=WEEKLY", extra.until ?? null, extra.organizer ?? dana],
+    );
+    for (const g of extra.guests ?? []) await q("insert into public.event_guests (event_id, workspace_id, user_id) values ($1, $2, $3)", [made!.id, SEED.firmId, g]);
+    return made!.id;
+  };
+  /** One occurrence changed on its own: `days` names the occurrence, `at` its new time. */
+  const exception = async (seriesId: string, days: number, at: { startsAt: string; endsAt: string }, title: string) => {
+    const [made] = await q<{ id: string }>(
+      `insert into public.events (workspace_id, kind, title, matter_id, all_day, starts_at, ends_at, time_zone, series_id, occurrence, organizer_id, created_by)
+       select workspace_id, kind, $2, matter_id, false, $3, $4, time_zone, id, $5, organizer_id, organizer_id from public.events where id = $1 returning id`,
+      [seriesId, title, at.startsAt, at.endsAt, tenAM(days).startsAt],
+    );
+    return made!.id;
+  };
+  const named = async (title: string, days: number) => (await weekOf(days)).events.filter((e) => e.title === title);
+
+  it("a weekly series shows every week, never before it starts or after it ends", async () => {
+    const id = await series("Docket call", 3, { rule: "FREQ=WEEKLY;COUNT=3", until: addDays(today, 17) });
+    expect(await named("Docket call", -4)).toEqual([]);
+    for (const days of [3, 10, 17]) {
+      expect(await named("Docket call", days)).toMatchObject([
+        { id, seriesId: id, occurrence: tenAM(days).startsAt, repeat: "FREQ=WEEKLY;COUNT=3", startsAt: tenAM(days).startsAt, endsAt: tenAM(days).endsAt },
+      ]);
+    }
+    expect(await named("Docket call", 24)).toEqual([]);
+    // A single event is no series.
+    expect((await weekOf(0)).events.find((e) => e.seriesId === null)).toMatchObject({ occurrence: null, repeat: null });
+  });
+
+  it("a moved occurrence shows once, at its new time", async () => {
+    const id = await series("Client update", 4);
+    const moved = await exception(id, 11, timedAt(addDays(today, 11), 15 * 60, 16 * 60, NY), "Client update");
+    expect(await named("Client update", 11)).toMatchObject([
+      { id: moved, seriesId: id, occurrence: tenAM(11).startsAt, repeat: "FREQ=WEEKLY", startsAt: timedAt(addDays(today, 11), 15 * 60, 16 * 60, NY).startsAt },
+    ]);
+    expect(await named("Client update", 18)).toMatchObject([{ id, occurrence: tenAM(18).startsAt }]);
+  });
+
+  it("a deleted occurrence is gone from the week and listed in Trash; a deleted series is listed once", async () => {
+    const id = await series("Team lunch", 5);
+    const gone = await exception(id, 12, tenAM(12), "Team lunch");
+    await q("update public.events set deleted_at = now() where id = $1", [gone]);
+    expect(await named("Team lunch", 12)).toEqual([]);
+    expect(await named("Team lunch", 19)).toHaveLength(1);
+    expect((await deletedEvents()).filter((t) => t.title === "Team lunch")).toMatchObject([{ id: gone, seriesId: id, occurrence: tenAM(12).startsAt, startsAt: tenAM(12).startsAt }]);
+    await q("update public.events set deleted_at = now() where id = $1", [id]);
+    expect(await named("Team lunch", 19)).toEqual([]);
+    expect((await deletedEvents()).filter((t) => t.title === "Team lunch")).toMatchObject([{ id, seriesId: null, occurrence: null }]);
+  });
+
+  it("a walled series is Busy every week for a colleague, with no title", async () => {
+    await series("Ridgeway weekly", 6, { matter: SEED.matters.ridgewayAcquisition });
+    await as(priya, () => actions.showOnly(`member:${dana}`));
+    for (const days of [6, 13]) {
+      const week = await as(priya, () => weekOf(days));
+      expect(week.busy).toContainEqual(expect.objectContaining({ who: { id: dana, name: "Dana Okafor" }, startsAt: tenAM(days).startsAt, endsAt: tenAM(days).endsAt }));
+      expect(week.events.map((e) => e.title)).not.toContain("Ridgeway weekly");
+    }
+  });
+
+  it("a guest's No to one occurrence fades only that one, and frees only that time", async () => {
+    const id = await series("Strategy hour", 8, { guests: [sam] });
+    await q("insert into public.event_occurrence_answers (event_id, workspace_id, occurrence, user_id, response, note) values ($1, $2, $3, $4, 'no', 'In court')", [
+      id,
+      SEED.firmId,
+      tenAM(15).startsAt,
+      sam,
+    ]);
+    const his = async (days: number) => (await as(sam, () => named("Strategy hour", days)))[0];
+    expect(await his(8)).toMatchObject({ myResponse: "needs_action" });
+    expect(await his(15)).toMatchObject({ myResponse: "no", guests: [{ id: sam, response: "no", note: "In court" }] });
+    expect((await as(dana, () => named("Strategy hour", 22)))[0]?.guests).toEqual([{ id: sam, name: "Sam Reyes", response: "needs_action", note: null }]);
+    const busy = async (days: number, except?: [string, string]) => {
+      const r = await as(dana, () => (except ? actions.findTime(addDays(today, days), [sam], ...except) : actions.findTime(addDays(today, days), [sam])));
+      return r.ok ? r.people[0]!.busy : null;
+    };
+    expect(await busy(8)).toContainEqual({ from: tenAM(8).startsAt, to: tenAM(8).endsAt, away: false });
+    expect(await busy(15)).not.toContainEqual({ from: tenAM(15).startsAt, to: tenAM(15).endsAt, away: false });
+    // Find a time leaves out the occurrence being edited, and only that one.
+    expect(await busy(22, [id, tenAM(22).startsAt])).not.toContainEqual({ from: tenAM(22).startsAt, to: tenAM(22).endsAt, away: false });
+    expect(await busy(29, [id, tenAM(22).startsAt])).toContainEqual({ from: tenAM(29).startsAt, to: tenAM(29).endsAt, away: false });
+  });
+
+  it("opens one occurrence by its key, a changed one as its own event, and nothing for a key that isn't one", async () => {
+    const id = await series("Board check-in", 2);
+    const moved = await exception(id, 9, timedAt(addDays(today, 9), 13 * 60, 14 * 60, NY), "Board check-in (moved)");
+    expect(await eventForEdit(id)).toMatchObject({ id, seriesId: id, occurrence: tenAM(2).startsAt, repeat: "FREQ=WEEKLY", startsAt: tenAM(2).startsAt });
+    expect(await eventForEdit(id, tenAM(16).startsAt)).toMatchObject({ id, seriesId: id, occurrence: tenAM(16).startsAt, startsAt: tenAM(16).startsAt, endsAt: tenAM(16).endsAt });
+    expect(await eventForEdit(id, tenAM(9).startsAt)).toMatchObject({ id: moved, seriesId: id, occurrence: tenAM(9).startsAt, title: "Board check-in (moved)" });
+    expect(await eventForEdit(id, timedAt(addDays(today, 16), 11 * 60, 12 * 60, NY).startsAt)).toBeNull();
+    expect(await eventForEdit(id, tenAM(-5).startsAt)).toBeNull();
+  });
+});

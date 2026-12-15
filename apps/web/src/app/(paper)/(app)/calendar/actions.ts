@@ -21,6 +21,7 @@ import {
 } from "@spector/core";
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { busyOccurrences, instantsOf } from "@/server/calendar/series";
 import { listCalendars, memberHours } from "@/server/calendar/week";
 import type { Queryable } from "@spector/db";
 import { type DbError, tryAsViewer } from "@/server/sql";
@@ -321,6 +322,22 @@ export interface FindTimePerson extends DayOf {
   id: string;
 }
 
+/** A row of member_busy: one busy event, or a series once with its rule, its exceptions' keys and the person's answers. */
+type MemberBusyRow = {
+  member_id: string;
+  starts_at: string | Date;
+  ends_at: string | Date;
+  away: boolean;
+  all_day: boolean;
+  start_date: string | null;
+  end_date: string | null;
+  time_zone: string;
+  recurrence: string | null;
+  skips: string[];
+  answer: string | null;
+  answers: Record<string, string> | null;
+};
+
 /** The most people Find a time lays side by side. */
 const FIND_TIME_MAX = 20;
 
@@ -334,31 +351,32 @@ export async function findTime(
   members: string[],
   /** The event being edited: it isn't busy time against itself. */
   except?: string,
+  /** The occurrence of that series being edited, by its key: only it is left out. */
+  exceptAt?: string,
 ): Promise<{ ok: true; people: FindTimePerson[] } | { ok: false; message: string }> {
   if (!isCalendarDate(day)) return { ok: false, message: "Choose a day." };
   if (!Array.isArray(members) || members.some((m) => !EVENT_ID.safeParse(m).success)) return { ok: false, message: "Choose people from the firm." };
   if (except !== undefined && !EVENT_ID.safeParse(except).success) return { ok: false, message: "That event can't be found." };
+  if (exceptAt !== undefined && (except === undefined || typeof exceptAt !== "string" || exceptAt.length > 24)) return { ok: false, message: "That event can't be found." };
   const ids = [...new Set(members)];
   if (ids.length > FIND_TIME_MAX) return { ok: false, message: `Find a time for up to ${FIND_TIME_MAX} people at once.` };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     const range = rangeFor([day], viewer.firm.timezone);
     const [hours, busy] = await Promise.all([
       memberHours(q, viewer.firm.id, ids),
-      q.query<{ member_id: string; starts_at: string | Date; ends_at: string | Date; away: boolean }>("select * from public.member_busy($1, $2::uuid[], $3, $4, $5)", [
-        viewer.firm.id,
-        ids,
-        range.from,
-        range.to,
-        except ?? null,
-      ]),
+      q.query<MemberBusyRow>("select * from public.member_busy($1, $2::uuid[], $3, $4, $5, $6)", [viewer.firm.id, ids, range.from, range.to, except ?? null, exceptAt ?? null]),
     ]);
+    // A series comes once; its occurrences on the day are worked out here, by each person's answers.
+    const span = { ...range, timeZone: viewer.firm.timezone };
     return hours.map(({ id, name, ...h }) => ({
       id,
       name,
       hours: h,
       busy: busy.rows
         .filter((b) => b.member_id === id)
-        .map((b) => ({ from: new Date(b.starts_at).toISOString(), to: new Date(b.ends_at).toISOString(), away: b.away })),
+        .flatMap((b) => busyOccurrences(b, span).map((o) => ({ ...instantsOf(o, viewer.firm.timezone), away: b.away })))
+        .filter((b) => b.from < range.to && b.to > range.from)
+        .sort((a, b) => a.from.localeCompare(b.from)),
     }));
   });
   if (error) {

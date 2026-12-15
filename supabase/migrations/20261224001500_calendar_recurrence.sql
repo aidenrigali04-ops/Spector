@@ -123,6 +123,25 @@ grant delete on public.events to authenticated;
 create policy events_delete_exception on public.events for delete to authenticated
   using (series_id is not null and organizer_id = (select auth.uid()));
 
+-- The keys of each series' exceptions, live or deleted, for someone who reads the series: what the week leaves out
+-- of it when working out its occurrences, even an exception they can't read themselves (which shows as Busy, or
+-- not at all). Keys only, never what changed.
+create or replace function public.series_exceptions(ws uuid, series uuid[])
+returns table (series_id uuid, occurrence text)
+language sql stable security definer set search_path = '' as $$
+  select o.series_id, o.occurrence
+  from public.events s
+  join public.events o on o.series_id = s.id
+  where private.is_workspace_member(ws)
+    and s.workspace_id = ws
+    and s.id = any (series)
+    and private.can_read_event(s.workspace_id, s.client_id, s.matter_id, s.visibility, s.organizer_id, s.id)
+  order by o.series_id, o.occurrence
+  limit 20000;
+$$;
+revoke all on function public.series_exceptions(uuid, uuid[]) from public, anon;
+grant execute on function public.series_exceptions(uuid, uuid[]) to authenticated, service_role;
+
 -- ───────────────────────────── 2. answers to one occurrence ─────────────────────────────
 create table public.event_occurrence_answers (
   event_id uuid not null,

@@ -102,7 +102,7 @@ export function formOf(e: EditorEvent): EventForm {
     guests: e.guests,
     declineInvites: e.declineInvites ?? true,
     declineNote: e.declineNote ?? DEFAULT_DECLINE_NOTE,
-    recurrence: "",
+    recurrence: e.repeat ?? "",
   };
 }
 
@@ -281,5 +281,8 @@ export function newEvent(
     declineInvites: null,
     declineNote: null,
     canEdit: true,
+    seriesId: null,
+    occurrence: null,
+    repeat: null,
   };
 }

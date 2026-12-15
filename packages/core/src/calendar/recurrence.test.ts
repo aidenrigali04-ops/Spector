@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeRepeat, isOccurrence, lastOccurrenceDay, occurrences, parseRule, repeatPresets, ruleText, splitSeries, type Repeat, type Series } from "./recurrence";
+import { describeRepeat, isOccurrence, lastOccurrenceDay, occurrenceAt, occurrences, parseRule, repeatPresets, ruleText, splitSeries, type Repeat, type Series } from "./recurrence";
 
 const NY = "America/New_York";
 const never = { never: true } as const;
@@ -147,6 +147,26 @@ describe("isOccurrence, lastOccurrenceDay and splitSeries", () => {
     expect(isOccurrence(tuesdays(), "2027-03-16T14:00:00.000Z")).toBe(false);
     expect(isOccurrence(tuesdays({ ends: { count: 2 } }), "2026-12-29T14:00:00.000Z")).toBe(false);
     expect(isOccurrence(allDay("2026-12-15", { freq: "daily", interval: 1, ends: never }), "2026-12-14")).toBe(false);
+  });
+
+  it("gives one occurrence by its key, with its own times, or null for a key that isn't one", () => {
+    // After the clocks change in March, 9 AM in New York is 13:00 UTC, and the hour still lasts an hour.
+    expect(occurrenceAt(tuesdays(), "2027-03-16T13:00:00.000Z")).toEqual({
+      key: "2027-03-16T13:00:00.000Z",
+      startsAt: "2027-03-16T13:00:00.000Z",
+      endsAt: "2027-03-16T14:00:00.000Z",
+      startDate: null,
+      endDate: null,
+    });
+    expect(occurrenceAt(allDay("2026-12-15", { freq: "daily", interval: 1, ends: never }, "2026-12-17"), "2026-12-20")).toEqual({
+      key: "2026-12-20",
+      startsAt: null,
+      endsAt: null,
+      startDate: "2026-12-20",
+      endDate: "2026-12-22",
+    });
+    expect(occurrenceAt(tuesdays(), "2027-03-17T13:00:00.000Z")).toBeNull();
+    expect(occurrenceAt(tuesdays(), "not a time")).toBeNull();
   });
 
   it("gives the last day an occurrence can touch, or null for a series that never ends", () => {

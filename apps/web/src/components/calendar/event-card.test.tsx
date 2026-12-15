@@ -41,6 +41,9 @@ const HEARING: WeekEvent = {
   deadline: null,
   guests: [],
   myResponse: null,
+  seriesId: null,
+  occurrence: null,
+  repeat: null,
 };
 
 const DEPOSITION: WeekEvent = {

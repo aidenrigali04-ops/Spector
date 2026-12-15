@@ -6,6 +6,7 @@ import {
   defaultHours,
   defaultShown,
   isCalendarColor,
+  occurrences,
   rangeFor,
   weekDays,
   zonedParts,
@@ -18,12 +19,15 @@ import {
 import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
+import { busyOccurrences, exceptionKeys, guestsAt, occurrenceAnswers, seriesOf } from "./series";
 
 /*
  * The week as the calendar page shows it, read as the signed-in person: row-level security decides which events
  * they may read, and busy_blocks gives the times of a shown colleague's events they may not, without a word of
  * what they are. Each event is drawn in one shown calendar's colour: Deadlines for a deadline, then yours (an event
- * you organize or are invited to), then its matter's, then its organizer's, then a shown guest's.
+ * you organize or are invited to), then its matter's, then its organizer's, then a shown guest's. A repeating event
+ * (Slice 4b) is worked out into its occurrences in the week, each with its guests' answers to it; an occurrence
+ * changed on its own is its own row.
  */
 
 export type EventKind = "meeting" | "hearing" | "deposition" | "deadline" | "consultation" | "out_of_office";
@@ -157,6 +161,12 @@ export interface WeekEvent {
   guests: Guest[];
   /** The person's own answer, when they're a guest. */
   myResponse: GuestResponse | null;
+  /** The series an occurrence (whose id is its series') or an exception (its own) belongs to; null for a single event. */
+  seriesId: string | null;
+  /** Its key in the series: the occurrence's original start. */
+  occurrence: string | null;
+  /** How the series repeats (its rule), when the person may read the series. */
+  repeat: string | null;
 }
 
 /** A shown colleague's event the person may not read: when, and whose. Never what. */
@@ -248,8 +258,30 @@ export async function listCalendars(q: Queryable, viewer: Pick<Viewer, "id" | "f
   ];
 }
 
-type EventRow = Omit<WeekEvent, "calendar" | "organizer" | "deadline" | "guests" | "myResponse"> &
-  DeadlineColumns & { organizerId: string; matterId: string | null };
+type EventRow = Omit<WeekEvent, "calendar" | "organizer" | "deadline" | "guests" | "myResponse" | "repeat"> &
+  DeadlineColumns & { organizerId: string; matterId: string | null; recurrence: string | null; seriesRule: string | null };
+
+type BusyRow = {
+  member_id: string;
+  all_day: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  time_zone: string;
+  recurrence: string | null;
+  skips: string[];
+  answer: string | null;
+  answers: Record<string, string> | null;
+};
+
+/** Events in the order the week draws them: all-day first, then by when, then by id. */
+const drawOrder = (a: WeekEvent, b: WeekEvent) =>
+  Number(b.allDay) - Number(a.allDay) ||
+  (a.startsAt ?? "").localeCompare(b.startsAt ?? "") ||
+  (a.startDate ?? "").localeCompare(b.startDate ?? "") ||
+  a.id.localeCompare(b.id) ||
+  (a.occurrence ?? "").localeCompare(b.occurrence ?? "");
 
 /** The week holding `date` (YYYY-MM-DD), from the calendars the person shows. */
 export async function calendarWeek(date: string): Promise<CalendarWeek> {
@@ -277,17 +309,30 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
                e.start_date as "startDate", e.end_date as "endDate", e.time_zone as "timeZone", e.location, e.video_url as "videoUrl",
                e.description, e.court, e.judge, e.courtroom, e.deponent, e.court_reporter as "courtReporter", e.visibility,
                e.organizer_id as "organizerId", e.matter_id as "matterId", ${DEADLINE_COLUMNS},
+               e.recurrence, e.series_id as "seriesId", e.occurrence, sp.recurrence as "seriesRule",
                case when c.id is null then null else json_build_object('id', c.id, 'name', c.name) end as client,
                case when m.id is null then null else json_build_object('id', m.id, 'name', m.name) end as matter
              from public.events e
              left join public.clients c on c.id = e.client_id
              left join public.matters m on m.id = e.matter_id
+             left join public.events sp on sp.id = e.series_id
              where e.workspace_id = $1 and e.deleted_at is null
-               and ((not e.all_day and e.starts_at < $3 and e.ends_at > $2)
-                 or (e.all_day and e.start_date < $5::date and e.end_date > $4::date))
+               -- An exception goes with its series to the trash.
+               and (e.series_id is null or not exists (select 1 from public.events d where d.id = e.series_id and d.deleted_at is not null))
+               and case
+                 -- A series whose first occurrence starts before the week ends and whose last isn't over before it begins.
+                 when e.recurrence is not null then
+                   (case when e.all_day then e.start_date < $5::date else e.starts_at < $3 end)
+                   and (e.repeats_until is null or case
+                     when e.all_day then e.repeats_until + (e.end_date - e.start_date) > $4::date
+                     else ((e.repeats_until + 1)::timestamp at time zone e.time_zone) + (e.ends_at - e.starts_at) > $2
+                   end)
+                 when e.all_day then e.start_date < $5::date and e.end_date > $4::date
+                 else e.starts_at < $3 and e.ends_at > $2
+               end
                and ((e.kind <> 'deadline' and e.organizer_id = any($6::uuid[]))
                  or exists (select 1 from public.event_guests g
-                   where g.event_id = e.id and g.user_id = any($6::uuid[]) and (g.response <> 'no' or g.user_id = $9))
+                   where g.event_id = e.id and g.user_id = any($6::uuid[]) and (g.response <> 'no' or g.user_id = $9 or e.recurrence is not null))
                  or e.matter_id = any($7::uuid[])
                  or ($8 and e.kind = 'deadline' and (e.organizer_id = $9 or e.responsible_id = $9 or e.backup_id = $9
                    or exists (select 1 from public.matter_team t where t.matter_id = e.matter_id and t.user_id = $9))))
@@ -297,7 +342,7 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
           )
         : Promise.resolve([] as EventRow[]),
       shownMembers.length
-        ? rows<{ member_id: string; all_day: boolean; starts_at: string | null; ends_at: string | null; start_date: string | null; end_date: string | null }>(
+        ? rows<BusyRow>(
             q,
             "select * from public.busy_blocks($1, $2::uuid[], $3, $4)",
             [viewer.firm.id, shownMembers, range.from, range.to],
@@ -320,7 +365,12 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
         : Promise.resolve([] as WeekTask[]),
       memberHours(q, viewer.firm.id, [viewer.id]),
     ]);
-    const guests = await guestsOf(q, eventRows.map((e) => e.id));
+    const seriesIds = eventRows.filter((e) => e.recurrence !== null).map((e) => e.id);
+    const [guests, skipsOf, answersOf] = await Promise.all([
+      guestsOf(q, eventRows.map((e) => e.id)),
+      exceptionKeys(q, viewer.firm.id, seriesIds),
+      occurrenceAnswers(q, seriesIds),
+    ]);
 
     const calendarOf = (kind: EventKind, organizerId: string, matterId: string | null, invited: Guest[], mine: boolean): CalendarId => {
       if (kind === "deadline" && deadlines) return "deadlines";
@@ -331,31 +381,48 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
       return `member:${guest?.id ?? organizerId}`;
     };
     const nameOf = (id: string) => names.get(id) ?? "Former member";
-    const events: WeekEvent[] = eventRows.map((r) => {
-      const { organizerId, matterId, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, ...e } = r;
-      const invited = guests.get(e.id) ?? [];
-      const myResponse = invited.find((g) => g.id === viewer.id)?.response ?? null;
-      return {
-        ...e,
-        calendar: calendarOf(e.kind, organizerId, matterId, invited, myResponse !== null),
-        startsAt: iso(e.startsAt),
-        endsAt: iso(e.endsAt),
-        organizer: { id: organizerId, name: nameOf(organizerId) },
-        deadline: deadlineOf(e.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, nameOf),
-        guests: invited,
-        myResponse,
+    // An occurrence is on the week as its series is, by its own answers: its organizer's or matter's calendar is
+    // shown, or a shown person is invited and hasn't declined it (the person's own declined ones stay, struck through).
+    const drawn = (organizerId: string, matterId: string | null, invited: Guest[]) =>
+      organizers.includes(organizerId) ||
+      (matterId !== null && shownMatters.includes(matterId)) ||
+      invited.some((g) => organizers.includes(g.id) && (g.response !== "no" || g.id === viewer.id));
+    const events: WeekEvent[] = eventRows.flatMap((r) => {
+      const { organizerId, matterId, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, recurrence, seriesRule, ...e } = r;
+      const event = (invited: Guest[], when: Pick<WeekEvent, "startsAt" | "endsAt" | "startDate" | "endDate">, series: Pick<WeekEvent, "seriesId" | "occurrence" | "repeat">): WeekEvent => {
+        const myResponse = invited.find((g) => g.id === viewer.id)?.response ?? null;
+        return {
+          ...e,
+          ...when,
+          ...series,
+          calendar: calendarOf(e.kind, organizerId, matterId, invited, myResponse !== null),
+          organizer: { id: organizerId, name: nameOf(organizerId) },
+          deadline: deadlineOf(e.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, nameOf),
+          guests: invited,
+          myResponse,
+        };
       };
+      const invited = guests.get(e.id) ?? [];
+      if (recurrence === null) {
+        const when = { startsAt: iso(e.startsAt), endsAt: iso(e.endsAt), startDate: e.startDate, endDate: e.endDate };
+        return [event(invited, when, { seriesId: e.seriesId, occurrence: e.occurrence, repeat: e.seriesId ? seriesRule : null })];
+      }
+      const s = seriesOf({ ...e, recurrence });
+      if (!s) return [];
+      return occurrences(s, { from: range.from, to: range.to, timeZone }, skipsOf.get(e.id)).flatMap(({ key, ...when }) => {
+        const theirs = guestsAt(invited, answersOf.get(e.id), key);
+        return drawn(organizerId, matterId, theirs) ? [event(theirs, when, { seriesId: e.id, occurrence: key, repeat: recurrence })] : [];
+      });
     });
-    const busy: BusyBlock[] = busyRows.map((b, i) => ({
-      key: `${b.member_id}:${b.starts_at ?? b.start_date}:${i}`,
-      calendar: `member:${b.member_id}`,
-      who: { id: b.member_id, name: names.get(b.member_id) ?? "Former member" },
-      allDay: b.all_day,
-      startsAt: iso(b.starts_at),
-      endsAt: iso(b.ends_at),
-      startDate: b.start_date,
-      endDate: b.end_date,
-    }));
+    events.sort(drawOrder);
+    const busy: BusyBlock[] = busyRows.flatMap((b) =>
+      busyOccurrences(b, { from: range.from, to: range.to, timeZone }).map((o) => ({
+        calendar: `member:${b.member_id}` as CalendarId,
+        who: { id: b.member_id, name: names.get(b.member_id) ?? "Former member" },
+        allDay: b.all_day,
+        ...o,
+      })),
+    ).map((b, i) => ({ key: `${b.who.id}:${b.startsAt ?? b.startDate}:${i}`, ...b }));
     const tasks = taskRows.map((t) => ({ ...t, dueAt: iso(t.dueAt)! }));
     const own = hours ?? defaultHours(timeZone);
     const mine: WorkingHours = { timeZone: own.timeZone, days: own.days, start: own.start, end: own.end };

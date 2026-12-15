@@ -84,6 +84,9 @@ const WEEK: CalendarWeek = {
       deadline: null,
       guests: [],
       myResponse: null,
+      seriesId: null,
+      occurrence: null,
+      repeat: null,
     },
   ],
   busy: [

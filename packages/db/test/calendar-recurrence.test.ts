@@ -295,6 +295,38 @@ describe("answers to one occurrence", () => {
   });
 });
 
+describe("series_exceptions", () => {
+  it("gives a series' readers the keys of all its exceptions, private or deleted ones too, and nobody else any", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const series = await event(tx, { title: "Acme standing review" });
+      const hidden = await event(tx, { seriesId: series, occurrence: DEC_22, starts: "2026-12-22T19:00:00Z", ends: "2026-12-22T20:00:00Z" });
+      await tx.query("update public.events set visibility = 'private' where id = $1", [hidden]);
+      const gone = await event(tx, { seriesId: series, occurrence: DEC_29, starts: DEC_29, ends: "2026-12-29T16:00:00Z" });
+      await tx.query("update public.events set deleted_at = now() where id = $1", [gone]);
+      await actAs(tx, PRIYA);
+      const falconKeys = await event(tx, { title: "Falcon sync", matter: falcon });
+      await event(tx, { seriesId: falconKeys, occurrence: DEC_22, matter: falcon });
+      const keys = (as: string) =>
+        actAs(tx, as).then(() =>
+          tx
+            .query<{ series_id: string; occurrence: string }>("select series_id, occurrence from public.series_exceptions($1, $2::uuid[])", [firm, [series, falconKeys]])
+            .then((r) => r.rows.map((x) => [x.series_id === series ? "acme" : "falcon", x.occurrence]).sort((a, b) => a.join().localeCompare(b.join()))),
+        );
+      return { dev: await keys(DEV), priya: await keys(PRIYA) };
+    });
+    // Dev reads Sam's open series, not its private exception, and gets every key; Falcon's are behind the wall.
+    expect(got.dev).toEqual([
+      ["acme", DEC_22],
+      ["acme", DEC_29],
+    ]);
+    expect(got.priya).toEqual([
+      ["acme", DEC_22],
+      ["acme", DEC_29],
+      ["falcon", DEC_22],
+    ]);
+  });
+});
+
 describe("busy time", () => {
   /** Two weeks after the series starts, Tuesday Dec 29 to Wednesday Dec 30 on New York's clock. */
   const LATER = ["2026-12-29T05:00:00Z", "2026-12-31T05:00:00Z"];

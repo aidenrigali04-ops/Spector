@@ -243,16 +243,24 @@ export function occurrences(s: Series, range: { from: string; to: string; timeZo
   return out;
 }
 
+/** One of the series' occurrences by its key, with its own times, or null when the key isn't one. */
+export function occurrenceAt(s: Series, key: string): Occurrence | null {
+  let from: string;
+  if (s.allDay) {
+    if (!isDay(key)) return null;
+    from = zonedTime(key, "00:00", s.timeZone);
+  } else {
+    const at = Date.parse(key);
+    if (Number.isNaN(at) || new Date(at).toISOString() !== key) return null;
+    from = key;
+  }
+  const range = { from, to: new Date(Date.parse(from) + 1).toISOString(), timeZone: s.timeZone };
+  return occurrences(s, range).find((o) => o.key === key) ?? null;
+}
+
 /** Whether `key` is one of the series' occurrences. */
 export function isOccurrence(s: Series, key: string): boolean {
-  if (s.allDay) {
-    if (!isDay(key)) return false;
-    const from = zonedTime(key, "00:00", s.timeZone);
-    return occurrences(s, { from, to: new Date(Date.parse(from) + 1).toISOString(), timeZone: s.timeZone }).some((o) => o.key === key);
-  }
-  const at = Date.parse(key);
-  if (Number.isNaN(at) || new Date(at).toISOString() !== key) return false;
-  return occurrences(s, { from: key, to: new Date(at + 1).toISOString(), timeZone: s.timeZone }).some((o) => o.key === key);
+  return occurrenceAt(s, key) !== null;
 }
 
 /**

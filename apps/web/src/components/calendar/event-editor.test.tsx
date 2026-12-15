@@ -59,6 +59,9 @@ const event: EditorEvent = {
   declineInvites: null,
   declineNote: null,
   canEdit: true,
+  seriesId: null,
+  occurrence: null,
+  repeat: null,
 };
 
 let root: Root | null = null;

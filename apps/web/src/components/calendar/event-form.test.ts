@@ -37,6 +37,9 @@ const timed: EditorEvent = {
   declineInvites: null,
   declineNote: null,
   canEdit: true,
+  seriesId: null,
+  occurrence: null,
+  repeat: null,
 };
 
 const allDay: EditorEvent = { ...timed, allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-16", endDate: "2026-12-19" };
@@ -56,6 +59,11 @@ describe("formOf", () => {
 
   it("keeps a client with no matter as the event's link", () => {
     expect(formOf({ ...timed, matter: null }).client).toEqual({ id: "c1", name: "Harbor Lane LLC" });
+  });
+
+  it("reads how a series repeats, and nothing for a single event", () => {
+    expect(formOf({ ...timed, seriesId: "e1", occurrence: "2026-12-16T19:00:00.000Z", repeat: "FREQ=WEEKLY;BYDAY=WE" }).recurrence).toBe("FREQ=WEEKLY;BYDAY=WE");
+    expect(formOf(timed).recurrence).toBe("");
   });
 });
 
