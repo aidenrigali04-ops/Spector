@@ -1,24 +1,34 @@
 "use client";
 
-import { Ban, BellRing, Copy, FileCheck2, MoreHorizontal, Trash2, Undo2 } from "lucide-react";
+import { TEMPLATE_CATEGORIES, TEMPLATE_CATEGORY_LABELS, type TemplateCategory } from "@spector/core/agreements";
+import { Ban, BellRing, Copy, FileCheck2, LayoutTemplate, MoreHorizontal, Trash2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
-import { Button, Callout, Dialog, Field, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Textarea } from "../ui";
+import { Button, Callout, Dialog, Field, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Select, Textarea } from "../ui";
 
 /*
- * The agreement page's More menu, as PandaDoc's: remind, the signed copy, duplicate, and the lawyer's ways back
- * (revert to a draft, void). Each runs the same registry action the chat proposes.
+ * The agreement page's More menu, as PandaDoc's: remind, the signed copy, duplicate, save as a template, and the
+ * lawyer's ways back (revert to a draft, void). Each runs the same registry action the chat proposes.
  */
 
 const open = (status: AgreementDetail["status"]) => status === "sent" || status === "viewed";
 
-export function AgreementMenu({ agreement: a, onReminded }: { agreement: AgreementDetail; onReminded: () => void }) {
+export function AgreementMenu({
+  agreement: a,
+  onReminded,
+  settle,
+}: {
+  agreement: AgreementDetail;
+  onReminded: () => void;
+  /** A draft's text still being saved goes in first, so a template made from it has it. */
+  settle?: () => Promise<boolean>;
+}) {
   const router = useRouter();
   const { notify } = useShell();
-  const [dialog, setDialog] = useState<"void" | "revert" | null>(null);
+  const [dialog, setDialog] = useState<"void" | "revert" | "template" | null>(null);
   const lawyer = a.canSend;
 
   const remind = async () => {
@@ -77,6 +87,18 @@ export function AgreementMenu({ agreement: a, onReminded }: { agreement: Agreeme
             <Copy aria-hidden />
             Duplicate
           </MenuItem>
+          <MenuItem
+            onSelect={async () => {
+              if (settle && !(await settle())) {
+                notify("The latest text isn't saved yet. Try again in a moment.");
+                return;
+              }
+              setDialog("template");
+            }}
+          >
+            <LayoutTemplate aria-hidden />
+            Save as template
+          </MenuItem>
           {lawyer && a.status !== "draft" && a.status !== "completed" ? (
             <>
               <MenuSeparator />
@@ -101,6 +123,7 @@ export function AgreementMenu({ agreement: a, onReminded }: { agreement: Agreeme
       </Menu>
       {dialog === "void" ? <VoidDialog agreement={a} onClose={() => setDialog(null)} /> : null}
       {dialog === "revert" ? <RevertDialog agreement={a} onClose={() => setDialog(null)} /> : null}
+      {dialog === "template" ? <SaveAsTemplateDialog agreement={a} onClose={() => setDialog(null)} /> : null}
     </>
   );
 }
@@ -226,6 +249,78 @@ function RevertDialog({ agreement: a, onClose }: { agreement: AgreementDetail; o
           </Callout>
         </div>
       ) : null}
+    </Dialog>
+  );
+}
+
+/**
+ * The agreement's text as a firm template, signed by the parties its recipients sign as: the people stay with the
+ * agreement, their parts become the template's parties. Values aren't kept: the variables stay variables.
+ */
+function SaveAsTemplateDialog({ agreement: a, onClose }: { agreement: AgreementDetail; onClose: () => void }) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const [name, setName] = useState(a.title.slice(0, 120));
+  const [category, setCategory] = useState<TemplateCategory>("engagement");
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const go = () =>
+    start(async () => {
+      setError(null);
+      const r = await agreementAction("save_agreement_as_template", { agreement_id: a.id, name, category, description });
+      if (!r.ok) {
+        setError(r.message);
+        return;
+      }
+      notify(`Saved “${name.trim()}” to the firm's templates`);
+      router.push(`/agreements/templates/${(r.data as { template_id: string }).template_id}`);
+    });
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => {
+        if (!o && !busy) onClose();
+      }}
+      title="Save as a template"
+      description="Its text and fields become a firm template. The people stay with this agreement: who they sign as becomes the template's parties."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={busy} disabled={!name.trim()} onClick={go}>
+            Save template
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) go();
+        }}
+      >
+        <Field label="Name" error={error ?? undefined}>
+          {({ id, describedBy }) => (
+            <Input id={id} aria-describedby={describedBy} value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus />
+          )}
+        </Field>
+        <Field label="Category">
+          {({ id }) => (
+            <Select
+              id={id}
+              value={category}
+              onValueChange={(v) => setCategory(v as TemplateCategory)}
+              options={TEMPLATE_CATEGORIES.map((c) => ({ value: c, label: TEMPLATE_CATEGORY_LABELS[c] }))}
+            />
+          )}
+        </Field>
+        <Field label="Description" optional>
+          {({ id }) => <Textarea id={id} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} rows={2} />}
+        </Field>
+      </form>
     </Dialog>
   );
 }

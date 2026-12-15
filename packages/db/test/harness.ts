@@ -182,7 +182,7 @@ export function testSpectorDb(db: TestPg): SpectorDb {
 }
 
 /**
- * Spector's six agreement starters, as their migration inserts them: on a real Postgres every table is emptied
+ * Spector's six agreement starters and ten starter clauses, as their migrations insert them: on a real Postgres every table is emptied
  * before a file runs, the starters with them, so a test that needs their bodies puts them back.
  */
 export async function restoreAgreementStarters(db: TestPg): Promise<void> {
@@ -191,6 +191,12 @@ export async function restoreAgreementStarters(db: TestPg): Promise<void> {
   const end = sql.indexOf("$body$, 'spector');", at);
   if (at < 0 || end < 0) throw new Error("The agreement starters' insert wasn't found in its migration");
   await db.exec(`${sql.slice(at, end)}$body$, 'spector') on conflict (id) do nothing;`);
+  // And the starter clauses (slice 5).
+  const clauses = readFileSync(join(MIGRATIONS_DIR, "20261224002300_agreement_templates_clauses.sql"), "utf8");
+  const from = clauses.indexOf("insert into public.agreement_clauses");
+  const to = clauses.lastIndexOf("'spector', null, null);");
+  if (from < 0 || to < from) throw new Error("The starter clauses' insert wasn't found in its migration");
+  await db.exec(`${clauses.slice(from, to)}'spector', null, null) on conflict (id) do nothing;`);
 }
 
 /** Seeds the fictional firm (`SEED`) into a test database. */

@@ -133,7 +133,7 @@ export function AgreementView({ agreement: saved, timeZone }: { agreement: Agree
               {waiting.length === 1 ? "1 link to pass on" : `${waiting.length} links to pass on`}
             </Button>
           ) : null}
-          <AgreementMenu agreement={a} onReminded={() => setPassing(true)} />
+          <AgreementMenu agreement={a} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
         </div>
       </header>
 

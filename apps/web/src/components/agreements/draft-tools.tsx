@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Button, Callout, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Select, Switch, Tip } from "../ui";
+import { ClausePicker, SaveAsClause } from "./clause-tools";
 import { FIELD_DRAG_TYPE, roleName, type Party } from "./parties";
 
 /*
@@ -219,7 +220,8 @@ const STYLES = [
 ] as const;
 type Style = (typeof STYLES)[number]["value"];
 
-export function DraftToolbar({ editor }: { editor: Editor | null }) {
+/** The text's tools; `library` adds the clause library (insert one, save the selection as one), left off in a clause's own editor. */
+export function DraftToolbar({ editor, library = true }: { editor: Editor | null; library?: boolean }) {
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) =>
@@ -233,6 +235,7 @@ export function DraftToolbar({ editor }: { editor: Editor | null }) {
             numbers: e.isActive("orderedList"),
             undo: e.can().undo(),
             redo: e.can().redo(),
+            selection: !e.state.selection.empty,
           }
         : null,
   });
@@ -304,6 +307,13 @@ export function DraftToolbar({ editor }: { editor: Editor | null }) {
           ))}
         </MenuContent>
       </Menu>
+      {library ? (
+        <>
+          <ClausePicker editor={editor} disabled={off} />
+          {/* Kept mounted with no selection: its dialog lives here, and focus moving into it mustn't close it. */}
+          <SaveAsClause editor={editor} disabled={off || !state?.selection} />
+        </>
+      ) : null}
     </div>
   );
 }
