@@ -3,7 +3,14 @@ import { Extension, type Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { TableMap } from "@tiptap/pm/tables";
-import { DocAttrStep, type Mapping } from "@tiptap/pm/transform";
+import {
+  AddMarkStep,
+  DocAttrStep,
+  RemoveMarkStep,
+  ReplaceStep,
+  type Mapping,
+  type Step,
+} from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { scrollWithin } from "@/lib/scroll-within";
 import { PAGE_BREAK_INSERTED } from "./page-break";
@@ -26,10 +33,12 @@ import { PAGE_BREAK_INSERTED } from "./page-break";
  *
  * Layout runs after the frame, never inside a transaction: a change marks where it starts, and in the
  * browser's idle time the plugin measures from the page before it, subtracting the gaps already drawn,
- * and stops once two pages in a row start where they did. A turn takes a few milliseconds; when a
- * change moves the pages after it, those past the first turn's wait until the typing pauses. On
- * opening, pages 1 to 3 are laid out first and the rest in idle time. Pageless, or a desk too narrow for a whole
- * page, has no pages: the plugin draws nothing. Heights are pixels at 100%; the zoom scales the sheet.
+ * and stops once two pages in a row start where they did, after as tall a gap. A turn takes a few
+ * milliseconds; when a change moves the pages after it, those past the first turn's wait until the
+ * typing pauses, and the next change's own pages never wait. Typing that changes no block's height
+ * (most keys) is seen to move no page without measuring anything. On opening, pages 1 to 3 are laid
+ * out first and the rest in idle time. Pageless, or a desk too narrow for a whole page, has no pages:
+ * the plugin draws nothing. Heights are pixels at 100%; the zoom scales the sheet.
  */
 
 /** The page the editor lays out on, in pixels at 100%: null on Pageless or a narrow desk. */
@@ -52,12 +61,27 @@ export interface PageMark {
   pos: number;
   kind: PageKind;
   gap: number;
+  /** A page that starts at a line: how many lines of its paragraph are on the pages before. */
+  line?: number;
+  /** A page that starts at a table row: the header rows drawn again above it (their ids), if any. */
+  header?: string;
 }
 
-/** Where the layout must be done again: from the page before `from`, until it matches past `to`. */
-interface Todo {
+/** A part of the document whose pages must be laid out again. */
+interface Range {
   from: number;
   to: number;
+  /** Only text changed there, each change inside one text block: no block was made or taken away. */
+  inline: boolean;
+}
+
+/**
+ * Where the layout must be done again: from the page before `from`, until two pages start where they did
+ * past `to`. `then` is the work after it, further on (the pages past a turn that ran out of time): a
+ * change's own pages are laid out first, and a turn that gets there does both.
+ */
+interface Todo extends Range {
+  then: Todo | null;
 }
 
 export interface PageLayoutState {
@@ -69,10 +93,7 @@ export interface PageLayoutState {
   follow: boolean;
 }
 
-type PageLayoutMeta =
-  | { geometry: PageGeometry | null }
-  | { relayout: true }
-  | { laidOut: { pages: PageMark[]; decorations: DecorationSet; todo: Todo | null } };
+type PageLayoutMeta = { geometry: PageGeometry | null } | { relayout: true } | { laidOut: LaidOut };
 
 export const pageLayoutKey = new PluginKey<PageLayoutState>("spector:docs:page-layout");
 
@@ -86,6 +107,8 @@ const NONE: PageLayoutState = {
 
 /** On opening, the first layout stops after this many pages, drawn at once; the rest follow in idle time. */
 const FIRST_PAGES = 3;
+/** A change of text in this many blocks or fewer is first checked for a change of height. */
+const QUICK_BLOCKS = 8;
 /** The most one turn of layout takes, in milliseconds, so typing never waits long behind it. */
 const TURN_MS = 8;
 /**
@@ -107,7 +130,15 @@ export function pageLayoutOf(state: EditorState): { pages: number; done: boolean
  * change.
  */
 const settled = new WeakSet<Todo>();
-const pending = (layout: PageLayoutState) => layout.todo !== null && !settled.has(layout.todo);
+
+/** The work to do now: the first of the layout's not yet found to change nothing. */
+function current(layout: PageLayoutState): Todo | null {
+  let todo = layout.todo;
+  while (todo && settled.has(todo)) todo = todo.then;
+  return todo;
+}
+
+const pending = (layout: PageLayoutState) => current(layout) !== null;
 
 /** Lays the text out on these pages, or on none (Pageless, or a desk too narrow for a whole page). */
 export function setPageGeometry(editor: Editor, geometry: PageGeometry | null): void {
@@ -124,14 +155,30 @@ function sameGeometry(a: PageGeometry | null, b: PageGeometry | null): boolean {
 
 /* ───────────────────────────── changes ───────────────────────────── */
 
+/** Whether a step changed only text, inside one text block, or marks: no block made, joined or taken away. */
+function inlineStep(step: Step, doc: ProseMirrorNode): boolean {
+  if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) return true;
+  if (!(step instanceof ReplaceStep) || step.slice.openStart > 0 || step.slice.openEnd > 0)
+    return false;
+  let inline = true;
+  step.slice.content.forEach((node) => {
+    if (!node.isInline) inline = false;
+  });
+  if (!inline) return false;
+  const $from = doc.resolve(step.from);
+  return $from.parent.isTextblock && $from.sameParent(doc.resolve(step.to));
+}
+
 /** The part of the document a transaction changed, in its new positions: null if none. */
-export function touchedRange(tr: Transaction): Todo | null {
+export function touchedRange(tr: Transaction): Range | null {
   if (!tr.docChanged) return null;
   let from = Infinity;
   let to = -Infinity;
+  let inline = true;
   tr.steps.forEach((step, i) => {
     const after = tr.mapping.slice(i);
     const size = tr.docs[i]!.content.size;
+    inline &&= inlineStep(step, tr.docs[i]!);
     // Attribute and mark steps move no positions, but they change how the text is drawn.
     const { from: a, to: b, pos } = step as unknown as { from?: number; to?: number; pos?: number };
     const start = step instanceof DocAttrStep ? 0 : (a ?? pos ?? 0);
@@ -139,36 +186,62 @@ export function touchedRange(tr: Transaction): Todo | null {
     from = Math.min(from, after.map(start, -1));
     to = Math.max(to, after.map(Math.min(end, size), 1));
   });
-  return Number.isFinite(from) ? { from, to: Math.max(from, to) } : null;
+  return Number.isFinite(from) ? { from, to: Math.max(from, to), inline } : null;
 }
 
 function mapPages(pages: readonly PageMark[], mapping: Mapping): PageMark[] {
   return pages.map((p) => ({ ...p, pos: mapping.map(p.pos, -1) }));
 }
 
+function mapTodo(todo: Todo | null, mapping: Mapping): Todo | null {
+  if (!todo) return null;
+  const from = mapping.map(todo.from, -1);
+  return {
+    from,
+    to: Math.max(from, mapping.map(todo.to, 1)),
+    inline: todo.inline,
+    then: mapTodo(todo.then, mapping),
+  };
+}
+
+function rangesOf(todo: Todo | null): Range[] {
+  const ranges: Range[] = [];
+  for (let t = todo; t; t = t.then) ranges.push({ from: t.from, to: t.to, inline: t.inline });
+  return ranges;
+}
+
+/** Ranges as work in the document's order, the ones that overlap made one. */
+function chain(ranges: readonly Range[]): Todo | null {
+  const merged: Range[] = [];
+  for (const range of [...ranges].sort((a, b) => a.from - b.from)) {
+    const last = merged[merged.length - 1];
+    if (last && range.from <= last.to) {
+      last.to = Math.max(last.to, range.to);
+      last.inline &&= range.inline;
+    } else merged.push({ ...range });
+  }
+  let todo: Todo | null = null;
+  for (let i = merged.length - 1; i >= 0; i--) todo = { ...merged[i]!, then: todo };
+  return todo;
+}
+
 function apply(tr: Transaction, value: PageLayoutState, newState: EditorState): PageLayoutState {
   let next = value;
   if (tr.docChanged && value.geometry) {
     const touched = touchedRange(tr);
-    const mapped =
-      value.todo && pending(value)
-        ? { from: tr.mapping.map(value.todo.from, -1), to: tr.mapping.map(value.todo.to, 1) }
-        : null;
-    const todo =
-      touched && mapped
-        ? { from: Math.min(touched.from, mapped.from), to: Math.max(touched.to, mapped.to) }
-        : (touched ?? mapped);
+    // The change's pages first, then the work left from before (never widened to reach it).
+    const left = mapTodo(current(value), tr.mapping);
     next = {
       geometry: value.geometry,
       pages: mapPages(value.pages, tr.mapping),
       decorations: value.decorations.map(tr.mapping, tr.doc),
-      todo,
+      todo: touched ? chain([touched, ...rangesOf(left)]) : left,
       follow: value.follow || tr.scrolledIntoView || Boolean(tr.getMeta(PAGE_BREAK_INSERTED)),
     };
   }
   const meta = tr.getMeta(pageLayoutKey) as PageLayoutMeta | undefined;
   if (!meta) return next;
-  const everything = { from: 0, to: newState.doc.content.size };
+  const everything: Todo = { from: 0, to: newState.doc.content.size, inline: false, then: null };
   if ("geometry" in meta) {
     const geometry = meta.geometry;
     if (!geometry) return NONE;
@@ -218,6 +291,27 @@ function* blocksFrom(doc: ProseMirrorNode, from: number): Generator<Entry> {
     }
   }
   yield* walk(doc, 0);
+}
+
+/** The blocks paginate places that a range touches, `most` + 1 at the most. */
+function blocksTouching(doc: ProseMirrorNode, from: number, to: number, most: number): Entry[] {
+  const found: Entry[] = [];
+  const walk = (node: ProseMirrorNode, start: number) => {
+    let pos = start;
+    for (let i = 0; i < node.childCount && pos <= to && found.length <= most; i++) {
+      const child = node.child(i);
+      const end = pos + child.nodeSize;
+      if (end >= from) {
+        if (child.isTextblock || isTable(child) || child.isLeaf) {
+          if (child.isBlock)
+            found.push({ pos, node: child, firstInItem: false, breakBefore: false });
+        } else if (child.isBlock) walk(child, pos + 1);
+      }
+      pos = end;
+    }
+  };
+  walk(doc, 0);
+  return found;
 }
 
 /** Where a block's gap goes: before it, or before its list item. */
@@ -303,6 +397,8 @@ const blockGap = (at: number, height: number) =>
     pageGap: height,
   } satisfies GapSpec & Record<string, unknown>);
 
+const isGap = (spec: Partial<GapSpec>) => typeof spec.pageGap === "number";
+
 /* ───────────────────────────── measuring ───────────────────────────── */
 
 interface Line {
@@ -317,13 +413,20 @@ interface Measured extends PageBlock {
   lineBoxes?: Line[];
 }
 
-/** Lines of a text block, as drawn (its gaps hidden while it's measured). */
-function linesOf(el: HTMLElement, y: (v: number) => number): Line[] {
+/** Each block's height when it was last measured, at 100%, with no gaps in it. */
+const heights = new WeakMap<HTMLElement, number>();
+
+/** Lines of a text block, as drawn: the gaps drawn in it (`gaps`) are boxes of their own, not lines. */
+function linesOf(el: HTMLElement, y: (v: number) => number, gaps: readonly Line[]): Line[] {
   const range = document.createRange();
   range.selectNodeContents(el);
   const rects = [...range.getClientRects()]
     .map((r) => ({ top: y(r.top), bottom: y(r.bottom) }))
     .filter((r) => r.bottom - r.top > 0.5)
+    .filter(
+      (r) =>
+        !gaps.some((g) => Math.abs(r.top - g.top) < 0.5 && Math.abs(r.bottom - g.bottom) < 0.5),
+    )
     .sort((a, b) => a.top - b.top);
   const lines: Line[] = [];
   for (const r of rects) {
@@ -355,18 +458,14 @@ function lineStart(
   return lo;
 }
 
-/** Which line of a text block starts at `pos` (it's drawn there): -1 if none does. */
-function lineIndexAt(
-  view: EditorView,
-  blockPos: number,
-  pos: number,
-  y: (v: number) => number,
-): number {
-  const el = view.nodeDOM(blockPos);
-  if (!(el instanceof HTMLElement)) return -1;
-  const c = view.coordsAtPos(pos, 1);
-  const mid = y((c.top + c.bottom) / 2);
-  return linesOf(el, y).findIndex((line) => mid >= line.top - 0.5 && mid <= line.bottom + 0.5);
+/** Lines as they'd be with no gaps drawn in the text: each moved up by the gaps above it. */
+function withoutGaps(lines: Line[], gaps: readonly Line[]): Line[] {
+  if (gaps.length === 0) return lines;
+  return lines.map((line) => {
+    let up = 0;
+    for (const g of gaps) if (g.bottom <= line.top + 0.5) up += g.bottom - g.top;
+    return { top: line.top - up, bottom: line.bottom - up };
+  });
 }
 
 /** Which row of a table starts at `pos`: -1 if none does. */
@@ -381,15 +480,48 @@ function rowIndexAt(table: ProseMirrorNode, tablePos: number, pos: number): numb
 }
 
 interface LaidOut {
-  pages: PageMark[];
+  pages: readonly PageMark[];
   decorations: DecorationSet;
   todo: Todo | null;
 }
 
+/** Whether a page starts inside the block from `from` to `to` (one that starts at its top doesn't). */
+function startsInside(pages: readonly PageMark[], from: number, to: number): boolean {
+  let lo = 0;
+  let hi = pages.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pages[mid]!.pos <= from) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < pages.length && pages[lo]!.pos < to;
+}
+
+/**
+ * Whether a change of text left every page where it was, seen without laying anything out: each block
+ * it touched is as tall as when it was last measured, and no page starts inside one. Typing that wraps
+ * no new line is that, and it's most keys: nothing is measured, and no gap is touched.
+ */
+function unchanged(view: EditorView, layout: PageLayoutState, todo: Todo, scale: number): boolean {
+  if (!todo.inline) return false;
+  const touched = blocksTouching(view.state.doc, todo.from, todo.to, QUICK_BLOCKS);
+  if (touched.length === 0 || touched.length > QUICK_BLOCKS) return false;
+  for (const entry of touched) {
+    const el = view.nodeDOM(entry.pos);
+    const was = el instanceof HTMLElement ? heights.get(el) : undefined;
+    if (!(el instanceof HTMLElement) || was === undefined) return false;
+    // A page starting inside it: its lines can move across the page's start with no change of height.
+    // (Its gap may be gone already, mapped away with the text it was in.)
+    if (startsInside(layout.pages, entry.pos, entry.pos + entry.node.nodeSize)) return false;
+    if (Math.abs(el.getBoundingClientRect().height / scale - was) > 0.5 / 64) return false;
+  }
+  return true;
+}
+
 /**
  * One turn of layout: from the page before the change, measuring as it goes, until two pages start
- * where they did, the time is up, or the document ends. Read-only on the page: what it returns is
- * dispatched.
+ * where they did, the time is up, or the document ends. Read-only on the page, but for the gaps hidden
+ * while a block is measured: what it returns is dispatched.
  */
 export function layOut(
   view: EditorView,
@@ -398,12 +530,16 @@ export function layOut(
 ): LaidOut | null {
   const { doc } = view.state;
   const geometry = layout.geometry;
-  const todo = layout.todo;
+  const todo = current(layout);
   if (!geometry || !todo) return null;
   const old = layout.pages;
   const first = old.length === 0;
-
   const scale = geometry.scale > 0 ? geometry.scale : 1;
+
+  // Text typed with no new line: every page stands, and nothing is measured.
+  if (!first && unchanged(view, layout, todo, scale))
+    return { pages: old, decorations: layout.decorations, todo: todo.then };
+
   const rootTop = view.dom.getBoundingClientRect().top;
   const y = (v: number) => (v - rootTop) / scale;
 
@@ -426,14 +562,16 @@ export function layOut(
         startPos = page.pos;
         break;
       }
+      if (page.kind === "within") continue;
       const $page = doc.resolve(page.pos);
-      if (page.kind === "within" || $page.depth === 0) continue;
+      if ($page.depth === 0) continue;
       const blockPos = $page.before();
+      // The row it starts at, from the table; the line, as the page was laid out (nothing above it changed).
       const at =
         page.kind === "row"
           ? rowIndexAt($page.parent, blockPos, page.pos)
           : $page.parent.isTextblock
-            ? lineIndexAt(view, blockPos, page.pos, y)
+            ? (page.line ?? -1)
             : -1;
       if (at >= 1) {
         startPos = blockPos;
@@ -460,7 +598,7 @@ export function layOut(
   // The block gaps drawn after the start, in order: measuring takes them back out.
   const drawn = layout.decorations
     .find(startPos + 1, doc.content.size)
-    .filter((d) => typeof (d.spec as Partial<GapSpec>).pageGap === "number")
+    .filter((d) => isGap(d.spec as Partial<GapSpec>))
     .sort((a, b) => a.from - b.from);
   let next = 0;
   let removed = 0;
@@ -468,25 +606,41 @@ export function layOut(
   let flowBottom = 0;
   const measured: Measured[] = [];
   /*
-   * A page's start inside a text block, drawn before the change, may no longer be at a line's start:
-   * it would break the line it's in short, and the layout would keep it there. So a text block's gaps
-   * are hidden while it's measured, its lines wrapping as they do with no page start in them, and put
-   * back before this turn ends, before the frame paints (ProseMirror ignores a widget's own changes).
+   * A page's start inside a text block whose text changed since its gaps were drawn may no longer be at
+   * a line's start: it would break the line it's in short, and the layout would keep it there. So such
+   * a block's gaps are hidden while it's measured, its lines wrapping as they do with no page start in
+   * them, and put back before this turn ends, before the frame paints (ProseMirror ignores a widget's
+   * own changes). Any other block's gaps are at its lines' starts: they're measured where they are and
+   * taken out, so the page isn't laid out again for them.
    */
   const hidden: HTMLElement[] = [];
+  const work = rangesOf(todo);
+  const changed = (entry: Entry) => {
+    const end = entry.pos + entry.node.nodeSize;
+    return work.some((w) => entry.pos <= w.to && end >= w.from);
+  };
 
   const measure = (i: number): Measured | undefined => {
     if (measured[i]) return measured[i];
     for (let k = measured.length; k <= i; k++) {
       const entry = pull(k);
       if (!entry) return undefined;
-      const el = view.nodeDOM(entry.pos) as HTMLElement | null;
-      if (!el || !(el instanceof HTMLElement)) return undefined;
-      if (entry.node.isTextblock)
-        for (const gap of el.querySelectorAll<HTMLElement>(`[${GAP}]`)) {
-          gap.style.display = "none";
-          hidden.push(gap);
-        }
+      const el = view.nodeDOM(entry.pos);
+      if (!(el instanceof HTMLElement)) return undefined;
+      let shown: Line[] = [];
+      if (entry.node.isTextblock) {
+        const inside = el.querySelectorAll<HTMLElement>(`[${GAP}]`);
+        if (inside.length > 0 && changed(entry))
+          for (const gap of inside) {
+            gap.style.display = "none";
+            hidden.push(gap);
+          }
+        else
+          shown = [...inside].map((gap) => {
+            const box = gap.getBoundingClientRect();
+            return { top: y(box.top), bottom: y(box.bottom) };
+          });
+      }
       // Gaps above the block: the ones between it and the block before.
       while (next < drawn.length && drawn[next]!.from <= entry.pos)
         removed += (drawn[next++]!.spec as GapSpec).pageGap;
@@ -497,7 +651,7 @@ export function layOut(
       const drawnHeight = y(rect.bottom) - top;
       if (k === 0) origin = top;
       const flowTop = top - origin - removed;
-      let height = drawnHeight;
+      let height = drawnHeight - shown.reduce((sum, g) => sum + g.bottom - g.top, 0);
       const block: Measured = { entry, el, height };
       if (isTable(entry.node)) {
         const rows = measureRows(el, entry.node, y);
@@ -506,10 +660,12 @@ export function layOut(
           block.rows = { heights: rows.heights, headerRows: headerRowsOf(entry.node) };
         }
       } else if (entry.node.type.name === "paragraph") {
+        const flowHeight = height;
         block.lines = () => {
-          const boxes = linesOf(el, y);
+          // As drawn, for finding a line's first character; without the gaps, for paginate.
+          const boxes = linesOf(el, y, shown);
           block.lineBoxes = boxes;
-          return lineBottoms(boxes, top, drawnHeight);
+          return lineBottoms(withoutGaps(boxes, shown), top, flowHeight);
         };
       }
       block.height = Math.max(0, height);
@@ -518,9 +674,18 @@ export function layOut(
       block.breakBefore = entry.breakBefore;
       flowBottom = flowTop + block.height;
       removed += drawnHeight - block.height;
+      heights.set(el, block.height);
       measured[k] = block;
     }
     return measured[i];
+  };
+
+  /** The first position of a paragraph's line `line`, from its lines as measured: null if there's none. */
+  const lineAt = (block: Measured, line: number): number | null => {
+    const above = block.lineBoxes?.[line - 1];
+    const below = block.lineBoxes?.[line];
+    if (!above || !below) return null;
+    return lineStart(view, block.entry, (above.bottom + below.top) / 2, y);
   };
 
   // A new page as a mark in the document.
@@ -529,23 +694,24 @@ export function layOut(
     const block = measure(at.block);
     if (!block) return null;
     const { entry } = block;
-    if (at.within)
-      return { pos: at.row !== undefined ? rowPos(entry, at.row) : entry.pos, kind: "within", gap };
-    if (at.row !== undefined) return { pos: rowPos(entry, at.row), kind: "row", gap };
-    if (at.line !== undefined) {
-      const boxes = block.lineBoxes;
-      const above = boxes?.[at.line - 1];
-      const below = boxes?.[at.line];
-      if (!above || !below) return { pos: entry.pos, kind: "block", gap };
-      const threshold = (above.bottom + below.top) / 2;
-      return { pos: lineStart(view, entry, threshold, y), kind: "line", gap };
+    if (at.row !== undefined) {
+      const pos = rowPos(entry, at.row);
+      if (at.within) return { pos, kind: "within", gap };
+      const header = headerOf(entry, at.row, block.rows?.headerRows ?? 0);
+      return header === undefined ? { pos, kind: "row", gap } : { pos, kind: "row", gap, header };
     }
+    const pos = at.line !== undefined ? lineAt(block, at.line) : null;
+    if (at.within) return { pos: pos ?? entry.pos, kind: "within", gap };
+    if (pos !== null) return { pos, kind: "line", gap, line: at.line };
     return { pos: entry.pos, kind: "block", gap };
   };
 
   const marks: PageMark[] = [];
   let matched = -1;
   let stop: { match: number } | { budget: true } | null = null;
+  // The work this turn does: the change's, and the work after it once the pages get there.
+  let to = todo.to;
+  let then = todo.then;
   const findOld = (mark: PageMark): number => {
     let lo = r + 1;
     let hi = old.length - 1;
@@ -559,7 +725,7 @@ export function layOut(
         let k = mid;
         while (k > r + 1 && old[k - 1]!.pos === mark.pos) k--;
         for (; k < old.length && old[k]!.pos === mark.pos; k++)
-          if (old[k]!.kind === mark.kind) return k;
+          if (samePage(old[k]!, mark)) return k;
         return -1;
       }
     }
@@ -574,7 +740,11 @@ export function layOut(
         if (index === 0) return false;
         const mark = markOf(page) ?? { pos: doc.content.size, kind: "block" as const, gap: 0 };
         marks.push(mark);
-        if (mark.pos > todo.to) {
+        while (then && mark.pos >= then.from) {
+          to = Math.max(to, then.to);
+          then = then.then;
+        }
+        if (mark.pos > to) {
           const j = findOld(mark);
           if (j > 0 && matched >= 0 && matched === j - 1) {
             stop = { match: j };
@@ -606,20 +776,23 @@ export function layOut(
     fresh = marks.slice(0, -1);
     pages = [...head, ...fresh, ...old.slice(ended.match)];
     bound = anchorAt(doc, old[ended.match]!.pos);
+    nextTodo = then;
   } else if (ended) {
     fresh = marks;
     const last = marks[marks.length - 1]!;
     pages = [...head, ...fresh, ...old.slice(r + 1).filter((p) => p.pos > last.pos)];
     bound = (last.kind === "block" ? anchorAt(doc, last.pos) : last.pos) + 1;
-    nextTodo = { from: last.pos, to: Math.max(todo.to, last.pos) };
+    nextTodo = { from: last.pos, to: Math.max(to, last.pos), inline: false, then };
   } else {
     fresh = marks;
     pages = [...head, ...fresh];
     bound = doc.content.size + 1;
   }
+  // The gaps after the start of the page it began at (that page's own stays, as the pages before it).
+  const keep = r > 0 ? old[r]!.pos : startPos;
   const doomed = layout.decorations
-    .find(startPos + 1, bound)
-    .filter((d) => d.from > startPos && d.from < bound);
+    .find(keep + 1, bound)
+    .filter((d) => d.from > keep && d.from < bound);
   // A gap drawn again where it was, as tall, stays as it is: the page's DOM changes only where a page moved.
   const added = new Map<string, Decoration>();
   for (const mark of fresh)
@@ -635,11 +808,16 @@ export function layOut(
   };
 }
 
+/** Two pages that start at one place, after as tall a gap, the same header rows drawn above. */
+const samePage = (a: PageMark, b: PageMark) =>
+  a.pos === b.pos &&
+  a.kind === b.kind &&
+  keyOf(a.gap) === keyOf(b.gap) &&
+  a.line === b.line &&
+  a.header === b.header;
+
 function samePages(a: readonly PageMark[], b: readonly PageMark[]): boolean {
-  return (
-    a.length === b.length &&
-    a.every((p, i) => p.pos === b[i]!.pos && p.kind === b[i]!.kind && p.gap === b[i]!.gap)
-  );
+  return a.length === b.length && a.every((p, i) => samePage(p, b[i]!));
 }
 
 /** A gap widget's place and key: two with the same draw the same. */
@@ -687,6 +865,13 @@ const idOf = (node: ProseMirrorNode) => {
   if (id === undefined) rowIds.set(node, (id = ++lastRowId));
   return id;
 };
+
+/** The header rows a table's page that starts at `row` draws again, as their ids: undefined for none. */
+function headerOf(entry: Entry, row: number, headerRows: number): string | undefined {
+  const ids: number[] = [];
+  for (let h = 0; h < headerRows && h < row; h++) ids.push(idOf(entry.node.child(h)));
+  return ids.length > 0 ? ids.join(" ") : undefined;
+}
 
 /** The widgets that draw a new page's gap. */
 function gapsFor(
@@ -811,7 +996,8 @@ class PageLayoutView {
     const { view } = this;
     if (view.isDestroyed) return;
     const layout = pageLayoutKey.getState(view.state);
-    if (!layout?.geometry || !layout.todo || !pending(layout)) return;
+    const todo = layout ? current(layout) : null;
+    if (!layout?.geometry || !todo) return;
     // Mid-composition (an accent, an IME): the text under the caret isn't to be redrawn yet.
     if (view.composing) {
       this.schedule();
@@ -830,19 +1016,20 @@ class PageLayoutView {
     const budget = Math.min(TURN_MS, Math.max(2, idle.timeRemaining()));
     // Nothing to lay out (it shouldn't happen): the pages stand as they are, and the layout is done.
     const laidOut = layOut(view, layout, () => performance.now() - began >= budget) ?? {
-      pages: [...layout.pages],
+      pages: layout.pages,
       decorations: layout.decorations,
       todo: null,
     };
     this.continuing = laidOut.todo !== null;
-    // Every page where it was: nothing to dispatch.
+    // Every page where it was: nothing to dispatch, and the work after this one is next.
     if (
-      laidOut.todo === null &&
+      laidOut.todo === todo.then &&
       laidOut.decorations === layout.decorations &&
       samePages(laidOut.pages, layout.pages)
     ) {
-      settled.add(layout.todo);
-      this.mark("done");
+      settled.add(todo);
+      if (laidOut.todo) this.schedule();
+      else this.mark("done");
       return;
     }
     view.dispatch(view.state.tr.setMeta(pageLayoutKey, { laidOut }).setMeta("addToHistory", false));
