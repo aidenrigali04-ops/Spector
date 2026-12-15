@@ -192,11 +192,11 @@ export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone:
         ) : null}
         {item.kind === "note" && item.fromChat ? <FromChat source={item.fromChat} /> : null}
         {item.kind === "agreement" ? (
-          <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-            <Link href={`/agreements/${item.id}`} className="rounded-sm font-medium text-cta-ink hover:underline">
+          <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs">
+            <Link href={`/agreements/${item.id}`} className="rounded-sm py-1 font-medium text-cta-ink hover:underline">
               Open agreement
             </Link>
-            <a href={`/agreements/${item.id}/certificate`} target="_blank" rel="noopener" className="rounded-sm font-medium text-cta-ink hover:underline">
+            <a href={`/agreements/${item.id}/certificate`} target="_blank" rel="noopener" className="rounded-sm py-1 font-medium text-cta-ink hover:underline">
               Signed copy
             </a>
           </p>

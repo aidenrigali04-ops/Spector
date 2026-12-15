@@ -121,17 +121,17 @@ export function RecordAgreements({ kind, id }: { kind: "client" | "matter"; id: 
           {result.signed.length ? (
             <ul className="flex flex-col">
               {result.signed.map((a) => (
-                <li key={a.id} className="py-1.5">
+                <li key={a.id} className="py-1">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <FileSignature aria-hidden className="size-3.5 shrink-0 text-ok" />
                     <Link
                       href={`/agreements/${a.id}`}
-                      className="truncate rounded-sm text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2"
+                      className="truncate rounded-sm py-0.5 text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2"
                     >
                       {a.title}
                     </Link>
                   </span>
-                  <p className="flex min-w-0 gap-1.5 pl-5 text-xs text-muted">
+                  <p className="flex min-w-0 items-center gap-1.5 pl-5 text-xs text-muted">
                     <span className="truncate">{a.signers ? `Signed by ${a.signers}` : "Signed"}</span>
                     {a.value ? (
                       <>
@@ -148,7 +148,7 @@ export function RecordAgreements({ kind, id }: { kind: "client" | "matter"; id: 
                       href={`/agreements/${a.id}/certificate`}
                       target="_blank"
                       rel="noopener"
-                      className="shrink-0 rounded-sm text-cta-ink hover:underline"
+                      className="shrink-0 rounded-sm py-1 text-cta-ink hover:underline"
                     >
                       Signed copy
                     </a>
@@ -162,7 +162,7 @@ export function RecordAgreements({ kind, id }: { kind: "client" | "matter"; id: 
           {pending || result.signedCount > result.signed.length || result.signed.length ? (
             <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm">
               {pending ? <span className="text-xs text-muted">{pending}</span> : null}
-              <Link href={seeAll} className="rounded-sm text-cta-ink underline-offset-[3px] hover:underline">
+              <Link href={seeAll} className="rounded-sm py-0.5 text-cta-ink underline-offset-[3px] hover:underline">
                 See all
               </Link>
             </p>

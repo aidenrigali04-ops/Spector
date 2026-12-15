@@ -187,7 +187,7 @@ function Breakdown({ title, first, lines }: { title: string; first: string; line
 
 export function ReportsPageSkeleton() {
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-4 pt-4 md:px-8" aria-busy aria-label="Loading the reports">
+    <div className="mx-auto w-full max-w-[1120px] px-4 pt-4 md:px-8" role="status" aria-busy aria-label="Loading the reports">
       <Skeleton className="h-7 w-32" />
       <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (

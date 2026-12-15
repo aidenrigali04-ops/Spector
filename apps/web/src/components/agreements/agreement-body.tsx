@@ -249,8 +249,8 @@ export function FieldChip({
       ) : null}
       {kind === "checkbox" ? <span aria-hidden className="inline-block size-3.5 rounded-[2px] border border-current" /> : null}
       <span>{label}</span>
-      <span className="font-normal opacity-75">· {who}</span>
-      {required ? null : <span className="font-normal opacity-60">(optional)</span>}
+      <span className="font-normal">· {who}</span>
+      {required ? null : <span className="font-normal">(optional)</span>}
       {choices ? <ChevronDown aria-hidden className="ml-auto size-3.5 opacity-75" /> : null}
     </span>
   );

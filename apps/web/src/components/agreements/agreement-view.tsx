@@ -573,7 +573,7 @@ function SaveState({ status }: { status: BodySaveStatus }) {
 
 function BodyLoading() {
   return (
-    <div aria-busy aria-label="Loading the editor" className="flex flex-col gap-3">
+    <div role="status" aria-busy aria-label="Loading the editor" className="flex flex-col gap-3">
       <Skeleton className="h-7 w-1/2" />
       <Skeleton className="h-4 w-full" />
       <Skeleton className="h-4 w-5/6" />
@@ -1126,7 +1126,7 @@ function History({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZ
 
 export function AgreementViewSkeleton() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col" aria-busy aria-label="Loading the agreement">
+    <div className="flex min-h-0 flex-1 flex-col" role="status" aria-busy aria-label="Loading the agreement">
       <div className="flex items-center gap-3 border-b border-line px-6 py-3">
         <Skeleton className="h-5 w-24" />
         <Skeleton className="h-5 w-72" />
