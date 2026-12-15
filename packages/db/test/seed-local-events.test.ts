@@ -125,7 +125,8 @@ describe("localEvents", () => {
   it("has a few invitations, answered and not, and none to someone a wall keeps out", () => {
     const invited = events.filter((e) => e.guests.length > 0);
     expect(invited.length).toBeGreaterThanOrEqual(5);
-    expect([...new Set(invited.flatMap((e) => e.guests.map((g) => g.response)))].sort()).toEqual(["maybe", "needs_action", "no", "yes"]);
+    const answers = invited.flatMap((e) => [...e.guests.map((g) => g.response), ...e.occurrenceAnswers.map((a) => a.response)]);
+    expect([...new Set(answers)].sort()).toEqual(["maybe", "needs_action", "no", "yes"]);
     for (const e of invited) {
       expect(["deadline", "out_of_office"]).not.toContain(e.kind);
       expect(e.guests.map((g) => g.userId)).not.toContain(e.organizerId);
@@ -134,6 +135,35 @@ describe("localEvents", () => {
     // Dana opens the week on screen with an invitation waiting for her answer.
     const waiting = invited.filter((e) => !e.allDay && e.day >= "2026-12-14" && e.day <= "2026-12-18" && e.guests.some((g) => g.userId === dana && g.response === "needs_action"));
     expect(waiting.length).toBeGreaterThan(0);
+  });
+
+  it("makes the week in review a weekly series from two weeks back, with one occurrence moved, one deleted, and two answered on their own", () => {
+    const series = events.filter((e) => e.recurrence !== null);
+    expect(series).toHaveLength(1);
+    const [review] = series;
+    expect(review).toMatchObject({ title: "Bellhaven: week in review", recurrence: "FREQ=WEEKLY;BYDAY=FR", organizerId: dana, allDay: false, day: "2026-12-04", start: "16:00", exceptionOf: null, deleted: false });
+    expect(review!.guests).toEqual([
+      { userId: sam, response: "yes", note: null },
+      { userId: priya, response: "yes", note: null },
+    ]);
+    // Priya declined this week's, on her day out, with her away message; Sam can't make next week's.
+    expect(review!.occurrenceAnswers).toEqual([
+      { userId: priya, day: "2026-12-18", response: "no", note: "Out of office. I'll reply when I'm back." },
+      { userId: sam, day: "2026-12-25", response: "no", note: null },
+    ]);
+
+    const exceptions = events.filter((e) => e.exceptionOf !== null);
+    expect(exceptions.map((e) => e.exceptionOf)).toEqual([
+      { seriesId: review!.id, day: "2026-12-11", start: "16:00" },
+      { seriesId: review!.id, day: "2027-01-01", start: "16:00" },
+    ]);
+    const [deleted, moved] = exceptions;
+    // Last week's was called off: in the trash, as the series had it.
+    expect(deleted).toMatchObject({ deleted: true, allDay: false, day: "2026-12-11", start: "16:00", minutes: 30, title: review!.title, organizerId: dana, recurrence: null });
+    // The one in two weeks moves to the Thursday, with the series' guests and their answers.
+    expect(moved).toMatchObject({ deleted: false, allDay: false, day: "2026-12-31", start: "16:00", minutes: 30, title: review!.title, matterId: review!.matterId, videoUrl: review!.videoUrl });
+    expect(moved!.guests).toEqual(review!.guests);
+    for (const e of events) if (e !== review) expect(e.occurrenceAnswers).toEqual([]);
   });
 });
 
@@ -190,7 +220,7 @@ describe("the local firm's seeded calendar", () => {
     expect(Number(busy)).toBe(unseenBusy.length);
   });
 
-  it("has the invitations with their answers; Priya's on her out-of-office Friday is declined with her away message", async () => {
+  it("has the invitations with their answers", async () => {
     const all = localEvents(await firmToday());
     const rows = await pg.query<{ event_id: string; user_id: string; response: string; note: string | null }>(
       "select event_id, user_id, response, note from public.event_guests where workspace_id = $1",
@@ -200,7 +230,47 @@ describe("the local firm's seeded calendar", () => {
     for (const e of all) {
       for (const g of e.guests) expect(rows.rows.find((r) => r.event_id === e.id && r.user_id === g.userId)?.response).toBe(g.response);
     }
-    const friday = all.find((e) => e.title === "Bellhaven: week in review")!;
-    expect(rows.rows.find((r) => r.event_id === friday.id && r.user_id === priya)).toMatchObject({ response: "no", note: "Out of office. I'll reply when I'm back." });
+  });
+
+  it("has the week in review as a series: its exceptions and answers name their occurrence by its original start, and Dana heard each answer", async () => {
+    const all = localEvents(await firmToday());
+    const review = all.find((e) => e.recurrence !== null)!;
+    const start = review.allDay ? null : review.start;
+    const series = await pg.query<{ recurrence: string | null; repeats_until: string | null }>("select recurrence, repeats_until from public.events where id = $1", [review.id]);
+    expect(series.rows).toEqual([{ recurrence: "FREQ=WEEKLY;BYDAY=FR", repeats_until: null }]);
+
+    // A key is the occurrence's original start, as an instant: the series' time on that day, on the firm's clock.
+    const local = "to_char(occurrence::timestamptz at time zone w.timezone, 'YYYY-MM-DD HH24:MI')";
+    const exceptions = await pg.query<{ id: string; occurrence: string; original: string; deleted: boolean }>(
+      `select e.id, e.occurrence, ${local} as original, e.deleted_at is not null as deleted
+       from public.events e join public.workspaces w on w.id = e.workspace_id where e.series_id = $1 order by e.occurrence`,
+      [review.id],
+    );
+    const expected = all.filter((e) => e.exceptionOf);
+    expect(exceptions.rows.map((r) => ({ id: r.id, original: r.original, deleted: r.deleted }))).toEqual(
+      expected.map((e) => ({ id: e.id, original: `${e.exceptionOf!.day} ${e.exceptionOf!.start}`, deleted: e.deleted })),
+    );
+    for (const r of exceptions.rows) expect(r.occurrence).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/);
+
+    const answers = await pg.query<{ user_id: string; occurrence: string; original: string; response: string; note: string | null }>(
+      `select a.user_id, a.occurrence, ${local} as original, a.response, a.note
+       from public.event_occurrence_answers a join public.workspaces w on w.id = a.workspace_id where a.event_id = $1 order by original`,
+      [review.id],
+    );
+    expect(answers.rows.map(({ occurrence: _, ...r }) => r)).toEqual(
+      review.occurrenceAnswers.map((a) => ({ user_id: a.userId, original: `${a.day} ${start}`, response: a.response, note: a.note })),
+    );
+    // Priya's on her out-of-office Friday is declined with her away message.
+    expect(answers.rows.find((r) => r.user_id === priya)).toMatchObject({ response: "no", note: "Out of office. I'll reply when I'm back." });
+
+    // Each answer told Dana, the organizer, with the occurrence it was to; the newest is Sam's.
+    const notices = await pg.query<{ actor_id: string; detail: string; occurrence: string; read: boolean }>(
+      "select actor_id, detail, occurrence, read_at is not null as read from public.notifications where user_id = $1 and kind = 'rsvp' and event_id = $2 order by created_at desc",
+      [dana, review.id],
+    );
+    expect(notices.rows).toEqual(
+      [...answers.rows].reverse().map((a) => ({ actor_id: a.user_id, detail: a.response, occurrence: a.occurrence, read: false })),
+    );
+    expect(notices.rows[0]!.actor_id).toBe(sam);
   });
 });

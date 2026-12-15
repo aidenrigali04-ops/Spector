@@ -65,6 +65,12 @@ export function longDay(date: string): string {
   return `${WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]}, ${MONTHS[month - 1]} ${day}`;
 }
 
+/** "Fri, Dec 25". */
+export function shortDay(date: string): string {
+  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
+  return `${WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]!.slice(0, 3)}, ${MONTHS[month - 1]!.slice(0, 3)} ${day}`;
+}
+
 /** "December 29, 2026". */
 export function fullDate(date: string): string {
   const [year, month, day] = date.split("-").map(Number) as [number, number, number];

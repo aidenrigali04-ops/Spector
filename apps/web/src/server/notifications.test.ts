@@ -345,6 +345,28 @@ describe("invitations and answers", () => {
     expect(await as(priya, () => inbox({ unread: false }))).toEqual([]);
   });
 
+  it("an answer to one occurrence of a series names its date, and opens that occurrence's card", async () => {
+    const id = await lunch("Bellhaven: week in review");
+    await db!.asMember(dana, (q) => q.query("update public.events set recurrence = 'FREQ=WEEKLY' where id = $1", [id]));
+    // Two weeks on: Tuesday, March 18, 2031, 1 PM in New York.
+    const at = "2031-03-18T17:00:00.000Z";
+    await db!.asMember(sam, (q) =>
+      q.query("insert into public.event_occurrence_answers (event_id, workspace_id, occurrence, user_id, response, note) values ($1, $2, $3, $4, 'no', 'In court')", [
+        id,
+        SEED.firmId,
+        at,
+        sam,
+      ]),
+    );
+    const [declined] = await inbox({ unread: true });
+    expect(declined).toMatchObject({
+      kind: "rsvp",
+      actorName: "Sam Reyes",
+      event: { title: "Bellhaven: week in review", answer: "no", note: "In court", occurrence: at, day: "2031-03-18" },
+      href: `/calendar?date=2031-03-18&event=${id}&at=${encodeURIComponent(at)}`,
+    });
+  });
+
   it("two invitations from one person at one moment are two notices, one per event", async () => {
     await db!.asMember(dana, async (q) => {
       const ids: string[] = [];
