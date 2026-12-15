@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_EXPIRES_IN_DAYS, RECIPIENT_COLORS, RECIPIENT_ROLE_LABELS, sendProblems } from "@spector/core/agreements";
+import { DEFAULT_EXPIRES_IN_DAYS, isOwnParty, RECIPIENT_COLORS, RECIPIENT_ROLE_LABELS, sendProblems } from "@spector/core/agreements";
 import { CircleCheck, PenLine, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -153,7 +153,7 @@ export function SendDialog({
                 <span className="truncate text-muted">{r.email}</span>
                 <span className="ml-auto shrink-0 text-xs text-ink-2">
                   {RECIPIENT_ROLE_LABELS[r.role]}
-                  {r.role_key ? ` as ${r.role_key.replace(/_/g, " ")}` : ""}
+                  {r.role_key && !isOwnParty(r.role_key) ? ` as ${r.role_key.replace(/_/g, " ")}` : ""}
                 </span>
               </li>
             ))}

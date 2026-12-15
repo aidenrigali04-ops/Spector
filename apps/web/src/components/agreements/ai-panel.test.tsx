@@ -129,11 +129,14 @@ describe("Spector beside an agreement", () => {
     const approval = { status: "pending", approver_id: "u-priya", approver_name: "Priya Natarajan", requested_at: NOW, decided_at: null, current: true, approver_can_decide: true, mine: false };
     show({ todos, agreement: agreement({ approval }) });
     expect(stands().textContent).toContain("2 things are left before it can be sent:");
-    expect([...stands().querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Waiting for Priya Natarajan to approve it.", "Retainer is empty. Fill it in"]);
+    expect([...stands().querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Retainer is empty. Fill it in", "Waiting for Priya Natarajan to approve it."]);
     await act(async () => button("Is anything missing from it?").click());
-    expect(send.mock.calls[0]![0].document.text).toContain("Before it can be sent:\n- Waiting for Priya Natarajan to approve it.\n- Fee.Retainer is empty.");
+    expect(send.mock.calls[0]![0].document.text).toContain("Before it can be sent:\n- Fee.Retainer is empty.\n- Waiting for Priya Natarajan to approve it.");
     show({ todos, agreement: agreement({ approval: { ...approval, status: "changes" } }) });
     expect(stands().textContent).toContain("Priya Natarajan asked for changes.");
+    // Their own approval comes after the rest: what changes once it's approved has to be approved again.
+    show({ todos, agreement: agreement({ approval: { ...approval, mine: true } }) });
+    expect([...stands().querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Retainer is empty. Fill it in", "Then it needs your approval."]);
     // Nothing else left: its step says it.
     show({ agreement: agreement({ approval }) });
     expect(stands().querySelector("li")).toBeNull();

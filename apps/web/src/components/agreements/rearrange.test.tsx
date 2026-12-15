@@ -134,11 +134,15 @@ describe("adding to the text", () => {
 
   it("puts one more signer's fields under the signatures, one after the other, and never in place of the last", async () => {
     await open();
-    for (const kind of ["signature", "name", "date"] as const) act(() => insertFieldAt(editor, kind, "signer_2"));
-    expect(lines().slice(4)).toEqual(["**Client**", "[[signature:client]]", "[[signature:signer_2]]", "[[name:signer_2]]", "[[date:signer_2]]"]);
+    for (const kind of ["signature", "name", "date"] as const) act(() => insertFieldAt(editor, kind, "signer_2", "Pat Lee"));
+    // Their name over it, or it would read as the last party's.
+    expect(lines().slice(4)).toEqual(["**Client**", "[[signature:client]]", "**Pat Lee**", "[[signature:signer_2]]", "[[name:signer_2]]", "[[date:signer_2]]"]);
     // One undo takes back one field.
     act(() => void editor.commands.undo());
-    expect(lines().slice(6)).toEqual(["[[signature:signer_2]]", "[[name:signer_2]]"]);
+    expect(lines().slice(6)).toEqual(["**Pat Lee**", "[[signature:signer_2]]", "[[name:signer_2]]"]);
+    act(() => void editor.commands.undo());
+    act(() => void editor.commands.undo());
+    expect(lines()).toHaveLength(6);
   });
 
   it("puts a field after one that's selected among words, not in its place", async () => {

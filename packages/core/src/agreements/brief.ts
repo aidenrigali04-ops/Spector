@@ -36,8 +36,10 @@ export function agreementBrief(a: BriefAgreement, steps: readonly SigningStep[],
   const reads = (f: AgreementField): string | null => {
     const v = values.get(f.id);
     if (draft || (!v && signer.get(f.role)?.status !== "signed")) return null;
-    if (f.kind === "signature") return `[signed by ${whose(f)}]`;
-    if (f.kind === "initials") return `[initialled by ${whose(f)}]`;
+    // An optional one with nothing kept for it was left empty: signing the rest is not signing that.
+    const made = v !== undefined || f.required;
+    if (f.kind === "signature" && made) return `[signed by ${whose(f)}]`;
+    if (f.kind === "initials" && made) return `[initialled by ${whose(f)}]`;
     if (f.kind === "checkbox") return `[${f.label ? `${f.label}: ` : ""}${v?.value === "true" ? "ticked" : "not ticked"}]`;
     if (!v?.value?.trim()) return `[${named(f)}: left empty]`;
     return f.kind === "email" ? "[email given]" : v.value.trim();

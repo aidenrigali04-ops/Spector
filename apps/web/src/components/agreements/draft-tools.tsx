@@ -7,6 +7,7 @@ import {
   VARIABLES,
   fieldPlaces,
   fieldsIn,
+  isOwnParty,
   newFieldAttrs,
   signingEnd,
   type FieldKind,
@@ -67,16 +68,26 @@ export const FIELD_ICON: Record<FieldKind, typeof Signature> = {
 
 const newFieldId = (kind: string, role: string) => `${kind}-${role}-${Math.random().toString(36).slice(2, 8)}`;
 
-export function insertFieldAt(editor: Editor, kind: FieldKind, role: string) {
+/** `name`: who it's for, as the text calls them over their signature. */
+export function insertFieldAt(editor: Editor, kind: FieldKind, role: string, name?: string) {
   const field = { type: "agreementField", attrs: newFieldAttrs(kind, role, newFieldId(kind, role)) };
   const { selection, doc } = editor.state;
-  const onItsLine = (at: number) => {
-    chainApart(editor).insertContentAt(at, { type: "paragraph", content: [field] }).setNodeSelection(at + 1).run();
-    showField(editor, at + 1);
+  const onItsLine = (at: number, over?: string) => {
+    const line = { type: "paragraph", content: [field] };
+    const label = over ? [{ type: "paragraph", content: [{ type: "text", text: over, marks: [{ type: "bold" }] }] }] : [];
+    const to = at + (over ? over.length + 2 : 0) + 1;
+    chainApart(editor).insertContentAt(at, [...label, line]).setNodeSelection(to).run();
+    showField(editor, to);
   };
   // The caret is nowhere yet: on a line of its own, not in its title. Who signs goes under the signatures there are;
   // anything else, after the agreement's words.
-  if (untouched(editor.state)) return onItsLine(posOf(doc, SIGNS_WITH.includes(kind) ? signingEnd(docOf(editor)) : newSpot(editor)));
+  if (untouched(editor.state)) {
+    if (!SIGNS_WITH.includes(kind)) return onItsLine(posOf(doc, newSpot(editor)));
+    const text = docOf(editor);
+    // Someone who signs as themselves has their name over it: under the firm's signature it would read as the firm's.
+    const first = isOwnParty(role) && !fieldsIn(text).some((f) => f.role === role);
+    return onItsLine(posOf(doc, signingEnd(text)), first ? name : undefined);
+  }
   // The one just placed is still selected: the next goes under it, never in its place.
   if (selection instanceof NodeSelection && selection.node.isInline && selection.$from.parent.childCount === 1) return onItsLine(selection.$from.after());
   insertAtCaret(editor, field);
@@ -204,7 +215,7 @@ export function FieldsPanel({
                     e.dataTransfer.effectAllowed = "copy";
                     dragGhost(e, `${FIELD_INFO[kind].label} · ${party.label}`);
                   }}
-                  onClick={() => editor && insertFieldAt(editor, kind, party.role)}
+                  onClick={() => editor && insertFieldAt(editor, kind, party.role, party.label)}
                   title={FIELD_INFO[kind].hint}
                   className="flex h-9 w-full cursor-grab items-center gap-2 rounded-md border border-line bg-paper px-2.5 text-left text-sm text-ink hover:border-line-strong hover:bg-surface disabled:opacity-50"
                 >

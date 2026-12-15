@@ -1,4 +1,4 @@
-import { accessText, EVENT_LABELS, fieldsIn, inPersonText, reassignedText, RECIPIENT_ROLE_LABELS, stampText, STATUS_INFO } from "@spector/core/agreements";
+import { accessText, EVENT_LABELS, fieldsIn, inPersonText, isOwnParty, reassignedText, RECIPIENT_ROLE_LABELS, stampText, STATUS_INFO } from "@spector/core/agreements";
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import type { SignedCopy as SignedCopyData } from "@/server/agreements/queries";
@@ -126,7 +126,7 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
                   </p>
                   <p className="text-xs text-ink-2">
                     {RECIPIENT_ROLE_LABELS[r.role]}
-                    {r.role_key ? ` for ${roleName(r.role_key).toLowerCase()}` : ""} · {recipientStatus(r.status)}
+                    {r.role_key && !isOwnParty(r.role_key) ? ` for ${roleName(r.role_key).toLowerCase()}` : ""} · {recipientStatus(r.status)}
                   </p>
                   <p className="mt-1 text-xs text-muted">
                     {r.viewed_at ? `Opened ${at(r.viewed_at)}` : "Never opened"}

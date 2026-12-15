@@ -106,9 +106,10 @@ export default function AiPanel({
   }, [a.matter_id]);
   const chat = useChat(makeChat, []);
   const latest = chat.turns.at(-1);
-  // An approval it waits for is left to do as much as an empty value is, and said first: filling the rest in isn't enough.
-  const hold = a.status === "draft" ? approvalHold(a.approval) : null;
-  const brief = () => ({ name: a.title, text: agreementBrief(a, steps, [...(hold ? [hold] : []), ...todos.map((t) => t.problem)]) });
+  // An approval it waits for is left to do as much as an empty value is. After the rest: what changes once it's
+  // approved has to be approved again.
+  const hold = a.status !== "draft" ? null : a.approval.status === "pending" && a.approval.mine && todos.length > 0 ? "Then it needs your approval." : approvalHold(a.approval);
+  const brief = () => ({ name: a.title, text: agreementBrief(a, steps, [...todos.map((t) => t.problem), ...(hold ? [hold] : [])]) });
 
   async function ask(question: string) {
     const asking = question.trim();
@@ -215,7 +216,6 @@ export default function AiPanel({
             <>
               <p>{left === 1 ? "One thing is left before it can be sent:" : `${left} things are left before it can be sent:`}</p>
               <ul className="flex list-disc flex-col gap-1 pl-5 marker:text-faint">
-                {hold ? <li>{hold}</li> : null}
                 {todos.slice(0, listed).map((t) => (
                   <li key={t.problem}>
                     {t.variable ? `${variableInfo(t.variable).label} is empty.` : t.problem}{" "}
@@ -225,6 +225,7 @@ export default function AiPanel({
                   </li>
                 ))}
                 {more > 0 ? <li className="text-muted">and {more} more</li> : null}
+                {hold ? <li>{hold}</li> : null}
               </ul>
             </>
           ) : over ? (

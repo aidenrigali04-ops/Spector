@@ -71,6 +71,20 @@ describe("what a question about an agreement carries", () => {
     expect(refused).toContain("[signature]");
   });
 
+  it("never says a box was signed or initialled that its signer left empty", () => {
+    const content = markupToDoc("# Letter\n\nYou give up a jury trial, if you initial here: [[initials?:client]]\n\n[[signature?:client:Second signature]]\n\n[[signature:client]]");
+    const signed = fieldsIn(content)[2]!;
+    for (const status of ["viewed", "completed", "declined"] as const) {
+      const text = agreementBrief(
+        { ...agreement, status, content, fields: fieldsIn(content), recipients: [{ name: "Marcus Hale", role: "signer", role_key: "client", status: "signed" }], values: [{ field_id: signed.id, kind: "signature", value: "Marcus Hale" }] },
+        steps,
+        [],
+      );
+      expect(text).toContain("if you initial here: [Initials: left empty]\n[Second signature: left empty]\n[signed by Marcus Hale]");
+      expect(text).not.toContain("initialled by");
+    }
+  });
+
   it("carries no address, link or code", () => {
     const more = { ...agreement, recipients: agreement.recipients.map((r) => ({ ...r, email: "marcus@example.com", link_path: "/sign/secret" })) };
     const all = agreementBrief(more, steps, []);

@@ -215,6 +215,19 @@ export function FieldChip({
   const big = kind === "signature" || kind === "initials";
 
   if (value) return <FilledValue value={value} who={who} edge={c?.edge} label={label} timeZone={timeZone} />;
+  // Nothing kept for it, though they've signed: they left it empty. Never drawn as signed, which only a required one is.
+  if (signed && !(big && required)) {
+    const empty = kind === "signature" ? "Not signed" : kind === "initials" ? "Not initialled" : kind === "checkbox" ? "Not ticked" : "Left empty";
+    return (
+      <span
+        role="img"
+        aria-label={`${label}: ${empty.toLowerCase()} by ${who}`}
+        className={clsx("my-1 inline-flex items-center gap-1.5 align-middle text-[10px] text-muted", kind !== "checkbox" && "min-w-[80px] border-b border-line-strong px-1", big && "h-9 min-w-[160px] items-end pb-0.5")}
+      >
+        {kind === "checkbox" ? <span aria-hidden className="inline-flex size-4 rounded-[3px] border" style={{ borderColor: c?.edge }} /> : empty}
+      </span>
+    );
+  }
   if (signed && big) {
     return (
       <span className="my-1 inline-flex min-w-[220px] flex-col border-b-2 px-1 pb-0.5 align-bottom" style={{ borderColor: c?.edge }}>
