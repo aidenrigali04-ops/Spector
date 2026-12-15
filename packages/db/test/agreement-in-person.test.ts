@@ -90,7 +90,7 @@ const startInPerson = (user: string, ag: string, recipient: string) =>
 const events = (ag: string) =>
   db
     .query<{ kind: string; recipient_id: string | null; actor_label: string | null; details: Record<string, unknown> }>(
-      "select kind, recipient_id, actor_label, details from public.agreement_events where agreement_id = $1 order by at, kind",
+      "select kind, recipient_id, actor_label, details from public.agreement_events where agreement_id = $1 order by at, kind collate \"C\"",
       [ag],
     )
     .then((r) => r.rows);
