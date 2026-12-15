@@ -126,6 +126,7 @@ beforeAll(() => {
     unobserve() {}
     disconnect() {}
   };
+  Element.prototype.scrollIntoView ??= () => {};
   window.matchMedia = ((query: string) => ({
     matches: query.includes("min-width"),
     media: query,
@@ -210,6 +211,28 @@ describe("the calendar's week", () => {
     await press("k");
     await press("ArrowRight");
     expect(push).toHaveBeenCalledTimes(4);
+  });
+
+  it("opens search from its button, and with / even when the shell heard the key first", async () => {
+    await render();
+    await click(byLabel("Search the calendar"));
+    expect(push).toHaveBeenLastCalledWith("/calendar/search");
+    push.mockClear();
+    // The shell's own / (the composer) listens on the same window, and stops the browser's quick find.
+    const shell = (e: KeyboardEvent) => e.preventDefault();
+    window.addEventListener("keydown", shell, true);
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+      await tick();
+    });
+    window.removeEventListener("keydown", shell, true);
+    expect(push).toHaveBeenCalledExactlyOnceWith("/calendar/search");
+    // Not while typing.
+    const input = document.createElement("input");
+    document.body.append(input);
+    await press("/", input);
+    input.remove();
+    expect(push).toHaveBeenCalledTimes(1);
   });
 
   it("goes back to today with t", async () => {
@@ -554,6 +577,20 @@ describe("deadlines on the week", () => {
       await tick();
     });
     expect(document.querySelector("[role='dialog']")).toBeNull();
+  });
+
+  it("opens the card of a named event whose calendar is hidden, and draws nothing else of that calendar", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const hidden = { ...withDeadlines, events: withDeadlines.events.map((e) => (e.id === "d1" ? { ...e, named: true as const } : e)), calendars: WEEK.calendars.map((c) => ({ ...c, shown: false })) };
+    await render("2026-12-16", hidden, DANA, "d1");
+    await act(async () => {
+      await tick();
+    });
+    expect(document.querySelector("[role='dialog']")!.textContent).toContain("Opposition due");
+    expect([...document.querySelectorAll("[data-event-id]")].map((e) => e.getAttribute("data-event-id"))).toEqual(["d1"]);
+    // An evening event is below the hours on screen: the grid scrolls to it.
+    expect(scrolled.mock.contexts[0]).toBe(chip("d1"));
+    scrolled.mockRestore();
   });
 
   it("draws a done deadline struck through, with a check in place of its flag", async () => {

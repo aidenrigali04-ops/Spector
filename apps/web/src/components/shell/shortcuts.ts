@@ -73,10 +73,21 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: [["Y"]], does: "Year" },
       { keys: [["A"]], does: "Schedule" },
       { keys: [["X"]], does: "4 days, or 3 on a phone" },
+      { keys: [["/"]], does: "Search the calendar" },
       { keys: [["C"]], does: "New event" },
       { keys: [["E"]], does: "Edit the open event" },
       { keys: [["Delete"]], does: "Delete the open event" },
       { keys: [["Esc"]], does: "Close the event, or drop a drag" },
+    ],
+  },
+  {
+    title: "Calendar search",
+    where: (path) => path === "/calendar/search",
+    items: [
+      { keys: [["/"]], does: "Type a search" },
+      { keys: [["↓"], ["↑"]], does: "Next or previous result" },
+      { keys: [["Enter"]], does: "Open the result on the calendar" },
+      { keys: [["Esc"]], does: "Back to the field, clear it, then the calendar" },
     ],
   },
 ];

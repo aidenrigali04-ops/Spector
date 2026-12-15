@@ -170,6 +170,14 @@ export interface WeekEvent {
   repeat: string | null;
   /** Whether it's the series' first occurrence, where "this and following" is every one. */
   firstOccurrence: boolean;
+  /** The event the address names: on screen even when its calendar is hidden. */
+  named?: true;
+}
+
+/** An event by its id; one occurrence of a series by the series' id and its key. */
+export interface NamedEvent {
+  id: string;
+  at: string | null;
 }
 
 /** A shown colleague's event the person may not read: when, and whose. Never what. */
@@ -294,9 +302,10 @@ const MAX_EVENTS = 2000;
 
 /**
  * The days a view shows around `date` (YYYY-MM-DD), from the calendars the person shows. A year marks its deadlines
- * and nothing else, so only they are read for it.
+ * and nothing else, so only they are read for it. An event the address names (a search result's, a reminder's) is
+ * read whether or not its calendar is shown, when the person may open it.
  */
-export async function calendarWeek(date: string, view: CalendarView = "week"): Promise<CalendarWeek> {
+export async function calendarWeek(date: string, view: CalendarView = "week", named: NamedEvent | null = null): Promise<CalendarWeek> {
   return asViewer(async (q, viewer) => {
     // The clock is read after the session: a page that reads it first can't be prerendered around it.
     const now = new Date();
@@ -315,7 +324,7 @@ export async function calendarWeek(date: string, view: CalendarView = "week"): P
     const deadlines = shown.has("deadlines");
 
     const [readRows, busyRows, taskRows, [hours]] = await Promise.all([
-      organizers.length || shownMatters.length || deadlines
+      organizers.length || shownMatters.length || deadlines || named
         ? rows<EventRow>(
             q,
             `select e.id, e.kind::text as kind, e.title, e.all_day as "allDay", e.starts_at as "startsAt", e.ends_at as "endsAt",
@@ -349,12 +358,13 @@ export async function calendarWeek(date: string, view: CalendarView = "week"): P
                  or exists (select 1 from public.event_guests g
                    where g.event_id = e.id and g.user_id = any($6::uuid[]) and (g.response <> 'no' or g.user_id = $9 or e.recurrence is not null))
                  or e.matter_id = any($7::uuid[])
+                 or e.id = $11::uuid or (e.series_id = $11::uuid and e.occurrence = $12::text)
                  or ($8 and e.kind = 'deadline' and (e.organizer_id = $9 or e.responsible_id = $9 or e.backup_id = $9
                    or exists (select 1 from public.matter_team t where t.matter_id = e.matter_id and t.user_id = $9))))
              -- Open deadlines first: what's past the limit is left out, and a deadline must never be.
              order by (e.kind = 'deadline' and e.done_at is null) desc, e.all_day desc, e.starts_at, e.start_date, e.id
              limit ${MAX_EVENTS + 1}`,
-            [viewer.firm.id, range.from, range.to, days[0], addDay(days.at(-1)!), organizers, shownMatters, deadlines, viewer.id, whole],
+            [viewer.firm.id, range.from, range.to, days[0], addDay(days.at(-1)!), organizers, shownMatters, deadlines, viewer.id, whole, named?.id ?? null, named?.at ?? null],
           )
         : Promise.resolve([] as EventRow[]),
       whole && shownMembers.length
@@ -398,6 +408,11 @@ export async function calendarWeek(date: string, view: CalendarView = "week"): P
       const guest = invited.find((g) => g.response !== "no" && shown.has(`member:${g.id}`));
       return `member:${guest?.id ?? organizerId}`;
     };
+    const isNamed = (id: string, seriesId: string | null, key: string | null) =>
+      named !== null && (named.at === null ? id === named.id : key === named.at && (id === named.id || seriesId === named.id));
+    /** The calendar an event is on when none that's shown has it: the named one's, which may be hidden. */
+    const ownCalendar = (kind: EventKind, organizerId: string, mine: boolean): CalendarId =>
+      kind === "deadline" ? "deadlines" : organizerId === viewer.id || mine ? "me" : `member:${organizerId}`;
     const nameOf = (id: string) => names.get(id) ?? "Former member";
     // An occurrence is on the week as its series is, by its own answers: its organizer's or matter's calendar is
     // shown, or a shown person is invited and hasn't declined it (the person's own declined ones stay, struck through).
@@ -413,11 +428,14 @@ export async function calendarWeek(date: string, view: CalendarView = "week"): P
         series: Pick<WeekEvent, "seriesId" | "occurrence" | "repeat" | "firstOccurrence">,
       ): WeekEvent => {
         const myResponse = invited.find((g) => g.id === viewer.id)?.response ?? null;
+        const on = calendarOf(e.kind, organizerId, matterId, invited, myResponse !== null);
+        const itsNamed = isNamed(e.id, series.seriesId, series.occurrence);
         return {
           ...e,
           ...when,
           ...series,
-          calendar: calendarOf(e.kind, organizerId, matterId, invited, myResponse !== null),
+          ...(itsNamed ? { named: true } : {}),
+          calendar: itsNamed && !shown.has(on) ? ownCalendar(e.kind, organizerId, myResponse !== null) : on,
           organizer: { id: organizerId, name: nameOf(organizerId) },
           deadline: deadlineOf(e.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, nameOf),
           guests: invited,
@@ -435,7 +453,7 @@ export async function calendarWeek(date: string, view: CalendarView = "week"): P
       const first = firstKey(e);
       return occurrences(s, { from: range.from, to: range.to, timeZone }, skipsOf.get(e.id)).flatMap(({ key, ...when }) => {
         const theirs = guestsAt(invited, answersOf.get(e.id), key);
-        return drawn(organizerId, matterId, theirs) ? [event(theirs, when, { seriesId: e.id, occurrence: key, repeat: recurrence, firstOccurrence: key === first })] : [];
+        return drawn(organizerId, matterId, theirs) || isNamed(e.id, e.id, key) ? [event(theirs, when, { seriesId: e.id, occurrence: key, repeat: recurrence, firstOccurrence: key === first })] : [];
       });
     });
     events.sort(drawOrder);

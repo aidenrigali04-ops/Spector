@@ -16,7 +16,7 @@ import {
   type CalendarView as View,
   type GuestResponse,
 } from "@spector/core";
-import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
@@ -81,6 +81,8 @@ type EventPatch =
 const ANSWERED: Record<GuestResponse, string> = { yes: "Answered Yes", no: "Answered No", maybe: "Answered Maybe", needs_action: "Answer cleared" };
 
 const NO_TICKS: Record<string, boolean> = {};
+
+const SEARCH = "/calendar/search";
 
 const TYPING = "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']";
 
@@ -163,8 +165,15 @@ export function CalendarView({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.target as HTMLElement | null)?.closest?.(TYPING)) return;
+      // The shell hears / too, for a chat's composer, and may have heard it first.
+      if (e.key === "/") {
+        e.preventDefault();
+        router.push(SEARCH);
+        return;
+      }
+      if (e.defaultPrevented) return;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const other = viewsFor(phone).find((v) => VIEW[v].key === key);
       if (key === "t") go({ date: today });
@@ -179,7 +188,7 @@ export function CalendarView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [at.view, create, go, phone, step, today]);
+  }, [at.view, create, go, phone, router, step, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -267,6 +276,9 @@ export function CalendarView({
         </h2>
         {moving ? <Spinner aria-label="Loading" className="size-4 text-muted" /> : null}
         <div className="ml-auto flex items-center gap-1">
+          <IconButton label="Search the calendar" shortcut="/" size="sm" onClick={() => router.push(SEARCH)}>
+            <Search />
+          </IconButton>
           <ViewMenu view={at.view} phone={phone} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
           <div className="md:hidden">
             <Sheet
@@ -442,7 +454,7 @@ function GridFrom({
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
   const [, startEdit] = useTransition();
   const [question, ask] = useRecurringChoice();
-  // The event the address names opens its card once, when its block is on the week (a hidden calendar's isn't). An
+  // The event the address names opens its card once, when its block is on the week, on a hidden calendar or not. An
   // occurrence is named by its series and its key, and is found changed on its own too.
   const opened = useRef<string | null>(null);
   const named = openEvent && `${openEvent}@${openAt ?? ""}`;
@@ -454,6 +466,7 @@ function GridFrom({
       const from = event && blockOf(eventKey(event));
       if (!event || !from) return;
       opened.current = named;
+      from.scrollIntoView({ block: "nearest" });
       setCard({ type: "event", event, from });
     }, 0);
     return () => window.clearTimeout(timer);
@@ -467,7 +480,7 @@ function GridFrom({
   const items = current
     ? {
         events: patched(
-          data.events.filter((e) => shown(e.calendar)),
+          data.events.filter((e) => e.named || shown(e.calendar)),
           edits,
           viewerId,
         ),
