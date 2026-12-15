@@ -218,7 +218,8 @@ export function previewOf(row: PreviewBlocks): PreviewLine[] {
     const block = row[`b${i}`];
     if (!block || typeof block !== "object") continue;
     const heading = block.type === "heading";
-    for (const line of bodyText({ type: "doc", content: [block] }).split("\n")) {
+    const text = bodyText({ type: "doc", content: [block] }, { footnotes: false });
+    for (const line of text.split("\n")) {
       if (line && lines.length < PREVIEW_LINES)
         lines.push({ heading, text: line.slice(0, PREVIEW_CHARS) });
     }

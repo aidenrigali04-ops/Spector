@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  DOC_SCHEMA,
+  addedSince,
   fitZoom,
   pageBox,
   textWidthInches,
@@ -693,6 +695,14 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   useEffect(() => {
     withdrawKept.current = kept.withdraw;
   }, [kept.withdraw]);
+  // Kept by a build from before something this document has (its footnotes): the offer says Restore takes it out.
+  const keptWithout = useMemo(
+    () =>
+      kept.offer && liveEditor && !liveEditor.isDestroyed && (kept.offer.schema ?? 0) < DOC_SCHEMA
+        ? addedSince(kept.offer.schema, liveEditor.getJSON() as DocJSON)
+        : [],
+    [kept.offer, liveEditor],
+  );
   const restoreKept = useCallback(async () => {
     const found = await kept.restore();
     const live = editor.current && !editor.current.isDestroyed ? editor.current : null;
@@ -776,6 +786,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         <KeptNotice
           at={kept.offer.at}
           timeZone={firm.timezone}
+          without={keptWithout}
           onRestore={() => void restoreKept()}
           onDiscard={kept.discard}
         />

@@ -12,6 +12,7 @@ import {
 } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import type { Mark, Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { outsideNotes } from "./footnote";
 import { paragraphStyleOf } from "./named-style";
 
 /*
@@ -130,7 +131,7 @@ function firstMarks(editor: Editor): readonly Mark[] {
   const { selection } = state;
   if (selection.empty) return state.storedMarks ?? selection.$from.marks();
   let first: readonly Mark[] | null = null;
-  state.doc.nodesBetween(selection.from, selection.to, (node) => {
+  outsideNotes(state.doc, selection.from, selection.to, (node) => {
     if (first) return false;
     if (node.isText) first = node.marks;
     return !first;

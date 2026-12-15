@@ -6,6 +6,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Checkbox, Dialog, Tip } from "../ui";
+import { textOf as textOutsideNotes } from "./extensions/footnote";
 import { detectPlatform } from "./platform";
 
 /*
@@ -16,9 +17,12 @@ import { detectPlatform } from "./platform";
  * for the person.
  */
 
-/** The text that's counted: a line break between blocks and for a hard break, a chip's label in place. */
+/**
+ * The text that's counted: a line break between blocks and for a hard break, a chip's label in place. Not the
+ * footnotes, which Google Docs doesn't count either.
+ */
 export function textOf(doc: ProseMirrorNode, from: number, to: number): string {
-  return doc.textBetween(from, to, "\n", (leaf) => {
+  return textOutsideNotes(doc, from, to, "\n", (leaf) => {
     if (leaf.type.name === "hardBreak") return "\n";
     const label: unknown = leaf.attrs.label;
     return typeof label === "string" ? label : "";

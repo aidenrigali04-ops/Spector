@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core";
 import type { Mark, Node as ProseMirrorNode, NodeType } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { outsideNotes, textOf } from "./footnote";
 
 /*
  * Google Docs' paint format. Turning it on copies the formatting where the selection starts: the
@@ -44,7 +45,7 @@ function capture(state: EditorState): CopiedFormat {
   let marks: readonly Mark[] = state.storedMarks ?? selection.$from.marks();
   if (!selection.empty) {
     let first: ProseMirrorNode | null = null;
-    doc.nodesBetween(selection.from, selection.to, (node) => {
+    outsideNotes(doc, selection.from, selection.to, (node) => {
       if (first) return false;
       if (node.isText) first = node;
       return !first;
@@ -68,7 +69,7 @@ function wordAround(state: EditorState, pos: number): { from: number; to: number
   const $pos = state.doc.resolve(pos);
   if (!$pos.parent.isTextblock) return null;
   // One character per position, so offsets in the text are offsets in the paragraph.
-  const text = $pos.parent.textBetween(0, $pos.parent.content.size, undefined, "￼");
+  const text = textOf($pos.parent, 0, $pos.parent.content.size, undefined, "￼");
   const at = $pos.parentOffset;
   const before = /[\p{L}\p{N}_'’-]*$/u.exec(text.slice(0, at))?.[0] ?? "";
   const after = /^[\p{L}\p{N}_'’-]*/u.exec(text.slice(at))?.[0] ?? "";

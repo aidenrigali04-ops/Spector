@@ -1,4 +1,5 @@
 import {
+  FOOTNOTE,
   numberTree,
   parseScheme,
   parseStart,
@@ -168,7 +169,7 @@ export const numberingKey = new PluginKey<NumberingState>("numbering");
 
 /**
  * The selection as plain text, a line per paragraph: a numbered paragraph whose start is selected
- * starts with its label, and a chip is its text.
+ * starts with its label, and a chip is its text. A footnote is left out, its number with it.
  */
 export function plainTextOf(state: EditorState): string {
   const { from, to } = state.selection;
@@ -185,7 +186,7 @@ export function plainTextOf(state: EditorState): string {
       const at = pos + 1 + offset;
       if (at + child.nodeSize <= from || at >= to) return;
       if (child.isText) line += child.text!.slice(Math.max(from, at) - at, to - at);
-      else
+      else if (child.type.name !== FOOTNOTE)
         line +=
           serializers[child.type.name]?.({
             node: child,

@@ -4,6 +4,7 @@ import TextAlign from "@tiptap/extension-text-align";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { PAGE_FIELD } from "../doc-page";
+import { NotesLeftOut } from "./footnote";
 import { PastePlain } from "./paste-plain";
 import { DocShortcuts } from "./shortcuts";
 
@@ -62,6 +63,7 @@ const HEADER_EXTENSIONS: Extensions = [
   pageField("pageNumber"),
   pageField("pageCount"),
   HeaderLines,
+  NotesLeftOut,
 ];
 
 /**

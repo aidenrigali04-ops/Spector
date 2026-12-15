@@ -140,22 +140,31 @@ export function GoneNotice({ because }: { because: GoneBecause | null }) {
 export function KeptNotice({
   at,
   timeZone,
+  without,
   onRestore,
   onDiscard,
 }: {
   at: number;
   timeZone: string;
+  /**
+   * What this document has that the build which kept the text couldn't show ("footnotes", addedSince in
+   * @spector/core/docs): it isn't in the kept text, so restoring that takes it out. Usually nothing.
+   */
+  without: readonly string[];
   onRestore: () => void;
   onDiscard: () => void;
 }) {
   const when = clockTime(new Date(at), timeZone);
+  const lost = without.join(" and ");
   return (
     <section aria-label="Unsaved changes" className={BAND}>
       <CloudOff aria-hidden className="size-4 shrink-0 text-warn-mark" />
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-medium text-ink">You have changes that weren&apos;t saved</p>
         <p className="text-ink-2">
-          This browser kept what you typed at {when}. Restore it to keep editing from there.
+          {lost
+            ? `This browser kept what you typed at ${when}, in an older version of Spector that can't show this document's ${lost}. Restoring it replaces the whole document, its ${lost} included. You can undo that.`
+            : `This browser kept what you typed at ${when}. Restore it to keep editing from there.`}
         </p>
       </div>
       <Button size="sm" variant="primary" onClick={onRestore}>
