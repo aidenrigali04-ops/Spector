@@ -48,6 +48,11 @@ export function viewDays(view: CalendarView, date: string, weekStart: WeekStart)
   return run(`${date.slice(0, 4)}-01-01`, days);
 }
 
+/** The days that are the view's own: a month's without its neighbours'. */
+export function ownDays(view: CalendarView, date: string, days: string[]): string[] {
+  return view === "month" ? days.filter((d) => d.startsWith(date.slice(0, 7))) : days;
+}
+
 /** The date Previous (-1) or Next (1) goes to. A month or a year lands on today when it reaches it, else on its 1st. */
 export function shiftView(view: CalendarView, date: string, by: 1 | -1, today: string): string {
   const span = spanOf(view) ?? (view === "week" ? 7 : null);

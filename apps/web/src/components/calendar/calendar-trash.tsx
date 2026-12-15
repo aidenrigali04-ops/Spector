@@ -21,7 +21,10 @@ import { KIND } from "./kinds";
 const KEEP_DAYS = 30;
 
 /** "Calendar / Trash" in the top bar. */
-export function CalendarTrashCrumbs() {
+export const CalendarTrashCrumbs = () => <CalendarCrumbs here="Trash" />;
+
+/** "Calendar / Search" in the top bar: a page of Calendar's own. */
+export function CalendarCrumbs({ here }: { here: string }) {
   return (
     <TopBarCrumbs>
       <li className="shrink-0">
@@ -34,7 +37,7 @@ export function CalendarTrashCrumbs() {
         /
       </li>
       <li aria-current="page" className="min-w-0 truncate font-medium text-ink">
-        Trash
+        {here}
       </li>
     </TopBarCrumbs>
   );

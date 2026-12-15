@@ -304,6 +304,50 @@ describe("saving events", () => {
   });
 });
 
+describe("an event the address names", () => {
+  const NY = "America/New_York";
+  const idOf = async (title: string) => (await q<{ id: string }>("select id from public.events where title = $1", [title]))[0]!.id;
+  const named = (week: Awaited<ReturnType<typeof calendarWeek>>) => week.events.filter((e) => e.named).map((e) => e.title);
+
+  it("is on its week though its calendar is hidden, in that calendar's colour, and alone", async () => {
+    const id = await idOf("Call with Ridgeway's CFO");
+    expect(titles(await calendarWeek(today))).not.toContain("Call with Ridgeway's CFO");
+    const week = await calendarWeek(today, "week", { id, at: null });
+    expect(named(week)).toEqual(["Call with Ridgeway's CFO"]);
+    expect(week.events.find((e) => e.id === id)).toMatchObject({ calendar: `member:${sam}`, organizer: { id: sam } });
+    expect(titles(week)).not.toContain("Ridgeway: purchase agreement markup");
+    // His own: on a hidden calendar of his own too.
+    await as(sam, () => actions.setCalendarShown("me", false));
+    expect((await as(sam, () => calendarWeek(today, "week", { id, at: null }))).events.find((e) => e.named)).toMatchObject({ calendar: "me" });
+  });
+
+  it("is a hidden Deadlines calendar's too, as a reminder links to one", async () => {
+    await actions.setCalendarShown("deadlines", false);
+    const id = await idOf("Reply papers due: motion to compel");
+    const week = await calendarWeek(today, "week", { id, at: null });
+    expect(week.events.filter((e) => e.kind === "deadline")).toMatchObject([{ id, calendar: "deadlines", named: true }]);
+  });
+
+  it("is one occurrence of a series, not each of the week's", async () => {
+    const made = await as(sam, () =>
+      actions.createEvent({ kind: "meeting", title: "Sam's daily review", allDay: false, ...timedAt(weekDays(today, 0)[1]!, 17 * 60, 18 * 60, NY), timeZone: NY, recurrence: "FREQ=DAILY" }),
+    );
+    if (!made.ok) throw new Error(made.message);
+    const at = timedAt(weekDays(today, 0)[3]!, 17 * 60, 18 * 60, NY).startsAt;
+    const week = await as(dana, () => calendarWeek(today, "week", { id: made.id, at }));
+    expect(week.events.filter((e) => e.title === "Sam's daily review").map((e) => [e.occurrence, e.named])).toEqual([[at, true]]);
+  });
+
+  it("is nothing when the person can't open it: a walled matter's, or someone's private one", async () => {
+    const walled = await idOf("Ridgeway diligence review");
+    const week = await as(priya, () => calendarWeek(today, "week", { id: walled, at: null }));
+    expect(titles(week)).not.toContain("Ridgeway diligence review");
+    expect(named(week)).toEqual([]);
+    const own = await idOf("Bellhaven: settlement authority");
+    expect(named(await as(dana, () => calendarWeek(today, "week", { id: own, at: null })))).toEqual([]);
+  });
+});
+
 describe("deadlines", () => {
   const NY = "America/New_York";
   const due = (title: string, date: string, extra: Record<string, unknown> = {}) => ({

@@ -1,11 +1,11 @@
 "use client";
 
 import { VIEW, viewsFor, type CalendarView } from "@spector/core";
-import { ChevronDown } from "lucide-react";
-import { Button, Kbd, Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui";
+import { ChevronDown, Printer } from "lucide-react";
+import { Button, Kbd, Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui";
 
-/** The view on screen, and the others a click or a key away, as at Google Calendar's top right. */
-export function ViewMenu({ view, phone, onView }: { view: CalendarView; phone: boolean; onView: (view: CalendarView) => void }) {
+/** The view on screen, the others a click or a key away, as at Google Calendar's top right, and the way to print it. */
+export function ViewMenu({ view, phone, printHref, onView }: { view: CalendarView; phone: boolean; printHref: string; onView: (view: CalendarView) => void }) {
   const listed = viewsFor(phone);
   // A link made on a computer may open a phone on 4 days: the menu still says where it is.
   const views = listed.includes(view) ? listed : [...listed, view];
@@ -28,6 +28,13 @@ export function ViewMenu({ view, phone, onView }: { view: CalendarView; phone: b
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
+        <MenuSeparator />
+        <MenuItem asChild>
+          <a href={printHref} target="_blank" rel="noopener">
+            <Printer aria-hidden />
+            Print or save as PDF
+          </a>
+        </MenuItem>
       </MenuContent>
     </Menu>
   );

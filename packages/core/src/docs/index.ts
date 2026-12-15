@@ -13,6 +13,7 @@ export * from "./outline";
 export * from "./page";
 export * from "./paginate";
 export * from "./recents";
+export * from "./schema";
 export * from "./shortcuts";
 export * from "./styles";
 export * from "./text";

@@ -1,12 +1,12 @@
 "use client";
 
-import { addDays, clockLabel, longDay, timeRange, wallMinutes } from "@spector/core";
+import { clockLabel, longDay, wallMinutes } from "@spector/core";
 import { Lock } from "lucide-react";
 import { Button, Checkbox, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { WeekEvent } from "@/server/calendar/week";
 import { standing, type ItemActions } from "./chips";
-import { dayEntries, entriesOn, type DayEntry, type WeekItems } from "./entries";
+import { dayEntries, dayOf, entriesOn, timeOn, type DayEntry, type WeekItems } from "./entries";
 import { calendarColor } from "./kinds";
 import { DayNumber } from "./week-grid";
 
@@ -18,7 +18,6 @@ import { DayNumber } from "./week-grid";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** "December 16". */
 const monthDay = (day: string) => longDay(day).split(", ")[1]!;
-const daysFrom = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
 export function ScheduleView({
   days,
@@ -93,16 +92,6 @@ const TIME = "text-ink-2 tabular-nums max-md:col-start-2 max-md:text-xs";
 const MARK = "col-start-1 flex self-center max-md:row-start-2 md:col-start-2";
 const TEXT = "min-w-0 max-md:col-start-2 max-md:row-start-2";
 
-/** When an entry is, on one of its days: a call over midnight has an evening and a morning. */
-function timeOn(entry: DayEntry, day: string, timeZone: string): string {
-  if (!entry.timed) return "All day";
-  const { startsAt, endsAt } = entry.timed;
-  const clock = (at: string) => clockLabel(wallMinutes(new Date(at), timeZone));
-  if (entry.endDate === addDays(day, 1)) return entry.startDate === day ? timeRange(startsAt, endsAt, timeZone) : `Until ${clock(endsAt)}`;
-  if (entry.startDate !== day) return "All day";
-  return Date.parse(endsAt) - Date.parse(startsAt) < 86_400_000 ? timeRange(startsAt, endsAt, timeZone) : `From ${clock(startsAt)}`;
-}
-
 function Line({ entry, day, timeZone, ...on }: ItemActions & { entry: DayEntry; day: string; timeZone: string }) {
   if (entry.type === "task") {
     const { task } = entry;
@@ -142,7 +131,7 @@ function Line({ entry, day, timeZone, ...on }: ItemActions & { entry: DayEntry; 
   }
   const { event } = entry;
   const { done, declined, unanswered, Icon, said, data } = standing(event);
-  const count = daysFrom(entry.startDate, entry.endDate);
+  const { n, of } = dayOf(entry, day);
   const about = aboutOf(event);
   return (
     <button
@@ -160,7 +149,7 @@ function Line({ entry, day, timeZone, ...on }: ItemActions & { entry: DayEntry; 
       <span className={TEXT}>
         <span className={cn("font-medium text-ink", (done || declined) && "text-ink-2 line-through")}>
           {event.title}
-          {count > 1 && !(entry.timed && count === 2) ? ` (day ${daysFrom(entry.startDate, day) + 1} of ${count})` : ""}
+          {of > 1 ? ` (day ${n} of ${of})` : ""}
         </span>
         <span className="sr-only">{said}</span>
         {event.visibility === "private" ? <Lock aria-hidden className="ml-1 inline size-3 text-muted" /> : null}

@@ -5,6 +5,8 @@ import {
   CALENDAR_WEEK_START,
   calendarHref,
   MAX_GUESTS,
+  ownDays,
+  printHref,
   shiftView,
   timedAt,
   VIEW,
@@ -16,7 +18,7 @@ import {
   type CalendarView as View,
   type GuestResponse,
 } from "@spector/core";
-import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
@@ -41,6 +43,7 @@ import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { ProductLogo } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
+import { scrollWithin } from "@/lib/scroll-within";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import type { BusyBlock, CalendarEntry, CalendarWeek, Named, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { CalendarList, type ListActions, type MeetWithList } from "./calendar-list";
@@ -54,6 +57,7 @@ import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
 import { ScheduleView } from "./schedule-view";
+import { typeAhead } from "./type-ahead";
 import { ViewMenu } from "./view-menu";
 import { WeekGrid } from "./week-grid";
 import { WorkingHoursDialog } from "./working-hours";
@@ -81,6 +85,8 @@ type EventPatch =
 const ANSWERED: Record<GuestResponse, string> = { yes: "Answered Yes", no: "Answered No", maybe: "Answered Maybe", needs_action: "Answer cleared" };
 
 const NO_TICKS: Record<string, boolean> = {};
+
+const SEARCH = "/calendar/search";
 
 const TYPING = "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']";
 
@@ -161,10 +167,23 @@ export function CalendarView({
     [meeting, router, shownDate, shownView, timeZone, today],
   );
 
+  // What's typed before the field is on screen goes into it, not to the calendar's keys.
+  const openSearch = useCallback(() => {
+    typeAhead();
+    router.push(SEARCH);
+  }, [router]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.target as HTMLElement | null)?.closest?.(TYPING)) return;
+      // The shell hears / too, for a chat's composer, and may have heard it first.
+      if (e.key === "/") {
+        e.preventDefault();
+        openSearch();
+        return;
+      }
+      if (e.defaultPrevented) return;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const other = viewsFor(phone).find((v) => VIEW[v].key === key);
       if (key === "t") go({ date: today });
@@ -179,7 +198,7 @@ export function CalendarView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [at.view, create, go, phone, step, today]);
+  }, [at.view, create, go, openSearch, phone, step, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -267,7 +286,10 @@ export function CalendarView({
         </h2>
         {moving ? <Spinner aria-label="Loading" className="size-4 text-muted" /> : null}
         <div className="ml-auto flex items-center gap-1">
-          <ViewMenu view={at.view} phone={phone} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
+          <IconButton label="Search the calendar" shortcut="/" size="sm" onClick={openSearch}>
+            <Search />
+          </IconButton>
+          <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
           <div className="md:hidden">
             <Sheet
               open={sheet}
@@ -346,11 +368,6 @@ function OnScreen({ view, date, now, onPickDay, onPickMonth, onNext, ...grid }: 
   if (view === "year") return <YearView {...grid} date={date} weekStart={CALENDAR_WEEK_START} onPickDay={onPickDay} onPickMonth={onPickMonth} />;
   if (view === "schedule") return <ScheduleView {...grid} onPickDay={onPickDay} onNext={onNext} />;
   return <WeekGrid {...grid} now={now} onPickDay={onPickDay} />;
-}
-
-/** The days that are the view's own: a month's without its neighbours'. */
-function ownDays(view: View, date: string, days: string[]): string[] {
-  return view === "month" ? days.filter((d) => d.startsWith(date.slice(0, 7))) : days;
 }
 
 /** The list with the changes still on their way applied, so a tick or a colour shows at once. */
@@ -442,10 +459,12 @@ function GridFrom({
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
   const [, startEdit] = useTransition();
   const [question, ask] = useRecurringChoice();
-  // The event the address names opens its card once, when its block is on the week (a hidden calendar's isn't). An
+  // The event the address names opens its card once, when its block is on the week, on a hidden calendar or not. An
   // occurrence is named by its series and its key, and is found changed on its own too.
   const opened = useRef<string | null>(null);
   const named = openEvent && `${openEvent}@${openAt ?? ""}`;
+  // Next keeps this page while search is open, so the same result opened again is asked for again.
+  useEffect(() => () => void (opened.current = null), []);
   useEffect(() => {
     if (!openEvent || !named || opened.current === named || !data || !sameDays(data.days, days)) return;
     // Once the grid has drawn, so the card has its block to open beside.
@@ -454,6 +473,7 @@ function GridFrom({
       const from = event && blockOf(eventKey(event));
       if (!event || !from) return;
       opened.current = named;
+      scrollWithin(from, { block: "nearest" });
       setCard({ type: "event", event, from });
     }, 0);
     return () => window.clearTimeout(timer);
@@ -467,7 +487,7 @@ function GridFrom({
   const items = current
     ? {
         events: patched(
-          data.events.filter((e) => shown(e.calendar)),
+          data.events.filter((e) => e.named || shown(e.calendar)),
           edits,
           viewerId,
         ),

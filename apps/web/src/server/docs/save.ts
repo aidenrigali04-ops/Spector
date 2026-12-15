@@ -1,12 +1,13 @@
 import "server-only";
-import { bodyText, type DocJSON } from "@spector/core/docs";
+import { bodyText, DOC_SCHEMA, type DocJSON } from "@spector/core/docs";
 import { z } from "zod";
 import { call, tryAsMember } from "@/server/sql";
 
 /*
  * Saving a document's text, as the signed-in person: what the editor's saves go through (the route handler at
  * /api/docs/[id]/save). The database decides who may, behind the matter walls; a save names the revision it read,
- * so it never lands on newer text.
+ * so it never lands on newer text. A tab left open on an older build would leave out what that build doesn't know
+ * (DOC_SCHEMA), so its saves are refused.
  */
 
 /** A document's text is ProseMirror JSON; past this many characters it's refused rather than half saved. */
@@ -15,6 +16,8 @@ export const MAX_CONTENT = 5_000_000;
 const UUID = z.uuid();
 
 const Save = z.object({
+  /** The document schema its build knows (DOC_SCHEMA); the builds from before it was sent leave it out. */
+  schema: z.number().int().min(0).default(0),
   revision: z.number().int().min(0),
   /** Names this save, so an editor that never heard back can tell its own save from someone else's. */
   attempt: z.uuid(),
@@ -49,6 +52,8 @@ export type SaveResult =
   | { locked: LockedSave }
   /** Refused: the document went to the trash since it was opened. */
   | { removed: true }
+  /** Refused: it comes from a tab on an older build, which would leave out what that build doesn't know. */
+  | { outdated: true }
   | { error: "missing" | "invalid" | "too_large" | "failed" };
 
 /** A refusal's detail line: JSON, as the database sends it, or null. */
@@ -74,10 +79,17 @@ function lockedDetail(detail: string | undefined): LockedSave {
   return known.success ? known.data : { holder_name: null };
 }
 
+/** No document is ever at this revision: a save that names it writes nothing, and hears how the document stands. */
+const NO_REVISION = -1;
+
 /**
  * Saves a document's text, with its plain text for search, if it's still at the revision the editor read. `input`
- * is the request as sent: { revision, attempt, content }. A document behind a wall is missing, as one that isn't
- * there is.
+ * is the request as sent: { schema, revision, attempt, content }. A document behind a wall is missing, as one that
+ * isn't there is.
+ *
+ * A save from an older build writes nothing. It hears what any save would (missing, in the trash, someone else
+ * editing, someone saved since: that tab then says to copy what was typed), and otherwise that it's outdated: the
+ * document is still at the revision it read, so what it typed can be offered back after a reload.
  */
 export async function saveDocumentText(
   id: string,
@@ -87,20 +99,23 @@ export async function saveDocumentText(
 ): Promise<SaveResult> {
   const parsed = Save.safeParse(input);
   if (!UUID.safeParse(id).success || !parsed.success) return { error: "invalid" };
-  const json = JSON.stringify(parsed.data.content);
-  if (json.length > MAX_CONTENT) return { error: "too_large" };
   const { revision, attempt } = parsed.data;
-  const content = parsed.data.content as DocJSON;
+  const outdated = parsed.data.schema < DOC_SCHEMA;
+  const content = outdated ? { type: "doc" } : (parsed.data.content as DocJSON);
+  const json = JSON.stringify(content);
+  if (json.length > MAX_CONTENT) return { error: "too_large" };
   const { data, error } = await tryAsMember(member.userId, (q) =>
     call<number>(
       q,
       "public.document_save(doc => $1, expected_revision => $2, content => $3::jsonb, body_text => $4, attempt => $5)",
-      [id, revision, json, bodyText(content), attempt],
+      [id, outdated ? NO_REVISION : revision, json, bodyText(content), attempt],
     ),
   );
   if (!error) return { revision: data };
-  if (error.code === "P0001" && error.message === "stale")
-    return { stale: staleDetail(error.detail) };
+  if (error.code === "P0001" && error.message === "stale") {
+    const stale = staleDetail(error.detail);
+    return outdated && stale.revision === revision ? { outdated: true } : { stale };
+  }
   if (error.code === "P0001" && error.message === "locked")
     return { locked: lockedDetail(error.detail) };
   if (error.code === "P0001" && error.message === "removed") return { removed: true };

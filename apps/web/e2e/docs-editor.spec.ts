@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { DOC_SCHEMA } from "@spector/core/docs";
 import {
   AUTH_STATE,
   BELLHAVEN,
@@ -368,7 +369,7 @@ test.describe("the document editor, as Dana Okafor", () => {
     expect(JSON.stringify(long).length).toBeGreaterThan(2_000_000);
     const save = (revision: number, headers: Record<string, string> = {}) =>
       page.request.post(`/api/docs/${id}/save`, {
-        data: { revision, attempt: crypto.randomUUID(), content: long },
+        data: { schema: DOC_SCHEMA, revision, attempt: crypto.randomUUID(), content: long },
         headers,
       });
 

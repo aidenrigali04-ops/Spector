@@ -10,6 +10,7 @@ import {
   type LocalDb,
   type MemberRow,
 } from "@spector/db";
+import { DOC_SCHEMA } from "@spector/core/docs";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
@@ -79,7 +80,7 @@ const save = async (id: string, revision: number, content: unknown) => {
   const res = await SAVE(
     new (await import("next/server")).NextRequest(`${ORIGIN}/api/docs/${id}/save`, {
       method: "POST",
-      body: JSON.stringify({ revision, attempt: randomUUID(), content }),
+      body: JSON.stringify({ schema: DOC_SCHEMA, revision, attempt: randomUUID(), content }),
       headers: { "content-type": "application/json", origin: ORIGIN },
     }),
     { params: Promise.resolve({ id }) } as never,

@@ -154,6 +154,21 @@ describe("the keys", () => {
   });
 });
 
+describe("printing", () => {
+  it("is in the view menu, and opens the view and the days on screen in a new tab", async () => {
+    await render("month", { date: "2027-01-20" });
+    const trigger = labelled("View: Month");
+    await act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await tick();
+    });
+    const print = [...document.querySelectorAll<HTMLAnchorElement>("[role='menuitem']")].find((a) => a.textContent === "Print or save as PDF")!;
+    expect(print.getAttribute("href")).toBe("/calendar/print?view=month&date=2027-01-20");
+    expect(print.target).toBe("_blank");
+  });
+});
+
 describe("Day, 3 days and 4 days", () => {
   it.each<[View, string, string[], string]>([
     ["day", "December 16, 2026", ["2026-12-16"], "Next day"],

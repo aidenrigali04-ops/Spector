@@ -1,3 +1,5 @@
+import { calendarHref, type CalendarView } from "@spector/core";
+
 /*
  * An event on the week as one block: a repeating event's occurrences share their series' id, so each is told apart
  * by its key, the occurrence's original start (M2, Slice 4b).
@@ -11,6 +13,20 @@ export function eventKey(e: { id: string; occurrence: string | null }): string {
 /** The editor's address for an event: an occurrence of a series is named by its key; a changed one has its own id. */
 export function editHref(e: { id: string; seriesId: string | null; occurrence: string | null }): string {
   return e.seriesId === e.id && e.occurrence ? `/calendar/event/${e.id}?at=${encodeURIComponent(e.occurrence)}` : `/calendar/event/${e.id}`;
+}
+
+/**
+ * The calendar on an event's day with its card open, as a deadline's reminder links it: on the view the calendar opens
+ * on (`home`), where every event has a block of its own.
+ */
+export function cardHref(
+  e: { id: string; seriesId: string | null; occurrence: string | null },
+  date: string,
+  { today, home }: { today: string; home: CalendarView },
+): string {
+  const href = calendarHref({ view: home, date }, { today, home });
+  const at = e.seriesId === e.id && e.occurrence ? `&at=${encodeURIComponent(e.occurrence)}` : "";
+  return `${href}${href.includes("?") ? "&" : "?"}event=${e.id}${at}`;
 }
 
 /** An event's block on the calendar, when it's drawn. */

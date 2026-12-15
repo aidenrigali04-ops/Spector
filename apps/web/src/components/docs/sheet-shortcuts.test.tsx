@@ -82,6 +82,7 @@ describe("the Documents group of the shortcuts sheet", () => {
       "Board",
       "Agreement",
       "Calendar",
+      "Calendar search",
     ]);
     for (const path of ["/docs", "/docs/trash", "/docs/a/b", "/clients", "/"])
       expect(
