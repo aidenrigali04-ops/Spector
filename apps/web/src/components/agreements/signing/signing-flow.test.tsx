@@ -13,13 +13,29 @@ import type { SigningView } from "@/server/agreements/signing";
  */
 
 const finishSigning = vi.hoisted(() => vi.fn());
+const declineSigning = vi.hoisted(() => vi.fn());
 const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }));
 vi.mock("@/app/(paper)/(sign)/sign/[token]/actions", () => ({
   finishSigning,
-  declineSigning: vi.fn(),
+  declineSigning,
   signingPageOpened: vi.fn(async () => {}),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
+// As Next's own does within the app: it asks `onNavigate` first, and goes unless that stopped it.
+vi.mock("next/link", () => ({
+  default: ({ href, onNavigate, ...rest }: React.ComponentProps<"a"> & { href: string; onNavigate?: (e: { preventDefault: () => void }) => void }) => (
+    <a
+      href={href}
+      onClick={(e) => {
+        e.preventDefault();
+        let stopped = false;
+        onNavigate?.({ preventDefault: () => (stopped = true) });
+        if (!stopped) router.push(href);
+      }}
+      {...rest}
+    />
+  ),
+}));
 
 const { SigningPage } = await import("./signing-page");
 
@@ -71,6 +87,7 @@ beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 beforeEach(() => {
+  declineSigning.mockReset();
   finishSigning.mockReset();
   finishSigning.mockResolvedValue({ ok: true, data: { status: "sent", opened: 0 } });
   for (const f of Object.values(router)) f.mockReset();
@@ -196,6 +213,93 @@ describe("signing, one step at a time", () => {
     expect(document.querySelector<HTMLInputElement>('input[aria-label="Company, required"]')!.value).toBe("Acme Inc.");
   });
 
+  it("keeps everything when the connection is lost, and says to try again", async () => {
+    render(view({ agreement: { content: markupToDoc("[[checkbox!:client:I agree]]") } }));
+    await tick(panel());
+    await press(button("Start signing"));
+    await tick(host.querySelector("article")!);
+    finishSigning.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await press(button("Finish signing"));
+    expect(panel().querySelector('[role="alert"]')!.textContent).toBe(
+      "Not signed yet. That didn't go through. Check your connection and try again: what you filled in is still here.",
+    );
+    expect(router.refresh).not.toHaveBeenCalled();
+    await press(button("Finish signing"));
+    expect(finishSigning).toHaveBeenLastCalledWith(TOKEN, { "checkbox-client-1": "true" }, true);
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each(["locked", "closed", "done", "not_turn", "not_found"])("reads the page again when the agreement has moved on (%s)", async (error) => {
+    finishSigning.mockResolvedValue({ ok: false, error, message: "It moved on." });
+    render(view({ agreement: { content: markupToDoc("[[checkbox:client:Reviewed]]") } }));
+    await tick(panel());
+    await press(button("Start signing"));
+    await press(button("Finish signing"));
+    expect(router.refresh).toHaveBeenCalledOnce();
+    expect(panel().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("signs once, however fast the button is pressed", async () => {
+    let answer!: (r: unknown) => void;
+    finishSigning.mockReturnValue(new Promise((r) => (answer = r)));
+    render(view({ agreement: { content: markupToDoc("[[checkbox:client:Reviewed]]") } }));
+    await tick(panel());
+    await press(button("Start signing"));
+    // Nothing here is required, so nothing claims to be filled in.
+    expect(panel().querySelector('[aria-live="polite"]')!.textContent).toBe("Nothing else is required. Finish signing when you're ready.");
+    const finish = button("Finish signing")!;
+    await act(async () => {
+      finish.click();
+      finish.click();
+    });
+    await act(async () => answer({ ok: true, data: { status: "sent", opened: 0 } }));
+    expect(finishSigning).toHaveBeenCalledOnce();
+  });
+
+  it("tells them it's signed, and moves the keyboard there, once the page comes back", async () => {
+    render(view({ agreement: { content: markupToDoc("[[checkbox:client:Reviewed]]") } }));
+    await tick(panel());
+    await press(button("Start signing"));
+    await press(button("Finish signing"));
+    const signed = view({ me: { status: "signed", turn: false }, recipients: [party({ status: "signed" }), rachel] });
+    act(() =>
+      root!.render(
+        <TooltipProvider>
+          <SigningPage token={TOKEN} view={signed} />
+        </TooltipProvider>,
+      ),
+    );
+    const title = panel().querySelector("h2")!;
+    expect(panel().querySelector('[aria-live="polite"]')!.textContent).toBe(title.textContent);
+    expect(document.activeElement).toBe(title);
+  });
+
+  it("asks before going back to the agreement in Spector, once something is filled in", async () => {
+    render(view(), "/agreements/ag-1");
+    await tick(panel());
+    await press(button("Start signing"));
+    await press(button("Add your initials"));
+    await press(button("Adopt and initial"));
+    const link = [...host.querySelectorAll("a")].find((l) => l.textContent?.includes("Back to the agreement"))!;
+    await press(link);
+    expect(dialog()!.textContent).toContain("Leave without signing?");
+    await press(button("Keep signing"));
+    expect(dialog()).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+    await press(link);
+    await press(button("Leave"));
+    expect(router.push).toHaveBeenCalledWith("/agreements/ag-1");
+  });
+
+  it("folds a long message on a phone, and folds it back", async () => {
+    render(view({ agreement: { message: "Please read the whole of this before you sign it. ".repeat(6) } }));
+    const more = button("Show the whole message")!;
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    await press(more);
+    await press(button("Show less"));
+    expect(button("Show the whole message")).toBeDefined();
+  });
+
   it("asks before leaving only once something is filled in", async () => {
     render(view());
     const leaving = () => {
@@ -247,6 +351,17 @@ describe("agreeing to sign electronically", () => {
     await press(button("Start signing", dialog()!));
     expect(dialog()).toBeNull();
     expect(document.activeElement?.id).toBe("sign-field-initials-client-1");
+  });
+
+  it("stops pointing at the box once the phone's dialog is closed", async () => {
+    screen(390);
+    render(view());
+    await press(button("Start signing"));
+    await press(button("Start signing", dialog()!));
+    await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(panel().textContent).not.toContain("Tick the box above to agree first.");
   });
 
   it("starts from their own signature box too", async () => {
@@ -304,7 +419,7 @@ describe("when there's nothing for them to do", () => {
   });
 
   it.each<[SigningView["agreement"]["status"], string, string]>([
-    ["declined", "This agreement was declined", "Bo Reyes declined it. There's nothing to sign. Rachel Lee has been told; ask them what happens next."],
+    ["declined", "This agreement was declined", "Bo Reyes declined it. There's nothing to sign. Ask Rachel Lee what happens next."],
     ["voided", "This agreement was withdrawn", "Hale & Ortiz LLP withdrew it. There's nothing to sign. If you have a question, ask Rachel Lee."],
     ["expired", "This agreement has expired", "Ask Rachel Lee to send it again."],
   ])("says why and who to ask when it's %s", (status, title, said) => {
@@ -313,6 +428,42 @@ describe("when there's nothing for them to do", () => {
     expect(standing()).toContain(said);
     expect(button("Start signing")).toBeUndefined();
     expect(button("Decline to sign")).toBeUndefined();
+  });
+
+  it.each<[SigningView["agreement"]["status"], string]>([
+    ["declined", "Bo Reyes declined it. Why is on its page. Revert it to a draft on its page to change it and send it again."],
+    ["voided", "Hale & Ortiz LLP withdrew it. There's nothing to sign."],
+    ["expired", "Revert it to a draft on its page to send it again."],
+  ])("tells the firm's own what they can do when it's %s, and never to ask themselves", (status, said) => {
+    render(view({ agreement: { status }, recipients: [party({}), party({ id: "r-bo", name: "Bo Reyes", status: status === "declined" ? "declined" : "sent" })] }), "/agreements/ag-1");
+    expect(standing()).toContain(said);
+    expect(standing()).not.toMatch(/ask Rachel Lee/i);
+  });
+
+  it("says the firm can see they declined, and why, and claims no message was sent", async () => {
+    render(view({ agreement: { status: "declined" }, me: { status: "declined" }, recipients: [party({ status: "declined" })] }));
+    expect(standing()).toContain("Hale & Ortiz LLP can see that you did, and why. If you change your mind, ask Rachel Lee to send it again.");
+  });
+
+  it("declines with the reason, and keeps the reason when it doesn't go through", async () => {
+    render(view());
+    await press(button("Decline to sign"));
+    expect(dialog()!.textContent).toContain("Hale & Ortiz LLP sees that you declined, and why.");
+    const why = dialog()!.querySelector("textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(why, "The retainer is too high.");
+      why.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const send = () => [...dialog()!.querySelectorAll("button")].find((b) => /^Decline/.test(b.textContent!.trim()))!;
+    declineSigning.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await press(send());
+    expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain("That didn't go through.");
+    expect(dialog()!.querySelector("textarea")!.value).toBe("The retainer is too high.");
+    // Signed in another tab meanwhile: the page is read again and says so.
+    declineSigning.mockResolvedValueOnce({ ok: false, error: "closed", message: "It's closed." });
+    await press(send());
+    expect(dialog()).toBeNull();
+    expect(router.refresh).toHaveBeenCalledOnce();
   });
 
   it("offers a copy to keep once everyone has signed", async () => {

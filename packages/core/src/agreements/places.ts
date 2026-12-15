@@ -10,32 +10,38 @@ const LABEL_LENGTH = 40;
 
 const isBold = (n: PMNode) => (n.marks ?? []).some((m) => m.type === "bold");
 
-/** What a block reads as, its fields left out, and its bold text too when asked (a bold line alone is a label). */
-function wordsOf(block: PMNode, values: VariableValues, { bold = true } = {}): string {
-  let out = "";
-  for (const n of walk(block)) {
-    if (n.type === "agreementField") continue;
-    if (n.type === "text" && (bold || !isBold(n))) out += n.text ?? "";
-    else if (n.type === "agreementVariable") out += values[String(n.attrs?.key ?? "")] ?? "";
-    else if (n.type === "hardBreak") out += " ";
-  }
-  return out.replace(/\s+/g, " ").trim();
-}
+const spaced = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** A paragraph that opens with its own heading in bold ("2. Fees. Our hourly rate is …"), as many letters are set. */
-function boldLead(block: PMNode): string | null {
+/** What an inline piece reads as: its text, or the value a variable stands for. A field reads as nothing. */
+const reads = (n: PMNode, values: VariableValues): string =>
+  n.type === "text" ? (n.text ?? "") : n.type === "agreementVariable" ? (values[String(n.attrs?.key ?? "")] ?? "") : n.type === "hardBreak" ? " " : "";
+
+/** What a block reads as, its fields left out. */
+const wordsOf = (block: PMNode, values: VariableValues) => spaced([...walk(block)].map((n) => reads(n, values)).join(""));
+
+/**
+ * What a block says in its own plain words: a line of bold, or of nothing but variables, is a label over a signature
+ * however long the firm's name or address is.
+ */
+const plainWordsOf = (block: PMNode) => spaced([...walk(block)].map((n) => (n.type === "text" && !isBold(n) ? (n.text ?? "") : "")).join(""));
+
+/**
+ * A paragraph that opens with its own heading in bold, as many letters are set: "2. Fees. Our hourly rate is …". A
+ * numbered one always is. Without a number, only in an agreement with no headings of its own, closed with a full
+ * stop or colon before a sentence begins ("Fees. Our hourly…", never "Acme Inc. (the Client) …").
+ */
+function boldLead(block: PMNode, values: VariableValues, headed: boolean): string | null {
   if (block.type !== "paragraph") return null;
-  let lead = "";
-  let after = false;
-  for (const n of block.content ?? []) {
-    if (n.type === "text" && isBold(n) && !after) lead += n.text ?? "";
-    else if (lead && n.type === "text" && (n.text ?? "").trim()) {
-      after = true;
-      break;
-    } else if (!lead) return null;
-  }
-  const words = lead.replace(/\s+/g, " ").trim().replace(/[.:]$/, "");
-  return after && words && words.length <= 80 ? words : null;
+  const inline = block.content ?? [];
+  const isLead = (n: PMNode, i: number) => (n.type === "text" && isBold(n)) || (n.type === "agreementVariable" && i > 0);
+  const end = inline.findIndex((n, i) => !isLead(n, i));
+  if (end <= 0) return null;
+  const lead = spaced(inline.slice(0, end).map((n) => reads(n, values)).join(""));
+  const after = spaced(inline.slice(end).map((n) => reads(n, values)).join(""));
+  if (!after || !lead || lead.length > 80) return null;
+  const numbered = /^(§|section\s|article\s)?\s*\d+[.)]?\s*\S/i.test(lead);
+  const titled = !headed && /[.:]$/.test(lead) && /^[“"]?[A-Z]/.test(after);
+  return numbered || titled ? lead.replace(/[.:]$/, "") : null;
 }
 
 /**
@@ -47,15 +53,16 @@ export function fieldPlaces(doc: PMDoc, values: VariableValues = {}): Record<str
   const blocks = doc.content;
   let lastWords = -1;
   blocks.forEach((b, i) => {
-    if (b.type === "heading" || wordsOf(b, values, { bold: false }).length > LABEL_LENGTH) lastWords = i;
+    if (b.type === "heading" || plainWordsOf(b).length > LABEL_LENGTH) lastWords = i;
   });
+  const headed = blocks.some((b, i) => b.type === "heading" && i > 0);
 
   const out: Record<string, string | null> = {};
   let section: string | null = null;
   blocks.forEach((b, i) => {
     // The first heading is the agreement's title: everything comes under it.
     if (b.type === "heading" && i > 0) section = wordsOf(b, values) || section;
-    else section = boldLead(b) ?? section;
+    else section = boldLead(b, values, headed) ?? section;
     for (const n of walk(b)) {
       if (n.type !== "agreementField" || typeof n.attrs?.id !== "string") continue;
       out[n.attrs.id] = lastWords >= 0 && i > lastWords ? AT_THE_END : section;

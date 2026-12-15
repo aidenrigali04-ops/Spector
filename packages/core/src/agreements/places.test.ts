@@ -48,6 +48,27 @@ describe("where a field sits", () => {
     expect(places("[[signature:client]]")).toEqual([null]);
   });
 
+  it("knows the signature block by its labels, however long the firm's name or address is", () => {
+    const values = { "Firm.Name": "Law Offices of Katherine Montgomery & Associates, PLLC", "Firm.Address": "1200 Third Avenue, Suite 1400, Seattle, Washington 98101" };
+    expect(
+      places(
+        ["# Letter", "## Ending the engagement", "Either of us may end this engagement in writing at any time.", "[[signature:client]]", "**{{Firm.Name}}**", "{{Firm.Address}}", "[[signature:firm]]"].join("\n\n"),
+        values,
+      ),
+    ).toEqual(["At the end", "At the end"]);
+  });
+
+  it("takes a bold opening for a section only when it is one", () => {
+    const after = "Our hourly rate is $450, and you agree to a retainer of $15,000. [[initials:client]]";
+    const end = "We bill monthly, and invoices are due within 30 days of their date.";
+    const under = (lead: string, headings = "") => places(`# Letter\n\n${headings}${lead} ${after}\n\n${end}`, { "Client.Name": "Acme" });
+    expect(under("**2. Work for {{Client.Name}}.**")).toEqual(["2. Work for Acme"]);
+    expect(under("**Fees.**")).toEqual(["Fees"]);
+    // A name, an aside, or a note under a real heading isn't the section's name.
+    expect(under("**Acme Inc.** (the Client) engages the Firm.")).toEqual([null]);
+    expect(under("**Please read this.**", "## Rates\n\n")).toEqual(["Rates"]);
+  });
+
   it("finds a field in a list", () => {
     expect(places("# Letter\n\n## Options\n\n- Monthly billing [[checkbox:client:Monthly]]\n- Quarterly billing\n\n## Ending\n\nEither of us may end this in writing at any time.")).toEqual(["Options"]);
   });

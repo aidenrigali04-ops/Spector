@@ -4,6 +4,7 @@ import { stampText } from "@spector/core/agreements";
 import { clsx } from "clsx";
 import { Check, ChevronLeft, Clock, Printer, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import type { SigningView } from "@/server/agreements/signing";
 import { Button } from "../../ui";
 import { firstName, PANEL_BUTTON } from "./signing-panel";
@@ -24,6 +25,8 @@ export function standingOf(view: SigningView, inSpector: boolean): Standing | nu
   const { agreement: a, firm, me, host } = view;
   const tz = firm.timezone;
   const sender = view.sender ?? firm.name;
+  // The firm's own aren't sent to ask each other (or themselves): the way on is in Spector.
+  const again = "Revert it to a draft on its page";
   const parties = view.recipients.filter((r) => r.role === "signer" || r.role === "approver");
   const isDone = (status: string) => status === "signed" || status === "approved";
 
@@ -38,22 +41,31 @@ export function standingOf(view: SigningView, inSpector: boolean): Standing | nu
   }
   if (a.status === "declined") {
     const who = view.recipients.find((r) => r.status === "declined");
+    const by = who ? `${who.name} declined it.` : "It was declined.";
     if (who?.id === me.id)
-      return { tone: "warn", title: "You declined this agreement", said: `${sender} has been told, with your reason. If you change your mind, ask them to send it again.` };
+      return {
+        tone: "warn",
+        title: "You declined this agreement",
+        said: `${firm.name} can see that you did, and why. ${inSpector ? `${again} if it should go out again.` : `If you change your mind, ask ${sender} to send it again.`}`,
+      };
     return {
       tone: "warn",
       title: "This agreement was declined",
-      said: `${who ? `${who.name} declined it.` : "It was declined."} There's nothing to sign. ${sender} has been told; ask them what happens next.`,
+      said: inSpector ? `${by} Why is on its page. ${again} to change it and send it again.` : `${by} There's nothing to sign. Ask ${sender} what happens next.`,
     };
   }
   if (a.status === "expired")
     return {
       tone: "warn",
       title: "This agreement has expired",
-      said: `It was open until ${a.expires_at ? stampText(a.expires_at, tz) : "its end date"}. Ask ${sender} to send it again.`,
+      said: `It was open until ${a.expires_at ? stampText(a.expires_at, tz) : "its end date"}. ${inSpector ? `${again} to send it again.` : `Ask ${sender} to send it again.`}`,
     };
   if (a.status === "voided")
-    return { tone: "warn", title: "This agreement was withdrawn", said: `${firm.name} withdrew it. There's nothing to sign. If you have a question, ask ${sender}.` };
+    return {
+      tone: "warn",
+      title: "This agreement was withdrawn",
+      said: `${firm.name} withdrew it. There's nothing to sign.${inSpector ? "" : ` If you have a question, ask ${sender}.`}`,
+    };
   if (isDone(me.status)) {
     const done = parties.filter((r) => isDone(r.status)).length;
     const copy = inSpector
@@ -89,9 +101,25 @@ const TONE = {
 } as const;
 
 /** The panel's one thing to do here: back to Spector for someone at the firm, else a copy to keep. */
-export function StandingPanel({ view, standing, back }: { view: SigningView; standing: Standing; back: string | null }) {
+export function StandingPanel({
+  view,
+  standing,
+  back,
+  arrived,
+}: {
+  view: SigningView;
+  standing: Standing;
+  back: string | null;
+  /** They were signing a moment ago: the button they pressed is gone, so the keyboard goes to what came of it. */
+  arrived: boolean;
+}) {
   const { icon: Icon, className } = TONE[standing.tone];
   const host = view.host;
+  const title = useRef<HTMLHeadingElement>(null);
+  const start = useRef(arrived);
+  useEffect(() => {
+    if (start.current) title.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <section aria-label="Where this agreement stands" className="flex flex-col gap-3">
       <div className="flex gap-3 lg:flex-col">
@@ -99,7 +127,9 @@ export function StandingPanel({ view, standing, back }: { view: SigningView; sta
           <Icon className="size-4.5" />
         </span>
         <div className="min-w-0">
-          <h2 className="text-base font-semibold text-ink">{standing.title}</h2>
+          <h2 ref={title} tabIndex={-1} className="text-base font-semibold text-ink outline-none">
+            {standing.title}
+          </h2>
           <p className="mt-1 text-sm leading-relaxed text-ink-2">{standing.said}</p>
         </div>
       </div>

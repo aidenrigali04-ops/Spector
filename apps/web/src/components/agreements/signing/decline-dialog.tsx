@@ -11,17 +11,15 @@ export function DeclineDialog({ token, firm, onClose }: { token: string; firm: s
   const [busy, start] = useTransition();
   const submit = () =>
     start(async () => {
-      const r = await declineSigning(token, reason);
-      if (!r.ok) {
-        // The access code entered here has run out: closing refreshes the page, which asks for it again.
-        if (r.error === "locked") {
-          onClose(true);
-          return;
-        }
-        setError(r.message);
-        return;
+      try {
+        const r = await declineSigning(token, reason);
+        // Declined, or it's moved on since (signed in another tab, withdrawn, the access code ran out): closing reads
+        // the page again, which says where it stands.
+        if (r.ok || r.error === "locked" || r.error === "closed" || r.error === "not_found") onClose(true);
+        else setError(r.message);
+      } catch {
+        setError("That didn't go through. Check your connection and try again.");
       }
-      onClose(true);
     });
   return (
     <Dialog
@@ -30,7 +28,7 @@ export function DeclineDialog({ token, firm, onClose }: { token: string; firm: s
         if (!o && !busy) onClose(false);
       }}
       title="Decline to sign"
-      description={`${firm} is told, with your reason. Nobody else can sign it after you decline.`}
+      description={`${firm} sees that you declined, and why. Nobody else can sign it after that.`}
       footer={
         <>
           <Button variant="ghost" className="max-lg:min-h-11" onClick={() => onClose(false)} disabled={busy}>
@@ -46,7 +44,11 @@ export function DeclineDialog({ token, firm, onClose }: { token: string; firm: s
         Why are you declining?
         <Textarea value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} autoFocus invalid={!!error} className="max-lg:text-[16px]" />
       </label>
-      {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
     </Dialog>
   );
 }

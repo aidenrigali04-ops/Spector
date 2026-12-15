@@ -48,6 +48,9 @@ function useToday(timeZone: string): string | null {
   );
 }
 
+/** Answers that mean the agreement has moved on since the page was read: the page is read again, and says how. */
+const MOVED_ON = new Set(["locked", "closed", "done", "not_turn", "not_found"]);
+
 const matches = (query: string) => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(query).matches : null);
 
 /**
@@ -85,6 +88,8 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
   const [declining, setDeclining] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [finishing, startFinish] = useTransition();
+  const sending = useRef(false);
+  const [leaving, setLeaving] = useState(false);
   const panelBox = useRef<HTMLButtonElement>(null);
   const dialogBox = useRef<HTMLButtonElement>(null);
   const action = useRef<HTMLButtonElement>(null);
@@ -131,21 +136,23 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
   };
 
   const finish = () => {
+    // A second Enter before the button has drawn itself as busy.
+    if (sending.current) return;
+    sending.current = true;
     setError(null);
     startFinish(async () => {
-      const r = await finishSigning(token, values, consent);
-      if (!r.ok) {
-        // The access code entered here has run out (or was changed): the page asks for it again (and what was filled
-        // in is filled again after).
-        if (r.error === "locked") {
-          router.refresh();
-          return;
-        }
-        setError(r.message);
-        return;
+      try {
+        const r = await finishSigning(token, values, consent);
+        if (r.ok && back) router.push(`${back}?signed=1`);
+        // Signed here or in another tab, withdrawn, expired, or the access code ran out: the page read again says so.
+        else if (r.ok || MOVED_ON.has(r.error)) router.refresh();
+        else setError(r.message);
+      } catch {
+        // No connection, or Spector was updated under the open page. Nothing they filled in is lost.
+        setError("That didn't go through. Check your connection and try again: what you filled in is still here.");
+      } finally {
+        sending.current = false;
       }
-      if (back) router.push(`${back}?signed=1`);
-      else router.refresh();
     });
   };
 
@@ -349,7 +356,13 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
   };
 
   const standing = standingOf(view, back !== null);
-  const said = !canAct ? "" : next && started ? `${filled} of ${required.length} done. Next: ${fieldName(next)}.` : started ? "Everything is filled in. Finish signing when you're ready." : "";
+  const said = standing
+    ? standing.title
+    : !canAct || !started
+      ? ""
+      : next
+        ? `${filled} of ${required.length} done. Next: ${fieldName(next)}.`
+        : `${required.length > 0 ? "Everything is filled in." : "Nothing else is required."} Finish signing when you're ready.`;
   const sentBy = `sent by ${view.sender ?? firm.name}${a.sent_at ? `, ${stampDay(a.sent_at, tz)}` : ""}`;
   // Finished, the panel's own button prints: the header doesn't offer it twice.
   const printsBelow = a.status === "completed" && !back && !view.host;
@@ -360,7 +373,16 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
         <div className="flex h-14 items-center gap-3 px-4 lg:px-5">
           {back ? (
             <>
-              <Link href={back} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm text-muted hover:text-ink">
+              <Link
+                href={back}
+                // Within Spector the browser doesn't ask: the page does.
+                onNavigate={(e) => {
+                  if (!unsaved) return;
+                  e.preventDefault();
+                  setLeaving(true);
+                }}
+                className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm text-muted hover:text-ink"
+              >
                 <ChevronLeft aria-hidden className="size-4" />
                 <span className="max-sm:sr-only">Back to the agreement</span>
               </Link>
@@ -440,13 +462,13 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
 
         <aside
           aria-label={canAct ? (approving ? "Approve this agreement" : "Sign this agreement") : "This agreement"}
-          className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-line bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(14_20_34/0.06)] lg:top-14 lg:bottom-auto lg:h-[calc(100dvh-3.5rem)] lg:w-[328px] lg:shrink-0 lg:gap-5 lg:overflow-y-auto lg:border-t-0 lg:border-l lg:px-5 lg:pt-5 lg:pb-4 lg:shadow-none print:hidden"
+          className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-line bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(14_20_34/0.06)] lg:top-14 lg:bottom-auto lg:h-[calc(100dvh-3.5rem)] lg:w-[328px] lg:shrink-0 lg:gap-5 lg:overflow-y-auto lg:border-t-0 lg:border-l lg:px-5 lg:pt-5 lg:pb-4 lg:shadow-none max-lg:[@media(max-height:30rem)]:static print:hidden"
         >
           <p aria-live="polite" className="sr-only">
             {said}
           </p>
           {standing ? (
-            <StandingPanel view={view} standing={standing} back={back} />
+            <StandingPanel view={view} standing={standing} back={back} arrived={started || finishing} />
           ) : canAct ? (
             <>
               <div className={clsx(started && "max-lg:hidden")}>
@@ -492,6 +514,10 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
                   size="lg"
                   className={PANEL_BUTTON}
                   loading={finishing}
+                  // Enter held down on the last signature doesn't run on into finishing.
+                  onKeyDown={(e) => {
+                    if (e.repeat) e.preventDefault();
+                  }}
                   onClick={!started ? begin : next ? step : finish}
                 >
                   {!started ? (approving ? "Approve" : "Start signing") : next ? stepName(next) : "Finish signing"}
@@ -529,7 +555,10 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
         <Dialog
           open
           onOpenChange={(o) => {
-            if (!o) setAsking(false);
+            if (o) return;
+            setAsking(false);
+            // The box is in here: nothing outside should point at it.
+            setMissed(false);
           }}
           title="Before you sign"
           onCloseAutoFocus={(e) => closed(e, action.current)}
@@ -580,6 +609,26 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
             then.current = () => goTo(after?.id);
           }}
           onCloseAutoFocus={(e) => closed(e, document.getElementById(`sign-field-${adopting.id}`))}
+        />
+      ) : null}
+      {leaving && back ? (
+        <Dialog
+          open
+          onOpenChange={(o) => {
+            if (!o) setLeaving(false);
+          }}
+          title="Leave without signing?"
+          description="What you filled in isn't kept. You can come back and sign while it's open."
+          footer={
+            <>
+              <Button variant="ghost" className="max-lg:min-h-11" onClick={() => setLeaving(false)}>
+                Keep signing
+              </Button>
+              <Button variant="primary" className="max-lg:min-h-11" onClick={() => router.push(back)}>
+                Leave
+              </Button>
+            </>
+          }
         />
       ) : null}
       {declining ? (

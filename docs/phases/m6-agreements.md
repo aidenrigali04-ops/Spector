@@ -80,7 +80,12 @@ all read it, and a trigger refuses to open anyone's link out of turn.
   mid-signing asks for it again, and what was filled in is filled in again.
 - The consent to sign electronically is kept word for word from slice 3 but for one phrase (a copy is saved "from
   this page", as the menu is gone on a desktop). A lawyer should read it before a firm relies on it.
-- What a signer fills in is kept only in their open page until they finish; the page asks before they leave it.
+- What a signer fills in is kept only in their open page until they finish; the page asks before they leave it
+  by a link, a reload or closing it. The browser's own Back, for someone at the firm signing in Spector, doesn't ask.
+- A client isn't told who at the firm approves or is copied, by who is at the firm now: someone who approved and
+  has since left is shown to them by name.
+- The firm isn't notified in Spector when a client declines or everyone has signed (the agreement's page, the list
+  and the Clients timeline show it). A slice of its own, next.
 - Approval is asked for per agreement; a firm-wide rule ("drafts over $10,000 need a partner") would make it
   required. While a request waits the draft can still be edited (PandaDoc locks it); the approver's answer is
   bound to what their page showed, so an edit in between is refused and they look again. One approver at a time.

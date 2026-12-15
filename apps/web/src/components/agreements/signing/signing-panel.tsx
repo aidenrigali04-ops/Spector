@@ -71,10 +71,18 @@ export function PanelIntro({ view, inSpector, approving }: { view: SigningView; 
         </p>
         {a.message ? (
           <>
-            <p className={clsx("mt-1 text-sm leading-relaxed whitespace-pre-line text-ink-2", long && !all && "max-lg:line-clamp-2")}>{a.message}</p>
-            {long && !all ? (
-              <button type="button" onClick={() => setAll(true)} className="mt-0.5 text-sm font-medium text-cta hover:underline lg:hidden">
-                Show the whole message
+            {/* Whole, it scrolls in its own box on a phone: the letter stays in view above it. */}
+            <p
+              className={clsx(
+                "mt-1 text-sm leading-relaxed whitespace-pre-line text-ink-2",
+                long && (all ? "max-lg:max-h-[28dvh] max-lg:overflow-y-auto" : "max-lg:line-clamp-2"),
+              )}
+            >
+              {a.message}
+            </p>
+            {long ? (
+              <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="min-h-8 text-sm font-medium text-cta hover:underline lg:hidden">
+                {all ? "Show less" : "Show the whole message"}
               </button>
             ) : null}
           </>
