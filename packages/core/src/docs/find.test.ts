@@ -4,7 +4,7 @@ import {
   MAX_MATCHES,
   REPLACE_ALL_BUDGET_MS,
   STAND_IN,
-  findMatches,
+  findMatches as findMatchesNow,
   findPattern,
   lineAround,
   searchText,
@@ -23,6 +23,9 @@ const exact = { matchCase: true, regex: false };
 const regex = { matchCase: false, regex: true };
 /** A clock that stands still, so a slow machine never cuts a test's search short. */
 const still = () => 0;
+/** findMatches, on that clock unless a test brings its own. */
+const findMatches: typeof findMatchesNow = (text, query, options, now = still) =>
+  findMatchesNow(text, query, options, now);
 
 const ranges = (result: ReturnType<typeof findMatches>): TextRange[] => {
   if (!Array.isArray(result)) throw new Error(`Expected matches, got ${JSON.stringify(result)}`);
