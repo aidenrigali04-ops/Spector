@@ -255,7 +255,12 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
             </>
           ) : null}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-ink">{firm.name}</p>
+            <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink">
+              <span className="truncate">{firm.name}</span>
+              {view.host ? (
+                <span className="shrink-0 rounded-full bg-cta-soft px-2 py-0.5 text-xs font-medium text-cta-ink">In person with {view.host.name}</span>
+              ) : null}
+            </p>
             <h1 className="truncate text-xs text-muted">{a.title}</h1>
           </div>
           {canAct && started && !approving ? (
@@ -465,12 +470,16 @@ function Intro({
 /** Where the agreement stands when there's nothing (more) for this recipient to do. */
 function Standing(props: { view: SigningView; signedOrApproved: boolean; waitingFor: string | null; back: string | null }) {
   const said = <StandingNote {...props} />;
-  if (!props.back) return said;
+  const host = props.view.host;
+  // Signing in person, on the firm's device: once there's nothing more for them, it goes back to whoever is hosting.
+  const back = props.back ?? (host ? `/agreements/${props.view.agreement.id}` : null);
+  if (!back) return said;
   return (
     <div className="flex flex-col items-start gap-2">
       {said}
+      {host ? <p className="text-sm font-medium text-ink">Please hand the device back to {host.name}.</p> : null}
       <Button variant="secondary" size="sm" asChild>
-        <Link href={props.back}>
+        <Link href={back}>
           <ChevronLeft aria-hidden />
           Back to the agreement
         </Link>

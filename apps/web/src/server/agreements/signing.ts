@@ -73,6 +73,8 @@ export interface SigningView {
   };
   recipients: SigningRecipient[];
   values: SignedValue[];
+  /** Opened on the firm's device for someone signing in person: who is hosting, and until when it opens. */
+  host: { name: string; expires_at: string } | null;
 }
 
 /** Who's at the other end, for the trail: their address and browser, as the request says them. */
@@ -94,7 +96,22 @@ async function asServer<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
 /** The agreement a link opens, or null when the link isn't one. An open agreement past its date expires here. */
 export async function signingView(token: string): Promise<SigningView | null> {
   if (!isSigningToken(token)) return null;
-  return asServer<SigningView | null>((q) => call<SigningView | null>(q, "public.agreement_for_signing($1)", [token]));
+  return asServer<SigningView | null>(async (q) => {
+    const view = await call<Omit<SigningView, "host"> | null>(q, "public.agreement_for_signing($1)", [token]);
+    if (!view) return null;
+    const host = await call<{ host: string; expires_at: string } | null>(q, "public.agreement_signing_host($1)", [token]);
+    return { ...view, host: host ? { name: host.host, expires_at: host.expires_at } : null };
+  });
+}
+
+/**
+ * Whether a link is (or was) a sitting to sign in person, and whose: so a sitting whose two hours are up can say
+ * so, and send its host back to the agreement, instead of reading as a broken link.
+ */
+export async function signingHost(token: string): Promise<{ name: string; agreementId: string } | null> {
+  if (!isSigningToken(token)) return null;
+  const host = await asServer((q) => call<{ host: string; agreement_id: string } | null>(q, "public.agreement_signing_host($1)", [token]));
+  return host ? { name: host.host, agreementId: host.agreement_id } : null;
 }
 
 /** The signer opened their link: they (and the agreement) are viewed, and the trail says so. */

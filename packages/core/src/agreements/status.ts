@@ -82,7 +82,18 @@ export const EVENT_LABELS: Record<string, string> = {
   restored: "Restored",
   link_copied: "Signing link copied",
   reassigned: "Recipient changed",
+  hosted: "Opened to sign in person",
 };
+
+/**
+ * What the trail adds to a step about signing in person: whom a sitting was opened for, or that a step was done
+ * in person and who hosted it. Null for any other step.
+ */
+export function inPersonText(kind: string, details: Record<string, unknown>): string | null {
+  if (kind === "hosted") return typeof details.name === "string" ? `For ${details.name}` : null;
+  if (details.in_person !== true) return null;
+  return typeof details.host === "string" ? `In person, hosted by ${details.host}` : "In person";
+}
 
 /** A "Recipient changed" step, as the trail and the certificate word it: who was replaced by whom. */
 export function reassignedText(details: Record<string, unknown>): string | null {

@@ -344,6 +344,14 @@ export const AGREEMENT_ACTIONS = {
       reason: z.string().trim().max(500).nullable().default(null),
     }),
   },
+  start_in_person_signing: {
+    title: "Sign in person",
+    description:
+      "Open an agreement out for signature on this device for a client who is here to sign it in person (at the office, say), without sending them anything. Only for a signer or approver outside the firm whose turn it is; someone at the firm signs from their own account. Returns the page to open (path) and when it stops opening (expires_at, two hours on); hand the device to them there. Their emailed link keeps working, and the trail records what they did as done in person and who hosted it.",
+    effect: "write",
+    approval: "lawyer",
+    input: z.object({ agreement_id: id, recipient_id: id }),
+  },
   revert_agreement: {
     title: "Revert to draft",
     description:

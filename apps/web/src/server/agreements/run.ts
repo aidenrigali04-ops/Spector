@@ -50,6 +50,7 @@ import {
   sendAgreementOn,
   setAgreementVariablesOn,
   setSigningOrderOn,
+  startInPersonOn,
   sweepAgreementsOn,
   voidAgreementOn,
   writeAgreementBodyOn,
@@ -121,6 +122,7 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
   void_agreement: (q, r, i) => voidAgreementOn(q, r, i.agreement_id, i.reason),
   revert_agreement: (q, r, i) => revertAgreementOn(q, r, i.agreement_id),
   change_agreement_recipient: (q, r, i) => changeRecipientOn(q, r, i),
+  start_in_person_signing: (q, r, i) => startInPersonOn(q, r, i),
   duplicate_agreement: async (q, r, i) => ({ agreement_id: await duplicateAgreementOn(q, r, i.agreement_id, i.title) }),
   get_signed_copy: async (q, r, i) => {
     const a = await getAgreementOn(q, r, i.agreement_id);
@@ -149,6 +151,9 @@ const CONFLICTS = new Set([
   "signing_not_turn",
   "signing_done",
   "recipient_done",
+  "in_person_not_turn",
+  "in_person_cc",
+  "in_person_member",
 ]);
 
 /** A database refusal, as the caller words it. */

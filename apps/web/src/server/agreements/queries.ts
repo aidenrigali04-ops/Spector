@@ -882,6 +882,27 @@ export async function changeRecipientOn(
   ]);
 }
 
+/** A sitting to sign in person: the page to open on this device, and when it stops opening. */
+export interface InPersonSitting {
+  path: string;
+  expires_at: string;
+  recipient_id: string;
+}
+
+/**
+ * Opens an agreement on this device for a client signing in person: a link of its own for two hours, for the one
+ * whose turn it is (public.agreement_start_in_person says who can't).
+ */
+export async function startInPersonOn(
+  q: Queryable,
+  _reader: AgreementReader,
+  input: { agreement_id: string; recipient_id: string },
+): Promise<InPersonSitting> {
+  if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
+  if (!UUID.test(input.recipient_id)) throw new AgreementNotFound("recipient");
+  return call<InPersonSitting>(q, "public.agreement_start_in_person($1, $2)", [input.agreement_id, input.recipient_id]);
+}
+
 /** Takes an agreement back to a draft: what was signed is cleared and every link stops working. */
 export async function revertAgreementOn(q: Queryable, _reader: AgreementReader, agreementId: string): Promise<void> {
   if (!UUID.test(agreementId)) throw new AgreementNotFound();

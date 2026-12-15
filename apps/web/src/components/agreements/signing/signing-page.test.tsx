@@ -42,6 +42,7 @@ const VIEW: SigningView = {
   me: { id: "r-ada", name: "Ada Moss", email: "ada@acme.example", role: "signer", role_key: "client", status: "sent", color: 0, turn: true },
   recipients: [{ id: "r-ada", name: "Ada Moss", role: "signer", role_key: "client", status: "sent", color: 0, signing_order: 1, completed_at: null }],
   values: [],
+  host: null,
 };
 
 let root: Root | null = null;

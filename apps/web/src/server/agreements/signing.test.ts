@@ -33,7 +33,7 @@ vi.mock("next/headers", () => ({
 const { runAgreementAction } = await import("./run");
 const { agreementAction, markOutboxHandled } = await import("@/app/(paper)/(app)/agreements/actions");
 const { declineSigning, finishSigning, signingPageOpened } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
-const { signingView } = await import("./signing");
+const { signingHost, signingView } = await import("./signing");
 
 const ENGAGEMENT = "a9ee0000-0000-4000-8000-000000000001";
 const { dana, sam, priya } = SEED.people;
@@ -70,7 +70,7 @@ type Detail = {
   recipients: { id: string; name: string; status: string; decline_reason: string | null }[];
   outbox: { id: string; kind: string; to_name: string; link_path: string | null; handled_how: string | null }[];
   values: { field_id: string; kind: string; value: string | null; method: string | null }[];
-  events: { kind: string; ip: string | null; actor_label: string | null }[];
+  events: { kind: string; ip: string | null; actor_label: string | null; details: Record<string, unknown> }[];
 };
 
 const detail = async (id: string) => ((await runAgreementAction("get_agreement", { agreement_id: id })) as { data: Detail }).data;
@@ -365,6 +365,47 @@ describe("after sending", () => {
       error: "duplicate",
       message: "nora@bellhaven.example is already on this agreement.",
     });
+  }, 30_000);
+
+  it("a lawyer opens it for a client signing in person (the chat only proposes it): the page says who hosts, the trail says in person", async () => {
+    const id = await readyDraft();
+    await agreementAction("send_agreement", { agreement_id: id, remind_every_days: null });
+    const before = await detail(id);
+    const marcus = before.recipients.find((r) => r.name === "Marcus Hale")!;
+    const samOn = before.recipients.find((r) => r.name === "Sam Reyes")!;
+    const input = { agreement_id: id, recipient_id: marcus.id };
+    expect(await runAgreementAction("start_in_person_signing", input, "chat")).toMatchObject({ ok: false, error: "approval_required" });
+    as("priya");
+    expect(await agreementAction("start_in_person_signing", input)).toMatchObject({ ok: false, error: "forbidden" });
+    as("sam");
+    // Sam is at the firm: he signs from his own account.
+    expect(await agreementAction("start_in_person_signing", { ...input, recipient_id: samOn.id })).toMatchObject({
+      ok: false,
+      error: "conflict",
+      message: "Sam Reyes is at the firm: they sign from their own account.",
+    });
+
+    const started = await agreementAction("start_in_person_signing", input);
+    expect(started).toMatchObject({ ok: true, data: { recipient_id: marcus.id } });
+    const token = tokenOf((started as { data: { path: string } }).data.path);
+    const view = (await signingView(token))!;
+    expect(view).toMatchObject({ me: { name: "Marcus Hale", turn: true }, host: { name: "Sam Reyes" } });
+    // His emailed link is the usual page.
+    expect((await signingView(tokenOf(before.outbox.find((m) => m.to_name === "Marcus Hale")!.link_path)))!.host).toBeNull();
+
+    member = null;
+    await signingPageOpened(token);
+    expect(await finishSigning(token, fill(view.agreement.content, "client"), true)).toMatchObject({ ok: true });
+    as("sam");
+    const after = await detail(id);
+    expect(after.recipients.find((r) => r.id === marcus.id)).toMatchObject({ status: "signed" });
+    expect(after.events.find((e) => e.kind === "hosted")).toMatchObject({ actor_label: "Sam Reyes", details: { name: "Marcus Hale" } });
+    expect(after.events.find((e) => e.kind === "signed")).toMatchObject({ ip: "203.0.113.5", details: { in_person: true, host: "Sam Reyes" } });
+    // Once its time is up, the page knows it was a sitting and whose.
+    await db.asServer((q) => q.query("update public.agreement_host_sessions set expires_at = now() - interval '1 second' where recipient_id = $1", [marcus.id]));
+    expect(await signingView(token)).toBeNull();
+    expect(await signingHost(token)).toEqual({ name: "Sam Reyes", agreementId: id });
+    expect(await signingHost("0".repeat(64))).toBeNull();
   }, 30_000);
 
   it("leaves a completed agreement as the signed record: its copy is final, and it's duplicated to change it", async () => {
