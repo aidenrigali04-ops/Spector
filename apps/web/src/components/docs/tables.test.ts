@@ -70,6 +70,8 @@ function testUi(): DocUi {
     mayEditFirmStyles: () => false,
     saveFirmStyles: vi.fn(),
     notify: vi.fn(),
+    openHeaderFooter: vi.fn(() => true),
+    headerEditor: () => null,
   };
 }
 

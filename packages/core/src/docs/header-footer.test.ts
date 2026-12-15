@@ -43,11 +43,17 @@ describe("a header's content", () => {
   it("keeps paragraphs, their alignment, bold, italic, underline, links and page fields", () => {
     const stored = doc(
       { type: "paragraph", attrs: { textAlign: "center" }, content: [t("Marrow & Lisle", "bold")] },
-      p(t("Page "), number, t(" of "), count, {
-        type: "text",
-        text: " site",
-        marks: [{ type: "link", attrs: { href: "https://x.test" } }],
-      }),
+      p(
+        t("Page "),
+        number,
+        t(" of "),
+        { ...count, marks: [{ type: "bold" }] },
+        {
+          type: "text",
+          text: " site",
+          marks: [{ type: "link", attrs: { href: "https://x.test" } }],
+        },
+      ),
     );
     expect(parseHeaderFooter(stored)).toEqual(stored);
   });

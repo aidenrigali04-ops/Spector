@@ -59,22 +59,24 @@ const FIELDS = new Set(["pageNumber", "pageCount"]);
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** An inline node a header keeps, cleaned: text with its allowed marks, or a page field. */
+/** The marks a header's text keeps, cleaned: a link is its address alone. */
+function marksOf(node: Record<string, unknown>): Pick<DocJSON, "marks"> {
+  if (!Array.isArray(node.marks)) return {};
+  const marks = node.marks.flatMap((mark) => {
+    if (!isRecord(mark) || typeof mark.type !== "string" || !MARKS.has(mark.type)) return [];
+    if (mark.type !== "link") return [{ type: mark.type }];
+    const href = isRecord(mark.attrs) ? mark.attrs.href : undefined;
+    return typeof href === "string" && href ? [{ type: "link", attrs: { href } }] : [];
+  });
+  return marks.length ? { marks } : {};
+}
+
+/** An inline node a header keeps, cleaned: text or a page field, with its allowed marks. */
 function inlineOf(node: unknown): DocJSON | null {
-  if (!isRecord(node)) return null;
-  if (typeof node.type === "string" && FIELDS.has(node.type)) return { type: node.type };
+  if (!isRecord(node) || typeof node.type !== "string") return null;
+  if (FIELDS.has(node.type)) return { type: node.type, ...marksOf(node) };
   if (node.type !== "text" || typeof node.text !== "string" || node.text === "") return null;
-  const marks = Array.isArray(node.marks)
-    ? node.marks.flatMap((mark) => {
-        if (!isRecord(mark) || typeof mark.type !== "string" || !MARKS.has(mark.type)) return [];
-        if (mark.type !== "link") return [{ type: mark.type }];
-        const href = isRecord(mark.attrs) ? mark.attrs.href : undefined;
-        return typeof href === "string" && href ? [{ type: "link", attrs: { href } }] : [];
-      })
-    : [];
-  return marks.length
-    ? { type: "text", text: node.text, marks }
-    : { type: "text", text: node.text };
+  return { type: "text", text: node.text, ...marksOf(node) };
 }
 
 function paragraphOf(node: unknown): DocJSON | null {

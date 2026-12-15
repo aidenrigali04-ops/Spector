@@ -1,0 +1,293 @@
+// @vitest-environment jsdom
+import {
+  DEFAULT_PAGE_SETUP,
+  NO_HEIGHTS,
+  pageBox,
+  pageFrame,
+  type DocJSON,
+  type HeaderFooterAttr,
+} from "@spector/core/docs";
+import { Editor, type JSONContent } from "@tiptap/core";
+import TextAlign from "@tiptap/extension-text-align";
+import StarterKit from "@tiptap/starter-kit";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  disabledReason,
+  isActive,
+  isEnabled,
+  runCommand,
+  runFromHeaderKeys,
+  type DocUi,
+} from "./commands";
+import { DocumentAttributes, setDocAttribute } from "./extensions/document";
+import {
+  FROM_DOCUMENT,
+  headersOf,
+  placePageNumbersIn,
+  receiveHeaderFooter,
+  sendHeaderFooter,
+} from "./extensions/header-footer";
+import { HEADER_EXTENSIONS } from "./extensions/header-schema";
+import { PageLayout, setPageGeometry } from "./extensions/page-layout";
+import { headerFooterAt } from "./header-footer";
+
+/*
+ * Headers and footers on real editors (Task 16): a header's editor has no history, its changes being
+ * steps of the document's; a run of them is one undo step, undone from either; the text's DOM stays
+ * as it is through them; and the commands act on the header while one is being edited.
+ */
+
+const text = (value: string, ...marks: string[]): JSONContent => ({
+  type: "text",
+  text: value,
+  ...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}),
+});
+const p = (...content: JSONContent[]): JSONContent => ({ type: "paragraph", content });
+const doc = (...content: JSONContent[]): JSONContent => ({ type: "doc", content });
+
+const made: Editor[] = [];
+afterEach(() => {
+  vi.useRealTimers();
+  for (const editor of made.splice(0)) editor.destroy();
+});
+
+function open(content: JSONContent): Editor {
+  const editor = new Editor({
+    element: document.createElement("div"),
+    extensions: [
+      StarterKit,
+      TextAlign.configure({ types: ["paragraph"] }),
+      DocumentAttributes,
+      PageLayout,
+    ],
+    content,
+  });
+  made.push(editor);
+  return editor;
+}
+
+/** A header's editor over a document, wired as header-footer-editor.tsx wires it. */
+function openHeader(main: Editor, attr: HeaderFooterAttr = "header"): Editor {
+  let sending = false;
+  const header = new Editor({
+    element: document.createElement("div"),
+    extensions: HEADER_EXTENSIONS,
+    onUpdate: ({ editor, transaction }) => {
+      if (transaction.getMeta(FROM_DOCUMENT)) return;
+      sending = true;
+      sendHeaderFooter(main, editor, attr);
+      sending = false;
+    },
+  });
+  made.push(header);
+  receiveHeaderFooter(header, main.state.doc.attrs[attr]);
+  main.on("transaction", () => {
+    if (!sending) receiveHeaderFooter(header, main.state.doc.attrs[attr]);
+  });
+  return header;
+}
+
+const type = (editor: Editor, value: string) => {
+  for (const char of value) editor.view.dispatch(editor.state.tr.insertText(char));
+};
+const textOf = (content: DocJSON | null) =>
+  content?.content?.map((n) => n.content?.map((c) => c.text ?? `[${c.type}]`).join("") ?? "");
+
+function uiWith(header: () => Editor | null) {
+  return {
+    headerEditor: header,
+    openHeaderFooter: vi.fn(() => true),
+    openLink: vi.fn(),
+  } as unknown as DocUi & { openHeaderFooter: ReturnType<typeof vi.fn> };
+}
+
+describe("the document's settings", () => {
+  it("change without the text being drawn again, and the text still follows its own changes", () => {
+    const main = open(doc(p(text("One")), p(text("Two"))));
+    const blocks = [...main.view.dom.children];
+    setDocAttribute(main, "header", doc(p(text("Confidential"))));
+    expect([...main.view.dom.children]).toEqual(blocks);
+    expect(main.view.dom.children[0]).toBe(blocks[0]);
+
+    main.view.dispatch(main.state.tr.insertText("!", 4).setDocAttribute("footer", doc(p())));
+    expect(main.view.dom.children[0]).toBe(blocks[0]);
+    expect(main.view.dom.textContent).toBe("One!Two");
+    main.commands.undo();
+    expect(main.view.dom.textContent).toBe("OneTwo");
+  });
+});
+
+describe("a header's editor", () => {
+  it("puts what's typed in the document's settings, never in its text", () => {
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main);
+    type(header, "Marrow & Lisle");
+    expect(textOf(headersOf(main.state.doc.attrs).header)).toEqual(["Marrow & Lisle"]);
+    expect(main.state.doc.textContent).toBe("Body");
+    expect(main.getJSON().attrs?.header).toEqual(main.state.doc.attrs.header);
+  });
+
+  it("undoes a run of typing in one step, through the document's history, and shows it", () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main);
+    type(header, "Draft");
+    vi.advanceTimersByTime(2000);
+    type(header, " two");
+    expect(header.state.doc.textContent).toBe("Draft two");
+
+    main.commands.undo();
+    expect(header.state.doc.textContent).toBe("Draft");
+    main.commands.undo();
+    expect(header.state.doc.textContent).toBe("");
+    expect(main.state.doc.attrs.header).toBeNull();
+    expect(main.state.doc.textContent).toBe("Body");
+    main.commands.redo();
+    expect(header.state.doc.textContent).toBe("Draft");
+  });
+
+  it("keeps the header's undo steps apart from the text's", () => {
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main);
+    main.view.dispatch(main.state.tr.insertText("A", 1));
+    type(header, "Head");
+    main.view.dispatch(main.state.tr.insertText("B", 1));
+    main.commands.undo();
+    expect(main.state.doc.textContent).toBe("ABody");
+    expect(header.state.doc.textContent).toBe("Head");
+    main.commands.undo();
+    expect(header.state.doc.textContent).toBe("");
+    expect(main.state.doc.textContent).toBe("ABody");
+  });
+
+  it("stores nothing for a header with nothing in it", () => {
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main);
+    const before = main.state.doc;
+    header.commands.splitBlock();
+    expect(main.state.doc).toBe(before);
+    type(header, "x");
+    header.commands.clearContent(true);
+    expect(main.state.doc.attrs.header).toBeNull();
+  });
+
+  it("takes paragraphs, bold, italic, underline and links, and drops the rest of a paste", () => {
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main);
+    header.commands.insertContent(
+      "<h1>Title</h1><ul><li><s>Item</s> <b>bold</b></li></ul><table><tr><td>Cell</td></tr></table>",
+    );
+    const types = new Set<string>();
+    header.state.doc.descendants((node) => {
+      types.add(node.type.name);
+      for (const mark of node.marks) types.add(mark.type.name);
+    });
+    expect([...types].sort()).toEqual(["bold", "paragraph", "text"]);
+  });
+});
+
+describe("the commands", () => {
+  it("number the pages as one undo step, shown in a header being edited", () => {
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main);
+    placePageNumbersIn(main, "top_from_2");
+    const set = headersOf(main.state.doc.attrs);
+    expect(textOf(set.header)).toEqual(["[pageNumber]"]);
+    expect(set).toMatchObject({ differentFirstPage: true, firstHeader: null });
+    expect(header.getJSON().content?.[0]?.content).toEqual([{ type: "pageNumber" }]);
+    main.commands.undo();
+    expect(headersOf(main.state.doc.attrs)).toMatchObject({
+      header: null,
+      differentFirstPage: false,
+    });
+  });
+
+  it("put a page count only where a header or footer is being edited", () => {
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main, "footer");
+    let editing: Editor | null = null;
+    const ui = uiWith(() => editing);
+    expect(isEnabled("page_count", main, ui)).toBe(false);
+    expect(disabledReason("page_count", main, ui)).toBe("Only in a header or footer");
+    expect(runCommand("page_count", main, ui)).toBe(false);
+
+    editing = header;
+    type(header, "Page 1 of ");
+    expect(isEnabled("page_count", main, ui)).toBe(true);
+    expect(runCommand("page_count", main, ui)).toBe(true);
+    type(header, ".");
+    expect(textOf(headersOf(main.state.doc.attrs).footer)).toEqual(["Page 1 of [pageCount]."]);
+  });
+
+  it("format the header being edited, and are off where a header can't take them", () => {
+    const main = open(doc(p(text("Body"))));
+    const header = openHeader(main);
+    let editing: Editor | null = header;
+    const ui = uiWith(() => editing);
+    type(header, "Head");
+    header.commands.setTextSelection({ from: 1, to: 5 });
+    expect(runCommand("bold", main, ui)).toBe(true);
+    expect(runCommand("align.center", main, ui)).toBe(true);
+    expect(isActive("bold", main, ui)).toBe(true);
+    expect(isActive("align.center", main, ui)).toBe(true);
+    expect(headersOf(main.state.doc.attrs).header).toEqual(
+      doc({ ...p(text("Head", "bold")), attrs: { textAlign: "center" } }),
+    );
+    expect(main.isActive("bold")).toBe(false);
+
+    for (const id of ["list.bulleted", "align.justify", "style.heading1", "link"] as const) {
+      expect(isEnabled(id, main, ui), id).toBe(false);
+      expect(disabledReason(id, main, ui), id).toBe("Not in a header or footer");
+      expect(runCommand(id, main, ui), id).toBe(false);
+      // Its key stops there: ⌘K isn't the app's search from a header.
+      expect(runFromHeaderKeys(id, main, ui), id).toBe(true);
+    }
+    expect(runFromHeaderKeys("paste", main, ui)).toBe(false);
+
+    expect(runFromHeaderKeys("undo", main, ui)).toBe(true);
+    expect(isActive("align.center", main, ui)).toBe(false);
+
+    editing = null;
+    expect(isEnabled("list.bulleted", main, ui)).toBe(true);
+    expect(isActive("bold", main, ui)).toBe(false);
+  });
+
+  it("open a header, or number pages, only where there are pages", () => {
+    const main = open(doc(p(text("Body"))));
+    const ui = uiWith(() => null);
+    for (const id of ["header", "footer", "page_numbers.top"] as const) {
+      expect(isEnabled(id, main, ui), id).toBe(false);
+      expect(disabledReason(id, main, ui), id).toBe("Not shown without pages");
+    }
+    setPageGeometry(main, { textHeight: 864, gap: 204, textWidth: 624, scale: 1 });
+    expect(runCommand("header", main, ui)).toBe(true);
+    expect(ui.openHeaderFooter).toHaveBeenCalledWith("header");
+    expect(runCommand("page_numbers.bottom", main, ui)).toBe(true);
+    expect(textOf(headersOf(main.state.doc.attrs).footer)).toEqual(["[pageNumber]"]);
+  });
+});
+
+describe("where a click is", () => {
+  const box = pageBox(DEFAULT_PAGE_SETUP);
+  const at = (y: number, header = 0) =>
+    headerFooterAt(y, {
+      box,
+      frame: pageFrame(box, { ...NO_HEIGHTS, firstHeader: header }, true),
+      pages: 2,
+    });
+
+  it("is a page's header in its top margin and its footer in its bottom one", () => {
+    expect(at(10)).toEqual({ page: 0, kind: "header" });
+    expect(at(96)).toBeNull();
+    expect(at(1056 - 10)).toEqual({ page: 0, kind: "footer" });
+    // The desk between the pages.
+    expect(at(1056 + 6)).toBeNull();
+    expect(at(1068 + 10)).toEqual({ page: 1, kind: "header" });
+    expect(at(1068 + 1056 + 20)).toBeNull();
+  });
+
+  it("is in a header taller than the margin, on the pages that draw it", () => {
+    expect(at(140, 100)).toEqual({ page: 0, kind: "header" });
+    expect(at(1068 + 140, 100)).toBeNull();
+  });
+});

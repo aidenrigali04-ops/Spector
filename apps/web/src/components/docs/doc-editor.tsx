@@ -3,7 +3,6 @@
 import {
   fitZoom,
   pageBox,
-  pageTextGap,
   textWidthInches,
   upgradeLegacyIndents,
   type DocJSON,
@@ -12,14 +11,13 @@ import {
   type ShortcutId,
 } from "@spector/core/docs";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { clsx } from "clsx";
 import { Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   markDocumentOpened,
   renameDocument,
@@ -46,7 +44,6 @@ import {
   DocBodySkeleton,
   DocCanvas,
   DocColumn,
-  DocSheet,
   DocToolbarSkeleton,
   WHOLE_PAGE_WIDTH,
 } from "./doc-page";
@@ -55,10 +52,11 @@ import { savesFor, savingStopped, type Snapshot } from "./doc-saves";
 import { DocTitleBar, type DocFiling, type LeaseNote } from "./doc-title-bar";
 import { replaceDocument } from "./extensions/document";
 import { endFind } from "./extensions/find-highlight";
-import { pageLayoutKey, pageLayoutOf, setPageGeometry } from "./extensions/page-layout";
+import { pageLayoutOf } from "./extensions/page-layout";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
 import { FindReplaceDialog } from "./find-replace-dialog";
+import { PagedSheet, type HeaderFooterControl } from "./header-footer";
 import { PageSetupDialog } from "./page-setup-dialog";
 import { setSaveNavigator } from "./save-alerts";
 import { useAutosave } from "./use-autosave";
@@ -261,6 +259,9 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
   const [renameRequest, setRenameRequest] = useState(0);
   const dialogs = useRef<DocDialogsHandle>(null);
+  // The page's headers and footers, and the editor of the one being edited, for the toolbar.
+  const headers = useRef<HeaderFooterControl>(null);
+  const [headerEditor, setHeaderEditor] = useState<Editor | null>(null);
   // What the commands read of the page now: the editor reads `ui` once, so it can't hold state.
   const now = useRef({ inTrash: false, shown: viewShown });
   useEffect(() => {
@@ -302,11 +303,14 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         openLink(true);
       },
       openPageSetup: () => setSetupOpen(true),
+      // Finding is in the text: a header being edited is left for it.
       openFind: () => {
+        headers.current?.close();
         setFindOpen(true);
         setFindRequest((n) => n + 1);
       },
       openReplace: () => {
+        headers.current?.close();
         setFindOpen(false);
         setReplaceOpen(true);
       },
@@ -338,6 +342,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       mayEditFirmStyles: () => mayEditFirmStyles,
       saveFirmStyles: (styles) => void saveStyles(styles),
       notify: (message) => notify(message),
+      openHeaderFooter: (kind) => headers.current?.open(kind) ?? false,
+      headerEditor: () => headers.current?.editor() ?? null,
     }),
     [openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],
   );
@@ -378,29 +384,6 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     return () => observer.disconnect();
   }, []);
   const paged = !pageless && deskWide;
-  const laidOutOnce = useRef(false);
-  useEffect(() => {
-    if (!liveEditor) return;
-    const geometry = paged
-      ? { textHeight: box.textHeightPx, gap: pageTextGap(box), textWidth: box.textWidthPx, scale }
-      : null;
-    if (laidOutOnce.current) {
-      setPageGeometry(liveEditor, geometry);
-      return;
-    }
-    // The first time, once the browser has drawn page 1: it lays the text out after that anyway, and
-    // page 1 isn't kept waiting for the change.
-    const run = () => {
-      laidOutOnce.current = true;
-      setPageGeometry(liveEditor, geometry);
-    };
-    if (typeof requestIdleCallback !== "function") {
-      const id = setTimeout(run, 50);
-      return () => clearTimeout(id);
-    }
-    const id = requestIdleCallback(run, { timeout: 300 });
-    return () => cancelIdleCallback(id);
-  }, [liveEditor, paged, box, scale]);
   // The pages as the counts' dialog opens: its counts are those of the moment it opened.
   const pagesNow = liveEditor && paged ? pageLayoutOf(liveEditor.state).pages : null;
 
@@ -498,8 +481,11 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [saves, notify]);
 
+  // Back to the text, or to the header or footer being edited.
   const focusText = useCallback(() => {
-    requestAnimationFrame(() => editor.current?.commands.focus());
+    requestAnimationFrame(() => {
+      if (!headers.current?.focus()) editor.current?.commands.focus();
+    });
   }, []);
 
   // Closing find (the box or the dialog) leaves the current match selected, as Google Docs does.
@@ -737,6 +723,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           onLinkOpenChange={openLink}
           onReturn={focusText}
           ui={ui}
+          header={headerEditor}
         />
       </div>
       {removed ? (
@@ -775,7 +762,17 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       <div ref={area} className="relative flex min-h-0 flex-1">
         <DocCanvas ref={canvas} pageless={pageless}>
           <DocColumn pageless={pageless}>
-            <LaidOutSheet editor={liveEditor} zoom={scale} box={box} pageless={pageless}>
+            <PagedSheet
+              editor={liveEditor}
+              editable={editable}
+              paged={paged}
+              zoom={scale}
+              box={box}
+              pageless={pageless}
+              ui={ui}
+              control={headers}
+              onHeaderEditor={setHeaderEditor}
+            >
               <DocBody
                 content={currentContent}
                 editable={editable}
@@ -785,7 +782,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
                 ui={ui}
                 textWidth={textWidth}
               />
-            </LaidOutSheet>
+            </PagedSheet>
             {/* Drawn above the page, reached after the text. */}
             {pageless || !showRuler ? null : (
               <DocRuler
@@ -856,37 +853,6 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
 }
 
 /** The top bar's trail, as every record page has: the way back to Docs, then this document. */
-/**
- * The pages, as many as the editor has laid the text out on (extensions/page-layout.ts). Only this redraws
- * when the layout changes, not the editor around it: the text inside is the same element. Until the first
- * pages are laid out, the text is on one sheet that runs to its end.
- */
-function LaidOutSheet({
-  editor,
-  ...sheet
-}: Omit<ComponentProps<typeof DocSheet>, "pages" | "laidOut"> & { editor: Editor | null }) {
-  const [layout, setLayout] = useState({ pages: 1, done: false });
-  useEffect(() => {
-    if (!editor) return;
-    const read = () => {
-      // Pageless or a narrow desk has no layout: the last one stands, and nothing redraws for it.
-      if (!pageLayoutKey.getState(editor.state)?.geometry) return;
-      const now = pageLayoutOf(editor.state);
-      setLayout((was) => (was.pages === now.pages && was.done === now.done ? was : now));
-    };
-    // Only the layout's own transactions change the pages.
-    const onTransaction = ({ transaction }: { transaction: Transaction }) => {
-      if (transaction.getMeta(pageLayoutKey)) read();
-    };
-    editor.on("transaction", onTransaction);
-    read();
-    return () => {
-      editor.off("transaction", onTransaction);
-    };
-  }, [editor]);
-  return <DocSheet {...sheet} pages={Math.max(1, layout.pages)} laidOut={layout.done} />;
-}
-
 function DocCrumbs({ title }: { title: string }) {
   return (
     <TopBarCrumbs>
