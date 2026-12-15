@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addDays, followDay, parseRule, ruleText, timedAt, weekDays, withDefaults } from "@spector/core";
+import { addDays, followDay, parseRule, ruleText, timedAt, viewDays, weekDays, withDefaults } from "@spector/core";
 import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
  * the seeded firm (Marrow & Lisle LLP) and its seeded month of events. Dana owns the firm; Sam is an attorney;
  * Priya, a paralegal, is walled off the Ridgeway acquisition.
  */
+
+// A save, a move and their reads take seconds here under load (a busy CI runner, the whole gate at once).
+vi.setConfig({ testTimeout: 20_000 });
 
 let db: SpectorDb | null = null;
 const { dana, sam, priya } = SEED.people;
@@ -921,5 +924,92 @@ describe("changing a repeating event", () => {
     expect(await actions.updateEvent(id, form("Records review", at(14, 12, 13)), { scope: "this", at: wrong })).toEqual(refusal);
     expect(await actions.deleteEvent(id, undefined, { scope: "this", at: wrong })).toEqual(refusal);
     expect(await actions.moveEvent(id, at(14, 12, 13), { scope: "sometimes" as "this", at: tenAM(14).startsAt })).toEqual({ ok: false, message: "Choose which events to change." });
+  });
+});
+
+describe("the other views", () => {
+  const NY = "America/New_York";
+  /** An event of Dana's, straight into the database: the reader is what's tested here. */
+  const put = async (title: string, day: string, extra: { kind?: string; allDay?: boolean; recurrence?: string; done?: boolean } = {}) => {
+    const { startsAt, endsAt } = timedAt(day, 10 * 60, 11 * 60, NY);
+    const [row] = await q<{ id: string }>(
+      `insert into public.events (workspace_id, kind, title, organizer_id, created_by, time_zone, all_day, starts_at, ends_at, start_date, end_date, recurrence, responsible_id, done_at, done_by)
+       values ($1, $2::public.event_kind, $3, $4, $4, $5, $6::boolean, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
+      [SEED.firmId, extra.kind ?? "meeting", title, dana, NY, extra.allDay ?? false, ...(extra.allDay ? [null, null, day, addDays(day, 1)] : [startsAt, endsAt, null, null]),
+        extra.recurrence ?? null, extra.kind === "deadline" ? dana : null, extra.done ? new Date() : null, extra.done ? dana : null],
+    );
+    return row!.id;
+  };
+
+  /** Only these: earlier tests leave series that never end. */
+  const mine = (week: Awaited<ReturnType<typeof calendarWeek>>, ...own: string[]) => titles(week).filter((t) => own.includes(t)).sort();
+
+  it("reads each view's own days, and no others", async () => {
+    const own = ["On the month's first day", "On its last day", "The day after"];
+    // A month well past the seeded one.
+    const date = addDays(today, 400);
+    const days = viewDays("month", date, 0);
+    await put("On the month's first day", days[0]!);
+    await put("On its last day", days.at(-1)!, { allDay: true });
+    await put("The day after", addDays(days.at(-1)!, 1));
+    const month = await calendarWeek(date, "month");
+    expect(month.days).toEqual(days);
+    expect(month.cut).toBe(false);
+    expect(mine(month, ...own)).toEqual(["On its last day", "On the month's first day"]);
+
+    const day = await calendarWeek(days[0]!, "day");
+    expect([day.days, mine(day, ...own)]).toEqual([[days[0]], ["On the month's first day"]]);
+    expect(mine(await calendarWeek(addDays(days[0]!, -3), "4days"), ...own)).toEqual(["On the month's first day"]);
+    expect(mine(await calendarWeek(addDays(days[0]!, -3), "3days"), ...own)).toEqual([]);
+  });
+
+  it("shows a weekly series on each week of a month and of Schedule's four", async () => {
+    const start = viewDays("month", addDays(today, 500), 0)[1]!;
+    await put("Docket call", start, { recurrence: "FREQ=WEEKLY" });
+    const weeks = viewDays("month", addDays(today, 500), 0).length / 7;
+    const month = await calendarWeek(addDays(today, 500), "month");
+    expect(month.events.filter((e) => e.title === "Docket call")).toHaveLength(weeks);
+    expect((await calendarWeek(start, "schedule")).events.filter((e) => e.title === "Docket call")).toHaveLength(4);
+  });
+
+  it("keeps a walled matter Busy in a month, and out of the year altogether", async () => {
+    await as(priya, () => actions.setCalendarShown(`member:${dana}`, true));
+    const month = await as(priya, () => calendarWeek(today, "month"));
+    expect(titles(month).filter((t) => t.includes("Ridgeway"))).toEqual([]);
+    expect(month.busy.length).toBeGreaterThan(0);
+    expect(month.busy.every((b) => !("title" in b))).toBe(true);
+    const year = await as(priya, () => calendarWeek(today, "year"));
+    expect(titles(year).filter((t) => t.includes("Ridgeway"))).toEqual([]);
+    expect(year.busy).toEqual([]);
+  });
+
+  it("reads only deadlines for a year, done ones included", async () => {
+    const day = `${Number(today.slice(0, 4)) + 2}-06-15`;
+    await put("Lease option notice due", day, { kind: "deadline", allDay: true });
+    await put("Annual report due", day, { kind: "deadline", allDay: true, done: true });
+    await put("Partner lunch", day);
+    const year = await calendarWeek(day, "year");
+    expect(year.days).toHaveLength(viewDays("year", day, 0).length);
+    expect(year.events.map((e) => [e.title, e.deadline?.done != null]).sort()).toEqual([
+      ["Annual report due", true],
+      ["Lease option notice due", false],
+    ]);
+    expect([year.busy, year.tasks]).toEqual([[], []]);
+  });
+
+  it("says when there are more events than it reads", async () => {
+    const day = addDays(today, 900);
+    const { startsAt, endsAt } = timedAt(day, 10 * 60, 11 * 60, NY);
+    await q(
+      `insert into public.events (workspace_id, title, organizer_id, created_by, time_zone, starts_at, ends_at)
+       select $1, 'Call ' || n, $2, $2, $3, $4, $5 from generate_series(1, 2001) n`,
+      [SEED.firmId, dana, NY, startsAt, endsAt],
+    );
+    const full = await calendarWeek(day, "day");
+    expect(full.cut).toBe(true);
+    expect(full.events.length).toBeLessThanOrEqual(2000);
+    await q("delete from public.events where title like 'Call %' and length(title) = 8 and starts_at = $1", [startsAt]);
+    expect((await calendarWeek(day, "day")).cut).toBe(false);
+    await q("delete from public.events where title like 'Call %' and starts_at = $1", [startsAt]);
   });
 });

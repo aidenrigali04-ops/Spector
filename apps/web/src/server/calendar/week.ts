@@ -8,11 +8,12 @@ import {
   isCalendarColor,
   occurrences,
   rangeFor,
-  weekDays,
+  viewDays,
   zonedParts,
   type CalendarColor,
   type CalendarGroup,
   type CalendarId,
+  type CalendarView,
   type GuestResponse,
   type WorkingHours,
 } from "@spector/core";
@@ -22,7 +23,7 @@ import type { Viewer } from "@/server/viewer";
 import { busyOccurrences, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf } from "./series";
 
 /*
- * The week as the calendar page shows it, read as the signed-in person: row-level security decides which events
+ * The days on screen as the calendar page shows them (a week, or any other view's), read as the signed-in person: row-level security decides which events
  * they may read, and busy_blocks gives the times of a shown colleague's events they may not, without a word of
  * what they are. Each event is drawn in one shown calendar's colour: Deadlines for a deadline, then yours (an event
  * you organize or are invited to), then its matter's, then its organizer's, then a shown guest's. A repeating event
@@ -192,11 +193,12 @@ export interface WeekTask {
   matter: Named | null;
 }
 
+/** What's on the calendar over the days on screen: a week's, or any other view's. */
 export interface CalendarWeek {
   /** The day asked for. */
   date: string;
   days: string[];
-  /** The instants the week covers in the firm's zone. */
+  /** The instants the days cover in the firm's zone. */
   range: { from: string; to: string };
   timeZone: string;
   now: string;
@@ -205,6 +207,8 @@ export interface CalendarWeek {
   events: WeekEvent[];
   busy: BusyBlock[];
   tasks: WeekTask[];
+  /** Whether there were more events than it reads (MAX_EVENTS), so some aren't here. */
+  cut: boolean;
   calendars: CalendarEntry[];
   /** The person's working hours. */
   hours: WorkingHours;
@@ -285,13 +289,20 @@ const drawOrder = (a: WeekEvent, b: WeekEvent) =>
   a.id.localeCompare(b.id) ||
   (a.occurrence ?? "").localeCompare(b.occurrence ?? "");
 
-/** The week holding `date` (YYYY-MM-DD), from the calendars the person shows. */
-export async function calendarWeek(date: string): Promise<CalendarWeek> {
+/** The most events read at once. Past it the calendar says some are missing, rather than leaving them out quietly. */
+const MAX_EVENTS = 2000;
+
+/**
+ * The days a view shows around `date` (YYYY-MM-DD), from the calendars the person shows. A year marks its deadlines
+ * and nothing else, so only they are read for it.
+ */
+export async function calendarWeek(date: string, view: CalendarView = "week"): Promise<CalendarWeek> {
   return asViewer(async (q, viewer) => {
     // The clock is read after the session: a page that reads it first can't be prerendered around it.
     const now = new Date();
     const timeZone = viewer.firm.timezone;
-    const days = weekDays(date, CALENDAR_WEEK_START);
+    const days = viewDays(view, date, CALENDAR_WEEK_START);
+    const whole = view !== "year";
     const range = rangeFor(days, timeZone);
     const calendars = await listCalendars(q, viewer);
     const shown = new Set(calendars.filter((c) => c.shown).map((c) => c.id));
@@ -303,7 +314,7 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
     const shownMatters = calendars.filter((c) => c.shown && c.group === "matters").map((c) => c.id.slice(7));
     const deadlines = shown.has("deadlines");
 
-    const [eventRows, busyRows, taskRows, [hours]] = await Promise.all([
+    const [readRows, busyRows, taskRows, [hours]] = await Promise.all([
       organizers.length || shownMatters.length || deadlines
         ? rows<EventRow>(
             q,
@@ -332,6 +343,7 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
                  when e.all_day then e.start_date < $5::date and e.end_date > $4::date
                  else e.starts_at < $3 and e.ends_at > $2
                end
+               and ($10 or e.kind = 'deadline')
                and ((e.kind <> 'deadline' and e.organizer_id = any($6::uuid[]))
                  or exists (select 1 from public.event_guests g
                    where g.event_id = e.id and g.user_id = any($6::uuid[]) and (g.response <> 'no' or g.user_id = $9 or e.recurrence is not null))
@@ -339,18 +351,18 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
                  or ($8 and e.kind = 'deadline' and (e.organizer_id = $9 or e.responsible_id = $9 or e.backup_id = $9
                    or exists (select 1 from public.matter_team t where t.matter_id = e.matter_id and t.user_id = $9))))
              order by e.all_day desc, e.starts_at, e.start_date, e.id
-             limit 2000`,
-            [viewer.firm.id, range.from, range.to, days[0], addDay(days.at(-1)!), organizers, shownMatters, deadlines, viewer.id],
+             limit ${MAX_EVENTS + 1}`,
+            [viewer.firm.id, range.from, range.to, days[0], addDay(days.at(-1)!), organizers, shownMatters, deadlines, viewer.id, whole],
           )
         : Promise.resolve([] as EventRow[]),
-      shownMembers.length
+      whole && shownMembers.length
         ? rows<BusyRow>(
             q,
             "select * from public.busy_blocks($1, $2::uuid[], $3, $4)",
             [viewer.firm.id, shownMembers, range.from, range.to],
           )
         : Promise.resolve([]),
-      shown.has("tasks")
+      whole && shown.has("tasks")
         ? rows<WeekTask>(
             q,
             `select t.id, t.title, t.due_at as "dueAt", t.completed_at is not null as done,
@@ -367,6 +379,8 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
         : Promise.resolve([] as WeekTask[]),
       memberHours(q, viewer.firm.id, [viewer.id]),
     ]);
+    const cut = readRows.length > MAX_EVENTS;
+    const eventRows = cut ? readRows.slice(0, MAX_EVENTS) : readRows;
     const seriesIds = eventRows.filter((e) => e.recurrence !== null).map((e) => e.id);
     const [guests, skipsOf, answersOf] = await Promise.all([
       guestsOf(q, eventRows.map((e) => e.id)),
@@ -434,7 +448,7 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
     const tasks = taskRows.map((t) => ({ ...t, dueAt: iso(t.dueAt)! }));
     const own = hours ?? defaultHours(timeZone);
     const mine: WorkingHours = { timeZone: own.timeZone, days: own.days, start: own.start, end: own.end };
-    return { date, days, range, timeZone, now: now.toISOString(), today: zonedParts(now, timeZone).date, events, busy, tasks, calendars, hours: mine };
+    return { date, days, range, timeZone, now: now.toISOString(), today: zonedParts(now, timeZone).date, events, busy, tasks, cut, calendars, hours: mine };
   });
 }
 
