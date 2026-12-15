@@ -1,0 +1,258 @@
+import type { DocJSON } from "./build";
+import { MIN_TEXT, PAGE_GAP_PX, PX_PER_INCH, type PageBox } from "./page";
+
+/*
+ * Headers, footers and page numbers (Task 16), as a pure model. A document has one header and one
+ * footer, and with Different first page a header and a footer of page 1's own. Each is stored on the
+ * document's top node (`doc.attrs.header`, `footer`, `firstHeader`, `firstFooter`, and
+ * `differentFirstPage`), so it saves, undoes and goes through the stale check with the text, while the
+ * body's schema, and so search, find, the outline, numbering and the word count, never see it.
+ *
+ * Each is a small document of its own: paragraphs (aligned left, centre or right) of text in bold,
+ * italic, underline and links, and the `pageNumber` and `pageCount` fields, which are drawn per page.
+ * Nothing else: no lists, tables or images in a header. The header sits 0.5 inch from the page's top
+ * edge and the footer 0.5 inch from its bottom (Google Docs' defaults); one taller than its margin
+ * leaves pushes the text in, on every page it's drawn on (pageFrame).
+ */
+
+/** The four stored headers and footers, as the document's attribute names. */
+export const HEADER_FOOTER_ATTRS = ["header", "footer", "firstHeader", "firstFooter"] as const;
+export type HeaderFooterAttr = (typeof HEADER_FOOTER_ATTRS)[number];
+export type HeaderFooterKind = "header" | "footer";
+
+/** The document's headers and footers as stored: each a small document, or null for none. */
+export interface HeaderFooterSet {
+  header: DocJSON | null;
+  footer: DocJSON | null;
+  firstHeader: DocJSON | null;
+  firstFooter: DocJSON | null;
+  differentFirstPage: boolean;
+}
+
+export const NO_HEADERS: Readonly<HeaderFooterSet> = Object.freeze({
+  header: null,
+  footer: null,
+  firstHeader: null,
+  firstFooter: null,
+  differentFirstPage: false,
+});
+
+/** From the page's edge to its header (top) or footer (bottom), in pixels at 100%: half an inch. */
+export const HEADER_EDGE_PX = PX_PER_INCH / 2;
+
+/** The stored header or footer page `index` (from 0) draws: page 1 its own with Different first page. */
+export function headerFooterAttr(
+  kind: HeaderFooterKind,
+  index: number,
+  differentFirstPage: boolean,
+): HeaderFooterAttr {
+  if (index === 0 && differentFirstPage) return kind === "header" ? "firstHeader" : "firstFooter";
+  return kind;
+}
+
+/* ───────────────────────────── the content ───────────────────────────── */
+
+const MARKS = new Set(["bold", "italic", "underline", "link"]);
+const ALIGNMENTS = new Set(["left", "center", "right"]);
+const FIELDS = new Set(["pageNumber", "pageCount"]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** An inline node a header keeps, cleaned: text with its allowed marks, or a page field. */
+function inlineOf(node: unknown): DocJSON | null {
+  if (!isRecord(node)) return null;
+  if (typeof node.type === "string" && FIELDS.has(node.type)) return { type: node.type };
+  if (node.type !== "text" || typeof node.text !== "string" || node.text === "") return null;
+  const marks = Array.isArray(node.marks)
+    ? node.marks.flatMap((mark) => {
+        if (!isRecord(mark) || typeof mark.type !== "string" || !MARKS.has(mark.type)) return [];
+        if (mark.type !== "link") return [{ type: mark.type }];
+        const href = isRecord(mark.attrs) ? mark.attrs.href : undefined;
+        return typeof href === "string" && href ? [{ type: "link", attrs: { href } }] : [];
+      })
+    : [];
+  return marks.length
+    ? { type: "text", text: node.text, marks }
+    : { type: "text", text: node.text };
+}
+
+function paragraphOf(node: unknown): DocJSON | null {
+  if (!isRecord(node) || node.type !== "paragraph") return null;
+  const align = isRecord(node.attrs) ? node.attrs.textAlign : undefined;
+  const content = Array.isArray(node.content)
+    ? node.content.map(inlineOf).filter((n): n is DocJSON => n !== null)
+    : [];
+  return {
+    type: "paragraph",
+    ...(typeof align === "string" && ALIGNMENTS.has(align) && align !== "left"
+      ? { attrs: { textAlign: align } }
+      : {}),
+    ...(content.length ? { content } : {}),
+  };
+}
+
+/** Whether a header has nothing in it: no text and no field. */
+export function isEmptyHeaderFooter(content: DocJSON | null | undefined): boolean {
+  return !content?.content?.some((p) => (p.content?.length ?? 0) > 0);
+}
+
+/**
+ * A stored header or footer as the editor uses it: its paragraphs, their alignment, text with bold,
+ * italic, underline and links, and page fields. Anything else is dropped; null when nothing's left.
+ */
+export function parseHeaderFooter(value: unknown): DocJSON | null {
+  if (!isRecord(value) || !Array.isArray(value.content)) return null;
+  const content = value.content.map(paragraphOf).filter((n): n is DocJSON => n !== null);
+  const parsed: DocJSON = { type: "doc", content };
+  return isEmptyHeaderFooter(parsed) ? null : parsed;
+}
+
+/** The document's headers and footers, read from its top node's attributes. */
+export function headerFooterSetOf(attrs: Record<string, unknown> | undefined): HeaderFooterSet {
+  return {
+    header: parseHeaderFooter(attrs?.header),
+    footer: parseHeaderFooter(attrs?.footer),
+    firstHeader: parseHeaderFooter(attrs?.firstHeader),
+    firstFooter: parseHeaderFooter(attrs?.firstFooter),
+    differentFirstPage: attrs?.differentFirstPage === true,
+  };
+}
+
+/** Whether any page draws a header or a footer. */
+export function hasHeaderFooter(set: HeaderFooterSet): boolean {
+  return Boolean(
+    set.header || set.footer || (set.differentFirstPage && (set.firstHeader || set.firstFooter)),
+  );
+}
+
+/* ───────────────────────────── page numbers ───────────────────────────── */
+
+const hasField = (content: DocJSON | null, type: string) =>
+  Boolean(content?.content?.some((p) => p.content?.some((n) => n.type === type)));
+
+/**
+ * A header or footer with a page number, right-aligned, where Insert > Page numbers puts it: a
+ * paragraph of its own at a header's top or a footer's foot. One that already has a page number keeps
+ * it, its paragraph aligned right.
+ */
+export function withPageNumber(content: DocJSON | null, kind: HeaderFooterKind): DocJSON {
+  const paragraphs = content?.content ?? [];
+  if (hasField(content, "pageNumber"))
+    return {
+      type: "doc",
+      content: paragraphs.map((p) =>
+        p.content?.some((n) => n.type === "pageNumber")
+          ? { ...p, attrs: { ...p.attrs, textAlign: "right" } }
+          : p,
+      ),
+    };
+  const number: DocJSON = {
+    type: "paragraph",
+    attrs: { textAlign: "right" },
+    content: [{ type: "pageNumber" }],
+  };
+  if (isEmptyHeaderFooter(content)) return { type: "doc", content: [number] };
+  return {
+    type: "doc",
+    content: kind === "header" ? [number, ...paragraphs] : [...paragraphs, number],
+  };
+}
+
+/** Insert > Page numbers' four placements, as Google Docs has them: top or bottom right, on every page or from page 2. */
+export const PAGE_NUMBER_PLACEMENTS = ["top", "top_from_2", "bottom", "bottom_from_2"] as const;
+export type PageNumberPlacement = (typeof PAGE_NUMBER_PLACEMENTS)[number];
+
+/**
+ * What Insert > Page numbers changes: the attributes to set. "From page 2" turns Different first page
+ * on and numbers the header or footer of the other pages; "every page" numbers that one and, with
+ * Different first page on, page 1's too.
+ */
+export function placePageNumbers(
+  set: HeaderFooterSet,
+  placement: PageNumberPlacement,
+): Partial<HeaderFooterSet> {
+  const kind: HeaderFooterKind = placement.startsWith("top") ? "header" : "footer";
+  const first = kind === "header" ? "firstHeader" : "firstFooter";
+  const changes: Partial<HeaderFooterSet> = { [kind]: withPageNumber(set[kind], kind) };
+  if (placement.endsWith("from_2")) {
+    if (!set.differentFirstPage) changes.differentFirstPage = true;
+  } else if (set.differentFirstPage) {
+    changes[first] = withPageNumber(set[first], kind);
+  }
+  return changes;
+}
+
+/* ───────────────────────────── the page ───────────────────────────── */
+
+/** How tall each header and footer is as drawn, in pixels at 100%: 0 for one that's empty. */
+export interface HeaderFooterHeights {
+  header: number;
+  footer: number;
+  firstHeader: number;
+  firstFooter: number;
+}
+
+export const NO_HEIGHTS: Readonly<HeaderFooterHeights> = Object.freeze({
+  header: 0,
+  footer: 0,
+  firstHeader: 0,
+  firstFooter: 0,
+});
+
+/** Where a page's text is: from the page's top edge, from its bottom edge, and its height. */
+export interface PageTextFrame {
+  top: number;
+  bottom: number;
+  textHeight: number;
+}
+
+/**
+ * Where the text is on page 1 and on every other page, and the gaps between their texts, given the
+ * headers' and footers' heights: a header taller than the top margin leaves (the margin less half an
+ * inch) pushes the text down, a footer likewise up, on every page that draws it. A page keeps an inch
+ * of text whatever its header and footer, as Page setup's margins do.
+ */
+export interface PageFrame {
+  first: PageTextFrame;
+  rest: PageTextFrame;
+  /** From page 1's text to page 2's: its foot, the desk between the sheets, page 2's head. */
+  firstGap: number;
+  /** From one later page's text to the next's. */
+  gap: number;
+}
+
+const round = (px: number) => Math.round(px * 100) / 100;
+
+function frameOf(box: PageBox, header: number, footer: number): PageTextFrame {
+  const least = MIN_TEXT * PX_PER_INCH;
+  let top = Math.max(box.margins.top, header > 0 ? HEADER_EDGE_PX + header : 0);
+  let bottom = Math.max(box.margins.bottom, footer > 0 ? HEADER_EDGE_PX + footer : 0);
+  // An inch of text at least: the footer gives way first, then the header, never past the margins.
+  const over = top + bottom - (box.heightPx - least);
+  if (over > 0) {
+    const fromBottom = Math.min(over, bottom - box.margins.bottom);
+    bottom -= fromBottom;
+    top -= Math.min(over - fromBottom, top - box.margins.top);
+  }
+  return {
+    top: round(top),
+    bottom: round(bottom),
+    textHeight: round(box.heightPx - top - bottom),
+  };
+}
+
+export function pageFrame(
+  box: PageBox,
+  heights: HeaderFooterHeights,
+  differentFirstPage: boolean,
+): PageFrame {
+  const rest = frameOf(box, heights.header, heights.footer);
+  const first = differentFirstPage ? frameOf(box, heights.firstHeader, heights.firstFooter) : rest;
+  return {
+    first,
+    rest,
+    firstGap: round(first.bottom + PAGE_GAP_PX + rest.top),
+    gap: round(rest.bottom + PAGE_GAP_PX + rest.top),
+  };
+}

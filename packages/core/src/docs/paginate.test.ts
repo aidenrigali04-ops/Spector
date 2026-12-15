@@ -281,3 +281,100 @@ describe("paginate", () => {
     expect(tall.length).toBeLessThan(6);
   });
 });
+
+describe("paginate, with each page's own text height (headers and footers)", () => {
+  /** Page 1 shorter, as a first page with its own taller header has: 80 px of text, then 100 a page. */
+  const firstShort = (page: number) => (page === 0 ? 80 : H);
+  const firstGap = (page: number) => (page === 0 ? GAP + 20 : GAP);
+
+  it("is the one height's layout when every page asks for it", () => {
+    const blocks = Array.from({ length: 40 }, (_, i) =>
+      i % 6 === 2 ? heading(20, { space: 10 }) : para(2 + (i % 7), { space: 6 }),
+    );
+    expect(paginate(blocks, () => H, { gap: () => GAP })).toEqual(layout(blocks));
+  });
+
+  it("fills page 1 to its own height, and the gap after it reaches page 2's text", () => {
+    // Three 30-px boxes: 90 doesn't fit page 1's 80, so the third starts page 2. Its gap runs from 60
+    // to page 2's text, 80 + 80 down.
+    const pages = paginate([box(30), box(30), box(30), box(30)], firstShort, { gap: firstGap });
+    expect(pages).toEqual([
+      { start: { block: 0 }, gap: 0 },
+      { start: { block: 2 }, gap: 80 + 80 - 60 },
+    ]);
+    // The same boxes on equal pages: all three fit page 1.
+    expect(starts(layout([box(30), box(30), box(30), box(30)]))).toEqual([
+      { block: 0 },
+      { block: 3 },
+    ]);
+  });
+
+  it("splits a paragraph at page 1's own foot, and later pages take their own height", () => {
+    // 24 lines: 8 on page 1 (80 px), then 10 on each page after.
+    expect(starts(paginate([para(24)], firstShort, { gap: firstGap }))).toEqual([
+      { block: 0 },
+      { block: 0, line: 8 },
+      { block: 0, line: 18 },
+    ]);
+    // A table's rows likewise.
+    const rows = paginate(
+      [
+        table(
+          Array.from({ length: 20 }, () => 20),
+          0,
+        ),
+      ],
+      firstShort,
+      {
+        gap: firstGap,
+      },
+    );
+    expect(starts(rows)).toEqual([
+      { block: 0 },
+      { block: 0, row: 4 },
+      { block: 0, row: 9 },
+      { block: 0, row: 14 },
+      { block: 0, row: 19 },
+    ]);
+  });
+
+  it("counts the pages a block taller than a page runs across, each at its own height", () => {
+    // 330 px with no lines: page 1's 80 and gap 80, page 2's 100 and gap 60, so it ends 10 into page 3.
+    const pages = paginate([box(330), box(10)], firstShort, { gap: firstGap });
+    expect(pages).toEqual([
+      { start: { block: 0 }, gap: 0 },
+      { start: { block: 0, within: true }, gap: 0 },
+      { start: { block: 0, within: true }, gap: 0 },
+    ]);
+    // 300 px ends in page 2's gap: the next block starts page 3, its gap from there to page 3's text.
+    expect(paginate([box(300), box(10)], firstShort, { gap: firstGap })).toEqual([
+      { start: { block: 0 }, gap: 0 },
+      { start: { block: 0, within: true }, gap: 0 },
+      { start: { block: 1 }, gap: 160 - 140 },
+    ]);
+  });
+
+  it("lays out from a later page by its index, just as from the top", () => {
+    const blocks = Array.from({ length: 80 }, (_, i) =>
+      i % 9 === 4 ? heading(20, { space: 10 }) : para(2 + (i % 6), { space: 6 }),
+    );
+    const heights = (page: number) => (page === 0 ? 70 : page % 2 ? 100 : 90);
+    const gaps = (page: number) => (page === 0 ? 90 : 60);
+    const all = paginate(blocks, heights, { gap: gaps });
+    expect(all.length).toBeGreaterThan(6);
+    for (const k of [1, 2, 3, 5]) {
+      const again = paginate(blocks, heights, { gap: gaps, from: all[k]!.start, page: k });
+      expect(again.slice(1)).toEqual(all.slice(k + 1));
+    }
+    // The same arguments, the same pages.
+    expect(paginate(blocks, heights, { gap: gaps })).toEqual(all);
+  });
+
+  it("reads a height the page couldn't give as none, and always ends", () => {
+    const pages = paginate([para(30), box(50)], (page) => (page === 1 ? Number.NaN : H), {
+      gap: () => Number.POSITIVE_INFINITY,
+    });
+    expect(pages.every((p) => Number.isFinite(p.gap) && p.gap >= 0)).toBe(true);
+    expect(pages.length).toBeLessThan(40);
+  });
+});
