@@ -202,6 +202,21 @@ describe("the commands", () => {
     });
   });
 
+  it("number from page 2 after every page, and make no undo step when there's nothing to change", () => {
+    const main = open(doc(p(text("Body"))));
+    setDocAttribute(main, "differentFirstPage", true);
+    placePageNumbersIn(main, "top");
+    expect(headersOf(main.state.doc.attrs).firstHeader).not.toBeNull();
+    expect(placePageNumbersIn(main, "top_from_2")).toBe(true);
+    expect(headersOf(main.state.doc.attrs)).toMatchObject({ firstHeader: null });
+
+    const before = main.state;
+    expect(placePageNumbersIn(main, "top_from_2")).toBe(false);
+    expect(main.state).toBe(before);
+    main.commands.undo();
+    expect(textOf(headersOf(main.state.doc.attrs).firstHeader)).toEqual(["[pageNumber]"]);
+  });
+
   it("put a page count only where a header or footer is being edited", () => {
     const main = open(doc(p(text("Body"))));
     const header = openHeader(main, "footer");

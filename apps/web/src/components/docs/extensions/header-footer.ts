@@ -50,11 +50,12 @@ export function headersOf(attrs: Readonly<Record<string, unknown>>): HeaderFoote
   return set;
 }
 
-/** Insert > Page numbers > a placement: one undo step. */
+/** Insert > Page numbers > a placement: one undo step, or false when the numbers are there already. */
 export function placePageNumbersIn(editor: Editor, placement: PageNumberPlacement): boolean {
-  const changes = placePageNumbers(headersOf(editor.state.doc.attrs), placement);
+  const changes = Object.entries(placePageNumbers(headersOf(editor.state.doc.attrs), placement));
+  if (!changes.length) return false;
   const { tr } = editor.state;
-  for (const [name, value] of Object.entries(changes)) tr.setDocAttribute(name, value);
+  for (const [name, value] of changes) tr.setDocAttribute(name, value);
   editor.view.dispatch(tr);
   return true;
 }

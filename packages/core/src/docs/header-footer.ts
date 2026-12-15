@@ -130,25 +130,28 @@ export function hasHeaderFooter(set: HeaderFooterSet): boolean {
 
 /* ───────────────────────────── page numbers ───────────────────────────── */
 
+const hasNumber = (paragraph: DocJSON) =>
+  Boolean(paragraph.content?.some((n) => n.type === "pageNumber"));
 const hasField = (content: DocJSON | null, type: string) =>
   Boolean(content?.content?.some((p) => p.content?.some((n) => n.type === type)));
 
 /**
  * A header or footer with a page number, right-aligned, where Insert > Page numbers puts it: a
  * paragraph of its own at a header's top or a footer's foot. One that already has a page number keeps
- * it, its paragraph aligned right.
+ * it, its paragraph aligned right: the same object when it was.
  */
 export function withPageNumber(content: DocJSON | null, kind: HeaderFooterKind): DocJSON {
   const paragraphs = content?.content ?? [];
-  if (hasField(content, "pageNumber"))
+  if (content && hasField(content, "pageNumber")) {
+    const left = (p: DocJSON) => hasNumber(p) && p.attrs?.textAlign !== "right";
+    if (!paragraphs.some(left)) return content;
     return {
       type: "doc",
       content: paragraphs.map((p) =>
-        p.content?.some((n) => n.type === "pageNumber")
-          ? { ...p, attrs: { ...p.attrs, textAlign: "right" } }
-          : p,
+        left(p) ? { ...p, attrs: { ...p.attrs, textAlign: "right" } } : p,
       ),
     };
+  }
   const number: DocJSON = {
     type: "paragraph",
     attrs: { textAlign: "right" },
@@ -161,14 +164,29 @@ export function withPageNumber(content: DocJSON | null, kind: HeaderFooterKind):
   };
 }
 
+/** The same without its page numbers: a paragraph that held nothing else goes too. Null when nothing's left. */
+function withoutPageNumber(content: DocJSON | null): DocJSON | null {
+  if (!content || !hasField(content, "pageNumber")) return content;
+  const left: DocJSON = {
+    type: "doc",
+    content: (content.content ?? []).flatMap((p) => {
+      if (!hasNumber(p)) return [p];
+      const rest = p.content!.filter((n) => n.type !== "pageNumber");
+      return rest.some((n) => n.type !== "text" || n.text?.trim()) ? [{ ...p, content: rest }] : [];
+    }),
+  };
+  return isEmptyHeaderFooter(left) ? null : left;
+}
+
 /** Insert > Page numbers' four placements, as Google Docs has them: top or bottom right, on every page or from page 2. */
 export const PAGE_NUMBER_PLACEMENTS = ["top", "top_from_2", "bottom", "bottom_from_2"] as const;
 export type PageNumberPlacement = (typeof PAGE_NUMBER_PLACEMENTS)[number];
 
 /**
- * What Insert > Page numbers changes: the attributes to set. "From page 2" turns Different first page
- * on and numbers the header or footer of the other pages; "every page" numbers that one and, with
- * Different first page on, page 1's too.
+ * What Insert > Page numbers changes: the attributes to set, none when the numbers are there already.
+ * "From page 2" turns Different first page on, numbers the header or footer of the other pages, and
+ * takes the number out of page 1's own; "every page" numbers the others' and, with Different first
+ * page on, page 1's too.
  */
 export function placePageNumbers(
   set: HeaderFooterSet,
@@ -176,11 +194,16 @@ export function placePageNumbers(
 ): Partial<HeaderFooterSet> {
   const kind: HeaderFooterKind = placement.startsWith("top") ? "header" : "footer";
   const first = kind === "header" ? "firstHeader" : "firstFooter";
-  const changes: Partial<HeaderFooterSet> = { [kind]: withPageNumber(set[kind], kind) };
+  const changes: Partial<HeaderFooterSet> = {};
+  const put = (attr: HeaderFooterAttr, content: DocJSON | null) => {
+    if (content !== set[attr]) changes[attr] = content;
+  };
+  put(kind, withPageNumber(set[kind], kind));
   if (placement.endsWith("from_2")) {
+    put(first, withoutPageNumber(set[first]));
     if (!set.differentFirstPage) changes.differentFirstPage = true;
   } else if (set.differentFirstPage) {
-    changes[first] = withPageNumber(set[first], kind);
+    put(first, withPageNumber(set[first], kind));
   }
   return changes;
 }

@@ -147,6 +147,35 @@ describe("Insert > Page numbers", () => {
       placePageNumbers({ ...NO_HEADERS, differentFirstPage: true, firstHeader: own }, "top_from_2"),
     ).toEqual({ header: doc(right(number)) });
   });
+
+  it("from page 2 takes the number out of page 1's own, its whole line when that's all there is", () => {
+    const numbered = { ...NO_HEADERS, header: doc(right(number)), differentFirstPage: true };
+    const from2 = (firstHeader: DocJSON) =>
+      placePageNumbers({ ...numbered, firstHeader }, "top_from_2");
+    expect(from2(doc(right(number)))).toEqual({ firstHeader: null });
+    expect(from2(doc(right(t(" "), number), p(t("Cover"))))).toEqual({
+      firstHeader: doc(p(t("Cover"))),
+    });
+    expect(from2(doc(right(t("Draft "), number), p(count)))).toEqual({
+      firstHeader: doc(right(t("Draft ")), p(count)),
+    });
+    // One left from when Different first page was last on would show again with it.
+    expect(
+      placePageNumbers(
+        { ...NO_HEADERS, footer: doc(right(number)), firstFooter: doc(right(number)) },
+        "bottom_from_2",
+      ),
+    ).toEqual({ firstFooter: null, differentFirstPage: true });
+  });
+
+  it("changes nothing when the numbers are there already", () => {
+    const header = doc(right(number), p(t("Confidential")));
+    const set = { ...NO_HEADERS, header };
+    expect(placePageNumbers(set, "top")).toEqual({});
+    const own = { ...set, firstHeader: header, differentFirstPage: true };
+    expect(placePageNumbers(own, "top")).toEqual({});
+    expect(placePageNumbers({ ...own, firstHeader: doc(p(t("Cover"))) }, "top_from_2")).toEqual({});
+  });
 });
 
 describe("pageFrame", () => {
