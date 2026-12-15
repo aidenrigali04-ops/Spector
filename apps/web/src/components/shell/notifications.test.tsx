@@ -383,15 +383,15 @@ describe("how an agreement ended", () => {
   const reads = (n: Notice) => `${noticeBy(n)} ${noticeText(n)}`;
 
   it("says who signed last or declined, as a signer or an approver", () => {
-    expect(reads(ended("agreement_signed"))).toBe("Ada Moss signed Engagement letter. Everyone has signed");
-    expect(reads(ended("agreement_signed", { approver: true }))).toBe("Ada Moss approved Engagement letter. Everyone has signed");
+    expect(reads(ended("agreement_signed"))).toBe("Ada Moss signed Engagement letter: it's complete");
+    expect(reads(ended("agreement_signed", { approver: true }))).toBe("Ada Moss approved Engagement letter: it's complete");
     expect(reads(ended("agreement_declined"))).toBe("Ada Moss declined to sign Engagement letter");
     expect(reads(ended("agreement_declined", { approver: true }))).toBe("Ada Moss declined to approve Engagement letter");
   });
 
   it("an expiry is from no one, and several read as one", () => {
-    expect(noticeText(ended("agreement_expired", { by: null }))).toBe("Expired before everyone signed: Engagement letter");
-    expect(noticeText(ended("agreement_expired", { by: null }, 3))).toBe("3 agreements expired before everyone signed");
+    expect(noticeText(ended("agreement_expired", { by: null }))).toBe("Expired before it was finished: Engagement letter");
+    expect(noticeText(ended("agreement_expired", { by: null }, 3))).toBe("3 agreements expired before they were finished");
   });
 
   it("the panel quotes the reason someone declined, and names no one for an expiry", async () => {
@@ -402,7 +402,7 @@ describe("how an agreement ended", () => {
     const [declined, expired] = [...document.querySelectorAll("a[data-notice]")];
     expect(declined!.textContent).toContain("Ada Moss declined to sign Engagement letter");
     expect(declined!.textContent).toContain("“The fee is higher than we agreed.”");
-    expect(expired!.textContent).toContain("Expired before everyone signed: Engagement letter");
+    expect(expired!.textContent).toContain("Expired before it was finished: Engagement letter");
     expect(expired!.textContent).toContain("Bellhaven contract dispute");
     expect(expired!.textContent).not.toContain("Former member");
   });

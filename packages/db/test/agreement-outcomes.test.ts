@@ -218,6 +218,25 @@ describe("the hourly sweep", () => {
     expect(await who(ours)).toEqual([RACHEL, SAM]);
   });
 
+  it("does the rest when one of them can't be done, and leaves that one as it was", async () => {
+    const stuck = await sent(SAM, SAM);
+    const fine = await sent(SAM, SAM);
+    await Promise.all([pastItsDate(stuck), pastItsDate(fine)]);
+    await db.exec(`
+      create function public.refuse_one() returns trigger language plpgsql as $$ begin raise exception 'not this one'; end; $$;
+      create trigger a_refuse_one before update of status on public.agreements for each row
+        when (new.id = '${stuck}') execute function public.refuse_one();
+    `);
+    const status = (ag: string) => one<{ status: string }>("select status from public.agreements where id = $1", [ag]).then((r) => r.status);
+    expect(await sweepAll()).toEqual({ expired: 1, reminded: 0 });
+    expect([await status(stuck), await status(fine)]).toEqual(["sent", "expired"]);
+    expect(await who(stuck)).toEqual([]);
+    await db.exec("drop trigger a_refuse_one on public.agreements; drop function public.refuse_one();");
+    // Nothing in its way any more: the next run takes it.
+    expect(await sweepAll()).toEqual({ expired: 1, reminded: 0 });
+    expect(await who(stuck)).toEqual([RACHEL, SAM]);
+  });
+
   it("is the server's alone, and so is its work", async () => {
     const refusal = (sql: string, params: unknown[] = []) =>
       asUser(SAM, (tx) => tx.query(sql, params)).then(
@@ -226,7 +245,7 @@ describe("the hourly sweep", () => {
       );
     expect(await refusal("select public.sweep_all_agreements()")).toBe("42501");
     expect(await refusal("select private.agreement_sweep_these('{}'::uuid[])")).toBe("42501");
-    for (const fn of ["public.sweep_all_agreements()", "private.agreement_sweep_these(uuid[])", "private.agreement_due(public.agreements)"]) {
+    for (const fn of ["public.sweep_all_agreements()", "private.agreement_sweep_these(uuid[])", "private.agreement_due(uuid, timestamptz, integer)"]) {
       expect((await one<{ ok: boolean }>("select has_function_privilege('anon', $1, 'execute') as ok", [fn])).ok).toBe(false);
     }
   });

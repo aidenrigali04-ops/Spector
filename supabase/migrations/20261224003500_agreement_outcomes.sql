@@ -71,24 +71,24 @@ create trigger agreements_outcome after update of status on public.agreements
 -- ───────────────────────────── the sweep, on the hour too ─────────────────────────────
 -- Something to do on an agreement out for signature: it's past its date, or someone whose turn it is (not someone
 -- at the firm, who signs in Spector) hasn't heard in as many days as its reminders run. 20261224002800's rule.
-create or replace function private.agreement_due(a public.agreements)
+-- Given the columns it reads, not the row, so asking it of many never opens their texts.
+create or replace function private.agreement_due(p_agreement uuid, p_expires_at timestamptz, p_remind_every_days integer)
 returns boolean language sql stable security invoker set search_path = '' as $$
-  select a.status in ('sent', 'viewed') and a.deleted_at is null and (
-    (a.expires_at is not null and a.expires_at < now())
-    or (a.remind_every_days is not null and exists (
+  select (p_expires_at is not null and p_expires_at < now())
+    or (p_remind_every_days is not null and exists (
       select 1 from public.agreement_recipients x
-      where x.agreement_id = a.id and x.role in ('signer', 'approver') and x.status in ('sent', 'viewed')
-        and private.agreement_recipient_member(a.id, x.email) is null
+      where x.agreement_id = p_agreement and x.role in ('signer', 'approver') and x.status in ('sent', 'viewed')
+        and private.agreement_recipient_member(p_agreement, x.email) is null
         and not exists (
           select 1 from public.agreement_outbox o
           where o.recipient_id = x.id and o.kind in ('request', 'reminder')
-            and (o.created_at > now() - make_interval(days => a.remind_every_days) or o.handled_at is null)))));
+            and (o.created_at > now() - make_interval(days => p_remind_every_days) or o.handled_at is null))));
 $$;
-revoke all on function private.agreement_due(public.agreements) from public, anon;
-grant execute on function private.agreement_due(public.agreements) to authenticated, service_role;
+revoke all on function private.agreement_due(uuid, timestamptz, integer) from public, anon;
+grant execute on function private.agreement_due(uuid, timestamptz, integer) to authenticated, service_role;
 
 -- Expires or reminds each agreement given, all locked already, with no member signed in: the trail, updated_by and
--- the audit log say Spector.
+-- the audit log say Spector. One that can't be done is left as it was, with a warning, and the rest go on.
 create or replace function private.agreement_sweep_these(due uuid[])
 returns jsonb language plpgsql security invoker set search_path = '' as $$
 declare
@@ -100,13 +100,17 @@ begin
     raise exception 'only the database sweeps agreements' using errcode = 'insufficient_privilege';
   end if;
   for ag in select a.* from public.agreements a where a.id = any (due) order by a.id loop
-    if ag.expires_at is not null and ag.expires_at < now() then
-      update public.agreements set status = 'expired', updated_by = null where id = ag.id returning * into ag;
-      perform private.agreement_log(ag, 'expired', null, '{}'::jsonb, 'Spector');
-      expired := expired + 1;
-    elsif ag.remind_every_days is not null then
-      reminded := reminded + private.agreement_queue_reminders(ag, null, make_interval(days => ag.remind_every_days));
-    end if;
+    begin
+      if ag.expires_at is not null and ag.expires_at < now() then
+        update public.agreements set status = 'expired', updated_by = null where id = ag.id returning * into ag;
+        perform private.agreement_log(ag, 'expired', null, '{}'::jsonb, 'Spector');
+        expired := expired + 1;
+      elsif ag.remind_every_days is not null then
+        reminded := reminded + private.agreement_queue_reminders(ag, null, make_interval(days => ag.remind_every_days));
+      end if;
+    exception when others then
+      raise warning 'agreement % was not swept: %', ag.id, sqlerrm;
+    end;
   end loop;
   return jsonb_build_object('expired', expired, 'reminded', reminded);
 end;
@@ -134,7 +138,7 @@ begin
     where a.status in ('sent', 'viewed') and a.deleted_at is null
       and a.workspace_id in (select m.workspace_id from public.workspace_members m where m.user_id = member)
       and private.can_see_linked(a.workspace_id, a.client_id, a.matter_id)
-      and private.agreement_due(a)
+      and private.agreement_due(a.id, a.expires_at, a.remind_every_days)
     for update of a skip locked
   ) d;
   if cardinality(due) = 0 then
@@ -152,7 +156,8 @@ $$;
 revoke all on function public.agreement_sweep() from public, anon;
 grant execute on function public.agreement_sweep() to authenticated, service_role;
 
--- The job: every firm's. Only the server runs it (granted to members like every function, and refused inside, as
+-- The job: every firm's, as many as a run does well within its hour (the rest wait for the next), so nobody opening
+-- a link waits long on its locks. Only the server runs it (granted to members like every function, and refused inside, as
 -- public.send_deadline_reminders is).
 create or replace function public.sweep_all_agreements()
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -164,7 +169,10 @@ begin
   end if;
   select coalesce(array_agg(d.id), '{}') into due from (
     select a.id from public.agreements a
-    where a.status in ('sent', 'viewed') and a.deleted_at is null and private.agreement_due(a)
+    where a.status in ('sent', 'viewed') and a.deleted_at is null
+      and private.agreement_due(a.id, a.expires_at, a.remind_every_days)
+    order by a.expires_at, a.id
+    limit 500
     for update of a skip locked
   ) d;
   return private.agreement_sweep_these(due);

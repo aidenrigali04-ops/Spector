@@ -104,11 +104,11 @@ export function noticeText(n: Notice): string {
       return `asked you to approve ${title} before it's sent`;
     }
     case "agreement_signed":
-      return `${n.ending?.approver ? "approved" : "signed"} ${n.ending?.title ?? "an agreement"}. Everyone has signed`;
+      return `${n.ending?.approver ? "approved" : "signed"} ${n.ending?.title ?? "an agreement"}: it's complete`;
     case "agreement_declined":
       return `declined to ${n.ending?.approver ? "approve" : "sign"} ${n.ending?.title ?? "an agreement"}`;
     case "agreement_expired":
-      return n.count > 1 ? `${n.count} agreements expired before everyone signed` : `Expired before everyone signed: ${n.ending?.title ?? "an agreement"}`;
+      return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
   }
 }
 

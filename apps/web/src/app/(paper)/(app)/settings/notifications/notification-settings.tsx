@@ -18,7 +18,7 @@ const KINDS: { kind: Kind; label: string; description: string }[] = [
   {
     kind: "assignments",
     label: "Assignments",
-    description: "You're made responsible for a client or the lead on a matter, added to a matter's team, given a task, asked to sign or approve an agreement or invited to an event, or a guest answers your invitation.",
+    description: "You're made responsible for a client or the lead on a matter, added to a matter's team, given a task, asked to sign or approve an agreement or invited to an event. Or a lawyer decides on a draft you asked them to approve, or a guest answers your invitation.",
   },
   {
     kind: "agreements",
