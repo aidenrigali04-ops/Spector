@@ -1,14 +1,18 @@
 import "server-only";
 import {
   agreementText,
+  BLANK_ROLES,
+  blankAgreement,
   checkAgreementBody,
   esignExclusions,
   fieldsIn,
+  hasWords,
   insertField,
   insertMarkup,
   isAgreementStatus,
   markupToDoc,
   missingVariables,
+  NO_WORDS,
   recordVariables,
   variablesIn,
   type AgreementField,
@@ -100,7 +104,6 @@ const ORDER: Record<AgreementsQuery["sort"], string> = {
   value: "value_cents desc nulls last, last_activity_at desc, id",
 };
 
-/** The home's list and its status counts. The counts follow the search, owner and client, not the status. */
 /**
  * Whether the reader (by email, at parameter `emailParam`) can sign or approve an agreement right now: the
  * database's own rule, private.agreement_can_act, so every page, list and count says the same as signing does.
@@ -117,27 +120,74 @@ const readerApproves = (agreementId: string, idParam: number) =>
              and exists (select 1 from public.workspace_members m
                          where m.workspace_id = ag.workspace_id and m.user_id = x.approver_id and m.role::text in ('owner', 'admin', 'attorney')))`;
 
+// The same, asked only where the status allows it: on a desk of thousands, most agreements are over.
+const waitsToSign = (index: string, emailParam: number) => `(${index}.status in ('sent', 'viewed') and ${readerCanAct(`${index}.id`, emailParam)})`;
+const waitsToApprove = (index: string, idParam: number) => `(${index}.status = 'draft' and ${readerApproves(`${index}.id`, idParam)})`;
+
+/**
+ * The agreements `where` picks out of the index, as the list and the desk show them. `where` names its parameters
+ * from $1; the reader's own (their email and id) are added after them.
+ */
+export async function agreementRowsOn(
+  q: Queryable,
+  reader: AgreementReader,
+  { where, params, order, limit }: { where: string; params: unknown[]; order: string; limit: number },
+): Promise<AgreementRow[]> {
+  const email = params.length + 1;
+  const me = params.length + 2;
+  return rows<AgreementRow>(
+    q,
+    `select id, title, status, client_id, client_name, matter_id, matter_number, matter_title, owner_id, owner_name,
+       value_cents, currency, expires_at, sent_at, completed_at, created_at, recipients,
+       last_event_kind, last_event_at, last_event_actor, last_activity_at,
+       ${waitsToSign("agreement_index", email)} or ${waitsToApprove("agreement_index", me)} as my_turn,
+       (select case when x.status = 'pending' and x.approver_id = $${me} and ${readerApproves("agreement_index.id", me)} then 'mine' else x.status end
+        from public.agreement_approvals x
+        where x.agreement_id = agreement_index.id and agreement_index.status = 'draft' and x.status in ('pending', 'changes')) as approval_hold
+     from public.agreement_index where ${where} order by ${order} limit $${me + 1}`,
+    [...params, reader.email, reader.id, limit],
+  );
+}
+
+/** The home's list and its status counts. The counts follow the search, owner and client, not the status. */
 export async function listAgreementsOn(
   q: Queryable,
   reader: AgreementReader,
   query: AgreementsQuery,
   limit = 200,
+  order = ORDER[query.sort],
 ): Promise<{ agreements: AgreementRow[]; counts: StatusCounts; more: boolean }> {
   const where = ["workspace_id = $1", "deleted_at is null"];
   const params: unknown[] = [reader.firm.id];
   if (query.q) {
     params.push(`%${query.q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-    where.push(`(search_text like private.fold($${params.length}) or lower(client_name) like $${params.length})`);
+    const like = `$${params.length}`;
+    where.push(
+      `(search_text like private.fold(${like}) or lower(client_name) like ${like} or lower(matter_title) like ${like} or lower(matter_number) like ${like})`,
+    );
   }
   if (query.owner === "me") {
-    params.push(reader.id);
-    where.push(`owner_id = $${params.length}`);
+    // Theirs: they made it (or it was handed to them), sent it, or sign or approve it.
+    params.push(reader.id, reader.email);
+    const [me, email] = [`$${params.length - 1}`, `$${params.length}`];
+    where.push(
+      `(owner_id = ${me}
+        or exists (select 1 from public.agreements ag where ag.id = agreement_index.id and ag.sent_by = ${me})
+        or exists (select 1 from public.agreement_recipients r
+                   where r.agreement_id = agreement_index.id and r.role <> 'cc' and lower(r.email) = lower(${email})))`,
+    );
   }
   if (query.owner === "turn") {
-    // Theirs to sign or approve now, or to approve before it's sent.
+    // Waiting on them: to sign or approve now, to approve before it's sent, or sent back to them to change (to whoever
+    // asked, while they're at the firm; then to its owner).
     params.push(reader.email, reader.id);
+    const me = params.length;
     where.push(
-      `(${readerCanAct("agreement_index.id", params.length - 1)} or ${readerApproves("agreement_index.id", params.length)})`,
+      `(${waitsToSign("agreement_index", me - 1)} or ${waitsToApprove("agreement_index", me)}
+        or (status = 'draft' and exists (select 1 from public.agreement_approvals x
+              where x.agreement_id = agreement_index.id and x.status = 'changes' and $${me} = coalesce(
+                (select m.user_id from public.workspace_members m where m.workspace_id = x.workspace_id and m.user_id = x.requested_by),
+                agreement_index.owner_id))))`,
     );
   }
   if (query.client) {
@@ -167,23 +217,7 @@ export async function listAgreementsOn(
     listParams.push(query.status);
     filtered += ` and status = $${listParams.length}`;
   }
-  listParams.push(reader.email);
-  const email = listParams.length;
-  listParams.push(reader.id);
-  const me = listParams.length;
-  listParams.push(limit + 1);
-  const found = await rows<AgreementRow>(
-    q,
-    `select id, title, status, client_id, client_name, matter_id, matter_number, matter_title, owner_id, owner_name,
-       value_cents, currency, expires_at, sent_at, completed_at, created_at, recipients,
-       last_event_kind, last_event_at, last_event_actor, last_activity_at,
-       ${readerCanAct("agreement_index.id", email)} or ${readerApproves("agreement_index.id", me)} as my_turn,
-       (select case when x.status = 'pending' and x.approver_id = $${me} and ${readerApproves("agreement_index.id", me)} then 'mine' else x.status end
-        from public.agreement_approvals x
-        where x.agreement_id = agreement_index.id and agreement_index.status = 'draft' and x.status in ('pending', 'changes')) as approval_hold
-     from public.agreement_index where ${filtered} order by ${ORDER[query.sort]} limit $${listParams.length}`,
-    listParams,
-  );
+  const found = await agreementRowsOn(q, reader, { where: filtered, params: listParams, order, limit: limit + 1 });
   return { agreements: found.slice(0, limit), counts, more: found.length > limit };
 }
 
@@ -200,6 +234,9 @@ export interface AgreementTemplate {
   preview: string[];
 }
 
+/** A line of nothing but fields and variables not yet filled in. */
+export const ONLY_BLANKS = /^(\[[^\]]*\]\s*)+$/;
+
 export async function listAgreementTemplatesOn(q: Queryable, reader: AgreementReader): Promise<AgreementTemplate[]> {
   const found = await rows<Omit<AgreementTemplate, "preview"> & { body: string; content: PMDoc | null }>(
     q,
@@ -211,7 +248,11 @@ export async function listAgreementTemplatesOn(q: Queryable, reader: AgreementRe
   );
   return found.map(({ body, content, ...t }) => ({
     ...t,
-    preview: agreementText(content ?? markupToDoc(body)).split("\n").filter(Boolean).slice(0, 6),
+    // Lines that are only a blank to fill ("[Client.Address]") say nothing on a small page.
+    preview: agreementText(content ?? markupToDoc(body))
+      .split("\n")
+      .filter((line) => line.trim() && !ONLY_BLANKS.test(line.trim()))
+      .slice(0, 8),
   }));
 }
 
@@ -559,7 +600,8 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
 }
 
 export interface CreateAgreementInput {
-  template_id: string;
+  /** Null for a blank one. */
+  template_id: string | null;
   client_id: string;
   matter_id: string | null;
   title?: string;
@@ -567,16 +609,18 @@ export interface CreateAgreementInput {
 }
 
 /**
- * A draft from a template, filed under the client (and matter): the record's variables filled in, the client's
- * contact signing as the client's party and the responsible lawyer as the firm's. A walled or missing client,
- * matter or contact is "not found", whichever it is.
+ * A draft from a template (or a blank page with lines to sign on), filed under the client (and matter): the record's
+ * variables filled in, the client's contact signing as the client's party and the responsible lawyer as the firm's.
+ * A walled or missing client, matter or contact is "not found", whichever it is.
  */
 export async function createAgreementOn(q: Queryable, reader: AgreementReader, input: CreateAgreementInput): Promise<string> {
-  const template = await row<{ id: string; name: string; body: string; content: PMDoc | null; roles: AgreementTemplate["roles"] }>(
-    q,
-    "select id, name, body, content, roles from public.agreement_templates where id = $1 and (workspace_id is null or workspace_id = $2)",
-    [input.template_id, reader.firm.id],
-  );
+  const template = input.template_id
+    ? await row<{ id: string | null; name: string; body: string; content: PMDoc | null; roles: AgreementTemplate["roles"] }>(
+        q,
+        "select id, name, body, content, roles from public.agreement_templates where id = $1 and (workspace_id is null or workspace_id = $2)",
+        [input.template_id, reader.firm.id],
+      )
+    : { id: null, name: "Agreement", body: "", content: blankAgreement(), roles: BLANK_ROLES };
   if (!template) throw new AgreementNotFound("template");
   const client = await row<{ id: string; name: string; address: string | null; responsible_id: string | null }>(
     q,
@@ -892,8 +936,15 @@ export interface SendResult {
  * Sends a ready draft for signature. The database freezes the text, opens the signing links and fills the outbox;
  * it refuses a non-lawyer, a sent agreement, and a draft that isn't ready (saying what isn't).
  */
-export async function sendAgreementOn(q: Queryable, _reader: AgreementReader, input: SendInput): Promise<SendResult> {
+export async function sendAgreementOn(q: Queryable, reader: AgreementReader, input: SendInput): Promise<SendResult> {
   if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
+  // Nobody signs a blank page. Everything else that can stop it, the database says.
+  const draft = await row<{ content: PMDoc }>(
+    q,
+    "select content from public.agreements where id = $1 and workspace_id = $2 and deleted_at is null and status = 'draft'",
+    [input.agreement_id, reader.firm.id],
+  );
+  if (draft && !hasWords(draft.content)) throw Object.assign(new Error(NO_WORDS), { hint: "agreement_not_ready" });
   return call<SendResult>(q, "public.send_agreement($1, $2, $3, $4, $5, $6)", [
     input.agreement_id,
     input.subject ?? null,
@@ -974,18 +1025,6 @@ export async function waitingInOutboxOn(q: Queryable, reader: AgreementReader): 
      join public.agreements a on a.id = o.agreement_id and a.workspace_id = o.workspace_id and a.deleted_at is null
      where o.workspace_id = $1 and o.handled_at is null`,
     [reader.firm.id],
-  );
-  return r?.n ?? 0;
-}
-
-/** How many agreements wait on the reader to sign or approve now, or to approve before they're sent: the home's "Your turn". */
-export async function yourTurnCountOn(q: Queryable, reader: AgreementReader): Promise<number> {
-  const r = await row<{ n: number }>(
-    q,
-    `select count(*)::int as n from public.agreements a
-     where a.workspace_id = $1 and a.deleted_at is null
-       and ((a.status in ('sent', 'viewed') and ${readerCanAct("a.id", 2)}) or ${readerApproves("a.id", 3)})`,
-    [reader.firm.id, reader.email, reader.id],
   );
   return r?.n ?? 0;
 }

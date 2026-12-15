@@ -238,6 +238,7 @@ export function AgreementView({
                       change(next);
                     }}
                     onReady={setEditor}
+                    startsBlank
                   />
                 </div>
                 {mode === "preview" ? (
@@ -434,7 +435,7 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
           : a.sent_at
             ? `Sent ${stampText(a.sent_at, timeZone)}.`
             : null}{" "}
-        {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at)}.` : null}{" "}
+        {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at, new Date(), timeZone)}.` : null}{" "}
         {a.status === "completed"
           ? "It's signed: duplicate it to make changes."
           : a.canSend

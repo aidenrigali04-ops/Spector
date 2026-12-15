@@ -7,6 +7,7 @@ import {
   agreementText,
   agreementToolDefinitions,
   agreementsHref,
+  isNarrowed,
   AGREEMENT_ACTION_NAMES,
   esignExclusions,
   fieldsIn,
@@ -133,11 +134,27 @@ describe("the home's address", () => {
   it("round-trips, writing only what differs from the defaults", () => {
     const client = "5eed0000-0000-4000-8000-0000000c11e1";
     const matter = "5eed0000-0000-4000-8000-0000000a7701";
-    const q = parseAgreementsQuery(new URLSearchParams(`status=viewed&q=lease&owner=me&client=${client}&matter=${matter}&sort=value`));
-    expect(q).toEqual({ status: "viewed", q: "lease", owner: "me", client, matter, sort: "value" });
-    expect(agreementsHref(q)).toBe(`/agreements?status=viewed&q=lease&owner=me&client=${client}&matter=${matter}&sort=value`);
+    const q = parseAgreementsQuery(new URLSearchParams(`status=viewed&q=lease&owner=me&client=${client}&matter=${matter}&sort=value&layout=list`));
+    expect(q).toEqual({ status: "viewed", q: "lease", owner: "me", client, matter, sort: "value", layout: "list" });
+    expect(agreementsHref(q)).toBe(`/agreements?status=viewed&q=lease&owner=me&client=${client}&matter=${matter}&sort=value&layout=list`);
     expect(agreementsHref({})).toBe("/agreements");
     expect(parseAgreementsQuery(new URLSearchParams("status=signed&sort=x&client=nope&matter=nope"))).toMatchObject({ status: "all", sort: "activity", client: null, matter: null });
+  });
+
+  it("opens on the reader's own, and looks firm-wide once something is asked for", () => {
+    const read = (search: string) => parseAgreementsQuery(new URLSearchParams(search)).owner;
+    expect(read("")).toBe("me");
+    expect(read("sort=title&layout=list")).toBe("me");
+    for (const search of ["q=lease", "status=sent", "client=5eed0000-0000-4000-8000-0000000c11e1"]) expect(read(search), search).toBe("anyone");
+    // Whose it is says so wherever it isn't the usual, and reads back the same.
+    expect(agreementsHref({ owner: "anyone" })).toBe("/agreements?owner=anyone");
+    expect(agreementsHref({ owner: "me" })).toBe("/agreements");
+    expect(agreementsHref({ owner: "me", q: "lease" })).toBe("/agreements?q=lease&owner=me");
+    expect(agreementsHref({ owner: "anyone", q: " lease " })).toBe("/agreements?q=lease");
+    expect(read("owner=anyone")).toBe("anyone");
+    expect(read("owner=turn")).toBe("turn");
+    expect(isNarrowed(parseAgreementsQuery(new URLSearchParams("owner=anyone&sort=value")))).toBe(false);
+    expect(isNarrowed(parseAgreementsQuery(new URLSearchParams("owner=turn")))).toBe(true);
   });
 });
 
@@ -181,6 +198,10 @@ describe("formatting", () => {
     expect(ago("2026-11-02T12:00:00Z", now)).toBe("Nov 2");
     expect(ago("2025-11-02T12:00:00Z", now)).toBe("Nov 2, 2025");
     expect(until("2026-12-16T19:00:00Z", now)).toBe("in 3 days");
+    // Days are the calendar's where the reader is: 47 hours on is the day after tomorrow.
+    expect(until("2026-12-15T17:00:00Z", now)).toBe("in 2 days");
+    expect(until("2026-12-15T03:00:00Z", now, "America/New_York")).toBe("tomorrow");
+    expect(ago("2026-12-11T19:00:00Z", now)).toBe("2 days ago");
     expect(lastStepText("viewed", "Jordan Pike (jordan.pike@example.com)")).toBe("Viewed by Jordan Pike");
     expect(lastStepText("completed", null)).toBe("Completed");
   });
@@ -192,6 +213,16 @@ describe("sending for signature", () => {
 
   it("is ready when every party signs, every signer has a field and nothing is empty", () => {
     expect(agreements.sendProblems({ recipients: [client, firm], fields: [{ role: "client" }, { role: "firm" }], missing: [] })).toEqual([]);
+  });
+
+  it("won't send a blank page: names and lines to sign on aren't an agreement", () => {
+    const said = (markup: string) =>
+      agreements.sendProblems({ recipients: [client, firm], fields: [{ role: "client" }, { role: "firm" }], missing: [], content: markupToDoc(markup) });
+    expect(agreements.sendProblems({ recipients: [client, firm], fields: [{ role: "client" }, { role: "firm" }], missing: [], content: agreements.blankAgreement() })).toEqual([
+      "It has no text yet: write what they're agreeing to.",
+    ]);
+    expect(said("**{{Client.Name}}** . [[signature:client]]")).toHaveLength(1);
+    expect(said("- We act for {{Client.Name}}.\n\n[[signature:client]]")).toEqual([]);
   });
 
   it("names what stops it, in the database's order", () => {

@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { ROLE_KEY } from "./body";
 import { fieldsIn } from "./fields";
-import type { PMDoc } from "./markup";
+import { markupToDoc, type PMDoc } from "./markup";
 import type { RecipientRole } from "./status";
 
 export const TEMPLATE_CATEGORIES = ["engagement", "fees", "confidentiality", "conflicts", "other"] as const;
@@ -89,4 +89,16 @@ export function rolesFromAgreement(
 export function unnamedParties(roles: { key: string }[], doc: PMDoc): string[] {
   const named = new Set(roles.map((r) => r.key));
   return [...new Set(fieldsIn(doc).map((f) => f.role))].filter((k) => !named.has(k));
+}
+
+/** Who signs a blank agreement, until its recipients say otherwise. */
+export const BLANK_ROLES: TemplateRole[] = [
+  { key: "client", label: "Client", kind: "signer" },
+  { key: "firm", label: "Firm", kind: "signer" },
+];
+
+/** A blank agreement: an empty page to write on, with a line for the client and the firm to sign under it. */
+export function blankAgreement(): PMDoc {
+  const signing = markupToDoc("**{{Client.Name}}**\n\n[[signature:client]]\n\n[[date:client]]\n\n**{{Firm.Name}}**\n\n[[signature:firm]]\n\n[[date:firm]]");
+  return { ...signing, content: [{ type: "paragraph" }, ...signing.content] };
 }

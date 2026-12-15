@@ -3,6 +3,7 @@
  * database checks the same, in the same order, and refuses with the first), and what a signer fills in.
  */
 import type { AgreementField } from "./fields";
+import type { PMDoc, PMNode } from "./markup";
 import type { RecipientRole } from "./status";
 
 /** How long a sent agreement stays open, and how often its signers are reminded, unless the sender says. */
@@ -14,11 +15,23 @@ export interface SendReadinessInput {
   fields: readonly Pick<AgreementField, "role">[];
   /** The variables the body uses that have no value. */
   missing: readonly string[];
+  /** The body, to see that there's something in it to agree to. */
+  content?: PMDoc;
 }
 
-/** Everything that stops a draft going out, in the database's order. Empty when it's ready. */
-export function sendProblems({ recipients, fields, missing }: SendReadinessInput): string[] {
+/** Whether a body says anything of its own: a blank agreement is names and lines to sign on until someone writes it. */
+export function hasWords(doc: PMDoc): boolean {
+  const says = (n: PMNode): boolean => (n.type === "text" ? /[\p{L}\p{N}]/u.test(n.text ?? "") : (n.content ?? []).some(says));
+  return doc.content.some(says);
+}
+
+/** What sending an agreement that says nothing is refused with, wherever it's sent from. */
+export const NO_WORDS = "It has no text yet: write what they're agreeing to.";
+
+/** Everything that stops a draft going out: nothing written, then what the database checks, in its order. Empty when it's ready. */
+export function sendProblems({ recipients, fields, missing, content }: SendReadinessInput): string[] {
   const problems: string[] = [];
+  if (content && !hasWords(content)) problems.push(NO_WORDS);
   if (!recipients.some((r) => r.role === "signer" || r.role === "approver")) problems.push("Add someone who signs.");
   const signs = new Set(recipients.filter((r) => r.role === "signer" && r.role_key).map((r) => r.role_key));
   const parties = [...new Set(fields.map((f) => f.role))];
