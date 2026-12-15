@@ -82,21 +82,22 @@ const signInApp = (user: string, ag: string) =>
     (x) => x.r,
   );
 
+// Text orders are byte-wise (collate "C"), as PGlite's are: real Postgres would put "ada@" before "Sam.Ortiz@".
 const requests = (ag: string) =>
   db
     .query<{ to_email: string; link_path: string; handled_at: string | null; handled_how: string | null; handled_by: string | null }>(
-      "select to_email, link_path, handled_at, handled_how, handled_by from public.agreement_outbox where agreement_id = $1 and kind = 'request' order by created_at, to_email",
+      "select to_email, link_path, handled_at, handled_how, handled_by from public.agreement_outbox where agreement_id = $1 and kind = 'request' order by created_at, to_email collate \"C\"",
       [ag],
     )
     .then((r) => r.rows);
 const notices = (ag: string, kind: string) =>
   db
-    .query<{ to_email: string }>("select to_email from public.agreement_outbox where agreement_id = $1 and kind = $2 order by to_email", [ag, kind])
+    .query<{ to_email: string }>("select to_email from public.agreement_outbox where agreement_id = $1 and kind = $2 order by to_email collate \"C\"", [ag, kind])
     .then((r) => r.rows.map((m) => m.to_email));
 const order = (ag: string) =>
   db
     .query<{ email: string; signing_order: number; status: string }>(
-      "select email, signing_order, status from public.agreement_recipients where agreement_id = $1 order by signing_order, email",
+      "select email, signing_order, status from public.agreement_recipients where agreement_id = $1 order by signing_order, email collate \"C\"",
       [ag],
     )
     .then((r) => r.rows.map((x) => [x.email.toLowerCase(), x.signing_order, x.status]));
