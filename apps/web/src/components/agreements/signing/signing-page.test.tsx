@@ -105,12 +105,16 @@ describe("a dropdown on the signing page", () => {
     await act(async () => document.querySelector<HTMLButtonElement>('button[role="checkbox"]')!.click());
     await act(async () => button("Start signing").click());
     expect(select("Billing").disabled).toBe(false);
-    expect(button("Finish").disabled).toBe(true);
+    // The button names the next one to fill; it finishes only once every required one is.
+    expect(button("Choose: Billing")).toBeDefined();
+    expect(button("Finish signing")).toBeUndefined();
 
     choose(select("Billing"), "Quarterly");
+    expect(button("Fill in: Notes")).toBeDefined();
     typeIn(notes, "By wire");
-    expect(host.textContent).toContain("2 of 2 required fields");
-    await act(async () => button("Finish").click());
+    expect(host.textContent).toContain("2 of 2 done");
+    expect(host.textContent).toContain("1 optional box is empty.");
+    await act(async () => button("Finish signing").click());
     expect(finishSigning).toHaveBeenCalledWith(TOKEN, { "dropdown-client-1": "Quarterly", "dropdown-client-3": "By wire" }, true);
   });
 });

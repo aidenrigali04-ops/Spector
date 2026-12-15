@@ -213,6 +213,29 @@ describe("signing", () => {
     expect(await visitorMay("public.agreement_for_signing(text)")).toBe(false);
   });
 
+  it("tells a client who signs, never the firm's approver or who is copied; the firm's own see everyone", async () => {
+    const ag = await ready(SAM, {
+      order: false,
+      recipients: [
+        ["Ada Moss", "ada@acme.example", "client", "signer"],
+        ["Rachel Lee", "Rachel.Lee@haleortiz.example", "firm", "signer"],
+        ["Priya Shah", "priya.shah@haleortiz.example", null, "approver"],
+        ["Omar Reyes", "omar@acmecounsel.example", null, "approver"],
+        ["Records", "records@haleortiz.example", null, "cc"],
+      ],
+    });
+    await send(SAM, ag);
+    const names = async (email: string) => {
+      const view = await server.open(await tokenFor(ag, email));
+      return (view!.recipients as { name: string }[]).map((r) => r.name);
+    };
+    expect(await names("ada@acme.example")).toEqual(["Ada Moss", "Rachel Lee", "Omar Reyes"]);
+    // The client's own counsel, approving, sees what the client does.
+    expect(await names("omar@acmecounsel.example")).toEqual(["Ada Moss", "Rachel Lee", "Omar Reyes"]);
+    // Someone at the firm sees them all, whatever case their email was added in.
+    expect(await names("Rachel.Lee@haleortiz.example")).toEqual(["Ada Moss", "Rachel Lee", "Priya Shah", "Omar Reyes", "Records"]);
+  });
+
   it("goes in order, each signer consenting and signing their own fields, and the last one completes it", async () => {
     const ag = await ready(SAM);
     await send(SAM, ag);

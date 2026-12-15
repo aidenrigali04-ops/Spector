@@ -65,9 +65,9 @@ export function AccessPrompt({ token, lock }: { token: string; lock: SigningLock
           maxLength={40}
           autoFocus
           invalid={!!error}
-          className="text-center font-mono text-base tracking-[0.2em]"
+          className="h-11 text-center font-mono text-[16px] tracking-[0.2em]"
         />
-        <Button type="submit" variant="primary" loading={busy} disabled={!code.trim()}>
+        <Button type="submit" variant="primary" size="lg" className="min-h-11" loading={busy} disabled={!code.trim()}>
           Open the agreement
         </Button>
       </form>

@@ -155,7 +155,7 @@ describe("the signing page, opened in person", () => {
     render(<SigningPage token={"b".repeat(64)} view={view("signed", SAM)} />);
     expect(document.body.textContent).toContain("You signed this agreement");
     expect(document.body.textContent).toContain("Please hand the device back to Sam Ortiz.");
-    const back = [...document.querySelectorAll("a")].find((a) => a.textContent?.includes("Back to the agreement"));
+    const back = [...document.querySelectorAll("a")].find((a) => a.textContent?.includes("For Sam: back to the agreement"));
     expect(back?.getAttribute("href")).toBe(`/agreements/${AGREEMENT}`);
   });
 

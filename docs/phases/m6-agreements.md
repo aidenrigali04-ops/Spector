@@ -56,6 +56,7 @@ they were built in; the inventory above groups features by PandaDoc's screens, s
 | 15 | `agreements/slice15-in-person` | Sign in person, as PandaDoc's: a lawyer opens the agreement on their own device for a client at the office whose turn it is (not a colleague, not a CC), through a link of its own that opens for two hours; the signing page says who is hosting and asks for the device back; the emailed link keeps working; the history, the certificate and the audit log say what was done in person and who hosted it; `start_in_person_signing` for the chat | 20261224003100 |
 | 16 | `agreements/slice16-access-codes` | Access codes, as PandaDoc's passcode: a lawyer sets a code on a client's link (draft or sent; "Suggest" gives six digits) and tells it to them; the link shows nothing of the agreement until a browser enters it, which keeps it twelve hours in a cookie of that link's own; five wrong tries lock it for fifteen minutes; a new code, a new link or someone else in their place asks again; signing in person doesn't ask; the trail says when it was set, entered and locked, never the code; `set_agreement_access_code` for the chat | 20261224003200 |
 | 17 | `agreements/slice17-approvals` | Approval before sending, as PandaDoc's approval workflow: whoever drafts an agreement (a paralegal, say) asks a lawyer who can open it to approve it, with a note; the approver is told in Spector, finds it under Your turn (badged "Your approval") and gets a banner to approve it or ask for changes (saying what); while it waits, or after changes are asked for, Send waits, and the database refuses to send it; an approval is of the text, values and who it goes to as the approver saw them, so a change after it asks again (the title, signing order and message don't); whoever asked, or an owner or admin, can withdraw a request still waiting (asked again after a decision, withdrawing brings that decision back, so it never gets round an answer); an approver who stops being a lawyer who can open it leaves a request only a withdrawal ends; the seeded lease-renewal letter waits on Dana; the trail and the audit log say who asked whom and what they decided (the certificate leaves the firm's review out); `list_agreement_approvers`, `request_agreement_approval`, `decide_agreement_approval` (a lawyer confirms it) and `withdraw_agreement_approval` for the chat | 20261224003300 |
+| 18 | `agreements/slice18-signing-page` | The client's signing page, redone around the letter: it starts right under the header, with a panel beside it (a dock under it on a phone) that says who sent it and what for, lists the signer's own fields with the heading each sits under, and keeps one button that always names the next step (Start signing, Add your initials, Add your signature, Finish signing). Agreeing to sign electronically comes first, in the same words, one sentence to a line; on a phone it opens over the letter. Margin tabs number their fields; the hand they initial in carries to their signature; leaving with something filled in asks first; an error shows beside the button. Wherever there's nothing to do (not their turn, declined, withdrawn, expired, signed) the panel says why and who to ask. A client is told who signs, never the firm's approver or who is copied. Spector's starters make a client tick what they acknowledge (the conflict waiver, the conflict clause, the contingency agreement's receipt) | 20261224003400 |
 
 **Whose turn it is** has one rule, `private.agreement_can_act`: the agreement is open and not past its
 expiry, the person signs or approves, their link is open, and no one ahead of them in signing order is
@@ -77,6 +78,9 @@ all read it, and a trigger refuses to open anyone's link out of turn.
 - An access code's lock doesn't lengthen with repeated lockouts (a code is six characters at least, so about
   twenty guesses an hour can't find it), and a lock carries over a revert. A link whose access code ran out
   mid-signing asks for it again, and what was filled in is filled in again.
+- The consent to sign electronically is kept word for word from slice 3 but for one phrase (a copy is saved "from
+  this page", as the menu is gone on a desktop). A lawyer should read it before a firm relies on it.
+- What a signer fills in is kept only in their open page until they finish; the page asks before they leave it.
 - Approval is asked for per agreement; a firm-wide rule ("drafts over $10,000 need a partner") would make it
   required. While a request waits the draft can still be edited (PandaDoc locks it); the approver's answer is
   bound to what their page showed, so an edit in between is refused and they look again. One approver at a time.
@@ -116,8 +120,8 @@ What PandaDoc has, sized, and the slice that builds it. *Later* means after this
 - Send dialog: message and subject, signing order, the recipients' list, *Send by email* (to the
   outbox) or *Copy link*. Lawyer only. **M**
 - Outbox screen: each message as the recipient would see it, with its link. **S**
-- Public signing page, phone-first, in the firm's brand: consent to sign electronically, a
-  *Start / Next* field guide down the left edge, the signature dialog (Draw, Type with three styles,
+- Public signing page, phone-first, in the firm's brand: consent to sign electronically, a panel of the
+  signer's own steps whose one button names the next (slice 18), the signature dialog (Draw, Type with three styles,
   Upload), initials, date filled in, Finish; decline with a reason. **XL**
 - Sequential signing: the next signer is sent their request when the one before finishes. **M**
 - Tracking: viewed (time, IP, browser), each field, signed, declined; notifications to the owner. **M**
