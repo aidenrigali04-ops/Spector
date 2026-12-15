@@ -32,7 +32,12 @@ export const DESK_PADDING = 64;
 /** The desk's width from which the page is drawn whole (the `@min-[880px]/doc` below). */
 export const WHOLE_PAGE_WIDTH = 880;
 
-/** The desk around the page. It scrolls; the title bar and toolbar above it stay. Pageless, it's the page's white. */
+/**
+ * The desk around the page. It scrolls; the title bar and toolbar above it stay. Pageless, it's the page's white.
+ * The browser's scroll anchoring is off on it: the page layout moves the text by gaps of its own, hiding
+ * some while it measures a block, and keeps the caret in view itself (extensions/page-layout.ts).
+ * Anchoring would move the desk for those gaps too, and take the caret back out of view.
+ */
 export function DocCanvas({
   children,
   ref,
@@ -47,7 +52,7 @@ export function DocCanvas({
       ref={ref}
       data-doc-desk=""
       className={clsx(
-        "scroll-quiet @container/doc min-h-0 min-w-0 flex-1 overflow-auto",
+        "scroll-quiet @container/doc min-h-0 min-w-0 flex-1 overflow-auto [overflow-anchor:none]",
         pageless ? "bg-paper" : "bg-desk",
       )}
     >
