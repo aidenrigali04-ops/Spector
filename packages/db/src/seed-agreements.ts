@@ -359,8 +359,11 @@ async function seedOne(q: Queryable, a: SeedAgreement, bodies: Map<string, strin
       }
     }
     if (r.status === "declined") await event("declined", ago(r.done), label(r.who), { recipient: rid, ip, details: { reason: r.declineReason } });
-    // Still to sign an open agreement: a working link, as sending opened it, already passed on by the owner.
-    if ((a.status === "sent" || a.status === "viewed") && (r.status === "sent" || r.status === "viewed")) {
+    // Still to sign an open agreement: a working link, as sending opened it, already passed on by the owner. A signed
+    // one keeps its client's link, which opens the signed copy now, and their copy went out too.
+    const open = (a.status === "sent" || a.status === "viewed") && (r.status === "sent" || r.status === "viewed");
+    const copied = a.status === "completed" && !r.who.member;
+    if (open || copied) {
       const token = randomBytes(32).toString("hex");
       await q.query("update public.agreement_recipients set token_hash = encode(sha256(convert_to($2, 'UTF8')), 'hex') where id = $1", [rid, token]);
       await q.query(
@@ -369,6 +372,14 @@ async function seedOne(q: Queryable, a: SeedAgreement, bodies: Map<string, strin
          values ($1, $2, $3, 'request', $4, $5, $6, $7, $8, $9, $10, $9, $10, 'mailed')`,
         [a.id, FIRM, rid, r.who.name, r.who.email, `Please sign: ${a.title}`, `Marrow & Lisle LLP has sent you ${a.title} to review and sign.`, `/sign/${token}`, ago(a.sent), a.owner],
       );
+      if (copied) {
+        await q.query(
+          `insert into public.agreement_outbox (agreement_id, workspace_id, recipient_id, kind, to_name, to_email, subject, body, link_path,
+             created_at, handled_at, handled_by, handled_how)
+           values ($1, $2, $3, 'completed', $4, $5, $6, $7, $8, $9, $9::timestamptz + interval '20 minutes', $10, 'mailed')`,
+          [a.id, FIRM, rid, r.who.name, r.who.email, `Completed: ${a.title}`, `Everyone has signed ${a.title}. A copy is kept with Marrow & Lisle LLP.`, `/sign/${token}`, completedAt, a.owner],
+        );
+      }
     }
   }
   if (a.status === "completed") {

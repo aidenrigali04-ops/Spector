@@ -26,6 +26,8 @@ export interface BodyRecipient {
   color: number;
   status: string;
   completed_at: string | null;
+  /** Their step in the agreement's progress, drawn on their signature box; left out where signers see it. */
+  step?: number;
 }
 
 /** What a signer put in a field. */
@@ -223,18 +225,28 @@ export function FieldChip({
       </span>
     );
   }
+  const step = kind === "signature" ? recipient?.step : undefined;
   return (
     <span
       role="img"
       title={choices ? choices.join(" · ") : undefined}
-      aria-label={`${label} for ${who}${choices ? `, ${choices.length} ${choices.length === 1 ? "choice" : "choices"}` : ""}${required ? "" : ", optional"}${recipient ? "" : " (no recipient yet)"}`}
+      aria-label={`${label} for ${who}${step ? `, step ${step}` : ""}${choices ? `, ${choices.length} ${choices.length === 1 ? "choice" : "choices"}` : ""}${required ? "" : ", optional"}${recipient ? "" : " (no recipient yet)"}`}
       className={clsx(
-        "my-1 inline-flex items-center gap-1.5 rounded-sm border px-2 align-middle text-xs font-medium",
+        "relative my-1 inline-flex items-center gap-1.5 rounded-sm border px-2 align-middle text-xs font-medium",
         big ? "h-10 min-w-[200px]" : kind === "checkbox" ? "h-6" : "h-7 min-w-[140px]",
         !c && "border-dashed border-line-strong bg-surface text-muted",
       )}
       style={c ? { background: c.fill, borderColor: c.edge, color: c.ink } : undefined}
     >
+      {step ? (
+        <span
+          aria-hidden
+          className="absolute -top-2 -left-2 inline-flex size-[18px] items-center justify-center rounded-full border bg-paper text-[10px] font-semibold tabular-nums"
+          style={{ borderColor: c!.edge, color: c!.ink, background: c!.fill }}
+        >
+          {step}
+        </span>
+      ) : null}
       {kind === "checkbox" ? <span aria-hidden className="inline-block size-3.5 rounded-[2px] border border-current" /> : null}
       <span>{label}</span>
       <span className="font-normal opacity-75">· {who}</span>

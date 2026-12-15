@@ -1,5 +1,5 @@
 /* The document desk (the Agreements home): what a card calls an agreement, and the one line saying where it stands. */
-import { ago, until } from "./format";
+import { ago, shortName, until } from "./format";
 import { signedCount, type AgreementStatus, type RecipientRole, type RecipientStatus } from "./status";
 
 /** As much of a listed agreement as its card reads. */
@@ -23,7 +23,6 @@ export interface DeskAgreement {
 export type DeskTone = "neutral" | "blue" | "ok" | "warn" | "danger" | "muted";
 
 /** The first name of a person's name. */
-const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 /** "just now" and "yesterday" inside a line; a date keeps its capital. */
 const inLine = (when: string) => when.replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
@@ -59,7 +58,7 @@ export function deskState(a: DeskAgreement, reader: { id: string }, now: Date, t
       if (a.approval_hold === "pending") return { text: "Waiting for approval", tone: "blue" };
       if (a.approval_hold === "changes") return { text: "Changes asked for", tone: "warn" };
       const when = inLine(ago(a.last_activity_at, now, timeZone));
-      return { text: `Draft · ${a.owner_id !== reader.id && a.owner_name ? `${first(a.owner_name)}, ` : ""}${when}`, tone: "neutral" };
+      return { text: `Draft · ${a.owner_id !== reader.id && a.owner_name ? `${shortName(a.owner_name)}, ` : ""}${when}`, tone: "neutral" };
     }
     case "sent":
     case "viewed": {
@@ -74,7 +73,7 @@ export function deskState(a: DeskAgreement, reader: { id: string }, now: Date, t
       // One after another, the rest have been sent nothing yet: it's with whoever is first.
       const acting = a.recipients.filter((r) => r.role !== "cc");
       const holding = acting.filter((r) => r.status !== "pending");
-      if (holding.length === 1 && acting.length > 1) return { text: `Waiting on ${first(holding[0]!.name)}`, tone: "blue" };
+      if (holding.length === 1 && acting.length > 1) return { text: `Waiting on ${shortName(holding[0]!.name)}`, tone: "blue" };
       return { text: "Sent · not opened", tone: "blue" };
     }
     case "completed":

@@ -10,12 +10,13 @@ import { roleName } from "./parties";
  * The signed copy, as PandaDoc's downloaded PDF: the agreement exactly as it was sent with what each signer filled
  * in, then the certificate of completion (who, when, from where, and the fingerprints that show the copy is the one
  * that was signed). One page to print or save as PDF; before it's complete, the same page is the audit trail so far.
+ * For someone outside the firm (`copy.outside`) it's the agreement and who signed it: no trail, addresses or devices.
  */
 
 const paper = "mx-auto max-w-[816px] bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px] print:max-w-none print:p-0 print:shadow-none";
 
 export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone: string }) {
-  const { agreement: a, sent, firm } = copy;
+  const { agreement: a, sent, firm, outside } = copy;
   const complete = a.status === "completed";
   const fields = fieldsIn(sent.content);
   const roleLabels = Object.fromEntries(fields.map((f) => [f.role, roleName(f.role)]));
@@ -33,6 +34,12 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
         <span className="ml-auto" />
         <PrintButton />
       </div>
+      {outside ? (
+        <p className="mx-auto mb-4 max-w-[816px] px-3 text-xs text-ink-2 print:hidden">
+          For people outside the firm: the agreement and who signed it, without its trail or who else was copied in. Save it as a PDF to
+          attach.
+        </p>
+      ) : null}
 
       <article aria-label={`${a.title}, as sent`} className={paper}>
         <AgreementBody
@@ -115,7 +122,7 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
               <li key={r.id} className="grid gap-x-6 gap-y-1 py-3 text-sm break-inside-avoid sm:grid-cols-[1fr_auto]">
                 <div className="min-w-0">
                   <p className="font-medium text-ink">
-                    {r.name} <span className="font-normal text-muted">{r.email}</span>
+                    {r.name} {outside ? null : <span className="font-normal text-muted">{r.email}</span>}
                   </p>
                   <p className="text-xs text-ink-2">
                     {RECIPIENT_ROLE_LABELS[r.role]}
@@ -143,8 +150,8 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
           })}
         </ul>
 
-        <h3 className="mt-6 text-sm font-semibold text-ink">Trail</h3>
-        <ol className="mt-2 flex flex-col text-xs">
+        {outside ? null : <h3 className="mt-6 text-sm font-semibold text-ink">Trail</h3>}
+        <ol hidden={outside} className="mt-2 flex flex-col text-xs">
           {/* The firm's own review before sending (asking for approval, changes) isn't part of the signing. */}
           {a.events.filter((e) => !e.kind.startsWith("approval_")).map((e) => (
             <li key={e.id} className="grid grid-cols-[11rem_1fr] gap-3 border-b border-line py-1.5 break-inside-avoid">

@@ -3,6 +3,7 @@
 import { clsx } from "clsx";
 import { X } from "lucide-react";
 import { Dialog as RadixDialog, Popover as RadixPopover } from "radix-ui";
+import { useRef } from "react";
 
 /*
  * Things that float above the page: menus, popovers, dialogs and sheets. They share one
@@ -108,6 +109,8 @@ export function Dialog({
   /** The corner × button. Leave it off when the footer already says how to leave. */
   showClose?: boolean;
 }) {
+  // Opened from code rather than by its trigger, it gives the keyboard back to whatever had it.
+  const opener = useRef<Element | null>(null);
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       {trigger ? <RadixDialog.Trigger asChild>{trigger}</RadixDialog.Trigger> : null}
@@ -116,8 +119,19 @@ export function Dialog({
           <RadixDialog.Content
             style={{ width: `min(${width}px, 100%)` }}
             className="relative rounded-lg bg-paper text-ink shadow-modal outline-none animate-pop"
-            onOpenAutoFocus={onOpenAutoFocus}
-            onCloseAutoFocus={onCloseAutoFocus}
+            onOpenAutoFocus={(e) => {
+              opener.current = document.activeElement;
+              onOpenAutoFocus?.(e);
+            }}
+            onCloseAutoFocus={(e) => {
+              onCloseAutoFocus?.(e);
+              const back = opener.current;
+              // Only when nothing else took it as the dialog closed.
+              if (trigger || e.defaultPrevented || document.activeElement !== document.body) return;
+              if (!(back instanceof HTMLElement) || back === document.body || !back.isConnected) return;
+              e.preventDefault();
+              back.focus({ preventScroll: true });
+            }}
             onEscapeKeyDown={onEscapeKeyDown}
             onPointerDownOutside={onPointerDownOutside}
             {...(description ? {} : { "aria-describedby": undefined })}
