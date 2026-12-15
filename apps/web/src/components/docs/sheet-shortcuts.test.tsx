@@ -80,6 +80,7 @@ describe("the Documents group of the shortcuts sheet", () => {
       "Anywhere",
       "Lists",
       "Board",
+      "Agreement",
       "Calendar",
     ]);
     for (const path of ["/docs", "/docs/trash", "/docs/a/b", "/clients", "/"])

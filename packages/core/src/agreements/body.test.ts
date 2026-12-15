@@ -87,15 +87,17 @@ describe("changing a body the chat's way", () => {
     expect(findBlock(base, "nothing like it")).toBe(-1);
   });
 
-  it("adds a passage after a block, or at the end", () => {
+  it("adds a passage after a block, or after the last words", () => {
     const after = insertMarkup(base, "A retainer of {{Fee.Retainer}} is due.", "we bill hourly");
     expect(after.found).toBe(true);
     expect(after.doc.content[3]).toEqual({
       type: "paragraph",
       content: [{ type: "text", text: "A retainer of " }, { type: "agreementVariable", attrs: { key: "Fee.Retainer" } }, { type: "text", text: " is due." }],
     });
+    // With nowhere named, before the signatures; another signature goes after them.
     const end = insertMarkup(base, "## Notices");
-    expect(end.doc.content.at(-1)).toMatchObject({ type: "heading" });
+    expect(end.doc.content.map((b) => findBlock({ type: "doc", content: [b] }, "Notices") === 0)).toEqual([false, false, false, true, false, false]);
+    expect(insertMarkup(base, "Firm: [[signature:firm]]").doc.content.slice(0, -1)).toEqual(base.content);
     expect(insertMarkup(base, "x", "missing")).toEqual({ doc: base, found: false });
   });
 

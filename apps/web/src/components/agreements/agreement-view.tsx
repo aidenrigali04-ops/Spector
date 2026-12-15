@@ -27,7 +27,7 @@ import {
 } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
-import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, Link2, PenLine, Plus, Send, TriangleAlert, UserPen, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, History as History2, Link2, PenLine, Plus, Send, TriangleAlert, UserPen, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -49,6 +49,7 @@ import { HandledNote, MessageActions } from "./outbox";
 import { ProgressStrip } from "./progress-strip";
 import { RecipientDot } from "./recipients";
 import { names, PassItOnDialog, SendDialog } from "./send-dialog";
+import { SheetHandle } from "./sheet-handle";
 import { StatusPill } from "./status-pill";
 
 /*
@@ -62,8 +63,9 @@ import { StatusPill } from "./status-pill";
 const AgreementEditor = dynamic(() => import("./agreement-editor"), { ssr: false, loading: () => <BodyLoading /> });
 const DraftToolbar = dynamic(() => import("./draft-tools").then((m) => m.DraftToolbar), { ssr: false, loading: () => <div className="h-8" /> });
 const FieldsPanel = dynamic(() => import("./draft-tools").then((m) => m.FieldsPanel), { ssr: false });
+const ClausesPanel = dynamic(() => import("./clause-tools").then((m) => m.ClausesPanel), { ssr: false });
 
-type Panel = "fields" | "recipients" | "variables" | "history";
+type Panel = "fields" | "clauses" | "recipients" | "variables" | "history";
 type Mode = "edit" | "preview";
 
 /** "Signs as" with no party: a recipient with no fields (a CC, say). */
@@ -106,6 +108,7 @@ export function AgreementView({
   // The firm's own view numbers each signature box with its signer's step; Preview, what they'll see, doesn't.
   const numbers = useMemo(() => stepNumbers(steps), [steps]);
   const numbered = useMemo(() => a.recipients.map((r) => ({ ...r, step: numbers[r.id] })), [a.recipients, numbers]);
+  const partySteps = useMemo(() => Object.fromEntries(numbered.flatMap((r) => (r.role_key ? [[r.role_key, r.step]] : []))), [numbered]);
   const facts = useMemo(() => ({ variables: a.variables, recipients: numbered, roleLabels }), [a.variables, numbered, roleLabels]);
   const colors = useMemo(() => Object.fromEntries(a.recipients.map((r) => [r.id, r.color])), [a.recipients]);
   const parties = useMemo(() => partiesOf(a, doc), [a, doc]);
@@ -115,6 +118,15 @@ export function AgreementView({
   const [passing, setPassing] = useState(justSigned && waiting.length > 0);
   // The signers a step of its progress just pointed to, in Recipients (none yet: where they're added).
   const [pointed, setPointed] = useState<string[] | null>(null);
+  // On a narrow screen the panel is a sheet under the page: its tabs show, and one of them pressed opens it.
+  const [sheet, setSheet] = useState(false);
+  // Counts the toolbar's asks for a clause: each puts the keyboard in the library's search.
+  const [clauseAsks, setClauseAsks] = useState(0);
+  const show = (next: Panel) => {
+    setPanel(next);
+    setPointed(null);
+    setSheet(true);
+  };
   const { change, flush, settle } = saves;
   const { notify } = useShell();
   const router = useRouter();
@@ -210,19 +222,25 @@ export function AgreementView({
         colors={colors}
         clientHref={`/clients/${a.client_id}`}
         onSigners={(ids) => {
-          setPanel("recipients");
+          show("recipients");
           setPointed([...ids]);
         }}
         onCopies={() => setPassing(true)}
       />
 
-      {/* Side by side, the page and its panel each scroll; on a narrow screen they're one scroll, the page first. */}
-      <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-        <main className="scroll-quiet shrink-0 bg-desk px-3 py-6 md:px-8 lg:min-h-0 lg:flex-1 lg:shrink lg:overflow-y-auto">
+      {/* The page and its panel each scroll: side by side, or on a narrow screen the panel under the page as a sheet. */}
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <main className="@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 md:px-8">
           {draft ? (
-            <div className="sticky top-0 z-10 mx-auto mb-3 flex max-w-[816px] flex-wrap items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
+            <div className="@container/tools sticky top-0 z-20 mx-auto mb-3 flex max-w-[816px] items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
               {mode === "edit" ? (
-                <DraftToolbar editor={editor} />
+                <DraftToolbar
+                  editor={editor}
+                  onClauses={() => {
+                    show("clauses");
+                    setClauseAsks((n) => n + 1);
+                  }}
+                />
               ) : (
                 <p className="px-1 text-sm text-ink-2">What the signers see: values filled in, fields to complete.</p>
               )}
@@ -235,7 +253,7 @@ export function AgreementView({
                   { value: "edit", label: "Edit" },
                   { value: "preview", label: "Preview" },
                 ]}
-                className="ml-auto"
+                className="ml-auto shrink-0"
               />
             </div>
           ) : null}
@@ -255,8 +273,9 @@ export function AgreementView({
             </div>
           ) : null}
           <article
+            data-page
             aria-label={a.title}
-            className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px]"
+            className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] @min-[480px]/desk:px-12 @min-[640px]/desk:px-[72px] @min-[640px]/desk:py-[64px]"
           >
             {draft ? (
               <>
@@ -271,6 +290,8 @@ export function AgreementView({
                     }}
                     onReady={setEditor}
                     startsBlank
+                    rearranges
+                    onField={() => setPanel("fields")}
                   />
                 </div>
                 {mode === "preview" ? (
@@ -291,28 +312,46 @@ export function AgreementView({
           </article>
         </main>
 
-        <aside aria-label="Agreement details" className="flex w-full shrink-0 flex-col border-t border-line bg-paper lg:min-h-0 lg:w-[360px] lg:border-t-0 lg:border-l">
-          <Warnings agreement={a} timeZone={timeZone} onFill={() => setPanel("variables")} />
+        <aside
+          aria-label="Agreement details"
+          className="scroll-quiet flex w-full shrink-0 flex-col border-t border-line bg-paper max-lg:max-h-[55dvh] max-lg:overflow-y-auto lg:min-h-0 lg:w-[360px] lg:border-t-0 lg:border-l"
+        >
+          <SheetHandle open={sheet} onToggle={() => setSheet((o) => !o)} />
+          <div className={clsx("shrink-0", !sheet && "max-lg:hidden")}>
+            <Warnings agreement={a} timeZone={timeZone} onFill={() => show("variables")} />
+          </div>
           <Tabs<Panel>
             value={panel}
-            onValueChange={(next) => {
-              setPanel(next);
-              setPointed(null);
-            }}
+            onValueChange={show}
             aria-label="Panels"
-            className="flex min-h-0 flex-1 flex-col [&>[role=tablist]]:px-4"
+            className={clsx(
+              "flex flex-col [&>[role=tablist]]:px-4 lg:min-h-0 lg:flex-1 max-lg:[&>[role=tablist]]:sticky max-lg:[&>[role=tablist]]:top-5 max-lg:[&>[role=tablist]]:z-10 max-lg:[&>[role=tablist]]:bg-paper",
+              // Five on a draft: the history, the one least looked at while writing, is its icon at the end.
+              draft && "[&>[role=tablist]]:gap-3.5 [&_[role=tab]:last-child]:ml-auto",
+            )}
+            onPress={() => setSheet(true)}
             tabs={[
-              ...(draft ? [{ value: "fields" as const, label: "Fields", count: a.fields.length || undefined }] : []),
+              ...(draft
+                ? [
+                    { value: "fields" as const, label: "Fields", count: a.fields.length || undefined },
+                    { value: "clauses" as const, label: "Clauses" },
+                  ]
+                : []),
               { value: "recipients", label: "Recipients", count: a.recipients.length },
               { value: "variables", label: "Variables", count: a.missing.length || undefined },
-              { value: "history", label: "History" },
+              { value: "history", label: draft ? <HistoryIcon /> : "History" },
             ]}
           >
-            <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-4 py-4">
+            <div className={clsx("scroll-quiet px-4 py-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto", !sheet && "max-lg:hidden")}>
               {draft ? (
-                <TabPanel value="fields">
-                  <FieldsPanel editor={editor} parties={parties} doc={doc} />
-                </TabPanel>
+                <>
+                  <TabPanel value="fields">
+                    <FieldsPanel editor={editor} parties={parties} doc={doc} variables={a.variables} steps={partySteps} />
+                  </TabPanel>
+                  <TabPanel value="clauses">
+                    <ClausesPanel editor={editor} focused={clauseAsks} />
+                  </TabPanel>
+                </>
               ) : null}
               <TabPanel value="recipients">
                 <Recipients agreement={a} numbers={numbers} timeZone={timeZone} pointed={pointed} />
@@ -361,6 +400,16 @@ export function AgreementView({
         />
       ) : null}
     </div>
+  );
+}
+
+/** The history's tab on a draft, as its icon. */
+function HistoryIcon() {
+  return (
+    <span title="History">
+      <History2 aria-hidden className="size-4" />
+      <span className="sr-only">History</span>
+    </span>
   );
 }
 

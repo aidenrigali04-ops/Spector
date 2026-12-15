@@ -9,18 +9,21 @@ import {
   type PMNode,
 } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
-import { BookmarkPlus, Library, Search } from "lucide-react";
+import { BookmarkPlus, Search } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { findClauses, saveClause } from "@/app/(paper)/(app)/agreements/actions";
 import type { Clause } from "@/server/agreements/library";
 import { useShell } from "../shell/shell-context";
-import { Button, Dialog, Field, Input, Popover, Select, pillClasses } from "../ui";
+import { Button, Dialog, Field, IconButton, Input, Select, pillClasses } from "../ui";
+import { dragGhost } from "./drag-ghost";
 import { PLACEHOLDERS } from "./parties";
+import { CLAUSE_DRAG_TYPE, newSpot, putIn } from "./rearrange";
 
 /*
- * The clause library from a draft's toolbar, as PandaDoc's content library: search the firm's clauses and Spector's,
- * click one to put it in after the paragraph the caret is in. A clause's fields come in with ids of their own, so the same clause twice is two
- * sets of fields. And the other way: select text and save it to the library.
+ * The clause library beside a draft, as PandaDoc's content library: search the firm's clauses and Spector's, then
+ * click one or drag it onto the page. A clause's fields come in with ids of their own, so the same clause twice is
+ * two sets of fields. And the other way: select text and save it to the library.
  */
 
 const SEARCH_DELAY = 200;
@@ -41,27 +44,21 @@ export function withFreshFieldIds(doc: PMDoc): PMNode[] {
 }
 
 /**
- * Where a clause goes: a passage of its own, so it replaces an empty paragraph the caret is in and otherwise comes
- * after the block the caret is in, never splitting a sentence in two.
+ * The library beside a draft or a template: click a clause to put it in after the caret's paragraph, or drag it to
+ * where it belongs. `focused` changes when the toolbar asks for a clause: the search takes the keyboard.
  */
-export function clauseSpot(editor: Editor): number | { from: number; to: number } {
-  const { $from } = editor.state.selection;
-  if ($from.depth < 1) return $from.pos;
-  const block = $from.node(1);
-  if (block.isTextblock && block.content.size === 0) return { from: $from.before(1), to: $from.after(1) };
-  return $from.after(1);
-}
-
-export function ClausePicker({ editor, disabled }: { editor: Editor | null; disabled?: boolean }) {
-  const [open, setOpen] = useState(false);
+export function ClausesPanel({ editor, focused = 0 }: { editor: Editor | null; focused?: number }) {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState<ClauseCategory | "all">("all");
   const [found, setFound] = useState<{ for: string; clauses: Clause[] } | null>(null);
+  const search = useRef<HTMLInputElement>(null);
   const asked = `${q.trim()}|${category}`;
-  const inserted = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (focused > 0) search.current?.focus({ preventScroll: true });
+  }, [focused]);
+
+  useEffect(() => {
     let live = true;
     const t = window.setTimeout(
       async () => {
@@ -74,41 +71,16 @@ export function ClausePicker({ editor, disabled }: { editor: Editor | null; disa
       live = false;
       window.clearTimeout(t);
     };
-  }, [open, q, category]);
-
-  const insert = (c: Clause) => {
-    if (!editor) return;
-    editor.chain().focus().insertContentAt(clauseSpot(editor), withFreshFieldIds(c.content)).run();
-    inserted.current = true;
-    setOpen(false);
-  };
+  }, [q, category]);
 
   const loading = found?.for !== asked;
   const list = found?.clauses ?? [];
   return (
-    <Popover
-      open={open}
-      onOpenChange={setOpen}
-      label="Clause library"
-      align="end"
-      onCloseAutoFocus={(e) => {
-        // After an insert the caret belongs in the text, just past the clause, not back on the button.
-        if (!inserted.current) return;
-        inserted.current = false;
-        e.preventDefault();
-        editor?.commands.focus();
-      }}
-      className="flex w-[380px] flex-col gap-2.5"
-      trigger={
-        <Button variant="ghost" size="sm" disabled={disabled}>
-          <Library aria-hidden />
-          Clause
-        </Button>
-      }
-    >
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted">Click one to add it after the section you&apos;re in<span className="pointer-coarse:hidden">, or drag it onto the page</span>.</p>
       <div className="relative">
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-icon" />
-        <Input type="search" aria-label="Search clauses" placeholder="Search clauses" value={q} onChange={(e) => setQ(e.target.value)} className="pl-8" autoFocus />
+        <Input ref={search} type="search" aria-label="Search clauses" placeholder="Search clauses" value={q} onChange={(e) => setQ(e.target.value)} className="pl-8" />
       </div>
       <div role="group" aria-label="Category" className="flex flex-wrap gap-1">
         {(["all", ...CLAUSE_CATEGORIES] as const).map((c) => (
@@ -117,21 +89,29 @@ export function ClausePicker({ editor, disabled }: { editor: Editor | null; disa
           </button>
         ))}
       </div>
-      <ul aria-label="Clauses" aria-busy={loading} className="scroll-quiet -mx-1 flex max-h-[320px] flex-col overflow-y-auto">
-        {loading && list.length === 0 ? <li className="px-2 py-6 text-center text-sm text-muted">Looking…</li> : null}
+      <ul aria-label="Clauses" aria-busy={loading} className="flex flex-col gap-1.5">
+        {loading && list.length === 0 ? <li className="py-6 text-center text-sm text-muted">Looking…</li> : null}
         {!loading && list.length === 0 ? (
-          <li className="px-2 py-6 text-center text-sm text-muted">{q.trim() ? `No clause matches “${q.trim()}”.` : "No clauses here yet."}</li>
+          <li className="py-6 text-center text-sm text-muted">{q.trim() ? `No clause matches “${q.trim()}”.` : "No clauses here yet."}</li>
         ) : null}
         {list.map((c) => (
           <li key={c.id}>
             <button
               type="button"
-              onClick={() => insert(c)}
-              className="flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-left hover:bg-surface focus-visible:bg-surface"
+              draggable
+              disabled={!editor}
+              title="Click to add it, or drag it onto the page"
+              onDragStart={(e) => {
+                e.dataTransfer.setData(CLAUSE_DRAG_TYPE, JSON.stringify({ title: c.title, content: c.content }));
+                e.dataTransfer.effectAllowed = "copy";
+                dragGhost(e, c.title);
+              }}
+              onClick={() => editor && putIn(editor, withFreshFieldIds(c.content), newSpot(editor, c.content.content), c.title)}
+              className="flex w-full cursor-grab flex-col gap-0.5 rounded-md border border-line bg-paper px-2.5 py-2 text-left hover:border-line-strong hover:bg-surface active:cursor-grabbing disabled:opacity-50"
             >
-              <span className="flex items-center gap-2 text-sm font-medium text-ink">
+              <span className="flex w-full items-center gap-2 text-sm font-medium text-ink">
                 <span className="min-w-0 flex-1 truncate">{c.title}</span>
-                <span className="shrink-0 text-[11px] font-normal text-faint">
+                <span className="shrink-0 text-[11px] font-normal text-muted">
                   {CLAUSE_CATEGORY_LABELS[c.category]}
                   {c.source === "spector" ? " · Spector" : ""}
                 </span>
@@ -141,8 +121,10 @@ export function ClausePicker({ editor, disabled }: { editor: Editor | null; disa
           </li>
         ))}
       </ul>
-      <p className="border-t border-line pt-2 text-[11px] text-faint">Goes in after the paragraph the caret is in. Manage clauses in Agreements › Clauses.</p>
-    </Popover>
+      <Link href="/agreements/clauses" className="self-start text-xs text-muted hover:text-ink hover:underline">
+        Manage clauses
+      </Link>
+    </div>
   );
 }
 
@@ -151,7 +133,8 @@ export function SaveAsClause({ editor, disabled }: { editor: Editor | null; disa
   const [picked, setPicked] = useState<PMDoc | null>(null);
   return (
     <>
-      <Button
+      <IconButton
+        label="Save as clause"
         variant="ghost"
         size="sm"
         disabled={disabled}
@@ -164,17 +147,17 @@ export function SaveAsClause({ editor, disabled }: { editor: Editor | null; disa
         }}
       >
         <BookmarkPlus aria-hidden />
-        Save as clause
-      </Button>
+      </IconButton>
       {picked ? <SaveClauseDialog doc={picked} onClose={() => setPicked(null)} /> : null}
     </>
   );
 }
 
-function SaveClauseDialog({ doc, onClose }: { doc: PMDoc; onClose: () => void }) {
+/** Names a passage and keeps it in the library; `title` is what it's called already (a section's heading). */
+export function SaveClauseDialog({ doc, title: called, onClose }: { doc: PMDoc; title?: string; onClose: () => void }) {
   const { notify } = useShell();
   const firstLine = agreementText(doc).split("\n").find(Boolean)?.trim() ?? "";
-  const [title, setTitle] = useState(firstLine.length <= 60 ? firstLine : "");
+  const [title, setTitle] = useState(called || (firstLine.length <= 60 ? firstLine : ""));
   const [category, setCategory] = useState<ClauseCategory>("general");
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
@@ -196,7 +179,7 @@ function SaveClauseDialog({ doc, onClose }: { doc: PMDoc; onClose: () => void })
         if (!o && !busy) onClose();
       }}
       title="Save to the clause library"
-      description="The selected text becomes a clause anyone at the firm can put into a draft."
+      description="It becomes a clause anyone at the firm can put into a draft."
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
