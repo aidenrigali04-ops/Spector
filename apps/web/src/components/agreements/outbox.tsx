@@ -2,7 +2,7 @@
 
 import { ago, stampText } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { Check, Copy, Mail, MailCheck } from "lucide-react";
+import { Check, Copy, Mail, MailCheck, PenLine } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
@@ -29,6 +29,7 @@ const HANDLED: Record<NonNullable<OutboxMessage["handled_how"]>, string> = {
   copied: "Link copied",
   mailed: "Opened in mail app",
   marked: "Marked sent",
+  in_app: "Signs in Spector",
 };
 
 /** The signing link as the recipient opens it: this app's address and the message's path. */
@@ -41,8 +42,15 @@ export function mailtoFor(m: Pick<OutboxMessage, "to_email" | "subject" | "body"
   return `mailto:${to}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(body)}`;
 }
 
-/** Copy the link, open it in the mail app, or say it went: each recorded. */
-export function MessageActions({ message: m, size = "sm" }: { message: OutboxMessage; size?: "xs" | "sm" }) {
+/**
+ * Copy the link, open it in the mail app, or say it went: each recorded. Nothing for someone who signs in Spector:
+ * there's nothing to pass on, and their link is theirs alone.
+ */
+export function MessageActions(props: { message: OutboxMessage; size?: "xs" | "sm" }) {
+  return props.message.handled_how === "in_app" ? null : <PassOnActions {...props} />;
+}
+
+function PassOnActions({ message: m, size = "sm" }: { message: OutboxMessage; size?: "xs" | "sm" }) {
   const router = useRouter();
   const { notify } = useShell();
   const [busy, start] = useTransition();
@@ -98,6 +106,15 @@ export function MessageActions({ message: m, size = "sm" }: { message: OutboxMes
 /** What happened to a message: waiting, or how it went and who sent it on. */
 export function HandledNote({ message: m, timeZone, className }: { message: OutboxMessage; timeZone: string; className?: string }) {
   if (!m.handled_at || !m.handled_how) return <span className={clsx("text-xs font-medium text-warn", className)}>Waiting to be sent</span>;
+  // Someone at the firm: nothing was passed on; they sign from the agreement's page.
+  if (m.handled_how === "in_app") {
+    return (
+      <span className={clsx("inline-flex items-center gap-1 text-xs text-muted", className)} title={stampText(m.handled_at, timeZone)}>
+        <PenLine aria-hidden className="size-3.5 text-accent" />
+        {HANDLED.in_app}
+      </span>
+    );
+  }
   return (
     <span className={clsx("inline-flex items-center gap-1 text-xs text-muted", className)} title={stampText(m.handled_at, timeZone)}>
       <MailCheck aria-hidden className="size-3.5 text-ok-mark" />

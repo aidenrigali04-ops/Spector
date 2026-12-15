@@ -39,6 +39,7 @@ import {
   listAgreementTemplatesOn,
   listOutboxOn,
   moveRecipientOn,
+  mySigningLinkOn,
   remindAgreementOn,
   removeRecipientOn,
   renameAgreementOn,
@@ -104,6 +105,7 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
   move_agreement_recipient: (q, r, i) => moveRecipientOn(q, r, i.agreement_id, i.recipient_id, i.position),
   remove_agreement_recipient: (q, r, i) => removeRecipientOn(q, r, i.agreement_id, i.recipient_id),
   send_agreement: (q, r, i) => sendAgreementOn(q, r, i),
+  get_my_signing_link: (q, r, i) => mySigningLinkOn(q, r, i.agreement_id),
   list_agreement_outbox: (q, r, i) => listOutboxOn(q, r, i),
   remind_agreement: (q, r, i) => remindAgreementOn(q, r, i.agreement_id),
   void_agreement: (q, r, i) => voidAgreementOn(q, r, i.agreement_id, i.reason),
@@ -128,7 +130,14 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
 const signedCopyPath = (agreementId: string) => `/agreements/${agreementId}/certificate`;
 
 /** Refusals the database words for people: the state an agreement is in stops it ("Only an agreement out for…"). */
-const CONFLICTS = new Set(["agreement_not_open", "agreement_nobody_waiting", "agreement_completed"]);
+const CONFLICTS = new Set([
+  "agreement_not_open",
+  "agreement_nobody_waiting",
+  "agreement_completed",
+  "agreement_not_signer",
+  "signing_not_turn",
+  "signing_done",
+]);
 
 /** A database refusal, as the caller words it. */
 export function refusalOf(err: unknown): ActionRefusal {

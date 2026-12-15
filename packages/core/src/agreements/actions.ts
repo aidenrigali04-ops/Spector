@@ -20,13 +20,13 @@ export const AGREEMENT_ACTIONS = {
   list_agreements: {
     title: "Find agreements",
     description:
-      "List agreements the member can see, newest activity first. Filter by status, client, owner (me) or words in the title and body.",
+      "List agreements the member can see, newest activity first. Filter by status, client, owner (me: the member's own; turn: waiting on the member to sign or approve now) or words in the title and body.",
     effect: "read",
     approval: "none",
     input: z.object({
       status: z.enum([...AGREEMENT_STATUSES, "all"]).default("all"),
       client_id: id.optional(),
-      owner: z.enum(["anyone", "me"]).default("anyone"),
+      owner: z.enum(["anyone", "me", "turn"]).default("anyone"),
       q: z.string().max(200).default(""),
       limit: z.number().int().min(1).max(50).default(20),
     }),
@@ -262,7 +262,7 @@ export const AGREEMENT_ACTIONS = {
   send_agreement: {
     title: "Send for signature",
     description:
-      "Send a ready draft for signature: its text and values are frozen, each signer gets a signing link (one at a time, in order, when signing order is on), and the messages wait in the outbox for the firm to pass on (copy the link or open it in their mail app: there is no email service). Ready means: someone signs, every party with fields has a signer, every signer has a field, and no variable is empty.",
+      "Send a ready draft for signature: its text and values are frozen, each signer gets a signing link (one at a time, in order, when signing order is on), and the messages wait in the outbox for the firm to pass on (copy the link or open it in their mail app: there is no email service). Ready means: someone signs, every party with fields has a signer, every signer has a field, and no variable is empty. With sign_first, the lawyer sending it (who must be one of its signers) signs first: they go to the front of the signing order, the result's sign_path is their own signing page, and everyone else's link opens once they've signed, so the client receives a copy the firm has already signed. Someone at the firm signs in Spector, never by a link passed on to themselves. The chat never signs for anyone: it hands the lawyer the page.",
     effect: "send",
     approval: "lawyer",
     input: z.object({
@@ -271,7 +271,16 @@ export const AGREEMENT_ACTIONS = {
       message: z.string().trim().max(4000).optional(),
       expires_in_days: z.number().int().min(1).max(365).default(DEFAULT_EXPIRES_IN_DAYS),
       remind_every_days: z.number().int().min(1).max(30).nullable().default(DEFAULT_REMIND_EVERY_DAYS),
+      sign_first: z.boolean().default(false),
     }),
+  },
+  get_my_signing_link: {
+    title: "Sign it yourself",
+    description:
+      "The signed-in member's own signing page for an agreement they sign or approve, when it's their turn: the link to open so they sign it in Spector. Refused, saying why, when they aren't on it, it isn't their turn yet (naming who signs first), they've already signed, or it isn't out for signature. The chat never signs: it offers the link.",
+    effect: "read",
+    approval: "none",
+    input: z.object({ agreement_id: id }),
   },
   list_agreement_outbox: {
     title: "Messages to pass on",

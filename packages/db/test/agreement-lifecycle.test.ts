@@ -98,8 +98,8 @@ const sweep = (user: string) =>
 const status = async (ag: string) => (await one<{ status: string }>("select status from public.agreements where id = $1", [ag])).status;
 const outbox = (ag: string, kind: string) =>
   db
-    .query<{ to_email: string; link_path: string | null; handled_at: string | null }>(
-      "select to_email, link_path, handled_at from public.agreement_outbox where agreement_id = $1 and kind = $2 order by created_at",
+    .query<{ to_email: string; link_path: string | null; handled_at: string | null; handled_how: string | null }>(
+      "select to_email, link_path, handled_at, handled_how from public.agreement_outbox where agreement_id = $1 and kind = $2 order by created_at, to_email",
       [ag, kind],
     )
     .then((r) => r.rows);
@@ -149,9 +149,10 @@ describe("reminding", () => {
     expect(reminders[0]!.link_path).toBe(`/sign/${await tokenFor(ag, "ada@acme.example")}`);
     expect(await events(ag, "reminded")).toEqual([expect.objectContaining({ details: { reminded: 1, auto: false } })]);
 
+    // Only Rachel is left, and she's a member: she signs in Spector, so there's nobody to remind.
     await adaSigns(ag);
-    expect((await remind(SAM, ag)).n).toBe(1);
-    expect((await outbox(ag, "reminder")).map((m) => m.to_email)).toEqual(["ada@acme.example", "rachel.lee@haleortiz.example"]);
+    expect((await refused(remind(SAM, ag))).hint).toBe("agreement_nobody_waiting");
+    expect((await outbox(ag, "reminder")).map((m) => m.to_email)).toEqual(["ada@acme.example"]);
   });
 
   it("the reminder helper isn't a member's to call", async () => {
@@ -230,9 +231,12 @@ describe("voiding", () => {
       [ag],
     );
     expect(row).toEqual({ status: "voided", void_reason: "Terms changed after the call.", voided_by: SAM });
-    // Ada had her link: she hears it's withdrawn. Rachel's request was never passed on: it's gone, and no notice.
+    // Ada had her link: she hears it's withdrawn. Rachel signs in Spector: her request stays as the record, with no notice.
     expect(await outbox(ag, "voided")).toEqual([expect.objectContaining({ to_email: "ada@acme.example", link_path: `/sign/${adaToken}` })]);
-    expect((await outbox(ag, "request")).map((m) => m.to_email)).toEqual(["ada@acme.example"]);
+    expect((await outbox(ag, "request")).map((m) => [m.to_email, m.handled_how])).toEqual([
+      ["ada@acme.example", "mailed"],
+      ["rachel.lee@haleortiz.example", "in_app"],
+    ]);
     expect((await server.open(adaToken))?.agreement.status).toBe("voided");
     expect(
       (await refused(server.sign(adaToken, { "signature-client-1": { method: "typed", text: "Ada Moss" } }))).hint,
@@ -274,7 +278,7 @@ describe("reverting to a draft", () => {
     const ag = await sent(SAM);
     const oldAda = await tokenFor(ag, "ada@acme.example");
     await adaSigns(ag);
-    await db.query("insert into public.agreement_outbox (agreement_id, workspace_id, recipient_id, kind, to_name, to_email, subject, body) select $1, $2, id, 'reminder', name, email, 'Reminder', 'Waiting' from public.agreement_recipients where agreement_id = $1 and role_key = 'firm'", [ag, firm]);
+    await db.query("insert into public.agreement_outbox (agreement_id, workspace_id, recipient_id, kind, to_name, to_email, subject, body) select $1, $2, id, 'reminder', name, email, 'Reminder', 'Waiting' from public.agreement_recipients where agreement_id = $1 and role_key = 'client'", [ag, firm]);
 
     expect((await refused(revert(PRIYA, ag))).code).toBe("42501");
     await revert(SAM, ag);
@@ -291,7 +295,7 @@ describe("reverting to a draft", () => {
     expect((await one<{ n: number }>("select count(*)::int as n from public.agreement_field_values where agreement_id = $1", [ag])).n).toBe(0);
     // The reminder nobody passed on is dropped; what was passed on stays as the record of what was sent.
     expect(await outbox(ag, "reminder")).toEqual([]);
-    expect(await outbox(ag, "request")).toHaveLength(1);
+    expect((await outbox(ag, "request")).map((m) => m.handled_how)).toEqual(["copied", "in_app"]);
     expect(await server.open(oldAda)).toBeNull();
     expect(await events(ag, "reverted")).toEqual([expect.objectContaining({ details: { signatures_cleared: 1 } })]);
 

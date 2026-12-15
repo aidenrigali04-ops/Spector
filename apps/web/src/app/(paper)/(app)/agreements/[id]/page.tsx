@@ -12,16 +12,16 @@ export const metadata: Metadata = { title: "Agreement" };
  * One agreement, as PandaDoc's document page: the agreement on its page with each field in its signer's colour,
  * and the panel beside it (recipients, variables, history). One the reader can't see is a 404, whichever reason.
  */
-export default function AgreementPage({ params }: PageProps<"/agreements/[id]">) {
+export default function AgreementPage({ params, searchParams }: PageProps<"/agreements/[id]">) {
   return (
     <Suspense fallback={<AgreementViewSkeleton />}>
-      <Loader params={params} />
+      <Loader params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Loader({ params }: Pick<PageProps<"/agreements/[id]">, "params">) {
-  const { id } = await params;
+async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]">, "params" | "searchParams">) {
+  const [{ id }, { signed }] = await Promise.all([params, searchParams]);
   await sweepAgreements();
   let loaded;
   try {
@@ -32,5 +32,6 @@ async function Loader({ params }: Pick<PageProps<"/agreements/[id]">, "params">)
     throw error;
   }
   if (!loaded.agreement || loaded.agreement.deleted_at) notFound();
-  return <AgreementView agreement={loaded.agreement} timeZone={loaded.timeZone} />;
+  // ?signed=1: back from signing it in Spector.
+  return <AgreementView agreement={loaded.agreement} timeZone={loaded.timeZone} justSigned={signed === "1"} />;
 }
