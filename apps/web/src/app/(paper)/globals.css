@@ -174,8 +174,13 @@
   --color-event-deadline: #b4237a;
   --color-event-meeting: var(--cta);
   --color-event-consultation: #7445d6;
+}
 
-  /* The calendar palette: each calendar's colour, as its events' bar and tint and its checkbox. */
+/*
+ * The calendar palette: each calendar's colour, as its events' bar and tint and its checkbox. Static, so it's always
+ * shipped: the calendar builds these names as it runs (kinds.ts), and Tailwind drops a colour it can't find named.
+ */
+@theme static {
   --color-cal-blue: #1f62d8;
   --color-cal-teal: #0f7c86;
   --color-cal-green: #1d7a3e;
