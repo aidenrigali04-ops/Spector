@@ -83,7 +83,18 @@ export const EVENT_LABELS: Record<string, string> = {
   link_copied: "Signing link copied",
   reassigned: "Recipient changed",
   hosted: "Opened to sign in person",
+  access_set: "Access code",
+  verified: "Access code entered",
+  access_locked: "Access code locked",
 };
+
+/** What the trail adds to a step about an access code: for whom it was set, changed or removed, or why it locked. */
+export function accessText(kind: string, details: Record<string, unknown>): string | null {
+  if (kind === "access_locked") return "Five wrong tries in a row: locked for 15 minutes";
+  if (kind !== "access_set" || typeof details.name !== "string") return null;
+  if (details.removed && details.reason === "email_changed") return `Removed for ${details.name}: their email changed`;
+  return `${details.removed ? "Removed" : details.changed ? "Changed" : "Set"} for ${details.name}`;
+}
 
 /**
  * What the trail adds to a step about signing in person: whom a sitting was opened for, or that a step was done

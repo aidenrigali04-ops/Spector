@@ -1,4 +1,4 @@
-import { EVENT_LABELS, fieldsIn, inPersonText, reassignedText, RECIPIENT_ROLE_LABELS, stampText, STATUS_INFO } from "@spector/core/agreements";
+import { accessText, EVENT_LABELS, fieldsIn, inPersonText, reassignedText, RECIPIENT_ROLE_LABELS, stampText, STATUS_INFO } from "@spector/core/agreements";
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import type { SignedCopy as SignedCopyData } from "@/server/agreements/queries";
@@ -154,6 +154,7 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
                 {e.ip ? <span className="text-muted"> · IP {e.ip}</span> : null}
                 {e.kind === "reassigned" && reassignedText(e.details) ? <span className="text-ink-2"> · {reassignedText(e.details)}</span> : null}
                 {inPersonText(e.kind, e.details) ? <span className="text-ink-2"> · {inPersonText(e.kind, e.details)}</span> : null}
+                {accessText(e.kind, e.details) ? <span className="text-ink-2"> · {accessText(e.kind, e.details)}</span> : null}
                 {typeof e.details.reason === "string" ? <span className="text-ink-2"> · “{e.details.reason}”</span> : null}
               </span>
             </li>
