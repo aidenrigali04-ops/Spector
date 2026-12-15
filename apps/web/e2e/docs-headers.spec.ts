@@ -297,6 +297,41 @@ test.describe("headers and footers, as Dana Okafor", () => {
       .toEqual(["Page 1 of 4", "Page 2 of 4", "Page 3 of 4", "Page 4 of 4"]);
   });
 
+  test("typing in the text redraws no page's header or footer", async ({ page }) => {
+    const number = para(text("Page "), { type: "pageNumber" }, text(" of "), { type: "pageCount" });
+    const id = await make(
+      "no redraw",
+      doc(filler(60), { header: doc([para(text("Confidential"))]), footer: doc([number]) }),
+    );
+    await openDocument(page, id);
+    await expect
+      .poll(() => drawn(page, "footer"))
+      .toEqual(["Page 1 of 3", "Page 2 of 3", "Page 3 of 3"]);
+    await body(page).locator("p", { hasText: "Filler 12." }).click();
+    await page.evaluate(() => {
+      const seen = { changes: 0 };
+      (window as unknown as { __sheets: typeof seen }).__sheets = seen;
+      const observer = new MutationObserver((list) => (seen.changes += list.length));
+      for (const sheet of document.querySelectorAll("[data-doc-sheet] > [data-page]"))
+        observer.observe(sheet, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
+    });
+    await page.keyboard.type(" More words, then another line of them.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("A paragraph more.");
+    await laidOut(page);
+    await saved(page);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __sheets: { changes: number } }).__sheets.changes,
+      ),
+    ).toBe(0);
+  });
+
   test("page numbers from page 2 leave page 1 without one", async ({ page }) => {
     const id = await make("from page 2", doc(filler(60)));
     await openDocument(page, id);

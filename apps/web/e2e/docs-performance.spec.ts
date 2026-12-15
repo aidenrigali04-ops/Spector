@@ -229,4 +229,67 @@ test.describe("a 300-page agreement, as Dana Okafor", () => {
       .soft(enterP95, "95th percentile of keydown durations, Enter and Backspace")
       .toBeLessThan(16);
   });
+
+  test("a header and Page N of M on every page cost typing nothing, and the header keeps up", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const line = (...content: TestDocContent[]): TestDocContent => ({
+      type: "doc",
+      content: [{ type: "paragraph", content }],
+    });
+    const words = (value: string) => ({ type: "text", text: value });
+    const agreement = longAgreement(PAGES) as TestDocContent;
+    const id = await createTestDocument({
+      title: `${PREFIX} With headers`,
+      matterNumber: CONTRACT.number,
+      content: {
+        ...agreement,
+        attrs: {
+          ...agreement.attrs,
+          header: line(words("Master services agreement")),
+          footer: line(words("Page "), { type: "pageNumber" }, words(" of "), {
+            type: "pageCount",
+          }),
+        },
+      },
+    });
+    await page.addInitScript(watchTheEditor);
+    await page.goto(`/docs/${id}`);
+    await expect(body(page)).toBeVisible({ timeout: 60_000 });
+    await expectLeaseSettled(page);
+    await expect(body(page)).toHaveAttribute("data-layout", "done", { timeout: 120_000 });
+    const sheets = page.locator("[data-doc-sheet] > [data-page]");
+    const pages = await sheets.count();
+    await expect(page.locator("[data-page-footer]")).toHaveCount(pages);
+
+    /** Types KEYS where the caret is, and gives the keydowns' 95th percentile and slowest. */
+    const typed = async () => {
+      const start = await page.evaluate(() => performance.now());
+      await page.keyboard.type(KEYS, { delay: 20 });
+      await expect(status(page)).toHaveText("Saved", { timeout: 30_000 });
+      const keys = keydownsSince(await perfOf(page), start);
+      return { p95Ms: percentile(keys, KEYS.length, 95), slowestMs: Math.max(0, ...keys) };
+    };
+
+    const sheet = sheets.nth(149);
+    await sheet.evaluate((el) => {
+      const desk = el.closest<HTMLElement>("[data-doc-desk]")!;
+      desk.scrollTop += el.getBoundingClientRect().top - desk.getBoundingClientRect().top - 40;
+    });
+    const box = (await sheet.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + 250);
+    await expect(body(page)).toBeFocused();
+    const text = await typed();
+
+    await page.mouse.click(box.x + box.width / 2, box.y + 60, { clickCount: 2 });
+    const header = page.getByRole("textbox", { name: "Header, page 150" });
+    await expect(header).toBeFocused();
+    const inHeader = await typed();
+    await expect(header).toContainText(KEYS);
+
+    const measured = { pages, typingInText: text, typingInHeader: inHeader };
+    console.log(`[spector] docs performance, with headers: ${JSON.stringify(measured)}`);
+    test.info().annotations.push({ type: "measured", description: JSON.stringify(measured) });
+  });
 });

@@ -274,11 +274,12 @@ const Sheet = memo(function Sheet({
 
 /**
  * A header's or footer's type: Normal text's, as the page's variables say, its lines with no space
- * between them. The same where it's drawn, measured and edited, so nothing moves between them. On
- * screen only: printed, the browser makes its own pages.
+ * between them, its letters never joined (ProseMirror's rule for text being edited). The same where
+ * it's drawn, measured and edited, so nothing moves between them. On screen only: printed, the
+ * browser makes its own pages.
  */
 export const HEADER_FOOTER_TEXT =
-  "leading-[1.5] wrap-break-word whitespace-break-spaces outline-none [font-family:var(--doc-style-normal-font)] [font-size:var(--doc-style-normal-size)] [font-weight:var(--doc-style-normal-weight)] [font-style:var(--doc-style-normal-style)] [color:var(--doc-style-normal-color)] print:hidden [&_[data-link]]:text-cta-ink [&_[data-link]]:underline [&_a]:text-cta-ink [&_a]:underline [&_p]:m-0";
+  "leading-[1.5] wrap-break-word whitespace-break-spaces outline-none [font-feature-settings:'liga'_0] [font-variant-ligatures:none] [font-family:var(--doc-style-normal-font)] [font-size:var(--doc-style-normal-size)] [font-weight:var(--doc-style-normal-weight)] [font-style:var(--doc-style-normal-style)] [color:var(--doc-style-normal-color)] print:hidden [&_[data-link]]:text-cta-ink [&_[data-link]]:underline [&_a]:text-cta-ink [&_a]:underline [&_p]:m-0";
 
 /**
  * The page number and the page count, drawn from variables: the page's number is set on its sheet

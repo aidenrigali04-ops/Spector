@@ -177,7 +177,7 @@ export default function HeaderFooterEditor({
     <div
       data-header-editor=""
       role="group"
-      aria-label={label}
+      aria-label={NAME[attr]}
       className="pointer-events-none absolute inset-x-0 z-10 print:hidden"
       style={{ top: page * (box.heightPx + PAGE_GAP_PX), height: box.heightPx }}
       onKeyDown={(event) => {
