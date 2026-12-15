@@ -1024,6 +1024,26 @@ Slice 5a is done when the done gate passes and the demo shows each of these, by 
 
 The pull request is then open.
 
+**Review (Slice 5a, 2026-12-14).** A fresh reviewer read the whole branch and found no leak: a walled matter is Busy in every view and absent from Year, and nothing about it reaches the browser. Fixed, each with a test that failed first:
+- past 2,000 events the last ones were left out, deadlines among them, and a year's done deadlines used up the limit. Open deadlines are now read first, a year reads no done ones, and Year has its own notice;
+- on a crowded day in Month a colleague's Busy could push an open deadline behind "N more". Open deadlines are now placed first, and the line shows a flag when one is behind it;
+- going Back with a card open left it open in the next view, where Delete still deleted the event. A change of view or days closes the card and quick create;
+- a screen reader heard "all day" without the day.
+
+Found in the demo and fixed:
+- **the light theme shipped without the calendars' colours**, on the live site too: an all-day deadline was white on white. Tailwind drops a colour it can't find named in the source. Fixed on its own (#99), with a test that compiles the stylesheet;
+- on a phone, Create covered the last week's events in Month, and the header took three lines.
+
+Deferred minors (Slice 5b, unless noted):
+- Deleting from the "N more" list moves the keyboard to the month's first event, and cancelling a series' question there loses it. Opening a day, a month or the next 4 weeks by keyboard loses it too; it should land on the new view.
+- A drag dropped off Month's grid moves the event to the last day it crossed; a very fast one may land a day short. Week does the same.
+- A grid opened later than the page shows the time as of the page, for up to a minute.
+- More than 500 tasks, or 2,000 of a colleague's busy times, are still cut without a word.
+- An event made from Year returns to Year, which shows only deadlines.
+- A date at the end of the year 9999 in the address breaks the page.
+- Year has a tab stop for every day. (Slice 6.)
+- While a save is on its way, a new view's events wait for it: React finishes unfinished actions together.
+
 ---
 
 ## Slices 5b, 5c and 6 (outlined; each gets its tasks when it starts)
