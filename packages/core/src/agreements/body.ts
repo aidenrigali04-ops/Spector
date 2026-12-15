@@ -1,6 +1,7 @@
 /* An agreement's body as the editor and the chat change it: checked to the nodes the page draws, and changed in the few ways the chat asks for. */
-import { cleanChoices, DEFAULT_CHOICES, FIELD_KINDS, type FieldKind } from "./fields";
+import { cleanChoices, DEFAULT_CHOICES, FIELD_KINDS, fieldsIn, type FieldKind } from "./fields";
 import { markupToDoc, walk, type PMDoc, type PMMark, type PMNode } from "./markup";
+import { inStyle, spotAfter, textEnd } from "./sections";
 import { VARIABLE_KEY } from "./variables";
 
 /** The most a body may weigh as JSON: a long engagement letter is a few tens of kilobytes. */
@@ -143,25 +144,37 @@ export function findBlock(doc: PMDoc, text: string): number {
   return doc.content.findIndex((b) => blockText(b).toLowerCase().includes(want));
 }
 
-/** Markup (as templates are written) added to a body: after the block that says `after`, or at the end. */
+/**
+ * Where blocks go: after the block that says `after` (past its section, when they bring a heading of their own), or
+ * with nothing said, after the agreement's last words and before its signatures. Something to sign goes last.
+ */
+function placeFor(doc: PMDoc, blocks: PMNode[], after: string | undefined): number | null {
+  if (after) {
+    const at = findBlock(doc, after);
+    return at < 0 ? null : spotAfter(doc, blocks, at);
+  }
+  return fieldsIn({ type: "doc", content: blocks }).some((f) => f.kind === "signature") ? doc.content.length : textEnd(doc);
+}
+
+/** Markup (as templates are written) added to a body, where `placeFor` puts it. */
 export function insertMarkup(doc: PMDoc, markup: string, after?: string): { doc: PMDoc; found: boolean } {
   const blocks = markupToDoc(markup).content;
-  const at = after ? findBlock(doc, after) : -1;
-  if (after && at < 0) return { doc, found: false };
+  const at = placeFor(doc, blocks, after);
+  if (at === null) return { doc, found: false };
   const content = [...doc.content];
-  content.splice(at < 0 ? content.length : at + 1, 0, ...blocks);
+  content.splice(at, 0, ...inStyle(doc, blocks));
   return { doc: { type: "doc", content }, found: true };
 }
 
 /**
- * Another document's blocks (a clause from the library) added to a body: after the block that says `after`, or at
- * the end. Its fields get ids of their own where they'd repeat one already there.
+ * Another document's blocks (a clause from the library) added to a body, where `placeFor` puts them. Its fields get
+ * ids of their own where they'd repeat one already there.
  */
 export function insertDoc(doc: PMDoc, insert: PMDoc, after?: string): { doc: PMDoc; found: boolean; problem?: string } {
-  const at = after ? findBlock(doc, after) : -1;
-  if (after && at < 0) return { doc, found: false };
+  const at = placeFor(doc, insert.content, after);
+  if (at === null) return { doc, found: false };
   const content = [...doc.content];
-  content.splice(at < 0 ? content.length : at + 1, 0, ...insert.content);
+  content.splice(at, 0, ...inStyle(doc, insert.content));
   const checked = checkAgreementBody({ type: "doc", content });
   // Text the page couldn't draw (too long, say) leaves the document as it was, saying why.
   return checked.ok ? { doc: checked.doc, found: true } : { doc, found: true, problem: checked.reason };

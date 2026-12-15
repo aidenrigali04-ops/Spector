@@ -252,7 +252,7 @@ function ClauseDialog({ clause, onClose }: { clause: Clause | null; onClose: () 
         </div>
         <div className="flex flex-col rounded-md border border-line">
           <div className="border-b border-line px-2 py-1.5">
-            <ClauseToolbar editor={editor} library={false} />
+            <ClauseToolbar editor={editor} />
           </div>
           {/* The whole box is the text: a click below the last line puts the caret at the end. */}
           <div

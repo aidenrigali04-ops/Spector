@@ -29,6 +29,7 @@ import { AgreementBody, type BodyRecipient } from "./agreement-body";
 import { useBodySaves, type BodySaveStatus } from "./body-saves";
 import { NewAgreementDialog } from "./new-agreement-dialog";
 import { PLACEHOLDERS, type Party } from "./parties";
+import { SheetHandle } from "./sheet-handle";
 import { RemoveTemplateDialog } from "./templates-page";
 
 /*
@@ -41,8 +42,9 @@ import { RemoveTemplateDialog } from "./templates-page";
 const AgreementEditor = dynamic(() => import("./agreement-editor"), { ssr: false, loading: () => <BodyLoading /> });
 const DraftToolbar = dynamic(() => import("./draft-tools").then((m) => m.DraftToolbar), { ssr: false, loading: () => <div className="h-8" /> });
 const FieldsPanel = dynamic(() => import("./draft-tools").then((m) => m.FieldsPanel), { ssr: false });
+const ClausesPanel = dynamic(() => import("./clause-tools").then((m) => m.ClausesPanel), { ssr: false });
 
-type Panel = "fields" | "parties" | "details";
+type Panel = "fields" | "clauses" | "parties" | "details";
 
 const SAVE_TEXT: Record<BodySaveStatus, string> = {
   saved: "Saved",
@@ -66,6 +68,13 @@ export function TemplateView({ template: saved, timeZone }: { template: Template
   const [description, setDescription] = useState(saved.description);
   const [roles, setRoles] = useState(saved.roles);
   const [panel, setPanel] = useState<Panel>(editable ? "fields" : "parties");
+  // On a narrow screen the panel is a sheet under the page, as a draft's is.
+  const [sheet, setSheet] = useState(false);
+  const [clauseAsks, setClauseAsks] = useState(0);
+  const show = (next: Panel) => {
+    setPanel(next);
+    setSheet(true);
+  };
   const [using, setUsing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const saves = useBodySaves(saved.id, saved.version, saveTemplateBody);
@@ -199,10 +208,16 @@ export function TemplateView({ template: saved, timeZone }: { template: Template
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main className="scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 md:px-8">
+        <main className="@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 md:px-8">
           {editable ? (
-            <div className="sticky top-0 z-10 mx-auto mb-3 flex max-w-[816px] flex-wrap items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
-              <DraftToolbar editor={editor} />
+            <div className="@container/tools sticky top-0 z-20 mx-auto mb-3 flex max-w-[816px] items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
+              <DraftToolbar
+                editor={editor}
+                onClauses={() => {
+                  show("clauses");
+                  setClauseAsks((n) => n + 1);
+                }}
+              />
             </div>
           ) : (
             <div className="mx-auto mb-3 max-w-[816px]">
@@ -222,8 +237,9 @@ export function TemplateView({ template: saved, timeZone }: { template: Template
             </div>
           ) : null}
           <article
+            data-page
             aria-label={name}
-            className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px]"
+            className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] @min-[480px]/desk:px-12 @min-[640px]/desk:px-[72px] @min-[640px]/desk:py-[64px]"
           >
             {editable ? (
               <AgreementEditor
@@ -234,6 +250,8 @@ export function TemplateView({ template: saved, timeZone }: { template: Template
                   change(next);
                 }}
                 onReady={setEditor}
+                rearranges
+                onField={() => setPanel("fields")}
               />
             ) : (
               <AgreementBody doc={doc} variables={PLACEHOLDERS} recipients={recipients} roleLabels={roleLabels} draft timeZone={timeZone} />
@@ -241,9 +259,13 @@ export function TemplateView({ template: saved, timeZone }: { template: Template
           </article>
         </main>
 
-        <aside aria-label="Template details" className="flex min-h-0 w-full shrink-0 flex-col border-l border-line bg-paper lg:w-[360px]">
+        <aside
+          aria-label="Template details"
+          className="scroll-quiet flex w-full shrink-0 flex-col border-t border-line bg-paper max-lg:max-h-[55dvh] max-lg:overflow-y-auto lg:min-h-0 lg:w-[360px] lg:border-t-0 lg:border-l"
+        >
+          <SheetHandle open={sheet} onToggle={() => setSheet((o) => !o)} />
           {unnamed.length > 0 && editable ? (
-            <div className="border-b border-line px-4 py-3">
+            <div className={clsx("border-b border-line px-4 py-3", !sheet && "max-lg:hidden")}>
               <Callout tone="warn" title="Fields for someone who isn't a party">
                 The text has fields for {unnamed.map(roleLabel).join(" and ")}. Add {unnamed.length === 1 ? "them" : "each"} as a party, or remove
                 those fields.{" "}
@@ -259,20 +281,31 @@ export function TemplateView({ template: saved, timeZone }: { template: Template
           ) : null}
           <Tabs<Panel>
             value={panel}
-            onValueChange={setPanel}
+            onValueChange={show}
+            onPress={() => setSheet(true)}
             aria-label="Panels"
-            className="flex min-h-0 flex-1 flex-col [&>[role=tablist]]:px-4"
+            className="flex flex-col [&>[role=tablist]]:px-4 lg:min-h-0 lg:flex-1 max-lg:[&>[role=tablist]]:sticky max-lg:[&>[role=tablist]]:top-5 max-lg:[&>[role=tablist]]:z-10 max-lg:[&>[role=tablist]]:bg-paper"
             tabs={[
-              ...(editable ? [{ value: "fields" as const, label: "Fields", count: fieldCount || undefined }] : []),
+              ...(editable
+                ? [
+                    { value: "fields" as const, label: "Fields", count: fieldCount || undefined },
+                    { value: "clauses" as const, label: "Clauses" },
+                  ]
+                : []),
               { value: "parties", label: "Parties", count: roles.length },
               { value: "details", label: "Details" },
             ]}
           >
-            <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-4 py-4">
+            <div className={clsx("scroll-quiet px-4 py-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto", !sheet && "max-lg:hidden")}>
               {editable ? (
-                <TabPanel value="fields">
-                  <FieldsPanel editor={editor} parties={parties} doc={doc} />
-                </TabPanel>
+                <>
+                  <TabPanel value="fields">
+                    <FieldsPanel editor={editor} parties={parties} doc={doc} variables={PLACEHOLDERS} />
+                  </TabPanel>
+                  <TabPanel value="clauses">
+                    <ClausesPanel editor={editor} focused={clauseAsks} />
+                  </TabPanel>
+                </>
               ) : null}
               <TabPanel value="parties">
                 <PartiesPanel roles={roles} doc={doc} editable={editable} onChange={saveRoles} />
