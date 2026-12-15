@@ -1,5 +1,6 @@
-import { FIELD_INFO, RECIPIENT_COLORS, type FieldKind, type PMDoc, type PMNode, type VariableValues } from "@spector/core/agreements";
+import { cleanChoices, FIELD_INFO, RECIPIENT_COLORS, type FieldKind, type PMDoc, type PMNode, type VariableValues } from "@spector/core/agreements";
 import { clsx } from "clsx";
+import { ChevronDown } from "lucide-react";
 import { Fragment } from "react";
 
 /*
@@ -32,6 +33,8 @@ export interface BodyField {
   role: string;
   label: string | null;
   required: boolean;
+  /** A dropdown's choices; null for every other kind, and for a dropdown the signer types. */
+  choices: string[] | null;
 }
 
 export function AgreementBody({
@@ -96,6 +99,7 @@ export function AgreementBody({
           role: String(n.attrs?.role ?? ""),
           label: (n.attrs?.label as string | null) ?? null,
           required: n.attrs?.required !== false,
+          choices: n.attrs?.kind === "dropdown" ? cleanChoices(n.attrs.choices) : null,
         };
         const own = renderField?.(field);
         if (own !== undefined && own !== null) return <Fragment key={key}>{own}</Fragment>;
@@ -106,6 +110,7 @@ export function AgreementBody({
             role={field.role}
             label={field.label}
             required={field.required}
+            choices={field.choices}
             recipient={byRole.get(field.role)}
             roleLabels={roleLabels}
             timeZone={timeZone}
@@ -170,6 +175,7 @@ export function FieldChip({
   role,
   label: own,
   required = true,
+  choices = null,
   recipient,
   roleLabels,
   timeZone = "UTC",
@@ -179,6 +185,8 @@ export function FieldChip({
   role: string;
   label: string | null;
   required?: boolean;
+  /** A dropdown's choices, listed in its tooltip and counted for a screen reader. */
+  choices?: string[] | null;
   recipient: BodyRecipient | undefined;
   roleLabels: Record<string, string>;
   /** The firm's, for a signed date: a draft in the editor has none signed. */
@@ -206,7 +214,8 @@ export function FieldChip({
   return (
     <span
       role="img"
-      aria-label={`${label} for ${who}${required ? "" : ", optional"}${recipient ? "" : " (no recipient yet)"}`}
+      title={choices ? choices.join(" · ") : undefined}
+      aria-label={`${label} for ${who}${choices ? `, ${choices.length} ${choices.length === 1 ? "choice" : "choices"}` : ""}${required ? "" : ", optional"}${recipient ? "" : " (no recipient yet)"}`}
       className={clsx(
         "my-1 inline-flex items-center gap-1.5 rounded-sm border px-2 align-middle text-xs font-medium",
         big ? "h-10 min-w-[200px]" : kind === "checkbox" ? "h-6" : "h-7 min-w-[140px]",
@@ -218,6 +227,7 @@ export function FieldChip({
       <span>{label}</span>
       <span className="font-normal opacity-75">· {who}</span>
       {required ? null : <span className="font-normal opacity-60">(optional)</span>}
+      {choices ? <ChevronDown aria-hidden className="ml-auto size-3.5 opacity-75" /> : null}
     </span>
   );
 }
