@@ -1,6 +1,6 @@
-import { addDays, countFrom, EVENT_KINDS, isCalendarDate, zonedParts, zonedTime, type EventInput, type EventKind } from "@spector/core";
+import { addDays, countFrom, DEFAULT_DECLINE_NOTE, EVENT_KINDS, isCalendarDate, MAX_GUESTS, zonedParts, zonedTime, type EventInput, type EventKind } from "@spector/core";
 import type { EditableEvent } from "@/server/calendar/event";
-import type { Named } from "@/server/calendar/week";
+import type { Guest, Named } from "@/server/calendar/week";
 
 /*
  * The event editor's fields (M2, Slice 2). An event is edited as dates and clock times in its own zone, as Google
@@ -43,6 +43,11 @@ export interface EventForm {
   /** The count as typed, in days; `countBefore` counts back from the trigger. */
   countDays: string;
   countBefore: boolean;
+  /** The guests (Slice 4a), with the answers they've given; a new one is awaiting until it's saved. */
+  guests: Guest[];
+  /** An out of office's: whether it declines invitations, and what it says. */
+  declineInvites: boolean;
+  declineNote: string;
   /** The start as it last was whole, while the start field is blank on its way to a new value. */
   lastStart?: { day: string; time: string };
 }
@@ -92,6 +97,9 @@ export function formOf(e: EditorEvent): EventForm {
     triggerDate: e.deadline?.triggerDate ?? "",
     countDays: e.deadline?.countDays ? String(Math.abs(e.deadline.countDays)) : "",
     countBefore: (e.deadline?.countDays ?? 0) < 0,
+    guests: e.guests,
+    declineInvites: e.declineInvites ?? true,
+    declineNote: e.declineNote ?? DEFAULT_DECLINE_NOTE,
   };
 }
 
@@ -171,6 +179,10 @@ export function inputOf(f: EventForm): RawEventInput {
     triggerEvent: blank(f.triggerEvent),
     triggerDate: f.triggerDate || null,
     countDays: signedCount(f),
+    // The parser keeps guests for an event that takes them, and the declining for an out of office.
+    guestIds: f.guests.map((g) => g.id),
+    declineInvites: f.declineInvites,
+    declineNote: blank(f.declineNote),
   };
 }
 
@@ -204,12 +216,26 @@ export function returnDay(e: { allDay: boolean; startsAt: string | null; startDa
 
 const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
 
+/** The guests an address names (`?guest=` once each), in its order: firm members only, once each, never the organizer. */
+function guestsNamed(value: string | string[] | undefined, members: Named[], organizerId: string): Guest[] {
+  const byId = new Map(members.map((m) => [m.id, m.name]));
+  const ids = [...new Set([value ?? []].flat())].filter((id) => id !== organizerId && byId.has(id)).slice(0, MAX_GUESTS);
+  return ids.map((id) => ({ id, name: byId.get(id)!, response: "needs_action", note: null }));
+}
+
 /**
  * A new event from the new-event page's address (`?start=&end=&allDay=&title=&kind=&location=`), which quick
  * create's More options and the c key fill in. What's missing or doesn't read starts at the next half hour, for
  * an hour, on the firm's clocks.
  */
-export function newEvent(params: Record<string, string | string[] | undefined>, now: Date, timeZone: string, organizer: Named): EditorEvent {
+export function newEvent(
+  params: Record<string, string | string[] | undefined>,
+  now: Date,
+  timeZone: string,
+  organizer: Named,
+  /** The firm's members: the address's guests are found among them, and anyone else is left out. */
+  members: Named[] = [],
+): EditorEvent {
   const kind = EVENT_KINDS.find((k) => k === one(params.kind)) ?? "meeting";
   const allDay = one(params.allDay) === "true";
   const start = one(params.start);
@@ -246,6 +272,10 @@ export function newEvent(params: Record<string, string | string[] | undefined>, 
     matter: null,
     organizer,
     deadline: null,
+    guests: guestsNamed(params.guest, members, organizer.id),
+    myResponse: null,
+    declineInvites: null,
+    declineNote: null,
     canEdit: true,
   };
 }

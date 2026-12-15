@@ -1,17 +1,32 @@
 "use client";
 
-import { EVENT_KINDS, isCalendarDate, parseEventInput, zoneCity, zoneLabel, type EventInput, type EventInputField, type EventKind } from "@spector/core";
+import {
+  EVENT_KINDS,
+  guestWarnings,
+  isCalendarDate,
+  MAX_GUEST_NOTE,
+  parseEventInput,
+  type DayOf,
+  type EventInput,
+  type EventInputField,
+  type EventKind,
+  zonedParts,
+} from "@spector/core";
 import { Building2, CircleAlert, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { createEvent, deadlineMoves, deleteEvent, restoreEvent, updateEvent, type TriggerMoveOption } from "@/app/(paper)/(app)/calendar/actions";
+import { createEvent, deadlineMoves, deleteEvent, findTime, restoreEvent, updateEvent, type TriggerMoveOption } from "@/app/(paper)/(app)/calendar/actions";
 import { useShell } from "@/components/shell/shell-context";
-import { Button, Callout, Checkbox, Dialog, Field, IconButton, Input, Select, Textarea } from "@/components/ui";
+import { Button, Callout, Checkbox, Dialog, Field, IconButton, Input, Select, TabPanel, Tabs, Textarea } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { DeleteDeadline } from "./delete-deadline";
+import { FindATime } from "./find-a-time";
 import { countHint, formOf, inputOf, returnDay, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
+import { GuestsField } from "./guests-field";
 import { KIND } from "./kinds";
 import { MatterField } from "./matter-field";
 import { TriggerReview } from "./trigger-review";
+import { zoneOptions } from "./zones";
 
 /*
  * The full event editor (M2, Slice 2), as Google Calendar's: the title across the top with Save, the dates and
@@ -21,22 +36,10 @@ import { TriggerReview } from "./trigger-review";
  * A deadline (Slice 3) adds its people, its rule, the trigger it counts from and the count, which works its date
  * out. Delete asks why. Saving a deadline whose trigger moved first lists the other deadlines on that trigger, and
  * they move only once the person has looked.
+ *
+ * Guests (Slice 4a) are firm members picked by name; a warning under them says who is outside working hours or out
+ * of office. Deadlines and out of office take no guests; an out of office declines new invitations, with its message.
  */
-
-/** Zones offered besides the firm's and the event's own: the US's, and the few a US firm's matters reach most. */
-const ZONES = [
-  "America/New_York",
-  "America/Chicago",
-  "America/Denver",
-  "America/Phoenix",
-  "America/Los_Angeles",
-  "America/Anchorage",
-  "Pacific/Honolulu",
-  "Europe/London",
-  "Europe/Paris",
-  "Asia/Tokyo",
-  "UTC",
-];
 
 const VISIBILITY = [
   { value: "default", label: "Default visibility", hint: "Colleagues who can see its matter see it" },
@@ -78,6 +81,7 @@ export function EventEditor({
   const [asking, setAsking] = useState(false);
   const [askingWhy, setAskingWhy] = useState(false);
   const [review, setReview] = useState<{ value: EventInput; moves: TriggerMoveOption[] } | null>(null);
+  const [tab, setTab] = useState<"details" | "find">("details");
   const root = useRef<HTMLFormElement>(null);
   const titleNote = useId();
   const whenNote = useId();
@@ -85,6 +89,8 @@ export function EventEditor({
 
   const readOnly = !event.canEdit;
   const isDeadline = form.kind === "deadline";
+  const takesGuests = form.kind !== "deadline" && form.kind !== "out_of_office";
+  const declineId = useId();
   const noun = event.kind === "deadline" ? "deadline" : "event";
   // A new event's title, place and matter count as typed, wherever they were typed (quick create's More options
   // brings them here); its times and kind don't.
@@ -119,6 +125,34 @@ export function EventEditor({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  // The guests' working hours and busy times on the event's day, for the warnings under Guests. A result for another
+  // day or another list of guests is set aside when it arrives.
+  const [dayOf, setDayOf] = useState<{ key: string; people: DayOf[] } | null>(null);
+  const guestIds = form.guests.map((g) => g.id).join(",");
+  const lookup = `${form.startDay}|${guestIds}`;
+  useEffect(() => {
+    if (readOnly || !guestIds || !isCalendarDate(form.startDay)) return;
+    let live = true;
+    findTime(form.startDay, guestIds.split(","))
+      .then((r) => {
+        if (live && r.ok) setDayOf({ key: lookup, people: r.people });
+      })
+      .catch(() => {
+        // Offline: no warnings, and the event still saves.
+      });
+    return () => {
+      live = false;
+    };
+  }, [readOnly, guestIds, form.startDay, lookup]);
+  const warnings = (() => {
+    if (!takesGuests || dayOf?.key !== lookup) return [];
+    const at = inputOf(form);
+    return guestWarnings({
+      event: { allDay: form.allDay, startsAt: at.startsAt, endsAt: at.endsAt, startDate: at.startDate, endDate: at.endDate, timeZone: form.timeZone },
+      people: dayOf.people,
+    });
+  })();
 
   // A problem takes the keyboard to its field.
   useEffect(() => {
@@ -184,10 +218,184 @@ export function EventEditor({
     ...new Set([event.organizer.name, ...(event.deadline ? [event.deadline.responsible.name, event.deadline.backup?.name ?? ""] : [])].filter(Boolean)),
   ];
 
-  const zones = [...new Set([form.timeZone, timeZone, ...ZONES])].map((z) => {
-    const label = zoneLabel(form.startDay || initial.startDay, z);
-    return { value: z, label: zoneCity(z) === label ? label : `${zoneCity(z)} (${label})` };
-  });
+  const zones = zoneOptions(form.startDay || initial.startDay, [form.timeZone, timeZone]);
+
+  // Find a time sits beside the details for an event that takes guests, once there's a guest to find it with.
+  const showTabs = takesGuests && !readOnly;
+  const activeTab = form.guests.length ? tab : "details";
+  const span = (() => {
+    if (form.allDay) return null;
+    const at = inputOf(form);
+    return at.startsAt && at.endsAt && Date.parse(at.endsAt) > Date.parse(at.startsAt) ? { startsAt: at.startsAt, endsAt: at.endsAt } : null;
+  })();
+  const findLength = span ? (Date.parse(span.endsAt) - Date.parse(span.startsAt)) / 60_000 : 60;
+
+  const details = (
+    <fieldset disabled={readOnly} className={cn("grid w-full min-w-0 gap-5 py-6", !showTabs && "mx-auto max-w-2xl px-4 md:px-6")}>
+      {readOnly ? (
+        <Callout>
+          Only {either(changers)} can change this {noun}.
+        </Callout>
+      ) : null}
+      {at === "form" ? (
+        <p role="alert" className="flex items-start gap-1.5 text-sm text-danger">
+          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {problem!.message}
+        </p>
+      ) : null}
+
+      <div>
+        <input
+          autoFocus={!event.id}
+          aria-label="Title"
+          placeholder={form.kind === "deadline" ? "What's due" : "Add title"}
+          value={form.title}
+          maxLength={300}
+          onChange={(e) => set({ title: e.target.value })}
+          aria-invalid={at === "title" || undefined}
+          aria-describedby={at === "title" ? titleNote : undefined}
+          className="w-full border-b border-line bg-transparent pb-2 text-2xl text-ink outline-none placeholder:text-muted focus:border-cta disabled:text-ink-2 aria-[invalid=true]:border-danger"
+        />
+        {at === "title" ? (
+          <p id={titleNote} className="mt-1 text-xs text-danger">
+            {problem!.message}
+          </p>
+        ) : null}
+      </div>
+
+      <When form={form} set={set} setForm={setForm} invalid={at === "when"} noteId={whenNote} note={note("when")} allDayId={allDayId} />
+      {isDeadline && countHint(form) ? (
+        <p data-count-hint className="-mt-3 text-sm text-ink-2">
+          {countHint(form)}
+        </p>
+      ) : null}
+
+      <Field label="Time zone" error={note("timeZone")}>
+        {({ id, describedBy, invalid }) => (
+          <Select id={id} aria-describedby={describedBy} invalid={invalid} disabled={readOnly} value={form.timeZone} onValueChange={(v) => set({ timeZone: v })} options={zones} />
+        )}
+      </Field>
+
+      <Field label="Kind" error={note("kind")}>
+        {({ id, describedBy, invalid }) => (
+          <Select
+            id={id}
+            aria-describedby={describedBy}
+            invalid={invalid}
+            disabled={readOnly}
+            value={form.kind}
+            onValueChange={(v) => set({ kind: v as EventKind })}
+            options={EVENT_KINDS.map((k) => ({ value: k, label: KIND[k].label }))}
+          />
+        )}
+      </Field>
+
+      {isDeadline ? <DeadlineFields form={form} set={set} setForm={setForm} note={note} members={members} viewerId={viewerId} readOnly={readOnly} /> : null}
+
+      {form.kind === "hearing" ? (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <TextField label="Court" value={form.court} onChange={(court) => set({ court })} error={note("court")} max={200} />
+          <TextField label="Judge" value={form.judge} onChange={(judge) => set({ judge })} error={note("judge")} max={200} />
+          <TextField label="Courtroom" value={form.courtroom} onChange={(courtroom) => set({ courtroom })} error={note("courtroom")} max={100} />
+        </div>
+      ) : null}
+      {form.kind === "deposition" ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField label="Deponent" value={form.deponent} onChange={(deponent) => set({ deponent })} error={note("deponent")} max={200} />
+          <TextField label="Court reporter" value={form.courtReporter} onChange={(courtReporter) => set({ courtReporter })} error={note("courtReporter")} max={200} />
+        </div>
+      ) : null}
+
+      <div className="grid gap-1.5">
+        <span className="text-sm font-medium text-ink">Matter</span>
+        {form.client && !form.matter ? (
+          <div className="flex items-center gap-2 text-sm">
+            <Building2 aria-hidden className="size-4 shrink-0 text-icon" />
+            <span className="min-w-0 flex-1 truncate text-ink">{form.client.name}</span>
+            {readOnly ? null : (
+              <IconButton label="Remove the client" size="sm" onClick={() => set({ client: null })}>
+                <X />
+              </IconButton>
+            )}
+          </div>
+        ) : (
+          <MatterField matter={form.matter} onChange={(matter) => set({ matter, client: null })} error={note("matterId") ?? null} disabled={readOnly} />
+        )}
+      </div>
+
+      {takesGuests ? (
+        <GuestsField
+          guests={form.guests}
+          members={members}
+          organizerId={event.organizer.id}
+          onChange={(guests) => set({ guests })}
+          error={note("guestIds")}
+          warnings={warnings}
+          readOnly={readOnly}
+        />
+      ) : null}
+
+      {form.kind === "out_of_office" ? (
+        <div className="grid gap-3">
+          <div className="grid gap-1">
+            <label htmlFor={declineId} className="flex items-center gap-2 text-sm text-ink">
+              <Checkbox id={declineId} checked={form.declineInvites} onCheckedChange={(v) => set({ declineInvites: v === true })} />
+              Decline new invitations
+            </label>
+            <p className="pl-6 text-xs text-muted">Invitations during this time are declined, with your message as the note.</p>
+          </div>
+          {form.declineInvites ? (
+            <Field label="Message" error={note("declineNote")}>
+              {({ id, describedBy, invalid }) => (
+                <Textarea
+                  id={id}
+                  aria-describedby={describedBy}
+                  invalid={invalid}
+                  rows={2}
+                  maxLength={MAX_GUEST_NOTE}
+                  value={form.declineNote}
+                  onChange={(e) => set({ declineNote: e.target.value })}
+                />
+              )}
+            </Field>
+          ) : null}
+        </div>
+      ) : null}
+
+      <TextField label="Location" value={form.location} onChange={(location) => set({ location })} error={note("location")} max={500} />
+      <TextField label="Video call link" type="url" placeholder="https://" value={form.videoUrl} onChange={(videoUrl) => set({ videoUrl })} error={note("videoUrl")} max={2000} />
+
+      <Field label="Visibility" error={note("visibility")}>
+        {({ id, describedBy, invalid }) => (
+          <Select
+            id={id}
+            aria-describedby={describedBy}
+            invalid={invalid}
+            disabled={readOnly}
+            value={form.visibility}
+            onValueChange={(v) => set({ visibility: v as EventForm["visibility"] })}
+            options={VISIBILITY}
+          />
+        )}
+      </Field>
+
+      <Field label="Description" error={note("description")}>
+        {({ id, describedBy, invalid }) => (
+          <Textarea
+            id={id}
+            aria-describedby={describedBy}
+            invalid={invalid}
+            rows={5}
+            maxLength={10_000}
+            value={form.description}
+            onChange={(e) => set({ description: e.target.value })}
+          />
+        )}
+      </Field>
+
+      <p className="text-xs text-muted">Organized by {event.organizer.name}</p>
+    </fieldset>
+  );
 
   return (
     <form
@@ -219,131 +427,41 @@ export function EventEditor({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <fieldset disabled={readOnly} className="mx-auto grid w-full max-w-2xl min-w-0 gap-5 px-4 py-6 md:px-6">
-          {readOnly ? (
-            <Callout>
-              Only {either(changers)} can change this {noun}.
-            </Callout>
-          ) : null}
-          {at === "form" ? (
-            <p role="alert" className="flex items-start gap-1.5 text-sm text-danger">
-              <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {problem!.message}
-            </p>
-          ) : null}
-
-          <div>
-            <input
-              autoFocus={!event.id}
-              aria-label="Title"
-              placeholder={form.kind === "deadline" ? "What's due" : "Add title"}
-              value={form.title}
-              maxLength={300}
-              onChange={(e) => set({ title: e.target.value })}
-              aria-invalid={at === "title" || undefined}
-              aria-describedby={at === "title" ? titleNote : undefined}
-              className="w-full border-b border-line bg-transparent pb-2 text-2xl text-ink outline-none placeholder:text-muted focus:border-cta disabled:text-ink-2 aria-[invalid=true]:border-danger"
-            />
-            {at === "title" ? (
-              <p id={titleNote} className="mt-1 text-xs text-danger">
-                {problem!.message}
-              </p>
-            ) : null}
-          </div>
-
-          <When form={form} set={set} setForm={setForm} invalid={at === "when"} noteId={whenNote} note={note("when")} allDayId={allDayId} />
-          {isDeadline && countHint(form) ? (
-            <p data-count-hint className="-mt-3 text-sm text-ink-2">
-              {countHint(form)}
-            </p>
-          ) : null}
-
-          <Field label="Time zone" error={note("timeZone")}>
-            {({ id, describedBy, invalid }) => (
-              <Select id={id} aria-describedby={describedBy} invalid={invalid} disabled={readOnly} value={form.timeZone} onValueChange={(v) => set({ timeZone: v })} options={zones} />
-            )}
-          </Field>
-
-          <Field label="Kind" error={note("kind")}>
-            {({ id, describedBy, invalid }) => (
-              <Select
-                id={id}
-                aria-describedby={describedBy}
-                invalid={invalid}
-                disabled={readOnly}
-                value={form.kind}
-                onValueChange={(v) => set({ kind: v as EventKind })}
-                options={EVENT_KINDS.map((k) => ({ value: k, label: KIND[k].label }))}
+        {showTabs ? (
+          <Tabs
+            value={activeTab}
+            onValueChange={setTab}
+            aria-label="Event"
+            tabs={[
+              { value: "details", label: "Event details" },
+              { value: "find", label: "Find a time", disabled: form.guests.length === 0 },
+            ]}
+            className="mx-auto w-full max-w-2xl px-4 pt-3 md:px-6"
+          >
+            <TabPanel value="details">{details}</TabPanel>
+            <TabPanel value="find" className="py-6">
+              <FindATime
+                day={isCalendarDate(form.startDay) ? form.startDay : initial.startDay}
+                timeZone={timeZone}
+                organizerId={event.organizer.id}
+                guests={form.guests}
+                eventId={event.id}
+                slot={span}
+                length={findLength}
+                onPick={(startsAt) => {
+                  // The time picked runs as long as the event did, or an hour for an all-day one (as suggested).
+                  const at = zonedParts(new Date(startsAt), form.timeZone);
+                  const end = zonedParts(new Date(Date.parse(startsAt) + findLength * 60_000), form.timeZone);
+                  setForm((f) => ({ ...withStart({ ...f, allDay: false }, at.date, at.time), endDay: end.date, endTime: end.time }));
+                  if (problem) setProblem(null);
+                  setTab("details");
+                }}
               />
-            )}
-          </Field>
-
-          {isDeadline ? <DeadlineFields form={form} set={set} setForm={setForm} note={note} members={members} viewerId={viewerId} readOnly={readOnly} /> : null}
-
-          {form.kind === "hearing" ? (
-            <div className="grid gap-4 sm:grid-cols-3">
-              <TextField label="Court" value={form.court} onChange={(court) => set({ court })} error={note("court")} max={200} />
-              <TextField label="Judge" value={form.judge} onChange={(judge) => set({ judge })} error={note("judge")} max={200} />
-              <TextField label="Courtroom" value={form.courtroom} onChange={(courtroom) => set({ courtroom })} error={note("courtroom")} max={100} />
-            </div>
-          ) : null}
-          {form.kind === "deposition" ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextField label="Deponent" value={form.deponent} onChange={(deponent) => set({ deponent })} error={note("deponent")} max={200} />
-              <TextField label="Court reporter" value={form.courtReporter} onChange={(courtReporter) => set({ courtReporter })} error={note("courtReporter")} max={200} />
-            </div>
-          ) : null}
-
-          <div className="grid gap-1.5">
-            <span className="text-sm font-medium text-ink">Matter</span>
-            {form.client && !form.matter ? (
-              <div className="flex items-center gap-2 text-sm">
-                <Building2 aria-hidden className="size-4 shrink-0 text-icon" />
-                <span className="min-w-0 flex-1 truncate text-ink">{form.client.name}</span>
-                {readOnly ? null : (
-                  <IconButton label="Remove the client" size="sm" onClick={() => set({ client: null })}>
-                    <X />
-                  </IconButton>
-                )}
-              </div>
-            ) : (
-              <MatterField matter={form.matter} onChange={(matter) => set({ matter, client: null })} error={note("matterId") ?? null} disabled={readOnly} />
-            )}
-          </div>
-
-          <TextField label="Location" value={form.location} onChange={(location) => set({ location })} error={note("location")} max={500} />
-          <TextField label="Video call link" type="url" placeholder="https://" value={form.videoUrl} onChange={(videoUrl) => set({ videoUrl })} error={note("videoUrl")} max={2000} />
-
-          <Field label="Visibility" error={note("visibility")}>
-            {({ id, describedBy, invalid }) => (
-              <Select
-                id={id}
-                aria-describedby={describedBy}
-                invalid={invalid}
-                disabled={readOnly}
-                value={form.visibility}
-                onValueChange={(v) => set({ visibility: v as EventForm["visibility"] })}
-                options={VISIBILITY}
-              />
-            )}
-          </Field>
-
-          <Field label="Description" error={note("description")}>
-            {({ id, describedBy, invalid }) => (
-              <Textarea
-                id={id}
-                aria-describedby={describedBy}
-                invalid={invalid}
-                rows={5}
-                maxLength={10_000}
-                value={form.description}
-                onChange={(e) => set({ description: e.target.value })}
-              />
-            )}
-          </Field>
-
-          <p className="text-xs text-muted">Organized by {event.organizer.name}</p>
-        </fieldset>
+            </TabPanel>
+          </Tabs>
+        ) : (
+          details
+        )}
       </div>
 
       {event.id && event.kind === "deadline" ? (

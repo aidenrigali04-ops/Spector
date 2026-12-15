@@ -5,11 +5,19 @@ import { SEED } from "./seed-ids";
  * after, densest in the current week, so the week view opens full whenever the demo is run. Dates are counted from
  * the Monday of today's week, which starts on Sunday as the week on screen does. Times are the firm's wall clock,
  * turned into instants by Postgres in the firm's time zone. Sam has one private event; the Ridgeway acquisition is
- * walled, so Priya sees its events as Busy. Six deadlines sit in the all-day row. Places are invented; video links are
- * on meet.example.
+ * walled, so Priya sees its events as Busy. Six deadlines sit in the all-day row. A few meetings have guests, with
+ * their answers (Slice 4a): Dana has invitations waiting, and Priya's out of office declines the one on her Friday.
+ * Places are invented; video links are on meet.example.
  */
 
 export type SeedEventKind = "meeting" | "hearing" | "deposition" | "consultation" | "out_of_office" | "deadline";
+
+/** A guest and the answer they gave, with a note if they left one. */
+export interface SeedGuest {
+  userId: string;
+  response: "needs_action" | "yes" | "no" | "maybe";
+  note: string | null;
+}
 
 interface SeedEventBase {
   id: string;
@@ -38,6 +46,8 @@ interface SeedEventBase {
     /** Marked done by its responsible attorney at noon that day. */
     done: boolean;
   } | null;
+  /** Invited firm members; none for a deadline or an out of office. */
+  guests: SeedGuest[];
 }
 
 export type SeedEvent = SeedEventBase &
@@ -72,6 +82,8 @@ interface Plan {
   location?: string;
   video?: string;
   deponent?: string;
+  /** Who's invited, and how they answered. */
+  guests?: [string, SeedGuest["response"], string?][];
 }
 
 const hearing = { location: "Courthouse, Room 412" };
@@ -86,27 +98,27 @@ const PLANS: Plan[] = [
   { week: -2, weekday: 3, start: "13:00", minutes: 90, kind: "meeting", title: "Bellhaven document collection", organizer: priya, client: bellhaven, matter: dispute, location: "Bellhaven Marine Supply, warehouse office" },
   { week: -2, weekday: 4, start: "09:30", minutes: 150, kind: "deposition", title: "Deposition of Bellhaven's warehouse manager", organizer: sam, client: bellhaven, matter: dispute, location: "Marrow & Lisle, 14th floor", deponent: "Rosa Delgado (Bellhaven Marine Supply Inc.)" },
   // Last week.
-  { week: -1, weekday: 2, start: "09:30", minutes: 45, kind: "hearing", title: "Preliminary conference", organizer: dana, client: bellhaven, matter: dispute, ...hearing },
+  { week: -1, weekday: 2, start: "09:30", minutes: 45, kind: "hearing", title: "Preliminary conference", organizer: dana, client: bellhaven, matter: dispute, ...hearing, guests: [[sam, "yes"]] },
   { week: -1, weekday: 3, start: "14:00", minutes: 120, kind: "meeting", title: "Ridgeway management presentation", organizer: sam, client: ridgeway, matter: acquisition, location: "Conference room A" },
   { week: -1, weekday: 4, start: "10:00", minutes: 60, kind: "meeting", title: "Site visit: Pier 4 warehouse", organizer: priya, client: bellhaven, matter: lease, location: "Pier 4 warehouse" },
   { week: -1, weekday: 5, start: "11:00", minutes: 30, kind: "consultation", title: "Bellhaven: employment question", organizer: sam, client: bellhaven, video: "bellhaven-employment" },
   // This week.
   { week: 0, weekday: 1, start: "11:00", minutes: 45, kind: "meeting", title: "Call with Ridgeway's CFO", organizer: sam, client: ridgeway, matter: acquisition, video: "ridgeway-cfo" },
   { week: 0, weekday: 1, start: "14:00", minutes: 60, kind: "meeting", title: "Lease amendment review", organizer: dana, client: bellhaven, matter: lease, location: "Conference room B" },
-  { week: 0, weekday: 2, start: "08:30", minutes: 60, kind: "meeting", title: "Deposition prep: Coastline's operations manager", organizer: dana, client: bellhaven, matter: dispute, location: "Conference room A" },
+  { week: 0, weekday: 2, start: "08:30", minutes: 60, kind: "meeting", title: "Deposition prep: Coastline's operations manager", organizer: dana, client: bellhaven, matter: dispute, location: "Conference room A", guests: [[sam, "yes"], [priya, "yes"]] },
   { week: 0, weekday: 2, start: "10:00", minutes: 180, kind: "deposition", title: "Deposition of Coastline's operations manager", organizer: sam, client: bellhaven, matter: dispute, location: "Marrow & Lisle, 14th floor", deponent: "Glen Whitaker (Coastline Freight Co.)", description: "Second and third shipments, the March emails, and the notice under section 11." },
   { week: 0, weekday: 2, start: "12:00", minutes: 60, kind: "meeting", title: "Lunch with Bellhaven's general counsel", organizer: dana, client: bellhaven, location: "Harborview Grill" },
   { week: 0, weekday: 2, start: "15:00", minutes: 30, kind: "meeting", title: "Bellhaven: settlement authority", organizer: sam, client: bellhaven, matter: dispute, private: true, video: "bellhaven-authority" },
-  { week: 0, weekday: 3, start: "09:30", minutes: 60, kind: "hearing", title: "Hearing: motion to compel", organizer: dana, client: bellhaven, matter: dispute, description: "Argue Bellhaven's motion to compel Coastline's shipping records.", ...hearing },
+  { week: 0, weekday: 3, start: "09:30", minutes: 60, kind: "hearing", title: "Hearing: motion to compel", organizer: dana, client: bellhaven, matter: dispute, description: "Argue Bellhaven's motion to compel Coastline's shipping records.", ...hearing, guests: [[sam, "maybe", "I'll be there if the deposition prep runs short."]] },
   { week: 0, weekday: 3, start: "13:00", minutes: 90, kind: "meeting", title: "Ridgeway diligence review", organizer: dana, client: ridgeway, matter: acquisition, location: "Conference room A" },
   { week: 0, weekday: 3, start: "14:00", minutes: 30, kind: "consultation", title: "Bellhaven: insurance coverage", organizer: dana, client: bellhaven, video: "bellhaven-coverage" },
-  { week: 0, weekday: 4, start: "10:00", minutes: 90, kind: "meeting", title: "Lease negotiation with Harbor Point Properties", organizer: priya, client: bellhaven, matter: lease, location: "Harbor Point Properties, Pier 4 office" },
-  { week: 0, weekday: 4, start: "10:30", minutes: 30, kind: "meeting", title: "Ridgeway board call", organizer: sam, client: ridgeway, matter: acquisition, video: "ridgeway-board" },
+  { week: 0, weekday: 4, start: "10:00", minutes: 90, kind: "meeting", title: "Lease negotiation with Harbor Point Properties", organizer: priya, client: bellhaven, matter: lease, location: "Harbor Point Properties, Pier 4 office", guests: [[dana, "needs_action"]] },
+  { week: 0, weekday: 4, start: "10:30", minutes: 30, kind: "meeting", title: "Ridgeway board call", organizer: sam, client: ridgeway, matter: acquisition, video: "ridgeway-board", guests: [[dana, "yes"]] },
   { week: 0, weekday: 4, start: "14:00", minutes: 60, kind: "hearing", title: "Settlement conference", organizer: dana, client: bellhaven, matter: dispute, ...hearing },
   { week: 0, weekday: 5, start: "11:00", minutes: 60, kind: "meeting", title: "Ridgeway: purchase agreement markup", organizer: sam, client: ridgeway, matter: acquisition, video: "ridgeway-markup" },
-  { week: 0, weekday: 5, start: "16:00", minutes: 30, kind: "meeting", title: "Bellhaven: week in review", organizer: dana, client: bellhaven, matter: dispute, video: "bellhaven-review" },
+  { week: 0, weekday: 5, start: "16:00", minutes: 30, kind: "meeting", title: "Bellhaven: week in review", organizer: dana, client: bellhaven, matter: dispute, video: "bellhaven-review", guests: [[sam, "yes"], [priya, "no"]] },
   // Next week.
-  { week: 1, weekday: 2, start: "10:00", minutes: 240, kind: "deposition", title: "Deposition of Coastline's CFO", organizer: sam, client: bellhaven, matter: dispute, location: "Marrow & Lisle, 14th floor", deponent: "Alan Pryce (Coastline Freight Co.)" },
+  { week: 1, weekday: 2, start: "10:00", minutes: 240, kind: "deposition", title: "Deposition of Coastline's CFO", organizer: sam, client: bellhaven, matter: dispute, location: "Marrow & Lisle, 14th floor", deponent: "Alan Pryce (Coastline Freight Co.)", guests: [[dana, "needs_action"]] },
   { week: 1, weekday: 3, start: "15:00", minutes: 60, kind: "meeting", title: "Ridgeway: signing prep", organizer: dana, client: ridgeway, matter: acquisition, location: "Conference room B" },
   { week: 1, weekday: 4, start: "11:00", minutes: 30, kind: "meeting", title: "Lease amendment: execution call", organizer: dana, client: bellhaven, matter: lease, video: "harbor-point-execution" },
   { week: 1, weekday: 5, start: "10:00", minutes: 360, kind: "meeting", title: "Mediation: Bellhaven and Coastline", organizer: dana, client: bellhaven, matter: dispute, location: "Mediation center, 3rd floor" },
@@ -187,6 +199,7 @@ export function localEvents(today: string): SeedEvent[] {
     deponent: p.deponent ?? null,
     courtReporter: p.kind === "deposition" ? REPORTER : null,
     deadline: null,
+    guests: (p.guests ?? []).map(([userId, response, note]) => ({ userId, response, note: note ?? null })),
     allDay: false,
     day: addDays(monday, p.week * 7 + p.weekday - 1),
     start: p.start,
@@ -210,6 +223,7 @@ export function localEvents(today: string): SeedEvent[] {
     deponent: null,
     courtReporter: null,
     deadline: null,
+    guests: [],
     allDay: true,
     startDate: addDays(monday, 4),
     endDate: addDays(monday, 8),
@@ -243,6 +257,7 @@ export function localEvents(today: string): SeedEvent[] {
         countDays: trigger && d.trigger?.counted ? Math.round((Date.parse(date) - Date.parse(trigger)) / DAY) : null,
         done: d.done ?? false,
       },
+      guests: [],
       allDay: true,
       startDate: date,
       endDate: addDays(date, 1),

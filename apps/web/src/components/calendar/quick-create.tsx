@@ -8,11 +8,14 @@ import { createEvent } from "@/app/(paper)/(app)/calendar/actions";
 import { useViewportWidth } from "@/components/shell/use-layout";
 import { Button, floating, IconButton, Input, Segmented } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import type { Guest, Named } from "@/server/calendar/week";
+import { GuestsField } from "./guests-field";
 import { MatterField, type FoundMatter } from "./matter-field";
 
 /*
  * Quick create (M2, Slice 2), as Google Calendar's: beside the draft a click or drag made on the week, a title and
- * the few fields most events need. Enter saves; More options takes what was typed to the full editor.
+ * the few fields most events need, guests among them (Slice 4a). Enter saves; More options takes what was typed to
+ * the full editor.
  */
 
 /** A draft on the grid: a span of minutes on a day, or a whole day. */
@@ -30,6 +33,7 @@ export interface QuickFields {
   timeZone: string;
   location: string | null;
   matterId: string | null;
+  guestIds: string[];
 }
 
 const TABS: { value: "meeting" | "deadline"; label: string }[] = [
@@ -44,6 +48,9 @@ export function QuickCreate({
   onClose,
   onSaved,
   onMore,
+  members,
+  organizerId,
+  initialGuests = [],
 }: {
   draft: Draft | null;
   /** The draft's block on the grid: the popover opens beside it. */
@@ -53,12 +60,19 @@ export function QuickCreate({
   /** The new event's id, and whether it was a meeting or a deadline. */
   onSaved: (id: string, kind: "meeting" | "deadline") => void;
   onMore: (fields: QuickFields) => void;
+  /** The firm's members, who may be invited to an event. */
+  members: Named[];
+  /** Who makes it: never their own guest. */
+  organizerId: string;
+  /** Who it starts with as guests: Meet with's colleagues. */
+  initialGuests?: Named[];
 }) {
   const titleId = useId();
   const [kind, setKind] = useState<"meeting" | "deadline">("meeting");
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState("");
   const [matter, setMatter] = useState<FoundMatter | null>(null);
+  const [guests, setGuests] = useState<Guest[]>(() => initialGuests.map((m) => ({ id: m.id, name: m.name, response: "needs_action", note: null })));
   const [error, setError] = useState<{ field?: EventInputField; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   // A phone has no room beside a day column: it opens below the draft, where it can shift to stay on screen.
@@ -76,6 +90,8 @@ export function QuickCreate({
     timeZone,
     location: location.trim() || null,
     matterId: matter?.id ?? null,
+    // A deadline has no guests; the ones picked come back if Event is picked again.
+    guestIds: kind === "meeting" ? guests.map((g) => g.id) : [],
   });
 
   const save = async () => {
@@ -163,6 +179,19 @@ export function QuickCreate({
               </div>
               <p className="text-sm text-ink-2">{when}</p>
               <MatterField matter={matter} onChange={setMatter} error={error?.field === "matterId" ? error.message : null} />
+              {kind === "meeting" ? (
+                <GuestsField
+                  compact
+                  guests={guests}
+                  members={members}
+                  organizerId={organizerId}
+                  onChange={(next) => {
+                    setGuests(next);
+                    if (error?.field === "guestIds") setError(null);
+                  }}
+                  error={error?.field === "guestIds" ? error.message : undefined}
+                />
+              ) : null}
               <label className="flex items-center gap-2">
                 <MapPin aria-hidden className="size-4 shrink-0 text-icon" />
                 <Input aria-label="Location" placeholder="Add location" value={location} onChange={(e) => setLocation(e.target.value)} />

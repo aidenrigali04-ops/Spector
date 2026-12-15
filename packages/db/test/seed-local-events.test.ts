@@ -121,6 +121,20 @@ describe("localEvents", () => {
     );
     expect(overlaps).toBe(true);
   });
+
+  it("has a few invitations, answered and not, and none to someone a wall keeps out", () => {
+    const invited = events.filter((e) => e.guests.length > 0);
+    expect(invited.length).toBeGreaterThanOrEqual(5);
+    expect([...new Set(invited.flatMap((e) => e.guests.map((g) => g.response)))].sort()).toEqual(["maybe", "needs_action", "no", "yes"]);
+    for (const e of invited) {
+      expect(["deadline", "out_of_office"]).not.toContain(e.kind);
+      expect(e.guests.map((g) => g.userId)).not.toContain(e.organizerId);
+      if (e.matterId === SEED.matters.ridgewayAcquisition) expect(e.guests.map((g) => g.userId)).not.toContain(priya);
+    }
+    // Dana opens the week on screen with an invitation waiting for her answer.
+    const waiting = invited.filter((e) => !e.allDay && e.day >= "2026-12-14" && e.day <= "2026-12-18" && e.guests.some((g) => g.userId === dana && g.response === "needs_action"));
+    expect(waiting.length).toBeGreaterThan(0);
+  });
 });
 
 describe("the local firm's seeded calendar", () => {
@@ -167,8 +181,26 @@ describe("the local firm's seeded calendar", () => {
         ])
       ).rows[0]!.n,
     );
-    // A deadline is never busy time, walled or not.
-    const unseenBusy = all.filter((e) => unseen.includes(e.id) && e.kind !== "deadline");
+    // A deadline is never busy time, walled or not. Each event is a block on its organizer's calendar and on each
+    // guest's who hasn't declined.
+    const unseenBusy = all
+      .filter((e) => unseen.includes(e.id) && e.kind !== "deadline")
+      .flatMap((e) => [e.organizerId, ...e.guests.filter((g) => g.response !== "no").map((g) => g.userId)])
+      .filter((who) => who === dana || who === sam);
     expect(Number(busy)).toBe(unseenBusy.length);
+  });
+
+  it("has the invitations with their answers; Priya's on her out-of-office Friday is declined with her away message", async () => {
+    const all = localEvents(await firmToday());
+    const rows = await pg.query<{ event_id: string; user_id: string; response: string; note: string | null }>(
+      "select event_id, user_id, response, note from public.event_guests where workspace_id = $1",
+      [SEED.firmId],
+    );
+    expect(rows.rows).toHaveLength(all.flatMap((e) => e.guests).length);
+    for (const e of all) {
+      for (const g of e.guests) expect(rows.rows.find((r) => r.event_id === e.id && r.user_id === g.userId)?.response).toBe(g.response);
+    }
+    const friday = all.find((e) => e.title === "Bellhaven: week in review")!;
+    expect(rows.rows.find((r) => r.event_id === friday.id && r.user_id === priya)).toMatchObject({ response: "no", note: "Out of office. I'll reply when I'm back." });
   });
 });

@@ -17,7 +17,8 @@ export function Tabs<T extends string>({
 }: {
   value: T;
   onValueChange: (value: T) => void;
-  tabs: Array<{ value: T; label: React.ReactNode; count?: number }>;
+  /** A disabled tab stays in place, dimmed, until what it needs is there. */
+  tabs: Array<{ value: T; label: React.ReactNode; count?: number; disabled?: boolean }>;
   children?: React.ReactNode;
   className?: string;
   "aria-label"?: string;
@@ -29,8 +30,9 @@ export function Tabs<T extends string>({
           <RadixTabs.Trigger
             key={t.value}
             value={t.value}
+            disabled={t.disabled}
             className={clsx(
-              "relative -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent text-sm font-medium text-muted transition-colors duration-[var(--dur-fast)] outline-offset-0 hover:text-ink",
+              "relative -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent text-sm font-medium text-muted transition-colors duration-[var(--dur-fast)] outline-offset-0 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted",
               "data-[state=active]:border-cta data-[state=active]:text-ink",
             )}
           >

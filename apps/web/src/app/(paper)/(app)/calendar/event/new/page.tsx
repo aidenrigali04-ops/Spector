@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "New event" };
 
 /**
  * A new event in the full editor. The address carries what quick create had, or what the c key asks for
- * (`?start=&end=&allDay=&title=&kind=&location=&matter=`); what's missing starts at the next half hour.
+ * (`?start=&end=&allDay=&title=&kind=&location=&matter=&guest=`, a guest once each); what's missing starts at the next half hour.
  */
 export default function NewEventPage({ searchParams }: PageProps<"/calendar/event/new">) {
   return (
@@ -35,8 +35,7 @@ async function NewEvent({ searchParams }: Pick<PageProps<"/calendar/event/new">,
     }),
     firmMembers(),
   ]);
-  const event = { ...newEvent(params, now, timeZone, { id: viewer.id, name: viewer.name }), ...linked };
-  return (
-    <EventEditor key={JSON.stringify(params)} event={event} timeZone={timeZone} members={members.map(({ id, name }) => ({ id, name }))} viewerId={viewer.id} />
-  );
+  const named = members.map(({ id, name }) => ({ id, name }));
+  const event = { ...newEvent(params, now, timeZone, { id: viewer.id, name: viewer.name }, named), ...linked };
+  return <EventEditor key={JSON.stringify(params)} event={event} timeZone={timeZone} members={named} viewerId={viewer.id} />;
 }

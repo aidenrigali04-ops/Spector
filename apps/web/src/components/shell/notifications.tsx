@@ -20,7 +20,8 @@ import { useShell } from "./shell-context";
  * is a link that reads itself as it opens. The count is fetched as the rail mounts, on each page, when the
  * window comes back, and every minute; the database decides what a person may see (walls included).
  * A notice is named by its group's key, however many records one change touched. A deadline's reminder (M2,
- * Slice 3) comes from no one: it reads as the deadline and how far off it is, with its matter under it.
+ * Slice 3) comes from no one: it reads as the deadline and how far off it is, with its matter under it. An
+ * invitation and a guest's answer (Slice 4a) name the event, and an answer quotes its note.
  */
 
 type Tab = "unread" | "all";
@@ -52,6 +53,7 @@ function about(n: Notice): string {
 }
 
 const LOGGED = { note: "added a note on", call: "logged a call on", meeting: "logged a meeting on" } as const;
+const ANSWERED = { yes: "accepted", no: "declined", maybe: "said maybe" } as const;
 
 /** The notice in words, after the actor's name; a deadline's reminder, which no one sent, in words of its own. */
 export function noticeText(n: Notice): string {
@@ -73,6 +75,10 @@ export function noticeText(n: Notice): string {
       return n.count > 1 ? `assigned you ${n.count} tasks` : `assigned you a task: ${n.task?.title ?? "a task"}`;
     case "stage":
       return `moved ${about(n)} to ${n.stage ?? "a new stage"}`;
+    case "invite":
+      return `invited you: ${n.event?.title ?? "an event"}`;
+    case "rsvp":
+      return `${ANSWERED[n.event?.answer ?? "yes"]}: ${n.event?.title ?? "an event"}`;
   }
 }
 
@@ -348,6 +354,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                         {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (
                           <span className="line-clamp-2 text-xs text-muted">“{n.activity.excerpt}”</span>
                         ) : null}
+                        {n.kind === "rsvp" && n.event?.note ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            “{n.event.note}”
+                          </span>
+                        ) : null}
                         <time dateTime={n.at} title={exactTime(new Date(n.at), timeZone)} className="text-xs text-muted">
                           {relativeTime(new Date(n.at), now, timeZone)}
                         </time>
@@ -375,11 +386,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
               </ul>
             ) : tab === "unread" ? (
               <EmptyState title="You're all caught up." className="py-10">
-                New mentions, assignments, deadline reminders and changes to records you follow show up here.
+                New mentions, assignments, invitations, deadline reminders and changes to records you follow show up here.
               </EmptyState>
             ) : (
               <EmptyState title="No notifications yet." className="py-10">
-                You&apos;ll hear here when someone mentions you, assigns you something or changes a record you follow, and as your deadlines come due.
+                You&apos;ll hear here when someone mentions you, assigns you something, invites you or changes a record you follow, and as your deadlines come due.
               </EmptyState>
             )}
           </div>

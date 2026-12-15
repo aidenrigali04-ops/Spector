@@ -21,6 +21,14 @@ const { QuickCreate } = await import("./quick-create");
 const NY = "America/New_York";
 const DAYS = ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"];
 const DAY = "2026-12-16";
+const DANA = "5d1e7a40-2b3c-4d5e-8f60-718293a4b5c6";
+const PRIYA = "6e2f8b51-3c4d-4e6f-9071-8293a4b5c6d7";
+const SAM = "7f309c62-4d5e-4f70-8182-93a4b5c6d7e8";
+const MEMBERS = [
+  { id: DANA, name: "Dana Okafor" },
+  { id: PRIYA, name: "Priya Shah" },
+  { id: SAM, name: "Sam Reyes" },
+];
 
 let root: Root | null = null;
 beforeAll(() => {
@@ -107,6 +115,8 @@ function quick(overrides: Partial<React.ComponentProps<typeof QuickCreate>> = {}
     onClose: vi.fn(),
     onSaved: vi.fn(),
     onMore: vi.fn(),
+    members: MEMBERS,
+    organizerId: DANA,
     ...overrides,
   };
   mount(
@@ -222,5 +232,42 @@ describe("quick create", () => {
     type(title(), "Board prep");
     act(() => button("More options").click());
     expect(props.onMore).toHaveBeenCalledWith(expect.objectContaining({ kind: "meeting", title: "Board prep", allDay: false, ...timedAt(DAY, 14 * 60, 15 * 60, NY) }));
+  });
+
+  it("adds guests from the firm and saves them with the event", async () => {
+    quick();
+    const box = document.querySelector<HTMLInputElement>("input[aria-label='Guests']")!;
+    type(box, "pri");
+    const option = [...document.querySelectorAll("[role='option']")].find((o) => o.textContent === "Priya Shah") as HTMLElement;
+    act(() => option.click());
+    expect([...document.querySelectorAll("[data-guest-chip]")].map((c) => c.textContent)).toEqual(["Priya Shah, awaiting"]);
+    type(title(), "Board prep");
+    await act(async () => button("Save").click());
+    expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ title: "Board prep", guestIds: [PRIYA] }));
+  });
+
+  it("never offers the organizer as a guest", () => {
+    quick();
+    type(document.querySelector<HTMLInputElement>("input[aria-label='Guests']")!, "a");
+    expect([...document.querySelectorAll("[role='option']")].map((o) => o.textContent)).toEqual(["Priya Shah", "Sam Reyes"]);
+  });
+
+  it("has no guests for a deadline", async () => {
+    quick();
+    type(document.querySelector<HTMLInputElement>("input[aria-label='Guests']")!, "sam");
+    act(() => ([...document.querySelectorAll("[role='option']")][0] as HTMLElement).click());
+    act(() => ([...document.querySelectorAll<HTMLElement>("[aria-label='What to create'] button")].find((t) => t.textContent === "Deadline")!).click());
+    expect(document.querySelector("input[aria-label='Guests']")).toBeNull();
+    type(title(), "File the answer");
+    await act(async () => button("Save").click());
+    expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: "deadline", guestIds: [] }));
+  });
+
+  it("hands its guests to the full editor", () => {
+    const props = quick();
+    type(document.querySelector<HTMLInputElement>("input[aria-label='Guests']")!, "sam");
+    act(() => ([...document.querySelectorAll("[role='option']")][0] as HTMLElement).click());
+    act(() => button("More options").click());
+    expect(props.onMore).toHaveBeenCalledWith(expect.objectContaining({ guestIds: [SAM] }));
   });
 });

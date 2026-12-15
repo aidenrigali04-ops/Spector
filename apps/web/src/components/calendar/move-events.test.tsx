@@ -43,6 +43,8 @@ const event: WeekEvent = {
   matter: null,
   organizer: { id: "u1", name: "Dana Okafor" },
   deadline: null,
+  guests: [],
+  myResponse: null,
 };
 
 let root: Root | null = null;
