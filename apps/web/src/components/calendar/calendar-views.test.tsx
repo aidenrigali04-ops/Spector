@@ -1,0 +1,261 @@
+// @vitest-environment jsdom
+import { viewDays, type CalendarView as View } from "@spector/core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui";
+import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
+import type { CalendarWeek } from "@/server/calendar/week";
+import { anEvent, aWeek, DANA, NY, TODAY } from "./fixtures";
+
+/*
+ * Switching views (M2, Slice 5a): the menu and the keys, what Previous and Next move by, the days each view draws,
+ * and the way from one view to another.
+ */
+
+const push = vi.fn();
+const notify = vi.fn();
+type Saved = { ok: true; undo?: unknown } | { ok: false; message: string };
+const deleteEvent = vi.fn<(...args: unknown[]) => Promise<Saved>>(async () => ({ ok: true }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useRouter: () => ({ push, refresh: vi.fn() }) }));
+vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify, openRecord: vi.fn() }) }));
+vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ deleteEvent }));
+vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({}));
+
+const { CalendarView } = await import("./calendar-page");
+const { returnHref } = await import("./last-view");
+
+vi.setConfig({ testTimeout: 20_000 });
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  Element.prototype.scrollIntoView ??= () => {};
+  Element.prototype.hasPointerCapture ??= () => false;
+  window.matchMedia = ((query: string) => ({ matches: query.includes("min-width"), media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+});
+
+let root: Root | undefined;
+let host: HTMLDivElement;
+beforeEach(() => {
+  vi.clearAllMocks();
+  forgetPersistentStateForTests();
+  sessionStorage.clear();
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  host?.remove();
+});
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+async function render(view: View = "week", { date = TODAY, phone = false, on = {} as Partial<CalendarWeek>, week }: { date?: string; phone?: boolean; on?: Partial<CalendarWeek>; week?: CalendarWeek | null } = {}) {
+  if (!root) {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  }
+  const data = week === undefined ? aWeek(viewDays(view, date, 0), on) : week;
+  await act(async () => {
+    root!.render(
+      <TooltipProvider>
+        <CalendarView view={view} date={date} phone={phone} today={TODAY} timeZone={NY} viewerId={DANA} week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })} />
+      </TooltipProvider>,
+    );
+    await tick();
+  });
+}
+const press = (key: string, target: EventTarget = document.body) =>
+  act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    await tick();
+  });
+const click = (el: Element) =>
+  act(async () => {
+    (el as HTMLElement).click();
+    await tick();
+  });
+const labelled = (label: string, within: ParentNode = document) => {
+  const el = within.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+  if (!el) throw new Error(`Nothing labelled ${label}`);
+  return el;
+};
+const heading = () => document.querySelector("h2")!.textContent;
+const columns = () => [...document.querySelectorAll<HTMLElement>("[data-week-hours] [data-day]")].map((d) => d.dataset.day);
+const lastHref = () => push.mock.calls.at(-1)?.[0];
+
+describe("the view menu", () => {
+  const menu = () => document.querySelector("[role='menu']")!;
+  const open = async () => {
+    const trigger = labelled(`View: ${[...document.querySelectorAll("header button")].find((b) => b.getAttribute("aria-label")?.startsWith("View: "))!.textContent}`);
+    trigger.focus();
+    await press("Enter", trigger);
+  };
+
+  it("names the view and offers the others, each with its key", async () => {
+    await render();
+    await open();
+    const items = [...menu().querySelectorAll("[role='menuitemradio']")];
+    expect(items.map((i) => [i.textContent, i.getAttribute("aria-checked")])).toEqual([
+      ["DayD", "false"],
+      ["WeekW", "true"],
+      ["MonthM", "false"],
+      ["YearY", "false"],
+      ["ScheduleA", "false"],
+      ["4 daysX", "false"],
+    ]);
+    await click(items[2]!);
+    expect(push).toHaveBeenLastCalledWith("/calendar?view=month", { scroll: false });
+  });
+
+  it("offers 3 days on a phone, where the plain address is Schedule's", async () => {
+    await render("week", { phone: true });
+    await open();
+    const names = [...menu().querySelectorAll("[role='menuitemradio']")].map((i) => i.textContent);
+    expect(names.map((n) => n!.replace(/[A-Z]$/, ""))).toEqual(["Schedule", "Day", "3 days", "Week", "Month", "Year"]);
+    await click(menu().querySelector("[role='menuitemradio']")!);
+    expect(lastHref()).toBe("/calendar");
+  });
+});
+
+describe("the keys", () => {
+  it.each([
+    ["d", "/calendar?view=day&date=2026-12-23"],
+    ["x", "/calendar?view=4days&date=2026-12-23"],
+    ["m", "/calendar?view=month&date=2026-12-23"],
+    ["y", "/calendar?view=year&date=2026-12-23"],
+    ["a", "/calendar?view=schedule&date=2026-12-23"],
+  ])("%s keeps the date and changes the view", async (key, href) => {
+    await render("week", { date: "2026-12-23" });
+    await press(key);
+    expect(lastHref()).toBe(href);
+  });
+
+  it("w goes back to the week, and a key for the view on screen does nothing", async () => {
+    await render("day", { date: "2026-12-23" });
+    await press("d");
+    expect(push).not.toHaveBeenCalled();
+    await press("w");
+    expect(lastHref()).toBe("/calendar?date=2026-12-23");
+  });
+
+  it("j and k move by what's on screen, and t comes back to today in the same view", async () => {
+    await render("4days");
+    await press("j");
+    expect(lastHref()).toBe("/calendar?view=4days&date=2026-12-20");
+    await render("day", { date: "2026-12-23" });
+    await press("k");
+    expect(lastHref()).toBe("/calendar?view=day&date=2026-12-22");
+    await press("t");
+    expect(lastHref()).toBe("/calendar?view=day");
+  });
+});
+
+describe("Day, 3 days and 4 days", () => {
+  it.each<[View, string, string[], string]>([
+    ["day", "December 16, 2026", ["2026-12-16"], "Next day"],
+    ["3days", "December 16 – 18, 2026", ["2026-12-16", "2026-12-17", "2026-12-18"], "Next 3 days"],
+    ["4days", "December 16 – 19, 2026", ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"], "Next 4 days"],
+  ])("%s draws its own columns, and the events on them", async (view, title, days, next) => {
+    await render(view, { on: { events: [anEvent()] } });
+    expect(heading()).toBe(title);
+    expect(columns()).toEqual(days);
+    expect(document.querySelector("[data-event-id='e1']")!.textContent).toContain("9:30 – 10:30 AM");
+    await click(labelled(next));
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws the new view's empty frame at once, not another view's events", async () => {
+    // The address asks for a day; the week's events are still what's read.
+    await render("day", { date: "2026-12-13", week: aWeek(viewDays("week", TODAY, 0), { events: [anEvent({ day: "2026-12-13" })] }) });
+    expect(columns()).toEqual(["2026-12-13"]);
+    expect(document.querySelector("[data-event-id]")).toBeNull();
+  });
+
+  it("opens a day from its number on the week", async () => {
+    await render();
+    await click(labelled("Thursday, December 17", document.querySelector("[data-week-grid]")!));
+    expect(lastHref()).toBe("/calendar?view=day&date=2026-12-17");
+  });
+});
+
+describe("the mini month", () => {
+  const shaded = () => [...document.querySelectorAll<HTMLElement>("aside [data-on-screen]")].map((d) => Number(d.textContent));
+  it.each<[View, number[]]>([
+    ["day", [16]],
+    ["4days", [16, 17, 18, 19]],
+    ["week", [13, 14, 15, 16, 17, 18, 19]],
+    ["year", []],
+  ])("shades the days %s shows", async (view, days) => {
+    await render(view);
+    expect(shaded()).toEqual(days);
+  });
+
+  it("shades the month's own days, not the next month's beside them", async () => {
+    await render("month");
+    expect(shaded()).toEqual(Array.from({ length: 31 }, (_, i) => i + 1));
+  });
+
+  it("jumps to a day and keeps the view", async () => {
+    await render("4days");
+    await click(labelled("December 29, 2026"));
+    expect(lastHref()).toBe("/calendar?view=4days&date=2026-12-29");
+  });
+});
+
+describe("coming back from the editor", () => {
+  const KEY = `spector:calendar:view:${DANA}`;
+  it("returns to the view and the days it was opened from", async () => {
+    await render("month", { date: "2027-01-01" });
+    const last = sessionStorage.getItem(KEY)!;
+    expect(returnHref(last, "2027-01-20")).toBe("/calendar?view=month&date=2027-01-01");
+    // The event went to another month: there, in the same view.
+    expect(returnHref(last, "2027-03-02")).toBe("/calendar?view=month&date=2027-03-02");
+  });
+
+  it("names the view only when the calendar doesn't open on it", async () => {
+    await render("week", { date: "2026-12-23" });
+    expect(returnHref(sessionStorage.getItem(KEY)!, "2026-12-24")).toBe("/calendar?date=2026-12-23");
+    await render("week", { date: "2026-12-23", phone: true });
+    expect(returnHref(sessionStorage.getItem(KEY)!, "2026-12-24")).toBe("/calendar?view=week&date=2026-12-23");
+  });
+
+  it("goes to the event's day when nothing is remembered, or it can't be read", () => {
+    expect(returnHref("", "2026-12-24")).toBe("/calendar?date=2026-12-24");
+    expect(returnHref("week:fortnight:2026-12-24", "2026-12-24")).toBe("/calendar?date=2026-12-24");
+  });
+});
+
+it("says when there were more events than it read", async () => {
+  await render("week", { on: { cut: true } });
+  expect(document.querySelector("[role='status']")!.textContent).toContain("Too many events to show them all");
+});
+
+describe("the keyboard after a delete", () => {
+  const daily = ["2026-12-16", "2026-12-17"].map((day) => anEvent({ day, id: "s1", title: "Docket call", seriesId: "s1", occurrence: `${day}T14:30:00.000Z`, repeat: "FREQ=DAILY" }));
+  const choose = async (choice: string) => {
+    await click([...document.querySelectorAll<HTMLElement>("[role='radio']")].find((r) => r.closest("label")?.textContent?.startsWith(choice))!);
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === "OK")!);
+    await act(tick);
+  };
+  const remove = async (choice: string) => {
+    await render("week", { on: { events: daily } });
+    deleteEvent.mockImplementationOnce(() => new Promise(() => {}));
+    await click(document.querySelector("[data-event-key='s1@2026-12-16T14:30:00.000Z']")!);
+    await press("Delete", document.querySelector("[role='dialog']")!);
+    await choose(choice);
+  };
+
+  it("moves to the series' next occurrence when only one is deleted", async () => {
+    await remove("This event");
+    expect(document.activeElement?.getAttribute("data-event-key")).toBe("s1@2026-12-17T14:30:00.000Z");
+  });
+
+  it("moves to the calendar when they all go", async () => {
+    await remove("All events");
+    expect(document.activeElement?.matches("[data-view-body]")).toBe(true);
+  });
+});

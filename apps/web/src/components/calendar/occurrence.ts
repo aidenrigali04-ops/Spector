@@ -12,3 +12,19 @@ export function eventKey(e: { id: string; occurrence: string | null }): string {
 export function editHref(e: { id: string; seriesId: string | null; occurrence: string | null }): string {
   return e.seriesId === e.id && e.occurrence ? `/calendar/event/${e.id}?at=${encodeURIComponent(e.occurrence)}` : `/calendar/event/${e.id}`;
 }
+
+/** An event's block on the calendar, when it's drawn. */
+export function blockOf(key: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-calendar-view] [data-event-key="${CSS.escape(key)}"]`);
+}
+
+/**
+ * Where the keyboard goes when an event's block leaves the calendar: the next block that stays (another occurrence of
+ * its series included), the one before, or the calendar itself. `from` is the block it left, when it's known.
+ */
+export function blockAfter(key: string, stays: (key: string) => boolean, from: HTMLElement | null = blockOf(key)): HTMLElement | null {
+  const blocks = [...document.querySelectorAll<HTMLElement>("[data-calendar-view] [data-event-key]")];
+  const at = from ? blocks.indexOf(from) : -1;
+  const staying = (list: HTMLElement[]) => list.find((b) => stays(b.dataset.eventKey!));
+  return staying(blocks.slice(at + 1)) ?? staying(blocks.slice(0, Math.max(at, 0)).reverse()) ?? document.querySelector<HTMLElement>("[data-view-body]");
+}

@@ -124,7 +124,7 @@ export function QuickCreate({
             // Its draft goes with it, so the keyboard goes back to the week, unless a click away took it somewhere.
             e.preventDefault();
             const active = document.activeElement;
-            if (!active || active === document.body) document.querySelector<HTMLElement>("[data-week-hours]")?.focus({ preventScroll: true });
+            if (!active || active === document.body) document.querySelector<HTMLElement>("[data-view-body]")?.focus({ preventScroll: true });
           }}
           onEscapeKeyDown={(e) => {
             // Esc in the matter search closes its list first; the popover waits for the next one.
@@ -132,7 +132,7 @@ export function QuickCreate({
           }}
           onInteractOutside={(e) => {
             // A click on the grid makes the next draft; the grid answers it.
-            if ((e.target as Element | null)?.closest?.("[data-week-grid]")) e.preventDefault();
+            if ((e.target as Element | null)?.closest?.("[data-calendar-view]")) e.preventDefault();
           }}
         >
           <form

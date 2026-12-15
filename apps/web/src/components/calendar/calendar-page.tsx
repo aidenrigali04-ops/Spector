@@ -1,6 +1,19 @@
 "use client";
 
-import { CALENDAR_WEEK_START, MAX_GUESTS, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId, type GuestResponse } from "@spector/core";
+import {
+  CALENDAR_WEEK_START,
+  calendarHref,
+  MAX_GUESTS,
+  shiftView,
+  VIEW,
+  viewDays,
+  viewLabel,
+  viewsFor,
+  type CalendarColor,
+  type CalendarId,
+  type CalendarView as View,
+  type GuestResponse,
+} from "@spector/core";
 import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -31,17 +44,20 @@ import type { BusyBlock, CalendarEntry, CalendarWeek, Named, WeekEvent, WeekTask
 import { CalendarList, type ListActions, type MeetWithList } from "./calendar-list";
 import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
+import { lastView, useLastView } from "./last-view";
 import { MiniMonth } from "./mini-month";
-import { editHref, eventKey } from "./occurrence";
+import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
-import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice } from "./recurring-choice";
+import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
+import { ViewMenu } from "./view-menu";
 import { WorkingHoursDialog } from "./working-hours";
 import { WeekGrid } from "./week-grid";
 
 /*
- * Calendar, modeled on Google Calendar's week. The frame (the range, the mini month, the grid's days and hours)
- * draws at once from the address; the week's events stream in. Moving a week changes the heading and the days at
- * once and fills the events when they arrive; the address keeps the week, so Back and a shared link work.
+ * Calendar, modeled on Google Calendar. The frame (the range, the mini month, the view's days) draws at once from
+ * the address; the events stream in. Moving on, or to another view, changes the heading and the days at once and
+ * fills the events when they arrive; the address keeps the view and the date, so Back and a shared link work.
+ * "Week" in the names below is whichever days the view shows.
  */
 
 type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only: CalendarId };
@@ -63,7 +79,9 @@ const NO_TICKS: Record<string, boolean> = {};
 const TYPING = "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']";
 
 export function CalendarView({
+  view = "week",
   date,
+  phone = false,
   today,
   timeZone,
   viewerId,
@@ -72,8 +90,12 @@ export function CalendarView({
   openAt = null,
   week,
 }: {
+  /** The view the address asks for. */
+  view?: View;
   /** The day the address asks for. */
   date: string;
+  /** A phone's browser: the calendar opens on Schedule, and the menu has 3 days in place of 4. */
+  phone?: boolean;
   /** The firm's today. */
   today: string;
   timeZone: string;
@@ -90,7 +112,7 @@ export function CalendarView({
   const router = useRouter();
   const { notify } = useShell();
   const [moving, startMove] = useTransition();
-  const [shownDate, setShownDate] = useOptimistic(date);
+  const [at, setAt] = useOptimistic({ view, date });
   const [, startChange] = useTransition();
   const [patches, addPatch] = useOptimistic<Patch[], Patch>([], (all, p) => [...all, p]);
   // A ticked task shows ticked until the week is read again; then the week says what it is.
@@ -102,33 +124,42 @@ export function CalendarView({
   const [storedMeeting, storeMeeting] = usePersistentState(`spector:calendar:meeting:${viewerId}`, "", { session: true });
   const meeting = useMemo(() => meetingFrom(storedMeeting), [storedMeeting]);
   const setMeeting = (next: Meeting[]) => storeMeeting(next.length ? JSON.stringify(next) : "");
-  const days = weekDays(shownDate, CALENDAR_WEEK_START);
+  const days = viewDays(at.view, at.date, CALENDAR_WEEK_START);
+  const home: View = phone ? "schedule" : "week";
+  const [, remember] = useLastView(viewerId);
+  useEffect(() => remember(lastView(home, view, date)), [remember, home, view, date]);
 
   const go = useCallback(
-    (next: string) =>
+    (to: { view?: View; date?: string }) =>
       startMove(() => {
-        setShownDate(next);
-        // Today is the plain address; any other day keeps its date there.
-        router.push(next === today ? "/calendar" : `/calendar?date=${next}`, { scroll: false });
+        const next = { view: to.view ?? at.view, date: to.date ?? at.date };
+        setAt(next);
+        router.push(calendarHref(next, { today, home }), { scroll: false });
       }),
-    [router, setShownDate, today],
+    [at, home, router, setAt, today],
   );
+  const step = useCallback((by: 1 | -1) => go({ date: shiftView(at.view, at.date, by, today) }), [at, go, today]);
+  const pickDay = useCallback((day: string) => go({ view: "day", date: day }), [go]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       if ((e.target as HTMLElement | null)?.closest?.(TYPING)) return;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      if (key === "t") go(today);
-      else if (key === "j" || key === "ArrowRight") go(shiftWeek(shownDate, 1));
-      else if (key === "k" || key === "ArrowLeft") go(shiftWeek(shownDate, -1));
+      const other = viewsFor(phone).find((v) => VIEW[v].key === key);
+      if (key === "t") go({ date: today });
+      else if (key === "j" || key === "ArrowRight") step(1);
+      else if (key === "k" || key === "ArrowLeft") step(-1);
       else if (key === "c") router.push(newEventWith(meeting));
+      else if (other) {
+        if (other !== at.view) go({ view: other });
+      }
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, meeting, router, shownDate, today]);
+  }, [at.view, go, meeting, phone, router, step, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -175,13 +206,13 @@ export function CalendarView({
   const side = (
     <div className="grid gap-5">
       <MiniMonth
-        date={shownDate}
+        date={at.date}
         today={today}
-        shown={days}
+        shown={shadedIn(at.view, at.date, days)}
         weekStart={CALENDAR_WEEK_START}
         onPick={(d) => {
           setSheet(false);
-          go(d);
+          go({ date: d });
         }}
       />
       <Suspense fallback={<ListSkeleton />}>
@@ -199,22 +230,25 @@ export function CalendarView({
       <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-line px-4 py-2.5 md:px-6">
         <ProductLogo product="calendar" size={28} />
         <h1 className="mr-2 text-xl font-semibold text-ink max-sm:sr-only">Calendar</h1>
-        <Button variant="secondary" size="sm" onClick={() => go(today)} aria-keyshortcuts="t">
+        <Button variant="secondary" size="sm" onClick={() => go({ date: today })} aria-keyshortcuts="t">
           Today
         </Button>
         <div className="flex">
-          <IconButton label="Previous week" shortcut="K" size="sm" onClick={() => go(shiftWeek(shownDate, -1))}>
+          <IconButton label={`Previous ${VIEW[at.view].step}`} shortcut="K" size="sm" onClick={() => step(-1)}>
             <ChevronLeft />
           </IconButton>
-          <IconButton label="Next week" shortcut="J" size="sm" onClick={() => go(shiftWeek(shownDate, 1))}>
+          <IconButton label={`Next ${VIEW[at.view].step}`} shortcut="J" size="sm" onClick={() => step(1)}>
             <ChevronRight />
           </IconButton>
         </div>
         <h2 className="min-w-0 truncate text-base font-medium text-ink md:text-lg" aria-live="polite">
-          {weekLabel(days)}
+          {viewLabel(at.view, at.date, CALENDAR_WEEK_START)}
         </h2>
-        {moving ? <Spinner aria-label="Loading the week" className="size-4 text-muted" /> : null}
-        <div className="ml-auto md:hidden">
+        {moving ? <Spinner aria-label="Loading" className="size-4 text-muted" /> : null}
+        <div className="ml-auto flex items-center gap-1">
+          <ViewMenu view={at.view} phone={phone} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
+        </div>
+        <div className="md:hidden">
           <Sheet
             open={sheet}
             onOpenChange={setSheet}
@@ -246,6 +280,7 @@ export function CalendarView({
             taskDone={taskDone}
             onToggleTask={toggleTask}
             meeting={meeting}
+            onPickDay={pickDay}
             onShowDeadlines={() => actions.onShown("deadlines", true)}
             onRetry={() => startMove(() => router.refresh())}
           />
@@ -253,6 +288,12 @@ export function CalendarView({
       </div>
     </div>
   );
+}
+
+/** The days the mini month shades: the ones on screen, a month's own without its neighbours', and not a whole year. */
+function shadedIn(view: View, date: string, days: string[]): string[] {
+  if (view === "year") return [];
+  return view === "month" ? days.filter((d) => d.startsWith(date.slice(0, 7))) : days;
 }
 
 /** The list with the changes still on their way applied, so a tick or a colour shows at once. */
@@ -310,6 +351,7 @@ function GridFrom({
   taskDone,
   onToggleTask,
   meeting,
+  onPickDay,
   onShowDeadlines,
   onRetry,
 }: {
@@ -326,6 +368,8 @@ function GridFrom({
   onToggleTask: (task: WeekTask, done: boolean) => void;
   /** Meet with's colleagues: the next event made on the week starts with them as guests. */
   meeting: Named[];
+  /** A day's number: opens Day on it. */
+  onPickDay: (day: string) => void;
   onShowDeadlines: () => void;
   onRetry: () => void;
 }) {
@@ -344,11 +388,11 @@ function GridFrom({
   const opened = useRef<string | null>(null);
   const named = openEvent && `${openEvent}@${openAt ?? ""}`;
   useEffect(() => {
-    if (!openEvent || !named || opened.current === named || !data || data.days[0] !== days[0]) return;
+    if (!openEvent || !named || opened.current === named || !data || !sameDays(data.days, days)) return;
     // Once the grid has drawn, so the card has its block to open beside.
     const timer = window.setTimeout(() => {
       const event = data.events.find((e) => (openAt ? e.occurrence === openAt && (e.id === openEvent || e.seriesId === openEvent) : e.id === openEvent));
-      const from = event && document.querySelector<HTMLElement>(`[data-week-grid] [data-event-key="${CSS.escape(eventKey(event))}"]`);
+      const from = event && blockOf(eventKey(event));
       if (!event || !from) return;
       opened.current = named;
       setCard({ type: "event", event, from });
@@ -359,8 +403,8 @@ function GridFrom({
   const calendars = applied(data.calendars, patches);
   const byId = new Map(calendars.map((c) => [c.id, c]));
   const shown = (id: CalendarId) => byId.get(id)?.shown ?? false;
-  // While another week loads, its days draw empty rather than under this week's events.
-  const current = data.days[0] === days[0];
+  // While other days load, they draw empty rather than under the last ones' events.
+  const current = sameDays(data.days, days);
   const items = current
     ? {
         events: patched(
@@ -384,9 +428,9 @@ function GridFrom({
     return scoped ? null : own;
   };
   /** Which events a change to one occurrence of a series is for; {} for an event that doesn't repeat, null on Cancel. */
-  const scopeOf = async (event: WeekEvent, title: string, scopes: Scope[], warn: Partial<Record<Scope, string>> = {}) => {
+  const scopeOf = async (event: WeekEvent, title: string, scopes: Scope[], more: Pick<ScopeQuestion, "warn" | "returnTo"> = {}) => {
     if (!event.seriesId || !event.occurrence) return {};
-    const scope = await ask({ title, scopes, warn });
+    const scope = await ask({ title, scopes, ...more });
     return scope ? { scope, at: event.occurrence } : null;
   };
 
@@ -396,7 +440,7 @@ function GridFrom({
     setCard(null);
     startEdit(async () => {
       patchEvent({ id: eventKey(event), ...to });
-      const scoped = await scopeOf(event, "Change repeating event", scopesFor(event), { following: DROPS_FOLLOWING, all: DROPS_ALL });
+      const scoped = await scopeOf(event, "Change repeating event", scopesFor(event), { warn: { following: DROPS_FOLLOWING, all: DROPS_ALL } });
       if (!scoped) return;
       // Offline or mid-deploy the action throws: that's a failed move too, and the event springs back.
       const failed = { ok: false as const, message: "Couldn't move the event. Try again." };
@@ -418,12 +462,22 @@ function GridFrom({
   // An occurrence of a series asks first which events go; they leave the week at once.
   const remove = (event: WeekEvent, reason?: string) => {
     const deadline = event.kind === "deadline";
+    const key = eventKey(event);
+    const gone = (scope?: Scope): EventPatch => {
+      const series = event.seriesId && scope && scope !== "this" ? { id: event.seriesId, ...(scope === "following" ? { from: event.occurrence! } : {}) } : undefined;
+      return { id: key, gone: true, ...(series ? { series } : {}) };
+    };
+    // The card has closed by the time the question is answered: the keyboard goes to the next event that stays.
+    const returnTo = (scope: Scope | null) => {
+      if (!scope) return blockOf(key);
+      const staying = new Set(patched(items?.events ?? [], [gone(scope)], viewerId).map(eventKey));
+      return blockAfter(key, (k) => staying.has(k));
+    };
     setCard(null);
     startEdit(async () => {
-      const scoped = await scopeOf(event, "Delete repeating event", scopesFor(event));
+      const scoped = await scopeOf(event, "Delete repeating event", scopesFor(event), { returnTo });
       if (!scoped) return;
-      const series = event.seriesId && scoped.scope !== "this" ? { id: event.seriesId, ...(scoped.scope === "following" ? { from: scoped.at } : {}) } : undefined;
-      patchEvent({ id: eventKey(event), gone: true, ...(series ? { series } : {}) });
+      patchEvent(gone(scoped.scope));
       const failed = { ok: false as const, message: `Couldn't delete the ${deadline ? "deadline" : "event"}. Try again.` };
       const result: EventResult = await (scoped.scope ? deleteEvent(event.id, undefined, scoped) : deadline ? deleteEvent(event.id, reason) : deleteEvent(event.id)).catch(
         () => failed,
@@ -483,6 +537,9 @@ function GridFrom({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div role="status">
+        {data.cut && current ? (
+          <p className="border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">Too many events to show them all. Hide a calendar to see the rest.</p>
+        ) : null}
         {deadlinesHidden ? (
           <div className="flex items-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">
             <EyeOff aria-hidden className="size-4 shrink-0 text-warn-mark" />
@@ -519,6 +576,7 @@ function GridFrom({
         canMove={mine}
         onMove={move}
         onEdit={edit}
+        onPickDay={onPickDay}
         hours={data.hours}
       />
       <EventCard
@@ -553,6 +611,9 @@ function GridFrom({
     </div>
   );
 }
+
+/** Whether the days read are the days on screen: views that share their first day and their length show the same events. */
+const sameDays = (read: string[], shown: string[]) => read[0] === shown[0] && read.length === shown.length;
 
 /** The week's events with the changes on their way applied. */
 function patched(events: WeekEvent[], edits: EventPatch[], viewerId: string): WeekEvent[] {
@@ -632,7 +693,7 @@ function Unread({ days, today, timeZone, now, onRetry }: { days: string[]; today
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <WeekGrid days={days} today={today} timeZone={timeZone} now={now} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />
       <div role="alert" className="absolute inset-x-0 top-28 mx-auto flex w-fit items-center gap-3 surface-menu px-4 py-2.5 text-sm text-ink">
-        Couldn&apos;t load this week.
+        Couldn&apos;t load the calendar.
         <Button variant="secondary" size="sm" onClick={onRetry}>
           Try again
         </Button>

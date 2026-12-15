@@ -1,0 +1,27 @@
+"use client";
+
+import { calendarHref, CALENDAR_WEEK_START, isCalendarDate, VIEW, viewDays, type CalendarView } from "@spector/core";
+import { usePersistentState } from "@/lib/use-persistent-state";
+
+/*
+ * Where the calendar was last in this tab, so the editor (its own page) goes back to the view and the days it was
+ * opened from. The calendar itself always opens on its own view; this only serves the way back.
+ */
+
+/** The last view as it's kept: the view the calendar opens on, the view and the date, or "" for none yet. */
+export const lastView = (home: CalendarView, view: CalendarView, date: string) => `${home}:${view}:${date}`;
+
+export function useLastView(viewerId: string) {
+  return usePersistentState(`spector:calendar:view:${viewerId}`, "", { session: true });
+}
+
+const isView = (text: string | undefined): text is CalendarView => text !== undefined && Object.hasOwn(VIEW, text);
+
+/** The calendar with `day` on screen, in the last view: on the days it showed when they hold it, else on the day. */
+export function returnHref(last: string, day: string): string {
+  const [home, view, date] = last.split(":");
+  if (!isView(home) || !isView(view) || !isCalendarDate(date)) return `/calendar?date=${day}`;
+  const shown = viewDays(view, date, CALENDAR_WEEK_START).includes(day);
+  // The date is always named: the editor doesn't know the firm's today.
+  return calendarHref({ view, date: shown ? date : day }, { today: "", home });
+}

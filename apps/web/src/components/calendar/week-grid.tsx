@@ -34,7 +34,7 @@ import { eventKey } from "./occurrence";
 import type { Draft } from "./quick-create";
 
 /*
- * The week as Google Calendar draws it: the days across, an all-day row above the hours, and the hours down a
+ * The week as Google Calendar draws it, and Day, 3 days and 4 days, which are the same grid with fewer columns: the days across, an all-day row above the hours, and the hours down a
  * gutter in the firm's zone. Timed events sit by the firm's clock, side by side where they overlap; a shown
  * colleague's event you may not read is a striped Busy block. Opens scrolled to 8 AM; a line marks the time now.
  */
@@ -42,6 +42,8 @@ import type { Draft } from "./quick-create";
 /** Pixels per hour. */
 export const HOUR = 48;
 const ALL_DAY_ROWS = 3;
+/** The gutter, then a column for each day on screen (`--days`). */
+const COLUMNS = "grid grid-cols-[3rem_repeat(var(--days),minmax(0,1fr))] md:grid-cols-[3.5rem_repeat(var(--days),minmax(0,1fr))]";
 const SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** A drag on one of your events: moving it by its body, or its end by the bottom edge. */
@@ -90,6 +92,7 @@ export function WeekGrid({
   canMove,
   onMove,
   onEdit,
+  onPickDay,
   hours = null,
 }: {
   days: string[];
@@ -115,6 +118,8 @@ export function WeekGrid({
   onMove?: (event: WeekEvent, to: { startsAt: string; endsAt: string }) => void;
   /** A double-click on an event: its editor. */
   onEdit?: (event: WeekEvent) => void;
+  /** A day's number, which opens the day. */
+  onPickDay?: (day: string) => void;
   /** The person's working hours: the time outside them is shaded, as Google Calendar's is. */
   hours?: WorkingHours | null;
 }) {
@@ -266,25 +271,22 @@ export function WeekGrid({
 
   const line = clock ? nowLine(new Date(clock), days, timeZone) : null;
   const timed = items ? timedItems(items) : [];
+  // A week's days are narrow on a phone, so its blocks say less there; three or fewer have room for it all.
+  const narrow = days.length > 3;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-week-grid>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-week-grid data-calendar-view style={{ "--days": days.length } as React.CSSProperties}>
       <div className="shrink-0 overflow-y-hidden border-b border-line [scrollbar-gutter:stable]">
-        <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] md:grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]">
+        <div className={COLUMNS}>
           <div />
           {days.map((day) => {
             const isToday = day === today;
             return (
-              <div key={day} className="flex flex-col items-center gap-0.5 pt-2 pb-1.5" data-today={isToday || undefined} aria-label={longDay(day)}>
-                <span className={cn("text-[11px] font-medium", isToday ? "text-cta-ink" : "text-muted")}>{SHORT[new Date(`${day}T00:00:00Z`).getUTCDay()]}</span>
-                <span
-                  className={cn(
-                    "grid size-8 place-items-center rounded-full text-base tabular-nums",
-                    isToday ? "bg-cta font-semibold text-cta-fg" : "text-ink",
-                  )}
-                >
-                  {Number(day.slice(8))}
+              <div key={day} className={cn("flex flex-col gap-0.5 pt-2 pb-1.5", days.length === 1 ? "items-start pl-1" : "items-center")} data-day-head={day} data-today={isToday || undefined}>
+                <span aria-hidden className={cn("w-8 text-center text-[11px] font-medium", isToday ? "text-cta-ink" : "text-muted")}>
+                  {SHORT[new Date(`${day}T00:00:00Z`).getUTCDay()]}
                 </span>
+                <DayNumber day={day} today={today} onPick={days.length === 1 ? undefined : onPickDay} />
               </div>
             );
           })}
@@ -310,13 +312,14 @@ export function WeekGrid({
         ref={scroller}
         className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
         data-week-hours
+        data-view-body
         // Where the keyboard lands when the event it was on is deleted and none is left to go to.
         role="group"
         aria-label="Hours"
         tabIndex={-1}
         onPointerDownCapture={() => (dragged.current = false)}
       >
-        <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] md:grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]" style={{ height: 24 * HOUR }}>
+        <div className={COLUMNS} style={{ height: 24 * HOUR }}>
           <div className="relative" aria-hidden>
             {Array.from({ length: 23 }, (_, h) => (
               <span key={h} className="absolute right-2 -translate-y-1/2 text-[10px] whitespace-nowrap text-muted tabular-nums" style={{ top: (h + 1) * HOUR }}>
@@ -359,6 +362,7 @@ export function WeekGrid({
                       key={placed.id}
                       placed={placed}
                       event={event}
+                      narrow={narrow}
                       color={colorOf(event.calendar)}
                       timeZone={timeZone}
                       // One part of an event over midnight doesn't drag; its editor moves it.
@@ -408,6 +412,31 @@ export function WeekGrid({
   );
 }
 
+/** A day's number, today's filled: a button that opens the day, or just the number where it's already open. */
+export function DayNumber({ day, today, onPick, className }: { day: string; today: string; onPick?: (day: string) => void; className?: string }) {
+  const isToday = day === today;
+  const look = cn("grid size-8 shrink-0 place-items-center rounded-full text-base tabular-nums", isToday ? "bg-cta font-semibold text-cta-fg" : "text-ink", className);
+  if (!onPick) {
+    return (
+      <span className={look}>
+        <span aria-hidden>{Number(day.slice(8))}</span>
+        <span className="sr-only">{longDay(day)}</span>
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-label={longDay(day)}
+      aria-current={isToday ? "date" : undefined}
+      onClick={() => onPick(day)}
+      className={cn(look, "outline-none focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-1", isToday ? "hover:brightness-110" : "hover:bg-surface-strong")}
+    >
+      {Number(day.slice(8))}
+    </button>
+  );
+}
+
 interface TimedItem {
   id: string;
   startsAt: string;
@@ -454,6 +483,7 @@ function MovingBlock({ gesture, color, timeZone }: { gesture: Gesture; color: Ca
 function EventBlock({
   placed,
   event,
+  narrow,
   color,
   timeZone,
   movable = false,
@@ -464,6 +494,8 @@ function EventBlock({
 }: {
   placed: Placed;
   event: WeekEvent;
+  /** A phone's week: the block is the title alone. */
+  narrow: boolean;
   color: CalendarColor;
   timeZone: string;
   /** Your own event: its body drags to move it and its bottom edge to change the end. */
@@ -499,7 +531,8 @@ function EventBlock({
       className={cn(
         movable && "cursor-grab active:cursor-grabbing",
         moving && "opacity-40",
-        "absolute flex flex-col overflow-hidden border-l-[3px] border-[var(--cal)] px-1 text-left text-[11px] leading-tight md:px-1.5 md:text-xs",
+        "absolute flex flex-col overflow-hidden border-l-[3px] border-[var(--cal)] text-left leading-tight",
+        narrow ? "px-1 text-[11px] md:px-1.5 md:text-xs" : "px-1.5 text-xs",
         "shadow-[0_0_0_1px_var(--paper)] transition-colors duration-[var(--dur-fast)] hover:bg-[color-mix(in_srgb,var(--cal)_21%,var(--paper))]",
         // An invitation waits for its answer outlined in dashes; one declined steps back, faded and struck through.
         unanswered
@@ -509,13 +542,15 @@ function EventBlock({
             : "bg-[color-mix(in_srgb,var(--cal)_13%,var(--paper))] text-ink",
         "outline-none focus-visible:ring-2 focus-visible:ring-cta",
         placed.continuesBefore ? "rounded-b-sm" : placed.continuesAfter ? "rounded-t-sm" : "rounded-sm",
-        compact ? "py-0 md:justify-center" : "py-0.5 md:py-1",
+        compact ? (narrow ? "py-0 md:justify-center" : "justify-center py-0") : narrow ? "py-0.5 md:py-1" : "py-1",
       )}
     >
       <span className="flex min-w-0 items-center gap-1 font-medium">
-        <Icon aria-hidden className="size-3 shrink-0 text-[var(--cal)] max-md:hidden" />
-        {/* On a phone a day is narrow: the title wraps, and the block's place says the time. */}
-        <span className={cn("truncate max-md:line-clamp-4 max-md:whitespace-normal max-md:[overflow-wrap:anywhere]", (done || declined) && "text-ink-2 line-through")}>
+        <Icon aria-hidden className={cn("size-3 shrink-0 text-[var(--cal)]", narrow && "max-md:hidden")} />
+        {/* On a phone's week a day is narrow: the title wraps, and the block's place says the time. */}
+        <span
+          className={cn("truncate", narrow && "max-md:line-clamp-4 max-md:whitespace-normal max-md:[overflow-wrap:anywhere]", (done || declined) && "text-ink-2 line-through")}
+        >
           {event.title}
         </span>
         <span className="sr-only">
@@ -527,18 +562,18 @@ function EventBlock({
         </span>
         {event.visibility === "private" ? <Lock aria-hidden className="size-3 shrink-0 text-muted" /> : null}
         {compact ? (
-          <span aria-hidden className="shrink-0 font-normal text-ink-2 max-md:hidden">
+          <span aria-hidden className={cn("shrink-0 font-normal text-ink-2", narrow && "max-md:hidden")}>
             {when.split(" – ")[0]}
           </span>
         ) : null}
       </span>
       {compact ? null : (
-        <span aria-hidden className="truncate text-ink-2 tabular-nums max-md:hidden">
+        <span aria-hidden className={cn("truncate text-ink-2 tabular-nums", narrow && "max-md:hidden")}>
           {when}
         </span>
       )}
       {height >= 60 && place ? (
-        <span aria-hidden className="truncate text-muted max-md:hidden">
+        <span aria-hidden className={cn("truncate text-muted", narrow && "max-md:hidden")}>
           {place}
         </span>
       ) : null}
@@ -625,12 +660,12 @@ function AllDayRow({
   const { placed, more } = packAllDay(entries, days, expanded ? Number.MAX_SAFE_INTEGER : ALL_DAY_ROWS);
   const hidden = Object.keys(more).length > 0;
   return (
-    <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] md:grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]">
+    <div className={COLUMNS}>
       <div className="flex items-end justify-end pr-2 pb-1 text-[10px] text-muted">{zoneLabel(days[0]!, timeZone)}</div>
-      <div className="relative col-span-7 grid min-h-7 auto-rows-[22px] grid-cols-7 gap-y-0.5 [&>:not([data-all-day-slots])]:relative [&>:not([data-all-day-slots])]:z-[1] bg-[linear-gradient(to_right,var(--line)_1px,transparent_1px)] bg-[length:calc(100%/7)_100%] py-1">
+      <div className="relative col-[2/-1] grid min-h-7 auto-rows-[22px] grid-cols-[repeat(var(--days),minmax(0,1fr))] gap-y-0.5 [&>:not([data-all-day-slots])]:relative [&>:not([data-all-day-slots])]:z-[1] bg-[linear-gradient(to_right,var(--line)_1px,transparent_1px)] bg-[length:calc(100%/var(--days))_100%] py-1">
         {onCreate ? (
           // Behind the chips: a click on a day's empty part of the row makes an all-day draft. The c key does it by keyboard.
-          <div data-all-day-slots className="absolute inset-0 grid grid-cols-7" aria-hidden>
+          <div data-all-day-slots className="absolute inset-0 grid grid-cols-[repeat(var(--days),minmax(0,1fr))]" aria-hidden>
             {days.map((day) => (
               <div key={day} data-all-day-slot={day} className="cursor-default" onClick={() => onCreate({ allDay: true, day })} />
             ))}
@@ -711,7 +746,7 @@ function AllDayRow({
           ) : null,
         )}
         {expanded && !hidden && entries.length > 0 ? (
-          <button type="button" onClick={onExpand} className="col-span-7 justify-self-start px-1.5 text-xs font-medium text-ink-2 hover:text-ink">
+          <button type="button" onClick={onExpand} className="col-span-full justify-self-start px-1.5 text-xs font-medium text-ink-2 hover:text-ink">
             Show less
           </button>
         ) : null}
