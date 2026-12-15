@@ -4,11 +4,15 @@ import {
   accessText,
   ago,
   approvalText,
+  dateText,
   EVENT_LABELS,
   FIELD_INFO,
   fieldsIn,
   inPersonText,
   missingVariables,
+  money,
+  signingSteps,
+  stepNumbers,
   variablesIn,
   type PMDoc,
   reassignedText,
@@ -26,7 +30,7 @@ import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, Link2, PenLine, Plus, Se
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
@@ -40,13 +44,14 @@ import { canChangeRecipient, ChangeRecipient } from "./change-recipient";
 import { canSignInPerson, SignInPerson } from "./in-person";
 import { partiesOf, roleName } from "./parties";
 import { HandledNote, MessageActions } from "./outbox";
+import { ProgressStrip } from "./progress-strip";
 import { RecipientDot } from "./recipients";
 import { names, PassItOnDialog, SendDialog } from "./send-dialog";
 import { StatusPill } from "./status-pill";
 
 /*
- * One agreement, as PandaDoc's document page: a top bar (back, name, status, save state, Send), the agreement on its
- * page, and the panel beside it. A draft is edited in place (its text, fields, recipients and values), with a
+ * One agreement, as PandaDoc's document page: a top bar (back, name, status, save state, what it's filed under, Send),
+ * how far it has gone, the agreement on its page, and the panel beside it. A draft is edited in place (its text, fields, recipients and values), with a
  * Preview of what its signers will see, and a lawyer sends it. Once sent it reads as signed so far, with each
  * signer's link to pass on. The editor loads only for a draft.
  */
@@ -64,10 +69,15 @@ const NO_ROLE = "none";
 
 export function AgreementView({
   agreement: saved,
+  reader,
+  now,
   timeZone,
   justSigned = false,
 }: {
   agreement: AgreementDetail;
+  reader: { id: string };
+  /** When the server read it, so "2h ago" in its progress reads the same there and here. */
+  now: string;
   timeZone: string;
   /** Back from signing it in Spector: say so, and hand over the links that opened. */
   justSigned?: boolean;
@@ -88,12 +98,21 @@ export function AgreementView({
   );
   const [panel, setPanel] = useState<Panel>(!draft ? "recipients" : saved.missing.length > 0 ? "variables" : "fields");
   const roleLabels = useMemo(() => Object.fromEntries(a.fields.map((f) => [f.role, roleName(f.role)])), [a.fields]);
-  const facts = useMemo(() => ({ variables: a.variables, recipients: a.recipients, roleLabels }), [a.variables, a.recipients, roleLabels]);
+  const steps = useMemo(() => signingSteps(a, reader, new Date(now), timeZone), [a, reader, now, timeZone]);
+  // The firm's own view numbers each signature box with its signer's step; Preview, what they'll see, doesn't.
+  const numbered = useMemo(() => {
+    const numbers = stepNumbers(steps);
+    return a.recipients.map((r) => ({ ...r, step: numbers[r.id] }));
+  }, [a.recipients, steps]);
+  const facts = useMemo(() => ({ variables: a.variables, recipients: numbered, roleLabels }), [a.variables, numbered, roleLabels]);
+  const colors = useMemo(() => Object.fromEntries(a.recipients.map((r) => [r.id, r.color])), [a.recipients]);
   const parties = useMemo(() => partiesOf(a, doc), [a, doc]);
   const values = useMemo(() => Object.fromEntries(saved.values.map((v) => [v.field_id, v as BodyValue])), [saved.values]);
   const waiting = useMemo(() => saved.outbox.filter((m) => m.link_path && !m.handled_at && m.kind !== "completed"), [saved.outbox]);
   const [sending, setSending] = useState(false);
   const [passing, setPassing] = useState(justSigned && waiting.length > 0);
+  // The signers a step of its progress just pointed to, in Recipients.
+  const [pointed, setPointed] = useState<string[]>([]);
   const { change, flush, settle } = saves;
   const { notify } = useShell();
   const router = useRouter();
@@ -128,14 +147,19 @@ export function AgreementView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center gap-3 border-b border-line bg-paper px-4 py-2.5 md:px-6">
-        <Link href="/agreements" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
-          <ChevronLeft aria-hidden className="size-4" />
-          Agreements
-        </Link>
-        <span aria-hidden className="h-5 w-px bg-line" />
-        <Title agreement={a} />
-        <StatusPill status={a.status} />
-        {draft ? <SaveState status={saves.status} /> : null}
+        <Tip label="Back to Agreements">
+          <Link href="/agreements" aria-label="Back to Agreements" className="-ml-1.5 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-surface hover:text-ink">
+            <ChevronLeft aria-hidden className="size-[18px]" />
+          </Link>
+        </Tip>
+        <div className="flex min-w-0 flex-1 basis-72 flex-col">
+          <div className="flex min-w-0 items-center gap-2">
+            <Title agreement={a} />
+            <StatusPill status={a.status} />
+            {draft ? <SaveState status={saves.status} /> : null}
+          </div>
+          <FiledUnder agreement={a} now={now} timeZone={timeZone} />
+        </div>
         <div className="ml-auto flex items-center gap-2">
           {draft && canAskApproval(a) && a.approval.status === null ? (
             <AskApproval agreementId={a.id} approvers={a.approvers} />
@@ -179,14 +203,20 @@ export function AgreementView({
           <AgreementMenu agreement={a} onReminded={() => setPassing(true)} settle={draft ? settle : undefined} />
         </div>
       </header>
+      <ProgressStrip
+        steps={steps}
+        colors={colors}
+        clientHref={`/clients/${a.client_id}`}
+        onSigners={(ids) => {
+          setPanel("recipients");
+          setPointed([...ids]);
+        }}
+        onCopies={() => setPassing(true)}
+      />
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main className="scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 md:px-8">
-          <p className="mx-auto mb-3 max-w-[816px] text-xs text-muted">
-            {a.client_name}
-            {a.matter_number ? ` · ${a.matter_number} ${a.matter_title}` : ""}
-            {a.template_name ? ` · From ${a.template_name}` : ""}
-          </p>
+      {/* Side by side, the page and its panel each scroll; on a narrow screen they're one scroll, the page first. */}
+      <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+        <main className="scroll-quiet shrink-0 bg-desk px-3 py-6 md:px-8 lg:min-h-0 lg:flex-1 lg:shrink lg:overflow-y-auto">
           {draft ? (
             <div className="sticky top-0 z-10 mx-auto mb-3 flex max-w-[816px] flex-wrap items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
               {mode === "edit" ? (
@@ -249,7 +279,7 @@ export function AgreementView({
               <AgreementBody
                 doc={a.content}
                 variables={a.variables}
-                recipients={a.recipients}
+                recipients={numbered}
                 roleLabels={roleLabels}
                 draft={false}
                 timeZone={timeZone}
@@ -259,7 +289,7 @@ export function AgreementView({
           </article>
         </main>
 
-        <aside aria-label="Agreement details" className="flex min-h-0 w-full shrink-0 flex-col border-l border-line bg-paper lg:w-[360px]">
+        <aside aria-label="Agreement details" className="flex w-full shrink-0 flex-col border-t border-line bg-paper lg:min-h-0 lg:w-[360px] lg:border-t-0 lg:border-l">
           <Warnings agreement={a} timeZone={timeZone} onFill={() => setPanel("variables")} />
           <Tabs<Panel>
             value={panel}
@@ -280,7 +310,7 @@ export function AgreementView({
                 </TabPanel>
               ) : null}
               <TabPanel value="recipients">
-                <Recipients agreement={a} timeZone={timeZone} />
+                <Recipients agreement={a} timeZone={timeZone} pointed={pointed} />
               </TabPanel>
               <TabPanel value="variables">
                 <Variables agreement={a} />
@@ -308,14 +338,19 @@ export function AgreementView({
       ) : null}
       {passing ? (
         <PassItOnDialog
-          // Out for signature, every request (and whatever else waits); after, only what still waits: a voided
-          // agreement's requests are dead links, its notices aren't.
-          messages={saved.outbox.filter(
-            (m) =>
-              m.link_path &&
-              m.handled_how !== "in_app" &&
-              (!m.handled_at || ((saved.status === "sent" || saved.status === "viewed") && m.kind === "request")),
-          )}
+          // Out for signature, every request (and whatever else waits); signed, every copy, with a link or (for
+          // whoever was only copied in) without; otherwise only what still waits: a voided agreement's requests are
+          // dead links, its notices aren't.
+          messages={
+            saved.status === "completed"
+              ? saved.outbox.filter((m) => m.kind === "completed")
+              : saved.outbox.filter(
+                  (m) =>
+                    m.link_path &&
+                    m.handled_how !== "in_app" &&
+                    (!m.handled_at || ((saved.status === "sent" || saved.status === "viewed") && m.kind === "request")),
+                )
+          }
           timeZone={timeZone}
           onClose={() => setPassing(false)}
         />
@@ -358,6 +393,32 @@ function BodyLoading() {
   );
 }
 
+/** What it's filed under, as links, with what it's worth, when it expires and what it was made from. */
+function FiledUnder({ agreement: a, now, timeZone }: { agreement: AgreementDetail; now: string; timeZone: string }) {
+  const open = a.status === "draft" || a.status === "sent" || a.status === "viewed";
+  const rest = [
+    a.value_cents !== null ? money(a.value_cents, a.currency) : null,
+    open && a.expires_at ? `expires ${dateText(new Date(a.expires_at), new Date(now), timeZone)}` : null,
+    a.template_name ? `from ${a.template_name}` : null,
+  ].filter(Boolean);
+  return (
+    <p className={clsx("truncate text-xs text-muted", a.status === "draft" && "pl-[5px]")}>
+      <Link href={`/clients/${a.client_id}`} className="text-ink-2 hover:text-ink hover:underline">
+        {a.client_name}
+      </Link>
+      {a.matter_id ? (
+        <>
+          {" · "}
+          <Link href={`/matters/${a.matter_id}`} className="text-ink-2 hover:text-ink hover:underline">
+            {a.matter_number} {a.matter_title}
+          </Link>
+        </>
+      ) : null}
+      {rest.map((text) => ` · ${text}`)}
+    </p>
+  );
+}
+
 function Title({ agreement: a }: { agreement: AgreementDetail }) {
   const router = useRouter();
   const { notify } = useShell();
@@ -379,10 +440,12 @@ function Title({ agreement: a }: { agreement: AgreementDetail }) {
     router.refresh();
   };
   return (
-    <h1 className="min-w-0 flex-1 sm:flex-none">
+    <h1 className="min-w-0">
       <input
         aria-label="Agreement name"
         value={value}
+        // As wide as the name: by its letters where the browser can, by their count where it can't.
+        size={Math.max(12, value.length)}
         maxLength={200}
         onChange={(e) => setValue(e.target.value)}
         onBlur={save}
@@ -393,7 +456,7 @@ function Title({ agreement: a }: { agreement: AgreementDetail }) {
             e.currentTarget.blur();
           }
         }}
-        className="w-full min-w-[12ch] rounded-sm border border-transparent bg-transparent px-1 text-base font-semibold text-ink hover:border-line focus:border-cta focus:outline-none sm:w-[min(48ch,40vw)]"
+        className="field-sizing-content max-w-full min-w-[12ch] truncate rounded-sm border border-transparent bg-transparent px-1 text-base font-semibold text-ink hover:border-line focus:border-cta focus:outline-none"
       />
     </h1>
   );
@@ -482,10 +545,24 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
   );
 }
 
-function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZone: string }) {
+function Recipients({ agreement: a, timeZone, pointed }: { agreement: AgreementDetail; timeZone: string; pointed: string[] }) {
   const router = useRouter();
   const { notify } = useShell();
   const draft = a.status === "draft";
+  const people = useRef<HTMLOListElement>(null);
+  // Pointed to from the progress strip: brought into view and lit for a moment.
+  useEffect(() => {
+    const rows = [...(people.current?.children ?? [])].filter((li) => pointed.includes((li as HTMLElement).dataset.recipient ?? ""));
+    if (rows.length === 0) return;
+    rows[0]!.scrollIntoView({ block: "nearest" });
+    for (const li of rows) li.setAttribute("data-pointed", "");
+    const off = () => rows.forEach((li) => li.removeAttribute("data-pointed"));
+    const timer = setTimeout(off, 1600);
+    return () => {
+      clearTimeout(timer);
+      off();
+    };
+  }, [pointed]);
   const [adding, setAdding] = useState(false);
   // The recipient whose Change form is open, on an agreement out for signature.
   const [changing, setChanging] = useState<string | null>(null);
@@ -534,12 +611,12 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
               : "Recipients sign in this order."}
         </p>
       )}
-      <ol className="flex flex-col gap-2">
+      <ol ref={people} className="flex flex-col gap-2">
         {a.recipients.map((r, i) => {
           const fields = fieldsFor(r.role_key);
           const c = RECIPIENT_COLORS[r.color % RECIPIENT_COLORS.length]!;
           return (
-            <li key={r.id} className="flex items-start gap-3 rounded-md border border-line p-3" style={{ borderLeft: `3px solid ${c.edge}` }}>
+            <li key={r.id} data-recipient={r.id} className="flex items-start gap-3 rounded-md border border-line p-3 transition-colors duration-[var(--dur-fast)] data-pointed:bg-cta-soft" style={{ borderLeft: `3px solid ${c.edge}` }}>
               {a.signing_order ? <span className="mt-1 w-4 text-xs text-muted tabular-nums">{draft ? i + 1 : r.signing_order}</span> : null}
               <RecipientDot r={r} />
               <div className="min-w-0 flex-1">
@@ -839,6 +916,11 @@ export function AgreementViewSkeleton() {
       <div className="flex items-center gap-3 border-b border-line px-6 py-3">
         <Skeleton className="h-5 w-24" />
         <Skeleton className="h-5 w-72" />
+      </div>
+      <div className="flex gap-2 border-b border-line px-6 py-3">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-[61px] flex-1" />
+        ))}
       </div>
       <div className="flex min-h-0 flex-1">
         <div className="flex-1 bg-desk px-8 py-6">

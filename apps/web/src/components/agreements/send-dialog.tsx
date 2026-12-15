@@ -2,6 +2,7 @@
 
 import { DEFAULT_EXPIRES_IN_DAYS, RECIPIENT_COLORS, RECIPIENT_ROLE_LABELS, sendProblems } from "@spector/core/agreements";
 import { CircleCheck, PenLine, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
@@ -221,6 +222,8 @@ export function SendDialog({
  * copied into the firm's own email or opened in their mail app.
  */
 export function PassItOnDialog({ messages, timeZone, onClose }: { messages: OutboxMessage[]; timeZone: string; onClose: () => void }) {
+  // Everyone has signed: what's left is each person's copy.
+  const copies = messages.length > 0 && messages.every((m) => m.kind === "completed");
   return (
     <Dialog
       open
@@ -228,7 +231,7 @@ export function PassItOnDialog({ messages, timeZone, onClose }: { messages: Outb
         if (!o) onClose();
       }}
       width={600}
-      title="Pass the links on"
+      title={copies ? "Pass the signed copy on" : "Pass the links on"}
       description="Spector doesn't send email yet. Copy each link into your own email, or open it in your mail app. Spector notes which went."
       footer={
         <Button variant="primary" onClick={onClose}>
@@ -248,6 +251,16 @@ export function PassItOnDialog({ messages, timeZone, onClose }: { messages: Outb
                   {m.kind !== "request" ? <Badge tone={OUTBOX_KIND[m.kind].tone}>{OUTBOX_KIND[m.kind].label}</Badge> : null}
                 </p>
                 <p className="truncate text-xs text-muted">{m.to_email}</p>
+                {copies && !m.link_path ? (
+                  // Only copied in: they never had a link to sign, so there's none to open.
+                  <p className="text-xs text-ink-2">
+                    No link: attach{" "}
+                    <Link href={`/agreements/${m.agreement_id}/certificate`} target="_blank" className="font-medium underline underline-offset-2">
+                      the signed copy
+                    </Link>{" "}
+                    to your email.
+                  </p>
+                ) : null}
                 <HandledNote message={m} timeZone={timeZone} />
               </div>
               <MessageActions message={m} />
