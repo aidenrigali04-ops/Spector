@@ -1094,6 +1094,8 @@ Deferred minors (Slice 5b, unless noted):
 
 ### Task 4: 5a's small fixes
 
+**Not started.** Tasks 1 to 3 went out on their own on 2026-12-15; this is the next calendar work, before Slice 5c.
+
 **Tests, each failing first:**
 - deleting from "N more", and Cancel there, keep the keyboard in that day; opening another view by keyboard lands on the view;
 - a drop outside the grid moves nothing, on Week and Month; a fast drop lands on the day under the pointer;
@@ -1102,15 +1104,20 @@ Deferred minors (Slice 5b, unless noted):
 - an event made from Year returns to Month on its day, and a deadline to Year;
 - a date in the year 9999 opens the calendar.
 
+Found in the demo of Tasks 1 to 3, and fixed with a test:
+- letters typed right after `/` went to the calendar's own keys, so "m" opened Month; they now go into the search;
+- Back from a result left the keyboard nowhere, because Next keeps the search page while it's hidden;
+- on paper, "Hearing: Hearing: motion to compel", "Not answered" beside a colleague's name, and a day split over two pages with no date on the second.
+
+Known and left: hiding a calendar while the address still names an event on it leaves that one event on screen until you move on.
+
 Slice 5b is done when the done gate passes and the demo shows each of these:
 - `/`, two words that match a title and a guest, the arrows, Enter, the card, Back to the same results;
 - every hearing in a range with no words, then a colleague's calendar;
 - Priya searching the walled matter's name and finding nothing;
 - an event on a hidden calendar opened from a result;
 - a week, a month and Schedule as PDFs, read back;
-- each small fix by hand.
-
-The pull request is then open.
+- each small fix by hand (with Task 4).
 
 ---
 
