@@ -234,6 +234,7 @@ describe("which changes renumber", () => {
     const heading = inside(e, "Title") - 1;
     expect(touchesNumbering(e.state.tr.setNodeAttribute(heading, "level", 2))).toBe(true);
     expect(touchesNumbering(e.state.tr.setDocAttribute("headingNumbering", "legal"))).toBe(true);
+    expect(touchesNumbering(e.state.tr.setDocAttribute("header", { type: "doc" }))).toBe(false);
     expect(touchesNumbering(e.state.tr.delete(at - 2, at + 5))).toBe(true); // the first item, whole
     // Typing in a heading, and taking a letter out of one, leave it a heading.
     expect(touchesNumbering(e.state.tr.insertText("x", heading + 2))).toBe(false);
@@ -399,7 +400,7 @@ describe("the commands", () => {
     expect(currentHeadingNumbering(e)).toBeNull();
     expect(drawn(e)).toEqual(["1."]);
     expect(setHeadingNumbering(e, "legal")).toBe(true);
-    expect(e.getJSON().attrs).toEqual({ headingNumbering: "legal", styles: null });
+    expect(e.getJSON().attrs).toMatchObject({ headingNumbering: "legal", styles: null });
     expect(drawn(e)).toEqual(["1.", "1.1", "1.2"]);
     expect(setHeadingNumbering(e, "legal")).toBe(false);
     e.commands.undo();

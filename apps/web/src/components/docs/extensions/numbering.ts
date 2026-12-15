@@ -143,7 +143,8 @@ function cutsStructure(doc: ProseMirrorNode, from: number, to: number): boolean 
 export function touchesNumbering(tr: Transaction): boolean {
   return tr.steps.some((step, i) => {
     const doc = tr.docs[i]!;
-    if (step instanceof DocAttrStep) return true;
+    // Of the document's settings, only heading numbering is in a label.
+    if (step instanceof DocAttrStep) return step.attr === "headingNumbering";
     if (step instanceof AttrStep) return STRUCTURE.has(doc.nodeAt(step.pos)?.type.name ?? "");
     if (step instanceof ReplaceAroundStep)
       return (
