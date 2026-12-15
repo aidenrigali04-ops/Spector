@@ -32,6 +32,37 @@ model row ("Envelope, signer, signing field, signature event, completion certifi
   shut-off, foreclosure and eviction, insurance cancellation, product recalls). Spector flags a document
   that reads like one before it can be sent, and the lawyer decides.
 
+## Built so far (2026-12-14)
+
+Each slice is its own branch and pull request to `main`, in this order. The numbers here are the order
+they were built in; the inventory above groups features by PandaDoc's screens, so its slice labels differ.
+
+| Slice | Branch | What it adds | Migration |
+|---|---|---|---|
+| 1 | `agreements/slice1-foundation` (PR #65) | The list with status tabs and counts, starter templates, create from a template, the action registry | 20261224001000 |
+| 2 | `agreements/slice2-editor` | The editor: edit a draft, its variables and recipients, place signer fields, preview it | none |
+| 3 | `agreements/slice3-signing` | Send, the outbox, the public signing page, sequential signing, tracking | 20261224002100 |
+| 4 | `agreements/slice4-lifecycle` | Remind, void, revert, duplicate, expiry sweep, the signed copy and its certificate | 20261224002200 |
+| 5 | `agreements/slice5-templates` | Firm templates with roles, the template editor, the clause library | 20261224002300 |
+| 6 | `agreements/slice6-sign-first` | The firm signs in Spector (and can sign first), the "your turn to sign" notification, one rule for whose turn it is | 20261224002400 |
+| 7 | `agreements/slice7-in-clients` | Signed agreements on the Clients timeline, an Agreements card on client and matter records, a matter filter | 20261224002500 |
+| 8 | `agreements/slice8-reports` | Reports: sent, viewed, signed, time to sign, value, by owner and template; `agreement_report` | none |
+| 9 | `agreements/slice9-bulk-send` | Bulk send: one template to several clients; `create_agreements_for_clients` | none |
+
+**Whose turn it is** has one rule, `private.agreement_can_act`: the agreement is open and not past its
+expiry, the person signs or approves, their link is open, and no one ahead of them in signing order is
+still to sign. The agreement page, the list's "Your turn", the notifications, the chat and signing itself
+all read it, and a trigger refuses to open anyone's link out of turn.
+
+**Not built yet, and why:**
+- Chat pieces that need the live model: agreement chips in answers, approval cards, `/send-for-signature`
+  wired to the brain. The actions are ready for it; nothing here calls a model.
+- Fee tables and a retainer request on the envelope (waits on M5 Invoicing's payments).
+- Forms (a public link anyone fills and signs).
+- Email delivery: links go through the outbox, Copy link and mailto until an email service is added.
+- Binding an in-app signing link to the signed-in member: today the link is a bearer token, masked from
+  colleagues in the outbox.
+
 ## PandaDoc, inventoried
 
 What PandaDoc has, sized, and the slice that builds it. *Later* means after this module's slices.
