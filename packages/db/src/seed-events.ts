@@ -6,16 +6,28 @@ import { SEED } from "./seed-ids";
  * the Monday of today's week, which starts on Sunday as the week on screen does. Times are the firm's wall clock,
  * turned into instants by Postgres in the firm's time zone. Sam has one private event; the Ridgeway acquisition is
  * walled, so Priya sees its events as Busy. Six deadlines sit in the all-day row. A few meetings have guests, with
- * their answers (Slice 4a): Dana has invitations waiting, and Priya's out of office declines the one on her Friday.
- * Places are invented; video links are on meet.example.
+ * their answers (Slice 4a): Dana has invitations waiting. The dispute's week in review repeats every Friday (Slice
+ * 4b): one occurrence is moved, one deleted, and two answered on their own, Priya's on her day out with her away
+ * message. Places are invented; video links are on meet.example.
  */
 
 export type SeedEventKind = "meeting" | "hearing" | "deposition" | "consultation" | "out_of_office" | "deadline";
+
+/** What an out of office's decline says, unless its organizer writes their own. */
+const AWAY = "Out of office. I'll reply when I'm back.";
 
 /** A guest and the answer they gave, with a note if they left one. */
 export interface SeedGuest {
   userId: string;
   response: "needs_action" | "yes" | "no" | "maybe";
+  note: string | null;
+}
+
+/** A series guest's answer to one occurrence, named by the occurrence's original day (at the series' time). */
+export interface SeedOccurrenceAnswer {
+  userId: string;
+  day: string;
+  response: "yes" | "no" | "maybe";
   note: string | null;
 }
 
@@ -48,6 +60,14 @@ interface SeedEventBase {
   } | null;
   /** Invited firm members; none for a deadline or an out of office. */
   guests: SeedGuest[];
+  /** A series' rule (Slice 4b), as the Repeat menu writes it; null for an event that doesn't repeat. */
+  recurrence: string | null;
+  /** An exception: its series and the occurrence it stands for, by its original day and start. */
+  exceptionOf: { seriesId: string; day: string; start: string } | null;
+  /** In the trash: an occurrence deleted on its own. */
+  deleted: boolean;
+  /** A series' guests' answers to single occurrences. */
+  occurrenceAnswers: SeedOccurrenceAnswer[];
 }
 
 export type SeedEvent = SeedEventBase &
@@ -84,6 +104,12 @@ interface Plan {
   deponent?: string;
   /** Who's invited, and how they answered. */
   guests?: [string, SeedGuest["response"], string?][];
+  /** A series: its rule, answers to single occurrences and occurrences changed on their own, by weeks from today's. */
+  series?: {
+    rule: string;
+    answers: [string, number, SeedOccurrenceAnswer["response"], string?][];
+    exceptions: ({ week: number; deleted: true } | { week: number; weekday: Weekday })[];
+  };
 }
 
 const hearing = { location: "Courthouse, Room 412" };
@@ -93,7 +119,13 @@ const PLANS: Plan[] = [
   // Three weeks back.
   { week: -3, weekday: 2, start: "10:00", minutes: 60, kind: "meeting", title: "Kickoff: Bellhaven contract dispute", organizer: dana, client: bellhaven, matter: dispute, location: "Conference room A" },
   { week: -3, weekday: 4, start: "15:00", minutes: 45, kind: "consultation", title: "Intake: Ridgeway acquisition", organizer: dana, client: ridgeway, matter: acquisition, video: "ridgeway-intake" },
-  // Two weeks back.
+  // Two weeks back. From here, every Friday: the dispute's week in review. Last week's was called off; Priya
+  // declined this week's, on her day out, with her away message; Sam can't make next week's; the one after moves
+  // to the Thursday.
+  {
+    week: -2, weekday: 5, start: "16:00", minutes: 30, kind: "meeting", title: "Bellhaven: week in review", organizer: dana, client: bellhaven, matter: dispute, video: "bellhaven-review", guests: [[sam, "yes"], [priya, "yes"]],
+    series: { rule: "FREQ=WEEKLY;BYDAY=FR", answers: [[priya, 0, "no", AWAY], [sam, 1, "no"]], exceptions: [{ week: -1, deleted: true }, { week: 2, weekday: 4 }] },
+  },
   { week: -2, weekday: 2, start: "11:00", minutes: 30, kind: "meeting", title: "Harbor Point: first draft of the lease amendment", organizer: dana, client: bellhaven, matter: lease, video: "harbor-point-draft" },
   { week: -2, weekday: 3, start: "13:00", minutes: 90, kind: "meeting", title: "Bellhaven document collection", organizer: priya, client: bellhaven, matter: dispute, location: "Bellhaven Marine Supply, warehouse office" },
   { week: -2, weekday: 4, start: "09:30", minutes: 150, kind: "deposition", title: "Deposition of Bellhaven's warehouse manager", organizer: sam, client: bellhaven, matter: dispute, location: "Marrow & Lisle, 14th floor", deponent: "Rosa Delgado (Bellhaven Marine Supply Inc.)" },
@@ -116,7 +148,6 @@ const PLANS: Plan[] = [
   { week: 0, weekday: 4, start: "10:30", minutes: 30, kind: "meeting", title: "Ridgeway board call", organizer: sam, client: ridgeway, matter: acquisition, video: "ridgeway-board", guests: [[dana, "yes"]] },
   { week: 0, weekday: 4, start: "14:00", minutes: 60, kind: "hearing", title: "Settlement conference", organizer: dana, client: bellhaven, matter: dispute, ...hearing },
   { week: 0, weekday: 5, start: "11:00", minutes: 60, kind: "meeting", title: "Ridgeway: purchase agreement markup", organizer: sam, client: ridgeway, matter: acquisition, video: "ridgeway-markup" },
-  { week: 0, weekday: 5, start: "16:00", minutes: 30, kind: "meeting", title: "Bellhaven: week in review", organizer: dana, client: bellhaven, matter: dispute, video: "bellhaven-review", guests: [[sam, "yes"], [priya, "no"]] },
   // Next week.
   { week: 1, weekday: 2, start: "10:00", minutes: 240, kind: "deposition", title: "Deposition of Coastline's CFO", organizer: sam, client: bellhaven, matter: dispute, location: "Marrow & Lisle, 14th floor", deponent: "Alan Pryce (Coastline Freight Co.)", guests: [[dana, "needs_action"]] },
   { week: 1, weekday: 3, start: "15:00", minutes: 60, kind: "meeting", title: "Ridgeway: signing prep", organizer: dana, client: ridgeway, matter: acquisition, location: "Conference room B" },
@@ -181,8 +212,9 @@ const eventId = (n: number) => `5eed0000-0000-4000-8000-0000e${n.toString(16).pa
 export function localEvents(today: string): SeedEvent[] {
   // The week on screen starts on Sunday; its working days start the day after.
   const monday = addDays(today, 1 - new Date(`${today}T00:00:00Z`).getUTCDay());
+  const on = (week: number, weekday: Weekday) => addDays(monday, week * 7 + weekday - 1);
   const plans = [...CHECK_INS, ...PLANS].sort((a, b) => a.week - b.week || a.weekday - b.weekday || a.start.localeCompare(b.start));
-  const timed: SeedEvent[] = plans.map((p, i) => ({
+  const timed: (SeedEvent & { allDay: false })[] = plans.map((p, i) => ({
     id: eventId(i + 1),
     kind: p.kind,
     title: p.title,
@@ -200,8 +232,12 @@ export function localEvents(today: string): SeedEvent[] {
     courtReporter: p.kind === "deposition" ? REPORTER : null,
     deadline: null,
     guests: (p.guests ?? []).map(([userId, response, note]) => ({ userId, response, note: note ?? null })),
-    allDay: false,
-    day: addDays(monday, p.week * 7 + p.weekday - 1),
+    recurrence: p.series?.rule ?? null,
+    exceptionOf: null,
+    deleted: false,
+    occurrenceAnswers: (p.series?.answers ?? []).map(([userId, week, response, note]) => ({ userId, day: on(week, p.weekday), response, note: note ?? null })),
+    allDay: false as const,
+    day: on(p.week, p.weekday),
     start: p.start,
     minutes: p.minutes,
   }));
@@ -224,11 +260,14 @@ export function localEvents(today: string): SeedEvent[] {
     courtReporter: null,
     deadline: null,
     guests: [],
+    recurrence: null,
+    exceptionOf: null,
+    deleted: false,
+    occurrenceAnswers: [],
     allDay: true,
     startDate: addDays(monday, 4),
     endDate: addDays(monday, 8),
   };
-  const on = (week: number, weekday: Weekday) => addDays(monday, week * 7 + weekday - 1);
   const deadlines: SeedEvent[] = DEADLINES.map((d, i) => {
     const date = on(d.week, d.weekday);
     const trigger = d.trigger ? on(d.trigger.week, d.trigger.weekday) : null;
@@ -258,10 +297,36 @@ export function localEvents(today: string): SeedEvent[] {
         done: d.done ?? false,
       },
       guests: [],
+      recurrence: null,
+      exceptionOf: null,
+      deleted: false,
+      occurrenceAnswers: [],
       allDay: true,
       startDate: date,
       endDate: addDays(date, 1),
     };
   });
-  return [...timed, away, ...deadlines];
+  // Each series' occurrences changed on their own: copies of the series at their new times, each guest keeping
+  // their answer to that occurrence, else to the series, as the app makes them.
+  const exceptions: SeedEvent[] = plans.flatMap((p, i) => {
+    const series = timed[i]!;
+    return (p.series?.exceptions ?? []).map((x) => {
+      const original = on(x.week, p.weekday);
+      const answer = (userId: string) => series.occurrenceAnswers.find((a) => a.userId === userId && a.day === original);
+      return {
+        ...series,
+        guests: series.guests.map((g) => {
+          const a = answer(g.userId);
+          return a ? { userId: g.userId, response: a.response, note: a.note } : g;
+        }),
+        recurrence: null,
+        exceptionOf: { seriesId: series.id, day: original, start: series.start },
+        deleted: "deleted" in x,
+        occurrenceAnswers: [],
+        day: "weekday" in x ? on(x.week, x.weekday) : original,
+      };
+    });
+  });
+  const firstException = timed.length + 2 + deadlines.length;
+  return [...timed, away, ...deadlines, ...exceptions.map((e, i) => ({ ...e, id: eventId(firstException + i) }))];
 }

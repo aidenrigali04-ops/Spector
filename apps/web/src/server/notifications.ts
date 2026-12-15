@@ -1,6 +1,7 @@
 import "server-only";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
+import { agreementsHref } from "@spector/core/agreements";
 import { firmMembers } from "@/server/crm/members";
 import { asViewer, rows } from "@/server/sql";
 
@@ -10,10 +11,12 @@ import { asViewer, rows } from "@/server/sql";
  * made (same kind, same person, same moment: a bulk change) read as one notice, its group; tasks group
  * whatever records they're on, so one change that hands out tasks is one notice. A deadline's reminder (M2,
  * Slice 3) groups by its deadline: the job reminds about many at one moment, and each is its own notice. An
- * invitation and a guest's answer (Slice 4a) group by their event the same way.
+ * invitation and a guest's answer (Slice 4a) group by their event the same way. How an agreement ended (Agreements,
+ * slice 20) comes from whoever signed last or declined, a client most often, or from no one when it expired.
  */
 
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "invite" | "rsvp" | "sign";
+export type OutcomeKind = "agreement_signed" | "agreement_declined" | "agreement_expired";
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "invite" | "rsvp" | "sign" | "approval" | OutcomeKind;
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
@@ -41,8 +44,12 @@ export interface Notice {
   task: { title: string } | null;
   /** A deadline's reminder: the deadline by its title now, and how many days were left when it was sent. */
   deadline: { title: string; daysLeft: number } | null;
-  /** An invitation, or a guest's answer (M2, Slice 4a): the event by its title now, the answer, and their note now. */
-  event: { title: string; answer: "yes" | "no" | "maybe" | null; note: string | null } | null;
+  /**
+   * An invitation, or a guest's answer (M2, Slice 4a): the event by its title now, the answer, and their note now. An
+   * answer to one occurrence of a series (Slice 4b) names it by its key, the occurrence's original start, and its day
+   * on the firm's clock.
+   */
+  event: { title: string; answer: "yes" | "no" | "maybe" | null; note: string | null; occurrence: string | null; day: string | null } | null;
   /** The stage a followed matter moved to, as it was named then. */
   stage: string | null;
   /**
@@ -50,6 +57,13 @@ export interface Notice {
    * and which of the two that was.
    */
   agreement: { title: string; role: "signer" | "approver"; after: string | null; afterApproved: boolean } | null;
+  /** An approval to send: the agreement, and whether they're asked to approve it or someone decided on it. */
+  approval: { title: string; outcome: "asked" | "approved" | "changes" } | null;
+  /**
+   * How an agreement ended: who signed last or declined (nobody, when it expired), whether they approve it rather than
+   * sign it, and the reason they gave for declining.
+   */
+  ending: { title: string; by: string | null; approver: boolean; reason: string | null } | null;
   /** When it happened, exactly. */
   at: string;
   read: boolean;
@@ -63,7 +77,7 @@ const WINDOW = "interval '90 days'";
 const EXCERPT = 140;
 
 export const NoticeKeySchema = z.object({
-  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "invite", "rsvp", "sign"]),
+  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired"]),
   object: z.union([z.enum(["client", "person", "matter"]), z.uuid()]).nullable(),
   actor: z.uuid().nullable(),
   at: z.iso.datetime({ offset: true }),
@@ -128,11 +142,21 @@ type Row = {
   due: string | null;
   days_left: number | null;
   note: string | null;
+  occurrence: string | null;
+  /** The occurrence's day on the firm's clock. */
+  occurrence_day: string | null;
+  exception: boolean | null;
   agreement_id: string | null;
   agreement_title: string | null;
   agreement_role: "signer" | "approver" | null;
   after_approved: boolean;
+  ended_role: string | null;
+  ended_reason: string | null;
 };
+
+/** How each ending reads as a status: where several at once (a sweep's expiries) open. */
+const ENDED_AS = { agreement_signed: "completed", agreement_declined: "declined", agreement_expired: "expired" } as const;
+const isEnding = (kind: NoticeKind): kind is OutcomeKind => kind in ENDED_AS;
 
 const RECORD_PATH: Record<NoticeObject, string> = { client: "/clients", person: "/clients/people", matter: "/matters" };
 
@@ -142,9 +166,15 @@ const RECORD_PATH: Record<NoticeObject, string> = { client: "/clients", person: 
  */
 function hrefOf(r: Row): string {
   if (r.kind === "task") return "/clients/tasks";
-  // A deadline's reminder, an invitation and an answer open the event's week with its card open.
+  // A deadline's reminder, an invitation and an answer open the event's week with its card open; an answer to one
+  // occurrence, that occurrence's.
+  if (r.kind === "rsvp" && r.event_id && r.occurrence && r.occurrence_day) {
+    return `/calendar?date=${r.occurrence_day}&event=${r.event_id}&at=${encodeURIComponent(r.occurrence)}`;
+  }
   if (r.kind === "deadline" || r.kind === "invite" || r.kind === "rsvp") return r.event_id && r.due ? `/calendar?date=${r.due}&event=${r.event_id}` : "/calendar";
   if (r.kind === "sign") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements?owner=turn";
+  if (r.kind === "approval") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements";
+  if (isEnding(r.kind)) return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : agreementsHref({ status: ENDED_AS[r.kind], owner: "me" });
   if (r.count > 1) {
     if (!r.object) return "/clients";
     return r.kind === "assigned" && r.object !== "person" ? `${RECORD_PATH[r.object]}?view=mine` : RECORD_PATH[r.object];
@@ -175,6 +205,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
              (array_agg(n.event_id))[1] as event_id,
              (array_agg(n.days_left))[1] as days_left,
              (array_agg(n.detail))[1] as detail,
+             (array_agg(n.occurrence))[1] as occurrence,
              (array_agg(n.agreement_id))[1] as agreement_id
            from public.notifications n
            where n.workspace_id = $1 and ${afterSql(4)}
@@ -186,7 +217,10 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
          select g.kind, g.grp, g.object, g.record_id, g.actor_id, to_jsonb(g.created_at) #>> '{}' as at, g.count, g.read, g.detail,
            case when g.count = 1 then coalesce(c.name, nullif(btrim(concat_ws(' ', p.first_name, p.last_name)), ''), m.name) end as record_name,
            a.kind::text as activity_kind, a.title as activity_title, a.body, t.title as task_title,
-           g.event_id, e.title as event_title, g.days_left, eg.note,
+           g.event_id, e.title as event_title, g.days_left, case when g.occurrence is null then eg.note else oa.note end as note, g.occurrence,
+           case when g.occurrence ~ '^\d{4}-\d{2}-\d{2}$' then g.occurrence
+                when g.occurrence is not null then to_char((g.occurrence::timestamptz at time zone w.timezone)::date, 'YYYY-MM-DD') end as occurrence_day,
+           e.series_id is not null as exception,
            to_char(case when e.kind = 'deadline' then private.deadline_due(e) when e.all_day then e.start_date
                         else (e.starts_at at time zone w.timezone)::date end, 'YYYY-MM-DD') as due,
            g.agreement_id, ag.title as agreement_title,
@@ -194,7 +228,8 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
             where r.agreement_id = ag.id and lower(r.email) = lower(me.email) and r.role in ('signer', 'approver')
             order by r.signing_order, r.created_at limit 1) as agreement_role,
            coalesce(g.count = 1 and exists (select 1 from public.agreement_recipients r
-             where r.agreement_id = ag.id and r.name = g.detail and r.status = 'approved'), false) as after_approved
+             where r.agreement_id = ag.id and r.name = g.detail and r.status = 'approved'), false) as after_approved,
+           ended.role as ended_role, ended.reason as ended_reason
          from g
          left join public.clients c on g.object = 'client' and c.id = g.record_id
          left join public.people p on g.object = 'person' and p.id = g.record_id
@@ -204,7 +239,16 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
          left join public.events e on e.id = g.event_id
          left join public.workspaces w on w.id = e.workspace_id
          left join public.event_guests eg on g.kind = 'rsvp' and eg.event_id = g.event_id and eg.user_id = g.actor_id
+         left join public.event_occurrence_answers oa on g.kind = 'rsvp' and oa.event_id = g.event_id and oa.user_id = g.actor_id and oa.occurrence = g.occurrence
          left join public.agreements ag on ag.id = g.agreement_id
+         -- The step that ended it, on the trail at the same moment: who, as what, and why.
+         left join lateral (
+           select case when v.kind = 'approved' then 'approver' else r.role end as role, v.details ->> 'reason' as reason
+           from public.agreement_events v left join public.agreement_recipients r on r.id = v.recipient_id
+           where g.kind in ('agreement_signed', 'agreement_declined') and v.agreement_id = g.agreement_id and v.at = g.created_at
+             and v.kind in ('signed', 'approved', 'declined')
+           order by v.id desc limit 1
+         ) ended on true
          order by g.created_at desc, g.kind, coalesce(g.grp, ''), coalesce(g.actor_id::text, '')`,
         [viewer.firm.id, unread, limit, ...afterParams(after)],
       ),
@@ -225,13 +269,31 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
     deadline: r.kind === "deadline" ? { title: r.event_title ?? "A deadline", daysLeft: r.days_left ?? 0 } : null,
     event:
       r.kind === "invite" || r.kind === "rsvp"
-        ? { title: r.event_title ?? "an event", answer: r.kind === "rsvp" ? (r.detail as "yes" | "no" | "maybe" | null) : null, note: r.kind === "rsvp" ? r.note : null }
+        ? {
+            title: r.event_title ?? "an event",
+            answer: r.kind === "rsvp" ? (r.detail as "yes" | "no" | "maybe" | null) : null,
+            note: r.kind === "rsvp" ? r.note : null,
+            occurrence: r.kind === "rsvp" ? r.occurrence : null,
+            // An answer to one occurrence names its day: the one it was to, or a changed occurrence's own.
+            day: r.kind === "rsvp" ? (r.occurrence_day ?? (r.exception ? r.due : null)) : null,
+          }
         : null,
     stage: r.kind === "stage" ? r.detail : null,
     agreement:
       r.kind === "sign" && r.agreement_title
         ? { title: r.agreement_title, role: r.agreement_role ?? "signer", after: r.count === 1 ? r.detail : null, afterApproved: r.after_approved }
         : null,
+    approval:
+      r.kind === "approval" && r.agreement_title
+        ? {
+            title: r.agreement_title,
+            outcome:
+              r.detail === "approved" ? "approved" : r.detail === "changes" ? "changes" : "asked",
+          }
+        : null,
+    ending: isEnding(r.kind)
+      ? { title: r.agreement_title ?? "An agreement", by: r.detail, approver: r.ended_role === "approver", reason: r.ended_reason }
+      : null,
     at: r.at,
     read: r.read,
     href: hrefOf(r),
@@ -284,6 +346,7 @@ export interface NotificationPreferences {
   mentions: boolean;
   assignments: boolean;
   follows: boolean;
+  agreements: boolean;
 }
 
 /** What the signed-in person hears about: everything until they turn something off. */
@@ -291,9 +354,9 @@ export async function notificationPreferences(): Promise<NotificationPreferences
   return asViewer(async (q, viewer) => {
     const [found] = await rows<NotificationPreferences>(
       q,
-      "select mentions, assignments, follows from public.notification_preferences where workspace_id = $1 and user_id = auth.uid()",
+      "select mentions, assignments, follows, agreements from public.notification_preferences where workspace_id = $1 and user_id = auth.uid()",
       [viewer.firm.id],
     );
-    return found ?? { mentions: true, assignments: true, follows: true };
+    return found ?? { mentions: true, assignments: true, follows: true, agreements: true };
   });
 }

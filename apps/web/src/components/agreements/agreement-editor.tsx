@@ -1,7 +1,9 @@
 "use client";
 
-import { FIELD_KINDS, VARIABLE_KEY, type FieldKind, type PMDoc, type VariableValues } from "@spector/core/agreements";
-import { mergeAttributes, Node, type Editor } from "@tiptap/core";
+import { cleanChoices, FIELD_KINDS, hasWords, newFieldAttrs, VARIABLE_KEY, type FieldKind, type PMDoc, type VariableValues } from "@spector/core/agreements";
+import { Extension, mergeAttributes, Node, type Editor } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type ReactNodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { clsx } from "clsx";
@@ -57,6 +59,7 @@ function FieldView({ node, selected }: ReactNodeViewProps) {
         role={role}
         label={(node.attrs.label as string | null) ?? null}
         required={node.attrs.required !== false}
+        choices={(node.attrs.choices as string[] | null) ?? null}
         recipient={recipient}
         roleLabels={roleLabels}
       />
@@ -110,6 +113,8 @@ export const AgreementField = Node.create({
       role: { default: "client" },
       required: { default: true },
       label: { default: null },
+      /** A dropdown's choices; null for every other kind. */
+      choices: { default: null },
     };
   },
   parseHTML() {
@@ -121,7 +126,20 @@ export const AgreementField = Node.create({
           const kind = e.getAttribute("data-kind");
           if (!FIELD_KINDS.includes(kind as FieldKind)) return false;
           // A pasted field is a new one: the server gives it its own id.
-          return { id: null, kind, role: e.getAttribute("data-role") ?? "client", required: e.getAttribute("data-required") !== "false", label: e.getAttribute("data-label") };
+          let choices: string[] | null = null;
+          try {
+            choices = kind === "dropdown" ? cleanChoices(JSON.parse(e.getAttribute("data-choices") ?? "null")) : null;
+          } catch {
+            choices = null;
+          }
+          return {
+            id: null,
+            kind,
+            role: e.getAttribute("data-role") ?? "client",
+            required: e.getAttribute("data-required") !== "false",
+            label: e.getAttribute("data-label"),
+            choices,
+          };
         },
       },
     ];
@@ -135,6 +153,7 @@ export const AgreementField = Node.create({
         "data-role": node.attrs.role,
         "data-required": String(node.attrs.required !== false),
         ...(node.attrs.label ? { "data-label": node.attrs.label } : {}),
+        ...(node.attrs.choices ? { "data-choices": JSON.stringify(node.attrs.choices) } : {}),
       }),
       `[${node.attrs.label ?? node.attrs.kind}]`,
     ];
@@ -146,6 +165,27 @@ export const AgreementField = Node.create({
     return ReactNodeViewRenderer(FieldView, { as: "span" });
   },
 });
+
+/** A blank agreement's first line says what goes there, until anything is written. */
+const StartsHere = Extension.create({
+  name: "startsHere",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          decorations: ({ doc }) => {
+            const first = doc.firstChild;
+            if (!first || first.type.name !== "paragraph" || first.content.size > 0 || hasWords(doc.toJSON() as PMDoc)) return null;
+            return DecorationSet.create(doc, [Decoration.node(0, first.nodeSize, { class: "starts-here", "data-hint": "Write the agreement here, or add a clause" })]);
+          },
+        },
+      }),
+    ];
+  },
+});
+
+/** Whether someone is already typing somewhere else: the page is loaded late, and never takes their place. */
+const typingElsewhere = () => document.activeElement?.closest("input, textarea, [contenteditable='true'], [role='dialog']") != null;
 
 const EXTENSIONS = [
   StarterKit.configure({
@@ -169,6 +209,7 @@ const TEXT = clsx(
   "[&_h3]:mt-5 [&_h3]:mb-2 [&_h3]:text-[14px] [&_h3]:font-semibold [&_h3]:text-ink",
   "[&_p]:mb-3 [&_p]:min-h-[1.6em] [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:mb-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:mb-1 [&_li>p]:mb-0",
   "[&_.ProseMirror-selectednode]:outline-none",
+  "[&_.starts-here]:before:pointer-events-none [&_.starts-here]:before:float-left [&_.starts-here]:before:h-0 [&_.starts-here]:before:text-faint [&_.starts-here]:before:content-[attr(data-hint)]",
 );
 
 export interface AgreementEditorProps {
@@ -177,12 +218,17 @@ export interface AgreementEditorProps {
   /** Every change to the text, as the document to save. */
   onChange: (doc: PMDoc) => void;
   onReady: (editor: Editor | null) => void;
+  /** An agreement's own page: a blank one says what goes on its first line, and opens ready to write there. */
+  startsBlank?: boolean;
 }
 
-export default function AgreementEditor({ doc, facts, onChange, onReady }: AgreementEditorProps) {
+export default function AgreementEditor({ doc, facts, onChange, onReady, startsBlank = false }: AgreementEditorProps) {
   const editor = useEditor({
-    extensions: EXTENSIONS,
+    extensions: startsBlank ? [...EXTENSIONS, StartsHere] : EXTENSIONS,
     content: doc,
+    onCreate: ({ editor: e }) => {
+      if (startsBlank && !hasWords(doc) && !typingElsewhere()) e.commands.focus("start");
+    },
     immediatelyRender: false,
     editorProps: {
       attributes: { class: TEXT, "aria-label": "Agreement text", "aria-multiline": "true", role: "textbox", spellcheck: "true" },
@@ -199,13 +245,10 @@ export default function AgreementEditor({ doc, facts, onChange, onReady }: Agree
         const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
         if (!at) return false;
         event.preventDefault();
-        const node = view.state.schema.nodes.agreementField!.create({
-          id: `${field.kind}-${field.role}-${Math.random().toString(36).slice(2, 8)}`,
-          kind: field.kind,
-          role: field.role,
-          required: field.kind !== "checkbox",
-          label: null,
-        });
+        const kind = field.kind as FieldKind;
+        const node = view.state.schema.nodes.agreementField!.create(
+          newFieldAttrs(kind, field.role, `${kind}-${field.role}-${Math.random().toString(36).slice(2, 8)}`),
+        );
         // Dropped where the pointer is, so already in view: no scroll, which would move the page under the app.
         view.dispatch(view.state.tr.insert(at.pos, node));
         view.focus();

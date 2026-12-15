@@ -13,6 +13,12 @@ export function money(cents: number | null, currency = "USD"): string {
   }).format(cents / 100);
 }
 
+/** How many days apart two moments fall on the calendar there: 11 PM on Monday to 1 AM on Wednesday is two. */
+function daysBetween(from: Date, to: Date, timeZone: string): number {
+  const day = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone });
+  return Math.round((Date.parse(day.format(to)) - Date.parse(day.format(from))) / 86400_000);
+}
+
 /** "Just now", "5m ago", "3h ago", "Yesterday", "4 days ago", then the date ("Nov 2", "Nov 2, 2025"). */
 export function ago(iso: string, now: Date = new Date(), timeZone = "UTC"): string {
   const at = new Date(iso);
@@ -21,7 +27,7 @@ export function ago(iso: string, now: Date = new Date(), timeZone = "UTC"): stri
   if (s < 60) return "Just now";
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  const days = Math.floor(s / 86400);
+  const days = daysBetween(at, now, timeZone);
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days} days ago`;
   return dateText(at, now, timeZone);
@@ -29,11 +35,12 @@ export function ago(iso: string, now: Date = new Date(), timeZone = "UTC"): stri
 
 /** "in 3 days", "in 5h", "tomorrow", for a time ahead (an expiry). */
 export function until(iso: string, now: Date = new Date(), timeZone = "UTC"): string {
-  const s = Math.round((new Date(iso).getTime() - now.getTime()) / 1000);
+  const at = new Date(iso);
+  const s = Math.round((at.getTime() - now.getTime()) / 1000);
   if (s <= 0) return ago(iso, now, timeZone);
   if (s < 3600) return `in ${Math.max(1, Math.floor(s / 60))}m`;
   if (s < 86400) return `in ${Math.floor(s / 3600)}h`;
-  const days = Math.floor(s / 86400);
+  const days = daysBetween(now, at, timeZone);
   return days === 1 ? "tomorrow" : `in ${days} days`;
 }
 

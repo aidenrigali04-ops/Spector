@@ -231,10 +231,14 @@ async function seedLocalDocs(db: SpectorDb): Promise<void> {
   });
 }
 
+/** An occurrence's key: its original start, a wall-clock day and time in the firm's zone, as an ISO instant. */
+const occurrenceKey = (day: string, time: string) =>
+  `to_char(((${day}::date + ${time}::time) at time zone w.timezone) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
 /**
  * Seeds the calendar, once: skipped when the first event is there. Dated from the firm's today, so the week view
  * opens full; each wall-clock time becomes an instant in the firm's time zone. An event goes in only where its
- * organizer, client and matter are still there.
+ * organizer, client and matter are still there. A series' exceptions name their occurrence by its original start.
  */
 async function seedLocalEvents(db: SpectorDb): Promise<void> {
   await db.asServer(async (q) => {
@@ -251,13 +255,15 @@ async function seedLocalEvents(db: SpectorDb): Promise<void> {
         `insert into public.events (id, workspace_id, kind, title, description, location, video_url, client_id, matter_id,
            organizer_id, created_by, visibility, court, judge, courtroom, deponent, court_reporter,
            all_day, starts_at, ends_at, start_date, end_date, time_zone,
-           responsible_id, backup_id, rule, trigger_event, trigger_date, count_days, done_at, done_by)
+           responsible_id, backup_id, rule, trigger_event, trigger_date, count_days, done_at, done_by,
+           recurrence, series_id, occurrence)
          select $1, w.id, $3::public.event_kind, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17,
            case when $17 then null else ($18::date + $19::time) at time zone w.timezone end,
            case when $17 then null else ($18::date + $19::time) at time zone w.timezone + make_interval(mins => $20) end,
            case when $17 then $21::date end, case when $17 then $22::date end, w.timezone,
            $23, $24, $25, $26, $27::date, $28,
-           case when $29 then ($21::date + time '12:00') at time zone w.timezone end, case when $29 then $23::uuid end
+           case when $29 then ($21::date + time '12:00') at time zone w.timezone end, case when $29 then $23::uuid end,
+           $30, $31, case when $31::uuid is not null then ${occurrenceKey("$32", "$33")} end
          from public.workspaces w
          where w.id = $2
            and exists (select 1 from public.workspace_members where workspace_id = $2 and user_id = $10)
@@ -294,8 +300,14 @@ async function seedLocalEvents(db: SpectorDb): Promise<void> {
           e.deadline?.triggerDate ?? null,
           e.deadline?.countDays ?? null,
           e.deadline?.done ?? false,
+          e.recurrence,
+          e.exceptionOf?.seriesId ?? null,
+          e.exceptionOf?.day ?? null,
+          e.exceptionOf?.start ?? null,
         ],
       );
+      // An event is created live; a deleted occurrence then goes to the trash.
+      if (e.deleted) await q.query("update public.events set deleted_at = now() where id = $1", [e.id]);
     }
     // Then the invitations, answered as planned, once every event is in: an out of office that declines invitations
     // answers for its organizer.
@@ -310,6 +322,28 @@ async function seedLocalEvents(db: SpectorDb): Promise<void> {
          on conflict do nothing`,
         [e.id, JSON.stringify(e.guests.map((g) => ({ user_id: g.userId, response: g.response, note: g.note })))],
       );
+    }
+    // Then the answers to single occurrences, each telling the organizer with its date, as an answer in the app does
+    // (the seed has no one behind it to send them): the last one newest.
+    for (const e of localEvents(row.today)) {
+      if (e.allDay) continue;
+      for (const [i, a] of e.occurrenceAnswers.entries()) {
+        await q.query(
+          `with answer as (
+             insert into public.event_occurrence_answers (event_id, workspace_id, occurrence, user_id, response, note)
+             select e.id, e.workspace_id, ${occurrenceKey("$3", "$4")}, $2, $5, $6
+             from public.events e join public.workspaces w on w.id = e.workspace_id
+             where e.id = $1 and exists (select 1 from public.event_guests g where g.event_id = e.id and g.user_id = $2)
+             on conflict do nothing
+             returning event_id, workspace_id, occurrence, user_id, response
+           )
+           insert into public.notifications (workspace_id, user_id, kind, object, record_id, event_id, detail, actor_id, occurrence, created_at)
+           select a.workspace_id, e.organizer_id, 'rsvp', case when e.matter_id is not null then 'matter' when e.client_id is not null then 'client' end,
+             coalesce(e.matter_id, e.client_id), e.id, a.response, a.user_id, a.occurrence, now() - make_interval(mins => $7)
+           from answer a join public.events e on e.id = a.event_id`,
+          [e.id, a.userId, a.day, e.start, a.response, a.note, (e.occurrenceAnswers.length - i) * 20],
+        );
+      }
     }
   });
 }

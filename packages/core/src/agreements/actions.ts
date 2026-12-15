@@ -8,9 +8,10 @@
 import { z } from "zod";
 
 import { ROLE_KEY } from "./body";
-import { FIELD_KINDS } from "./fields";
+import { FIELD_KINDS, MAX_CHOICE_LENGTH, MAX_CHOICES } from "./fields";
 import { CLAUSE_CATEGORIES, TEMPLATE_CATEGORIES, templateRoles } from "./library";
 import { DEFAULT_EXPIRES_IN_DAYS, DEFAULT_REMIND_EVERY_DAYS } from "./send";
+import { DEFAULT_REPORT_PERIOD, REPORT_PERIODS } from "./report";
 import { AGREEMENT_STATUSES, RECIPIENT_ROLES } from "./status";
 import { VARIABLE_KEY } from "./variables";
 
@@ -20,7 +21,7 @@ export const AGREEMENT_ACTIONS = {
   list_agreements: {
     title: "Find agreements",
     description:
-      "List agreements the member can see, newest activity first. Filter by status, client, matter, owner (me: the member's own; turn: waiting on the member to sign or approve now) or words in the title and body.",
+      "List agreements the member can see, newest activity first. Filter by status, client, matter, owner (me: the ones the member made, sent or signs; turn: waiting on the member to sign or approve now, or a draft waiting on their approval before it's sent, or sent back to them to change) or words in the title, client, matter and body.",
     effect: "read",
     approval: "none",
     input: z.object({
@@ -31,6 +32,14 @@ export const AGREEMENT_ACTIONS = {
       q: z.string().max(200).default(""),
       limit: z.number().int().min(1).max(50).default(20),
     }),
+  },
+  agreement_report: {
+    title: "Report on agreements",
+    description:
+      "Of the agreements sent in a period (last 30 or 90 days, this year, or all time): how many were viewed, signed, declined, expired, voided or are still out, the median time from sending to signed, and what the signed ones are worth, for the firm and by owner and by template. Counts only what the member can see.",
+    effect: "read",
+    approval: "none",
+    input: z.object({ period: z.enum(REPORT_PERIODS).default(DEFAULT_REPORT_PERIOD) }),
   },
   get_agreement: {
     title: "Open an agreement",
@@ -161,16 +170,24 @@ export const AGREEMENT_ACTIONS = {
   create_agreement: {
     title: "Create an agreement",
     description:
-      "Start a draft from a template, filed under a client (and optionally one of its matters). Variables the record knows are filled in; recipients default to the client's contact and the responsible lawyer.",
+      "Start a draft from a template, filed under a client (and optionally one of its matters). Variables the record knows are filled in; recipients default to the client's contact and the responsible lawyer. template_id null starts a blank one, with a line each for the client and the firm to sign.",
     effect: "write",
     approval: "none",
     input: z.object({
-      template_id: id,
+      template_id: id.nullable(),
       client_id: id,
       matter_id: id.nullable().default(null),
       title: z.string().trim().min(1).max(200).optional(),
       contact_person_id: id.optional(),
     }),
+  },
+  create_agreements_for_clients: {
+    title: "Create one agreement per client",
+    description:
+      "Bulk send's first step: from one template, a draft for each client given (up to 25), each filled from its own record (its variables, its first contact with an email signing for the client, its responsible lawyer for the firm). All or none: a client the member can't see refuses the lot. Returns each draft with what still stops it being sent; a lawyer sends the ready ones with send_agreement.",
+    effect: "write",
+    approval: "none",
+    input: z.object({ template_id: id, client_ids: z.array(id).min(1).max(25) }),
   },
   rename_agreement: {
     title: "Rename",
@@ -206,7 +223,7 @@ export const AGREEMENT_ACTIONS = {
   write_agreement_body: {
     title: "Write the text",
     description:
-      "Replace a draft's whole text. Write it as markup: '# ' a title, '## ' a heading, '- ' a bullet ('1. ' numbered; two spaces in for a list inside an item), **bold**, a blank line between paragraphs, {{Group.Key}} for a variable the record fills (Client.Name, Contact.Name, Matter.Name, Lawyer.Name, Firm.Name, Fee.Retainer, Fee.HourlyRate, Engagement.Scope, Agreement.Date…) and [[kind:party]] or [[kind:party:Label]] for a field a party fills (add ? after the kind for an optional field, ! for a required checkbox) (kinds: signature, initials, date, name, email, text, checkbox, dropdown; parties as the recipients sign: client, firm, party_a, party_b).",
+      "Replace a draft's whole text. Write it as markup: '# ' a title, '## ' a heading, '- ' a bullet ('1. ' numbered; two spaces in for a list inside an item), **bold**, a blank line between paragraphs, {{Group.Key}} for a variable the record fills (Client.Name, Contact.Name, Matter.Name, Lawyer.Name, Firm.Name, Fee.Retainer, Fee.HourlyRate, Engagement.Scope, Agreement.Date…) and [[kind:party]] or [[kind:party:Label]] for a field a party fills (add ? after the kind for an optional field, ! for a required checkbox; a dropdown's choices after =, split by |, as [[dropdown:client:Billing=Monthly|Quarterly]]) (kinds: signature, initials, date, name, email, text, checkbox, dropdown; parties as the recipients sign: client, firm, party_a, party_b).",
     effect: "write",
     approval: "none",
     input: z.object({ agreement_id: id, markup: z.string().trim().min(1).max(100_000) }),
@@ -226,7 +243,7 @@ export const AGREEMENT_ACTIONS = {
   add_agreement_field: {
     title: "Place a field",
     description:
-      "Put a field a party fills (a signature, initials, the date they sign…) on its own line in a draft: after the first paragraph or heading whose text contains `after`, or at the end.",
+      "Put a field a party fills (a signature, initials, the date they sign…) on its own line in a draft: after the first paragraph or heading whose text contains `after`, or at the end. A dropdown offers `choices` (without them, Option 1 and Option 2).",
     effect: "write",
     approval: "none",
     input: z.object({
@@ -236,6 +253,7 @@ export const AGREEMENT_ACTIONS = {
       label: z.string().trim().min(1).max(80).optional(),
       required: z.boolean().optional(),
       after: z.string().trim().min(1).max(200).optional(),
+      choices: z.array(z.string().trim().min(1).max(MAX_CHOICE_LENGTH)).min(1).max(MAX_CHOICES).optional(),
     }),
   },
   set_agreement_signing_order: {
@@ -263,7 +281,7 @@ export const AGREEMENT_ACTIONS = {
   send_agreement: {
     title: "Send for signature",
     description:
-      "Send a ready draft for signature: its text and values are frozen, each signer gets a signing link (one at a time, in order, when signing order is on), and the messages wait in the outbox for the firm to pass on (copy the link or open it in their mail app: there is no email service). Ready means: someone signs, every party with fields has a signer, every signer has a field, and no variable is empty. With sign_first, the lawyer sending it (who must be one of its signers) signs first: they go to the front of the signing order, the result's sign_path is their own signing page, and everyone else's link opens once they've signed, so the client receives a copy the firm has already signed. Someone at the firm signs in Spector, never by a link passed on to themselves. The chat never signs for anyone: it hands the lawyer the page.",
+      "Send a ready draft for signature: its text and values are frozen, each signer gets a signing link (one at a time, in order, when signing order is on), and the messages wait in the outbox for the firm to pass on (copy the link or open it in their mail app: there is no email service). Ready means: someone signs, every party with fields has a signer, every signer has a field, and no variable is empty. With sign_first, the lawyer sending it (who must be one of its signers) signs first: they go to the front of the signing order, the result's sign_path is their own signing page, and everyone else's link opens once they've signed, so the client receives a copy the firm has already signed. Someone at the firm signs in Spector, never by a link passed on to themselves. A draft someone was asked to approve sends only once approved, and only as it was approved (see request_agreement_approval). The chat never signs for anyone: it hands the lawyer the page.",
     effect: "send",
     approval: "lawyer",
     input: z.object({
@@ -310,6 +328,82 @@ export const AGREEMENT_ACTIONS = {
     effect: "send",
     approval: "lawyer",
     input: z.object({ agreement_id: id, reason: z.string().trim().min(1).max(500) }),
+  },
+  change_agreement_recipient: {
+    title: "Change a recipient",
+    description:
+      "Put someone else in a recipient's place on an agreement out for signature, without reverting it, so nobody who already signed has to sign again (the client's contact changed, an email was wrong). Only someone still to sign or approve, or a CC, can be changed. A different email is a different person: the old link stops working, the old recipient is told they needn't sign if their link had been passed on, and the new one gets a link of their own now if it was their turn (else when it comes). The same email corrects their name and keeps the link. The agreement's text stays as sent: if it names the old recipient, revert it to a draft instead. The result's link says which: new, kept, later or none (a CC).",
+    effect: "send",
+    approval: "lawyer",
+    input: z.object({
+      agreement_id: id,
+      recipient_id: id,
+      name: z.string().trim().min(1).max(200),
+      email: z.email().max(320),
+      person_id: id.nullable().default(null),
+      reason: z.string().trim().max(500).nullable().default(null),
+    }),
+  },
+  start_in_person_signing: {
+    title: "Sign in person",
+    description:
+      "Open an agreement out for signature on this device for a client who is here to sign it in person (at the office, say), without sending them anything. Only for a signer or approver outside the firm whose turn it is; someone at the firm signs from their own account. Returns the page to open (path) and when it stops opening (expires_at, two hours on); hand the device to them there. Their emailed link keeps working, and the trail records what they did as done in person and who hosted it.",
+    effect: "write",
+    approval: "lawyer",
+    input: z.object({ agreement_id: id, recipient_id: id }),
+  },
+  set_agreement_access_code: {
+    title: "Set an access code",
+    description:
+      "Require a code before a recipient outside the firm can open their signing link (PandaDoc's passcode): set it on a draft or an agreement out for signature, change it, or remove it with code null. The lawyer tells the code to the recipient themselves, by phone or in person; Spector never sends it and can't show it again. 6 to 20 letters or digits; spaces and case don't matter. Five wrong tries lock the link for 15 minutes. A new code makes anyone who entered the old one enter it again. Signing in person doesn't ask for it. Not for a CC or someone at the firm (removing one is always allowed while the agreement is open).",
+    effect: "write",
+    approval: "lawyer",
+    input: z.object({ agreement_id: id, recipient_id: id, code: z.string().trim().min(1).max(40).nullable() }),
+  },
+  list_agreement_approvers: {
+    title: "Who can approve it",
+    description:
+      "The lawyers who could approve a draft before it's sent: the firm's owners, admins and attorneys who can open it (its matter's wall applies), never the one asking. Use their user_id with request_agreement_approval.",
+    effect: "read",
+    approval: "none",
+    input: z.object({ agreement_id: id }),
+  },
+  request_agreement_approval: {
+    title: "Ask for approval",
+    description:
+      "Ask a lawyer to approve a draft before it's sent (PandaDoc's approval workflow), with an optional note: a paralegal or junior associate's draft checked by a supervising attorney. They're told in Spector. Until they approve it, it can't be sent; their approval is of the agreement as they saw it (its text, values and who it goes to), so any change after it asks again. Not yourself; not while someone is already asked, nor when it's approved as it stands. After changes were asked for, asking again (of anyone) starts over. Where it stands is on get_agreement as approval.",
+    effect: "write",
+    approval: "none",
+    input: z.object({
+      agreement_id: id,
+      approver_id: id,
+      note: z.string().trim().max(1000).optional(),
+    }),
+  },
+  decide_agreement_approval: {
+    title: "Approve, or ask for changes",
+    description:
+      "The approver's answer to a request to approve a draft: approve it (it can then be sent as it is), or ask for changes with a note saying what (it then can't be sent until someone approves it again). Only the lawyer who was asked decides; whoever asked is told. Pass approval.fingerprint from get_agreement so it's refused if the agreement changed since it was read. The chat never decides for them: propose it, and the lawyer confirms it.",
+    effect: "write",
+    approval: "lawyer",
+    input: z.object({
+      agreement_id: id,
+      approve: z.boolean(),
+      note: z.string().trim().max(1000).optional(),
+      /** approval.fingerprint as get_agreement gave it: refused if the agreement changed since, so nobody approves a version they didn't read. */
+      fingerprint: z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .optional(),
+    }),
+  },
+  withdraw_agreement_approval: {
+    title: "Withdraw the approval request",
+    description:
+      "Take back a request to approve a draft that's still waiting: whoever asked, or an owner or admin. A first request leaves the draft as if nobody had asked, so it sends without an approval; one asked again after a decision brings that decision back (changes asked for, or the approval of what it was then), so a decision always stands.",
+    effect: "write",
+    approval: "none",
+    input: z.object({ agreement_id: id }),
   },
   revert_agreement: {
     title: "Revert to draft",

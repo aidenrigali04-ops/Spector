@@ -1,4 +1,18 @@
-import { addDays, countFrom, DEFAULT_DECLINE_NOTE, EVENT_KINDS, isCalendarDate, MAX_GUESTS, zonedParts, zonedTime, type EventInput, type EventKind } from "@spector/core";
+import {
+  addDays,
+  countFrom,
+  DEFAULT_DECLINE_NOTE,
+  EVENT_KINDS,
+  followDay,
+  isCalendarDate,
+  MAX_GUESTS,
+  parseRule,
+  ruleText,
+  zonedParts,
+  zonedTime,
+  type EventInput,
+  type EventKind,
+} from "@spector/core";
 import type { EditableEvent } from "@/server/calendar/event";
 import type { Guest, Named } from "@/server/calendar/week";
 
@@ -48,6 +62,8 @@ export interface EventForm {
   /** An out of office's: whether it declines invitations, and what it says. */
   declineInvites: boolean;
   declineNote: string;
+  /** How it repeats (Slice 4b), as RRULE text; "" when it doesn't. */
+  recurrence: string;
   /** The start as it last was whole, while the start field is blank on its way to a new value. */
   lastStart?: { day: string; time: string };
 }
@@ -100,6 +116,7 @@ export function formOf(e: EditorEvent): EventForm {
     guests: e.guests,
     declineInvites: e.declineInvites ?? true,
     declineNote: e.declineNote ?? DEFAULT_DECLINE_NOTE,
+    recurrence: e.repeat ?? "",
   };
 }
 
@@ -183,14 +200,35 @@ export function inputOf(f: EventForm): RawEventInput {
     guestIds: f.guests.map((g) => g.id),
     declineInvites: f.declineInvites,
     declineNote: blank(f.declineNote),
+    recurrence: f.recurrence || null,
   };
 }
 
 /**
- * The form with a new start, the end moved with it so the event keeps its length. A start cleared on its way to a new
- * value (the hour backspaced, then retyped) measures the length from the start it last had.
+ * The form with a new start, the end moved with it so the event keeps its length, and its repeat with it ("Weekly on
+ * Tuesday" follows the start to Wednesday). A start cleared on its way to a new value (the hour backspaced, then
+ * retyped) measures the length from the start it last had.
  */
 export function withStart(f: EventForm, day: string, time: string): EventForm {
+  const moved = moveStart(f, day, time);
+  const from = isCalendarDate(f.startDay) ? f.startDay : f.lastStart?.day;
+  const rule = f.recurrence ? parseRule(f.recurrence) : null;
+  if (!rule || !from || !isCalendarDate(moved.startDay) || from === moved.startDay) return moved;
+  return { ...moved, recurrence: ruleText(followDay(rule, from, moved.startDay)) };
+}
+
+/**
+ * Whether the person changed the repeat, rather than it only following a new start day: a series' occurrence moved
+ * to Thursday still offers "This event", where a new rule is for the series.
+ */
+export function ruleChanged(initial: EventForm, f: EventForm): boolean {
+  if (f.recurrence === initial.recurrence) return false;
+  const rule = initial.recurrence ? parseRule(initial.recurrence) : null;
+  if (!rule || !f.recurrence || !isCalendarDate(initial.startDay) || !isCalendarDate(f.startDay)) return true;
+  return ruleText(followDay(rule, initial.startDay, f.startDay)) !== f.recurrence;
+}
+
+function moveStart(f: EventForm, day: string, time: string): EventForm {
   const whole = (d: string, t: string) => isCalendarDate(d) && (f.allDay || CLOCK.test(t));
   const from = whole(f.startDay, f.startTime) ? { day: f.startDay, time: f.startTime } : f.lastStart;
   if (!whole(day, time)) return { ...f, startDay: day, ...(f.allDay ? {} : { startTime: time }), lastStart: from };
@@ -277,5 +315,9 @@ export function newEvent(
     declineInvites: null,
     declineNote: null,
     canEdit: true,
+    seriesId: null,
+    occurrence: null,
+    repeat: null,
+    firstOccurrence: false,
   };
 }

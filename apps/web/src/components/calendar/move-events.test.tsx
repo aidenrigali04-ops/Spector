@@ -45,6 +45,10 @@ const event: WeekEvent = {
   deadline: null,
   guests: [],
   myResponse: null,
+  seriesId: null,
+  occurrence: null,
+  repeat: null,
+  firstOccurrence: false,
 };
 
 let root: Root | null = null;

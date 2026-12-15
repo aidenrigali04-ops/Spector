@@ -184,13 +184,14 @@ describe("events", () => {
       await actAs(tx, DEV);
       const edited = await tx.query("update public.events set title = 'Dev was here' where id = $1", [event]);
       const deleted = await tx.query("update public.events set deleted_at = now() where id = $1", [event]);
-      const hard = await refused(tx, () => tx.query("delete from public.events where id = $1", [event]));
+      // Only a changed occurrence of a series is ever deleted outright (calendar-recurrence.test.ts); an event goes to the trash.
+      const hard = (await tx.query("delete from public.events where id = $1", [event])).affectedRows;
       await actAs(tx, SAM);
       const own = await tx.query("update public.events set title = 'Sam''s call, moved' where id = $1", [event]);
       const after = await one<{ title: string; deleted_at: string | null }>("select title, deleted_at from public.events where id = $1", [event], tx);
       return { edited: edited.affectedRows, deleted: deleted.affectedRows, hard, own: own.affectedRows, after };
     });
-    expect(got).toEqual({ edited: 0, deleted: 0, hard: "42501", own: 1, after: { title: "Sam's call, moved", deleted_at: null } });
+    expect(got).toEqual({ edited: 0, deleted: 0, hard: 0, own: 1, after: { title: "Sam's call, moved", deleted_at: null } });
   });
 
   it("an all-day event has dates and no times, a timed one ends after it starts, and anything else is refused", async () => {

@@ -3,6 +3,7 @@
 import {
   FIELD_INFO,
   fieldFilled,
+  fieldPlaces,
   fieldsIn,
   fieldsToFill,
   RECIPIENT_COLORS,
@@ -11,22 +12,27 @@ import {
   type SigningValues,
 } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { ArrowDown, ChevronLeft, Ellipsis, PenLine, Printer, ShieldCheck, XCircle } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, Ellipsis, PenLine, Printer, ShieldCheck, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
-import { declineSigning, finishSigning, signingPageOpened } from "@/app/(paper)/(sign)/sign/[token]/actions";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { finishSigning, signingPageOpened } from "@/app/(paper)/(sign)/sign/[token]/actions";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { SigningView } from "@/server/agreements/signing";
-import { Button, Callout, Checkbox, Dialog, Menu, MenuContent, MenuItem, MenuTrigger, Skeleton, Textarea } from "../../ui";
+import { Button, Checkbox, Dialog, Menu, MenuContent, MenuItem, MenuTrigger, Skeleton } from "../../ui";
 import { AgreementBody, type BodyField, type BodyValue } from "../agreement-body";
 import { roleName } from "../parties";
+import { DeclineDialog } from "./decline-dialog";
 import { SignatureDialog } from "./signature-dialog";
+import { signatureFont } from "./signature-style";
+import { Consent, fieldName, PANEL_BUTTON, PanelIntro, Signers, stepName, YourPart } from "./signing-panel";
+import { StandingPanel, standingOf } from "./standing";
 
 /*
- * The page a recipient signs on, as PandaDoc's: the agreement as it was sent, their own fields live in their colour,
- * everyone else's as boxes (or as signed). They agree to sign electronically first; then Next takes them field to
- * field and Finish signs. Date, name and email fill themselves when they finish. They can decline, saying why.
+ * The page a recipient signs on: the agreement as it was sent, right under the header, with their own fields live in
+ * their colour and everyone else's as boxes (or as signed). Beside it (under it, on a phone) a panel holds what they
+ * do here: agree to sign electronically, then each of their fields in turn, then finish. Its one blue button always
+ * names the next step. Date, name and email fill themselves when they finish. They can decline, saying why.
  */
 
 type Values = SigningValues;
@@ -42,6 +48,11 @@ function useToday(timeZone: string): string | null {
   );
 }
 
+/** Answers that mean the agreement has moved on since the page was read: the page is read again, and says how. */
+const MOVED_ON = new Set(["locked", "closed", "done", "not_turn", "not_found"]);
+
+const matches = (query: string) => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(query).matches : null);
+
 /**
  * `back` is the agreement's page in Spector, when someone at the firm opened it from there ("Sign now"): a way back
  * in the header, and back there, saying so, once they've signed.
@@ -54,32 +65,56 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
   const open = a.status === "sent" || a.status === "viewed";
   const acting = me.status === "sent" || me.status === "viewed";
   const canAct = open && acting && me.turn && (me.role === "signer" || me.role === "approver");
+  const approving = me.role === "approver";
   const color = RECIPIENT_COLORS[me.color % RECIPIENT_COLORS.length]!;
 
   const fields = useMemo(() => fieldsIn(a.content), [a.content]);
+  const places = useMemo(() => fieldPlaces(a.content, a.variables), [a.content, a.variables]);
   const mine = useMemo(() => (me.role === "signer" ? fields.filter((f) => f.role === me.role_key) : []), [fields, me.role, me.role_key]);
   const toFill = useMemo(() => fieldsToFill(mine, me.role_key), [mine, me.role_key]);
+  const auto = useMemo(() => mine.filter((f) => FIELD_INFO[f.kind].autofill), [mine]);
   const roleLabels = useMemo(() => Object.fromEntries(fields.map((f) => [f.role, roleName(f.role)])), [fields]);
   const saved = useMemo(() => Object.fromEntries(view.values.map((v) => [v.field_id, v as BodyValue])), [view.values]);
 
   const [values, setValues] = useState<Values>({});
   const [consent, setConsent] = useState(false);
+  // The button pressed before the box is ticked: it says so, and points at the box.
+  const [missed, setMissed] = useState(false);
+  // On a phone, what signing electronically means opens over the letter when they start.
+  const [asking, setAsking] = useState(false);
   const [started, setStarted] = useState(false);
   const [adopted, setAdopted] = useState<{ signature?: SignatureValue; initials?: SignatureValue }>({});
   const [adopting, setAdopting] = useState<BodyField | null>(null);
   const [declining, setDeclining] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [finishing, startFinish] = useTransition();
+  const sending = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  const panelBox = useRef<HTMLButtonElement>(null);
+  const dialogBox = useRef<HTMLButtonElement>(null);
+  const action = useRef<HTMLButtonElement>(null);
+  // Where the page goes once the open dialog has closed. Sooner, and the dialog giving focus back would undo it.
+  const then = useRef<(() => void) | null>(null);
 
   // Opening the page is on the agreement's trail (the database keeps one line in ten minutes).
   useEffect(() => {
     void signingPageOpened(token);
   }, [token]);
 
+  const isDone = (f: { id: string; kind: BodyField["kind"] }) => fieldFilled(f.kind, values[f.id]);
   const required = toFill.filter((f) => f.required);
-  const filled = required.filter((f) => fieldFilled(f.kind, values[f.id])).length;
-  const next = toFill.find((f) => f.required && !fieldFilled(f.kind, values[f.id])) ?? null;
-  const ready = canAct && started && consent && filled === required.length;
+  const filled = required.filter(isDone).length;
+  const next = required.find((f) => !isDone(f)) ?? null;
+  const skipped = toFill.filter((f) => !f.required && !isDone(f)).length;
+
+  // What they filled in is kept nowhere until they finish: leaving the page asks first.
+  const unsaved = canAct && started && !finishing && Object.keys(values).length > 0;
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [unsaved]);
 
   const set = (id: string, v: SignatureValue | string | undefined) =>
     setValues((prev) => {
@@ -90,16 +125,72 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
     });
 
   const goTo = (id: string | undefined) => {
-    if (!id) return;
+    // Nothing left to fill: to the button that finishes.
+    if (!id) {
+      action.current?.focus({ preventScroll: true });
+      return;
+    }
     const el = document.getElementById(`sign-field-${id}`);
-    scrollWithin(el, { behavior: "smooth", block: "center" });
+    scrollWithin(el, { behavior: matches("(prefers-reduced-motion: reduce)") ? "auto" : "smooth", block: "center" });
     el?.focus({ preventScroll: true });
   };
 
-  const start = () => {
+  const finish = () => {
+    // A second Enter before the button has drawn itself as busy.
+    if (sending.current) return;
+    sending.current = true;
+    setError(null);
+    startFinish(async () => {
+      try {
+        const r = await finishSigning(token, values, consent);
+        if (r.ok && back) router.push(`${back}?signed=1`);
+        // Signed here or in another tab, withdrawn, expired, or the access code ran out: the page read again says so.
+        else if (r.ok || MOVED_ON.has(r.error)) router.refresh();
+        else setError(r.message);
+      } catch {
+        // No connection, or Spector was updated under the open page. Nothing they filled in is lost.
+        setError("That didn't go through. Check your connection and try again: what you filled in is still here.");
+      } finally {
+        sending.current = false;
+      }
+    });
+  };
+
+  /** A dialog has closed: on to what came of it, or back to where it was opened from. */
+  const closed = (e: Event, opener: HTMLElement | null) => {
+    e.preventDefault();
+    const go = then.current;
+    then.current = null;
+    if (go) go();
+    else opener?.focus({ preventScroll: true });
+  };
+
+  /** Agreed: an approver is done (the letter is open in front of them); a signer goes to their first field. */
+  const agreed = () => {
+    setMissed(false);
+    if (approving) {
+      finish();
+      return;
+    }
     setStarted(true);
-    // After the fields come alive, to the first one.
-    requestAnimationFrame(() => goTo((next ?? toFill[0])?.id));
+    const first = () => goTo((next ?? toFill[0])?.id);
+    // After the fields come alive.
+    if (asking) then.current = first;
+    else requestAnimationFrame(first);
+  };
+
+  const begin = () => {
+    if (consent) {
+      agreed();
+      return;
+    }
+    // Where the panel has no room for it (a phone), the consent opens over the letter.
+    if (matches("(min-width: 1024px)") === false) {
+      setAsking(true);
+      return;
+    }
+    setMissed(true);
+    panelBox.current?.focus();
   };
 
   const sign = (f: BodyField) => {
@@ -109,54 +200,78 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
     else setAdopting(f);
   };
 
-  const finish = () => {
-    setError(null);
-    startFinish(async () => {
-      const r = await finishSigning(token, values, consent);
-      if (!r.ok) {
-        setError(r.message);
-        return;
-      }
-      if (back) router.push(`${back}?signed=1`);
-      else router.refresh();
-    });
+  /** The blue button, once started: on to the next field, opening it when it's a signature. */
+  const step = () => {
+    if (!next) return;
+    goTo(next.id);
+    if (next.kind === "signature" || next.kind === "initials") sign(next);
   };
 
   const renderField = (f: BodyField): React.ReactNode => {
     if (!canAct || me.role !== "signer" || f.role !== me.role_key) return null;
+    const own = fieldBox(f);
+    const n = toFill.findIndex((x) => x.id === f.id);
+    if (n < 0) return own;
+    const isNext = started && next?.id === f.id;
+    // A tab in the margin beside each of theirs while they read; once they've started, only beside the next.
+    const tab = !started ? String(n + 1) : isNext ? "Next" : null;
+    return (
+      <>
+        {tab ? (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute right-0 mt-2 flex h-6 min-w-9 items-center justify-center rounded-l-sm border border-r-0 px-2 text-xs font-semibold tabular-nums max-sm:hidden print:hidden"
+            style={{ background: color.fill, borderColor: color.edge, color: color.ink }}
+          >
+            {tab}
+          </span>
+        ) : null}
+        {own}
+      </>
+    );
+  };
+
+  const fieldBox = (f: BodyField): React.ReactNode => {
     const id = `sign-field-${f.id}`;
-    const label = f.label ?? FIELD_INFO[f.kind].label;
+    const label = fieldName(f);
     const live = started;
+    const isNext = live && next?.id === f.id;
     const box = { background: color.fill, borderColor: color.edge, color: color.ink };
+    const ring = isNext && "ring-2 ring-offset-2 ring-offset-paper";
+    // The next one's ring is in their colour, as the box is.
+    const boxed = { ...box, "--tw-ring-color": color.edge } as React.CSSProperties;
     if (f.kind === "signature" || f.kind === "initials") {
       const v = values[f.id] as SignatureValue | undefined;
       return (
         <button
           id={id}
           type="button"
-          disabled={!live}
-          onClick={() => sign(f)}
+          // Before they've agreed, pressing their box starts, as the blue button does.
+          onClick={() => (live ? sign(f) : begin())}
           aria-label={v ? `${label}: signed. Change it` : `${label}${f.required ? "" : " (optional)"}: ${f.kind === "initials" ? "initial" : "sign"} here`}
           className={clsx(
-            "my-1 inline-flex items-center justify-center gap-1.5 rounded-sm border-2 px-3 align-middle text-xs font-semibold transition-shadow focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none",
+            "my-1 inline-flex max-w-full items-center justify-center gap-2 rounded-sm border-2 px-3 align-middle text-xs font-semibold transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none",
             f.kind === "initials" ? "h-12 min-w-[96px]" : "h-14 min-w-[220px]",
-            v ? "border-solid bg-paper" : "border-dashed",
-            live && !v && "hover:shadow-md",
+            v ? "border-solid bg-paper" : isNext ? "border-solid" : "border-dashed",
+            ring,
           )}
-          style={v ? { borderColor: color.edge } : box}
+          style={v ? ({ borderColor: color.edge, "--tw-ring-color": color.edge } as React.CSSProperties) : boxed}
         >
           {v ? (
-            v.method === "drawn" ? (
-              // A data URL drawn on the page: nothing for next/image to optimise.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={v.image} alt="" className="signature-ink h-10 w-auto" />
-            ) : (
-              <span className="font-signature text-[26px] leading-none text-ink">{v.text}</span>
-            )
+            <>
+              {v.method !== "typed" ? (
+                // A data URL drawn or uploaded on the page: nothing for next/image to optimise.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={v.image} alt="" className="signature-ink h-10 w-auto" />
+              ) : (
+                <span className={clsx(signatureFont(v.style), "text-[26px] leading-none font-normal text-ink")}>{v.text}</span>
+              )}
+              <span className="ml-auto border-b border-line-strong text-xs font-medium text-muted print:hidden">Change</span>
+            </>
           ) : (
             <>
               <PenLine aria-hidden className="size-4" />
-              {f.kind === "initials" ? "Initial" : "Sign"}
+              {f.kind === "initials" ? "Initial here" : "Sign here"}
               {f.required ? null : <span className="font-normal opacity-70">(optional)</span>}
             </>
           )}
@@ -172,7 +287,8 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
             checked={values[f.id] === "true"}
             onCheckedChange={(c) => set(f.id, c === true ? "true" : "false")}
             aria-label={`${label}${f.required ? ", required" : ""}`}
-            style={{ borderColor: color.edge }}
+            className={clsx("max-lg:size-6", ring)}
+            style={{ borderColor: color.edge, "--tw-ring-color": color.edge } as React.CSSProperties}
           />
           {f.label ? <span className="text-ink">{f.label}</span> : null}
         </span>
@@ -190,7 +306,37 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
         </span>
       );
     }
-    // A line they type (a dropdown has no list of choices yet, so it's typed too).
+    if (f.kind === "dropdown" && f.choices) {
+      const chosen = typeof values[f.id] === "string" ? (values[f.id] as string) : "";
+      return (
+        <span className="relative my-1 inline-block align-middle">
+          <select
+            id={id}
+            disabled={!live}
+            value={chosen}
+            onChange={(e) => set(f.id, e.target.value || undefined)}
+            aria-label={`${label}${f.required ? ", required" : ""}`}
+            className={clsx(
+              "h-11 min-w-[180px] appearance-none rounded-sm border py-0 pr-8 pl-2 text-[16px] focus-visible:ring-2 focus-visible:outline-none disabled:opacity-80 lg:h-8 lg:text-[14px]",
+              ring,
+            )}
+            style={boxed}
+          >
+            {/* Until they choose, the label asks; optional ones can go back to no choice. */}
+            <option value="" disabled={f.required}>
+              {label}
+            </option>
+            {f.choices.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2" style={{ color: color.ink }} />
+        </span>
+      );
+    }
+    // A line they type (and a dropdown with no choices: an answer they type).
     return (
       <input
         id={id}
@@ -200,54 +346,70 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
         maxLength={1000}
         placeholder={label}
         aria-label={`${label}${f.required ? ", required" : ""}`}
-        className="my-1 h-8 min-w-[180px] rounded-sm border px-2 align-middle text-[14px] text-ink placeholder:opacity-70 focus-visible:ring-2 focus-visible:outline-none disabled:opacity-80"
-        style={box}
+        className={clsx(
+          "my-1 h-11 min-w-[180px] rounded-sm border px-2 align-middle text-[16px] placeholder:opacity-70 focus-visible:ring-2 focus-visible:outline-none disabled:opacity-80 lg:h-8 lg:text-[14px]",
+          ring,
+        )}
+        style={boxed}
       />
     );
   };
 
-  const approving = me.role === "approver";
-  const signedOrApproved = me.status === "signed" || me.status === "approved";
-  const waitingFor = view.recipients.find((r) => (r.role === "signer" || r.role === "approver") && r.status !== "signed" && r.status !== "approved" && r.signing_order < (view.recipients.find((x) => x.id === me.id)?.signing_order ?? 0));
+  const standing = standingOf(view, back !== null);
+  const said = standing
+    ? standing.title
+    : !canAct || !started
+      ? ""
+      : next
+        ? `${filled} of ${required.length} done. Next: ${fieldName(next)}.`
+        : `${required.length > 0 ? "Everything is filled in." : "Nothing else is required."} Finish signing when you're ready.`;
+  const sentBy = `sent by ${view.sender ?? firm.name}${a.sent_at ? `, ${stampDay(a.sent_at, tz)}` : ""}`;
+  // Finished, the panel's own button prints: the header doesn't offer it twice.
+  const printsBelow = a.status === "completed" && !back && !view.host;
 
   return (
     <>
-      <header className="sticky top-0 z-20 border-b border-line bg-paper/95 backdrop-blur print:hidden">
-        <div className="mx-auto flex max-w-[960px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 md:px-6">
+      <header className="sticky top-0 z-20 border-b border-line bg-paper print:hidden">
+        <div className="flex h-14 items-center gap-3 px-4 lg:px-5">
           {back ? (
             <>
-              <Link href={back} className="inline-flex shrink-0 items-center gap-1 text-sm text-muted hover:text-ink">
+              <Link
+                href={back}
+                // Within Spector the browser doesn't ask: the page does.
+                onNavigate={(e) => {
+                  if (!unsaved) return;
+                  e.preventDefault();
+                  setLeaving(true);
+                }}
+                className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm text-muted hover:text-ink"
+              >
                 <ChevronLeft aria-hidden className="size-4" />
-                Back to the agreement
+                <span className="max-sm:sr-only">Back to the agreement</span>
               </Link>
-              <span aria-hidden className="h-5 w-px bg-line" />
+              <span aria-hidden className="h-5 w-px bg-line max-sm:hidden" />
             </>
           ) : null}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-ink">{firm.name}</p>
-            <h1 className="truncate text-xs text-muted">{a.title}</h1>
-          </div>
-          {canAct && started && !approving ? (
-            <p className="text-xs text-muted tabular-nums" aria-live="polite">
-              {filled} of {required.length} required {required.length === 1 ? "field" : "fields"}
+            <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink">
+              <span className="truncate">{firm.name}</span>
+              {view.host ? (
+                <span className="shrink-0 rounded-full bg-cta-soft px-2 py-0.5 text-xs font-medium text-cta-ink">In person with {view.host.name}</span>
+              ) : null}
             </p>
-          ) : null}
-          {canAct && started && next ? (
-            <Button variant="secondary" onClick={() => goTo(next.id)}>
-              <ArrowDown aria-hidden />
-              Next field
+            <div className="flex min-w-0 text-xs text-muted">
+              <h1 className="truncate">{a.title}</h1>
+              <span className="shrink-0 max-sm:hidden">&nbsp;· {sentBy}</span>
+            </div>
+          </div>
+          {printsBelow ? null : (
+            <Button variant="secondary" className="max-lg:hidden" onClick={() => window.print()}>
+              <Printer aria-hidden />
+              Print or save a copy
             </Button>
-          ) : null}
-          {canAct ? (
-            started ? (
-              <Button variant="primary" disabled={!ready} loading={finishing} onClick={finish}>
-                {approving ? "Approve" : "Finish"}
-              </Button>
-            ) : null
-          ) : null}
+          )}
           <Menu>
             <MenuTrigger asChild>
-              <Button variant="ghost" aria-label="More">
+              <Button variant="ghost" size="icon" aria-label="More" className="max-lg:size-11 lg:hidden">
                 <Ellipsis aria-hidden />
               </Button>
             </MenuTrigger>
@@ -267,58 +429,160 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[960px] flex-1 px-3 py-6 md:px-6">
-        <div className="mx-auto mb-4 flex max-w-[816px] flex-col gap-3 print:hidden">
-          {error ? (
-            <Callout tone="danger" title="Not signed yet">
-              {error}
-            </Callout>
-          ) : null}
-          {canAct && !started ? (
-            <Intro
-              view={view}
-              inSpector={back !== null}
-              approving={approving}
-              consent={consent}
-              onConsent={setConsent}
-              onStart={start}
-              onDecline={() => setDeclining(true)}
+      <div className="flex flex-1 flex-col lg:flex-row print:block">
+        <main className="min-w-0 flex-1 px-2 py-3 sm:px-4 sm:py-6 lg:px-16">
+          <article
+            aria-label={a.title}
+            className="relative mx-auto max-w-[816px] rounded-sm bg-paper px-5 py-8 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px] print:shadow-none"
+          >
+            <AgreementBody
+              doc={a.content}
+              variables={a.variables}
+              recipients={view.recipients}
+              roleLabels={roleLabels}
+              draft={false}
+              timeZone={tz}
+              values={saved}
+              renderField={renderField}
             />
-          ) : null}
-          {!canAct ? (
-            <Standing view={view} signedOrApproved={signedOrApproved} waitingFor={waitingFor?.name ?? null} back={back} />
-          ) : null}
-        </div>
+          </article>
 
-        <article
-          aria-label={a.title}
-          className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px] print:shadow-none"
-        >
-          <AgreementBody
-            doc={a.content}
-            variables={a.variables}
-            recipients={view.recipients}
-            roleLabels={roleLabels}
-            draft={false}
-            timeZone={tz}
-            values={saved}
-            renderField={renderField}
-          />
-        </article>
-
-        <footer className="mx-auto mt-6 flex max-w-[816px] flex-wrap items-center justify-between gap-2 text-[11px] text-faint">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck aria-hidden className="size-3.5" />
-            Sent by {view.sender ?? firm.name} through Spector{a.sent_at ? ` · ${stampText(a.sent_at, tz)}` : ""}
-          </span>
-          {a.content_hash ? (
-            <span className="font-mono break-all" title="SHA-256 of the agreement as sent">
-              {a.status === "completed" ? "Signed copy" : "Sent copy"} {a.content_hash.slice(0, 16)}…
+          <footer className="mx-auto mt-4 flex max-w-[816px] flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-faint">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck aria-hidden className="size-3.5" />
+              Sent by {view.sender ?? firm.name} through Spector{a.sent_at ? ` · ${stampText(a.sent_at, tz)}` : ""}
             </span>
-          ) : null}
-        </footer>
-      </main>
+            {a.content_hash ? (
+              <span className="font-mono break-all" title="SHA-256 of the agreement as sent">
+                {a.status === "completed" ? "Signed copy" : "Sent copy"} {a.content_hash.slice(0, 16)}…
+              </span>
+            ) : null}
+          </footer>
+        </main>
 
+        <aside
+          aria-label={canAct ? (approving ? "Approve this agreement" : "Sign this agreement") : "This agreement"}
+          className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-line bg-paper px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(14_20_34/0.06)] lg:top-14 lg:bottom-auto lg:h-[calc(100dvh-3.5rem)] lg:w-[328px] lg:shrink-0 lg:gap-5 lg:overflow-y-auto lg:border-t-0 lg:border-l lg:px-5 lg:pt-5 lg:pb-4 lg:shadow-none max-lg:[@media(max-height:30rem)]:static print:hidden"
+        >
+          <p aria-live="polite" className="sr-only">
+            {said}
+          </p>
+          {standing ? (
+            <StandingPanel view={view} standing={standing} back={back} arrived={started || finishing} />
+          ) : canAct ? (
+            <>
+              <div className={clsx(started && "max-lg:hidden")}>
+                <PanelIntro view={view} inSpector={back !== null} approving={approving} />
+              </div>
+              <div className="max-lg:hidden">
+                <YourPart fields={toFill} places={places} isDone={isDone} nextId={started ? (next?.id ?? null) : null} auto={auto} color={color} onGo={goTo} />
+              </div>
+              {started ? (
+                <p className="flex items-center justify-between gap-3 text-sm text-ink lg:hidden">
+                  <span className="min-w-0 truncate">
+                    {next ? (
+                      <>
+                        <span className="text-muted">Next: </span>
+                        {fieldName(next)}
+                        {places[next.id] ? <span className="text-muted"> · {places[next.id]}</span> : null}
+                      </>
+                    ) : (
+                      "Check it over, then finish."
+                    )}
+                  </span>
+                  {required.length > 0 ? (
+                    <span className="shrink-0 text-xs text-muted tabular-nums">
+                      {filled} of {required.length} done
+                    </span>
+                  ) : null}
+                </p>
+              ) : (
+                <div className="max-lg:hidden">
+                  <Consent firm={firm.name} consent={consent} onConsent={setConsent} missed={missed} folded={back !== null} boxRef={panelBox} />
+                </div>
+              )}
+              {/* Stays in view however long the steps above it run. */}
+              <div className="flex flex-col gap-2 bg-paper lg:sticky lg:bottom-0 lg:-mx-5 lg:px-5 lg:py-1">
+                {error ? (
+                  <p role="alert" className="text-sm text-danger">
+                    <span className="font-semibold">{approving ? "Not approved yet." : "Not signed yet."}</span> {error}
+                  </p>
+                ) : null}
+                <Button
+                  ref={action}
+                  variant="primary"
+                  size="lg"
+                  className={PANEL_BUTTON}
+                  loading={finishing}
+                  // Enter held down on the last signature doesn't run on into finishing.
+                  onKeyDown={(e) => {
+                    if (e.repeat) e.preventDefault();
+                  }}
+                  onClick={!started ? begin : next ? step : finish}
+                >
+                  {!started ? (approving ? "Approve" : "Start signing") : next ? stepName(next) : "Finish signing"}
+                </Button>
+                <p className={clsx("text-xs leading-relaxed", missed && !consent ? "text-danger" : "text-muted")}>
+                  {missed && !consent
+                    ? "Tick the box above to agree first."
+                    : started && !next
+                      ? `You can change anything until you finish.${skipped > 0 ? ` ${skipped} optional ${skipped === 1 ? "box is" : "boxes are"} empty.` : ""}`
+                      : !started && a.expires_at
+                        ? `Open until ${stampText(a.expires_at, tz)}.`
+                        : null}
+                </p>
+                {started ? (
+                  <p className="flex items-center gap-1.5 text-xs text-muted max-lg:hidden">
+                    <Check aria-hidden className="size-3.5 text-ok" />
+                    You agreed to sign electronically.
+                  </p>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+          <div className="flex flex-col gap-4 max-lg:hidden lg:mt-auto">
+            <Signers view={view} />
+            {open && acting ? (
+              <button type="button" onClick={() => setDeclining(true)} className="self-start text-sm font-medium text-muted hover:text-danger">
+                Decline to sign
+              </button>
+            ) : null}
+          </div>
+        </aside>
+      </div>
+
+      {asking ? (
+        <Dialog
+          open
+          onOpenChange={(o) => {
+            if (o) return;
+            setAsking(false);
+            // The box is in here: nothing outside should point at it.
+            setMissed(false);
+          }}
+          title="Before you sign"
+          onCloseAutoFocus={(e) => closed(e, action.current)}
+        >
+          <Consent firm={firm.name} consent={consent} onConsent={setConsent} missed={missed} folded={back !== null} boxRef={dialogBox} />
+          <Button
+            variant="primary"
+            size="lg"
+            className={clsx(PANEL_BUTTON, "mt-4")}
+            onClick={() => {
+              if (!consent) {
+                setMissed(true);
+                dialogBox.current?.focus();
+                return;
+              }
+              setAsking(false);
+              agreed();
+            }}
+          >
+            {approving ? "Approve" : "Start signing"}
+          </Button>
+          {missed && !consent ? <p className="mt-2 text-sm text-danger">Tick the box above to agree first.</p> : null}
+        </Dialog>
+      ) : null}
       {adopting ? (
         <SignatureDialog
           key={`${adopting.kind}-${adopting.id}`}
@@ -327,6 +591,7 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
           name={me.name}
           ink={color.edge}
           current={(values[adopting.id] as SignatureValue | undefined) ?? adopted[adopting.kind as "signature" | "initials"]}
+          like={adopted[adopting.kind === "initials" ? "signature" : "initials"]}
           onOpenChange={(o) => {
             if (!o) setAdopting(null);
           }}
@@ -340,9 +605,30 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
               return out;
             });
             setAdopting(null);
-            const after = toFill.find((f) => f.required && f.id !== adopting.id && !fieldFilled(f.kind, values[f.id]));
-            requestAnimationFrame(() => goTo(after?.id));
+            const after = required.find((f) => f.id !== adopting.id && !isDone(f));
+            then.current = () => goTo(after?.id);
           }}
+          onCloseAutoFocus={(e) => closed(e, document.getElementById(`sign-field-${adopting.id}`))}
+        />
+      ) : null}
+      {leaving && back ? (
+        <Dialog
+          open
+          onOpenChange={(o) => {
+            if (!o) setLeaving(false);
+          }}
+          title="Leave without signing?"
+          description="What you filled in isn't kept. You can come back and sign while it's open."
+          footer={
+            <>
+              <Button variant="ghost" className="max-lg:min-h-11" onClick={() => setLeaving(false)}>
+                Keep signing
+              </Button>
+              <Button variant="primary" className="max-lg:min-h-11" onClick={() => router.push(back)}>
+                Leave
+              </Button>
+            </>
+          }
         />
       ) : null}
       {declining ? (
@@ -359,219 +645,26 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
   );
 }
 
-/** Before signing: who sent it and why, who signs, and consent to sign electronically (ESIGN). */
-function Intro({
-  view,
-  inSpector,
-  approving,
-  consent,
-  onConsent,
-  onStart,
-  onDecline,
-}: {
-  view: SigningView;
-  /** Someone at the firm, signing from Spector: it's theirs to sign, not something sent to them. */
-  inSpector: boolean;
-  approving: boolean;
-  consent: boolean;
-  onConsent: (v: boolean) => void;
-  onStart: () => void;
-  onDecline: () => void;
-}) {
-  const { agreement: a, firm, me } = view;
-  const signers = view.recipients.filter((r) => r.role === "signer" || r.role === "approver");
-  const myOrder = signers.find((r) => r.id === me.id)?.signing_order ?? 0;
-  const next = signers.filter((r) => r.id !== me.id && r.status === "pending" && r.signing_order > myOrder);
-  return (
-    <section aria-label="Before you sign" className="rounded-lg border border-line bg-paper p-5 shadow-[0_1px_2px_rgb(14_20_34/0.06)]">
-      <p className="text-base font-semibold text-ink">
-        {inSpector
-          ? `${approving ? "Approve" : "Sign"} ${a.title} for ${firm.name}.`
-          : `${view.sender ?? firm.name} sent you ${a.title} to ${approving ? "review and approve" : "review and sign"}.`}
-      </p>
-      {inSpector && next.length > 0 ? (
-        <p className="mt-1 text-sm text-ink-2">
-          {next.map((r) => r.name).join(" and ")} {next.length === 1 ? "gets the link" : "get their links"} once you have.
-        </p>
-      ) : null}
-      {a.message ? <p className="mt-2 border-l-2 border-line pl-3 text-sm whitespace-pre-line text-ink-2">{a.message}</p> : null}
-      {signers.length > 1 ? (
-        <ol className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-          {signers.map((r, i) => (
-            <li key={r.id} className="inline-flex items-center gap-1.5">
-              <span aria-hidden className="size-2 rounded-full" style={{ background: RECIPIENT_COLORS[r.color % RECIPIENT_COLORS.length]!.edge }} />
-              {a.signing_order ? `${i + 1}. ` : ""}
-              {r.id === me.id ? `${r.name} (you)` : r.name}
-              {r.status === "signed" || r.status === "approved" ? " · done" : ""}
-            </li>
-          ))}
-        </ol>
-      ) : null}
-      <label className="mt-4 flex items-start gap-2.5 text-sm text-ink">
-        <Checkbox checked={consent} onCheckedChange={(c) => onConsent(c === true)} className="mt-0.5" />
-        <span>I agree to use electronic records and signatures for this agreement.</span>
-      </label>
-      <p className="mt-2 pl-6.5 text-xs leading-relaxed text-muted">
-        Your electronic signature binds you as a handwritten one would. You can ask {firm.name} for a paper copy to sign instead,
-        and you can withdraw this consent before you finish by declining. You need a device that opens this page to read
-        and keep a copy: print it or save it as a PDF from the menu.
-      </p>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button variant="primary" disabled={!consent} onClick={onStart}>
-          {approving ? "Review" : "Start signing"}
-        </Button>
-        <Button variant="ghost" onClick={onDecline}>
-          Decline
-        </Button>
-        {a.expires_at ? (
-          <span className="ml-auto text-xs text-muted">Open until {stampText(a.expires_at, firm.timezone)}</span>
-        ) : null}
-      </div>
-    </section>
-  );
-}
+const stampDay = (at: string, timeZone: string) =>
+  new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone });
 
-/** Where the agreement stands when there's nothing (more) for this recipient to do. */
-function Standing(props: { view: SigningView; signedOrApproved: boolean; waitingFor: string | null; back: string | null }) {
-  const said = <StandingNote {...props} />;
-  if (!props.back) return said;
-  return (
-    <div className="flex flex-col items-start gap-2">
-      {said}
-      <Button variant="secondary" size="sm" asChild>
-        <Link href={props.back}>
-          <ChevronLeft aria-hidden />
-          Back to the agreement
-        </Link>
-      </Button>
-    </div>
-  );
-}
-
-function StandingNote({
-  view,
-  signedOrApproved,
-  waitingFor,
-  back,
-}: {
-  view: SigningView;
-  signedOrApproved: boolean;
-  waitingFor: string | null;
-  back: string | null;
-}) {
-  const { agreement: a, firm, me } = view;
-  const tz = firm.timezone;
-  const sender = view.sender ?? firm.name;
-  const done = view.recipients.filter((r) => r.status === "signed" || r.status === "approved").length;
-  const signers = view.recipients.filter((r) => r.role === "signer" || r.role === "approver").length;
-  if (a.status === "completed") {
-    return (
-      <Callout tone="ok" title="Everyone has signed">
-        Completed {a.completed_at ? stampText(a.completed_at, tz) : ""}. {firm.name} keeps the signed copy; print it or save it as a PDF
-        from the menu to keep your own.
-      </Callout>
-    );
-  }
-  if (a.status === "declined") {
-    const who = view.recipients.find((r) => r.status === "declined");
-    return (
-      <Callout tone="warn" title="This agreement was declined">
-        {who ? (who.id === me.id ? "You declined it." : `${who.name} declined it.`) : "It was declined."} There&apos;s nothing to sign.{" "}
-        {sender} has been told.
-      </Callout>
-    );
-  }
-  if (a.status === "expired") {
-    return (
-      <Callout tone="warn" title="This agreement has expired">
-        It was open until {a.expires_at ? stampText(a.expires_at, tz) : "its end date"}. Ask {sender} to send it again.
-      </Callout>
-    );
-  }
-  if (a.status === "voided") {
-    return (
-      <Callout tone="warn" title="This agreement was withdrawn">
-        {firm.name} withdrew it. There&apos;s nothing to sign.
-      </Callout>
-    );
-  }
-  if (signedOrApproved) {
-    return (
-      <Callout tone="ok" title={me.status === "approved" ? "You approved this agreement" : "You signed this agreement"}>
-        {done} of {signers} done.{" "}
-        {back ? "The signed copy is on the agreement's page once everyone has signed." : `${sender} will send you the finished copy once everyone has signed.`}
-      </Callout>
-    );
-  }
-  if (me.role === "cc") {
-    return (
-      <Callout tone="info" title="You're copied on this agreement">
-        There&apos;s nothing for you to sign. You&apos;ll get the finished copy once everyone has signed.
-      </Callout>
-    );
-  }
-  if (!me.turn) {
-    return (
-      <Callout tone="info" title="Not your turn yet">
-        {waitingFor ? `${waitingFor} signs first.` : "Someone signs before you."}{" "}
-        {back ? "It shows as your turn in Agreements when it's yours." : "You'll get a message when it's yours."}
-      </Callout>
-    );
-  }
-  return null;
-}
-
-/** Declining, with the reason the firm reads. */
-function DeclineDialog({ token, firm, onClose }: { token: string; firm: string; onClose: (done: boolean) => void }) {
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, start] = useTransition();
-  const submit = () =>
-    start(async () => {
-      const r = await declineSigning(token, reason);
-      if (!r.ok) {
-        setError(r.message);
-        return;
-      }
-      onClose(true);
-    });
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => {
-        if (!o && !busy) onClose(false);
-      }}
-      title="Decline to sign"
-      description={`${firm} is told, with your reason. Nobody else can sign it after you decline.`}
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => onClose(false)} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant="destructive" disabled={!reason.trim()} loading={busy} onClick={submit}>
-            Decline
-          </Button>
-        </>
-      }
-    >
-      <label className="flex flex-col gap-1.5 text-sm text-ink">
-        Why are you declining?
-        <Textarea value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} autoFocus invalid={!!error} />
-      </label>
-      {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
-    </Dialog>
-  );
-}
-
+/** The page's shape while the agreement loads: the letter, and its panel beside or under it. */
 export function SigningPageSkeleton() {
   return (
     <div aria-busy aria-label="Loading the agreement" className="flex flex-1 flex-col">
-      <div className="border-b border-line bg-paper px-6 py-3">
-        <Skeleton className="h-5 w-64" />
+      <div className="flex h-14 flex-col justify-center gap-1.5 border-b border-line bg-paper px-4 lg:px-5">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-3 w-56" />
       </div>
-      <div className="px-4 py-6">
-        <Skeleton className="mx-auto mb-4 h-36 max-w-[816px]" />
-        <Skeleton className="mx-auto h-[640px] max-w-[816px]" />
+      <div className="flex flex-1 flex-col lg:flex-row">
+        <div className="flex-1 px-2 py-3 sm:px-4 sm:py-6 lg:px-16">
+          <Skeleton className="mx-auto h-[640px] max-w-[816px]" />
+        </div>
+        <div className="flex flex-col gap-3 border-t border-line bg-paper px-4 py-3 lg:w-[328px] lg:border-t-0 lg:border-l lg:px-5 lg:pt-5">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-28 w-full max-lg:hidden" />
+          <Skeleton className="h-12 w-full lg:h-10" />
+        </div>
       </div>
     </div>
   );

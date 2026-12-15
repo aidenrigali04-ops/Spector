@@ -23,6 +23,7 @@ export const OUTBOX_KIND: Record<OutboxKind, { label: string; tone: BadgeTone }>
   completed: { label: "Completed copy", tone: "ok" },
   declined: { label: "Declined", tone: "danger" },
   voided: { label: "Withdrawn", tone: "neutral" },
+  reassigned: { label: "No longer needed", tone: "neutral" },
 };
 
 const HANDLED: Record<NonNullable<OutboxMessage["handled_how"]>, string> = {

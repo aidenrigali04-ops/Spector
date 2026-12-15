@@ -42,6 +42,8 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     event: null,
     stage: null,
     agreement: null,
+    approval: null,
+    ending: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -209,7 +211,7 @@ describe("Notifications in the rail", () => {
 
   it("an invitation says who invited you to what, and an answer says how they answered, with their note", async () => {
     const event = (kind: "invite" | "rsvp", actorName: string, answer: "yes" | "no" | "maybe" | null, note: string | null, at: string) => {
-      const n = notice({ actor: `u-${kind}`, kind, actorName, event: { title: "Lunch with Bellhaven's GC", answer, note }, href: "/calendar?date=2026-12-15&event=e1", at });
+      const n = notice({ actor: `u-${kind}`, kind, actorName, event: { title: "Lunch with Bellhaven's GC", answer, note, occurrence: null, day: null }, href: "/calendar?date=2026-12-15&event=e1", at });
       return { ...n, key: { ...n.key, object: `e-${kind}-${answer}` } };
     };
     reminders = [
@@ -228,6 +230,23 @@ describe("Notifications in the rail", () => {
     expect(accepted!.textContent).toContain("Priya Natarajan accepted: Lunch with Bellhaven's GC");
     expect(accepted!.querySelector("[data-notice-note]")).toBeNull();
     expect(maybe!.textContent).toContain("Sam Reyes said maybe: Lunch with Bellhaven's GC");
+  });
+
+  it("an answer to one occurrence of a repeating event names its date", async () => {
+    const n = notice({
+      actor: "u-sam",
+      kind: "rsvp",
+      actorName: "Sam Reyes",
+      event: { title: "Bellhaven: week in review", answer: "no", note: null, occurrence: "2026-12-25T21:00:00.000Z", day: "2026-12-25" },
+      href: "/calendar?date=2026-12-25&event=e1&at=2026-12-25T21%3A00%3A00.000Z",
+      at: "2026-12-08T14:58:00+00:00",
+    });
+    reminders = [{ ...n, key: { ...n.key, object: "e1" } }];
+    await render();
+    await click(row());
+    const [declined] = items();
+    expect(declined!.textContent).toContain("Sam Reyes declined: Bellhaven: week in review (Fri, Dec 25)");
+    expect(declined!.getAttribute("href")).toBe("/calendar?date=2026-12-25&event=e1&at=2026-12-25T21%3A00%3A00.000Z");
   });
 
   it("opening a notice reads it, and the count drops", async () => {
@@ -326,5 +345,65 @@ describe("a turn to sign", () => {
     const approved = turn({ title: "Engagement letter", role: "signer", after: "Lee Park", afterApproved: true });
     expect(`${noticeBy(approved)} ${noticeText(approved)}`).toBe("Lee Park approved Engagement letter. It's your turn to sign");
     expect(noticeText(turn(null, 2))).toBe("asked you to sign 2 agreements");
+  });
+});
+
+describe("an approval to send", () => {
+  const approval = (outcome: "asked" | "approved" | "changes", count = 1) =>
+    notice({
+      actor: "u-priya",
+      actorName: "Priya Natarajan",
+      kind: "approval",
+      count,
+      approval: { title: "Engagement letter", outcome },
+      href: "/agreements/a1",
+    });
+
+  it("says who asked for it, and what the approver decided", () => {
+    const asked = approval("asked");
+    expect(`${noticeBy(asked)} ${noticeText(asked)}`).toBe(
+      "Priya Natarajan asked you to approve Engagement letter before it's sent",
+    );
+    expect(noticeText(approval("approved"))).toBe("approved Engagement letter: it can be sent");
+    expect(noticeText(approval("changes"))).toBe("asked for changes to Engagement letter");
+    expect(noticeText(approval("asked", 3))).toBe("asked you to approve 3 agreements");
+  });
+});
+
+describe("how an agreement ended", () => {
+  const ended = (kind: Notice["kind"], ending: Partial<NonNullable<Notice["ending"]>> = {}, count = 1) =>
+    notice({
+      actor: "",
+      actorName: "Former member",
+      kind,
+      count,
+      ending: { title: "Engagement letter", by: "Ada Moss", approver: false, reason: null, ...ending },
+      href: "/agreements/a1",
+    });
+  const reads = (n: Notice) => `${noticeBy(n)} ${noticeText(n)}`;
+
+  it("says who signed last or declined, as a signer or an approver", () => {
+    expect(reads(ended("agreement_signed"))).toBe("Ada Moss signed Engagement letter: it's complete");
+    expect(reads(ended("agreement_signed", { approver: true }))).toBe("Ada Moss approved Engagement letter: it's complete");
+    expect(reads(ended("agreement_declined"))).toBe("Ada Moss declined to sign Engagement letter");
+    expect(reads(ended("agreement_declined", { approver: true }))).toBe("Ada Moss declined to approve Engagement letter");
+  });
+
+  it("an expiry is from no one, and several read as one", () => {
+    expect(noticeText(ended("agreement_expired", { by: null }))).toBe("Expired before it was finished: Engagement letter");
+    expect(noticeText(ended("agreement_expired", { by: null }, 3))).toBe("3 agreements expired before they were finished");
+  });
+
+  it("the panel quotes the reason someone declined, and names no one for an expiry", async () => {
+    reminders = [ended("agreement_declined", { reason: "The fee is higher than we agreed." }), ended("agreement_expired", { by: null })];
+    await render();
+    await click(row());
+    await settle();
+    const [declined, expired] = [...document.querySelectorAll("a[data-notice]")];
+    expect(declined!.textContent).toContain("Ada Moss declined to sign Engagement letter");
+    expect(declined!.textContent).toContain("“The fee is higher than we agreed.”");
+    expect(expired!.textContent).toContain("Expired before it was finished: Engagement letter");
+    expect(expired!.textContent).toContain("Bellhaven contract dispute");
+    expect(expired!.textContent).not.toContain("Former member");
   });
 });

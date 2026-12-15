@@ -1,6 +1,21 @@
 "use client";
 
-import { CALENDAR_WEEK_START, MAX_GUESTS, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId, type GuestResponse } from "@spector/core";
+import {
+  addDays,
+  CALENDAR_WEEK_START,
+  calendarHref,
+  MAX_GUESTS,
+  shiftView,
+  timedAt,
+  VIEW,
+  viewDays,
+  viewLabel,
+  viewsFor,
+  type CalendarColor,
+  type CalendarId,
+  type CalendarView as View,
+  type GuestResponse,
+} from "@spector/core";
 import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,7 +31,11 @@ import {
   setCalendarColor,
   setCalendarShown,
   showOnly,
+  undoEventChange,
   type CalendarResult,
+  type EventResult,
+  type EventUndo,
+  type Scope,
 } from "@/app/(paper)/(app)/calendar/actions";
 import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { ProductLogo } from "@/components/brand/logos";
@@ -25,27 +44,39 @@ import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import type { BusyBlock, CalendarEntry, CalendarWeek, Named, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { CalendarList, type ListActions, type MeetWithList } from "./calendar-list";
+import { CreateButton } from "./create-button";
 import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
+import { lastView, useLastView } from "./last-view";
 import { MiniMonth } from "./mini-month";
+import { MonthGrid } from "./month-grid";
+import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
-import { WorkingHoursDialog } from "./working-hours";
+import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
+import { ScheduleView } from "./schedule-view";
+import { ViewMenu } from "./view-menu";
 import { WeekGrid } from "./week-grid";
+import { WorkingHoursDialog } from "./working-hours";
+import { YearView } from "./year-view";
 
 /*
- * Calendar, modeled on Google Calendar's week. The frame (the range, the mini month, the grid's days and hours)
- * draws at once from the address; the week's events stream in. Moving a week changes the heading and the days at
- * once and fills the events when they arrive; the address keeps the week, so Back and a shared link work.
+ * Calendar, modeled on Google Calendar. The frame (the range, the mini month, the view's days) draws at once from
+ * the address; the events stream in. Moving on, or to another view, changes the heading and the days at once and
+ * fills the events when they arrive; the address keeps the view and the date, so Back and a shared link work.
+ * "Week" in the names below is whichever days the view shows.
  */
 
 type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only: CalendarId };
-/** An event change on its way: drawn at once, and gone again if the save fails. */
+/**
+ * An event change on its way: drawn at once, and gone again if the save fails. Each names its block by key (an
+ * occurrence's id is its series'); a change to a series (`series`, from `from` on) changes each of its occurrences.
+ */
 type EventPatch =
-  | { id: string; gone: true }
+  | { id: string; gone: true; series?: { id: string; from?: string } }
   | { id: string; startsAt: string; endsAt: string }
   | { id: string; done: { at: string; by: { id: string; name: string } } | null }
   /** The viewer's answer, and their note when it changed (null clears it). */
-  | { id: string; response: GuestResponse; note?: string | null };
+  | { id: string; response: GuestResponse; note?: string | null; series?: string };
 
 const ANSWERED: Record<GuestResponse, string> = { yes: "Answered Yes", no: "Answered No", maybe: "Answered Maybe", needs_action: "Answer cleared" };
 
@@ -54,16 +85,23 @@ const NO_TICKS: Record<string, boolean> = {};
 const TYPING = "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']";
 
 export function CalendarView({
+  view = "week",
   date,
+  phone = false,
   today,
   timeZone,
   viewerId,
   now = null,
   openEvent = null,
+  openAt = null,
   week,
 }: {
+  /** The view the address asks for. */
+  view?: View;
   /** The day the address asks for. */
   date: string;
+  /** A phone's browser: the calendar opens on Schedule, and the menu has 3 days in place of 4. */
+  phone?: boolean;
   /** The firm's today. */
   today: string;
   timeZone: string;
@@ -72,13 +110,15 @@ export function CalendarView({
   now?: string | null;
   /** An event whose card opens once the week is on screen (`?event=`, as a deadline's reminder links). */
   openEvent?: string | null;
+  /** Which occurrence of it, for a repeating event (`?at=`, its original start). */
+  openAt?: string | null;
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
   const router = useRouter();
   const { notify } = useShell();
   const [moving, startMove] = useTransition();
-  const [shownDate, setShownDate] = useOptimistic(date);
+  const [at, setAt] = useOptimistic({ view, date });
   const [, startChange] = useTransition();
   const [patches, addPatch] = useOptimistic<Patch[], Patch>([], (all, p) => [...all, p]);
   // A ticked task shows ticked until the week is read again; then the week says what it is.
@@ -90,16 +130,35 @@ export function CalendarView({
   const [storedMeeting, storeMeeting] = usePersistentState(`spector:calendar:meeting:${viewerId}`, "", { session: true });
   const meeting = useMemo(() => meetingFrom(storedMeeting), [storedMeeting]);
   const setMeeting = (next: Meeting[]) => storeMeeting(next.length ? JSON.stringify(next) : "");
-  const days = weekDays(shownDate, CALENDAR_WEEK_START);
+  const days = viewDays(at.view, at.date, CALENDAR_WEEK_START);
+  const home: View = phone ? "schedule" : "week";
+  const [, remember] = useLastView(viewerId);
+  useEffect(() => remember(lastView(home, view, date)), [remember, home, view, date]);
 
   const go = useCallback(
-    (next: string) =>
+    (to: { view?: View; date?: string }) =>
       startMove(() => {
-        setShownDate(next);
-        // Today is the plain address; any other day keeps its date there.
-        router.push(next === today ? "/calendar" : `/calendar?date=${next}`, { scroll: false });
+        const next = { view: to.view ?? at.view, date: to.date ?? at.date };
+        setAt(next);
+        router.push(calendarHref(next, { today, home }), { scroll: false });
       }),
-    [router, setShownDate, today],
+    [at, home, router, setAt, today],
+  );
+  const step = useCallback((by: 1 | -1) => go({ date: shiftView(at.view, at.date, by, today) }), [at, go, today]);
+  const ways: Ways = {
+    onPickDay: (day) => go({ view: "day", date: day }),
+    // Today's month lands on today, so W from there shows this week.
+    onPickMonth: (first) => go({ view: "month", date: today.startsWith(first.slice(0, 7)) ? today : first }),
+    onNext: () => step(1),
+  };
+  // A new event starts at the next half hour when today is on screen, else on the day shown.
+  const { view: shownView, date: shownDate } = at;
+  const create = useCallback(
+    (kind: "meeting" | "deadline") => {
+      const onToday = ownDays(shownView, shownDate, viewDays(shownView, shownDate, CALENDAR_WEEK_START)).includes(today);
+      router.push(newEventWith(meeting, kind, onToday ? { today } : { day: shownDate, timeZone }));
+    },
+    [meeting, router, shownDate, shownView, timeZone, today],
   );
 
   useEffect(() => {
@@ -107,16 +166,20 @@ export function CalendarView({
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       if ((e.target as HTMLElement | null)?.closest?.(TYPING)) return;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      if (key === "t") go(today);
-      else if (key === "j" || key === "ArrowRight") go(shiftWeek(shownDate, 1));
-      else if (key === "k" || key === "ArrowLeft") go(shiftWeek(shownDate, -1));
-      else if (key === "c") router.push(newEventWith(meeting));
+      const other = viewsFor(phone).find((v) => VIEW[v].key === key);
+      if (key === "t") go({ date: today });
+      else if (key === "j" || key === "ArrowRight") step(1);
+      else if (key === "k" || key === "ArrowLeft") step(-1);
+      else if (key === "c") create("meeting");
+      else if (other) {
+        if (other !== at.view) go({ view: other });
+      }
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, meeting, router, shownDate, today]);
+  }, [at.view, create, go, phone, step, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -160,16 +223,17 @@ export function CalendarView({
     });
   };
 
+  const frame = { view: at.view, days, date: at.date, today, timeZone, now };
   const side = (
     <div className="grid gap-5">
       <MiniMonth
-        date={shownDate}
+        date={at.date}
         today={today}
-        shown={days}
+        shown={at.view === "year" ? [] : ownDays(at.view, at.date, days)}
         weekStart={CALENDAR_WEEK_START}
         onPick={(d) => {
           setSheet(false);
-          go(d);
+          go({ date: d });
         }}
       />
       <Suspense fallback={<ListSkeleton />}>
@@ -183,52 +247,59 @@ export function CalendarView({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-line px-4 py-2.5 md:px-6">
         <ProductLogo product="calendar" size={28} />
         <h1 className="mr-2 text-xl font-semibold text-ink max-sm:sr-only">Calendar</h1>
-        <Button variant="secondary" size="sm" onClick={() => go(today)} aria-keyshortcuts="t">
+        <Button variant="secondary" size="sm" onClick={() => go({ date: today })} aria-keyshortcuts="t">
           Today
         </Button>
         <div className="flex">
-          <IconButton label="Previous week" shortcut="K" size="sm" onClick={() => go(shiftWeek(shownDate, -1))}>
+          <IconButton label={`Previous ${VIEW[at.view].step}`} shortcut="K" size="sm" onClick={() => step(-1)}>
             <ChevronLeft />
           </IconButton>
-          <IconButton label="Next week" shortcut="J" size="sm" onClick={() => go(shiftWeek(shownDate, 1))}>
+          <IconButton label={`Next ${VIEW[at.view].step}`} shortcut="J" size="sm" onClick={() => step(1)}>
             <ChevronRight />
           </IconButton>
         </div>
-        <h2 className="min-w-0 truncate text-base font-medium text-ink md:text-lg" aria-live="polite">
-          {weekLabel(days)}
+        <h2 className="min-w-0 truncate text-base font-medium text-ink max-md:order-last max-md:basis-full md:text-lg" aria-live="polite">
+          {viewLabel(at.view, at.date, CALENDAR_WEEK_START)}
         </h2>
-        {moving ? <Spinner aria-label="Loading the week" className="size-4 text-muted" /> : null}
-        <div className="ml-auto md:hidden">
-          <Sheet
-            open={sheet}
-            onOpenChange={setSheet}
-            title="Calendars"
-            width={320}
-            trigger={
-              <IconButton label="Calendars" size="sm">
-                <PanelLeft />
-              </IconButton>
-            }
-          >
-            {sheet ? side : null}
-          </Sheet>
+        {moving ? <Spinner aria-label="Loading" className="size-4 text-muted" /> : null}
+        <div className="ml-auto flex items-center gap-1">
+          <ViewMenu view={at.view} phone={phone} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
+          <div className="md:hidden">
+            <Sheet
+              open={sheet}
+              onOpenChange={setSheet}
+              title="Calendars"
+              width={320}
+              trigger={
+                <IconButton label="Calendars" size="sm">
+                  <PanelLeft />
+                </IconButton>
+              }
+            >
+              {sheet ? side : null}
+            </Sheet>
+          </div>
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
-        <aside className="scroll-quiet hidden w-64 shrink-0 overflow-y-auto border-r border-line px-3 py-3 md:block">{side}</aside>
-        <Suspense fallback={<WeekGrid days={days} today={today} timeZone={timeZone} now={now} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />}>
+        <aside className="scroll-quiet hidden w-64 shrink-0 overflow-y-auto border-r border-line px-3 py-3 md:block">
+          <div className="mb-4">
+            <CreateButton onCreate={create} />
+          </div>
+          {side}
+        </aside>
+        <Suspense fallback={<OnScreen {...frame} {...ways} {...EMPTY} />}>
           <GridFrom
             week={week}
-            days={days}
-            today={today}
-            timeZone={timeZone}
+            {...frame}
+            ways={ways}
             viewerId={viewerId}
-            now={now}
             openEvent={openEvent}
+            openAt={openAt}
             patches={patches}
             taskDone={taskDone}
             onToggleTask={toggleTask}
@@ -238,8 +309,48 @@ export function CalendarView({
           />
         </Suspense>
       </div>
+      <div data-create-floating className="absolute right-4 bottom-4 z-30 md:hidden">
+        <CreateButton floating onCreate={create} />
+      </div>
     </div>
   );
+}
+
+/** The view on screen: which one, its days, and the clock it's drawn by. */
+interface Frame {
+  view: View;
+  days: string[];
+  /** The day the address names. */
+  date: string;
+  today: string;
+  timeZone: string;
+  now: string | null;
+}
+
+/** The ways from one view to another. */
+interface Ways {
+  /** A day's number: opens Day on it. */
+  onPickDay: (day: string) => void;
+  /** A month's name in the year: opens Month on it, from its 1st. */
+  onPickMonth: (first: string) => void;
+  /** Schedule's last line: the next 4 weeks. */
+  onNext: () => void;
+}
+
+/** A view with nothing on it yet: its frame, while its events load or when they can't be read. */
+const EMPTY = { items: null, colorOf: () => "blue" as const, taskColor: "slate" as const, onToggleTask: () => {} };
+
+/** The view itself. Day, 3 days, 4 days and Week are one grid, which keeps its place in the day as they switch. */
+function OnScreen({ view, date, now, onPickDay, onPickMonth, onNext, ...grid }: Frame & Ways & Omit<Parameters<typeof WeekGrid>[0], "days" | "now">) {
+  if (view === "month") return <MonthGrid {...grid} date={date} onPickDay={onPickDay} />;
+  if (view === "year") return <YearView {...grid} date={date} weekStart={CALENDAR_WEEK_START} onPickDay={onPickDay} onPickMonth={onPickMonth} />;
+  if (view === "schedule") return <ScheduleView {...grid} onPickDay={onPickDay} onNext={onNext} />;
+  return <WeekGrid {...grid} now={now} onPickDay={onPickDay} />;
+}
+
+/** The days that are the view's own: a month's without its neighbours'. */
+function ownDays(view: View, date: string, days: string[]): string[] {
+  return view === "month" ? days.filter((d) => d.startsWith(date.slice(0, 7))) : days;
 }
 
 /** The list with the changes still on their way applied, so a tick or a colour shows at once. */
@@ -286,26 +397,23 @@ function ListFrom({ week, patches, actions, meetWith }: { week: Promise<Calendar
 
 function GridFrom({
   week,
-  days,
-  today,
-  timeZone,
+  ways,
   viewerId,
-  now,
   openEvent,
+  openAt,
   patches,
   taskDone,
   onToggleTask,
   meeting,
   onShowDeadlines,
   onRetry,
-}: {
+  ...frame
+}: Frame & {
   week: Promise<CalendarWeek | null>;
-  days: string[];
-  today: string;
-  timeZone: string;
+  ways: Ways;
   viewerId: string;
-  now: string | null;
   openEvent: string | null;
+  openAt: string | null;
   patches: Patch[];
   taskDone: Record<string, boolean>;
   onToggleTask: (task: WeekTask, done: boolean) => void;
@@ -314,6 +422,7 @@ function GridFrom({
   onShowDeadlines: () => void;
   onRetry: () => void;
 }) {
+  const { days, today, timeZone, now } = frame;
   const data = use(week);
   const router = useRouter();
   const { notify } = useShell();
@@ -321,28 +430,40 @@ function GridFrom({
   // The event being made on the grid, and how many have been, so each draft opens a fresh quick create.
   const [draft, setDraft] = useState<{ n: number; draft: Draft } | null>(null);
   const draftBlock = useRef<HTMLDivElement>(null);
+  // What was open belongs to the days it was opened on. Other days may hold the same event, so going back would leave
+  // its card open there, beside nothing, with its keys still working.
+  const place = `${frame.view}:${days[0]}:${days.length}`;
+  const [openedAt, setOpenedAt] = useState(place);
+  if (openedAt !== place) {
+    setOpenedAt(place);
+    setCard(null);
+    setDraft(null);
+  }
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
   const [, startEdit] = useTransition();
-  // The event the address names opens its card once, when its block is on the week (a hidden calendar's isn't).
+  const [question, ask] = useRecurringChoice();
+  // The event the address names opens its card once, when its block is on the week (a hidden calendar's isn't). An
+  // occurrence is named by its series and its key, and is found changed on its own too.
   const opened = useRef<string | null>(null);
+  const named = openEvent && `${openEvent}@${openAt ?? ""}`;
   useEffect(() => {
-    if (!openEvent || opened.current === openEvent || !data || data.days[0] !== days[0]) return;
+    if (!openEvent || !named || opened.current === named || !data || !sameDays(data.days, days)) return;
     // Once the grid has drawn, so the card has its block to open beside.
     const timer = window.setTimeout(() => {
-      const event = data.events.find((e) => e.id === openEvent);
-      const from = document.querySelector<HTMLElement>(`[data-week-grid] [data-event-id="${openEvent}"]`);
+      const event = data.events.find((e) => (openAt ? e.occurrence === openAt && (e.id === openEvent || e.seriesId === openEvent) : e.id === openEvent));
+      const from = event && blockOf(eventKey(event));
       if (!event || !from) return;
-      opened.current = openEvent;
+      opened.current = named;
       setCard({ type: "event", event, from });
     }, 0);
     return () => window.clearTimeout(timer);
   });
-  if (!data) return <Unread days={days} today={today} timeZone={timeZone} now={now} onRetry={onRetry} />;
+  if (!data) return <Unread {...frame} {...ways} onRetry={onRetry} />;
   const calendars = applied(data.calendars, patches);
   const byId = new Map(calendars.map((c) => [c.id, c]));
   const shown = (id: CalendarId) => byId.get(id)?.shown ?? false;
-  // While another week loads, its days draw empty rather than under this week's events.
-  const current = data.days[0] === days[0];
+  // While other days load, they draw empty rather than under the last ones' events.
+  const current = sameDays(data.days, days);
   const items = current
     ? {
         events: patched(
@@ -358,51 +479,83 @@ function GridFrom({
   const open = onScreen(card, items);
   // The organizer changes an event; a deadline's responsible and backup attorneys change it too.
   const mine = (event: WeekEvent) => canChange(event, viewerId);
-  const edit = (event: WeekEvent) => router.push(`/calendar/event/${event.id}`);
+  const edit = (event: WeekEvent) => router.push(editHref(event));
+  /** Undo for a change: the change's own when it says how (one to a series), else the given one, else none. */
+  const undoing = (result: EventResult, own: (() => Promise<boolean>) | null, scoped: boolean) => {
+    const undo: EventUndo | undefined = result.ok ? result.undo : undefined;
+    if (undo) return async () => (await undoEventChange(undo)).ok;
+    return scoped ? null : own;
+  };
+  /** Which events a change to one occurrence of a series is for; {} for an event that doesn't repeat, null on Cancel. */
+  const scopeOf = async (event: WeekEvent, title: string, scopes: Scope[], more: Pick<ScopeQuestion, "warn" | "returnTo"> = {}) => {
+    if (!event.seriesId || !event.occurrence) return {};
+    const scope = await ask({ title, scopes, ...more });
+    return scope ? { scope, at: event.occurrence } : null;
+  };
 
-  // A move draws at once; if the save fails, the event springs back and the toast says why.
+  // A move draws at once; if the save fails, the event springs back and the toast says why. A dropped occurrence of a
+  // series waits where it was dropped while the question asks which events move; Cancel springs it back.
   const move = (event: WeekEvent, to: { startsAt: string; endsAt: string }) => {
     setCard(null);
     startEdit(async () => {
-      patchEvent({ id: event.id, ...to });
+      patchEvent({ id: eventKey(event), ...to });
+      const scoped = await scopeOf(event, "Change repeating event", scopesFor(event), { warn: { following: DROPS_FOLLOWING, all: DROPS_ALL } });
+      if (!scoped) return;
       // Offline or mid-deploy the action throws: that's a failed move too, and the event springs back.
-      const result = await moveEvent(event.id, to).catch(() => ({ ok: false as const, message: "Couldn't move the event. Try again." }));
+      const failed = { ok: false as const, message: "Couldn't move the event. Try again." };
+      const result: EventResult = await (scoped.scope ? moveEvent(event.id, to, scoped) : moveEvent(event.id, to)).catch(() => failed);
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
         return;
       }
       const was = { startsAt: event.startsAt!, endsAt: event.endsAt! };
       const moved = to.startsAt !== was.startsAt;
-      notify(moved ? "Event moved" : "End time changed", {
-        undo: { run: async () => (await moveEvent(event.id, was)).ok, done: moved ? "Move undone" : "Change undone" },
-      });
+      const run = undoing(result, async () => (await moveEvent(event.id, was)).ok, Boolean(scoped.scope));
+      const text = moved ? "Event moved" : "End time changed";
+      if (run) notify(text, { undo: { run, done: moved ? "Move undone" : "Change undone" } });
+      else notify(text);
     });
   };
 
   // A deadline comes with the reason the person gave, which goes to the audit log.
+  // An occurrence of a series asks first which events go; they leave the week at once.
   const remove = (event: WeekEvent, reason?: string) => {
     const deadline = event.kind === "deadline";
+    const key = eventKey(event);
+    const gone = (scope?: Scope): EventPatch => {
+      const series = event.seriesId && scope && scope !== "this" ? { id: event.seriesId, ...(scope === "following" ? { from: event.occurrence! } : {}) } : undefined;
+      return { id: key, gone: true, ...(series ? { series } : {}) };
+    };
+    // The card has closed by the time the question is answered: the keyboard goes to the next event that stays.
+    const returnTo = (scope: Scope | null) => {
+      if (!scope) return blockOf(key);
+      const staying = new Set(patched(items?.events ?? [], [gone(scope)], viewerId).map(eventKey));
+      return blockAfter(key, (k) => staying.has(k));
+    };
     setCard(null);
     startEdit(async () => {
-      patchEvent({ id: event.id, gone: true });
-      const result = await (deadline ? deleteEvent(event.id, reason) : deleteEvent(event.id)).catch(() => ({
-        ok: false as const,
-        message: `Couldn't delete the ${deadline ? "deadline" : "event"}. Try again.`,
-      }));
+      const scoped = await scopeOf(event, "Delete repeating event", scopesFor(event), { returnTo });
+      if (!scoped) return;
+      patchEvent(gone(scoped.scope));
+      const failed = { ok: false as const, message: `Couldn't delete the ${deadline ? "deadline" : "event"}. Try again.` };
+      const result: EventResult = await (scoped.scope ? deleteEvent(event.id, undefined, scoped) : deadline ? deleteEvent(event.id, reason) : deleteEvent(event.id)).catch(
+        () => failed,
+      );
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
         return;
       }
-      notify(deadline ? "Deadline deleted" : "Event deleted", {
-        undo: { run: async () => (await restoreEvent(event.id)).ok, done: deadline ? "Deadline restored" : "Event restored" },
-      });
+      const run = undoing(result, async () => (await restoreEvent(event.id)).ok, Boolean(scoped.scope));
+      const text = deadline ? "Deadline deleted" : "Event deleted";
+      if (run) notify(text, { undo: { run, done: deadline ? "Deadline restored" : "Event restored" } });
+      else notify(text);
     });
   };
 
   // Mark done draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
   const markDone = (event: WeekEvent, done: boolean) => {
     startEdit(async () => {
-      patchEvent({ id: event.id, done: done ? { at: new Date().toISOString(), by: { id: viewerId, name: "you" } } : null });
+      patchEvent({ id: eventKey(event), done: done ? { at: new Date().toISOString(), by: { id: viewerId, name: "you" } } : null });
       const result = await markDeadlineDone(event.id, done).catch(() => ({ ok: false as const, message: "Couldn't save the deadline. Try again." }));
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
@@ -415,21 +568,27 @@ function GridFrom({
   };
   // An answer draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
   // A note goes with the answer as it stands; Undo puts back the answer and note there were.
+  // An answer to an occurrence of a series asks first: this event, or all of them.
   const answer = (event: WeekEvent, response: GuestResponse, note?: string) => {
     const was = { response: event.myResponse ?? "needs_action", note: event.guests.find((g) => g.id === viewerId)?.note ?? null };
     startEdit(async () => {
-      patchEvent({ id: event.id, response, ...(note === undefined ? {} : { note: note || null }) });
-      const result = await (note === undefined ? respond(event.id, response) : respond(event.id, response, note)).catch(() => ({
-        ok: false as const,
-        message: "Couldn't save your answer. Try again.",
-      }));
+      const scoped = await scopeOf(event, "Answer repeating event", ["this", "all"]);
+      if (!scoped) return;
+      const series = scoped.scope === "all" && event.seriesId ? { series: event.seriesId } : {};
+      patchEvent({ id: eventKey(event), response, ...(note === undefined ? {} : { note: note || null }), ...series });
+      const failed = { ok: false as const, message: "Couldn't save your answer. Try again." };
+      const options = scoped.scope ? { scope: scoped.scope as "this" | "all", at: scoped.at } : null;
+      const result: EventResult = await (options ? respond(event.id, response, note, options) : note === undefined ? respond(event.id, response) : respond(event.id, response, note)).catch(
+        () => failed,
+      );
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
         return;
       }
-      notify(note === undefined ? ANSWERED[response] : "Note saved", {
-        undo: { run: async () => (await respond(event.id, was.response, was.note ?? "")).ok, done: note === undefined ? "Answer undone" : "Change undone" },
-      });
+      const run = undoing(result, async () => (await respond(event.id, was.response, was.note ?? "")).ok, Boolean(options));
+      const text = note === undefined ? ANSWERED[response] : "Note saved";
+      if (run) notify(text, { undo: { run, done: note === undefined ? "Answer undone" : "Change undone" } });
+      else notify(text);
     });
   };
   // A deadline can't slip quietly, so a hidden Deadlines calendar says so above the week until it's shown again.
@@ -437,6 +596,10 @@ function GridFrom({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div role="status">
+        {data.cut && current ? (
+          <p className="border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">{frame.view === "year" ? "Too many deadlines to mark them all. Open a month to see its own." : "Too many events to show them all. Deadlines come first. Hide a calendar to see the rest."}
+          </p>
+        ) : null}
         {deadlinesHidden ? (
           <div className="flex items-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">
             <EyeOff aria-hidden className="size-4 shrink-0 text-warn-mark" />
@@ -447,10 +610,9 @@ function GridFrom({
           </div>
         ) : null}
       </div>
-      <WeekGrid
-        days={days}
-        today={today}
-        timeZone={timeZone}
+      <OnScreen
+        {...frame}
+        {...ways}
         now={now ?? data.now}
         items={items}
         colorOf={colorOf}
@@ -488,6 +650,7 @@ function GridFrom({
         onDone={markDone}
         onRespond={answer}
       />
+      {question}
       <QuickCreate
         key={draft?.n ?? 0}
         draft={draft?.draft ?? null}
@@ -507,14 +670,20 @@ function GridFrom({
   );
 }
 
+/** Whether the days read are the days on screen: views that share their first day and their length show the same events. */
+const sameDays = (read: string[], shown: string[]) => read[0] === shown[0] && read.length === shown.length;
+
 /** The week's events with the changes on their way applied. */
 function patched(events: WeekEvent[], edits: EventPatch[], viewerId: string): WeekEvent[] {
   return edits.reduce((list, p) => {
-    if ("gone" in p) return list.filter((e) => e.id !== p.id);
-    if ("done" in p) return list.map((e) => (e.id === p.id && e.deadline ? { ...e, deadline: { ...e.deadline, done: p.done } } : e));
+    if ("gone" in p) {
+      const s = p.series;
+      return list.filter((e) => eventKey(e) !== p.id && !(s && e.seriesId === s.id && (!s.from || (e.occurrence ?? "") >= s.from)));
+    }
+    if ("done" in p) return list.map((e) => (eventKey(e) === p.id && e.deadline ? { ...e, deadline: { ...e.deadline, done: p.done } } : e));
     if ("response" in p) {
       return list.map((e) =>
-        e.id === p.id
+        eventKey(e) === p.id || (p.series && e.seriesId === p.series)
           ? {
               ...e,
               myResponse: p.response,
@@ -523,11 +692,11 @@ function patched(events: WeekEvent[], edits: EventPatch[], viewerId: string): We
           : e,
       );
     }
-    return list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e));
+    return list.map((e) => (eventKey(e) === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e));
   }, events);
 }
 
-/** The full editor for a new event, with Meet with's colleagues as its guests. */
+/** Meet with's colleagues, and whether it was Meet with that showed their calendar. */
 type Meeting = Named & { showed: boolean };
 
 /** Meet with's people as this tab kept them; anything that isn't a list of them reads as no one. */
@@ -545,9 +714,23 @@ function meetingFrom(stored: string): Meeting[] {
   }
 }
 
-function newEventWith(meeting: Named[]): string {
-  const params = new URLSearchParams(meeting.map((m) => ["guest", m.id]));
-  return meeting.length ? `/calendar/event/new?${params}` : "/calendar/event/new";
+/**
+ * The full editor for something new. With today on screen an event leaves its time to the editor (the next half hour)
+ * and a deadline is for today; else they're on the day shown, an event at 9 AM. A deadline has no guests.
+ */
+function newEventWith(meeting: Named[], kind: "meeting" | "deadline", on: { today: string } | { day: string; timeZone: string }): string {
+  const params = new URLSearchParams();
+  if (kind === "deadline") {
+    const day = "today" in on ? on.today : on.day;
+    for (const [k, v] of Object.entries({ kind, allDay: "true", start: day, end: addDays(day, 1) })) params.set(k, v);
+  } else {
+    if ("day" in on) {
+      const { startsAt, endsAt } = timedAt(on.day, 9 * 60, 10 * 60, on.timeZone);
+      for (const [k, v] of Object.entries({ kind, allDay: "false", start: startsAt, end: endsAt })) params.set(k, v);
+    }
+    for (const m of meeting) params.append("guest", m.id);
+  }
+  return params.size ? `/calendar/event/new?${params}` : "/calendar/event/new";
 }
 
 /** The full editor for a new event, filled in with what quick create had. */
@@ -569,20 +752,20 @@ export function newEventHref(f: QuickFields): string {
 function onScreen(card: CardTarget | null, items: { events: WeekEvent[]; busy: BusyBlock[] } | null): CardTarget | null {
   if (!card || !items) return null;
   if (card.type === "event") {
-    const event = items.events.find((e) => e.id === card.event.id);
+    const event = items.events.find((e) => eventKey(e) === eventKey(card.event));
     return event ? (event === card.event ? card : { ...card, event }) : null;
   }
   const busy = items.busy.find((b) => b.key === card.busy.key);
   return busy ? (busy === card.busy ? card : { ...card, busy }) : null;
 }
 
-/** The week couldn't be read: its frame, and a way to try again. */
-function Unread({ days, today, timeZone, now, onRetry }: { days: string[]; today: string; timeZone: string; now: string | null; onRetry: () => void }) {
+/** The calendar couldn't be read: the view's frame, and a way to try again. */
+function Unread({ onRetry, ...frame }: Frame & Ways & { onRetry: () => void }) {
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
-      <WeekGrid days={days} today={today} timeZone={timeZone} now={now} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />
+      <OnScreen {...frame} {...EMPTY} />
       <div role="alert" className="absolute inset-x-0 top-28 mx-auto flex w-fit items-center gap-3 surface-menu px-4 py-2.5 text-sm text-ink">
-        Couldn&apos;t load this week.
+        Couldn&apos;t load the calendar.
         <Button variant="secondary" size="sm" onClick={onRetry}>
           Try again
         </Button>

@@ -1,13 +1,17 @@
 "use client";
 
 import {
+  accessText,
   ago,
+  approvalText,
   EVENT_LABELS,
   FIELD_INFO,
   fieldsIn,
+  inPersonText,
   missingVariables,
   variablesIn,
   type PMDoc,
+  reassignedText,
   RECIPIENT_COLORS,
   RECIPIENT_ROLE_LABELS,
   RECIPIENT_STATUS_LABELS,
@@ -18,7 +22,7 @@ import {
 } from "@spector/core/agreements";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
-import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, Link2, PenLine, Plus, Send, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, CloudOff, Link2, PenLine, Plus, Send, TriangleAlert, UserPen, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -30,6 +34,10 @@ import { Badge, Button, Callout, Field, IconButton, Input, Segmented, Select, Sk
 import { AgreementBody, type BodyValue } from "./agreement-body";
 import { AgreementMenu } from "./agreement-menu";
 import { SAVE_LABEL, useBodySaves, type BodySaveStatus } from "./body-saves";
+import { AccessCode, canRemoveAccessCode, canSetAccessCode } from "./access-code";
+import { ApprovalBanner, approvalHold, AskApproval, canAskApproval, useApprovalAfterSaves } from "./approval";
+import { canChangeRecipient, ChangeRecipient } from "./change-recipient";
+import { canSignInPerson, SignInPerson } from "./in-person";
 import { partiesOf, roleName } from "./parties";
 import { HandledNote, MessageActions } from "./outbox";
 import { RecipientDot } from "./recipients";
@@ -70,12 +78,13 @@ export function AgreementView({
   const [editor, setEditor] = useState<Editor | null>(null);
   const [mode, setMode] = useState<Mode>("edit");
   const saves = useBodySaves(saved.id, saved.body_version);
+  const approval = useApprovalAfterSaves(saved.id, saved.approval, draft, saves.status);
   const a = useMemo<AgreementDetail>(
     () =>
       draft
-        ? { ...saved, content: doc, fields: fieldsIn(doc), missing: missingVariables(doc, saved.variables), usedVariables: variablesIn(doc) }
+        ? { ...saved, approval, content: doc, fields: fieldsIn(doc), missing: missingVariables(doc, saved.variables), usedVariables: variablesIn(doc) }
         : saved,
-    [draft, saved, doc],
+    [draft, saved, doc, approval],
   );
   const [panel, setPanel] = useState<Panel>(!draft ? "recipients" : saved.missing.length > 0 ? "variables" : "fields");
   const roleLabels = useMemo(() => Object.fromEntries(a.fields.map((f) => [f.role, roleName(f.role)])), [a.fields]);
@@ -128,8 +137,11 @@ export function AgreementView({
         <StatusPill status={a.status} />
         {draft ? <SaveState status={saves.status} /> : null}
         <div className="ml-auto flex items-center gap-2">
+          {draft && canAskApproval(a) && a.approval.status === null ? (
+            <AskApproval agreementId={a.id} approvers={a.approvers} />
+          ) : null}
           {draft ? (
-            a.canSend ? (
+            a.canSend && !approvalHold(a.approval) ? (
               <Button
                 variant="primary"
                 onClick={async () => {
@@ -142,7 +154,9 @@ export function AgreementView({
                 Send
               </Button>
             ) : (
-              <Tip label="Only a lawyer sends agreements.">
+              <Tip
+                label={a.canSend ? approvalHold(a.approval)! : "Only a lawyer sends agreements."}
+              >
                 <span>
                   <Button variant="primary" disabled>
                     <Send aria-hidden />
@@ -203,6 +217,11 @@ export function AgreementView({
               </Callout>
             </div>
           ) : null}
+          {draft && a.approval.status !== null ? (
+            <div className="mx-auto mb-3 max-w-[816px]">
+              <ApprovalBanner agreement={a} timeZone={timeZone} />
+            </div>
+          ) : null}
           <article
             aria-label={a.title}
             className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px]"
@@ -219,6 +238,7 @@ export function AgreementView({
                       change(next);
                     }}
                     onReady={setEditor}
+                    startsBlank
                   />
                 </div>
                 {mode === "preview" ? (
@@ -415,11 +435,13 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
           : a.sent_at
             ? `Sent ${stampText(a.sent_at, timeZone)}.`
             : null}{" "}
-        {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at)}.` : null}{" "}
+        {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at, new Date(), timeZone)}.` : null}{" "}
         {a.status === "completed"
           ? "It's signed: duplicate it to make changes."
           : a.canSend
-            ? "To change it, revert it to a draft (More)."
+            ? a.status === "sent" || a.status === "viewed"
+              ? "To change who signs, use Change in Recipients; to change the text, revert it to a draft (More)."
+              : "To change it, revert it to a draft (More)."
             : "A sent agreement can't be edited."}
         {a.status === "voided" && a.voided_at ? (
           <span className="mt-2 block text-ink-2">
@@ -465,6 +487,8 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
   const { notify } = useShell();
   const draft = a.status === "draft";
   const [adding, setAdding] = useState(false);
+  // The recipient whose Change form is open, on an agreement out for signature.
+  const [changing, setChanging] = useState<string | null>(null);
   const fieldsFor = (roleKey: string | null) => a.fields.filter((f) => f.role === roleKey);
   const unassigned = [...new Set(a.fields.map((f) => f.role))].filter((role) => !a.recipients.some((r) => r.role_key === role));
   // A recipient's newest signing link, while they still have something to do with it.
@@ -531,6 +555,9 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
                   {!draft && r.completed_at && (r.status === "signed" || r.status === "approved") ? ` ${stampText(r.completed_at, timeZone)}` : ""}
                 </p>
                 {r.decline_reason ? <p className="mt-1 text-xs text-ink-2">“{r.decline_reason}”</p> : null}
+                {r.access_code || (!r.in_app && r.role !== "cc") ? (
+                  <AccessCode agreementId={a.id} recipient={r} editable={canSetAccessCode(a, r)} removable={r.access_code && canRemoveAccessCode(a)} />
+                ) : null}
                 {r.in_app && draft ? <p className="mt-1 text-xs text-muted">Signs in Spector</p> : null}
                 {!draft && r.in_app && r.turn ? (
                   // Someone at the firm, whose turn it is: nothing to pass on. Their own turn is a button; anyone
@@ -544,11 +571,24 @@ function Recipients({ agreement: a, timeZone }: { agreement: AgreementDetail; ti
                   </div>
                 ) : !r.in_app && link(r.id) ? (
                   <div className="mt-2 flex flex-col gap-1.5">
-                    <MessageActions message={link(r.id)!} size="xs" />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <MessageActions message={link(r.id)!} size="xs" />
+                      {canSignInPerson(a, r) ? <SignInPerson agreementId={a.id} recipient={r} /> : null}
+                    </div>
                     <HandledNote message={link(r.id)!} timeZone={timeZone} />
                   </div>
+                ) : canSignInPerson(a, r) ? (
+                  <div className="mt-2">
+                    <SignInPerson agreementId={a.id} recipient={r} />
+                  </div>
                 ) : null}
+                {changing === r.id ? <ChangeRecipient agreementId={a.id} recipient={r} onDone={() => setChanging(null)} /> : null}
               </div>
+              {!draft && a.canSend && canChangeRecipient(a, r) && changing !== r.id ? (
+                <IconButton label={`Change ${r.name}`} variant="ghost" size="sm" className="shrink-0" onClick={() => setChanging(r.id)}>
+                  <UserPen aria-hidden />
+                </IconButton>
+              ) : null}
               {draft ? (
                 <div className="flex shrink-0 items-center">
                   {a.signing_order && a.recipients.length > 1 ? (
@@ -774,6 +814,10 @@ function History({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZ
               {e.details.auto ? ", as they came due" : ""}
             </p>
           ) : null}
+          {e.kind === "reassigned" && reassignedText(e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{reassignedText(e.details)}</p> : null}
+          {inPersonText(e.kind, e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{inPersonText(e.kind, e.details)}</p> : null}
+          {accessText(e.kind, e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{accessText(e.kind, e.details)}</p> : null}
+          {approvalText(e.kind, e.details) ? <p className="mt-1 text-xs break-words text-ink-2">{approvalText(e.kind, e.details)}</p> : null}
           {e.kind === "reverted" && typeof e.details.signatures_cleared === "number" && e.details.signatures_cleared > 0 ? (
             <p className="mt-1 text-xs text-ink-2">
               {e.details.signatures_cleared === 1 ? "1 signature cleared" : `${e.details.signatures_cleared} signatures cleared`}

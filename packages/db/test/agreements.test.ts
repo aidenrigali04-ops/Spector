@@ -1,3 +1,4 @@
+import { fieldsIn, markupToDoc } from "@spector/core/agreements";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Queryable } from "../src/types";
 import { asAnon, createTestDb, createUser, ON_REAL_POSTGRES, testSpectorDb, type TestPg } from "./harness";
@@ -135,6 +136,16 @@ describe("starter templates", () => {
       ),
     );
     expect(write.code).toBe("42501");
+  });
+
+  it.skipIf(ON_REAL_POSTGRES)("has the client tick what they acknowledge: a consent or a receipt is never a box to leave empty", async () => {
+    const texts = await db.query<{ name: string; body: string }>(
+      `select name, body from public.agreement_templates where source = 'spector' and body like '%[[checkbox%'
+       union all select title, body from public.agreement_clauses where source = 'spector' and body like '%[[checkbox%'`,
+    );
+    const boxes = texts.rows.flatMap((t) => fieldsIn(markupToDoc(t.body)).filter((f) => f.kind === "checkbox").map((f) => [t.name, f.label, f.required]));
+    expect(boxes).toHaveLength(3);
+    expect(boxes.filter(([, , required]) => !required)).toEqual([]);
   });
 
   it("each starter names its roles and carries a body with fields for them", async () => {

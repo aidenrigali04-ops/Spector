@@ -5,6 +5,8 @@ import type {
   PMDoc,
   RecipientRole,
   RecipientStatus,
+  SignatureMethod,
+  SignatureStyle,
   SigningValues,
   VariableValues,
 } from "@spector/core/agreements";
@@ -34,8 +36,10 @@ export interface SignedValue {
   recipient_id: string;
   kind: FieldKind;
   value: string | null;
-  method: "typed" | "drawn" | null;
+  method: SignatureMethod | null;
   image: string | null;
+  /** A typed signature's hand; null for one made before there was a choice (script). */
+  style: SignatureStyle | null;
   at: string;
 }
 
@@ -69,6 +73,8 @@ export interface SigningView {
   };
   recipients: SigningRecipient[];
   values: SignedValue[];
+  /** Opened on the firm's device for someone signing in person: who is hosting, and until when it opens. */
+  host: { name: string; expires_at: string } | null;
 }
 
 /** Who's at the other end, for the trail: their address and browser, as the request says them. */
@@ -87,16 +93,82 @@ async function asServer<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
   return db.asServer(fn);
 }
 
-/** The agreement a link opens, or null when the link isn't one. An open agreement past its date expires here. */
-export async function signingView(token: string): Promise<SigningView | null> {
+/**
+ * As the server, for one browser holding a link: its access-code key (from the link's cookie, when it entered the
+ * code) is set for the transaction, where the database's link check reads it.
+ */
+function asLink<T>(key: string | null, fn: (q: Queryable) => Promise<T>): Promise<T> {
+  return asServer(async (q) => {
+    await q.query("select set_config('spector.access_key', $1, true)", [key && TOKEN.test(key) ? key : ""]);
+    return fn(q);
+  });
+}
+
+const hintOf = (err: unknown) => (err as { hint?: unknown } | null)?.hint;
+
+/**
+ * The agreement a link opens, or null when the link isn't one, or asks for an access code this browser hasn't
+ * entered (signingLock says which). An open agreement past its date expires here.
+ */
+export async function signingView(token: string, key: string | null = null): Promise<SigningView | null> {
   if (!isSigningToken(token)) return null;
-  return asServer<SigningView | null>((q) => call<SigningView | null>(q, "public.agreement_for_signing($1)", [token]));
+  try {
+    return await asLink<SigningView | null>(key, async (q) => {
+      const view = await call<Omit<SigningView, "host"> | null>(q, "public.agreement_for_signing($1)", [token]);
+      if (!view) return null;
+      const host = await call<{ host: string; expires_at: string } | null>(q, "public.agreement_signing_host($1)", [token]);
+      return { ...view, host: host ? { name: host.host, expires_at: host.expires_at } : null };
+    });
+  } catch (err) {
+    if (hintOf(err) === "signing_locked") return null;
+    throw err;
+  }
+}
+
+/** What the access-code page may show before the code is entered; null for a link without a code. */
+export interface SigningLock {
+  firm: string;
+  /** The recipient's first name. */
+  name: string;
+  /** Locked after five wrong tries, until then, and how many minutes that is (rounded up); null when it isn't. */
+  locked_until: string | null;
+  minutes_left: number | null;
+  tries_left: number;
+}
+
+export async function signingLock(token: string): Promise<SigningLock | null> {
+  if (!isSigningToken(token)) return null;
+  return asServer((q) => call<SigningLock | null>(q, "public.agreement_signing_lock($1)", [token]));
+}
+
+export type UnlockResult =
+  | { ok: true; key: string; expires_at: string }
+  | { ok: false; reason: "wrong"; tries_left: number }
+  | { ok: false; reason: "locked"; locked_until: string; minutes_left: number }
+  | { ok: false; reason: "not_found" };
+
+/** Tries a code for a link: right, a key for this browser; wrong, the tries left; too many, locked for a while. */
+export async function unlockSigning(token: string, code: string, visitor: Visitor): Promise<UnlockResult> {
+  if (!isSigningToken(token)) return { ok: false, reason: "not_found" };
+  return asServer((q) =>
+    call<UnlockResult>(q, "public.agreement_signing_unlock($1, $2, $3, $4)", [token, code.slice(0, 40), visitor.ip, visitor.userAgent]),
+  );
+}
+
+/**
+ * Whether a link is (or was) a sitting to sign in person, and whose: so a sitting whose two hours are up can say
+ * so, and send its host back to the agreement, instead of reading as a broken link.
+ */
+export async function signingHost(token: string): Promise<{ name: string; agreementId: string } | null> {
+  if (!isSigningToken(token)) return null;
+  const host = await asServer((q) => call<{ host: string; agreement_id: string } | null>(q, "public.agreement_signing_host($1)", [token]));
+  return host ? { name: host.host, agreementId: host.agreement_id } : null;
 }
 
 /** The signer opened their link: they (and the agreement) are viewed, and the trail says so. */
-export async function signingOpened(token: string, visitor: Visitor): Promise<void> {
+export async function signingOpened(token: string, visitor: Visitor, key: string | null = null): Promise<void> {
   if (!isSigningToken(token)) return;
-  await asServer<void>(async (q) => {
+  await asLink<void>(key, async (q) => {
     await q.query("select public.agreement_signing_viewed($1, $2, $3)", [token, visitor.ip, visitor.userAgent]);
   });
 }
@@ -110,6 +182,7 @@ export type SigningRefusal =
   | "incomplete"
   | "invalid"
   | "reason"
+  | "locked"
   | "failed";
 
 export type SigningResult<T> = { ok: true; data: T } | { ok: false; error: SigningRefusal; message: string };
@@ -123,6 +196,7 @@ const HINTS: Record<string, SigningRefusal> = {
   signing_incomplete: "incomplete",
   signing_invalid: "invalid",
   signing_reason: "reason",
+  signing_locked: "locked",
 };
 
 /** A refusal from the signing functions, in the words they give it; anything else is a failure to try again. */
@@ -143,10 +217,11 @@ export async function signAgreement(
   values: SigningValues,
   consent: boolean,
   visitor: Visitor,
+  key: string | null = null,
 ): Promise<SigningResult<{ status: AgreementStatus; opened: number }>> {
   if (!isSigningToken(token)) return { ok: false, error: "not_found", message: "This signing link isn't valid." };
   try {
-    const data = await asServer<{ status: AgreementStatus; opened: number }>((q) =>
+    const data = await asLink<{ status: AgreementStatus; opened: number }>(key, (q) =>
       call(q, "public.agreement_sign($1, $2::jsonb, $3, $4, $5)", [token, JSON.stringify(values), consent, visitor.ip, visitor.userAgent]),
     );
     return { ok: true, data };
@@ -156,10 +231,10 @@ export async function signAgreement(
 }
 
 /** The signer declines, saying why: the agreement is declined for everyone. */
-export async function declineAgreement(token: string, reason: string, visitor: Visitor): Promise<SigningResult<null>> {
+export async function declineAgreement(token: string, reason: string, visitor: Visitor, key: string | null = null): Promise<SigningResult<null>> {
   if (!isSigningToken(token)) return { ok: false, error: "not_found", message: "This signing link isn't valid." };
   try {
-    await asServer<void>(async (q) => {
+    await asLink<void>(key, async (q) => {
       await q.query("select public.agreement_decline($1, $2, $3, $4)", [token, reason, visitor.ip, visitor.userAgent]);
     });
     return { ok: true, data: null };

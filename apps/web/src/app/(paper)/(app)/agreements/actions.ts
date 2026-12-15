@@ -4,11 +4,13 @@ import { AGREEMENT_ACTIONS, CLAUSE_CATEGORIES, MAX_BODY_BYTES, type AgreementAct
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import {
+  approvalStateOn,
   clientForAgreementOn,
   listAgreementTemplatesOn,
   markOutboxHandledOn,
   saveAgreementBodyOn,
   type AgreementTemplate,
+  type ApprovalState,
   type ClientForAgreement,
 } from "@/server/agreements/queries";
 import { createClauseOn, duplicateClauseOn, listClausesOn, saveTemplateBodyOn, updateClauseOn, type Clause } from "@/server/agreements/library";
@@ -44,6 +46,19 @@ export async function templatesForNewAgreement(): Promise<AgreementTemplate[] | 
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't read the templates for a new agreement", err);
+    return null;
+  }
+}
+
+/**
+ * Where a draft's approval stands now: the page asks after its text is saved (which doesn't refresh it), so it
+ * never says "ready to send" about a version nobody approved. Null when it can't be read.
+ */
+export async function approvalStateFor(agreementId: string): Promise<ApprovalState | null> {
+  try {
+    return await asViewer((q, viewer) => approvalStateOn(q, viewer, agreementId));
+  } catch (err) {
+    unstable_rethrow(err);
     return null;
   }
 }

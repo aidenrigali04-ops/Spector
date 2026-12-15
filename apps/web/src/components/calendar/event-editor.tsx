@@ -15,16 +15,30 @@ import {
 import { Building2, CircleAlert, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { createEvent, deadlineMoves, deleteEvent, findTime, restoreEvent, updateEvent, type TriggerMoveOption } from "@/app/(paper)/(app)/calendar/actions";
+import {
+  createEvent,
+  deadlineMoves,
+  deleteEvent,
+  findTime,
+  restoreEvent,
+  undoEventChange,
+  updateEvent,
+  type EventResult,
+  type Scope,
+  type TriggerMoveOption,
+} from "@/app/(paper)/(app)/calendar/actions";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, Callout, Checkbox, Dialog, Field, IconButton, Input, Select, TabPanel, Tabs, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { DeleteDeadline } from "./delete-deadline";
 import { FindATime } from "./find-a-time";
-import { countHint, formOf, inputOf, returnDay, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
+import { countHint, formOf, inputOf, returnDay, ruleChanged, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
 import { GuestsField } from "./guests-field";
 import { KIND } from "./kinds";
+import { returnHref, useLastView } from "./last-view";
 import { MatterField } from "./matter-field";
+import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice } from "./recurring-choice";
+import { RepeatField } from "./repeat-field";
 import { TriggerReview } from "./trigger-review";
 import { zoneOptions } from "./zones";
 
@@ -39,7 +53,14 @@ import { zoneOptions } from "./zones";
  *
  * Guests (Slice 4a) are firm members picked by name; a warning under them says who is outside working hours or out
  * of office. Deadlines and out of office take no guests; an out of office declines new invitations, with its message.
+ *
+ * Repeat (Slice 4b) sits under the time for the kinds that repeat. Saving or deleting one occurrence of a series asks
+ * which events it's for: this one, this and following, or all; a new rule can't be for one event alone.
  */
+
+/** The kinds that repeat: a deadline is one date, and an out of office one span. */
+const REPEATS = new Set<EventKind>(["meeting", "hearing", "deposition", "consultation"]);
+
 
 const VISIBILITY = [
   { value: "default", label: "Default visibility", hint: "Colleagues who can see its matter see it" },
@@ -82,6 +103,7 @@ export function EventEditor({
   const [askingWhy, setAskingWhy] = useState(false);
   const [review, setReview] = useState<{ value: EventInput; moves: TriggerMoveOption[] } | null>(null);
   const [tab, setTab] = useState<"details" | "find">("details");
+  const [question, ask] = useRecurringChoice();
   const root = useRef<HTMLFormElement>(null);
   const titleNote = useId();
   const whenNote = useId();
@@ -96,7 +118,9 @@ export function EventEditor({
   // brings them here); its times and kind don't.
   const [pristine] = useState(() => (event.id ? initial : { ...initial, title: "", location: "", matter: null }));
   const dirty = !readOnly && JSON.stringify(form) !== JSON.stringify(pristine);
-  const back = `/calendar?date=${returnDay(event, timeZone)}`;
+  // Back to the view it was opened from.
+  const [last] = useLastView(viewerId ?? "");
+  const back = returnHref(last, returnDay(event, timeZone));
   const at = problem ? (problem.field ? (AT[problem.field] ?? problem.field) : "form") : null;
   const note = (field: string) => (at === field ? problem!.message : undefined);
   const set = (patch: Partial<EventForm>) => {
@@ -178,12 +202,34 @@ export function EventEditor({
     return commit(parsed.value);
   };
 
+  /**
+   * One occurrence of a series is changed or deleted for the events the person picks; null when they cancel. A single
+   * choice goes ahead without asking, unless it loses something the dialog has to say first.
+   */
+  const occurrenceScope = async (title: string, scopes: Scope[], warn: Partial<Record<Scope, string>>) => {
+    if (!event.seriesId || !event.occurrence) return {};
+    const only = scopes.length === 1 ? scopes[0]! : null;
+    const scope = only && !warn[only] ? only : await ask({ title, scopes, warn });
+    return scope ? { scope, at: event.occurrence } : null;
+  };
+
   /** Saves the event, and with it the other deadlines on its trigger the person chose to move. */
   const commit = async (value: EventInput, move?: string[]) => {
+    const was = inputOf(initial);
+    const retimed = (["allDay", "startsAt", "endsAt", "startDate", "endDate", "timeZone"] as const).some((k) => value[k] !== was[k]);
+    // A rule the person changed is for the series, from this occurrence or from its start; so is one taken away. One
+    // that only followed a new day still lets this occurrence move on its own.
+    const newRule = ruleChanged(initial, form);
+    const scoped = await occurrenceScope("Change repeating event", scopesFor(event).filter((s) => !newRule || s !== "this"), {
+      following: DROPS_FOLLOWING,
+      ...(retimed || value.recurrence !== was.recurrence ? { all: DROPS_ALL } : {}),
+    });
+    if (!scoped) return;
     setSaving(true);
     const what = value.kind === "deadline" ? "deadline" : "event";
+    const options = { ...(move ? { move } : {}), ...scoped };
     // Offline or mid-deploy the action throws: the edits stay, and Save can try again.
-    const result = await (event.id ? (move ? updateEvent(event.id, value, { move }) : updateEvent(event.id, value)) : createEvent(value)).catch(() => ({
+    const result = await (event.id ? (Object.keys(options).length ? updateEvent(event.id, value, options) : updateEvent(event.id, value)) : createEvent(value)).catch(() => ({
       ok: false as const,
       message: `Couldn't save the ${what}. Try again.`,
     }));
@@ -191,25 +237,28 @@ export function EventEditor({
     setReview(null);
     if (!result.ok) return setProblem(result);
     notify(move?.length ? `Deadline saved, and ${move.length} more moved` : value.kind === "deadline" ? "Deadline saved" : "Event saved");
-    router.replace(`/calendar?date=${returnDay(value, timeZone)}`);
+    router.replace(returnHref(last, returnDay(value, timeZone)));
   };
 
   /** A deadline comes with the reason the person gave, which goes to the audit log. */
   const remove = async (reason?: string) => {
     if (!event.id || saving) return;
     const id = event.id;
+    const scoped = await occurrenceScope("Delete repeating event", scopesFor(event), {});
+    if (!scoped) return;
     setSaving(true);
-    const result = await (reason === undefined ? deleteEvent(id) : deleteEvent(id, reason)).catch(() => ({
-      ok: false as const,
-      message: `Couldn't delete the ${noun}. Try again.`,
-    }));
+    const failed = { ok: false as const, message: `Couldn't delete the ${noun}. Try again.` };
+    const result: EventResult = await (scoped.scope ? deleteEvent(id, undefined, scoped) : reason === undefined ? deleteEvent(id) : deleteEvent(id, reason)).catch(() => failed);
     setSaving(false);
     setAskingWhy(false);
     if (!result.ok) return setProblem({ message: result.message });
     const deadline = noun === "deadline";
-    notify(deadline ? "Deadline deleted" : "Event deleted", {
-      undo: { run: async () => (await restoreEvent(id)).ok, done: deadline ? "Deadline restored" : "Event restored" },
-    });
+    // A change to a series says how to undo it, when it can be undone exactly; one that made a new series can't.
+    const undo = result.undo;
+    const run = undo ? async () => (await undoEventChange(undo)).ok : scoped.scope ? null : async () => (await restoreEvent(id)).ok;
+    const text = deadline ? "Deadline deleted" : "Event deleted";
+    if (run) notify(text, { undo: { run, done: deadline ? "Deadline restored" : "Event restored" } });
+    else notify(text);
     router.replace(back);
   };
 
@@ -264,6 +313,21 @@ export function EventEditor({
       </div>
 
       <When form={form} set={set} setForm={setForm} invalid={at === "when"} noteId={whenNote} note={note("when")} allDayId={allDayId} />
+      {REPEATS.has(form.kind) ? (
+        <Field label="Repeat" error={note("recurrence")}>
+          {({ id, describedBy, invalid }) => (
+            <RepeatField
+              id={id}
+              aria-describedby={describedBy}
+              invalid={invalid}
+              disabled={readOnly}
+              value={form.recurrence}
+              startDay={form.startDay}
+              onChange={(recurrence) => set({ recurrence })}
+            />
+          )}
+        </Field>
+      ) : null}
       {isDeadline && countHint(form) ? (
         <p data-count-hint className="-mt-3 text-sm text-ink-2">
           {countHint(form)}
@@ -498,6 +562,7 @@ export function EventEditor({
           </>
         }
       />
+      {question}
     </form>
   );
 }

@@ -26,14 +26,21 @@ vi.mock("@/lib/member", async (importActual) => {
   };
 });
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+// The browser's cookies, as the signing page's actions read and write them.
+const jar = new Map<string, { value: string; path?: string; httpOnly?: boolean; expires?: Date }>();
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "203.0.113.5, 10.0.0.1", "user-agent": "Vitest browser" }),
+  cookies: async () => ({
+    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)!.value } : undefined),
+    set: (name: string, value: string, opts: { path?: string; httpOnly?: boolean; expires?: Date }) => jar.set(name, { value, ...opts }),
+  }),
 }));
 
 const { runAgreementAction } = await import("./run");
 const { agreementAction, markOutboxHandled } = await import("@/app/(paper)/(app)/agreements/actions");
-const { declineSigning, finishSigning, signingPageOpened } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
-const { signingView } = await import("./signing");
+const { declineSigning, enterAccessCode, finishSigning, signingPageOpened } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
+const { signingHost, signingLock, signingView } = await import("./signing");
+const { accessCookieName } = await import("./access-cookie");
 
 const ENGAGEMENT = "a9ee0000-0000-4000-8000-000000000001";
 const { dana, sam, priya } = SEED.people;
@@ -70,7 +77,7 @@ type Detail = {
   recipients: { id: string; name: string; status: string; decline_reason: string | null }[];
   outbox: { id: string; kind: string; to_name: string; link_path: string | null; handled_how: string | null }[];
   values: { field_id: string; kind: string; value: string | null; method: string | null }[];
-  events: { kind: string; ip: string | null; actor_label: string | null }[];
+  events: { kind: string; ip: string | null; actor_label: string | null; details: Record<string, unknown> }[];
 };
 
 const detail = async (id: string) => ((await runAgreementAction("get_agreement", { agreement_id: id })) as { data: Detail }).data;
@@ -235,6 +242,32 @@ describe("signing", () => {
     expect(await finishSigning(marcus, {}, true)).toMatchObject({ ok: false, error: "closed" });
   });
 
+  it("keeps a typed signature's hand and an uploaded picture as signed, and refuses a hand it doesn't offer", async () => {
+    const id = await readyDraft({ ordered: false });
+    await agreementAction("send_agreement", { agreement_id: id });
+    const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const requests = (await detail(id)).outbox.filter((m) => m.kind === "request");
+    const signers = await Promise.all(requests.map(async (m) => ({ token: tokenOf(m.link_path), view: (await signingView(tokenOf(m.link_path)))! })));
+    const withSignature = (view: (typeof signers)[number]["view"], signature: object) => {
+      const values: Record<string, unknown> = fill(view.agreement.content, view.me.role_key!);
+      for (const f of fieldsToFill(fieldsIn(view.agreement.content), view.me.role_key)) if (f.kind === "signature") values[f.id] = signature;
+      return values;
+    };
+    const [first, second] = signers;
+    expect(await finishSigning(first!.token, withSignature(first!.view, { method: "typed", text: "Marcus Hale", style: "gothic" }), true)).toMatchObject({
+      ok: false,
+      error: "invalid",
+    });
+    expect(await finishSigning(first!.token, withSignature(first!.view, { method: "typed", text: "Marcus Hale", style: "casual" }), true)).toMatchObject({ ok: true });
+    expect(await finishSigning(second!.token, withSignature(second!.view, { method: "uploaded", text: "Sam Reyes", image: PNG }), true)).toMatchObject({ ok: true });
+    as("sam");
+    const signatures = (await detail(id)).values.filter((v) => v.kind === "signature");
+    expect(signatures.map((v) => [v.method, (v as { style?: string | null }).style ?? null]).sort()).toEqual([
+      ["typed", "casual"],
+      ["uploaded", null],
+    ]);
+  }, 30_000);
+
   it("opens nothing for a link that isn't one, and opens a seeded open agreement's", async () => {
     expect(await signingView("0".repeat(64))).toBeNull();
     expect(await signingView("not-a-token")).toBeNull();
@@ -307,6 +340,126 @@ describe("after sending", () => {
       ["Marcus Hale", "pending"],
       ["Sam Reyes", "pending"],
     ]);
+  }, 30_000);
+
+  it("a lawyer changes who signs without a revert (the chat only proposes it): the old link closes, the new one waits", async () => {
+    const id = await readyDraft();
+    await agreementAction("send_agreement", { agreement_id: id, remind_every_days: null });
+    const before = await detail(id);
+    const marcus = before.recipients.find((r) => r.name === "Marcus Hale")!;
+    const oldLink = before.outbox.find((m) => m.kind === "request" && m.to_name === "Marcus Hale")!.link_path;
+    const input = { agreement_id: id, recipient_id: marcus.id, name: "Nora Hale", email: "nora@bellhaven.example", reason: "Marcus is away" };
+    expect(await runAgreementAction("change_agreement_recipient", input, "chat")).toMatchObject({ ok: false, error: "approval_required" });
+    as("priya");
+    expect(await agreementAction("change_agreement_recipient", input)).toMatchObject({ ok: false, error: "forbidden" });
+
+    as("sam");
+    expect(await agreementAction("change_agreement_recipient", input)).toEqual({
+      ok: true,
+      data: { recipient_id: marcus.id, link: "new", in_app: false },
+    });
+    const after = await detail(id);
+    expect(after.recipients.find((r) => r.id === marcus.id)).toMatchObject({ name: "Nora Hale", status: "sent" });
+    const nora = after.outbox.find((m) => m.kind === "request" && m.to_name === "Nora Hale")!;
+    expect(nora.handled_how).toBeNull();
+    expect(await signingView(tokenOf(oldLink))).toBeNull();
+    expect(await signingView(tokenOf(nora.link_path))).toMatchObject({ me: { name: "Nora Hale" } });
+    expect(after.events.at(-1)).toMatchObject({ kind: "reassigned" });
+    // Sam's own place can't take someone already on it.
+    const sam = after.recipients.find((r) => r.name !== "Nora Hale")!;
+    expect(await agreementAction("change_agreement_recipient", { ...input, recipient_id: sam.id })).toMatchObject({
+      ok: false,
+      error: "duplicate",
+      message: "nora@bellhaven.example is already on this agreement.",
+    });
+  }, 30_000);
+
+  it("a lawyer opens it for a client signing in person (the chat only proposes it): the page says who hosts, the trail says in person", async () => {
+    const id = await readyDraft();
+    await agreementAction("send_agreement", { agreement_id: id, remind_every_days: null });
+    const before = await detail(id);
+    const marcus = before.recipients.find((r) => r.name === "Marcus Hale")!;
+    const samOn = before.recipients.find((r) => r.name === "Sam Reyes")!;
+    const input = { agreement_id: id, recipient_id: marcus.id };
+    expect(await runAgreementAction("start_in_person_signing", input, "chat")).toMatchObject({ ok: false, error: "approval_required" });
+    as("priya");
+    expect(await agreementAction("start_in_person_signing", input)).toMatchObject({ ok: false, error: "forbidden" });
+    as("sam");
+    // Sam is at the firm: he signs from his own account.
+    expect(await agreementAction("start_in_person_signing", { ...input, recipient_id: samOn.id })).toMatchObject({
+      ok: false,
+      error: "conflict",
+      message: "Sam Reyes is at the firm: they sign from their own account.",
+    });
+
+    const started = await agreementAction("start_in_person_signing", input);
+    expect(started).toMatchObject({ ok: true, data: { recipient_id: marcus.id } });
+    const token = tokenOf((started as { data: { path: string } }).data.path);
+    const view = (await signingView(token))!;
+    expect(view).toMatchObject({ me: { name: "Marcus Hale", turn: true }, host: { name: "Sam Reyes" } });
+    // His emailed link is the usual page.
+    expect((await signingView(tokenOf(before.outbox.find((m) => m.to_name === "Marcus Hale")!.link_path)))!.host).toBeNull();
+
+    member = null;
+    await signingPageOpened(token);
+    expect(await finishSigning(token, fill(view.agreement.content, "client"), true)).toMatchObject({ ok: true });
+    as("sam");
+    const after = await detail(id);
+    expect(after.recipients.find((r) => r.id === marcus.id)).toMatchObject({ status: "signed" });
+    expect(after.events.find((e) => e.kind === "hosted")).toMatchObject({ actor_label: "Sam Reyes", details: { name: "Marcus Hale" } });
+    expect(after.events.find((e) => e.kind === "signed")).toMatchObject({ ip: "203.0.113.5", details: { in_person: true, host: "Sam Reyes" } });
+    // Once its time is up, the page knows it was a sitting and whose.
+    await db.asServer((q) => q.query("update public.agreement_host_sessions set expires_at = now() - interval '1 second' where recipient_id = $1", [marcus.id]));
+    expect(await signingView(token)).toBeNull();
+    expect(await signingHost(token)).toEqual({ name: "Sam Reyes", agreementId: id });
+    expect(await signingHost("0".repeat(64))).toBeNull();
+  }, 30_000);
+
+  it("a lawyer puts an access code on a link (the chat only proposes it): the page asks for it, then this browser signs", async () => {
+    const id = await readyDraft();
+    const marcus = (await detail(id)).recipients.find((r) => r.name === "Marcus Hale")!;
+    const input = { agreement_id: id, recipient_id: marcus.id, code: "48 21 93" };
+    expect(await runAgreementAction("set_agreement_access_code", input, "chat")).toMatchObject({ ok: false, error: "approval_required" });
+    as("priya");
+    expect(await agreementAction("set_agreement_access_code", input)).toMatchObject({ ok: false, error: "forbidden" });
+    as("sam");
+    expect(await agreementAction("set_agreement_access_code", { ...input, code: "12" })).toMatchObject({
+      ok: false,
+      error: "invalid",
+      message: "An access code is 6 to 20 letters or digits.",
+    });
+    expect(await agreementAction("set_agreement_access_code", input)).toEqual({ ok: true, data: { recipient_id: marcus.id, access_code: true } });
+    await agreementAction("send_agreement", { agreement_id: id, remind_every_days: null });
+    const sent = await detail(id);
+    expect(sent.recipients.find((r) => r.id === marcus.id)).toMatchObject({ access_code: true });
+    const token = tokenOf(sent.outbox.find((m) => m.kind === "request" && m.to_name === "Marcus Hale")!.link_path);
+
+    member = null;
+    jar.clear();
+    // Nothing of the agreement without the code: the page knows to ask, and whom.
+    expect(await signingView(token)).toBeNull();
+    expect(await signingLock(token)).toEqual({ firm: "Marrow & Lisle LLP", name: "Marcus", locked_until: null, minutes_left: null, tries_left: 5 });
+    expect(await finishSigning(token, {}, true)).toMatchObject({ ok: false, error: "locked" });
+    expect(await enterAccessCode(token, "000000")).toEqual({ ok: false, message: "That code doesn't match. 4 tries left.", lockedMinutes: null });
+    expect(jar.size).toBe(0);
+    expect(await enterAccessCode(token, "482193")).toEqual({ ok: true });
+    // The key lives in a cookie of the link's own, sent only to its page, unreadable by scripts.
+    const cookie = jar.get(accessCookieName(token))!;
+    expect(cookie).toMatchObject({ path: `/sign/${token}`, httpOnly: true });
+    expect(cookie.value).toMatch(/^[0-9a-f]{64}$/);
+    expect(accessCookieName(token)).not.toContain(token.slice(0, 16));
+
+    await signingPageOpened(token);
+    const view = (await signingView(token, cookie.value))!;
+    expect(view.me.name).toBe("Marcus Hale");
+    expect(await finishSigning(token, fill(view.agreement.content, "client"), true)).toMatchObject({ ok: true });
+    as("sam");
+    const after = await detail(id);
+    expect(after.recipients.find((r) => r.id === marcus.id)).toMatchObject({ status: "signed" });
+    expect(after.events.filter((e) => e.kind === "verified")).toEqual([
+      expect.objectContaining({ ip: "203.0.113.5", actor_label: "Marcus Hale (marcus.hale@example.com)", details: { method: "access_code" } }),
+    ]);
+    expect(after.events.some((e) => e.kind === "viewed")).toBe(true);
   }, 30_000);
 
   it("leaves a completed agreement as the signed record: its copy is final, and it's duplicated to change it", async () => {

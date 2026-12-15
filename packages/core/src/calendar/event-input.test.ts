@@ -48,6 +48,7 @@ describe("parseEventInput", () => {
         guestIds: [],
         declineInvites: null,
         declineNote: null,
+        recurrence: null,
       },
     });
   });
@@ -153,6 +154,23 @@ describe("parseEventInput", () => {
       expect(parseEventInput({ ...timed, kind: "out_of_office", declineInvites: false })).toMatchObject({ ok: true, value: { declineInvites: false, declineNote: null } });
       expect(parseEventInput({ ...timed, declineInvites: true, declineNote: "Away" })).toMatchObject({ ok: true, value: { declineInvites: null, declineNote: null } });
       expect(parseEventInput({ ...timed, kind: "out_of_office", declineNote: "x".repeat(301) })).toMatchObject({ ok: false, field: "declineNote" });
+    });
+  });
+
+  describe("recurrence", () => {
+    it("keeps a meeting's rule in its one written form; a deadline and out of office don't repeat", () => {
+      expect(parseEventInput({ ...timed, recurrence: "rrule:freq=weekly;byday=we" })).toMatchObject({ ok: true, value: { recurrence: "FREQ=WEEKLY;BYDAY=WE" } });
+      expect(parseEventInput(timed)).toMatchObject({ ok: true, value: { recurrence: null } });
+      expect(parseEventInput({ ...timed, recurrence: "" })).toMatchObject({ ok: true, value: { recurrence: null } });
+      expect(parseEventInput({ ...timed, kind: "deadline", recurrence: "FREQ=DAILY" })).toMatchObject({ ok: true, value: { recurrence: null } });
+      expect(parseEventInput({ ...timed, kind: "out_of_office", recurrence: "FREQ=DAILY" })).toMatchObject({ ok: true, value: { recurrence: null } });
+    });
+
+    it("refuses a rule outside the menu's, and one that ends before the event starts", () => {
+      const refused = { ok: false, field: "recurrence", message: "Choose how it repeats" };
+      expect(parseEventInput({ ...timed, recurrence: "FREQ=HOURLY" })).toEqual(refused);
+      expect(parseEventInput({ ...timed, recurrence: 7 })).toEqual(refused);
+      expect(parseEventInput({ ...timed, recurrence: "FREQ=DAILY;UNTIL=20261201" })).toEqual({ ok: false, field: "recurrence", message: "Ends before it starts" });
     });
   });
 });

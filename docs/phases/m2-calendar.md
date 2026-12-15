@@ -715,19 +715,349 @@ Deferred minors (Slice 4b or 5, unless noted):
 
 ---
 
-## Slices 4b to 6 (outlined; each gets its tasks when it starts)
+## Slice 4b: Recurrence
 
-**4b. Recurrence** (the rest of slice 4; 4a above built People):
-- **Recurrence:** RRULE text, expanded in `@spector/core`, with exceptions. A change asks: this event, this and following, or all. A series copies its guest list, and each occurrence keeps its own answers.
+An event can repeat, as in Google Calendar: daily, weekly on a day, monthly on a date or on the nth weekday, yearly, every weekday, or a custom rule. A series ends never, on a date, or after a number of times. Every occurrence is drawn on the week, and busy time counts each one. Changing, moving, resizing or deleting an occurrence asks: this event, this and following events, or all events. A guest answers one occurrence or all of them.
 
-**5. More views and the records:**
-- **Views:** Day (d), 4 days (x), Month (m), Year (y) and Schedule (a), from the view menu and keys.
-- **Search:** titles, guests, matters and descriptions, filtered by calendar, kind and dates.
+### Calls made where the blueprint is silent (Slice 4b)
+
+- *A series is one row with a rule, and an occurrence changed or deleted on its own is an exception row.* This is RFC 5545's RRULE and RECURRENCE-ID, as Google's API keeps them. Occurrences are worked out in `@spector/core` for the range on screen, and never stored. ICS import and export (Slice 5) and Google or Outlook sync (go-live) map to it one to one. Cost if wrong: occurrences would have to be stored later; the rule and the exceptions stay as they are.
+- *The rules offered are Google's menu:*
+  - Does not repeat; Daily; Weekly on Tuesday; Monthly on the third Tuesday (or the last one); Annually on December 15; Every weekday (Monday to Friday).
+  - Custom: every N days, weeks, months or years; which weekdays; monthly on a date or on a weekday; ending never, on a date, or after N times.
+  - The stored rule is that subset of RRULE (FREQ, INTERVAL, BYDAY, BYMONTHDAY, COUNT, UNTIL). Anything else is refused.
+- *A series keeps its clock.* A 9 AM weekly meeting in New York stays at 9 AM across daylight saving. All-day series repeat by date. "Monthly on the 31st" skips months without one, and "yearly on February 29" falls only in leap years (RFC 5545).
+- *"Ends on" a date includes that day*, on the event's own clock. *"After N times"* is capped at 730. A series that never ends is allowed.
+- *Deadlines and out of office don't repeat.* A deadline is one date from a rule and a trigger, and an absence is one span. Cost: a weekly day off is entered week by week.
+- *The question comes after the change, as in Google Calendar.* It follows Save, a drag, a resize, Delete, and an answer.
+  - The first occurrence offers only "This event" and "All events", since there "following" is all.
+  - A series' own fields (title, guests, place) under "All events" leave an occurrence changed on its own as it is.
+  - A new rule, time or date under "All events" drops the occurrences changed on their own, since they no longer line up (Google does the same). The dialog says so before it happens.
+- *"This and following" ends the series the day before and starts a new one from that occurrence*, with the change and a copy of the guest list. Occurrences changed on their own after that day are dropped.
+- *Deleting offers the same three.*
+  - This event: the occurrence goes to Trash and is restored from there.
+  - This and following: the series ends the day before.
+  - All events: the series goes to Trash, with the occurrences changed on their own.
+  - Undo puts each back. Trash lists a deleted series once.
+- *A guest answers one occurrence or all of them* ("This event" or "All events").
+  - An answer to one occurrence is kept beside the series (`event_occurrence_answers`), so a guest never adds a row to the organizer's calendar.
+  - Answering all clears the answers to single occurrences.
+  - The organizer hears each answer, with the occurrence's date.
+- *The guest list belongs to the series.* An occurrence changed on its own keeps a copy of the list, with everyone's answers, and nobody is told they were invited again.
+- *Out of office declines a single event, not a series.* The guest answers the occurrences during their absence. The editor's warning still checks the occurrence being edited. Cost if wrong: a guest declines those occurrences by hand.
+- *Busy time counts each occurrence.* `busy_blocks` and `member_busy` return the series' rule, its exceptions and each member's answers, and the week and Find a time expand them. A walled weekly meeting shows Busy every week.
+- *The card says how it repeats*, under the time: "Weekly on Tuesday", "Every 2 weeks on Monday and Wednesday, 6 times", "Monthly on the third Tuesday, until Mar 31, 2027".
+- *Quick create doesn't repeat*, as in Google. More options does.
+- *An occurrence's address is its series' id and its original start:* `/calendar/event/<id>?at=2026-12-22T14:00:00.000Z`, and `?event=<id>&at=…` on the week. A link to one occurrence still opens it after the series around it changes.
+
+### Task 1: Recurrence in the database
+
+**Files:**
+- Create: `supabase/migrations/20261224002600_calendar_recurrence.sql`.
+- Create: `packages/db/test/calendar-recurrence.test.ts`.
+
+**Schema:**
+- `events` gains:
+  - `recurrence text`: the rule, up to 200 characters, its parts checked;
+  - `repeats_until date`: the last occurrence's day on the event's clock, or null for never;
+  - `series_id uuid` and `occurrence text`: an exception's series, and its original start (an ISO instant when timed, a date when all-day).
+- Constraints on `events`:
+  - Only meetings, hearings, depositions and consultations repeat.
+  - An exception doesn't repeat itself, and `series_id` and `occurrence` are set together.
+  - `(series_id, occurrence)` is unique, deleted rows included.
+  - `(series_id, workspace_id)` references the series and cascades on delete.
+  - A trigger checks that an exception's series repeats and has the same organizer, and that a row's `series_id` and `occurrence` never change.
+- `event_occurrence_answers (event_id, workspace_id, occurrence, user_id, response, note, responded_at)`:
+  - PK `(event_id, occurrence, user_id)`.
+  - RLS: the series' readers read the answers. A guest of the series writes only their own, and the database stamps `responded_at`.
+  - Saving one notifies the organizer (`rsvp`), with the occurrence in a new `notifications.occurrence` column.
+- Guests:
+  - A guest copied onto an exception keeps their answer: their answer to that occurrence, else their answer to the series. They aren't notified.
+  - Out of office doesn't decline a series or its copies.
+- `busy_blocks` and `member_busy` return a series once:
+  - its rule and zone, the keys of its exceptions (live or deleted), and each member's answers to single occurrences;
+  - read when its first occurrence starts before the range ends and `repeats_until` isn't before it begins.
+  - Single events and exceptions are returned as before.
+
+**Tests:**
+- a deadline or an out of office with a rule is refused, and so is a rule with HOURLY or BYSETPOS;
+- the organizer adds an exception, while a colleague can't add one to someone else's series or point one at a single event;
+- a guest answers one occurrence and the organizer is notified with its date, while a non-guest can't answer;
+- a guest copied onto an exception keeps their answer, and isn't notified;
+- a guest added to a series during their out of office stays unanswered;
+- `busy_blocks` returns a walled series once, with its rule, its exceptions' keys and the answers, and nothing a colleague may read.
+
+### Task 2: Recurrence, pure
+
+**Files:**
+- Create: `packages/core/src/calendar/recurrence.ts` and its test.
+- Modify: `packages/core/src/calendar/event-input.ts` and its test.
+
+**Interfaces:**
+- `type Repeat = { freq: "daily" | "weekly" | "monthly" | "yearly"; interval: number; days?: number[]; monthly?: { day: number } | { nth: 1 | 2 | 3 | 4 | -1; weekday: number }; ends: { never: true } | { until: string } | { count: number } }`.
+- `parseRule(text: string): Repeat | null` and `ruleText(r: Repeat): string`. These round-trip, and a rule outside the subset reads as null.
+- `repeatPresets(startDay: string): { label: string; rule: Repeat }[]`: Google's menu, built from the start day.
+- `describeRepeat(r: Repeat): string`.
+- `occurrences(series, range, skip?): Occurrence[]`:
+  - each occurrence is `{ key, startsAt, endsAt }` or `{ key, startDate, endDate }`;
+  - computed on the series' clock;
+  - capped at 1,000 per call.
+- `lastOccurrenceDay(series): string | null`, for `repeats_until`.
+- `isOccurrence(series, key): boolean`.
+- `splitSeries(series, key): { before: Repeat; after: Repeat }`: "this and following" keeps the count right on both sides.
+- `EventInput` gains `recurrence: string | null`, cleared for deadlines and out of office.
+
+**Tests:**
+- weekly at 9 AM in New York stays at 9 AM across both clock changes;
+- monthly on the 31st skips February; the third Tuesday; the last Friday; yearly on February 29;
+- every weekday; every 2 weeks on Monday and Wednesday, 6 times; until a day, that day included;
+- a range that starts mid-series; skipped keys; the 1,000 cap;
+- the menu on a fifth Tuesday offers "Monthly on the last Tuesday";
+- the descriptions;
+- splitting a 10-time series at its fourth occurrence leaves 3 and 7;
+- INTERVAL=0, COUNT=731 and FREQ=HOURLY are refused.
+
+### Task 3: Reading a series
+
+**Files:**
+- Modify: `apps/web/src/server/calendar/week.ts`, `event.ts` and `actions.ts` (findTime), with `calendar.test.ts`.
+
+**Interfaces:**
+- `WeekEvent` and `EditableEvent` gain:
+  - `seriesId: string | null` (the series an occurrence or exception belongs to);
+  - `occurrence: string | null` (its key);
+  - `repeat: string | null` (the series' rule).
+- An occurrence's `id` is its series' id. An exception's is its own row.
+- The week expands each series in range, minus its exceptions. Each occurrence has its guests, with answers to that occurrence applied, and its own `myResponse`.
+- Busy blocks and `findTime` expand series the same way. `findTime` leaves out the occurrence being edited.
+- `eventForEdit(id, at?)` reads one occurrence of a series with its own times, or refuses a key that isn't one.
+- `deletedEvents` lists a deleted series once, and an occurrence deleted on its own with its date.
+
+**Tests:**
+- a weekly series shows every week, never before it starts or after it ends;
+- a moved occurrence shows once, at its new time;
+- a deleted occurrence is gone from the week and listed in Trash;
+- a walled series is Busy every week for a colleague;
+- a guest's No to one occurrence fades only that one, and frees only that time;
+- `eventForEdit` with a key that isn't an occurrence returns null.
+
+### Task 4: Saving with a scope
+
+**Files:**
+- Modify: `apps/web/src/app/(paper)/(app)/calendar/actions.ts` and `calendar.test.ts`.
+
+**Interfaces:**
+- `type Scope = "this" | "following" | "all"`.
+- `createEvent(raw)` saves the rule and its `repeats_until`.
+- `updateEvent(id, raw, { scope?, at? })`, `moveEvent(id, to, { scope?, at? })` and `deleteEvent(id, reason?, { scope?, at? })`:
+  - "this" adds or changes the exception;
+  - "following" splits the series;
+  - "all" changes the series, dropping exceptions when the rule, time or date changed.
+- `respond(id, response, note?, { at?, scope?: "this" | "all" })`.
+- `restoreEvent(id)` brings back a series with its exceptions, or a single occurrence.
+- Undo of each puts the rows back as they were.
+
+**Tests:**
+- moving one occurrence leaves the rest;
+- "this and following" on the fourth of ten makes two series of 3 and 7, with guests copied;
+- "all" with a new title keeps a moved occurrence where it was, and with a new time drops it;
+- deleting one occurrence, then restoring it from Trash;
+- deleting all, then Undo;
+- Sam answers one occurrence No and the rest Yes, and each shows on Dana's card;
+- an `at` that isn't an occurrence is refused ("That event can't be found.").
+
+### Task 5: Repeat in the editor, the question, and the card
+
+**Files:**
+- Create: `apps/web/src/components/calendar/repeat-field.tsx`, `recurring-choice.tsx` and their tests.
+- Modify: `event-editor.tsx`, `event-card.tsx`, `calendar-page.tsx`, `week-grid.tsx` and their tests.
+
+**Behavior:**
+- The editor has a Repeat select under the time: the menu from the start day, and "Custom…".
+  - Custom opens a dialog: Repeat every N days, weeks, months or years; which weekdays; monthly on a date or on a weekday; Ends never, on a date, or after N times.
+  - A changed start day rebuilds the menu, so "Weekly on Tuesday" follows the start to Wednesday.
+- After a change, `RecurringChoice` asks "This event / This and following events / All events" as a radio group, with OK and Cancel.
+  - It shows after Save, a drop, a resize, Delete, and an answer (which offers only "This event" and "All events").
+  - Cancel puts a dragged occurrence back.
+- The card shows the description with a repeat icon. A dashed, faded or answered occurrence looks as any event does.
+- `?event=<id>&at=<key>` opens one occurrence's card. Edit opens `/calendar/event/<id>?at=<key>`.
+- The keyboard: the radio group's arrow keys and Enter; Escape cancels.
+
+**Tests:**
+- the menu on a Tuesday;
+- Custom: every 2 weeks on Monday and Wednesday, 6 times, saves `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=6`;
+- dragging an occurrence asks and sends the scope chosen, and Cancel springs it back;
+- the first occurrence offers no "following";
+- the card's description.
+
+### Task 6: The seed and notifications
+
+**Files:**
+- Modify: the synthetic month's seed, `apps/web/src/server/notifications.ts` and `components/shell/notifications.tsx`, with their tests.
+
+**Behavior:**
+- The seed makes "Bellhaven: week in review" a weekly series with Sam and Priya as guests. One occurrence is moved, one is deleted, and Sam's answer to one is No.
+- An answer to one occurrence reads "Sam Reyes declined: Bellhaven: week in review (Fri, Dec 25)", and opens that week with that occurrence's card.
+
+Slice 4b is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
+- a weekly meeting made in the editor, shown every week and at the same hour across a clock change;
+- a custom rule: every 2 weeks on Monday and Wednesday, 6 times;
+- one occurrence dragged under "This event";
+- a new title under "This and following";
+- one occurrence deleted, then restored from Trash;
+- Sam answers one occurrence and then all of them, and Dana sees each answer;
+- a walled series Busy every week for Priya.
+
+The pull request is then open.
+
+**Review (Slice 4b, 2026-12-14).** A fresh reviewer read the whole branch and found no leak: exceptions' keys, occurrence answers and notices all stay behind the event's RLS. Fixed, each with a test that failed first:
+- a new date for one occurrence in the editor rewrote its rule, so "This event" was never offered, and on the first occurrence the change saved for all events without asking, dropping every single change. A rule that only follows the new day now keeps "This event", and a lone choice that loses changes still asks;
+- "this and following" to another day gave the new series the whole count again, or the old weekday. It now shares the count and takes the new day;
+- Yes to all events after a No to one week left that No when the series' answer was already Yes;
+- editing a changed occurrence for all events left that occurrence as it was and gave the series its one-off fields. Only what the person changed is written, on both;
+- a series made private, or moved to another matter, left its changed occurrences readable as before. They now go with it;
+- an occurrence deleted on its own came back after a change for all or following events. It now stays deleted, moving with the series (a rule the person changes still drops it: the dialog says single changes go);
+- an occurrence restored from Trash was a frozen copy that no longer followed its series. One that only stood for a deletion now goes back to being the series' own;
+- Undo of "Delete this and following" failed when the series' first occurrence was in the trash;
+- an answer to a changed occurrence reached the organizer without its date.
+
+Deferred minors (Slice 5, unless noted):
+- "This and following" invites the series' guests to the new series again, with their answers reset, and drops their later single answers, without saying so.
+- Undo of an answer to all events notifies the organizer again for each single answer it puts back.
+- `busy_blocks` and `member_busy` return each member's answer to a walled or private series, where only whether they attend is needed.
+- After deleting one occurrence from its card, keyboard focus skips the series' other occurrences that week (`focusAfterDelete` compares event ids, not occurrence keys).
+- Two changes to the same occurrence at once: the second shows the generic save error rather than "This event just changed".
+- Opening a series without `?at=` when its first occurrence is in the trash gives Not found.
+- The optimistic block for an all or following move moves only the dragged occurrence until the week refreshes; "Changes to single events after this one will be lost" shows even when there are none.
+
+---
+
+## Slice 5a: views and the phone
+
+**What it adds:** Day, 4 days, Month, Year and Schedule beside Week, from the view menu and the keys; a Create button; and the calendar on a phone.
+
+**Calls made where the blueprint is silent:**
+- *The address holds the view:* `/calendar?view=month&date=2026-12-14`. Week has no `view`, so every link made so far still opens the week. Calendar opens on the week each time, as the blueprint says; it doesn't remember the last view. The editor goes back to the view it was opened from, for as long as the tab is open.
+- *Previous and next move by what's on screen:* a day, 3 or 4 days, a week, a month, a year, or Schedule's 4 weeks. Month and Year land on today when they reach its month or year, else on the 1st, so W from there shows a sensible week.
+- *Day, 3 days, 4 days and Week are one grid* with a different number of columns. All it does today (create, drag, resize, Busy, hours, the time now) works in each.
+- *Month shows the weeks its month needs* (four to six). All-day events are bars across their days; a timed event is a dot, its time and its title on the day it starts. The cell shows what fits, then "3 more", which lists the day. A click on an empty part of a day starts an all-day draft, as in Google. A timed event of yours drags to another day and keeps its hour.
+- *Year marks the days with a deadline not yet done*, which Google's doesn't: a year is for seeing what's due. It reads deadlines only. A day opens Day, and a month's name opens Month.
+- *Schedule lists 4 weeks from the date*, the days that have something and always today. Its last line goes on to the next 4 weeks.
+- *A day's number opens that day*, on the week, the month, the year and the schedule.
+- *A phone is known by its browser* (the mobile client hint, else "Mobi" in the user agent), so the first paint is already Schedule. A narrow window on a computer keeps the week. On a phone, 3 days takes 4 days' place in the menu, and a date link with no view opens Schedule on that date.
+- *Create offers Event and Deadline* and opens the editor: at the next half hour when today is on screen, else at 9 AM on the day shown. On a phone it floats at the bottom right.
+- *More events than the page reads (2,000) says so* above the calendar. Nothing goes missing quietly.
+
+### Task 1: Views, pure
+
+**Files:**
+- Create: `packages/core/src/calendar/views.ts` and its test.
+- Modify: `packages/core/src/calendar/query.ts`, `layout.ts` and their tests.
+
+**Interfaces:**
+- `type CalendarView = "day" | "3days" | "4days" | "week" | "month" | "year" | "schedule"`, with `VIEW: Record<CalendarView, { label: string; key: string; step: string }>` (`step` names what Previous and Next move by: "week", "4 days").
+- `viewsFor(phone: boolean): CalendarView[]`: the menu, in order.
+- `viewDays(view, date, weekStart): string[]`: the dates on screen. Month's are whole weeks; Year's are Jan 1 to Dec 31; Schedule's are 28.
+- `shiftView(view, date, by: 1 | -1, today): string`.
+- `viewLabel(view, days, date): string`: "December 14, 2026", "December 13 – 19, 2026", "December 2026", "2026".
+- `parseCalendarQuery(params, today, home: CalendarView = "week")`, and `calendarHref({ view, date }, { today, home }): string`, which it reads back.
+- `AllDayItem` gains `order?: string`: within a day, all-day items come first, then timed ones by when they start.
+
+**Tests:** each view's days, including a month of four weeks (February 2026, starting Sunday) and one of six (August 2026); a shift across a year's end, into today's month, and from Mar 31 to April; every label; the address both ways, from each home; an unknown view; the order of a day's items.
+
+### Task 2: Reading any view
+
+**Files:**
+- Modify: `apps/web/src/server/calendar/week.ts`, `calendar/page.tsx`, `calendar/calendar.test.ts` (whose timeout also goes to 20 seconds).
+- Create: `apps/web/src/server/phone.ts` and its test.
+
+**Interfaces:**
+- `calendarWeek(date, view = "week")`: the same shape for any view. Year reads deadlines only: no busy time, no tasks.
+- `CalendarWeek` gains `cut: boolean`, true when there were more events than it reads.
+- `isPhone(headers: Pick<Headers, "get">): boolean`.
+
+**Tests:** a month holds its first and last days' events and not the next day's; a weekly series shows on each of a month's weeks; a walled matter is Busy in a month and absent from Year; Year holds a deadline and no meeting; 2,001 events are cut, and say so; `isPhone` for an iPhone, an Android phone, an iPad, a Mac and no headers.
+
+### Task 3: The view menu, the keys, and Day, 3 days and 4 days
+
+**Files:**
+- Create: `apps/web/src/components/calendar/view-menu.tsx`.
+- Modify: `calendar-page.tsx`, `week-grid.tsx`, `mini-month.tsx`, `event-card.tsx`, `quick-create.tsx`, `event-editor.tsx`, `shell/shortcuts.ts`, with their tests.
+
+**Behavior:**
+- The menu at the header's right names the view and lists the rest, each with its key. D, W, M, Y, A and X switch, unless someone is typing.
+- The heading and the days change at once; events fill in when they arrive. The date stays.
+- The mini month shades the days on screen: one, three, four, a week, or the month.
+- Each view's root carries `data-calendar-view`, and its scroller `data-view-body`, which takes the keyboard when the event it was on is gone. Deleting one occurrence moves to the next block on the calendar, another occurrence of the same series included (a Slice 4b minor).
+
+**Tests:** the menu and each key; Previous and Next in Day and 4 days; the columns; a day's number opens Day; the mini month's shading; the editor returns to the view it came from; the delete's focus.
+
+### Task 4: Month
+
+**Files:**
+- Create: `month-grid.tsx`, `chips.tsx` (the week's all-day chips, moved, with a timed one beside them), `entries.ts`, and their tests.
+
+**Tests:** weeks and other months' days; a bar over three days and a timed event with its time; done, declined and unanswered as on the week; "2 more" lists the day in order, and an event there opens its card; a click on a day starts quick create; a drop on another day keeps the hour, asks for a series, and Esc drops nothing; a task ticks.
+
+### Task 5: Schedule and Year
+
+**Files:**
+- Create: `schedule-view.tsx`, `year-view.tsx` and their tests.
+
+**Tests:** days in order, with empty ones left out and today always in; a three-day event on each of its days ("Day 2 of 3"); Busy with no title; a task ticks; nothing at all says so; the next 4 weeks; a year's twelve months, with a marked day named for its deadline and a done one unmarked; a day opens Day and a month opens Month.
+
+### Task 6: Create, and the phone
+
+**Files:**
+- Create: `create-button.tsx`.
+- Modify: `calendar-page.tsx`, `calendar/page.tsx`, with their tests.
+
+**Tests:** Create's Event and Deadline, with today on screen and not, and with Meet with's people; a phone's menu and home; the address of Week on a phone.
+
+Slice 5a is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
+- each view from the menu and by its key, with the same events in each;
+- an event made in Day, moved in 4 days and moved in Month, then undone;
+- a crowded day's "more" in Month, and the card of an event in it;
+- a deadline marked in Year, and gone from it once done;
+- a walled matter Busy in Month and Schedule for Priya, and not marked in Year;
+- an iPhone-sized browser opening on Schedule, then 3 days, then Create.
+
+The pull request is then open.
+
+**Review (Slice 5a, 2026-12-14).** A fresh reviewer read the whole branch and found no leak: a walled matter is Busy in every view and absent from Year, and nothing about it reaches the browser. Fixed, each with a test that failed first:
+- past 2,000 events the last ones were left out, deadlines among them, and a year's done deadlines used up the limit. Open deadlines are now read first, a year reads no done ones, and Year has its own notice;
+- on a crowded day in Month a colleague's Busy could push an open deadline behind "N more". Open deadlines are now placed first, and the line shows a flag when one is behind it;
+- going Back with a card open left it open in the next view, where Delete still deleted the event. A change of view or days closes the card and quick create;
+- a screen reader heard "all day" without the day.
+
+Found in the demo and fixed:
+- **the light theme shipped without the calendars' colours**, on the live site too: an all-day deadline was white on white. Tailwind drops a colour it can't find named in the source. Fixed on its own (#99), with a test that compiles the stylesheet;
+- on a phone, Create covered the last week's events in Month, and the header took three lines.
+
+Deferred minors (Slice 5b, unless noted):
+- Deleting from the "N more" list moves the keyboard to the month's first event, and cancelling a series' question there loses it. Opening a day, a month or the next 4 weeks by keyboard loses it too; it should land on the new view.
+- A drag dropped off Month's grid moves the event to the last day it crossed; a very fast one may land a day short. Week does the same.
+- A grid opened later than the page shows the time as of the page, for up to a minute.
+- More than 500 tasks, or 2,000 of a colleague's busy times, are still cut without a word.
+- An event made from Year returns to Year, which shows only deadlines.
+- A date at the end of the year 9999 in the address breaks the page.
+- Year has a tab stop for every day. (Slice 6.)
+- While a save is on its way, a new view's events wait for it: React finishes unfinished actions together.
+
+---
+
+## Slices 5b, 5c and 6 (outlined; each gets its tasks when it starts)
+
+**5b. Search, preferences and print:**
+- **Search** (/): titles, guests, matters and descriptions, filtered by calendar, kind and dates.
 - **Preferences:** week start, 12 or 24 hour clock, your own time zone and a second one in the gutter.
 - **Print:** the week or the schedule, to PDF.
+- **From 4b:** "This and following" says that guests are asked again; Undo of an answer to all events notifies the organizer once; two changes to one occurrence at once say "This event just changed"; the dialog warns about lost changes only when there are some.
+
+**5c. Import, export and the records:**
 - **ICS:** import an `.ics` file; export a calendar or a matter's dates.
 - **Records:** client and matter records' Upcoming card shows events beside tasks, and a new Events tab lists them all.
-- **Phone:** opens on Schedule, with a 3-day view and a Create button.
+- **From 4b:** a series opens without `?at=` when its first occurrence is in the trash; `busy_blocks` and `member_busy` return only whether a member attends.
 
 **6. Acceptance:**
 - **Live updates:** colleagues' changes appear without a reload.

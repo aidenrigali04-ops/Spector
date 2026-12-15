@@ -1,8 +1,8 @@
 "use client";
 
-import { exactTime, relativeTime } from "@spector/core";
+import { exactTime, relativeTime, shortDay } from "@spector/core";
 import { clsx } from "clsx";
-import { Bell, Circle, CircleCheck, Flag, Settings } from "lucide-react";
+import { Bell, Circle, CircleCheck, Flag, Hourglass, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Popover as RadixPopover } from "radix-ui";
@@ -21,7 +21,8 @@ import { useShell } from "./shell-context";
  * window comes back, and every minute; the database decides what a person may see (walls included).
  * A notice is named by its group's key, however many records one change touched. A deadline's reminder (M2,
  * Slice 3) comes from no one: it reads as the deadline and how far off it is, with its matter under it. An
- * invitation and a guest's answer (Slice 4a) name the event, and an answer quotes its note.
+ * invitation and a guest's answer (Slice 4a) name the event, and an answer quotes its note. How an agreement ended
+ * names who signed last or who declined, quoting why; one that expired, which no one did, reads as a deadline does.
  */
 
 type Tab = "unread" | "all";
@@ -55,12 +56,15 @@ function about(n: Notice): string {
 const LOGGED = { note: "added a note on", call: "logged a call on", meeting: "logged a meeting on" } as const;
 const ANSWERED = { yes: "accepted", no: "declined", maybe: "said maybe" } as const;
 
-/** Who a notice is from: whoever did it, or for a turn to sign, whoever signed just before (a client, often). */
+/** Who a notice is from: whoever did it, or whoever signed just before or ended the agreement (a client, often). */
 export function noticeBy(n: Notice): string {
-  return n.kind === "sign" && n.agreement?.after ? n.agreement.after : n.actorName;
+  return (n.kind === "sign" ? n.agreement?.after : n.ending?.by) ?? n.actorName;
 }
 
-/** The notice in words, after the name noticeBy gives; a deadline's reminder, which no one sent, in words of its own. */
+/** A notice no one sent: a deadline's reminder, an agreement that expired. It reads on its own, with its record under it. */
+const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired";
+
+/** The notice in words, after the name noticeBy gives; one that no one sent, in words of its own. */
 export function noticeText(n: Notice): string {
   switch (n.kind) {
     case "deadline": {
@@ -83,7 +87,8 @@ export function noticeText(n: Notice): string {
     case "invite":
       return `invited you: ${n.event?.title ?? "an event"}`;
     case "rsvp":
-      return `${ANSWERED[n.event?.answer ?? "yes"]}: ${n.event?.title ?? "an event"}`;
+      // An answer to one occurrence of a repeating event names its date.
+      return `${ANSWERED[n.event?.answer ?? "yes"]}: ${n.event?.title ?? "an event"}${n.event?.day ? ` (${shortDay(n.event.day)})` : ""}`;
     case "sign": {
       if (n.count > 1) return `asked you to sign ${n.count} agreements`;
       const verb = n.agreement?.role === "approver" ? "approve" : "sign";
@@ -91,6 +96,19 @@ export function noticeText(n: Notice): string {
       if (!n.agreement?.after) return `asked you to ${verb} ${title}`;
       return `${n.agreement.afterApproved ? "approved" : "signed"} ${title}. It's your turn to ${verb}`;
     }
+    case "approval": {
+      if (n.count > 1) return `asked you to approve ${n.count} agreements`;
+      const title = n.approval?.title ?? "an agreement";
+      if (n.approval?.outcome === "approved") return `approved ${title}: it can be sent`;
+      if (n.approval?.outcome === "changes") return `asked for changes to ${title}`;
+      return `asked you to approve ${title} before it's sent`;
+    }
+    case "agreement_signed":
+      return `${n.ending?.approver ? "approved" : "signed"} ${n.ending?.title ?? "an agreement"}: it's complete`;
+    case "agreement_declined":
+      return `declined to ${n.ending?.approver ? "approve" : "sign"} ${n.ending?.title ?? "an agreement"}`;
+    case "agreement_expired":
+      return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
   }
 }
 
@@ -349,11 +367,15 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                         <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-danger-soft text-danger">
                           <Flag className="size-3.5" />
                         </span>
+                      ) : n.kind === "agreement_expired" ? (
+                        <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">
+                          <Hourglass className="size-3.5" />
+                        </span>
                       ) : (
                         <Avatar name={noticeBy(n)} size="md" className="mt-0.5 shrink-0" />
                       )}
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        {n.kind === "deadline" ? (
+                        {fromNoOne(n) ? (
                           <>
                             <span className={clsx("text-sm leading-snug [overflow-wrap:anywhere]", n.read ? "text-ink-2" : "font-medium text-ink")}>{noticeText(n)}</span>
                             {n.recordName ? <span className="truncate text-xs text-muted">{n.recordName}</span> : null}
@@ -369,6 +391,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                         {n.kind === "rsvp" && n.event?.note ? (
                           <span data-notice-note className="line-clamp-2 text-xs text-muted">
                             “{n.event.note}”
+                          </span>
+                        ) : null}
+                        {n.kind === "agreement_declined" && n.ending?.reason ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            “{n.ending.reason}”
                           </span>
                         ) : null}
                         <time dateTime={n.at} title={exactTime(new Date(n.at), timeZone)} className="text-xs text-muted">
@@ -398,11 +425,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
               </ul>
             ) : tab === "unread" ? (
               <EmptyState title="You're all caught up." className="py-10">
-                New mentions, assignments, invitations, deadline reminders and changes to records you follow show up here.
+                New mentions, assignments, invitations, deadline reminders, signed agreements and changes to records you follow show up here.
               </EmptyState>
             ) : (
               <EmptyState title="No notifications yet." className="py-10">
-                You&apos;ll hear here when someone mentions you, assigns you something, invites you or changes a record you follow, and as your deadlines come due.
+                You&apos;ll hear here when someone mentions you, assigns you something, invites you, signs your agreement or changes a record you follow, and as your deadlines come due.
               </EmptyState>
             )}
           </div>

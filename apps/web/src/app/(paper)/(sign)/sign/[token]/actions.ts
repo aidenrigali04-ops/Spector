@@ -1,8 +1,9 @@
 "use server";
 
-import { MAX_SIGNATURE_IMAGE, type SigningValues } from "@spector/core/agreements";
+import { MAX_SIGNATURE_IMAGE, SIGNATURE_STYLES, type SignatureStyle, type SigningValues } from "@spector/core/agreements";
 import { headers } from "next/headers";
-import { declineAgreement, signAgreement, signingOpened, type SigningResult, type Visitor } from "@/server/agreements/signing";
+import { readAccessKey, writeAccessKey } from "@/server/agreements/access-cookie";
+import { declineAgreement, signAgreement, signingOpened, unlockSigning, type SigningResult, type Visitor } from "@/server/agreements/signing";
 
 /*
  * The signing page's actions. Whoever holds the link is the signer; the database checks the link, the turn, the
@@ -18,7 +19,7 @@ async function visitor(): Promise<Visitor> {
 /** The signer opened the page. */
 export async function signingPageOpened(token: string): Promise<void> {
   try {
-    await signingOpened(String(token), await visitor());
+    await signingOpened(String(token), await visitor(), await readAccessKey(String(token)));
   } catch (err) {
     // Not the signer's problem: the page still works, and the next opening records it.
     console.error("[spector] Recording a signing page view failed", err);
@@ -37,9 +38,16 @@ function readValues(input: unknown): SigningValues | null {
     } else if (v && typeof v === "object") {
       const s = v as Record<string, unknown>;
       const text = typeof s.text === "string" ? s.text.slice(0, 200) : "";
-      if (s.method === "typed") out[id] = { method: "typed", text };
-      else if (s.method === "drawn" && typeof s.image === "string" && s.image.length <= MAX_SIGNATURE_IMAGE && s.image.startsWith("data:image/png;base64,")) {
-        out[id] = { method: "drawn", text, image: s.image };
+      if (s.method === "typed") {
+        if (s.style !== undefined && !(SIGNATURE_STYLES as readonly unknown[]).includes(s.style)) return null;
+        out[id] = s.style === undefined ? { method: "typed", text } : { method: "typed", text, style: s.style as SignatureStyle };
+      } else if (
+        (s.method === "drawn" || s.method === "uploaded") &&
+        typeof s.image === "string" &&
+        s.image.length <= MAX_SIGNATURE_IMAGE &&
+        s.image.startsWith("data:image/png;base64,")
+      ) {
+        out[id] = { method: s.method, text, image: s.image };
       } else return null;
     } else return null;
   }
@@ -49,9 +57,31 @@ function readValues(input: unknown): SigningValues | null {
 export async function finishSigning(token: string, values: unknown, consent: boolean): Promise<SigningResult<{ status: string; opened: number }>> {
   const read = readValues(values);
   if (!read) return { ok: false, error: "invalid", message: "Something you filled in can't be kept. Check it and try again." };
-  return signAgreement(String(token), read, consent === true, await visitor());
+  return signAgreement(String(token), read, consent === true, await visitor(), await readAccessKey(String(token)));
 }
 
 export async function declineSigning(token: string, reason: string): Promise<SigningResult<null>> {
-  return declineAgreement(String(token), String(reason ?? "").slice(0, 1000), await visitor());
+  return declineAgreement(String(token), String(reason ?? "").slice(0, 1000), await visitor(), await readAccessKey(String(token)));
+}
+
+/** How entering the code went; a lock comes with the minutes it has left. */
+export type UnlockOutcome = { ok: true } | { ok: false; message: string; lockedMinutes: number | null };
+
+/** The access code, entered: right, this browser keeps the key (in the link's cookie); wrong, why, in words. */
+export async function enterAccessCode(token: string, code: string): Promise<UnlockOutcome> {
+  const t = String(token);
+  const r = await unlockSigning(t, String(code ?? ""), await visitor());
+  if (r.ok) {
+    await writeAccessKey(t, r.key, r.expires_at);
+    return { ok: true };
+  }
+  if (r.reason === "wrong") {
+    return {
+      ok: false,
+      message: r.tries_left === 1 ? "That code doesn't match. One more try before it locks for 15 minutes." : `That code doesn't match. ${r.tries_left} tries left.`,
+      lockedMinutes: null,
+    };
+  }
+  if (r.reason === "locked") return { ok: false, message: "Too many tries.", lockedMinutes: r.minutes_left };
+  return { ok: false, message: "This signing link isn't valid.", lockedMinutes: null };
 }

@@ -7,6 +7,7 @@ import {
   agreementText,
   agreementToolDefinitions,
   agreementsHref,
+  isNarrowed,
   AGREEMENT_ACTION_NAMES,
   esignExclusions,
   fieldsIn,
@@ -55,8 +56,8 @@ describe("the template markup", () => {
     expect(doc.content[1]!.content!.map((n) => n.type)).toEqual(["text", "agreementVariable", "text", "hardBreak", "text"]);
     expect(doc.content[2]!.content![1]!.content![0]!.content![0]!.marks).toEqual([{ type: "bold" }]);
     expect(fieldsIn(doc)).toEqual([
-      { id: "signature-client-1", kind: "signature", role: "client", required: true, label: null },
-      { id: "checkbox-client-1", kind: "checkbox", role: "client", required: false, label: "I agree" },
+      { id: "signature-client-1", kind: "signature", role: "client", required: true, label: null, choices: null },
+      { id: "checkbox-client-1", kind: "checkbox", role: "client", required: false, label: "I agree", choices: null },
     ]);
   });
 
@@ -133,11 +134,27 @@ describe("the home's address", () => {
   it("round-trips, writing only what differs from the defaults", () => {
     const client = "5eed0000-0000-4000-8000-0000000c11e1";
     const matter = "5eed0000-0000-4000-8000-0000000a7701";
-    const q = parseAgreementsQuery(new URLSearchParams(`status=viewed&q=lease&owner=me&client=${client}&matter=${matter}&sort=value`));
-    expect(q).toEqual({ status: "viewed", q: "lease", owner: "me", client, matter, sort: "value" });
-    expect(agreementsHref(q)).toBe(`/agreements?status=viewed&q=lease&owner=me&client=${client}&matter=${matter}&sort=value`);
+    const q = parseAgreementsQuery(new URLSearchParams(`status=viewed&q=lease&owner=me&client=${client}&matter=${matter}&sort=value&layout=list`));
+    expect(q).toEqual({ status: "viewed", q: "lease", owner: "me", client, matter, sort: "value", layout: "list" });
+    expect(agreementsHref(q)).toBe(`/agreements?status=viewed&q=lease&owner=me&client=${client}&matter=${matter}&sort=value&layout=list`);
     expect(agreementsHref({})).toBe("/agreements");
     expect(parseAgreementsQuery(new URLSearchParams("status=signed&sort=x&client=nope&matter=nope"))).toMatchObject({ status: "all", sort: "activity", client: null, matter: null });
+  });
+
+  it("opens on the reader's own, and looks firm-wide once something is asked for", () => {
+    const read = (search: string) => parseAgreementsQuery(new URLSearchParams(search)).owner;
+    expect(read("")).toBe("me");
+    expect(read("sort=title&layout=list")).toBe("me");
+    for (const search of ["q=lease", "status=sent", "client=5eed0000-0000-4000-8000-0000000c11e1"]) expect(read(search), search).toBe("anyone");
+    // Whose it is says so wherever it isn't the usual, and reads back the same.
+    expect(agreementsHref({ owner: "anyone" })).toBe("/agreements?owner=anyone");
+    expect(agreementsHref({ owner: "me" })).toBe("/agreements");
+    expect(agreementsHref({ owner: "me", q: "lease" })).toBe("/agreements?q=lease&owner=me");
+    expect(agreementsHref({ owner: "anyone", q: " lease " })).toBe("/agreements?q=lease");
+    expect(read("owner=anyone")).toBe("anyone");
+    expect(read("owner=turn")).toBe("turn");
+    expect(isNarrowed(parseAgreementsQuery(new URLSearchParams("owner=anyone&sort=value")))).toBe(false);
+    expect(isNarrowed(parseAgreementsQuery(new URLSearchParams("owner=turn")))).toBe(true);
   });
 });
 
@@ -181,6 +198,10 @@ describe("formatting", () => {
     expect(ago("2026-11-02T12:00:00Z", now)).toBe("Nov 2");
     expect(ago("2025-11-02T12:00:00Z", now)).toBe("Nov 2, 2025");
     expect(until("2026-12-16T19:00:00Z", now)).toBe("in 3 days");
+    // Days are the calendar's where the reader is: 47 hours on is the day after tomorrow.
+    expect(until("2026-12-15T17:00:00Z", now)).toBe("in 2 days");
+    expect(until("2026-12-15T03:00:00Z", now, "America/New_York")).toBe("tomorrow");
+    expect(ago("2026-12-11T19:00:00Z", now)).toBe("2 days ago");
     expect(lastStepText("viewed", "Jordan Pike (jordan.pike@example.com)")).toBe("Viewed by Jordan Pike");
     expect(lastStepText("completed", null)).toBe("Completed");
   });
@@ -192,6 +213,16 @@ describe("sending for signature", () => {
 
   it("is ready when every party signs, every signer has a field and nothing is empty", () => {
     expect(agreements.sendProblems({ recipients: [client, firm], fields: [{ role: "client" }, { role: "firm" }], missing: [] })).toEqual([]);
+  });
+
+  it("won't send a blank page: names and lines to sign on aren't an agreement", () => {
+    const said = (markup: string) =>
+      agreements.sendProblems({ recipients: [client, firm], fields: [{ role: "client" }, { role: "firm" }], missing: [], content: markupToDoc(markup) });
+    expect(agreements.sendProblems({ recipients: [client, firm], fields: [{ role: "client" }, { role: "firm" }], missing: [], content: agreements.blankAgreement() })).toEqual([
+      "It has no text yet: write what they're agreeing to.",
+    ]);
+    expect(said("**{{Client.Name}}** . [[signature:client]]")).toHaveLength(1);
+    expect(said("- We act for {{Client.Name}}.\n\n[[signature:client]]")).toEqual([]);
   });
 
   it("names what stops it, in the database's order", () => {
@@ -251,6 +282,59 @@ describe("after sending", () => {
     expect(agreements.parseAgreementAction("void_agreement", { agreement_id: ag, reason: "   " }).ok).toBe(false);
     const parsed = agreements.parseAgreementAction("void_agreement", { agreement_id: ag, reason: "  Terms changed.  " });
     expect(parsed.ok && parsed.value).toEqual({ agreement_id: ag, reason: "Terms changed." });
+  });
+});
+
+describe("approval before sending", () => {
+  const ag = "6a3c3f53-0f0e-4f7e-9a51-2a8b9c1d0e11";
+  const sam = "7b4d4f64-1f1f-4f8f-8b62-3b9c0d2e1f22";
+
+  it("asking and withdrawing are anyone's; deciding waits for the lawyer asked", () => {
+    const approval = (name: agreements.AgreementActionName) =>
+      agreements.AGREEMENT_ACTIONS[name].approval;
+    expect(approval("request_agreement_approval")).toBe("none");
+    expect(approval("withdraw_agreement_approval")).toBe("none");
+    expect(approval("decide_agreement_approval")).toBe("lawyer");
+    expect(agreements.AGREEMENT_ACTIONS.list_agreement_approvers.effect).toBe("read");
+    const parsed = agreements.parseAgreementAction("request_agreement_approval", {
+      agreement_id: ag,
+      approver_id: sam,
+      note: "  Rates ok?  ",
+    });
+    expect(parsed.ok && parsed.value).toEqual({
+      agreement_id: ag,
+      approver_id: sam,
+      note: "Rates ok?",
+    });
+    expect(
+      agreements.parseAgreementAction("decide_agreement_approval", { agreement_id: ag }).ok,
+    ).toBe(false);
+  });
+
+  it("says on the trail who was asked and what they said", () => {
+    expect(agreements.EVENT_LABELS.approval_given).toBe("Approved to send");
+    expect(
+      agreements.approvalText("approval_requested", { approver: "Sam Ortiz", note: "Rates ok?" }),
+    ).toBe("Of Sam Ortiz: “Rates ok?”");
+    expect(agreements.approvalText("approval_requested", { approver: "Sam Ortiz" })).toBe(
+      "Of Sam Ortiz",
+    );
+    expect(
+      agreements.approvalText("approval_given", { name: "Sam Ortiz", requested_by: "Priya Shah" }),
+    ).toBe("Asked by Priya Shah");
+    expect(
+      agreements.approvalText("approval_changes", {
+        requested_by: "Priya Shah",
+        note: "Use the 2026 rates.",
+      }),
+    ).toBe("Asked by Priya Shah: “Use the 2026 rates.”");
+    expect(agreements.approvalText("approval_changes", { note: "Use the 2026 rates." })).toBe(
+      "“Use the 2026 rates.”",
+    );
+    expect(agreements.approvalText("approval_withdrawn", { approver: "Sam Ortiz" })).toBe(
+      "It was waiting on Sam Ortiz",
+    );
+    expect(agreements.approvalText("signed", {})).toBeNull();
   });
 });
 
@@ -325,5 +409,33 @@ describe("the library", () => {
     expect(agreements.roleKeyFor("Opposing counsel", [])).toBe("opposing_counsel");
     expect(agreements.roleKeyFor("Client", ["client"])).toBe("client_2");
     expect(agreements.unnamedParties([{ key: "client" }], doc)).toEqual(["firm", "witness"]);
+  });
+});
+
+describe("reports", () => {
+  it("reads a period from the address, 90 days unless it's one it knows", () => {
+    expect(agreements.parseReportPeriod("30d")).toBe("30d");
+    expect(agreements.parseReportPeriod("year")).toBe("year");
+    expect(agreements.parseReportPeriod("week")).toBe("90d");
+    expect(agreements.parseReportPeriod(null)).toBe("90d");
+    expect(agreements.reportHref("90d")).toBe("/agreements/reports");
+    expect(agreements.reportHref("all")).toBe("/agreements/reports?period=all");
+  });
+
+  it("says how long signing took as a lawyer would", () => {
+    expect(agreements.durationText(null)).toBeNull();
+    expect(agreements.durationText(20 * 60)).toBe("under an hour");
+    expect(agreements.durationText(3600)).toBe("an hour");
+    expect(agreements.durationText(5 * 3600)).toBe("5 hours");
+    expect(agreements.durationText(26 * 3600)).toBe("a day");
+    expect(agreements.durationText(23.6 * 3600)).toBe("a day");
+    expect(agreements.durationText(3 * 86400)).toBe("3 days");
+    expect(agreements.durationText(16 * 86400)).toBe("2 weeks");
+  });
+
+  it("gives a share only of something", () => {
+    expect(agreements.rateText(1, 5)).toBe("20%");
+    expect(agreements.rateText(2, 3)).toBe("67%");
+    expect(agreements.rateText(0, 0)).toBeNull();
   });
 });

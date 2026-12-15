@@ -81,4 +81,54 @@ export const EVENT_LABELS: Record<string, string> = {
   deleted: "Removed",
   restored: "Restored",
   link_copied: "Signing link copied",
+  reassigned: "Recipient changed",
+  hosted: "Opened to sign in person",
+  access_set: "Access code",
+  verified: "Access code entered",
+  access_locked: "Access code locked",
+  approval_requested: "Sent for approval",
+  approval_given: "Approved to send",
+  approval_changes: "Changes asked for",
+  approval_withdrawn: "Approval request withdrawn",
 };
+
+/** What the trail adds to a step of an approval to send: who was asked, and what they said. */
+export function approvalText(kind: string, details: Record<string, unknown>): string | null {
+  const note = typeof details.note === "string" && details.note ? `: “${details.note}”` : "";
+  if (kind === "approval_requested")
+    return typeof details.approver === "string" ? `Of ${details.approver}${note}` : null;
+  if (kind === "approval_withdrawn")
+    return typeof details.approver === "string" ? `It was waiting on ${details.approver}` : null;
+  if (kind === "approval_given" || kind === "approval_changes") {
+    const asked =
+      typeof details.requested_by === "string" ? `Asked by ${details.requested_by}` : "";
+    return asked || note ? `${asked}${asked ? note : note.slice(2)}` : null;
+  }
+  return null;
+}
+
+/** What the trail adds to a step about an access code: for whom it was set, changed or removed, or why it locked. */
+export function accessText(kind: string, details: Record<string, unknown>): string | null {
+  if (kind === "access_locked") return "Five wrong tries in a row: locked for 15 minutes";
+  if (kind !== "access_set" || typeof details.name !== "string") return null;
+  if (details.removed && details.reason === "email_changed") return `Removed for ${details.name}: their email changed`;
+  return `${details.removed ? "Removed" : details.changed ? "Changed" : "Set"} for ${details.name}`;
+}
+
+/**
+ * What the trail adds to a step about signing in person: whom a sitting was opened for, or that a step was done
+ * in person and who hosted it. Null for any other step.
+ */
+export function inPersonText(kind: string, details: Record<string, unknown>): string | null {
+  if (kind === "hosted") return typeof details.name === "string" ? `For ${details.name}` : null;
+  if (details.in_person !== true) return null;
+  return typeof details.host === "string" ? `In person, hosted by ${details.host}` : "In person";
+}
+
+/** A "Recipient changed" step, as the trail and the certificate word it: who was replaced by whom. */
+export function reassignedText(details: Record<string, unknown>): string | null {
+  const { from_name, from_email, to_name, to_email } = details;
+  if (typeof from_name !== "string" || typeof to_name !== "string") return null;
+  const who = (name: string, email: unknown) => (typeof email === "string" ? `${name} (${email})` : name);
+  return `${who(from_name, from_email)} → ${who(to_name, to_email)}`;
+}

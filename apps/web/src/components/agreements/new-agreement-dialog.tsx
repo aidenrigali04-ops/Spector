@@ -2,7 +2,7 @@
 
 import { TEMPLATE_CATEGORIES, TEMPLATE_CATEGORY_LABELS } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { ArrowLeft, FileText, Search } from "lucide-react";
+import { ArrowLeft, FileText, Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
 import { agreementAction, clientForAgreement } from "@/app/(paper)/(app)/agreements/actions";
@@ -10,16 +10,20 @@ import type { AgreementTemplate, ClientForAgreement } from "@/server/agreements/
 import { ClientCombobox, type PickedClient } from "../docs/client-combobox";
 import { useShell } from "../shell/shell-context";
 import { Button, Callout, Dialog, DialogClose, Field, Input, pillClasses, Select, Skeleton } from "../ui";
+import { BLANK } from "./blank";
 
 /*
- * New agreement, as PandaDoc's "Create new document": pick a template from the gallery (search and categories),
- * then say whose it is: the client, one of its matters (or none) and the person who signs for them. Spector fills
+ * New agreement, as PandaDoc's "Create new document": pick a template from the gallery (search and categories) or a
+ * blank page, then say whose it is: the client, one of its matters (or none) and the person who signs for them. Spector fills
  * the client, matter, firm, lawyer and date from the record, and opens the draft.
  */
 
 const CATEGORIES = [{ value: "all", label: "All" }, ...TEMPLATE_CATEGORIES.map((c) => ({ value: c, label: TEMPLATE_CATEGORY_LABELS[c] }))];
 
 const NO_MATTER = "";
+
+/** "Mutual NDA" inside a sentence: "mutual NDA". What's written in capitals stays in them. */
+const inSentence = (name: string) => name.replace(/\S+/g, (w) => (w === w.toUpperCase() ? w : w.toLowerCase()));
 
 export function NewAgreementDialog({
   open,
@@ -31,7 +35,8 @@ export function NewAgreementDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  templates: AgreementTemplate[];
+  /** Null while they load: the gallery holds their places, so the dialog opens at once. */
+  templates: AgreementTemplate[] | null;
   initialTemplate: AgreementTemplate | null;
   /** Started from a client's record: filed under it. */
   initialClient?: PickedClient | null;
@@ -49,8 +54,8 @@ export function NewAgreementDialog({
       open={open}
       onOpenChange={onOpenChange}
       width={template ? 560 : 920}
-      title={template ? `New ${template.name.toLowerCase()}` : "New agreement"}
-      description={template ? "Say whose agreement it is. The record fills in the rest." : "Start from a template."}
+      title={template ? `New ${inSentence(template.name)}` : "New agreement"}
+      description={template ? "Say whose agreement it is. The record fills in the rest." : "Start from a template, or a blank page."}
     >
       {template ? (
         <Filing
@@ -60,10 +65,36 @@ export function NewAgreementDialog({
           initialMatter={initialMatter ?? null}
           onBack={() => setTemplate(null)}
         />
-      ) : (
+      ) : templates ? (
         <Gallery templates={templates} onPick={setTemplate} />
+      ) : (
+        <GalleryLoading />
       )}
     </Dialog>
+  );
+}
+
+/** The gallery's place while the templates load: cards the size of theirs, and a word for a screen reader. */
+function GalleryLoading() {
+  return (
+    <div aria-busy="true" className="flex flex-col gap-4 px-5 pb-5">
+      <p role="status" className="sr-only">
+        Loading templates…
+      </p>
+      <Skeleton className="h-8 w-full max-w-[420px]" />
+      <ul aria-hidden className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 6 }, (_, n) => (
+          <li key={n} className="flex flex-col overflow-hidden rounded-md border border-line bg-card">
+            <Skeleton className="h-36 rounded-none" />
+            <div className="flex flex-col gap-2 border-t border-line p-3">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-24" />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -71,6 +102,8 @@ function Gallery({ templates, onPick }: { templates: AgreementTemplate[]; onPick
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("all");
   const words = q.trim().toLowerCase();
+  // First, as PandaDoc's gallery has it, until a search or a category asks for something else.
+  const blank = category === "all" && "blank page".includes(words);
   const shown = templates.filter(
     (t) =>
       (category === "all" || t.category === category) &&
@@ -105,27 +138,33 @@ function Gallery({ templates, onPick }: { templates: AgreementTemplate[]; onPick
           ))}
         </div>
       </div>
-      {shown.length === 0 ? (
+      {shown.length === 0 && !blank ? (
         <p className="py-10 text-center text-sm text-muted">No template matches “{q}”.</p>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map((t) => (
-            <li key={t.id}>
+          {(blank ? [BLANK, ...shown] : shown).map((t) => (
+            <li key={t.id} className="flex">
               <button
                 type="button"
                 onClick={() => onPick(t)}
                 className="group flex w-full flex-col overflow-hidden rounded-md border border-line bg-card text-left transition-colors hover:border-cta focus-visible:border-cta"
               >
-                <TemplateThumb preview={t.preview} />
-                <div className="flex flex-col gap-1 border-t border-line p-3">
+                {t === BLANK ? (
+                  <span aria-hidden className="flex h-36 w-full items-center justify-center bg-desk">
+                    <Plus className="size-10 text-cta" strokeWidth={1.25} />
+                  </span>
+                ) : (
+                  <TemplateThumb preview={t.preview} />
+                )}
+                <div className="flex w-full flex-1 flex-col gap-1 border-t border-line p-3">
                   <span className="flex items-center gap-1.5 text-sm font-medium text-ink">
                     <FileText aria-hidden className="size-4 text-cta" />
-                    {t.name}
+                    {t === BLANK ? "Blank" : t.name}
                   </span>
                   <span className="line-clamp-2 text-xs text-muted">{t.description}</span>
                   <span className="mt-1 text-[11px] text-faint">
                     Signed by {t.roles.map((r) => r.label.toLowerCase()).join(" and ")}
-                    {t.source === "spector" ? " · Spector" : ""}
+                    {t.source === "spector" && t !== BLANK ? " · Spector" : ""}
                   </span>
                 </div>
               </button>
@@ -210,7 +249,7 @@ function Filing({
     setError(null);
     startCreating(async () => {
       const r = await agreementAction("create_agreement", {
-        template_id: template.id,
+        template_id: template.id === BLANK.id ? null : template.id,
         client_id: client.id,
         matter_id: matter || null,
         title: title.trim() || undefined,

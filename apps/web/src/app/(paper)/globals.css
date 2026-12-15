@@ -174,8 +174,13 @@
   --color-event-deadline: #b4237a;
   --color-event-meeting: var(--cta);
   --color-event-consultation: #7445d6;
+}
 
-  /* The calendar palette: each calendar's colour, as its events' bar and tint and its checkbox. */
+/*
+ * The calendar palette: each calendar's colour, as its events' bar and tint and its checkbox. Static, so it's always
+ * shipped: the calendar builds these names as it runs (kinds.ts), and Tailwind drops a colour it can't find named.
+ */
+@theme static {
   --color-cal-blue: #1f62d8;
   --color-cal-teal: #0f7c86;
   --color-cal-green: #1d7a3e;
@@ -251,8 +256,10 @@
   /* Instrument Sans for the interface; Source Serif 4 for legal work product (documents, quotes). */
   --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-source-serif), ui-serif, Georgia, serif;
-  /* A typed signature, as a hand would write it. */
+  /* A typed signature, as a hand would write it: script (the default), formal or casual, as the signer chose. */
   --font-signature: var(--font-dancing), "Snell Roundhand", "Segoe Script", cursive;
+  --font-signature-formal: var(--font-great-vibes), "Snell Roundhand", "Segoe Script", cursive;
+  --font-signature-casual: var(--font-caveat), "Bradley Hand", "Segoe Print", cursive;
 
   /*
    * The type scale, for an app people read in all day. 13px is the interface default, 15px is

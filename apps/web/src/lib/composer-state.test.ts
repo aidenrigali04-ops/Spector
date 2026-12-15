@@ -96,9 +96,24 @@ describe("the slash menu", () => {
     expect(SLASH_COMMANDS.map((c) => [c.name, c.description])).toEqual([
       ["/cite-check", "Check the citations in this draft"],
       ["/remember", "Remember this for later answers"],
+      ["/send-for-signature", "Start an agreement to send for signature"],
     ]);
     expect(slashMatches("/").map((c) => c.name)).toEqual(["/cite-check"]);
     expect(slashMatches("/rem")).toEqual([]);
+  });
+
+  it("offers /send-for-signature only where a new agreement can be opened, found by its words too", () => {
+    expect(slashMatches("/").map((c) => c.id)).toEqual(["cite-check"]);
+    expect(slashMatches("/send", { remember: true })).toEqual([]);
+    expect(slashMatches("/", { remember: true, agreements: true }).map((c) => c.id)).toEqual([
+      "cite-check",
+      "remember",
+      "send-for-signature",
+    ]);
+    for (const typed of ["/send", "/sign", "/agreement", "/SEND"])
+      expect(slashMatches(typed, { agreements: true }).map((c) => c.id)).toEqual(["send-for-signature"]);
+    // Text after it is a message, not a menu query.
+    expect(slashMatches("/send-for-signature now", { agreements: true })).toEqual([]);
   });
 
   it("offers /remember only where it is allowed (a member's chat, C6)", () => {

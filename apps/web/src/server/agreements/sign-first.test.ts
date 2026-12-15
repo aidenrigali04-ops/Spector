@@ -28,6 +28,8 @@ vi.mock("@/lib/member", async (importActual) => {
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "203.0.113.5, 10.0.0.1", "user-agent": "Vitest browser" }),
+  // No access codes here: a browser with no cookies.
+  cookies: async () => ({ get: () => undefined, set: () => {} }),
 }));
 
 const { runAgreementAction } = await import("./run");

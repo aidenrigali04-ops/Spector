@@ -1,18 +1,21 @@
-import { openEventOf, parseCalendarQuery, zonedParts } from "@spector/core";
+import { openEventOf, openOccurrenceOf, parseCalendarQuery, zonedParts } from "@spector/core";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { ProductLogo } from "@/components/brand/logos";
 import { CalendarView } from "@/components/calendar/calendar-page";
 import { calendarWeek } from "@/server/calendar/week";
+import { isPhone } from "@/server/phone";
 import { getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Calendar" };
 
 /**
- * Calendar, modeled on Google Calendar's week. The address is the state (`?date=` keeps the week; `?event=` opens
- * an event's card, as a deadline's reminder links). The frame
- * draws once the session and the firm's zone are known; the week's events stream in after it.
+ * Calendar, modeled on Google Calendar. The address is the state (`?view=` and `?date=` keep what's on screen;
+ * `?event=` opens an event's card, as a deadline's reminder links, and `&at=` one occurrence of a repeating event).
+ * It opens on the week, and on a phone on Schedule. The frame draws once the session and the firm's zone are known;
+ * the events stream in after it.
  */
 export default function CalendarPage({ searchParams }: PageProps<"/calendar">) {
   return (
@@ -23,30 +26,34 @@ export default function CalendarPage({ searchParams }: PageProps<"/calendar">) {
 }
 
 async function Calendar({ searchParams }: { searchParams: PageProps<"/calendar">["searchParams"] }) {
-  const [params, viewer] = await Promise.all([searchParams, getViewer()]);
+  const [params, viewer, request] = await Promise.all([searchParams, getViewer(), headers()]);
   // The clock is read after the session, so the page isn't prerendered around it.
   const now = new Date();
   const timeZone = viewer.firm.timezone;
   const today = zonedParts(now, timeZone).date;
-  const { date } = parseCalendarQuery(params, today);
+  const phone = isPhone(request);
+  const { view, date } = parseCalendarQuery(params, today, phone ? "schedule" : "week");
   return (
     <CalendarView
       key={viewer.id}
+      view={view}
       date={date}
+      phone={phone}
       today={today}
       timeZone={timeZone}
       viewerId={viewer.id}
       now={now.toISOString()}
       openEvent={openEventOf(params)}
-      week={calendarWeek(date).catch(unread)}
+      openAt={openOccurrenceOf(params)}
+      week={calendarWeek(date, view).catch(unread)}
     />
   );
 }
 
-/** A week that can't be read is null: the frame stays, and the grid offers to try again. */
+/** Days that can't be read are null: the frame stays, and offers to try again. */
 function unread(error: unknown): null {
   unstable_rethrow(error);
-  console.error("[spector] Couldn't read the calendar week", error);
+  console.error("[spector] Couldn't read the calendar", error);
   return null;
 }
 

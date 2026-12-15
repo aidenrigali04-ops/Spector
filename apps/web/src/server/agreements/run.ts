@@ -24,6 +24,8 @@ import {
   updateClauseOn,
   updateTemplateOn,
 } from "./library";
+import { createForClientsOn } from "./bulk";
+import { agreementReportOn } from "./report";
 import {
   addAgreementFieldOn,
   addAgreementTextOn,
@@ -31,6 +33,7 @@ import {
   AgreementInvalid,
   AgreementNotFound,
   AgreementStale,
+  changeRecipientOn,
   createAgreementOn,
   deleteAgreementOn,
   duplicateAgreementOn,
@@ -45,8 +48,14 @@ import {
   renameAgreementOn,
   revertAgreementOn,
   sendAgreementOn,
+  setAccessCodeOn,
+  listApproversOn,
+  requestApprovalOn,
+  decideApprovalOn,
+  withdrawApprovalOn,
   setAgreementVariablesOn,
   setSigningOrderOn,
+  startInPersonOn,
   sweepAgreementsOn,
   voidAgreementOn,
   writeAgreementBodyOn,
@@ -82,6 +91,7 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
       { ...DEFAULT_AGREEMENTS_QUERY, status: i.status, owner: i.owner, q: i.q, client: i.client_id ?? null, matter: i.matter_id ?? null },
       i.limit,
     ),
+  agreement_report: (q, r, i) => agreementReportOn(q, r, i.period),
   get_agreement: async (q, r, i) => {
     const a = await getAgreementOn(q, r, i.agreement_id);
     if (!a) throw new AgreementNotFound();
@@ -100,6 +110,7 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
   update_agreement_clause: (q, r, i) => updateClauseOn(q, r, i),
   delete_agreement_clause: (q, r, i) => deleteClauseOn(q, r, i.clause_id),
   create_agreement: async (q, r, i) => ({ agreement_id: await createAgreementOn(q, r, i) }),
+  create_agreements_for_clients: (q, r, i) => createForClientsOn(q, r, i),
   rename_agreement: (q, r, i) => renameAgreementOn(q, r, i.agreement_id, i.title),
   set_agreement_variables: async (q, r, i) => ({ variables: await setAgreementVariablesOn(q, r, i.agreement_id, i.values) }),
   add_agreement_recipient: async (q, r, i) => ({ recipient_id: await addRecipientOn(q, r, i.agreement_id, i) }),
@@ -115,6 +126,13 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
   remind_agreement: (q, r, i) => remindAgreementOn(q, r, i.agreement_id),
   void_agreement: (q, r, i) => voidAgreementOn(q, r, i.agreement_id, i.reason),
   revert_agreement: (q, r, i) => revertAgreementOn(q, r, i.agreement_id),
+  change_agreement_recipient: (q, r, i) => changeRecipientOn(q, r, i),
+  start_in_person_signing: (q, r, i) => startInPersonOn(q, r, i),
+  set_agreement_access_code: (q, r, i) => setAccessCodeOn(q, r, i),
+  list_agreement_approvers: async (q, r, i) => ({ approvers: await listApproversOn(q, r, i.agreement_id) }),
+  request_agreement_approval: (q, r, i) => requestApprovalOn(q, r, i),
+  decide_agreement_approval: (q, r, i) => decideApprovalOn(q, r, i),
+  withdraw_agreement_approval: (q, r, i) => withdrawApprovalOn(q, r, i.agreement_id),
   duplicate_agreement: async (q, r, i) => ({ agreement_id: await duplicateAgreementOn(q, r, i.agreement_id, i.title) }),
   get_signed_copy: async (q, r, i) => {
     const a = await getAgreementOn(q, r, i.agreement_id);
@@ -142,6 +160,18 @@ const CONFLICTS = new Set([
   "agreement_not_signer",
   "signing_not_turn",
   "signing_done",
+  "recipient_done",
+  "in_person_not_turn",
+  "in_person_cc",
+  "in_person_member",
+  "access_code_cc",
+  "access_code_member",
+  "agreement_not_approved",
+  "approval_pending",
+  "approval_current",
+  "approval_not_pending",
+  "approval_not_yours",
+  "approval_changed",
 ]);
 
 /** A database refusal, as the caller words it. */
@@ -158,6 +188,17 @@ export function refusalOf(err: unknown): ActionRefusal {
   if (hint === "agreement_not_found") return { error: "not_found", message: "That agreement isn't there, or is behind a wall." };
   if (typeof hint === "string" && CONFLICTS.has(hint)) return { error: "conflict", message: (err as Error).message };
   if (hint === "agreement_reason") return { error: "invalid", message: (err as Error).message };
+  if (
+    hint === "recipient_invalid" ||
+    hint === "recipient_unchanged" ||
+    hint === "access_code_invalid" ||
+    hint === "approval_self" ||
+    hint === "approval_approver" ||
+    hint === "approval_note_needed"
+  )
+    return { error: "invalid", message: (err as Error).message };
+  if (hint === "recipient_duplicate") return { error: "duplicate", message: (err as Error).message };
+  if (hint === "recipient_not_found") return { error: "not_found", message: "That recipient isn't on this agreement." };
   if (code === "22023") return { error: "invalid", message: (err as Error).message };
   if (code === "23503") return { error: "not_found", message: "That client, matter or person isn't there, or is behind a wall." };
   if (code === "23505") {

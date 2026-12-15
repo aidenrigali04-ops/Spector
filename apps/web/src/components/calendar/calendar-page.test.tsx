@@ -15,12 +15,13 @@ const setCalendarColor = vi.fn(async () => ({ ok: true }));
 const addMatterCalendar = vi.fn(async () => ({ ok: true }));
 const removeMatterCalendar = vi.fn(async () => ({ ok: true }));
 const setTaskDone = vi.fn(async () => ({ ok: true }));
-type Saved = { ok: true } | { ok: false; message: string };
-const moveEvent = vi.fn<(id: string, to: unknown) => Promise<Saved>>(async () => ({ ok: true }));
-const deleteEvent = vi.fn<(id: string, reason?: string) => Promise<Saved>>(async () => ({ ok: true }));
+type Saved = { ok: true; undo?: unknown } | { ok: false; message: string };
+const moveEvent = vi.fn<(id: string, to: unknown, options?: unknown) => Promise<Saved>>(async () => ({ ok: true }));
+const deleteEvent = vi.fn<(id: string, reason?: string, options?: unknown) => Promise<Saved>>(async () => ({ ok: true }));
+const undoEventChange = vi.fn<(undo: unknown) => Promise<Saved>>(async () => ({ ok: true }));
 const markDeadlineDone = vi.fn<(id: string, done: boolean) => Promise<Saved>>(async () => ({ ok: true }));
 const restoreEvent = vi.fn<(id: string) => Promise<Saved>>(async () => ({ ok: true }));
-const respond = vi.fn<(id: string, response: string, note?: string) => Promise<Saved>>(async () => ({ ok: true }));
+const respond = vi.fn<(id: string, response: string, note?: string, options?: unknown) => Promise<Saved>>(async () => ({ ok: true }));
 const saveWorkingHours = vi.fn<(raw: unknown) => Promise<Saved>>(async () => ({ ok: true }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useRouter: () => ({ push, refresh }) }));
@@ -37,6 +38,7 @@ vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({
   markDeadlineDone,
   respond,
   saveWorkingHours,
+  undoEventChange,
 }));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 
@@ -84,6 +86,10 @@ const WEEK: CalendarWeek = {
       deadline: null,
       guests: [],
       myResponse: null,
+      seriesId: null,
+      occurrence: null,
+      repeat: null,
+      firstOccurrence: false,
     },
   ],
   busy: [
@@ -98,6 +104,7 @@ const WEEK: CalendarWeek = {
       endDate: null,
     },
   ],
+  cut: false,
   tasks: [{ id: "t1", title: "Send Bellhaven the hearing summary", dueAt: "2026-12-17T22:00:00.000Z", done: false, client: { id: "c1", name: "Bellhaven Marine Supply Inc." }, matter: null }],
   calendars: [
     { id: "me", group: "mine", name: "Dana Okafor", shown: true, color: "blue" },
@@ -108,6 +115,9 @@ const WEEK: CalendarWeek = {
   ],
 };
 
+// Under load (a busy CI runner, the whole gate at once) one mount of the calendar takes seconds. A test past its time
+// limit isn't stopped: it goes on rendering into this file's shared root, and most tests after it fail too.
+vi.setConfig({ testTimeout: 20_000 });
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -141,7 +151,7 @@ afterEach(() => {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA, openEvent: string | null = null) {
+async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA, openEvent: string | null = null, openAt: string | null = null) {
   if (!root) {
     host = document.createElement("div");
     document.body.append(host);
@@ -157,6 +167,7 @@ async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, vie
           timeZone={NY}
           viewerId={viewerId}
           openEvent={openEvent}
+          openAt={openAt}
           week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })}
         />
       </TooltipProvider>,
@@ -190,7 +201,7 @@ describe("the calendar's week", () => {
     expect(document.querySelector("[data-today]")?.textContent).toContain("16");
   });
 
-  it("moves a week with j, k and the arrows, back to today with t, and keeps the week in the address", async () => {
+  it("moves a week with j, k and the arrows, and keeps the week in the address", async () => {
     await render();
     await press("j");
     expect(push).toHaveBeenLastCalledWith("/calendar?date=2026-12-23", { scroll: false });
@@ -199,8 +210,9 @@ describe("the calendar's week", () => {
     await press("k");
     await press("ArrowRight");
     expect(push).toHaveBeenCalledTimes(4);
-    await act(async () => root!.unmount());
-    root = undefined;
+  });
+
+  it("goes back to today with t", async () => {
     await render("2027-01-06");
     await press("t");
     expect(push).toHaveBeenLastCalledWith("/calendar", { scroll: false });
@@ -312,7 +324,7 @@ describe("the calendar's week", () => {
   it("keeps the frame when the week can't be read, and offers to try again", async () => {
     await render("2026-12-16", null);
     expect(document.querySelector("h2")?.textContent).toBe("December 13 – 19, 2026");
-    expect(document.body.textContent).toContain("Couldn't load this week.");
+    expect(document.body.textContent).toContain("Couldn't load the calendar.");
     const retry = [...document.querySelectorAll("button")].find((b) => b.textContent === "Try again")!;
     await click(retry);
     expect(refresh).toHaveBeenCalled();
@@ -326,8 +338,16 @@ describe("the calendar's week", () => {
     await act(async () =>
       root!.render(<WeekGrid days={monday} today="2026-12-16" timeZone={NY} now={null} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />),
     );
-    const labels = [...document.querySelectorAll("[data-week-grid] [aria-label]")].slice(0, 7).map((el) => el.textContent!.replace(/\d+/g, ""));
-    expect(labels).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+    const heads = [...document.querySelectorAll("[data-day-head]")].map((el) => [el.querySelector("[aria-hidden]")!.textContent, el.querySelector(".sr-only")!.textContent]);
+    expect(heads).toEqual([
+      ["Mon", "Monday, December 14"],
+      ["Tue", "Tuesday, December 15"],
+      ["Wed", "Wednesday, December 16"],
+      ["Thu", "Thursday, December 17"],
+      ["Fri", "Friday, December 18"],
+      ["Sat", "Saturday, December 19"],
+      ["Sun", "Sunday, December 20"],
+    ]);
   });
 
   it("draws the mini month's dates from other months as dates to pick, not as disabled text", async () => {
@@ -544,7 +564,7 @@ describe("deadlines on the week", () => {
       expect(chip(id).querySelector(".lucide-check")).not.toBeNull();
       expect(chip(id).querySelector(".lucide-flag")).toBeNull();
     }
-    expect(chip("d2").getAttribute("aria-label")).toBe("Initial disclosures served, all day, done");
+    expect(chip("d2").getAttribute("aria-label")).toBe("Initial disclosures served, all day, Friday, December 18, done");
     expect(chip("d3").textContent).toContain(", done");
     expect(chip("d1").hasAttribute("data-done")).toBe(false);
     expect(chip("d1").querySelector(".lucide-flag")).not.toBeNull();
@@ -657,7 +677,7 @@ describe("invitations on the week", () => {
     expect(chip("i2").hasAttribute("data-declined")).toBe(true);
     expect(chip("i2").querySelector(".line-through")).not.toBeNull();
     expect(chip("i2").textContent).toContain(", declined");
-    expect(chip("i3").getAttribute("aria-label")).toBe("Bellhaven offsite, all day, not answered");
+    expect(chip("i3").getAttribute("aria-label")).toBe("Bellhaven offsite, all day, Tuesday, December 15, not answered");
     expect(chip("e1").hasAttribute("data-unanswered")).toBe(false);
     expect(chip("e1").hasAttribute("data-declined")).toBe(false);
   });
@@ -845,5 +865,115 @@ describe("meet with", () => {
     expect(meeting()).toEqual([]);
     await draftOn("2026-12-17");
     expect(guestChips()).toEqual([]);
+  });
+});
+
+describe("a repeating event on the week", () => {
+  const base = WEEK.events[0]!;
+  const ELEVEN = (day: string) => ({ startsAt: `${day}T16:00:00.000Z`, endsAt: `${day}T17:00:00.000Z` });
+  const occurrence = (day: string, extra: Partial<WeekEvent> = {}): WeekEvent => ({
+    ...base,
+    id: "s1",
+    kind: "meeting",
+    title: "Docket call",
+    court: null,
+    judge: null,
+    courtroom: null,
+    ...ELEVEN(day),
+    seriesId: "s1",
+    occurrence: ELEVEN(day).startsAt,
+    repeat: "FREQ=DAILY",
+    firstOccurrence: false,
+    ...extra,
+  });
+  const daily: CalendarWeek = { ...WEEK, events: [occurrence("2026-12-16"), occurrence("2026-12-17")] };
+  const at16 = ELEVEN("2026-12-16").startsAt;
+  const block = (day: string) => document.querySelector<HTMLElement>(`[data-event-key='s1@${ELEVEN(day).startsAt}']`);
+  const radios = () => [...document.querySelectorAll<HTMLElement>("[role='radio']")];
+  const choose = async (choice: string) => {
+    await click(radios().find((r) => r.closest("label")?.textContent?.startsWith(choice))!);
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === "OK")!);
+  };
+  /** Drags the Dec 16 occurrence (11 AM) two slots down. */
+  const dragDown = async () => {
+    for (const [type, y] of [["pointerdown", 11 * HOUR + 5], ["pointermove", 11.5 * HOUR + 5], ["pointerup", 11.5 * HOUR + 5]] as const) {
+      await act(async () => {
+        block("2026-12-16")!.dispatchEvent(new MouseEvent(type, { bubbles: true, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+        await tick();
+      });
+    }
+  };
+  const toast = (text: string) => notify.mock.calls.find((c) => c[0] === text) as [string, { undo?: { run: () => Promise<boolean | string> } }?] | undefined;
+
+  it("draws each occurrence; a drag asks which events and sends the scope, and Undo undoes that change", async () => {
+    const undo = { move: { id: "s1", to: ELEVEN("2026-12-16"), scope: "all", at: "2026-12-16T16:30:00.000Z" } };
+    moveEvent.mockResolvedValueOnce({ ok: true, undo });
+    await render("2026-12-16", daily);
+    expect(block("2026-12-16")).not.toBeNull();
+    expect(block("2026-12-17")).not.toBeNull();
+    await dragDown();
+    expect(moveEvent).not.toHaveBeenCalled();
+    // It waits where it was dropped while the question is open.
+    expect(block("2026-12-16")!.textContent).toContain("11:30 AM – 12:30 PM");
+    expect(radios().map((r) => r.closest("label")?.querySelector("span span")?.textContent)).toEqual(["This event", "This and following events", "All events"]);
+    await choose("All events");
+    expect(moveEvent).toHaveBeenCalledWith("s1", { startsAt: "2026-12-16T16:30:00.000Z", endsAt: "2026-12-16T17:30:00.000Z" }, { scope: "all", at: at16 });
+    await act(async () => {
+      await toast("Event moved")![1]!.undo!.run();
+    });
+    expect(undoEventChange).toHaveBeenCalledWith(undo);
+  });
+
+  it("springs a dragged occurrence back on Cancel, and moves nothing", async () => {
+    await render("2026-12-16", daily);
+    await dragDown();
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!);
+    expect(moveEvent).not.toHaveBeenCalled();
+    expect(block("2026-12-16")!.textContent).toContain("11 AM – 12 PM");
+  });
+
+  it("deletes this and following from the card, which takes them off at once; with no Undo when the change has none", async () => {
+    let saved!: (r: Saved) => void;
+    deleteEvent.mockImplementationOnce(() => new Promise((r) => (saved = r)));
+    await render("2026-12-16", daily);
+    await click(block("2026-12-16")!);
+    await press("Delete", document.querySelector("[role='dialog']")!);
+    expect(deleteEvent).not.toHaveBeenCalled();
+    await choose("This and following events");
+    expect(deleteEvent).toHaveBeenCalledWith("s1", undefined, { scope: "following", at: at16 });
+    expect(block("2026-12-16")).toBeNull();
+    expect(block("2026-12-17")).toBeNull();
+    await act(async () => saved({ ok: true }));
+    expect(toast("Event deleted")).toEqual(["Event deleted"]);
+  });
+
+  it("opens the card of the occurrence the address names", async () => {
+    await render("2026-12-16", daily, DANA, "s1", ELEVEN("2026-12-17").startsAt);
+    await act(async () => {
+      await tick();
+    });
+    const card = document.querySelector<HTMLElement>("[role='dialog']")!;
+    expect(card.textContent).toContain("Thursday, December 17");
+    expect(card.querySelector("[data-repeat]")!.textContent).toBe("Daily");
+  });
+
+  it("asks a guest whether the answer is for this event or all, and sends it", async () => {
+    const me = { id: DANA, name: "Dana Okafor", note: null };
+    const invite = (day: string) => occurrence(day, { organizer: { id: SAM, name: "Sam Reyes" }, guests: [{ ...me, response: "needs_action" }], myResponse: "needs_action" });
+    let saved!: (r: Saved) => void;
+    respond.mockImplementationOnce(() => new Promise((r) => (saved = r)));
+    await render("2026-12-16", { ...WEEK, events: [invite("2026-12-16"), invite("2026-12-17")] });
+    await click(block("2026-12-17")!);
+    await act(async () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Yes")!.click());
+    expect(radios().map((r) => r.closest("label")?.querySelector("span span")?.textContent)).toEqual(["This event", "All events"]);
+    await choose("All events");
+    expect(respond).toHaveBeenCalledWith("s1", "yes", undefined, { scope: "all", at: ELEVEN("2026-12-17").startsAt });
+    // Every occurrence shows the answer at once, while the save is on its way.
+    expect(block("2026-12-16")!.hasAttribute("data-unanswered")).toBe(false);
+    await act(async () => saved({ ok: true, undo: { answer: { id: "s1", response: "needs_action", note: null } } }));
+    await act(async () => {
+      await toast("Answered Yes")![1]!.undo!.run();
+    });
+    expect(undoEventChange).toHaveBeenCalledWith({ answer: { id: "s1", response: "needs_action", note: null } });
   });
 });

@@ -37,6 +37,10 @@ const timed: EditorEvent = {
   declineInvites: null,
   declineNote: null,
   canEdit: true,
+  seriesId: null,
+  occurrence: null,
+  repeat: null,
+  firstOccurrence: false,
 };
 
 const allDay: EditorEvent = { ...timed, allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-16", endDate: "2026-12-19" };
@@ -56,6 +60,11 @@ describe("formOf", () => {
 
   it("keeps a client with no matter as the event's link", () => {
     expect(formOf({ ...timed, matter: null }).client).toEqual({ id: "c1", name: "Harbor Lane LLC" });
+  });
+
+  it("reads how a series repeats, and nothing for a single event", () => {
+    expect(formOf({ ...timed, seriesId: "e1", occurrence: "2026-12-16T19:00:00.000Z", repeat: "FREQ=WEEKLY;BYDAY=WE" }).recurrence).toBe("FREQ=WEEKLY;BYDAY=WE");
+    expect(formOf(timed).recurrence).toBe("");
   });
 });
 
@@ -95,6 +104,16 @@ describe("withStart", () => {
   it("moves an all-day event's last day with its first", () => {
     const f = withStart(formOf(allDay), "2026-12-20", "");
     expect([f.startDay, f.endDay]).toEqual(["2026-12-20", "2026-12-22"]);
+  });
+
+  it("moves the repeat with the start: Weekly on Wednesday becomes Thursday, the third Wednesday the third Thursday", () => {
+    const weekly = withStart({ ...formOf(timed), recurrence: "FREQ=WEEKLY;BYDAY=WE;COUNT=6" }, "2026-12-17", "14:00");
+    expect(weekly.recurrence).toBe("FREQ=WEEKLY;BYDAY=TH;COUNT=6");
+    const monthly = withStart({ ...formOf(timed), recurrence: "FREQ=MONTHLY;BYDAY=3WE" }, "2026-12-17", "14:00");
+    expect(monthly.recurrence).toBe("FREQ=MONTHLY;BYDAY=3TH");
+    // A rule that leaves its day to the start, or a cleared date, is left as it is.
+    expect(withStart({ ...formOf(timed), recurrence: "FREQ=WEEKLY" }, "2026-12-17", "14:00").recurrence).toBe("FREQ=WEEKLY");
+    expect(withStart({ ...formOf(timed), recurrence: "FREQ=WEEKLY;BYDAY=WE" }, "", "14:00").recurrence).toBe("FREQ=WEEKLY;BYDAY=WE");
   });
 
   it("keeps the length through a blank start, as when the hour is cleared and retyped", () => {

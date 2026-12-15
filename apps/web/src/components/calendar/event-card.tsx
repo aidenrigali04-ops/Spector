@@ -2,10 +2,12 @@
 
 import {
   countSentence,
+  describeRepeat,
   dueIn,
   eventWhen,
   guestSummary,
   MAX_GUEST_NOTE,
+  parseRule,
   responseLabel,
   shortDate,
   timeRange,
@@ -27,6 +29,7 @@ import {
   Lock,
   MapPin,
   Pencil,
+  Repeat,
   RotateCcw,
   Scale,
   Trash2,
@@ -45,6 +48,7 @@ import type { BusyBlock, Guest, WeekEvent } from "@/server/calendar/week";
 import { AnswerMark } from "./answer-mark";
 import { DeleteDeadline } from "./delete-deadline";
 import { calendarColor, deadlineDue, KIND } from "./kinds";
+import { blockAfter, eventKey } from "./occurrence";
 
 /*
  * An event's card, as Google Calendar opens one: beside the event, over the grid, without hiding it. It says
@@ -74,14 +78,6 @@ const DETAILS: { key: "court" | "judge" | "courtroom" | "deponent" | "courtRepor
   { key: "deponent", label: "Deponent" },
   { key: "courtReporter", label: "Court reporter" },
 ];
-
-/** Where the keyboard goes once an event's block is gone: the next event on the week, the one before, or the week. */
-function focusAfterDelete(from: HTMLElement | null, eventId: string): HTMLElement | null {
-  const blocks = [...document.querySelectorAll<HTMLElement>("[data-week-grid] [data-event-id]")];
-  const at = from ? blocks.indexOf(from) : -1;
-  const other = (list: HTMLElement[]) => list.find((b) => b.dataset.eventId !== eventId);
-  return other(blocks.slice(at + 1)) ?? other(blocks.slice(0, Math.max(at, 0)).reverse()) ?? document.querySelector<HTMLElement>("[data-week-hours]");
-}
 
 export function EventCard({
   target,
@@ -136,12 +132,12 @@ export function EventCard({
       deleted.current = false;
       return setAsking(event);
     }
-    afterDelete.current = focusAfterDelete(from, event.id);
+    afterDelete.current = blockAfter(eventKey(event), (key) => key !== eventKey(event), from);
     onDelete?.(event);
   };
   const removeDeadline = (event: WeekEvent, reason: string) => {
     deleted.current = true;
-    afterDelete.current = focusAfterDelete(from, event.id);
+    afterDelete.current = blockAfter(eventKey(event), (key) => key !== eventKey(event), from);
     setAsking(null);
     onDelete?.(event, reason);
   };
@@ -173,7 +169,7 @@ export function EventCard({
         {card ? (
           <RadixPopover.Content
             // A new event's card is a new card: it takes focus as it opens.
-            key={card.type === "event" ? `e:${card.event.id}` : `b:${card.busy.key}`}
+            key={card.type === "event" ? `e:${eventKey(card.event)}` : `b:${card.busy.key}`}
             ref={content}
             side="right"
             align="start"
@@ -289,6 +285,7 @@ function EventBody({
   const { openRecord } = useShell();
   const kind = KIND[event.kind];
   const ownZone = otherZoneTimes(event, timeZone);
+  const repeats = repeatLine(event);
   const details = DETAILS.filter((d) => event[d.key]);
   const records: ContextRef[] = [
     ...(event.matter ? [{ kind: "matter" as const, id: event.matter.id, label: event.matter.name }] : []),
@@ -306,6 +303,12 @@ function EventBody({
         {ownZone ? (
           <p className="text-muted tabular-nums" data-other-zone>
             {ownZone}
+          </p>
+        ) : null}
+        {repeats ? (
+          <p className="mt-0.5 flex items-center gap-1.5 text-ink-2" data-repeat>
+            <Repeat aria-hidden className="size-3.5 shrink-0 text-icon" />
+            {repeats}
           </p>
         ) : null}
         {event.deadline ? <DeadlineStatus event={event} timeZone={timeZone} today={today} viewerId={viewerId} /> : null}
@@ -619,4 +622,14 @@ function otherZoneTimes(event: WeekEvent, timeZone: string): string | null {
   if (event.allDay || !event.startsAt || !event.endsAt || event.timeZone === timeZone) return null;
   const theirs = timeRange(event.startsAt, event.endsAt, event.timeZone);
   return theirs === timeRange(event.startsAt, event.endsAt, timeZone) ? null : `${theirs} ${zoneCity(event.timeZone)}`;
+}
+
+/** How a repeating event repeats ("Weekly on Tuesday"), read from the day its occurrence was due; null for one that doesn't. */
+function repeatLine(event: WeekEvent): string | null {
+  const rule = event.repeat ? parseRule(event.repeat) : null;
+  if (!rule) return null;
+  const key = event.occurrence ?? event.startsAt ?? event.startDate;
+  if (!key) return null;
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : zonedParts(new Date(key), event.timeZone).date;
+  return describeRepeat(rule, day);
 }

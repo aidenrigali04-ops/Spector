@@ -1,5 +1,5 @@
 /* An agreement's body as the editor and the chat change it: checked to the nodes the page draws, and changed in the few ways the chat asks for. */
-import { FIELD_KINDS, type FieldKind } from "./fields";
+import { cleanChoices, DEFAULT_CHOICES, FIELD_KINDS, type FieldKind } from "./fields";
 import { markupToDoc, walk, type PMDoc, type PMMark, type PMNode } from "./markup";
 import { VARIABLE_KEY } from "./variables";
 
@@ -17,7 +17,8 @@ export type BodyCheck = { ok: true; doc: PMDoc } | { ok: false; reason: string }
 
 /**
  * A body from the editor or the chat, checked and tidied: only the nodes and marks the page draws, with only their
- * own attributes; every field's id unique (a pasted field gets a new one) and its party a role key.
+ * own attributes; every field's id unique (a pasted field gets a new one) and its party a role key. A dropdown
+ * keeps its choices, tidied (`cleanChoices`); no other kind has any.
  */
 export function checkAgreementBody(input: unknown): BodyCheck {
   let size: number;
@@ -82,10 +83,18 @@ export function checkAgreementBody(input: unknown): BodyCheck {
           problem = `"${String(role)}" isn't a party (like client or firm).`;
           return null;
         }
-        const label = typeof attrs.label === "string" && attrs.label.trim() ? attrs.label.trim().slice(0, 80) : null;
+        // Cut by characters, so an emoji at the edge isn't left half a character (which the database refuses).
+        const label = typeof attrs.label === "string" && attrs.label.trim() ? Array.from(attrs.label.trim()).slice(0, 80).join("") : null;
         return {
           type: "agreementField",
-          attrs: { id: fieldId(kind as string, role, attrs.id), kind, role, required: attrs.required !== false, label },
+          attrs: {
+            id: fieldId(kind as string, role, attrs.id),
+            kind,
+            role,
+            required: attrs.required !== false,
+            label,
+            ...(kind === "dropdown" ? { choices: cleanChoices(attrs.choices) } : {}),
+          },
         };
       }
       default: {
@@ -161,7 +170,7 @@ export function insertDoc(doc: PMDoc, insert: PMDoc, after?: string): { doc: PMD
 /** A field on its own line, for a party: after the block that says `after`, or at the end. */
 export function insertField(
   doc: PMDoc,
-  field: { kind: FieldKind; role: string; label?: string | null; required?: boolean },
+  field: { kind: FieldKind; role: string; label?: string | null; required?: boolean; choices?: string[] | null },
   after?: string,
 ): { doc: PMDoc; found: boolean } {
   const at = after ? findBlock(doc, after) : -1;
@@ -172,7 +181,15 @@ export function insertField(
       ...(field.label ? [{ type: "text", text: `${field.label}: ` }] : []),
       {
         type: "agreementField",
-        attrs: { id: null, kind: field.kind, role: field.role, required: field.required ?? field.kind !== "checkbox", label: field.label ?? null },
+        attrs: {
+          id: null,
+          kind: field.kind,
+          role: field.role,
+          required: field.required ?? field.kind !== "checkbox",
+          label: field.label ?? null,
+          // A dropdown placed without choices offers the two a new one starts with.
+          ...(field.kind === "dropdown" ? { choices: cleanChoices(field.choices) ?? [...DEFAULT_CHOICES] } : {}),
+        },
       },
     ],
   };

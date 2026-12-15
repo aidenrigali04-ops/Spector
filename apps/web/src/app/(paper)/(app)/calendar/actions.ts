@@ -2,6 +2,7 @@
 
 import {
   defaultShown,
+  followDay,
   isCalendarColor,
   isCalendarDate,
   isCalendarId,
@@ -10,21 +11,51 @@ import {
   parseWorkingHours,
   PRIVATE_DEADLINE,
   rangeFor,
+  ruleText,
+  shiftSeries,
+  splitSeries,
   triggerMoves,
+  zonedParts,
   type TriggerMove,
   type CalendarColor,
   type CalendarId,
   type EventInput,
   type DayOf,
   type EventInputField,
+  type GuestResponse,
   type WorkingHoursField,
 } from "@spector/core";
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { busyOccurrences, instantsOf } from "@/server/calendar/series";
+import {
+  COPIED_COLUMNS,
+  deleteAgain,
+  deletedDays,
+  dropChanges,
+  EVENT_COLUMNS,
+  EXCEPTION_COLUMNS,
+  eventValues,
+  findOccurrence,
+  insertException,
+  insertSplit,
+  readLite,
+  repeatsUntil,
+  saveGuests,
+  SCOPES,
+  setRule,
+  timesOf,
+  type EventUndo,
+  type MoveTo,
+  type Scope,
+  type Target,
+} from "@/server/calendar/series-edit";
 import { listCalendars, memberHours } from "@/server/calendar/week";
 import type { Queryable } from "@spector/db";
 import { type DbError, tryAsViewer } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
+
+export type { EventUndo, Scope } from "@/server/calendar/series-edit";
 
 /*
  * The calendar list: which calendars a person shows, in what colour, and the matters they add. Each person's own
@@ -135,7 +166,8 @@ function done(error: unknown, what: string): CalendarResult {
 // Create, change, move, delete and restore. Row-level security keeps every change to the organizer's own events
 // and to matters they can read; when nothing changes, the reason is read back and said in the person's words.
 
-export type EventResult = { ok: true } | EventFailure;
+/** A change to a repeating event says how to undo it, when Undo can put the rows back exactly. */
+export type EventResult = { ok: true; undo?: EventUndo } | EventFailure;
 type EventFailure = { ok: false; message: string; field?: EventInputField };
 
 const EVENT_FAILED = "Couldn't save the event. Try again.";
@@ -155,9 +187,9 @@ export async function createEvent(raw: unknown): Promise<{ ok: true; id: string 
     const refusal = await guestRefusal(q, viewer.firm.id, guests, v);
     if (refusal) return refusal;
     const r = await q.query<{ id: string }>(
-      `insert into public.events (workspace_id, ${COLUMNS.join(", ")})
-       values ($1, ${COLUMNS.map((_, i) => `$${i + 2}`).join(", ")}) returning id`,
-      [viewer.firm.id, ...values(v)],
+      `insert into public.events (workspace_id, ${EVENT_COLUMNS.join(", ")})
+       values ($1, ${EVENT_COLUMNS.map((_, i) => `$${i + 2}`).join(", ")}) returning id`,
+      [viewer.firm.id, ...eventValues(v)],
     );
     const id = r.rows[0]!.id;
     await saveGuests(q, viewer.firm.id, id, guests);
@@ -174,21 +206,29 @@ const SAME_BACKUP = { ok: false as const, field: "backupId" as const, message: "
 /**
  * Changes every field of an event opened in the editor. For a deadline whose trigger date changed, `move` names the
  * other deadlines on the trigger to move with it (as `deadlineMoves` listed them): each is worked out again here and
- * moved in the same transaction, if the person may change it.
+ * moved in the same transaction, if the person may change it. For a repeating event, `scope` and `at` (the occurrence's
+ * key) say which events change: this one, this and following, or all.
  */
-export async function updateEvent(id: string, raw: unknown, options: { move?: string[] } = {}): Promise<EventResult> {
+export async function updateEvent(id: string, raw: unknown, options: { move?: string[]; scope?: Scope; at?: string } = {}): Promise<EventResult> {
   if (!EVENT_ID.safeParse(id).success) return { ok: false, message: NOT_FOUND };
   const parsed = parseEventInput(raw);
   if (!parsed.ok) return parsed;
   const v = parsed.value;
   if (v.backupId && v.backupId === v.responsibleId) return SAME_BACKUP;
+  const o = seriesOptions(options);
+  if (typeof o === "string") return { ok: false, message: o };
+  const repeating = await changeOccurrence(id, o, "change an event", async (q, viewer, t, scope) => {
+    const refusal = await guestRefusal(q, viewer.firm.id, guestsFor(v, viewer), v, (t.exception ?? t.series).id);
+    return refusal ?? updateOccurrence(q, viewer, t, scope, v);
+  });
+  if (repeating !== "single") return repeating;
   const move = Array.isArray(options?.move) ? options.move.filter((m) => EVENT_ID.safeParse(m).success && m !== id).slice(0, 200) : [];
   const moving = move.length > 0 && v.kind === "deadline" && v.triggerDate !== null;
   return change(
     id,
-    `update public.events set ${COLUMNS.map((c, i) => `${c} = $${i + 3}`).join(", ")}
+    `update public.events set ${EVENT_COLUMNS.map((c, i) => `${c} = $${i + 3}`).join(", ")}
      where id = $1 and workspace_id = $2 and deleted_at is null returning id`,
-    values(v),
+    eventValues(v),
     "change an event",
     {
       check: (q, viewer) => guestRefusal(q, viewer.firm.id, guestsFor(v, viewer), v, id),
@@ -244,52 +284,99 @@ async function guestRefusal(q: Queryable, firmId: string, guests: string[], v: E
 
 const OUTSIDE_FIRM = "Choose guests from the firm";
 
-/**
- * Makes an event's guest list this one: new guests are invited, removed ones taken off, and everyone else's answer kept.
- * Only the new rows are written, so the insert checks (which a guest who has left the firm would fail) skip the rest.
- */
-async function saveGuests(q: Queryable, firmId: string, eventId: string, guests: string[]): Promise<void> {
-  await q.query("delete from public.event_guests where event_id = $1 and workspace_id = $2 and user_id <> all($3::uuid[])", [eventId, firmId, guests]);
-  if (guests.length === 0) return;
-  await q.query(
-    `insert into public.event_guests (event_id, workspace_id, user_id)
-     select $1, $2, g from unnest($3::uuid[]) as g
-     where not exists (select 1 from public.event_guests eg where eg.event_id = $1 and eg.user_id = g)
-     on conflict (event_id, user_id) do nothing`,
-    [eventId, firmId, guests],
-  );
-}
-
 /** Yes, No and Maybe; and unanswered again, which only Undo asks for. */
 const ANSWERS = ["yes", "no", "maybe", "needs_action"] as const;
 
+const NOT_INVITED = "You aren't invited to this event.";
+
 /**
  * Answers an invitation: Yes, No or Maybe, with a note for the organizer. A note left out keeps the one already there;
- * an empty one clears it. The organizer hears about a changed answer (the database sends it).
+ * an empty one clears it. The organizer hears about a changed answer (the database sends it). For a repeating event,
+ * `scope` "this" with `at` answers one occurrence (unanswered again puts it back to the answer to the series), and
+ * "all" answers the series, every occurrence with it; either says how to undo it.
  */
-export async function respond(id: string, response: (typeof ANSWERS)[number], note?: string): Promise<EventResult> {
+export async function respond(
+  id: string,
+  response: (typeof ANSWERS)[number],
+  note?: string,
+  options?: { at?: string; scope?: "this" | "all" },
+): Promise<EventResult> {
   if (!EVENT_ID.safeParse(id).success) return { ok: false, message: NOT_FOUND };
   if (!(ANSWERS as readonly unknown[]).includes(response)) return { ok: false, message: "Choose Yes, No or Maybe." };
   if (note !== undefined && typeof note !== "string") return { ok: false, message: "Check the note" };
   const text = note?.trim();
   if (text !== undefined && text.length > MAX_GUEST_NOTE) return { ok: false, message: `Keep the note to ${MAX_GUEST_NOTE} characters` };
-  const { data, error } = await tryAsViewer(async (q, viewer) => {
-    const r = await q.query(
+  const o = seriesOptions(options);
+  if (typeof o === "string" || o.scope === "following") return { ok: false, message: typeof o === "string" ? o : SCOPE_UNKNOWN };
+  const { data, error } = await tryAsViewer(async (q, viewer): Promise<EventUndo | string | null> => {
+    let target = id;
+    if (o.at !== undefined || o.scope !== undefined) {
+      const t = await findOccurrence(q, viewer.firm.id, id, o.at);
+      if (!t) return NOT_FOUND;
+      if (t !== "single") {
+        if ((o.scope ?? "this") === "all") target = t.series.id;
+        else if (t.exception) target = t.exception.id;
+        else return answerOne(q, viewer, t, response, text);
+      }
+    }
+    const before = (
+      await q.query<{ response: GuestResponse; note: string | null; series: boolean; repeating: boolean }>(
+        `select g.response, g.note, e.recurrence is not null as series, e.recurrence is not null or e.series_id is not null as repeating
+         from public.event_guests g join public.events e on e.id = g.event_id
+         where g.event_id = $1 and g.workspace_id = $2 and g.user_id = $3 and e.deleted_at is null`,
+        [target, viewer.firm.id, viewer.id],
+      )
+    ).rows[0];
+    if (!before) return NOT_INVITED;
+    // Answering a series answers every occurrence, changed ones too, so Undo puts back the answers to single ones.
+    const singles = before.series
+      ? (
+          await q.query<{ at: string; response: GuestResponse; note: string | null }>(
+            `select occurrence as at, response::text as response, note from public.event_occurrence_answers where event_id = $1 and user_id = $2
+             union all
+             select e.occurrence, g.response::text, g.note from public.event_guests g join public.events e on e.id = g.event_id
+             where e.series_id = $1 and e.deleted_at is null and g.user_id = $2
+             order by 1`,
+            [target, viewer.id],
+          )
+        ).rows
+      : [];
+    await q.query(
       `update public.event_guests g set response = $3, note = case when $4::boolean then nullif($5, '') else g.note end
-       where g.event_id = $1 and g.workspace_id = $2 and g.user_id = $6
-         and exists (select 1 from public.events e where e.id = g.event_id and e.deleted_at is null)
-       returning g.event_id`,
-      [id, viewer.firm.id, response, text !== undefined, text ?? "", viewer.id],
+       where g.event_id = $1 and g.workspace_id = $2 and g.user_id = $6`,
+      [target, viewer.firm.id, response, text !== undefined, text ?? "", viewer.id],
     );
-    return r.rows.length > 0;
+    return before.repeating ? { answer: { id: target, response: before.response, note: before.note, ...(singles.length ? { occurrences: singles } : {}) } } : null;
   });
   if (error) {
     console.error("[spector] Couldn't answer an invitation", error);
     return { ok: false, message: "Couldn't save your answer. Try again." };
   }
-  if (!data) return { ok: false, message: "You aren't invited to this event." };
+  if (typeof data === "string") return { ok: false, message: data };
   refresh();
-  return { ok: true };
+  return data ? { ok: true, undo: data } : { ok: true };
+}
+
+/** A guest's answer to one occurrence, kept beside the series; unanswered again takes it away. */
+async function answerOne(q: Queryable, viewer: Viewer, t: Target, response: (typeof ANSWERS)[number], text: string | undefined): Promise<EventUndo | string> {
+  const invited = await q.query("select 1 from public.event_guests where event_id = $1 and user_id = $2", [t.series.id, viewer.id]);
+  if (invited.rows.length === 0) return NOT_INVITED;
+  const before = (
+    await q.query<{ response: Exclude<GuestResponse, "needs_action">; note: string | null }>(
+      "select response, note from public.event_occurrence_answers where event_id = $1 and user_id = $2 and occurrence = $3",
+      [t.series.id, viewer.id, t.key],
+    )
+  ).rows[0];
+  if (response === "needs_action") {
+    await q.query("delete from public.event_occurrence_answers where event_id = $1 and user_id = $2 and occurrence = $3", [t.series.id, viewer.id, t.key]);
+  } else {
+    await q.query(
+      `insert into public.event_occurrence_answers (event_id, workspace_id, occurrence, user_id, response, note) values ($1, $2, $3, $4, $5, $6)
+       on conflict (event_id, user_id, occurrence) do update set response = excluded.response, note = excluded.note`,
+      [t.series.id, viewer.firm.id, t.key, viewer.id, response, text === undefined ? (before?.note ?? null) : text || null],
+    );
+  }
+  return { answer: { id: t.series.id, at: t.key, response: before?.response ?? null, note: before?.note ?? null } };
 }
 
 export type HoursResult = { ok: true } | { ok: false; message: string; field?: WorkingHoursField };
@@ -321,6 +408,22 @@ export interface FindTimePerson extends DayOf {
   id: string;
 }
 
+/** A row of member_busy: one busy event, or a series once with its rule, its exceptions' keys and the person's answers. */
+type MemberBusyRow = {
+  member_id: string;
+  starts_at: string | Date;
+  ends_at: string | Date;
+  away: boolean;
+  all_day: boolean;
+  start_date: string | null;
+  end_date: string | null;
+  time_zone: string;
+  recurrence: string | null;
+  skips: string[];
+  answer: string | null;
+  answers: Record<string, string> | null;
+};
+
 /** The most people Find a time lays side by side. */
 const FIND_TIME_MAX = 20;
 
@@ -334,31 +437,32 @@ export async function findTime(
   members: string[],
   /** The event being edited: it isn't busy time against itself. */
   except?: string,
+  /** The occurrence of that series being edited, by its key: only it is left out. */
+  exceptAt?: string,
 ): Promise<{ ok: true; people: FindTimePerson[] } | { ok: false; message: string }> {
   if (!isCalendarDate(day)) return { ok: false, message: "Choose a day." };
   if (!Array.isArray(members) || members.some((m) => !EVENT_ID.safeParse(m).success)) return { ok: false, message: "Choose people from the firm." };
   if (except !== undefined && !EVENT_ID.safeParse(except).success) return { ok: false, message: "That event can't be found." };
+  if (exceptAt !== undefined && (except === undefined || typeof exceptAt !== "string" || exceptAt.length > 24)) return { ok: false, message: "That event can't be found." };
   const ids = [...new Set(members)];
   if (ids.length > FIND_TIME_MAX) return { ok: false, message: `Find a time for up to ${FIND_TIME_MAX} people at once.` };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     const range = rangeFor([day], viewer.firm.timezone);
     const [hours, busy] = await Promise.all([
       memberHours(q, viewer.firm.id, ids),
-      q.query<{ member_id: string; starts_at: string | Date; ends_at: string | Date; away: boolean }>("select * from public.member_busy($1, $2::uuid[], $3, $4, $5)", [
-        viewer.firm.id,
-        ids,
-        range.from,
-        range.to,
-        except ?? null,
-      ]),
+      q.query<MemberBusyRow>("select * from public.member_busy($1, $2::uuid[], $3, $4, $5, $6)", [viewer.firm.id, ids, range.from, range.to, except ?? null, exceptAt ?? null]),
     ]);
+    // A series comes once; its occurrences on the day are worked out here, by each person's answers.
+    const span = { ...range, timeZone: viewer.firm.timezone };
     return hours.map(({ id, name, ...h }) => ({
       id,
       name,
       hours: h,
       busy: busy.rows
         .filter((b) => b.member_id === id)
-        .map((b) => ({ from: new Date(b.starts_at).toISOString(), to: new Date(b.ends_at).toISOString(), away: b.away })),
+        .flatMap((b) => busyOccurrences(b, span).map((o) => ({ ...instantsOf(o, viewer.firm.timezone), away: b.away })))
+        .filter((b) => b.from < range.to && b.to > range.from)
+        .sort((a, b) => a.from.localeCompare(b.from)),
     }));
   });
   if (error) {
@@ -450,38 +554,264 @@ export async function markDeadlineDone(id: string, done: boolean): Promise<Event
   );
 }
 
-/** Moves or resizes an event: new times for a timed one, new dates for an all-day one. */
-export async function moveEvent(
-  id: string,
-  to: { startsAt: string; endsAt: string } | { startDate: string; endDate: string },
-): Promise<EventResult> {
+/**
+ * Moves or resizes an event: new times for a timed one, new dates for an all-day one. For a repeating event, `scope`
+ * and `at` say which events move.
+ */
+export async function moveEvent(id: string, to: MoveTo, options?: { scope?: Scope; at?: string }): Promise<EventResult> {
   if (!EVENT_ID.safeParse(id).success) return { ok: false, message: NOT_FOUND };
-  if (to && "startsAt" in to) {
-    const starts = Date.parse(to.startsAt);
-    const ends = Date.parse(to.endsAt);
-    if (Number.isNaN(starts) || Number.isNaN(ends) || ends <= starts) return { ok: false, message: "Ends before it starts" };
+  const when = moveTimes(to);
+  if (!when) return { ok: false, message: "Ends before it starts" };
+  const o = seriesOptions(options);
+  if (typeof o === "string") return { ok: false, message: o };
+  const repeating = await changeOccurrence(id, o, "move an event", (q, viewer, t, scope) => moveOccurrence(q, viewer, t, scope, when));
+  if (repeating !== "single") return repeating;
+  if (when.startsAt !== null) {
     return change(
       id,
       "update public.events set starts_at = $3, ends_at = $4 where id = $1 and workspace_id = $2 and deleted_at is null and not all_day returning id",
-      [new Date(starts).toISOString(), new Date(ends).toISOString()],
+      [when.startsAt, when.endsAt],
       "move an event",
     );
-  }
-  if (!to || !isCalendarDate(to.startDate) || !isCalendarDate(to.endDate) || to.endDate <= to.startDate) {
-    return { ok: false, message: "Ends before it starts" };
   }
   return change(
     id,
     "update public.events set start_date = $3, end_date = $4 where id = $1 and workspace_id = $2 and deleted_at is null and all_day returning id",
-    [to.startDate, to.endDate],
+    [when.startDate, when.endDate],
     "move an event",
   );
 }
 
-/** Deletes an event: it leaves the calendar and waits in the trash for 30 days. A deadline needs a reason. */
-export async function deleteEvent(id: string, reason?: string): Promise<EventResult> {
+type Times = { startsAt: string | null; endsAt: string | null; startDate: string | null; endDate: string | null };
+
+/** Where a move goes, as times (instants for a timed event, dates for an all-day one), or null when it ends before it starts. */
+function moveTimes(to: MoveTo): Times | null {
+  if (to && typeof to === "object" && "startsAt" in to) {
+    const starts = Date.parse(to.startsAt);
+    const ends = Date.parse(to.endsAt);
+    if (Number.isNaN(starts) || Number.isNaN(ends) || ends <= starts) return null;
+    return { startsAt: new Date(starts).toISOString(), endsAt: new Date(ends).toISOString(), startDate: null, endDate: null };
+  }
+  if (!to || !isCalendarDate(to.startDate) || !isCalendarDate(to.endDate) || to.endDate <= to.startDate) return null;
+  return { startsAt: null, endsAt: null, startDate: to.startDate, endDate: to.endDate };
+}
+
+const toOf = (w: Times): MoveTo => (w.startsAt !== null ? { startsAt: w.startsAt, endsAt: w.endsAt! } : { startDate: w.startDate!, endDate: w.endDate! });
+const dayOf = (w: Times, timeZone: string) => w.startDate ?? zonedParts(new Date(w.startsAt!), timeZone).date;
+const sameTimes = (a: Times, b: Times) => a.startsAt === b.startsAt && a.endsAt === b.endsAt && a.startDate === b.startDate && a.endDate === b.endDate;
+const daysFrom = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+/** Whether the editor's rule is the person's own: not the series' rule, nor that rule following the occurrence to a new day. */
+const ownRule = (t: Target, v: EventInput, fromDay: string, toDay: string) =>
+  v.recurrence !== t.series.recurrence && v.recurrence !== ruleText(followDay(t.s.rule, fromDay, toDay));
+/** The columns "All events" always writes on the series: its times and rule. The rest only when the person changed them. */
+const SERIES_TIMES = new Set<string>(["all_day", "starts_at", "ends_at", "start_date", "end_date", "time_zone", "recurrence", "repeats_until"]);
+/** What a series and every occurrence changed on its own share: who may read them. */
+const CONFIDENTIAL = ["visibility", "client_id", "matter_id"];
+
+const SCOPE_UNKNOWN = "Choose which events to change.";
+const ONE_OCCURRENCE_KIND = "A deadline or out of office can't be one occurrence of a series. Change the kind for all events.";
+const REPEATS = new Set(["meeting", "hearing", "deposition", "consultation"]);
+
+/** The scope and occurrence a change asks for, or why they can't be read. */
+function seriesOptions(options: unknown): { scope?: Scope; at?: string } | string {
+  if (options === undefined || options === null) return {};
+  if (typeof options !== "object") return SCOPE_UNKNOWN;
+  const { scope, at } = options as Record<string, unknown>;
+  if (scope !== undefined && !SCOPES.includes(scope as Scope)) return SCOPE_UNKNOWN;
+  if (at !== undefined && (typeof at !== "string" || at.length > 24)) return NOT_FOUND;
+  return { scope: scope as Scope | undefined, at: at as string | undefined };
+}
+
+/**
+ * Runs a change to one occurrence of a repeating event in one transaction, for its organizer, with the scope settled:
+ * this event when one occurrence (or a changed one) is named, else all; "this and following" from the first is all.
+ * "single" for an event that doesn't repeat, which the caller changes as before.
+ */
+async function changeOccurrence(
+  id: string,
+  o: { scope?: Scope; at?: string },
+  what: string,
+  run: (q: Queryable, viewer: Viewer, t: Target, scope: Scope) => Promise<EventFailure | EventUndo | null>,
+): Promise<EventResult | "single"> {
+  const { data, error } = await tryAsViewer(async (q, viewer): Promise<EventFailure | EventUndo | string | null> => {
+    const t = await findOccurrence(q, viewer.firm.id, id, o.at);
+    if (t === "single") return "single";
+    if (!t) return NOT_FOUND;
+    if (t.series.organizerId !== viewer.id) {
+      const [c] = (await q.query<Changers>(`select ${CHANGERS} from public.events e where e.id = $1`, [t.series.id])).rows;
+      return c ? onlyThey(c) : NOT_FOUND;
+    }
+    const scope = o.scope ?? (o.at !== undefined || t.exception ? "this" : "all");
+    return run(q, viewer, t, scope === "following" && t.first ? "all" : scope);
+  });
+  if (error) return refused(error, what);
+  if (data === "single") return "single";
+  if (typeof data === "string") return { ok: false, message: data };
+  if (data && "ok" in data) return data;
+  refresh();
+  return data ? { ok: true, undo: data } : { ok: true };
+}
+
+/**
+ * A drag or resize of one occurrence. This event: its exception moves (made if need be). All events: the series moves
+ * as the occurrence did, its rule following the new day, and Undo moves it back unless occurrences changed on their
+ * own were dropped. This and following: the series ends the day before and a new one starts at the new time.
+ */
+async function moveOccurrence(q: Queryable, viewer: Viewer, t: Target, scope: Scope, when: Times): Promise<EventFailure | EventUndo | null> {
+  const firm = viewer.firm.id;
+  if (t.series.allDay !== (when.startDate !== null)) return { ok: false, message: EVENT_FAILED };
+  if (scope === "this") {
+    if (t.exception) {
+      await q.query("update public.events set starts_at = $3, ends_at = $4, start_date = $5, end_date = $6 where id = $1 and workspace_id = $2", [
+        t.exception.id,
+        firm,
+        ...timesOf(when),
+      ]);
+      return { move: { id: t.exception.id, to: toOf(t.exception) } };
+    }
+    return { drop: await insertException(q, firm, t, when) };
+  }
+  const fromDay = dayOf(t.original, t.series.timeZone);
+  const toDay = dayOf(when, t.series.timeZone);
+  // Occurrences deleted on their own stay deleted, moving with the series.
+  const shift = daysFrom(fromDay, toDay);
+  if (scope === "all") {
+    const shifted = moveTimes(shiftSeries(t.s, t.key, toOf(when)))!;
+    const rule = ruleText(followDay(t.s.rule, fromDay, toDay));
+    const kept = await deletedDays(q, t.series);
+    const dropped = await dropChanges(q, t.series.id);
+    await q.query(
+      "update public.events set starts_at = $3, ends_at = $4, start_date = $5, end_date = $6, recurrence = $7, repeats_until = $8 where id = $1 and workspace_id = $2",
+      [t.series.id, firm, ...timesOf(shifted), rule, repeatsUntil({ ...t.series, ...shifted, recurrence: rule })],
+    );
+    await deleteAgain(q, firm, t.series.id, kept, shift);
+    // Moving back moves the deleted ones back too: only a change made on its own is lost for good.
+    return dropped > kept.length ? null : { move: { id: t.series.id, to: toOf(t.original), scope: "all", at: when.startsAt ?? when.startDate! } };
+  }
+  const { before, after } = splitSeries(t.s, t.key);
+  const kept = await deletedDays(q, t.series, t.key);
+  await dropChanges(q, t.series.id, t.key);
+  await setRule(q, firm, t.series, ruleText(before!));
+  const made = await insertSplit(q, firm, t, when, ruleText(followDay(after, fromDay, toDay)));
+  await deleteAgain(q, firm, made, kept, shift);
+  return null;
+}
+
+/**
+ * The editor's change to one occurrence. This event: its exception takes every field. All events: the series takes
+ * them, moving as the occurrence did when its time changed; a new rule, time or date drops the occurrences changed
+ * on their own; no rule makes it one event at the occurrence's time. This and following: the series ends the day
+ * before and a new one starts there with the change, sharing a count.
+ */
+async function updateOccurrence(q: Queryable, viewer: Viewer, t: Target, scope: Scope, v: EventInput): Promise<EventFailure | null> {
+  const firm = viewer.firm.id;
+  const guests = guestsFor(v, viewer);
+  const when: Times = { startsAt: v.startsAt, endsAt: v.endsAt, startDate: v.startDate, endDate: v.endDate };
+  if (scope !== "all" && !REPEATS.has(v.kind)) return { ok: false, field: "kind", message: ONE_OCCURRENCE_KIND };
+  if (scope === "this") {
+    const id = t.exception?.id ?? (await insertException(q, firm, t, t.original));
+    await q.query(`update public.events set ${EXCEPTION_COLUMNS.map((c, i) => `${c} = $${i + 3}`).join(", ")} where id = $1 and workspace_id = $2`, [
+      id,
+      firm,
+      ...eventValues(v).slice(0, EXCEPTION_COLUMNS.length),
+    ]);
+    await saveGuests(q, firm, id, guests);
+    return null;
+  }
+  const fromDay = dayOf(t.original, t.series.timeZone);
+  const toDay = dayOf(when, v.timeZone);
+  const own = ownRule(t, v, fromDay, toDay);
+  if (scope === "all") {
+    const was = t.exception ?? { ...t.original, timeZone: t.series.timeZone };
+    const retimed = v.allDay !== t.series.allDay || v.timeZone !== was.timeZone || !sameTimes(when, was);
+    let times: Times = t.series;
+    if (v.recurrence === null) times = when;
+    else if (retimed) times = moveTimes(shiftSeries(t.s, t.key, toOf(when), v.timeZone))!;
+    // The form started from this occurrence (an exception's own fields, when it has them): the series takes only what
+    // the person changed, besides its times and rule.
+    const values = eventValues({ ...v, startsAt: times.startsAt, endsAt: times.endsAt, startDate: times.startDate, endDate: times.endDate });
+    const baseId = t.exception?.id ?? t.series.id;
+    const base = (await q.query<{ e: Record<string, unknown> }>("select to_jsonb(e) as e from public.events e where id = $1", [baseId])).rows[0]!.e;
+    const baseGuests = (await q.query<{ user_id: string }>("select user_id from public.event_guests where event_id = $1", [baseId])).rows.map((g) => g.user_id);
+    const changed = EVENT_COLUMNS.flatMap((c, i) => (!SERIES_TIMES.has(c) && (base[c] ?? null) !== (values[i] ?? null) ? [c] : []));
+    const written = EVENT_COLUMNS.flatMap((c, i) => (SERIES_TIMES.has(c) || changed.includes(c) ? [[c, values[i]] as const] : []));
+    const newGuests = guests.length !== baseGuests.length || guests.some((g) => !baseGuests.includes(g));
+    const kept = retimed && !own && v.recurrence !== null ? await deletedDays(q, t.series) : [];
+    if (retimed || v.recurrence !== t.series.recurrence) await dropChanges(q, t.series.id);
+    await q.query(`update public.events set ${written.map(([c], i) => `${c} = $${i + 3}`).join(", ")} where id = $1 and workspace_id = $2`, [
+      t.series.id,
+      firm,
+      ...written.map(([, value]) => value),
+    ]);
+    if (newGuests) await saveGuests(q, firm, t.series.id, guests);
+    // The occurrence being edited shows the change too, when it's still changed on its own.
+    const fields = written.filter(([c]) => !SERIES_TIMES.has(c));
+    if (t.exception && !(retimed || v.recurrence !== t.series.recurrence)) {
+      if (fields.length) {
+        await q.query(`update public.events set ${fields.map(([c], i) => `${c} = $${i + 3}`).join(", ")} where id = $1 and workspace_id = $2`, [
+          t.exception.id,
+          firm,
+          ...fields.map(([, value]) => value),
+        ]);
+      }
+      if (newGuests) await saveGuests(q, firm, t.exception.id, guests);
+    }
+    // Who may read a series is who may read each of its occurrences.
+    if (changed.some((c) => CONFIDENTIAL.includes(c))) {
+      await q.query(
+        `update public.events x set visibility = s.visibility, client_id = s.client_id, matter_id = s.matter_id
+         from public.events s where s.id = $1 and x.series_id = s.id and x.workspace_id = $2`,
+        [t.series.id, firm],
+      );
+    }
+    await deleteAgain(q, firm, t.series.id, kept, daysFrom(fromDay, toDay));
+    return null;
+  }
+  // A rule that only followed the occurrence to a new day shares the series' count from there.
+  const { before, after } = splitSeries(t.s, t.key);
+  const kept = own ? [] : await deletedDays(q, t.series, t.key);
+  await dropChanges(q, t.series.id, t.key);
+  await setRule(q, firm, t.series, ruleText(before!));
+  const rule = own ? v.recurrence : ruleText(followDay(after, fromDay, toDay));
+  const made = await q.query<{ id: string }>(
+    `insert into public.events (workspace_id, ${EVENT_COLUMNS.join(", ")}) values ($1, ${EVENT_COLUMNS.map((_, i) => `$${i + 2}`).join(", ")}) returning id`,
+    [firm, ...eventValues({ ...v, recurrence: rule })],
+  );
+  await saveGuests(q, firm, made.rows[0]!.id, guests);
+  await deleteAgain(q, firm, made.rows[0]!.id, kept, daysFrom(fromDay, toDay));
+  return null;
+}
+
+/**
+ * Deletes an event: it leaves the calendar and waits in the trash for 30 days. A deadline needs a reason. For a
+ * repeating event: this event goes to the trash on its own; this and following ends the series the day before; all
+ * events sends the series to the trash with its changed occurrences. Each says how to undo it.
+ */
+export async function deleteEvent(id: string, reason?: string, options?: { scope?: Scope; at?: string }): Promise<EventResult> {
   if (!EVENT_ID.safeParse(id).success) return { ok: false, message: NOT_FOUND };
   const why = typeof reason === "string" ? reason.trim().slice(0, 500) : "";
+  const o = seriesOptions(options);
+  if (typeof o === "string") return { ok: false, message: o };
+  const repeating = await changeOccurrence(id, o, "delete an event", async (q, viewer, t, scope): Promise<EventUndo | null> => {
+    const trash = (eventId: string) => q.query("update public.events set deleted_at = now() where id = $1 and workspace_id = $2 and deleted_at is null", [eventId, viewer.firm.id]);
+    if (scope === "this") {
+      if (t.exception) {
+        await trash(t.exception.id);
+        return { restore: t.exception.id };
+      }
+      const made = await insertException(q, viewer.firm.id, t, t.original);
+      await trash(made);
+      return { drop: made };
+    }
+    if (scope === "all") {
+      await trash(t.series.id);
+      return { restore: t.series.id };
+    }
+    const dropped = await dropChanges(q, t.series.id, t.key);
+    await setRule(q, viewer.firm.id, t.series, ruleText(splitSeries(t.s, t.key).before!));
+    return dropped ? null : { rule: { id: t.series.id, recurrence: t.series.recurrence } };
+  });
+  if (repeating !== "single") return repeating;
   return change(
     id,
     "update public.events set deleted_at = now(), deleted_reason = nullif($3, '') where id = $1 and workspace_id = $2 and deleted_at is null returning id",
@@ -494,6 +824,22 @@ export async function deleteEvent(id: string, reason?: string): Promise<EventRes
 export async function restoreEvent(id: string): Promise<EventResult> {
   if (!EVENT_ID.safeParse(id).success) return { ok: false, message: NOT_FOUND };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
+    // An occurrence deleted on its own, and otherwise as its series has it, comes back as the series' own: its
+    // exception goes, so it follows the series again.
+    const plain = await q.query(
+      `delete from public.events x using public.events s
+       where x.id = $1 and x.workspace_id = $2 and x.deleted_at > now() - make_interval(days => $3)
+         and s.id = x.series_id and s.deleted_at is null
+         and (${COPIED_COLUMNS.map((c) => `x.${c}`).join(", ")}) is not distinct from (${COPIED_COLUMNS.map((c) => `s.${c}`).join(", ")})
+         and x.all_day = s.all_day
+         and case when x.all_day then x.start_date = x.occurrence::date and x.end_date - x.start_date = s.end_date - s.start_date
+                  else x.starts_at = x.occurrence::timestamptz and x.ends_at - x.starts_at = s.ends_at - s.starts_at end
+         and array(select g.user_id from public.event_guests g where g.event_id = x.id order by g.user_id)
+             = array(select g.user_id from public.event_guests g where g.event_id = s.id order by g.user_id)
+       returning x.id`,
+      [id, viewer.firm.id, RESTORE_DAYS],
+    );
+    if (plain.rows.length > 0) return null;
     const r = await q.query(
       `update public.events set deleted_at = null
        where id = $1 and workspace_id = $2 and deleted_at > now() - make_interval(days => $3) returning id`,
@@ -518,67 +864,91 @@ export async function restoreEvent(id: string): Promise<EventResult> {
   return { ok: true };
 }
 
-/** The table's columns in the order `values` gives them. */
-const COLUMNS = [
-  "kind",
-  "title",
-  "all_day",
-  "starts_at",
-  "ends_at",
-  "start_date",
-  "end_date",
-  "time_zone",
-  "location",
-  "video_url",
-  "client_id",
-  "matter_id",
-  "visibility",
-  "description",
-  "court",
-  "judge",
-  "courtroom",
-  "deponent",
-  "court_reporter",
-  "responsible_id",
-  "backup_id",
-  "rule",
-  "trigger_event",
-  "trigger_date",
-  "count_days",
-  "decline_invites",
-  "decline_note",
-] as const;
+const UNDO_FAILED = "Couldn't undo that. Refresh and try again.";
 
-function values(v: EventInput): unknown[] {
-  return [
-    v.kind,
-    v.title,
-    v.allDay,
-    v.startsAt,
-    v.endsAt,
-    v.startDate,
-    v.endDate,
-    v.timeZone,
-    v.location,
-    v.videoUrl,
-    v.clientId,
-    v.matterId,
-    v.visibility,
-    v.description,
-    v.court,
-    v.judge,
-    v.courtroom,
-    v.deponent,
-    v.courtReporter,
-    v.responsibleId,
-    v.backupId,
-    v.rule,
-    v.triggerEvent,
-    v.triggerDate,
-    v.countDays,
-    v.declineInvites,
-    v.declineNote,
-  ];
+/**
+ * Undoes a change to a repeating event as the change said: takes away the occurrence it changed on its own, restores
+ * from the trash, puts back the series' rule, moves back, or answers as before. Each is checked as a change would be.
+ */
+export async function undoEventChange(u: EventUndo): Promise<EventResult> {
+  const r = await undoOnce(u);
+  // An undo isn't undone in turn.
+  return r.ok ? { ok: true } : r;
+}
+
+async function undoOnce(u: EventUndo): Promise<EventResult> {
+  if (!u || typeof u !== "object") return { ok: false, message: UNDO_FAILED };
+  if ("restore" in u) return restoreEvent(u.restore);
+  if ("move" in u) {
+    const m = u.move;
+    if (!m || typeof m !== "object") return { ok: false, message: UNDO_FAILED };
+    return moveEvent(m.id, m.to, m.scope || m.at ? { scope: m.scope, at: m.at } : undefined);
+  }
+  if ("answer" in u) {
+    const a = u.answer;
+    if (!a || typeof a !== "object" || (a.response !== null && !(ANSWERS as readonly unknown[]).includes(a.response))) return { ok: false, message: UNDO_FAILED };
+    const note = typeof a.note === "string" ? a.note : "";
+    if (a.at !== undefined) return respond(a.id, a.response ?? "needs_action", note, { scope: "this", at: a.at });
+    if (!a.response) return { ok: false, message: UNDO_FAILED };
+    return answerAgain(a.id, a.response, note, Array.isArray(a.occurrences) ? a.occurrences : []);
+  }
+  const id = "drop" in u ? u.drop : "rule" in u && u.rule && typeof u.rule === "object" ? u.rule.id : null;
+  if (typeof id !== "string" || !EVENT_ID.safeParse(id).success) return { ok: false, message: UNDO_FAILED };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    if ("drop" in u) {
+      // The organizer takes away an occurrence changed on its own (live or in the trash): the series' own comes back.
+      const r = await q.query("delete from public.events where id = $1 and workspace_id = $2 and series_id is not null returning id", [id, viewer.firm.id]);
+      return r.rows.length > 0;
+    }
+    // The series itself, even when its first occurrence is in the trash.
+    const series = await readLite(q, viewer.firm.id, id);
+    if (!series?.recurrence || series.organizerId !== viewer.id || typeof u.rule.recurrence !== "string") return false;
+    return setRule(q, viewer.firm.id, series, u.rule.recurrence);
+  });
+  if (error) return refused(error, "undo a change");
+  if (!data) return { ok: false, message: UNDO_FAILED };
+  refresh();
+  return { ok: true };
+}
+
+/** Puts back a guest's answer to a series and their answers to single occurrences, in one go. */
+async function answerAgain(id: string, response: GuestResponse, note: string, occurrences: unknown[]): Promise<EventResult> {
+  if (!EVENT_ID.safeParse(id).success) return { ok: false, message: NOT_FOUND };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query(
+      `update public.event_guests g set response = $3, note = nullif($4, '')
+       where g.event_id = $1 and g.workspace_id = $2 and g.user_id = $5
+         and exists (select 1 from public.events e where e.id = g.event_id and e.deleted_at is null)
+       returning g.event_id`,
+      [id, viewer.firm.id, response, note.trim().slice(0, MAX_GUEST_NOTE), viewer.id],
+    );
+    if (r.rows.length === 0) return NOT_INVITED;
+    for (const o of occurrences.slice(0, 500)) {
+      if (!o || typeof o !== "object") continue;
+      const { at, response: was, note: wasNote } = o as Record<string, unknown>;
+      if (typeof at !== "string" || at.length > 24 || !(ANSWERS as readonly unknown[]).includes(was)) continue;
+      const t = await findOccurrence(q, viewer.firm.id, id, at);
+      if (!t || t === "single") continue;
+      const text = typeof wasNote === "string" ? wasNote.trim().slice(0, MAX_GUEST_NOTE) || null : null;
+      if (t.exception) {
+        await q.query("update public.event_guests set response = $3, note = $4 where event_id = $1 and user_id = $2", [t.exception.id, viewer.id, was, text]);
+      } else if (was !== "needs_action") {
+        await q.query(
+          `insert into public.event_occurrence_answers (event_id, workspace_id, occurrence, user_id, response, note) values ($1, $2, $3, $4, $5, $6)
+           on conflict (event_id, user_id, occurrence) do update set response = excluded.response, note = excluded.note`,
+          [t.series.id, viewer.firm.id, t.key, viewer.id, was, text],
+        );
+      }
+    }
+    return null;
+  });
+  if (error) {
+    console.error("[spector] Couldn't put back an answer", error);
+    return { ok: false, message: UNDO_FAILED };
+  }
+  if (data) return { ok: false, message: data };
+  refresh();
+  return { ok: true };
 }
 
 /** Who may change an event, by name, and whether the person asking is one of them: its organizer, and a deadline's attorneys. */
