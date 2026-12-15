@@ -1,0 +1,285 @@
+"use client";
+
+import { ago, agreementBrief, stepNow, variableInfo, type SendTodo, type SigningStep } from "@spector/core/agreements";
+import { DEFAULT_RUN_MODE } from "@spector/core";
+import { clsx } from "clsx";
+import { ArrowUp, Square, SquareArrowOutUpRight, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { scrollWithin } from "@/lib/scroll-within";
+import { StartChatError, startChat, useChat } from "@/lib/use-chat";
+import type { AgreementDetail } from "@/server/agreements/queries";
+import { SpectorMark } from "../brand/logos";
+import { ChatTurn, startCheckFrom } from "../chat/chat-thread";
+import { NextPrompts } from "../chat/next-prompts";
+import { ClientContextProvider } from "../firm/selection-popover";
+import { Button, IconButton } from "../ui";
+
+/*
+ * Spector beside an agreement, in place of its tools: where it stands and what's left, worked out from the record,
+ * and, where the firm's chat is on, questions about it. Each question carries the agreement as it reads at that
+ * moment, typed-in changes included, and belongs to the chat it starts, in Chats under the same matter.
+ */
+
+export const ASK_LABEL = "Ask Spector about this agreement";
+export const ASK_PLACEHOLDER = "Ask about this agreement";
+export const ASKING_OFF_COPY = "Questions about an agreement aren't open yet.";
+
+const FIX: Record<SendTodo["fix"], string> = { text: "Write it", recipients: "Open Recipients", fields: "Place a field", variables: "Fill it in" };
+/** The most that's listed before "and 3 more": a template's blanks can run to a page. */
+const LISTED = 6;
+
+const DRAFT_PROMPTS = ["Explain this in plain words", "What could the client object to?", "Is anything missing from it?"];
+const SENT_PROMPTS = ["Explain this in plain words", "What does each side have to do, and by when?", "How does it end?"];
+
+/** Tab goes round inside it while it covers the page. */
+function keepInside(e: KeyboardEvent<HTMLElement>) {
+  const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), textarea, input, select, summary, [tabindex='0']")].filter((el) => !el.closest("[hidden]"));
+  const from = e.shiftKey ? stops[0] : stops.at(-1);
+  if (document.activeElement !== from && document.activeElement !== e.currentTarget) return;
+  if (document.activeElement === e.currentTarget && !e.shiftKey) return;
+  e.preventDefault();
+  (e.shiftKey ? stops.at(-1) : stops[0])?.focus();
+}
+
+export default function AiPanel({
+  agreement: a,
+  steps,
+  todos,
+  timeZone,
+  now,
+  chatOn,
+  asked,
+  modal,
+  hidden,
+  className,
+  toPassOn,
+  onFix,
+  onPass,
+  onClose,
+}: {
+  agreement: AgreementDetail;
+  steps: SigningStep[];
+  /** What still stops a draft going out; empty once it's sent. */
+  todos: SendTodo[];
+  timeZone: string;
+  now: string;
+  /** The firm's chat answers here. */
+  chatOn: boolean;
+  /** Counts the times it was opened by hand: each puts the keyboard in it. */
+  asked: number;
+  /** On a narrow screen it covers the page, as a dialog. */
+  modal: boolean;
+  /** Closed, and kept as it was: a question on its way is still answered. */
+  hidden: boolean;
+  /** Its width beside the page. */
+  className?: string;
+  /** How many links wait to be passed on. */
+  toPassOn: number;
+  onFix: (todo: SendTodo) => void;
+  onPass: () => void;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [chatId, setChatId] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const making = useRef<Promise<string> | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const last = useRef<HTMLDivElement>(null);
+  const heading = useId();
+
+  // The chat is made with its first question, under the agreement's matter; after a failure, the next one tries again.
+  const makeChat = useCallback(() => {
+    making.current ??= startChat(a.matter_id).then((made) => {
+      if (!made.ok) {
+        making.current = null;
+        throw new StartChatError(made.message);
+      }
+      setChatId(made.id);
+      return made.id;
+    });
+    return making.current;
+  }, [a.matter_id]);
+  const chat = useChat(makeChat, []);
+  const latest = chat.turns.at(-1);
+  const brief = () => ({ name: a.title, text: agreementBrief(a, steps, todos.map((t) => t.problem)) });
+
+  async function ask(question: string) {
+    const asking = question.trim();
+    if (!asking || chat.busy) return;
+    setNotice(null);
+    if (await chat.send({ text: asking, mode: DEFAULT_RUN_MODE, document: brief(), matterId: a.matter_id })) setText("");
+  }
+
+  useEffect(() => {
+    // Over the page, where a phone's keyboard would come up and cover what it says, the panel itself has the focus.
+    if (asked > 0 && !hidden) ((modal ? null : input.current) ?? panel.current)?.focus({ preventScroll: true });
+    // Only as it opens: a window made narrower leaves the keyboard where it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, hidden]);
+
+  // Each question, and then its answer, at the top of the panel.
+  const lastKind = latest?.reply.kind;
+  useEffect(() => {
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    scrollWithin(last.current, { block: "start", behavior: still ? "auto" : "smooth" });
+  }, [chat.turns.length, lastKind]);
+
+  const made = a.events.find((e) => e.kind === "created");
+  const at = stepNow(steps);
+  const step = steps[at - 1]!;
+  const over = steps.every((s) => s.state === "done");
+  const more = todos.length - LISTED;
+
+  return (
+    <aside
+      ref={panel}
+      tabIndex={-1}
+      aria-labelledby={heading}
+      hidden={hidden}
+      role={modal ? "dialog" : undefined}
+      aria-modal={modal || undefined}
+      onKeyDown={(e) => {
+        if (e.defaultPrevented) return;
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onClose();
+        } else if (e.key === "Tab" && modal) keepInside(e);
+      }}
+      className={clsx("outline-none flex min-h-0 w-full shrink-0 flex-col border-line bg-paper max-lg:fixed max-lg:inset-0 max-lg:z-[var(--z-modal)] lg:border-l", className)}
+    >
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
+        <SpectorMark size={18} />
+        <h2 id={heading} className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+          Spector <span className="text-xs font-normal text-muted">on this agreement</span>
+        </h2>
+        {chatId ? (
+          <Link
+            href={`/chats/${encodeURIComponent(chatId)}`}
+            aria-label="Open this chat on its own page"
+            title="Open this chat on its own page"
+            className="inline-flex size-8 items-center justify-center rounded-md text-icon hover:bg-surface hover:text-ink"
+          >
+            <SquareArrowOutUpRight aria-hidden className="size-4" />
+          </Link>
+        ) : null}
+        <IconButton label="Close Spector" shortcut="⌘J" variant="ghost" onClick={onClose}>
+          <X aria-hidden />
+        </IconButton>
+      </header>
+
+      <div className="scroll-quiet flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 text-sm leading-[1.6] text-ink">
+        {made ? (
+          <p className="text-xs text-muted">
+            {made.actor_label ?? "Someone"} made it{a.template_name ? ` from ${a.template_name}` : ""} · {ago(made.at, new Date(now), timeZone)}
+          </p>
+        ) : null}
+
+        {/* From the record, not an answer: always there, always what the page says. */}
+        <section aria-label="Where it stands" className="flex flex-col gap-2">
+          {todos.length > 0 ? (
+            <>
+              <p>{todos.length === 1 ? "One thing is left before it can be sent:" : `${todos.length} things are left before it can be sent:`}</p>
+              <ul className="flex list-disc flex-col gap-1 pl-5 marker:text-faint">
+                {todos.slice(0, LISTED).map((t) => (
+                  <li key={t.problem}>
+                    {t.variable ? `${variableInfo(t.variable).label} is empty.` : t.problem}{" "}
+                    <button type="button" onClick={() => onFix(t)} className="font-medium text-cta-ink underline-offset-2 hover:underline">
+                      {FIX[t.fix]}
+                    </button>
+                  </li>
+                ))}
+                {more > 0 ? <li className="text-muted">and {more} more</li> : null}
+              </ul>
+            </>
+          ) : over ? (
+            <p>It&apos;s done: signed, filed and passed on.</p>
+          ) : (
+            <p>
+              <span className="font-medium">
+                Step {at} of {steps.length} · {step.label}
+              </span>
+              <span className="block text-ink-2">{step.detail}</span>
+            </p>
+          )}
+          {toPassOn > 0 ? (
+            <p>
+              {toPassOn === 1 ? "One link waits" : `${toPassOn} links wait`} for you to pass on.{" "}
+              <button type="button" onClick={onPass} className="font-medium text-cta-ink underline-offset-2 hover:underline">
+                Pass {toPassOn === 1 ? "it" : "them"} on
+              </button>
+            </p>
+          ) : null}
+        </section>
+
+        <ClientContextProvider matter={a.matter_id ? { id: a.matter_id, name: a.matter_title ?? "this matter" } : null}>
+          {chat.turns.map((turn) => (
+            <ChatTurn
+              key={turn.id}
+              anchor={turn === latest ? last : undefined}
+              // Every question here is about the agreement on screen: its name after each would only repeat it.
+              turn={{ ...turn, document: null }}
+              busy={chat.busy && turn === latest}
+              document={turn.reply.kind === "start_check" ? brief() : null}
+              onRetry={() => chat.retry(turn.id)}
+              onPick={turn === latest && !chat.busy ? (picked) => void ask(picked) : undefined}
+              onCheck={(check) => startCheckFrom(check, setNotice, (path) => router.push(path))}
+              matterId={a.matter_id}
+              chatId={chatId}
+              source={{ kind: "chat", ref: chatId ? `/chats/${chatId}` : "/", title: a.title.slice(0, 300) }}
+              client={{ id: a.client_id, name: a.client_name }}
+            />
+          ))}
+        </ClientContextProvider>
+        {chatOn && !latest ? <NextPrompts suggestions={a.status === "draft" ? DRAFT_PROMPTS : SENT_PROMPTS} onPick={(picked) => void ask(picked)} /> : null}
+        {notice ? (
+          <p role="alert" className="text-sm text-ink-2">
+            {notice}
+          </p>
+        ) : null}
+      </div>
+
+      <footer className="shrink-0 px-3.5 pt-1 pb-3.5">
+        {chatOn ? (
+          <form
+            className="flex items-end gap-2 rounded-[16px] border border-line-strong bg-paper py-2 pr-2 pl-4 shadow-[0_2px_8px_rgb(14_20_34/0.06)] focus-within:border-cta"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void ask(text);
+            }}
+          >
+            <textarea
+              ref={input}
+              aria-label={ASK_LABEL}
+              placeholder={ASK_PLACEHOLDER}
+              value={text}
+              rows={1}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter sends, ⇧Enter is a new line; one that picks a word while writing in another script does neither.
+                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                void ask(text);
+              }}
+              className="max-h-40 min-h-8 flex-1 resize-none border-0 bg-transparent py-1 text-base text-ink outline-none placeholder:text-faint [field-sizing:content] md:text-sm"
+            />
+            {chat.busy ? (
+              <IconButton key="stop" label="Stop answering" variant="secondary" onClick={chat.stop}>
+                <Square aria-hidden className="fill-current" />
+              </IconButton>
+            ) : (
+              <Button key="send" type="submit" aria-label="Send" title="Send" variant="primary" size="icon" disabled={!text.trim()}>
+                <ArrowUp aria-hidden />
+              </Button>
+            )}
+          </form>
+        ) : (
+          <p className="px-1.5 text-xs text-muted">{ASKING_OFF_COPY}</p>
+        )}
+      </footer>
+    </aside>
+  );
+}

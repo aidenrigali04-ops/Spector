@@ -194,20 +194,7 @@ export function ChatThread({
     scrollWithin(lastTurn.current, { block: "start", behavior: still ? "auto" : "smooth" });
   }, [chat.turns.length, lastKind]);
 
-  async function startCheck(input: CheckInput): Promise<boolean> {
-    const chosen = sourceFor(input);
-    if ("reason" in chosen) {
-      setNotice(chosen.reason);
-      return false;
-    }
-    const result = await postCheck(chosen.source, input.mode);
-    if (!result.ok) {
-      setNotice(noticeFor(result.error).message);
-      return false;
-    }
-    router.push(`/checks/${encodeURIComponent(result.runId)}`);
-    return true;
-  }
+  const startCheck = (input: CheckInput) => startCheckFrom(input, setNotice, (path) => router.push(path));
 
   const view = threadView(chat.turns);
   const settled = chat.turns.every((t) => t.reply.kind !== "answer" || t.reply.final);
@@ -330,6 +317,22 @@ export function ChatThread({
   );
 }
 
+/** Starts a check from a chat and opens it; a refusal is said where the chat says things. */
+export async function startCheckFrom(input: CheckInput, say: (notice: string) => void, open: (path: string) => void): Promise<boolean> {
+  const chosen = sourceFor(input);
+  if ("reason" in chosen) {
+    say(chosen.reason);
+    return false;
+  }
+  const result = await postCheck(chosen.source, input.mode);
+  if (!result.ok) {
+    say(noticeFor(result.error).message);
+    return false;
+  }
+  open(`/checks/${encodeURIComponent(result.runId)}`);
+  return true;
+}
+
 /** Above the older messages of a summarized chat: the notice, and the summary behind a toggle. */
 function SummaryNotice({ summary, through }: { summary: string; through: string | null }) {
   const [open, setOpen] = useState(false);
@@ -360,7 +363,8 @@ function SummaryNotice({ summary, through }: { summary: string; through: string 
   );
 }
 
-function ChatTurn({
+/** One question and its answer, here and in the panel beside an agreement. */
+export function ChatTurn({
   anchor,
   onOpenQuote,
   turn,

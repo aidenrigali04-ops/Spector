@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { markupToDoc } from "@spector/core/agreements";
+import { markupToDoc, type SendTodo } from "@spector/core/agreements";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,14 @@ import type { AgreementDetail, OutboxMessage } from "@/server/agreements/queries
 
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ agreementAction: vi.fn(), approvalStateFor: vi.fn(), markOutboxHandled: vi.fn(), saveAgreementBody: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
-vi.mock("next/dynamic", () => ({ default: () => () => null }));
+// What loads on its own: here, only Spector's panel is drawn, as what it was given.
+let panel: { hidden: boolean; asked: number; todos: SendTodo[]; onFix: (t: SendTodo) => void; onClose: () => void } | null = null;
+vi.mock("next/dynamic", () => ({
+  default: () => (props: object) => {
+    if ("onFix" in props) panel = props as typeof panel;
+    return null;
+  },
+}));
 
 const { AgreementView } = await import("./agreement-view");
 const { ShellContext } = await import("../shell/shell-context");
@@ -96,14 +103,16 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
+  panel = null;
+  window.history.replaceState(null, "", "/agreements/a1");
 });
 
-const show = (a: AgreementDetail) =>
+const show = (a: AgreementDetail, openAi = false) =>
   act(() =>
     root.render(
       <ShellContext.Provider value={{ notify: vi.fn() } as never}>
         <TooltipProvider>
-          <AgreementView agreement={a} reader={{ id: "u-dana" }} now={NOW} timeZone="America/New_York" />
+          <AgreementView agreement={a} reader={{ id: "u-dana" }} now={NOW} timeZone="America/New_York" openAi={openAi} />
         </TooltipProvider>
       </ShellContext.Provider>,
     ),
@@ -161,5 +170,82 @@ describe("an agreement's page", () => {
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect(document.activeElement).toBe(step);
+  });
+});
+
+describe("Spector beside an agreement", () => {
+  const ai = () => document.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
+  const tools = () => document.querySelector<HTMLElement>("[aria-label='Agreement details']")!;
+  const strip = () => document.querySelector("ol[aria-label^='Signing progress']");
+  const key = (init: KeyboardEventInit) => act(() => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
+  const frame = () => act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+
+  it("takes the tools' place, folds the progress into the header, and says so in the address", async () => {
+    show(agreement());
+    expect(panel).toBeNull();
+    expect(strip()).not.toBeNull();
+    act(() => ai().click());
+    expect(ai().getAttribute("aria-pressed")).toBe("true");
+    expect(panel).toMatchObject({ hidden: false, asked: 1 });
+    expect(tools().hidden).toBe(true);
+    expect(strip()).toBeNull();
+    expect(button("Step 2 of")).toBeDefined();
+    expect(window.location.search).toBe("?ai=1");
+
+    act(() => panel!.onClose());
+    // Put away, not thrown away: a question on its way is still answered.
+    expect(panel!.hidden).toBe(true);
+    expect(tools().hidden).toBe(false);
+    expect(strip()).not.toBeNull();
+    expect(window.location.search).toBe("");
+  });
+
+  it("opens and closes with ⌘J, the keyboard back where it was", async () => {
+    show(agreement());
+    const back = document.querySelector<HTMLElement>("[aria-label='Back to Agreements']")!;
+    back.focus();
+    key({ key: "j", metaKey: true });
+    expect(panel!.hidden).toBe(false);
+    ai().focus();
+    key({ key: "j", ctrlKey: true });
+    await frame();
+    expect(panel!.hidden).toBe(true);
+    expect(document.activeElement).toBe(back);
+    key({ key: "j" });
+    expect(panel!.hidden).toBe(true);
+  });
+
+  it("leaves ⌘J alone while a dialog has the keyboard", () => {
+    show(agreement({ outbox: [{ ...copy("marcus", "Marcus Hale", "/sign/t1"), kind: "request" }] }));
+    act(() => button("1 link to pass on").click());
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    key({ key: "j", metaKey: true });
+    expect(panel).toBeNull();
+  });
+
+  it("opens from the address, and leaves the keyboard alone", () => {
+    show(agreement(), true);
+    expect(panel).toMatchObject({ hidden: false, asked: 0 });
+  });
+
+  it("goes to where something left is put right: the value itself, or its tab", async () => {
+    show(
+      agreement({
+        status: "draft",
+        sent_at: null,
+        content: markupToDoc("# Engagement letter\n\nThe rate is {{Fee.HourlyRate}} an hour.\n\n[[signature:client]]"),
+      }),
+      true,
+    );
+    const todos = panel!.todos;
+    expect(todos.map((t) => t.fix)).toEqual(expect.arrayContaining(["recipients", "variables"]));
+    act(() => panel!.onFix(todos.find((t) => t.fix === "variables")!));
+    await frame();
+    expect(panel!.hidden).toBe(true);
+    expect((document.activeElement as HTMLElement).dataset.variable).toBe("Fee.HourlyRate");
+    act(() => panel!.onFix(todos.find((t) => t.fix === "recipients")!));
+    await frame();
+    expect(document.activeElement?.getAttribute("role")).toBe("tab");
+    expect(document.activeElement?.textContent).toContain("Recipients");
   });
 });

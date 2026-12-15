@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FieldChip } from "./agreement-body";
-import { ProgressStrip } from "./progress-strip";
+import { ProgressChip, ProgressStrip } from "./progress-strip";
 
 /*
  * The progress strip above an agreement's page: each step with its state in words, where it is now, and the steps
@@ -115,6 +115,30 @@ describe("the progress strip", () => {
     // Passed on, they can be again.
     press("Copy sent");
     expect(onCopies).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the progress chip, with Spector open", () => {
+  const chip = (a: StepsAgreement) => {
+    act(() => root.render(<ProgressChip steps={signingSteps(a, { id: "u-dana" }, NOW)} colors={{ dana: 0, marcus: 1 }} clientHref="/clients/c1" onSigners={onSigners} onCopies={onCopies} />));
+    return host.querySelector("button")!;
+  };
+
+  it("says the step it's on, and opens the same steps in a list", () => {
+    const button = chip(agreement());
+    expect(button.textContent).toBe("Step 1 of 5 · Draft");
+    expect(button.getAttribute("aria-label")).toBe("Signing progress: step 1 of 5, Draft. Show the steps");
+    act(() => button.click());
+    const rows = () => [...document.querySelectorAll("[role=dialog] li")];
+    expect(rows()).toHaveLength(5);
+    expect(rows()[0]!.getAttribute("aria-current")).toBe("step");
+    act(() => rows()[2]!.querySelector("button")!.click());
+    expect(onSigners).toHaveBeenCalledWith(["marcus"]);
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+
+  it("says when it's all done", () => {
+    expect(chip(completed("2026-12-14T14:00:00Z")).textContent).toBe("All done");
   });
 });
 

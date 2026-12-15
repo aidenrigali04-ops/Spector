@@ -28,24 +28,34 @@ export function hasWords(doc: PMDoc): boolean {
 /** What sending an agreement that says nothing is refused with, wherever it's sent from. */
 export const NO_WORDS = "It has no text yet: write what they're agreeing to.";
 
+/** Something that stops a draft going out, and where it's put right. */
+export interface SendTodo {
+  problem: string;
+  fix: "text" | "recipients" | "fields" | "variables";
+  /** The value to fill in, when that's what is missing. */
+  variable?: string;
+}
+
 /** Everything that stops a draft going out: nothing written, then what the database checks, in its order. Empty when it's ready. */
-export function sendProblems({ recipients, fields, missing, content }: SendReadinessInput): string[] {
-  const problems: string[] = [];
-  if (content && !hasWords(content)) problems.push(NO_WORDS);
-  if (!recipients.some((r) => r.role === "signer" || r.role === "approver")) problems.push("Add someone who signs.");
+export function sendTodos({ recipients, fields, missing, content }: SendReadinessInput): SendTodo[] {
+  const todos: SendTodo[] = [];
+  if (content && !hasWords(content)) todos.push({ problem: NO_WORDS, fix: "text" });
+  if (!recipients.some((r) => r.role === "signer" || r.role === "approver")) todos.push({ problem: "Add someone who signs.", fix: "recipients" });
   const signs = new Set(recipients.filter((r) => r.role === "signer" && r.role_key).map((r) => r.role_key));
   const parties = [...new Set(fields.map((f) => f.role))];
   for (const party of parties) {
-    if (!signs.has(party)) problems.push(`No recipient signs as ${party.replace(/_/g, " ")}, who has fields to fill.`);
+    if (!signs.has(party)) todos.push({ problem: `No recipient signs as ${party.replace(/_/g, " ")}, who has fields to fill.`, fix: "recipients" });
   }
   for (const r of recipients) {
     if (r.role === "signer" && !(r.role_key && parties.includes(r.role_key))) {
-      problems.push(`${r.name} has nothing to sign: place a field for them.`);
+      todos.push({ problem: `${r.name} has nothing to sign: place a field for them.`, fix: "fields" });
     }
   }
-  for (const key of missing) problems.push(`${key} is empty.`);
-  return problems;
+  for (const key of missing) todos.push({ problem: `${key} is empty.`, fix: "variables", variable: key });
+  return todos;
 }
+
+export const sendProblems = (input: SendReadinessInput): string[] => sendTodos(input).map((t) => t.problem);
 
 /** The hands a typed signature can be written in, as PandaDoc offers three. The first is the default. */
 export const SIGNATURE_STYLES = ["script", "formal", "casual"] as const;

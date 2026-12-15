@@ -2,15 +2,16 @@
 
 import { RECIPIENT_COLORS, stepNow, type SigningStep } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { Ban, Check, Clock, X } from "lucide-react";
+import { Ban, Check, ChevronDown, Clock, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Popover } from "../ui";
 
 /*
  * How far an agreement has gone, above its page: the draft, its approval, each signer in turn, the client's record
  * and the copies, with where it is now marked and what it's waiting for. The steps are core's (signingSteps); a step
  * with somewhere to go opens it: a signer's, their row in Recipients; the record's, the client; the copies, what's
- * still to pass on.
+ * still to pass on. With Spector open beside the page it folds into a chip in the header, the same steps in a list.
  */
 
 /** A step's state in words, for a reader who can't see its mark. */
@@ -30,13 +31,7 @@ const DETAIL: Record<SigningStep["tone"], string> = {
   danger: "text-danger",
 };
 
-export function ProgressStrip({
-  steps,
-  colors,
-  clientHref,
-  onSigners,
-  onCopies,
-}: {
+interface ProgressProps {
   steps: SigningStep[];
   /** Each recipient's colour, by id: a signer's number wears theirs, as their boxes on the page do. */
   colors: Record<string, number>;
@@ -44,7 +39,21 @@ export function ProgressStrip({
   /** Shows a step's signers in Recipients (none yet: where they're added). */
   onSigners: (recipientIds: string[]) => void;
   onCopies: () => void;
-}) {
+}
+
+/** Where a step goes when it's pressed, or neither. */
+function opens(s: SigningStep, { clientHref, onSigners, onCopies }: ProgressProps): { href: string | null; press: (() => void) | null } {
+  return {
+    href: s.kind === "filed" && s.state === "done" ? clientHref : null,
+    press: s.kind === "sign" ? () => onSigners(s.recipients) : s.kind === "copies" && (s.state === "current" || s.state === "done") ? onCopies : null,
+  };
+}
+
+const markColor = (s: SigningStep, colors: Record<string, number>) => (s.recipients.length === 1 ? colors[s.recipients[0]!] : undefined);
+const titleOf = (s: SigningStep) => `${s.label}${s.names ? ` (${s.names})` : ""}: ${s.detail}`;
+
+export function ProgressStrip(props: ProgressProps) {
+  const { steps, colors } = props;
   const now = stepNow(steps);
   const over = steps.every((s) => s.state === "done");
   const strip = useRef<HTMLDivElement>(null);
@@ -64,12 +73,11 @@ export function ProgressStrip({
         style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(132px, 1fr))` }}
       >
         {steps.map((s, i) => {
-          const href = s.kind === "filed" && s.state === "done" ? clientHref : null;
-          const press = s.kind === "sign" ? () => onSigners(s.recipients) : s.kind === "copies" && (s.state === "current" || s.state === "done") ? onCopies : null;
+          const { href, press } = opens(s, props);
           const inner = (
             <>
               <span className="flex items-center gap-2">
-                <Mark step={s} n={i + 1} color={s.recipients.length === 1 ? colors[s.recipients[0]!] : undefined} />
+                <Mark step={s} n={i + 1} color={markColor(s, colors)} />
                 {i < steps.length - 1 ? <span aria-hidden className={clsx("h-0.5 flex-1 rounded-full", s.state === "done" ? "bg-ok-mark" : "bg-line")} /> : null}
               </span>
               <span className="block min-w-0">
@@ -83,7 +91,7 @@ export function ProgressStrip({
           );
           const block = "group flex w-full min-w-0 flex-col gap-1.5 rounded-sm text-left";
           return (
-            <li key={s.key} aria-current={s.state === "current" ? "step" : undefined} className="min-w-0" title={`${s.label}${s.names ? ` (${s.names})` : ""}: ${s.detail}`}>
+            <li key={s.key} aria-current={s.state === "current" ? "step" : undefined} className="min-w-0" title={titleOf(s)}>
               {href ? (
                 <Link href={href} className={block}>
                   {inner}
@@ -100,6 +108,86 @@ export function ProgressStrip({
         })}
       </ol>
     </div>
+  );
+}
+
+const BAR: Partial<Record<SigningStep["state"], string>> = { done: "bg-ok-mark", current: "bg-cta", stopped: "bg-line-strong" };
+
+/** The strip folded into the header: a bar with a piece for each step, where it is now in words, and the steps in a list. */
+export function ProgressChip(props: ProgressProps) {
+  const { steps, colors } = props;
+  const [open, setOpen] = useState(false);
+  const now = stepNow(steps);
+  const over = steps.every((s) => s.state === "done");
+  const current = steps[now - 1]!;
+  const says = over ? "All done" : `Step ${now} of ${steps.length}`;
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      align="end"
+      label="Signing progress"
+      className="w-80 max-w-[calc(100vw-16px)]"
+      trigger={
+        <button
+          type="button"
+          aria-label={`Signing progress: ${over ? says.toLowerCase() : `${says.toLowerCase()}, ${current.label}`}. Show the steps`}
+          className="hidden h-8 shrink-0 items-center gap-2.5 rounded-md border border-line bg-paper px-2.5 text-xs text-ink-2 hover:bg-surface aria-expanded:bg-surface lg:inline-flex"
+        >
+          <span aria-hidden className="flex w-20 gap-[3px]">
+            {steps.map((s) => (
+              <span key={s.key} className={clsx("h-1 flex-1 rounded-full", BAR[s.state] ?? "bg-line")} />
+            ))}
+          </span>
+          <span className="max-w-48 truncate">
+            <span className={clsx("font-medium", over ? "text-ok" : "text-cta-ink")}>{says}</span>
+            {over ? null : ` · ${current.label}`}
+          </span>
+          <ChevronDown aria-hidden className="size-3.5 text-icon" />
+        </button>
+      }
+    >
+      <ol className="flex flex-col">
+        {steps.map((s, i) => {
+          const { href, press } = opens(s, props);
+          const row = "flex w-full min-w-0 items-start gap-2.5 rounded-md px-1.5 py-1.5 text-left";
+          const inner = (
+            <>
+              <Mark step={s} n={i + 1} color={markColor(s, colors)} />
+              <span className="min-w-0 flex-1">
+                <span className={clsx("block truncate text-[13px] leading-[18px] font-medium", s.state === "skipped" ? "text-muted" : "text-ink")}>
+                  <span className="sr-only">{STATE[s.state]}: </span>
+                  {s.label}
+                </span>
+                <span className={clsx("block truncate text-xs leading-4", s.state === "done" ? "text-muted" : DETAIL[s.tone])}>{s.detail}</span>
+              </span>
+            </>
+          );
+          return (
+            <li key={s.key} aria-current={s.state === "current" ? "step" : undefined} title={titleOf(s)}>
+              {href ? (
+                <Link href={href} className={clsx(row, "hover:bg-surface")}>
+                  {inner}
+                </Link>
+              ) : press ? (
+                <button
+                  type="button"
+                  className={clsx(row, "hover:bg-surface")}
+                  onClick={() => {
+                    setOpen(false);
+                    press();
+                  }}
+                >
+                  {inner}
+                </button>
+              ) : (
+                <div className={row}>{inner}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </Popover>
   );
 }
 
