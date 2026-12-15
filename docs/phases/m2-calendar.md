@@ -1046,15 +1046,81 @@ Deferred minors (Slice 5b, unless noted):
 
 ---
 
-## Slices 5b, 5c and 6 (outlined; each gets its tasks when it starts)
+## Slice 5b: search and print
 
-**5b. Search, preferences and print:**
-- **Search** (/): titles, guests, matters and descriptions, filtered by calendar, kind and dates.
+**What it adds:** search over every event you may read (`/` or the search button), any view on paper or as a PDF, and the small fixes 5a's review left. Preferences need a migration and are Slice 5c's; import, export and the records move to 5d.
+
+**Calls made where the blueprint is silent:**
+- *Search has its own page,* `/calendar/search`. What's typed is kept in the tab, not in the address: a client's name stays out of addresses and access logs, as in ⌘K. Back from an event returns to the same results.
+- *It looks through every event the person may read,* on a hidden calendar too. Each word must match somewhere: the title, the description, the place, the court, the judge, the deponent, the rule, the matter, the client, the organizer or a guest. An event the person can't read is never a result, not even as Busy.
+- *Results are "Coming up", soonest first, then "Past", latest first.* A lawyer looks for the next hearing, or the last one. 50 of each, and it says when there are more.
+- *A repeating event is one line:* its next time, else its last, with how it repeats. An occurrence changed on its own is its own line.
+- *Filters:* whose calendar (yours, a colleague's, or a matter you added), the kind, and From and To. Any filter alone is a search: every hearing next month needs no words.
+- *A result opens the calendar on its day with its card open,* even when its calendar is hidden. So does a deadline's reminder when Deadlines is hidden.
+- *Print has its own page,* `/calendar/print`, with the view and date in its address, opened from the view menu in a new tab. Up to seven days print as columns on a landscape page, each day in order, so nothing is clipped at the bottom of an hour grid. Longer views print as a list.
+- *Paper doesn't rely on colour:* a deadline says Deadline, a done one says Done, and Busy names whose it is. What's on paper is what the person's calendar shows. It names who printed it, when, and the time zone.
+
+### Task 1: Search, read
+
+**Files:**
+- Create: `packages/core/src/calendar/search.ts` and its test; `apps/web/src/server/calendar/search.ts`; `apps/web/src/app/api/calendar/search/route.ts`; `apps/web/src/app/(paper)/(app)/calendar/calendar-search.test.ts`.
+
+**Interfaces:**
+- `interface EventSearch { q: string; calendar: CalendarId | null; kind: EventKindName | null; from: string | null; to: string | null }`; `parseEventSearch(body: unknown): EventSearch` (anything it can't read is left out; From after To swaps them); `isSearching(s): boolean`; `searchWords(q): string[]` (at most 8).
+- `nearestOccurrence(series, { from, to, now, timeZone }, skip): Occurrence | null`: the first not over by now, else the last before it, inside the dates.
+- `searchEvents(search): Promise<{ upcoming: FoundEvent[]; past: FoundEvent[]; more: { upcoming: boolean; past: boolean }; timeZone: string; today: string }>`. `FoundEvent` has the id, kind, title, when, matter, client, organizer, location, `seriesId`, `occurrence`, `repeat`, `done`, `private`.
+- `POST /api/calendar/search`: 401 for a visitor, 400 for a body that isn't an object.
+
+**Tests:** words in any order across the title, matter, guest and description; `%` and `_` read as themselves; a walled matter's event, a private one and a deleted one never found, by title or by matter; each filter alone and together; a date range's first and last day; a series once, at its next time, its last when it's over, and not when every time in the range was deleted; a changed occurrence on its own line; more than 50 says so.
+
+### Task 2: The search page
+
+**Files:**
+- Create: `calendar/search/page.tsx`, `components/calendar/event-search.tsx` and its test.
+- Modify: `calendar-page.tsx`, `week.ts`, `shell/shortcuts.ts`, with their tests.
+
+**Interfaces:**
+- `calendarWeek(date, view, named?: { id: string; at: string | null })`: reads the named event too, when the person may, on a hidden calendar or not.
+
+**Tests:** `/` and the button open it with the field focused; results follow typing after a pause, and a slow earlier answer never replaces a later one; the arrows move through the results and Enter opens one; Esc clears, then goes back; filters; nothing found names what was looked for and offers to clear the filters; a failed search offers to try again; the words come back after Back; another person signed in to the same tab doesn't see them; a named event on a hidden calendar is on the week with its card open, and gone after Next.
+
+### Task 3: Print
+
+**Files:**
+- Create: `app/(paper)/(print)/calendar/print/page.tsx`, `components/calendar/printed-calendar.tsx` and its test.
+- Modify: `packages/core/src/calendar/query.ts` (`printHref`), `view-menu.tsx`.
+
+**Tests:** a week's seven columns in order with all-day first; a list for a month and for Schedule; an event over several days on each of them; Busy with no title; a done deadline says so; tasks with a box; an empty week says so; the notice when some events are missing; the menu's link has the view and date on screen.
+
+### Task 4: 5a's small fixes
+
+**Tests, each failing first:**
+- deleting from "N more", and Cancel there, keep the keyboard in that day; opening another view by keyboard lands on the view;
+- a drop outside the grid moves nothing, on Week and Month; a fast drop lands on the day under the pointer;
+- the time-now line is right when a view opens later than the page;
+- more than 500 tasks or 2,000 busy times says so;
+- an event made from Year returns to Month on its day, and a deadline to Year;
+- a date in the year 9999 opens the calendar.
+
+Slice 5b is done when the done gate passes and the demo shows each of these:
+- `/`, two words that match a title and a guest, the arrows, Enter, the card, Back to the same results;
+- every hearing in a range with no words, then a colleague's calendar;
+- Priya searching the walled matter's name and finding nothing;
+- an event on a hidden calendar opened from a result;
+- a week, a month and Schedule as PDFs, read back;
+- each small fix by hand.
+
+The pull request is then open.
+
+---
+
+## Slices 5c, 5d and 6 (outlined; each gets its tasks when it starts)
+
+**5c. Preferences, and 4b's questions:**
 - **Preferences:** week start, 12 or 24 hour clock, your own time zone and a second one in the gutter.
-- **Print:** the week or the schedule, to PDF.
 - **From 4b:** "This and following" says that guests are asked again; Undo of an answer to all events notifies the organizer once; two changes to one occurrence at once say "This event just changed"; the dialog warns about lost changes only when there are some.
 
-**5c. Import, export and the records:**
+**5d. Import, export and the records:**
 - **ICS:** import an `.ics` file; export a calendar or a matter's dates.
 - **Records:** client and matter records' Upcoming card shows events beside tasks, and a new Events tab lists them all.
 - **From 4b:** a series opens without `?at=` when its first occurrence is in the trash; `busy_blocks` and `member_busy` return only whether a member attends.
