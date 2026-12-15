@@ -102,10 +102,13 @@ export async function searchEvents(search: EventSearch): Promise<FoundEvents> {
     if (search.calendar?.startsWith("matter:")) {
       where.push(`e.matter_id = ${p(search.calendar.slice(7))}::uuid`);
     } else if (search.calendar) {
-      const person = p(search.calendar === "me" ? viewer.id : search.calendar.slice(7));
+      const mine = search.calendar === "me";
+      const person = p(mine ? viewer.id : search.calendar.slice(7));
+      // The Deadlines calendar is the person's own too, and has the deadlines of every matter whose team they're on.
+      const team = `or (e.kind = 'deadline' and exists (select 1 from public.matter_team t where t.matter_id = e.matter_id and t.user_id = ${person}::uuid))`;
       where.push(`(${person}::uuid in (e.organizer_id, e.responsible_id, e.backup_id)
         or exists (select 1 from public.event_guests g where g.event_id = e.id and g.user_id = ${person}::uuid
-          and (g.response <> 'no' or g.user_id = ${p(viewer.id)}::uuid)))`);
+          and (g.response <> 'no' or g.user_id = ${p(viewer.id)}::uuid)) ${mine ? team : ""})`);
     }
     // A series' times are worked out from its rule, below.
     if (search.from) {

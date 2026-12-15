@@ -114,6 +114,16 @@ describe("a week on paper", () => {
     expect(page.textContent).not.toContain("Sam Reyes");
   });
 
+  it("says when Deadlines are hidden, so their absence is never read as none due", () => {
+    const hidden = { calendars: aWeek([TODAY]).calendars.map((c) => (c.id === "deadlines" ? { ...c, shown: false } : c)) };
+    for (const view of ["week", "month", "year"] as const) {
+      expect(print(view, hidden).textContent).toContain("Deadlines aren't on this page");
+      act(() => root!.unmount());
+      host.remove();
+    }
+    expect(print("week").textContent).not.toContain("Deadlines aren't on this page");
+  });
+
   it("says when some events aren't on it", () => {
     expect(print("week", { cut: true }).textContent).toContain("Some events are missing");
   });

@@ -463,6 +463,8 @@ function GridFrom({
   // occurrence is named by its series and its key, and is found changed on its own too.
   const opened = useRef<string | null>(null);
   const named = openEvent && `${openEvent}@${openAt ?? ""}`;
+  // Next keeps this page while search is open, so the same result opened again is asked for again.
+  useEffect(() => () => void (opened.current = null), []);
   useEffect(() => {
     if (!openEvent || !named || opened.current === named || !data || !sameDays(data.days, days)) return;
     // Once the grid has drawn, so the card has its block to open beside.

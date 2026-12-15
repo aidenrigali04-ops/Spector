@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, Activity } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
@@ -156,7 +156,7 @@ afterEach(() => {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA, openEvent: string | null = null, openAt: string | null = null) {
+async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, viewerId = DANA, openEvent: string | null = null, openAt: string | null = null, mode: "visible" | "hidden" = "visible") {
   if (!root) {
     host = document.createElement("div");
     document.body.append(host);
@@ -165,17 +165,19 @@ async function render(date = "2026-12-16", week: CalendarWeek | null = WEEK, vie
   const data = week && { ...week, date };
   await act(async () => {
     root!.render(
-      <TooltipProvider>
-        <CalendarView
-          date={date}
-          today="2026-12-16"
-          timeZone={NY}
-          viewerId={viewerId}
-          openEvent={openEvent}
-          openAt={openAt}
-          week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })}
-        />
-      </TooltipProvider>,
+      <Activity mode={mode}>
+        <TooltipProvider>
+          <CalendarView
+            date={date}
+            today="2026-12-16"
+            timeZone={NY}
+            viewerId={viewerId}
+            openEvent={openEvent}
+            openAt={openAt}
+            week={Object.assign(Promise.resolve(data), { status: "fulfilled", value: data })}
+          />
+        </TooltipProvider>
+      </Activity>,
     );
     await tick();
   });
@@ -590,6 +592,24 @@ describe("deadlines on the week", () => {
       await tick();
     });
     expect(document.querySelector("[role='dialog']")).toBeNull();
+  });
+
+  it("opens that card again when the same result is opened again: Next only hid the page", async () => {
+    const card = () => document.querySelector("[role='dialog']");
+    const settle = () => act(async () => void (await tick()));
+    await render("2026-12-16", withDeadlines, DANA, "d1");
+    await settle();
+    await click(card()!.querySelector("[aria-label='Close']")!);
+    await settle();
+    expect(card()).toBeNull();
+    // Something else on the page changing doesn't bring it back.
+    await render("2026-12-16", withDeadlines, DANA, "d1");
+    await settle();
+    expect(card()).toBeNull();
+    await render("2026-12-16", withDeadlines, DANA, "d1", null, "hidden");
+    await render("2026-12-16", withDeadlines, DANA, "d1");
+    await settle();
+    expect(card()!.textContent).toContain("Opposition due");
   });
 
   it("opens the card of a named event whose calendar is hidden, and draws nothing else of that calendar", async () => {

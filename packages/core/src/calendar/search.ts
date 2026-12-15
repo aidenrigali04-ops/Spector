@@ -47,9 +47,15 @@ export function isSearching(s: EventSearch): boolean {
   return searchWords(s.q).length > 0 || s.calendar !== null || s.kind !== null || s.from !== null || s.to !== null;
 }
 
-/** The words to find, each on its own, without case or accents: at most eight. */
+/** Around a word, not in it: "Reyes, Sam" is two names, and "2214(b)" still finds itself. */
+const AROUND = /^[\s.,;:!?"'“”‘’()[\]–—-]+|[\s.,;:!?"'“”‘’()[\]–—-]+$/g;
+
+/** The words to find, each on its own, without case, accents or the punctuation around it: at most eight. */
 export function searchWords(q: string): string[] {
-  return [...new Set(fold(q).split(/\s+/).filter(Boolean))].slice(0, MAX_WORDS);
+  const words = fold(q)
+    .split(/\s+/)
+    .map((w) => w.replace(AROUND, ""));
+  return [...new Set(words.filter(Boolean))].slice(0, MAX_WORDS);
 }
 
 const DAY = 86_400_000;

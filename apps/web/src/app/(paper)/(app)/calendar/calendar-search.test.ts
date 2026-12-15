@@ -160,6 +160,18 @@ describe("searchEvents", () => {
     expect(await titles({ q: "cplr 2214 brief" })).toEqual(["Reply brief due"]);
   });
 
+  it("counts a deadline on a matter whose team they're on as their own, as their Deadlines calendar does", async () => {
+    const on = { matterId: SEED.matters.contractDispute };
+    await made("Surreply due", {}, { ...on, kind: "deadline", allDay: true, startDate: addDays(today, 45), endDate: addDays(today, 46), responsibleId: dana, backupId: priya });
+    await made("Surreply fee due", {}, { kind: "deadline", allDay: true, startDate: addDays(today, 47), endDate: addDays(today, 48), responsibleId: dana, backupId: priya });
+    await made("Surreply planning", at(44, 9, 10), on);
+    const mine = { calendar: "me" as const, q: "surreply" };
+    expect(await as(sam, () => titles(mine))).toEqual(["Surreply due"]);
+    expect(await as(sam, () => titles({ q: "surreply" }))).toEqual(["Surreply planning", "Surreply due", "Surreply fee due"]);
+    // A colleague's calendar is what they're on themselves.
+    expect(await titles({ calendar: `member:${sam}`, q: "surreply" })).toEqual([]);
+  });
+
   it("keeps to the dates given, the first and the last day included", async () => {
     await made("Quill one", at(50, 9, 10));
     await made("Quill two", {}, { allDay: true, startDate: addDays(today, 52), endDate: addDays(today, 54) });

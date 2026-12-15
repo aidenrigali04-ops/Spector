@@ -48,6 +48,8 @@ export function PrintedCalendar({
   const on = days.map((day) => ({ day, entries: entriesOn(entries, day) }));
   const title = viewLabel(view, week.date, CALENDAR_WEEK_START);
   const shown = week.calendars.filter((c) => c.shown).map((c) => c.name);
+  // As on screen: a deadline that isn't here must never read as none due.
+  const deadlinesHidden = week.calendars.some((c) => c.id === "deadlines" && !c.shown);
   const width = columns && days.length > 1 ? "max-w-[1056px]" : "max-w-[816px]";
   return (
     <div className="min-h-dvh bg-desk py-6 print:min-h-0 print:bg-white print:py-0">
@@ -70,6 +72,9 @@ export function PrintedCalendar({
         </header>
         {week.cut ? (
           <p className="mt-3 border border-black px-2 py-1 text-sm font-medium">Some events are missing: there were too many to print. Deadlines come first. Print fewer days to see them all.</p>
+        ) : null}
+        {deadlinesHidden ? (
+          <p className="mt-3 border border-black px-2 py-1 text-sm font-medium">Deadlines aren&apos;t on this page: the Deadlines calendar is hidden. Show it and print again to have them all.</p>
         ) : null}
         {columns ? <Columns days={on} timeZone={timeZone} viewerId={viewer.id} /> : <List days={on} timeZone={timeZone} viewerId={viewer.id} />}
         <footer className="mt-4 grid gap-0.5 border-t border-neutral-400 pt-2 text-[11px] leading-4 text-neutral-600">

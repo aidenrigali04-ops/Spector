@@ -50,6 +50,11 @@ describe("searchWords", () => {
   it("folds case and accents, splits on spaces, and drops repeats", () => {
     expect(searchWords("  José   MOTION motion ")).toEqual(["jose", "motion"]);
   });
+  it("leaves out punctuation around a word, and keeps what's inside it", () => {
+    expect(searchWords("Reyes, Sam")).toEqual(["reyes", "sam"]);
+    expect(searchWords('"motion to compel" v. (2026) - 2214(b) 50%')).toEqual(["motion", "to", "compel", "v", "2026", "2214(b", "50%"]);
+    expect(searchWords(" , ")).toEqual([]);
+  });
   it("keeps the first eight", () => {
     expect(searchWords("a b c d e f g h i j")).toHaveLength(8);
   });

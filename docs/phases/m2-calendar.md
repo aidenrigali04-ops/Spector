@@ -1109,7 +1109,21 @@ Found in the demo of Tasks 1 to 3, and fixed with a test:
 - Back from a result left the keyboard nowhere, because Next keeps the search page while it's hidden;
 - on paper, "Hearing: Hearing: motion to compel", "Not answered" beside a colleague's name, and a day split over two pages with no date on the second.
 
-Known and left: hiding a calendar while the address still names an event on it leaves that one event on screen until you move on.
+Found in the review, and fixed with a test:
+- paper left out deadlines without a word when the Deadlines calendar was hidden; it now says so;
+- a result for an event over several days showed only its first day;
+- "Mine" left out deadlines that reach a person through a matter's team, though their calendar shows them;
+- "No events match" showed for new words before their answer came;
+- the same result opened twice showed no card the second time;
+- "Reyes, Sam" didn't find Sam Reyes.
+
+Found in the review, and left for Task 4:
+- From after To searches the range the other way round while the fields still show what was typed.
+- A tab left open overnight links an event on its old today without a date, so on a phone its card may not open.
+- Paper names the first day's time zone, so a March page says EST throughout. The times are right.
+- What was searched for stays in the tab's storage after signing out, under the person's id, until the tab closes. No results are kept.
+- A repeating event's next time is looked for 3,000 days ahead, so one every ten years is listed under Past.
+- Hiding a calendar while the address still names an event on it leaves that one event on screen until you move on.
 
 Slice 5b is done when the done gate passes and the demo shows each of these:
 - `/`, two words that match a title and a guest, the arrows, Enter, the card, Back to the same results;

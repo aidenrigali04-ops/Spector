@@ -263,10 +263,18 @@ describe("searching", () => {
     await asked[0]!.answer(found());
     expect(document.body.textContent).toContain("No events match “zephyr”");
     expect(button("Clear filters")).toBeUndefined();
-    await act(async () => setValue(labelled("From") as HTMLInputElement, "2026-12-01"));
+    // Until the next answer comes, it doesn't say that nothing matches the new words.
+    await type("hearing");
+    await wait(250);
+    expect(document.body.textContent).not.toContain("No events match");
     await asked[1]!.answer(found());
+    await type("zephyr");
+    await wait(250);
+    await asked[2]!.answer(found());
+    await act(async () => setValue(labelled("From") as HTMLInputElement, "2026-12-01"));
+    await asked[3]!.answer(found());
     await click(button("Clear filters")!);
-    expect(asked[2]!.search).toEqual({ q: "zephyr", calendar: null, kind: null, from: null, to: null });
+    expect(asked[4]!.search).toEqual({ q: "zephyr", calendar: null, kind: null, from: null, to: null });
   });
 
   it("offers to try again when the search fails", async () => {
@@ -303,6 +311,19 @@ describe("what a result says", () => {
   it("an event over several days says both", async () => {
     const row = await show(anEvent({ allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-21", endDate: "2026-12-24" }));
     expect(row.textContent).toContain("Dec 21 – 23");
+  });
+
+  it("a timed event over several days says its last day too, and one past midnight its own", async () => {
+    const trial = await show(anEvent({ startsAt: "2026-12-14T14:00:00.000Z", endsAt: "2026-12-16T22:00:00.000Z" }));
+    expect(trial.textContent).toContain("Dec 14 – 16");
+    expect(trial.textContent).toContain("9 AM – 5 PM");
+    act(() => root!.unmount());
+    host.remove();
+    sessionStorage.clear();
+    asked.length = 0;
+    const late = await show(anEvent({ startsAt: "2026-12-15T03:00:00.000Z", endsAt: "2026-12-15T07:00:00.000Z" }));
+    expect(late.textContent).toContain("Mon, Dec 14");
+    expect(late.textContent).toContain("10 PM – 2 AM");
   });
 
   it("a colleague's says whose, and a repeating one how it repeats and opens that time", async () => {

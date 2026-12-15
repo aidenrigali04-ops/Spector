@@ -308,7 +308,7 @@ export function EventSearch({
               Couldn&apos;t search the calendar.
             </Callout>
           </div>
-        ) : !found ? (
+        ) : !found || (count === 0 && !answered) ? (
           <Loading />
         ) : count === 0 ? (
           <EmptyState
@@ -366,12 +366,15 @@ const MONTH_DAY = (day: string) => shortDay(day).split(", ")[1]!;
 function whenOf(e: FoundEvent, timeZone: string, today: string): { date: string; day: string; time: string } {
   const date = e.allDay ? e.startDate! : zonedParts(new Date(e.startsAt!), timeZone).date;
   const year = date.slice(0, 4) === today.slice(0, 4) ? "" : `, ${date.slice(0, 4)}`;
-  const last = e.allDay ? addDays(e.endDate!, -1) : date;
+  // An event ending at midnight ends on its own day, and one that only runs past midnight is that night's.
+  const long = !e.allDay && Date.parse(e.endsAt!) - Date.parse(e.startsAt!) >= 86_400_000;
+  const last = e.allDay ? addDays(e.endDate!, -1) : long ? zonedParts(new Date(Date.parse(e.endsAt!) - 1), timeZone).date : date;
+  const time = e.allDay ? "All day" : timeRange(e.startsAt!, e.endsAt!, timeZone);
   if (last > date) {
     const end = last.slice(0, 7) === date.slice(0, 7) ? String(Number(last.slice(8))) : MONTH_DAY(last);
-    return { date, day: `${MONTH_DAY(date)} – ${end}${year}`, time: "All day" };
+    return { date, day: `${MONTH_DAY(date)} – ${end}${year}`, time };
   }
-  return { date, day: `${shortDay(date)}${year}`, time: e.allDay ? "All day" : timeRange(e.startsAt!, e.endsAt!, timeZone) };
+  return { date, day: `${shortDay(date)}${year}`, time };
 }
 
 function Line({ event, today, timeZone, home, viewerId, onOpen }: Shown & { event: FoundEvent }) {
