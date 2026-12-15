@@ -49,6 +49,10 @@ import {
   revertAgreementOn,
   sendAgreementOn,
   setAccessCodeOn,
+  listApproversOn,
+  requestApprovalOn,
+  decideApprovalOn,
+  withdrawApprovalOn,
   setAgreementVariablesOn,
   setSigningOrderOn,
   startInPersonOn,
@@ -125,6 +129,10 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
   change_agreement_recipient: (q, r, i) => changeRecipientOn(q, r, i),
   start_in_person_signing: (q, r, i) => startInPersonOn(q, r, i),
   set_agreement_access_code: (q, r, i) => setAccessCodeOn(q, r, i),
+  list_agreement_approvers: async (q, r, i) => ({ approvers: await listApproversOn(q, r, i.agreement_id) }),
+  request_agreement_approval: (q, r, i) => requestApprovalOn(q, r, i),
+  decide_agreement_approval: (q, r, i) => decideApprovalOn(q, r, i),
+  withdraw_agreement_approval: (q, r, i) => withdrawApprovalOn(q, r, i.agreement_id),
   duplicate_agreement: async (q, r, i) => ({ agreement_id: await duplicateAgreementOn(q, r, i.agreement_id, i.title) }),
   get_signed_copy: async (q, r, i) => {
     const a = await getAgreementOn(q, r, i.agreement_id);
@@ -158,6 +166,12 @@ const CONFLICTS = new Set([
   "in_person_member",
   "access_code_cc",
   "access_code_member",
+  "agreement_not_approved",
+  "approval_pending",
+  "approval_current",
+  "approval_not_pending",
+  "approval_not_yours",
+  "approval_changed",
 ]);
 
 /** A database refusal, as the caller words it. */
@@ -174,7 +188,15 @@ export function refusalOf(err: unknown): ActionRefusal {
   if (hint === "agreement_not_found") return { error: "not_found", message: "That agreement isn't there, or is behind a wall." };
   if (typeof hint === "string" && CONFLICTS.has(hint)) return { error: "conflict", message: (err as Error).message };
   if (hint === "agreement_reason") return { error: "invalid", message: (err as Error).message };
-  if (hint === "recipient_invalid" || hint === "recipient_unchanged" || hint === "access_code_invalid") return { error: "invalid", message: (err as Error).message };
+  if (
+    hint === "recipient_invalid" ||
+    hint === "recipient_unchanged" ||
+    hint === "access_code_invalid" ||
+    hint === "approval_self" ||
+    hint === "approval_approver" ||
+    hint === "approval_note_needed"
+  )
+    return { error: "invalid", message: (err as Error).message };
   if (hint === "recipient_duplicate") return { error: "duplicate", message: (err as Error).message };
   if (hint === "recipient_not_found") return { error: "not_found", message: "That recipient isn't on this agreement." };
   if (code === "22023") return { error: "invalid", message: (err as Error).message };

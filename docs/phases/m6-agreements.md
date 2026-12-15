@@ -55,6 +55,7 @@ they were built in; the inventory above groups features by PandaDoc's screens, s
 | 14 | `agreements/slice14-signature-styles` | The signing dialog as PandaDoc's: a typed signature in one of three hands (script, formal, casual), drawn, or a picture of their own uploaded (its paper taken out, cropped to the ink, kept as a PNG); the hand and the method shown on the page and the signed copy | 20261224003000 |
 | 15 | `agreements/slice15-in-person` | Sign in person, as PandaDoc's: a lawyer opens the agreement on their own device for a client at the office whose turn it is (not a colleague, not a CC), through a link of its own that opens for two hours; the signing page says who is hosting and asks for the device back; the emailed link keeps working; the history, the certificate and the audit log say what was done in person and who hosted it; `start_in_person_signing` for the chat | 20261224003100 |
 | 16 | `agreements/slice16-access-codes` | Access codes, as PandaDoc's passcode: a lawyer sets a code on a client's link (draft or sent; "Suggest" gives six digits) and tells it to them; the link shows nothing of the agreement until a browser enters it, which keeps it twelve hours in a cookie of that link's own; five wrong tries lock it for fifteen minutes; a new code, a new link or someone else in their place asks again; signing in person doesn't ask; the trail says when it was set, entered and locked, never the code; `set_agreement_access_code` for the chat | 20261224003200 |
+| 17 | `agreements/slice17-approvals` | Approval before sending, as PandaDoc's approval workflow: whoever drafts an agreement (a paralegal, say) asks a lawyer who can open it to approve it, with a note; the approver is told in Spector, finds it under Your turn (badged "Your approval") and gets a banner to approve it or ask for changes (saying what); while it waits, or after changes are asked for, Send waits, and the database refuses to send it; an approval is of the text, values and who it goes to as the approver saw them, so a change after it asks again (the title, signing order and message don't); whoever asked, or an owner or admin, can withdraw a request still waiting (asked again after a decision, withdrawing brings that decision back, so it never gets round an answer); an approver who stops being a lawyer who can open it leaves a request only a withdrawal ends; the seeded lease-renewal letter waits on Dana; the trail and the audit log say who asked whom and what they decided (the certificate leaves the firm's review out); `list_agreement_approvers`, `request_agreement_approval`, `decide_agreement_approval` (a lawyer confirms it) and `withdraw_agreement_approval` for the chat | 20261224003300 |
 
 **Whose turn it is** has one rule, `private.agreement_can_act`: the agreement is open and not past its
 expiry, the person signs or approves, their link is open, and no one ahead of them in signing order is
@@ -76,6 +77,9 @@ all read it, and a trigger refuses to open anyone's link out of turn.
 - An access code's lock doesn't lengthen with repeated lockouts (a code is six characters at least, so about
   twenty guesses an hour can't find it), and a lock carries over a revert. A link whose access code ran out
   mid-signing asks for it again, and what was filled in is filled in again.
+- Approval is asked for per agreement; a firm-wide rule ("drafts over $10,000 need a partner") would make it
+  required. While a request waits the draft can still be edited (PandaDoc locks it); the approver's answer is
+  bound to what their page showed, so an edit in between is refused and they look again. One approver at a time.
 
 ## PandaDoc, inventoried
 
@@ -144,7 +148,11 @@ What PandaDoc has, sized, and the slice that builds it. *Later* means after this
 - Reassign to another signer: built (slice 13, "Change" beside a recipient on a sent agreement).
 - In-person signing: built (slice 15, "Sign in person" beside the recipient whose turn it is).
 - Recipient verification by access code: built (slice 16). By email or SMS code: waits on those services.
-- Comments, internal approval workflows, collect files, notarization, folders, Word and PDF upload.
+- Internal approval before sending: built (slice 17, one approver per request). Rules that require it: later.
+  Two edges left as they are: an approver who approves from chat may leave out the fingerprint (the page always
+  sends it), and an edit saved in the same instant as Approve can land just after it; both end in a text that
+  differs from what was approved, and the send gate catches that ("It changed after X approved it").
+- Comments, collect files, notarization, folders, Word and PDF upload.
 
 ## Slice 1: the documents list, templates and the data core
 

@@ -350,8 +350,16 @@ function AgreementTable({ agreements, timeZone }: { agreements: AgreementRow[]; 
                 <div className="flex flex-col items-start gap-0.5">
                   <span className="flex items-center gap-1.5">
                     <StatusPill status={a.status} />
-                    {/* The reader's to sign or approve now, as the database's turn rule says. */}
-                    {a.my_turn ? <Badge tone="blue">Your turn</Badge> : null}
+                    {/* The reader's to sign or approve now, as the database's turn rule says; or a draft's approval. */}
+                    {a.approval_hold === "mine" ? (
+                      <Badge tone="blue">Your approval</Badge>
+                    ) : a.my_turn ? (
+                      <Badge tone="blue">Your turn</Badge>
+                    ) : a.approval_hold === "pending" ? (
+                      <Badge>Awaiting approval</Badge>
+                    ) : a.approval_hold === "changes" ? (
+                      <Badge tone="warn">Changes asked</Badge>
+                    ) : null}
                   </span>
                   {a.expires_at && (a.status === "sent" || a.status === "viewed") ? (
                     <span className="text-[11px] text-muted">Expires {until(a.expires_at, now, timeZone)}</span>
