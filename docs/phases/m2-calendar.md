@@ -753,7 +753,7 @@ An event can repeat, as in Google Calendar: daily, weekly on a day, monthly on a
 ### Task 1: Recurrence in the database
 
 **Files:**
-- Create: `supabase/migrations/20261224001500_calendar_recurrence.sql`.
+- Create: `supabase/migrations/20261224002600_calendar_recurrence.sql`.
 - Create: `packages/db/test/calendar-recurrence.test.ts`.
 
 **Schema:**

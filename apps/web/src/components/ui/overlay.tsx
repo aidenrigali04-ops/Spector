@@ -37,6 +37,7 @@ export function Popover({
   open,
   onOpenChange,
   label,
+  onCloseAutoFocus,
 }: {
   trigger: React.ReactNode;
   children: React.ReactNode;
@@ -47,6 +48,8 @@ export function Popover({
   onOpenChange?: (open: boolean) => void;
   /** What the panel is, for screen readers: it opens as a dialog. */
   label?: string;
+  /** Where the keyboard goes as it closes, when it isn't back to the trigger: prevent it to keep focus elsewhere. */
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <RadixPopover.Root open={open} onOpenChange={onOpenChange}>
@@ -54,6 +57,7 @@ export function Popover({
       <RadixPopover.Portal>
         <RadixPopover.Content
           aria-label={label}
+          onCloseAutoFocus={onCloseAutoFocus}
           side={side}
           align={align}
           sideOffset={6}

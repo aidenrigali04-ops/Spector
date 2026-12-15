@@ -184,3 +184,145 @@ describe("formatting", () => {
     expect(lastStepText("completed", null)).toBe("Completed");
   });
 });
+
+describe("sending for signature", () => {
+  const client = { name: "Ana Ruiz", role: "signer" as const, role_key: "client" };
+  const firm = { name: "Sam Reyes", role: "signer" as const, role_key: "firm" };
+
+  it("is ready when every party signs, every signer has a field and nothing is empty", () => {
+    expect(agreements.sendProblems({ recipients: [client, firm], fields: [{ role: "client" }, { role: "firm" }], missing: [] })).toEqual([]);
+  });
+
+  it("names what stops it, in the database's order", () => {
+    expect(agreements.sendProblems({ recipients: [], fields: [], missing: [] })).toEqual(["Add someone who signs."]);
+    expect(
+      agreements.sendProblems({
+        recipients: [client, { ...firm, role_key: null }],
+        fields: [{ role: "client" }, { role: "party_b" }],
+        missing: ["Fee.Retainer"],
+      }),
+    ).toEqual([
+      "No recipient signs as party b, who has fields to fill.",
+      "Sam Reyes has nothing to sign: place a field for them.",
+      "Fee.Retainer is empty.",
+    ]);
+    // A CC never signs, and an approver needs no field.
+    expect(
+      agreements.sendProblems({ recipients: [{ name: "Lee", role: "approver", role_key: null }], fields: [], missing: [] }),
+    ).toEqual([]);
+  });
+
+  it("asks a signer only for what they fill themselves", () => {
+    const fields = [
+      { kind: "signature" as const, role: "client" },
+      { kind: "date" as const, role: "client" },
+      { kind: "text" as const, role: "client" },
+      { kind: "signature" as const, role: "firm" },
+    ];
+    expect(agreements.fieldsToFill(fields, "client").map((f) => f.kind)).toEqual(["signature", "text"]);
+    expect(agreements.fieldFilled("signature", { method: "typed", text: " " })).toBe(false);
+    expect(agreements.fieldFilled("signature", { method: "typed", text: "Ana Ruiz" })).toBe(true);
+    expect(agreements.fieldFilled("initials", { method: "drawn", text: "", image: "data:image/png;base64,AAAA" })).toBe(true);
+    expect(agreements.fieldFilled("checkbox", "false")).toBe(false);
+    expect(agreements.fieldFilled("text", "Spanish")).toBe(true);
+  });
+
+  it("sends only with a lawyer's approval when the chat asks", () => {
+    expect(agreements.AGREEMENT_ACTIONS.send_agreement.approval).toBe("lawyer");
+    const parsed = agreements.parseAgreementAction("send_agreement", { agreement_id: "6a3c3f53-0f0e-4f7e-9a51-2a8b9c1d0e11" });
+    expect(parsed.ok && parsed.value).toMatchObject({ expires_in_days: 30, remind_every_days: 3 });
+  });
+});
+
+describe("after sending", () => {
+  const ag = "6a3c3f53-0f0e-4f7e-9a51-2a8b9c1d0e11";
+
+  it("reminding, voiding and reverting wait for a lawyer; duplicating and the signed copy don't", () => {
+    const approval = (name: agreements.AgreementActionName) => agreements.AGREEMENT_ACTIONS[name].approval;
+    expect(approval("remind_agreement")).toBe("lawyer");
+    expect(approval("void_agreement")).toBe("lawyer");
+    expect(approval("revert_agreement")).toBe("lawyer");
+    expect(approval("duplicate_agreement")).toBe("none");
+    expect(approval("get_signed_copy")).toBe("none");
+  });
+
+  it("voids only with a reason", () => {
+    expect(agreements.parseAgreementAction("void_agreement", { agreement_id: ag, reason: "   " }).ok).toBe(false);
+    const parsed = agreements.parseAgreementAction("void_agreement", { agreement_id: ag, reason: "  Terms changed.  " });
+    expect(parsed.ok && parsed.value).toEqual({ agreement_id: ag, reason: "Terms changed." });
+  });
+});
+
+describe("the library", () => {
+  const ENGAGEMENT = "# Engagement\n\nFor **our client** {{Client.Name}}, in {{Matter.Name}}.\nSecond line.\n\n- Scope\n- Fees\n\n[[signature:client]] [[checkbox:client:I agree]]";
+
+  it("writes a document back as the markup it came from", () => {
+    expect(agreements.docToMarkup(agreements.markupToDoc(ENGAGEMENT))).toBe(ENGAGEMENT);
+    const numbered = { type: "doc" as const, content: [{ type: "orderedList", attrs: { start: 1 }, content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "First", marks: [{ type: "italic" }] }] }] }] }] };
+    expect(agreements.docToMarkup(numbered)).toBe("1. First");
+  });
+
+  it("keeps what the markup can say through a round trip: a field's required flag, nested and numbered lists", () => {
+    const body = [
+      "[[text?:firm:Internal note]] [[checkbox!:client:I have read it]] [[signature:client]] [[checkbox:client:Send me news]]",
+      "- Scope\n  - Discovery\n  - Trial\n    1. Jury\n- Fees",
+      "3. Third\n4. Fourth",
+    ].join("\n\n");
+    const doc = agreements.markupToDoc(body);
+    expect(agreements.fieldsIn(doc).map((f) => [f.kind, f.required])).toEqual([
+      ["text", false],
+      ["checkbox", true],
+      ["signature", true],
+      ["checkbox", false],
+    ]);
+    const list = doc.content[1]!;
+    expect(list.type).toBe("bulletList");
+    const scope = list.content![0]!;
+    expect(scope.content!.map((c) => c.type)).toEqual(["paragraph", "bulletList"]);
+    expect(scope.content![1]!.content![1]!.content![1]).toMatchObject({ type: "orderedList", attrs: { start: 1 } });
+    expect(doc.content[2]).toMatchObject({ type: "orderedList", attrs: { start: 3 } });
+    // And back, as it was written.
+    expect(agreements.docToMarkup(doc)).toBe(body);
+    // A field the editor made optional, or a box it made required, says so in markup.
+    const edited = agreements.markupToDoc("[[date:client]]");
+    edited.content[0]!.content![0]!.attrs!.required = false;
+    expect(agreements.docToMarkup(edited)).toBe("[[date?:client]]");
+    // Numbers or bullets that change at one level start a new list; text that isn't all items stays a paragraph.
+    expect(agreements.markupToDoc("- a\n1. b").content.map((n) => n.type)).toEqual(["bulletList", "orderedList"]);
+    expect(agreements.markupToDoc("- a\nnot an item").content.map((n) => n.type)).toEqual(["paragraph"]);
+  });
+
+  it("drops a clause into a draft, its fields given ids of their own", () => {
+    const draft = agreements.markupToDoc("Intro\n\n[[checkbox:client:I agree]]\n\nEnd");
+    const clause = agreements.markupToDoc("## Consent\n\n[[checkbox:client:I agree]]");
+    const { doc, found } = agreements.insertDoc(draft, clause, "Intro");
+    expect(found).toBe(true);
+    expect(agreements.docToMarkup(doc)).toBe("Intro\n\n## Consent\n\n[[checkbox:client:I agree]]\n\n[[checkbox:client:I agree]]\n\nEnd");
+    const ids = agreements.fieldsIn(doc).map((f) => f.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(agreements.insertDoc(draft, clause, "Nowhere").found).toBe(false);
+  });
+
+  it("names a template's parties from an agreement, and checks them", () => {
+    const doc = agreements.markupToDoc("[[signature:client]] [[signature:firm]] [[text:witness:Name]]");
+    expect(
+      agreements.rolesFromAgreement(
+        [
+          { role: "signer", role_key: "firm", signing_order: 2 },
+          { role: "approver", role_key: "partner", signing_order: 1 },
+          { role: "cc", role_key: null, signing_order: 3 },
+        ],
+        doc,
+      ),
+    ).toEqual([
+      { key: "partner", label: "Partner", kind: "approver" },
+      { key: "firm", label: "Firm", kind: "signer" },
+      { key: "client", label: "Client", kind: "signer" },
+      { key: "witness", label: "Witness", kind: "signer" },
+    ]);
+    expect(agreements.templateRoles.safeParse([{ key: "client", label: "Client" }, { key: "client", label: "Again" }]).success).toBe(false);
+    expect(agreements.roleKeyFor("Opposing counsel", [])).toBe("opposing_counsel");
+    expect(agreements.roleKeyFor("Client", ["client"])).toBe("client_2");
+    expect(agreements.unnamedParties([{ key: "client" }], doc)).toEqual(["firm", "witness"]);
+  });
+});

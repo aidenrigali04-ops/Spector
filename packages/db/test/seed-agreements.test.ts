@@ -39,6 +39,37 @@ describe("the sample agreements", () => {
     expect(await kinds(SEED_AGREEMENTS.flatDeclined)).toEqual(["created", "sent", "viewed", "declined"]);
   });
 
+  it("the completed one is a signed record: each signer's values, sealed by a fingerprint of the text and values", async () => {
+    const id = SEED_AGREEMENTS.engagementCompleted;
+    const values = await db.query<{ kind: string; value: string; method: string | null }>(
+      "select kind, value, method from public.agreement_field_values where agreement_id = $1 order by field_id",
+      [id],
+    );
+    expect(values.rows.filter((v) => v.kind === "signature").map((v) => [v.value, v.method])).toEqual([
+      ["Marcus Hale", "typed"],
+      ["Dana Okafor", "typed"],
+    ]);
+    expect(values.rows.find((v) => v.kind === "date")?.value).toMatch(/^[A-Z][a-z]+ \d{1,2}, \d{4}$/);
+    const sealed = await db.query<{ content_hash: string; sent: string; hash: string; sent_hash: string }>(
+      `select a.content_hash, encode(sha256(convert_to(a.sent_content::text, 'UTF8')), 'hex') as sent,
+         e.details ->> 'hash' as hash, e.details ->> 'sent_hash' as sent_hash
+       from public.agreements a join public.agreement_events e on e.agreement_id = a.id and e.kind = 'completed' where a.id = $1`,
+      [id],
+    );
+    const r = sealed.rows[0]!;
+    expect(r.hash).toBe(r.content_hash);
+    expect(r.sent_hash).toBe(r.sent);
+    expect(r.content_hash).not.toBe(r.sent);
+  });
+
+  it("opens no one's link out of turn: whoever's link is open can sign now", async () => {
+    const { rows } = await db.query<{ title: string; name: string }>(
+      `select a.title, r.name from public.agreements a join public.agreement_recipients r on r.agreement_id = a.id
+       where a.status in ('sent', 'viewed') and r.status in ('sent', 'viewed') and not private.agreement_turn(a, r)`,
+    );
+    expect(rows).toEqual([]);
+  });
+
   it("Priya, off the Ridgeway acquisition, never sees its NDA", async () => {
     const seen = await testSpectorDb(db).asMember(SEED.people.priya, (q) =>
       q.query<{ id: string }>("select id from public.agreement_index where workspace_id = $1", [SEED.firmId]),

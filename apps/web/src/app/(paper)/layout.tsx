@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Instrument_Sans, Source_Serif_4 } from "next/font/google";
+import { Dancing_Script, Instrument_Sans, Source_Serif_4 } from "next/font/google";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import { tabTitle } from "@/lib/title";
 import "./globals.css";
@@ -23,6 +23,9 @@ const serif = Source_Serif_4({
   axes: ["opsz"],
 });
 
+/** A typed signature, on an agreement and the page that signs it. Not preloaded: most pages never show one. */
+const signature = Dancing_Script({ variable: "--font-dancing", subsets: ["latin"], weight: ["600"], preload: false });
+
 export const metadata: Metadata = {
   title: { default: "Spector", template: tabTitle("%s") },
   description: "The AI workspace for law firms: ask, draft and review in one chat, with your clients' work beside it.",
@@ -39,7 +42,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // The boot script adds the stored theme's class before the first paint, so React's render differs from the DOM.
-    <html lang="en" className={`${sans.variable} ${serif.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="en" className={`${sans.variable} ${serif.variable} ${signature.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>

@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { agreementText, fillVariables, markupToDoc, type VariableValues } from "@spector/core/agreements";
+import { randomBytes } from "node:crypto";
+import { agreementText, fieldsIn, markupToDoc, type VariableValues } from "@spector/core/agreements";
 import type { Queryable, SpectorDb } from "./types";
 
 /*
@@ -137,7 +137,8 @@ const AGREEMENTS: SeedAgreement[] = [
     },
     recipients: [
       { who: JORDAN, roleKey: "client", status: "viewed", viewed: 20 },
-      { who: DANA_SIGNS, roleKey: "firm", status: "sent" },
+      // In order: Dana's link opens once Jordan has signed.
+      { who: DANA_SIGNS, roleKey: "firm", status: "pending" },
     ],
   },
   {
@@ -215,7 +216,7 @@ const AGREEMENTS: SeedAgreement[] = [
     },
     recipients: [
       { who: MARCUS, roleKey: "client", status: "viewed", viewed: 24 * 40 },
-      { who: { name: "Sam Reyes", email: "sam@example.com", member: SAM }, roleKey: "firm", status: "sent" },
+      { who: { name: "Sam Reyes", email: "sam@example.com", member: SAM }, roleKey: "firm", status: "pending" },
     ],
   },
   {
@@ -280,26 +281,29 @@ async function seedOne(q: Queryable, a: SeedAgreement, bodies: Map<string, strin
   if (ok.rows.length === 0) return;
 
   const content = markupToDoc(body);
-  const sentContent = a.sent !== undefined ? fillVariables(content, a.variables) : null;
-  const hash = sentContent ? createHash("sha256").update(JSON.stringify(sentContent)).digest("hex") : null;
+  // Frozen as send_agreement freezes it: the text and its values, fingerprinted by the database.
+  const sentContent = a.sent !== undefined ? { content, variables: a.variables } : null;
   // One clock for the whole agreement, so steps at the same hour keep their order.
   const now = Date.now();
   const ago = (h: number | undefined) => (h === undefined ? null : new Date(now - h * 3600_000).toISOString());
   const completedAt = a.status === "completed" ? ago(Math.min(...a.recipients.map((r) => r.done ?? 0))) : null;
 
-  await q.query(
+  const inserted = await q.query<{ content_hash: string | null }>(
     `insert into public.agreements (id, workspace_id, client_id, matter_id, title, status, content, body_text, variables,
        template_id, value_cents, signing_order, expires_at, owner_id, created_by, updated_by, created_at, updated_at,
        sent_at, sent_by, completed_at, sent_content, content_hash)
-     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, $12, $13, $14, $14, $14, $15, $16, $17, $18, $19, $20::jsonb, $21)`,
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, $12, $13, $14, $14, $14, $15, $16, $17, $18, $19, $20::jsonb,
+       encode(sha256(convert_to($20::jsonb::text, 'UTF8')), 'hex'))
+     returning content_hash`,
     [
       a.id, FIRM, a.client, a.matter, a.title, a.status, JSON.stringify(content), agreementText(content, a.variables),
       JSON.stringify(a.variables), a.template, a.valueCents ?? null, a.recipients.length > 1,
       a.expiresIn === undefined ? null : new Date(now + a.expiresIn * 3600_000).toISOString(),
       a.owner, ago(a.made), ago(a.sent ?? a.made), ago(a.sent), a.sent === undefined ? null : a.owner, completedAt,
-      sentContent ? JSON.stringify(sentContent) : null, hash,
+      sentContent ? JSON.stringify(sentContent) : null,
     ],
   );
+  const hash = inserted.rows[0]?.content_hash ?? null;
   // The insert trigger wrote "created" now; it happened when the agreement was made.
   await q.query("update public.agreement_events set at = $2 where agreement_id = $1 and kind = 'created'", [a.id, ago(a.made)]);
 
@@ -325,9 +329,56 @@ async function seedOne(q: Queryable, a: SeedAgreement, bodies: Map<string, strin
     const rid = rec.rows[0]!.id;
     const ip = r.who.member ? undefined : IPS[(order - 1) % IPS.length];
     if (r.viewed !== undefined) await event("viewed", ago(r.viewed), label(r.who), { recipient: rid, actorId: r.who.member ?? null, ip });
-    if (r.status === "signed") await event("signed", ago(r.done), label(r.who), { recipient: rid, actorId: r.who.member ?? null, ip });
+    if (r.status === "signed") {
+      await event("signed", ago(r.done), label(r.who), { recipient: rid, actorId: r.who.member ?? null, ip });
+      // What they filled in, as signing fills it: a typed signature, their name and email, the day in the firm's time.
+      for (const f of fieldsIn(content).filter((x) => x.role === r.roleKey)) {
+        const typed = f.kind === "signature" ? r.who.name : f.kind === "initials" ? initials(r.who.name) : null;
+        const plain = f.kind === "name" ? r.who.name : f.kind === "email" ? r.who.email : f.kind === "checkbox" ? "true" : null;
+        if (!typed && !plain && f.kind !== "date") continue;
+        await q.query(
+          `insert into public.agreement_field_values (agreement_id, workspace_id, field_id, recipient_id, kind, value, method, at)
+           select $1, $2, $3, $4, $5,
+             case when $5 = 'date' then to_char($8::timestamptz at time zone coalesce(w.timezone, 'UTC'), 'FMMonth FMDD, YYYY') else $6 end,
+             $7, $8
+           from public.workspaces w where w.id = $2`,
+          [a.id, FIRM, f.id, rid, f.kind, typed ?? plain, typed ? "typed" : null, ago(r.done)],
+        );
+      }
+    }
     if (r.status === "declined") await event("declined", ago(r.done), label(r.who), { recipient: rid, ip, details: { reason: r.declineReason } });
+    // Still to sign an open agreement: a working link, as sending opened it, already passed on by the owner.
+    if ((a.status === "sent" || a.status === "viewed") && (r.status === "sent" || r.status === "viewed")) {
+      const token = randomBytes(32).toString("hex");
+      await q.query("update public.agreement_recipients set token_hash = encode(sha256(convert_to($2, 'UTF8')), 'hex') where id = $1", [rid, token]);
+      await q.query(
+        `insert into public.agreement_outbox (agreement_id, workspace_id, recipient_id, kind, to_name, to_email, subject, body, link_path,
+           created_at, created_by, handled_at, handled_by, handled_how)
+         values ($1, $2, $3, 'request', $4, $5, $6, $7, $8, $9, $10, $9, $10, 'mailed')`,
+        [a.id, FIRM, rid, r.who.name, r.who.email, `Please sign: ${a.title}`, `Marrow & Lisle LLP has sent you ${a.title} to review and sign.`, `/sign/${token}`, ago(a.sent), a.owner],
+      );
+    }
   }
-  if (a.status === "completed") await event("completed", completedAt, null, { details: { hash } });
+  if (a.status === "completed") {
+    // The signed record's fingerprint, worked out as signing works it out: the text as sent and every value.
+    const sealed = await q.query<{ content_hash: string }>(
+      `update public.agreements set content_hash = encode(sha256(convert_to(jsonb_build_object(
+         'sent', sent_content,
+         'values', coalesce((select jsonb_agg(jsonb_build_object('field', v.field_id, 'value', v.value, 'method', v.method, 'image', v.image)
+                                              order by v.field_id)
+                             from public.agreement_field_values v where v.agreement_id = $1), '[]'::jsonb))::text, 'UTF8')), 'hex')
+       where id = $1 returning content_hash`,
+      [a.id],
+    );
+    await event("completed", completedAt, null, { details: { hash: sealed.rows[0]!.content_hash, sent_hash: hash } });
+  }
   if (a.status === "expired") await event("expired", new Date(now + (a.expiresIn ?? 0) * 3600_000).toISOString(), null);
+}
+
+/** "Marcus Hale" → "MH": initials as a signer would type them. */
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("");
 }

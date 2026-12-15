@@ -4,7 +4,8 @@ import { AGREEMENT_STATUSES, type AgreementStatus } from "./status";
 export type AgreementsQuery = {
   status: AgreementStatus | "all";
   q: string;
-  owner: "anyone" | "me";
+  /** Anyone's, the reader's own, or those waiting on the reader to sign or approve now ("turn"). */
+  owner: "anyone" | "me" | "turn";
   client: string | null;
   sort: "activity" | "title" | "created" | "value";
 };
@@ -27,7 +28,7 @@ export function parseAgreementsQuery(params: URLSearchParams): AgreementsQuery {
   return {
     status: (AGREEMENT_STATUSES as readonly string[]).includes(status ?? "") ? (status as AgreementStatus) : "all",
     q: (params.get("q") ?? "").trim().slice(0, 200),
-    owner: params.get("owner") === "me" ? "me" : "anyone",
+    owner: params.get("owner") === "me" ? "me" : params.get("owner") === "turn" ? "turn" : "anyone",
     client: client && UUID.test(client) ? client.toLowerCase() : null,
     sort: (SORTS as readonly string[]).includes(sort ?? "") ? (sort as AgreementsQuery["sort"]) : "activity",
   };
