@@ -10,6 +10,7 @@ import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
 import type { RecordCustom } from "@/server/crm/record-custom";
 import { tabTitle } from "@/lib/title";
+import { RecordAgreements } from "../agreements/record-agreements";
 import { RecordDocuments } from "../docs/record-documents";
 import { AddPersonSheet } from "./add-person";
 import { ContactMenu, useContactChanges, type ContactChanges } from "./contact-menu";
@@ -550,6 +551,7 @@ function Connected({
       </Section>
 
       <RecordDocuments kind="client" id={clientId} />
+      <RecordAgreements kind="client" id={clientId} />
 
       <Section title="People" count={shown.length} action={onAdd ? <AddButton label="Add person" onClick={(el) => onAdd("person", el)} /> : null}>
         {shown.length ? (

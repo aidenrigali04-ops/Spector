@@ -28,23 +28,29 @@ async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchPa
   let loaded;
   try {
     loaded = await asViewer(async (q, v) => {
-      const [list, templates, client, waiting, yourTurn] = await Promise.all([
+      const [list, templates, client, matter, waiting, yourTurn] = await Promise.all([
         listAgreementsOn(q, v, query),
         listAgreementTemplatesOn(q, v),
         query.client
           ? q.query<{ name: string }>("select name from public.clients where workspace_id = $1 and id = $2", [v.firm.id, query.client])
           : Promise.resolve({ rows: [] as { name: string }[] }),
+        query.matter
+          ? q.query<{ name: string }>(
+              "select concat_ws(' · ', number, name) as name from public.matters where workspace_id = $1 and id = $2",
+              [v.firm.id, query.matter],
+            )
+          : Promise.resolve({ rows: [] as { name: string }[] }),
         waitingInOutboxOn(q, v),
         yourTurnCountOn(q, v),
       ]);
-      return { list, templates, clientName: client.rows[0]?.name ?? null, viewer: v, waiting, yourTurn };
+      return { list, templates, clientName: client.rows[0]?.name ?? null, matterName: matter.rows[0]?.name ?? null, viewer: v, waiting, yourTurn };
     });
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load Agreements:", error);
     return <AgreementsHomeError />;
   }
-  const { list, templates, clientName, viewer, waiting, yourTurn } = loaded;
+  const { list, templates, clientName, matterName, viewer, waiting, yourTurn } = loaded;
   return (
     <AgreementsHome
       query={query}
@@ -53,6 +59,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchPa
       more={list.more}
       templates={templates}
       clientName={clientName}
+      matterName={matterName}
       viewerId={viewer.id}
       timeZone={viewer.firm.timezone}
       waiting={waiting}
