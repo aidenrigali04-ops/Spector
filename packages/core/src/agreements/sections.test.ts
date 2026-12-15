@@ -498,6 +498,16 @@ describe("what a last section says stays the section's", () => {
     "By signing below, you confirm that you have read this letter and agree to its terms.",
     "Your signature below means that you agree.",
     "To accept these terms, please sign below.",
+    "Please sign in the space provided below.",
+    "Please sign on the line below.",
+    "Please sign two copies of this letter and return one to us.",
+    "Please sign if you agree.",
+    "Please sign under your name.",
+    "Please countersign to confirm.",
+    "Please review this letter and sign below.",
+    "By signing below, you engage Reyes Law LLP on these terms.",
+    "By signing this letter, you hire us on these terms.",
+    "The parties have executed this Agreement effective as of May 1, 2026.",
   ];
   it.each(CLOSING)("leads into the signatures: “%s”", (line) => {
     const doc = letter("# L", "## Fees", "We bill monthly.", "## Ending", "You may end our representation at any time.", line, "Sincerely,", "**Reyes Law LLP**", "[[signature:firm]]", ...S);
@@ -511,6 +521,10 @@ describe("what a last section says stays the section's", () => {
     "By signing this letter, you authorize us to speak with your accountant.",
     "The Client has read the lease and agrees to pay the rent.",
     "If you sign a new lease without us, our fee is still due.",
+    "You have read this section and agree to our representing both of you.",
+    "By signing this agreement, you agree to arbitrate any fee dispute and give up the right to a jury trial.",
+    "By signing below, you agree to arbitrate any dispute under this agreement.",
+    "By signing below, you waive the conflict described above.",
   ])("doesn't: “%s”", (line) => {
     const doc = letter("# L", "## Fees", "We bill monthly.", "## Ending", "You may end our representation at any time.", line, ...S);
     expect(sectionsOf(doc).at(-1)).toMatchObject({ title: "Ending", from: 3, to: 6 });
@@ -597,6 +611,34 @@ describe("a letter whose sections open in bold", () => {
   it("has short ones after a colon, once one has opened", () => {
     const doc = letter("# L", "**Re:** Your new office", "**Scope:** We represent you in the lease of your new office.", "**Fee:** {{Fee.Flat}}", "**Retainer:** $2,000, held in trust", "**Term:** One year", "**Ending:** You may end this at any time.", "**Client:** Jane Roe", "[[signature:client]]");
     expect(sectionsOf(doc).map((s) => [s.title, s.from, s.to])).toEqual([["Scope", 2, 3], ["Fee", 3, 4], ["Retainer", 4, 5], ["Term", 5, 6], ["Ending", 6, 7]]);
+  });
+
+  it("keeps a section's own labels and rates in it", () => {
+    const rates = ["**Dana Reyes:** $450 an hour", "**Paralegals:** $150 an hour", "**Retainer:** $2,000"];
+    const numbered = letter("# L", "**1. Scope.** We represent you in the lease.", "**2. Fees.** We bill by the hour, as follows:", ...rates, "**3. Ending.** You may end this at any time.", "[[signature:client]]");
+    expect(sectionsOf(numbered).map((s) => [s.title, s.from, s.to])).toEqual([["1. Scope", 1, 2], ["2. Fees", 2, 6], ["3. Ending", 6, 7]]);
+    const colons = letter("# L", "**Scope:** We represent you in the lease.", "**Fees:** We bill by the hour, as follows:", ...rates, "**Ending:** You may end this at any time.", "[[signature:client]]");
+    expect(sectionsOf(colons).map((s) => [s.title, s.from, s.to])).toEqual([["Scope", 1, 2], ["Fees", 2, 6], ["Ending", 6, 7]]);
+    const line = letter("# L", "**1. Fees**", "**Partner:** $450 an hour", "**Associate:** $300 an hour", "**2. Notices.** We write to you by email.", "**If to the Client:** Jane Roe, 12 Main Street", "[[signature:client]]");
+    expect(sectionsOf(line).map((s) => [s.title, s.from])).toEqual([["1. Fees", 1], ["2. Notices", 4]]);
+  });
+
+  it.each(["Accepted by", "Agreed to by", "Signed by", "Signed for the Firm", "Authorized signatory", "Client name", "Responsible party", "Parent or guardian"])("never takes “%s:” over a signature for a section", (label) => {
+    for (const [scope, fee] of [["**Scope.** We represent you.", "**Fee.** Our fee is $2,000."], ["**Scope:** We represent you.", "**Fee:** Our fee is $2,000."]]) {
+      const doc = letter("# L", scope!, fee!, `**${label}:** Jane Roe`, "[[signature:client]]");
+      expect(sectionsOf(doc).map((s) => [s.title, s.from, s.to])).toEqual([["Scope", 1, 2], ["Fee", 2, 3]]);
+      expect(textEnd(doc)).toBe(3);
+    }
+  });
+
+  it("keeps the addresses notices go to, under a heading in bold", () => {
+    const doc = letter("# L", "**1. Fees.** We bill monthly.", "**2. Notices.** Notices under this agreement are in writing and sent to:", "Acme Inc., 1200 Avenue of the Americas, New York, NY 10036", "Beta LLC, 500 Boylston Street, Suite 900, Boston, MA 02116", "ACME INC., a Delaware corporation", "By: [[signature:party_a]]", "BETA LLC, a Massachusetts limited liability company", "By: [[signature:party_b]]");
+    expect(sectionsOf(doc).at(-1)).toMatchObject({ title: "2. Notices", from: 2, to: 5 });
+  });
+
+  it("keeps a numbered section's own signature and date, while nobody has signed at the end yet", () => {
+    const doc = letter("# L", "## 1. Fees", "We bill monthly.", "## 2. Arbitration", "Any dispute goes to arbitration.", "[[signature:client]]", "Date: [[date:client]]", "## 3. Ending", "You may end this at any time.");
+    expect(sectionsOf(doc).map((s) => [s.title, s.from, s.to])).toEqual([["1. Fees", 1, 3], ["2. Arbitration", 3, 7], ["3. Ending", 7, 9]]);
   });
 
   it("has sections that open on a value to fill in", () => {

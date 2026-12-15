@@ -4,7 +4,7 @@
  * "1.5 percent per month" are what the agreement says, and what it says is never renumbered.
  */
 import type { PMNode } from "./markup";
-import { boldLead, isBold, spaced, wordsOf } from "./places";
+import { boldLeads, isBold, spaced, wordsOf } from "./places";
 import type { VariableValues } from "./variables";
 
 /** A number a block opens with: "2." is [2], "2.1" is [2, 1]. Where its digits are, in the block's first piece of text. */
@@ -65,15 +65,11 @@ export function headsOf(blocks: PMNode[], values: VariableValues = {}): (Head | 
   const headings = levels.filter(Boolean).length;
   const firstHeading = levels.findIndex(Boolean);
 
-  const bolds = (headed: boolean) => {
-    let begun = false;
-    return blocks.map((b) => {
-      const lead = boldLead(b, values, headed, begun);
-      const title = lead ?? boldLine(b);
-      begun ||= title !== null;
-      return title === null ? null : { title, bare: lead === null, num: numberOf(b, true) };
+  const bolds = (headed: boolean) =>
+    boldLeads(blocks, values, headed).map((lead, i) => {
+      const title = lead ?? boldLine(blocks[i]!);
+      return title === null ? null : { title, bare: lead === null, num: numberOf(blocks[i]!, true) };
     });
-  };
   // A letter whose sections open in bold keeps them when a heading is put among them.
   const opens = (leads: typeof all) => {
     const first = leads.findIndex((l) => l !== null);

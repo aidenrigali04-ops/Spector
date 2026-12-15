@@ -18,15 +18,19 @@ export interface SignatureBlock {
 }
 
 const SIGNED = "signed|agreed|accepted|acknowledged|executed";
+/** What a section asks them to agree to by signing: that sentence is the section's, wherever it stands. */
+const OWN_MATTER = "(?![^.]*\\b(arbitrat\\w*|mediat\\w*|waiv\\w*|jury|disputes?|conflicts?|represent(ing|ation)|fees?|pay|authori[sz]\\w*|permission|disclos\\w*)\\b)";
 /** What leads into the signatures, sentence by sentence: each of them is about signing this, and nothing else. */
 const LEADS_IN = [
-  /^(please|kindly)\s+(sign|countersign|initial)(,|\s+(and|below|here|where|this|both|your|one|a copy|the (enclosed|attached|extra|copy|letter|agreement|space|line))\b)/i,
+  /^(please|kindly)\s+(sign|countersign|initial)(,|\s+(and|below|here|where|this|both|your|one|a copy|the (enclosed|attached|extra|copy|letter|agreement|space|line)|under your name|[^.]*\b(below|this (page|letter|agreement)|space provided|if you agree|to (confirm|show)|our copy))\b)/i,
+  /^(please|kindly)\s+(read|review)\b[^.]*\band\s+(then\s+)?(sign|countersign|initial)\b/i,
   /^(please|kindly)\s+(confirm|indicate|show|signify|acknowledge|accept)\b[^.]*\b(by|and)\s+(\w+\s+)?(sign|signing|countersign|countersigning|executing)\b/i,
   /^(to|if)\b[^.]*(,\s*(please\s+|kindly\s+)?|\bplease\s+)(sign|countersign)\b/i,
   new RegExp(`^(${SIGNED})(\\s*(,|and|&)\\s*(${SIGNED}))*(\\s+(to|by|on|as of|this|and delivered|for)\\b[^.]*)?[.:,]?$`, "i"),
-  /^(the |each |both )?(parties|party|undersigned|of us|we)\b[^.]*\b(have|has|are|hereby|now)\b[^.]{0,20}\b(sign|signed|signing|execute|executed)\s+((below|here)\b|this\s+\w+(\s*[.:]?$|\b[^.]*\b(below|above|dates?|day)\b))/i,
-  /^(i|we|you|the undersigned|the (parties|clients?)|each party|both parties)\b[^.]*\b(have|has) (\w+ )?read\b[^.]*\b(this|the (foregoing|above|agreement|letter|terms))\b[^.]*\b(agrees?|accepts?|understands?|consents?)\b/i,
-  /^by signing\b[^.]*\b(agrees?|accepts?|confirms?|acknowledges?|consents?)\b/i,
+  /^(the |each |both )?(parties|party|undersigned|of us|we)\b[^.]*\b(have|has|are|hereby|now)\b[^.]{0,20}\b(sign|signed|signing|execute|executed)\s+((below|here)\b|this\s+\w+(\s*[.:]?$|\s+(effective\s+)?(as of|on)\b|\b[^.]*\b(below|above|dates?|day)\b))/i,
+  /^(i|we|you|the undersigned|the (parties|clients?)|each party|both parties)\b[^.]*\b(have|has) (\w+ )?read\b[^.]*\b(this (agreement|letter|contract|document|amendment)|these terms|the (foregoing|above|agreement|letter|terms))\b[^.]*\b(agrees?|accepts?|understands?|consents?)\b/i,
+  new RegExp(`^by signing (below|here)\\b${OWN_MATTER}`, "i"),
+  new RegExp(`^by signing\\b${OWN_MATTER}[^.,]*,[^.]*\\b(agrees?|accepts?|confirms?|acknowledges?|consents?|engages?|hires?|retains?)\\b[^.]*\\b(its|these|the|this|the foregoing) (terms|agreement|letter|contract|above|foregoing)\\b`, "i"),
   /^signatures? (appears?|are|is|follows?)\b/i,
   /^(the|my|our|your) signatures? below\b/i,
 ];
@@ -37,6 +41,8 @@ const ACCEPTING_TITLE = /^(acceptance|accepted|acknowledge?ment|acknowledged|agr
 const PARTY = "client|clients|firm|law firm|attorney|lawyer|counsel|company|party|parties|tenant|landlord|lessor|lessee|buyer|seller|vendor|supplier|customer|employer|employee|contractor|consultant|guarantor|trustee|spouse|witness|witnesses|notary|borrower|lender|licensor|licensee";
 const PARTY_TITLE = new RegExp(`^(for |by |the )*(${PARTY})( (one|two|[a-z0-9]))?$`, "i");
 const ENTITY_END = /\b(inc|llc|l\.l\.c|llp|l\.l\.p|pllc|p\.c|corp|corporation|ltd|n\.a)\.?$/i;
+/** Set in bold over a signature, whose it is: "Accepted by: Jane Roe", "Parent or guardian: …". */
+const SIGNER_LABEL = /^(agreed|accepted|signed)$|^(signed|accepted|agreed|acknowledged|executed)\b.* by$|^(signed (by|for|on behalf of)|on behalf of)\b|\b(signatory|representative|signature|guardian|responsible party|client name|name of client)$/i;
 /** "ACME HOLDINGS, LLC, a Delaware limited liability company". */
 const ENTITY_LINE = /,\s+an?\s+(?:[\w.]+\s+){0,5}(corporation|company|partnership|association|trust|organization|individual)\.?$/i;
 const VERB = /\b(is|are|was|were|will|shall|may|must|has|have|agrees?|represents?)\b/i;
@@ -108,7 +114,7 @@ interface Group {
 /** The agreement's signature blocks, in order. */
 export function signatureBlocks(blocks: PMNode[], all: (Head | null)[]): SignatureBlock[] {
   // "**Acme Inc.** New York" labels a signature: its bold opens no section.
-  const heads = all.map((h, i) => (h && !h.bare && !h.num && !isSaid(blocks[i]!) && (PARTY_TITLE.test(h.title) || LINE_NAME.test(`${h.title}:`) || ENTITY_END.test(h.title)) ? null : h));
+  const heads = all.map((h, i) => (h && !h.bare && !h.num && !isSaid(blocks[i]!) && (PARTY_TITLE.test(h.title) || LINE_NAME.test(`${h.title}:`) || ENTITY_END.test(h.title) || SIGNER_LABEL.test(h.title)) ? null : h));
   const top = blocks[0]?.type === "heading" ? 1 : 0;
   const title = (i: number) => unnumbered(heads[i]!.title).replace(/[.:]$/, "");
   const signing = (i: number) => SIGNING_TITLE.test(title(i));
@@ -154,7 +160,9 @@ export function signatureBlocks(blocks: PMNode[], all: (Head | null)[]): Signatu
     // Nobody signs after it: with a name over it or a date under it, it's the agreement's; alone under a section, the section's.
     const labels: Line[] = ["names", "line", "leads"];
     const labelled = group.first < group.last || [...blocks.slice(over + 1, group.first), ...blocks.slice(group.last + 1, to)].some((b) => labels.includes(lineOf(b)));
-    return signsAgain || (later.length === 0 && after >= 0 && !labelled);
+    // "3. Arbitration", signed and dated, with "4. Ending" after it, is the section's too.
+    const inTurn = after >= 0 && heads[over]!.num !== null && heads[after]!.num?.style === heads[over]!.num!.style;
+    return signsAgain || (later.length === 0 && after >= 0 && (!labelled || inTurn));
   }
 
   /** "I have read this agreement and I accept its terms.", under "Acceptance". */
@@ -173,7 +181,9 @@ export function signatureBlocks(blocks: PMNode[], all: (Head | null)[]): Signatu
     const listFrom = (i: number): number | null => {
       let k = i;
       while (k - 1 >= base && line(k - 1) === "bare" && !opensList(k - 1)) k -= 1;
-      return k - 1 >= base && opensList(k - 1) ? k : null;
+      if (k - 1 >= base) return opensList(k - 1) ? k : null;
+      // "**2. Notices.** Notices go to:": the colon is in its heading's own line.
+      return over >= 0 && !heads[over]!.bare && fullText(blocks[over]!).endsWith(":") ? k : null;
     };
 
     if (over >= 0 && heads[over]!.bare) {

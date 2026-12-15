@@ -36,7 +36,7 @@ export const plainWordsOf = (block: PMNode) => spaced([...walk(block)].map((n) =
  * ("Fees: We bill monthly.", never "Re: Lease of 12 Main Street"); once one has (`begun`), before anything ("Term:
  * One year"). A variable there reads as a name would.
  */
-export function boldLead(block: PMNode, values: VariableValues, headed: boolean, begun = false): string | null {
+function boldLead(block: PMNode, values: VariableValues, headed: boolean, begun = false): string | null {
   if (block.type !== "paragraph") return null;
   const inline = block.content ?? [];
   const isLead = (n: PMNode, i: number) => (n.type === "text" && isBold(n)) || (n.type === "agreementVariable" && i > 0);
@@ -53,6 +53,25 @@ export function boldLead(block: PMNode, values: VariableValues, headed: boolean,
 }
 
 /**
+ * The heading in bold each block opens with, or null. A short label after a colon ("Term: One year") is one only in
+ * an agreement set that way: never under "2. Fees.", nor in a list ("…as follows:", "Dana Reyes: $450 an hour").
+ */
+export function boldLeads(blocks: PMNode[], values: VariableValues, headed: boolean): (string | null)[] {
+  let begun = false;
+  let listing = false;
+  return blocks.map((b) => {
+    const sure = boldLead(b, values, headed);
+    const maybe = sure ?? boldLead(b, values, headed, true);
+    const lead = begun && !listing ? maybe : sure;
+    begun ||= sure !== null && !/^(§|section\b|article\b|paragraph\b|clause\b|\d)/i.test(sure) && wordsOf(b, values).startsWith(`${sure}:`);
+    // A value or a field after the colon is what it says, filled in or not.
+    const last = [...walk(b)].findLast((n) => n.type !== "text" || (n.text ?? "").trim() !== "");
+    listing = (last?.type === "text" && /:\s*$/.test(last.text ?? "")) || (listing && sure === null && maybe !== null);
+    return lead;
+  });
+}
+
+/**
  * Each field's place, by its id: the heading it comes under, or "At the end" for the signature block (the fields
  * after the agreement's last words, whatever labels stand between them). Null before any heading: there's nothing
  * to call it, and a list says nothing rather than guess.
@@ -66,16 +85,12 @@ export function fieldPlaces(doc: PMDoc, values: VariableValues = {}): Record<str
   const headed = blocks.some((b, i) => b.type === "heading" && i > 0);
 
   const out: Record<string, string | null> = {};
+  const leads = boldLeads(blocks, values, headed);
   let section: string | null = null;
-  let begun = false;
   blocks.forEach((b, i) => {
     // The first heading is the agreement's title: everything comes under it.
     if (b.type === "heading" && i > 0) section = wordsOf(b, values) || section;
-    else {
-      const lead = boldLead(b, values, headed, begun);
-      begun ||= lead !== null;
-      section = lead ?? section;
-    }
+    else section = leads[i] ?? section;
     for (const n of walk(b)) {
       if (n.type !== "agreementField" || typeof n.attrs?.id !== "string") continue;
       out[n.attrs.id] = lastWords >= 0 && i > lastWords ? AT_THE_END : section;
