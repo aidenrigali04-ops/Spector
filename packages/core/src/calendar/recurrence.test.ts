@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeRepeat, isOccurrence, lastOccurrenceDay, occurrenceAt, occurrences, parseRule, repeatPresets, ruleText, splitSeries, type Repeat, type Series } from "./recurrence";
+import { describeRepeat, followDay, isOccurrence, lastOccurrenceDay, occurrenceAt, occurrences, parseRule, shiftSeries, repeatPresets, ruleText, splitSeries, type Repeat, type Series } from "./recurrence";
 
 const NY = "America/New_York";
 const never = { never: true } as const;
@@ -187,6 +187,41 @@ describe("isOccurrence, lastOccurrenceDay and splitSeries", () => {
     });
     // At the first occurrence nothing comes before.
     expect(splitSeries(s, "2026-12-01").before).toBeNull();
+  });
+});
+
+describe("shiftSeries", () => {
+  it("moves a series as one of its occurrences moved: the same days later, at the new clock time, for the new length", () => {
+    // The March 16 occurrence (after the clocks change) moved to Wednesday 11 AM to 12:30 PM: the series now starts on
+    // Wednesday Dec 16 at 11 AM in New York (16:00 UTC in winter).
+    expect(shiftSeries(tuesdays(), "2027-03-16T13:00:00.000Z", { startsAt: "2027-03-17T15:00:00.000Z", endsAt: "2027-03-17T16:30:00.000Z" })).toEqual({
+      startsAt: "2026-12-16T16:00:00.000Z",
+      endsAt: "2026-12-16T17:30:00.000Z",
+    });
+    // In a new zone, the clock time is read there.
+    expect(shiftSeries(tuesdays(), "2026-12-22T14:00:00.000Z", { startsAt: "2026-12-22T15:00:00.000Z", endsAt: "2026-12-22T16:00:00.000Z" }, "America/Chicago")).toEqual({
+      startsAt: "2026-12-15T15:00:00.000Z",
+      endsAt: "2026-12-15T16:00:00.000Z",
+    });
+    expect(shiftSeries(allDay("2026-12-15", { freq: "weekly", interval: 1, ends: never }), "2026-12-22", { startDate: "2026-12-24", endDate: "2026-12-26" })).toEqual({
+      startDate: "2026-12-17",
+      endDate: "2026-12-19",
+    });
+  });
+});
+
+describe("followDay", () => {
+  it("moves a rule's weekdays and monthly day with its series, and leaves daily and yearly rules alone", () => {
+    const weekly = (days: number[]): Repeat => ({ freq: "weekly", interval: 1, days, ends: never });
+    const monthly = (on: Repeat["monthly"]): Repeat => ({ freq: "monthly", interval: 1, monthly: on, ends: never });
+    expect(followDay(weekly([2]), "2026-12-15", "2026-12-16")).toEqual(weekly([3]));
+    expect(followDay(weekly([1, 3]), "2026-12-14", "2026-12-15")).toEqual(weekly([2, 4]));
+    expect(followDay(weekly([6]), "2026-12-19", "2026-12-20")).toEqual(weekly([0]));
+    expect(followDay(monthly({ day: 15 }), "2026-12-15", "2026-12-17")).toEqual(monthly({ day: 17 }));
+    expect(followDay(monthly({ nth: 3, weekday: 2 }), "2026-12-15", "2026-12-16")).toEqual(monthly({ nth: 3, weekday: 3 }));
+    expect(followDay(monthly({ nth: -1, weekday: 2 }), "2026-12-29", "2026-12-30")).toEqual(monthly({ nth: -1, weekday: 3 }));
+    const daily: Repeat = { freq: "daily", interval: 1, ends: never };
+    expect(followDay(daily, "2026-12-15", "2026-12-18")).toBe(daily);
   });
 });
 

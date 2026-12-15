@@ -258,6 +258,28 @@ export function occurrenceAt(s: Series, key: string): Occurrence | null {
   return occurrences(s, range).find((o) => o.key === key) ?? null;
 }
 
+/**
+ * Where a series starts when one of its occurrences (`key`) moves to `to` and the change is for all events: the same
+ * number of days later, at the occurrence's new clock time (read in `timeZone`, the zone it's now set in), for its new
+ * length. All-day series move by days; one turned timed (or all-day) moves by days and takes the new shape.
+ */
+export function shiftSeries(
+  s: Series,
+  key: string,
+  to: { startsAt: string; endsAt: string } | { startDate: string; endDate: string },
+  timeZone: string = s.timeZone,
+): { startsAt: string; endsAt: string } | { startDate: string; endDate: string } {
+  const firstDay = s.allDay ? s.startDate : zonedParts(new Date(s.startsAt), s.timeZone).date;
+  const keyDay = s.allDay ? key : zonedParts(new Date(key), s.timeZone).date;
+  if ("startDate" in to) {
+    const startDate = addDays(firstDay, daysBetween(keyDay, to.startDate));
+    return { startDate, endDate: addDays(startDate, daysBetween(to.startDate, to.endDate)) };
+  }
+  const moved = zonedParts(new Date(to.startsAt), timeZone);
+  const startsAt = zonedTime(addDays(firstDay, daysBetween(keyDay, moved.date)), moved.time, timeZone);
+  return { startsAt, endsAt: new Date(Date.parse(startsAt) + Date.parse(to.endsAt) - Date.parse(to.startsAt)).toISOString() };
+}
+
 /** Whether `key` is one of the series' occurrences. */
 export function isOccurrence(s: Series, key: string): boolean {
   return occurrenceAt(s, key) !== null;
@@ -299,6 +321,27 @@ export function splitSeries(s: Series, key: string): { before: Repeat | null; af
   }
   const after: Repeat = { ...rule, ends: { count: Math.max(ends.count - index, 1) } };
   return index === 0 ? { before: null, after } : { before: { ...rule, ends: { count: index } }, after };
+}
+
+/**
+ * A rule moved with its series from `fromDay` to `toDay` (an occurrence dragged to another day, for all events or this
+ * and following): its weekdays shift by as many days, and a monthly day or nth weekday is read from the new day.
+ * Daily and yearly rules follow the start on their own.
+ */
+export function followDay(r: Repeat, fromDay: string, toDay: string): Repeat {
+  if (fromDay === toDay) return r;
+  if (r.freq === "weekly" && r.days) {
+    const shift = (weekday(toDay) - weekday(fromDay) + 7) % 7;
+    return { ...r, days: [...new Set(r.days.map((d) => (d + shift) % 7))].sort((a, b) => a - b) };
+  }
+  if (r.freq === "monthly" && r.monthly) {
+    const [y, m, d] = parts(toDay);
+    if ("day" in r.monthly) return { ...r, monthly: { day: d } };
+    const nth = Math.ceil(d / 7);
+    const last = d + 7 > daysIn(y, m);
+    return { ...r, monthly: { nth: (r.monthly.nth === -1 && last) || nth > 4 ? -1 : (nth as 1 | 2 | 3 | 4), weekday: weekday(toDay) } };
+  }
+  return r;
 }
 
 const keyDay = (s: Series, key: string) => (s.allDay ? key : zonedParts(new Date(key), s.timeZone).date);
