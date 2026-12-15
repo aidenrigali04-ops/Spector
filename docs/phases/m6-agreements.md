@@ -50,6 +50,7 @@ they were built in; the inventory above groups features by PandaDoc's screens, s
 | 9 | `agreements/slice9-bulk-send` | Bulk send: one template to several clients; `create_agreements_for_clients` | none |
 | 10 | `agreements/slice10-chat-command` | `/send-for-signature` in a member's chat opens New agreement, filed under the chat's client and matter | none |
 | 11 | `agreements/slice11-dropdowns` | A dropdown's choices: written beside the text, picked from a list on the signing page, checked when signed; in markup and the chat's `add_agreement_field` | 20261224002700 |
+| 12 | `agreements/slice12-system-actor` | What Spector does is Spector's: the sweep's expiries and automatic reminders, and a decline, completion or expiry in the audit log, credited to Spector, not the member whose page load ran the sweep or the sender | 20261224002800 |
 
 **Whose turn it is** has one rule, `private.agreement_can_act`: the agreement is open and not past its
 expiry, the person signs or approves, their link is open, and no one ahead of them in signing order is
