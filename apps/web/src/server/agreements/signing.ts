@@ -5,6 +5,8 @@ import type {
   PMDoc,
   RecipientRole,
   RecipientStatus,
+  SignatureMethod,
+  SignatureStyle,
   SigningValues,
   VariableValues,
 } from "@spector/core/agreements";
@@ -34,8 +36,10 @@ export interface SignedValue {
   recipient_id: string;
   kind: FieldKind;
   value: string | null;
-  method: "typed" | "drawn" | null;
+  method: SignatureMethod | null;
   image: string | null;
+  /** A typed signature's hand; null for one made before there was a choice (script). */
+  style: SignatureStyle | null;
   at: string;
 }
 

@@ -22,6 +22,7 @@ import { Button, Callout, Checkbox, Dialog, Menu, MenuContent, MenuItem, MenuTri
 import { AgreementBody, type BodyField, type BodyValue } from "../agreement-body";
 import { roleName } from "../parties";
 import { SignatureDialog } from "./signature-dialog";
+import { signatureFont } from "./signature-style";
 
 /*
  * The page a recipient signs on, as PandaDoc's: the agreement as it was sent, their own fields live in their colour,
@@ -146,12 +147,12 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
           style={v ? { borderColor: color.edge } : box}
         >
           {v ? (
-            v.method === "drawn" ? (
-              // A data URL drawn on the page: nothing for next/image to optimise.
+            v.method !== "typed" ? (
+              // A data URL drawn or uploaded on the page: nothing for next/image to optimise.
               // eslint-disable-next-line @next/next/no-img-element
               <img src={v.image} alt="" className="signature-ink h-10 w-auto" />
             ) : (
-              <span className="font-signature text-[26px] leading-none text-ink">{v.text}</span>
+              <span className={clsx(signatureFont(v.style), "text-[26px] leading-none text-ink")}>{v.text}</span>
             )
           ) : (
             <>

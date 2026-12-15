@@ -1,6 +1,6 @@
 "use server";
 
-import { MAX_SIGNATURE_IMAGE, type SigningValues } from "@spector/core/agreements";
+import { MAX_SIGNATURE_IMAGE, SIGNATURE_STYLES, type SignatureStyle, type SigningValues } from "@spector/core/agreements";
 import { headers } from "next/headers";
 import { declineAgreement, signAgreement, signingOpened, type SigningResult, type Visitor } from "@/server/agreements/signing";
 
@@ -37,9 +37,16 @@ function readValues(input: unknown): SigningValues | null {
     } else if (v && typeof v === "object") {
       const s = v as Record<string, unknown>;
       const text = typeof s.text === "string" ? s.text.slice(0, 200) : "";
-      if (s.method === "typed") out[id] = { method: "typed", text };
-      else if (s.method === "drawn" && typeof s.image === "string" && s.image.length <= MAX_SIGNATURE_IMAGE && s.image.startsWith("data:image/png;base64,")) {
-        out[id] = { method: "drawn", text, image: s.image };
+      if (s.method === "typed") {
+        if (s.style !== undefined && !(SIGNATURE_STYLES as readonly unknown[]).includes(s.style)) return null;
+        out[id] = s.style === undefined ? { method: "typed", text } : { method: "typed", text, style: s.style as SignatureStyle };
+      } else if (
+        (s.method === "drawn" || s.method === "uploaded") &&
+        typeof s.image === "string" &&
+        s.image.length <= MAX_SIGNATURE_IMAGE &&
+        s.image.startsWith("data:image/png;base64,")
+      ) {
+        out[id] = { method: s.method, text, image: s.image };
       } else return null;
     } else return null;
   }

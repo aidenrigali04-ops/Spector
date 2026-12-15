@@ -34,13 +34,24 @@ export function sendProblems({ recipients, fields, missing }: SendReadinessInput
   return problems;
 }
 
-/** A signature or initials as the signer made it. */
-export type SignatureValue = { method: "typed"; text: string } | { method: "drawn"; text: string; image: string };
+/** The hands a typed signature can be written in, as PandaDoc offers three. The first is the default. */
+export const SIGNATURE_STYLES = ["script", "formal", "casual"] as const;
+export type SignatureStyle = (typeof SIGNATURE_STYLES)[number];
+export const SIGNATURE_STYLE_LABELS: Record<SignatureStyle, string> = { script: "Script", formal: "Formal", casual: "Casual" };
+
+/** How a signature was made: typed in a hand, drawn on the page, or a picture of their own uploaded. */
+export type SignatureMethod = "typed" | "drawn" | "uploaded";
+
+/** A signature or initials as the signer made it. A drawn or uploaded one is a PNG data URL. */
+export type SignatureValue =
+  | { method: "typed"; text: string; style?: SignatureStyle }
+  | { method: "drawn"; text: string; image: string }
+  | { method: "uploaded"; text: string; image: string };
 
 /** What a signer sends back: by field id, a signature, a line of text, a choice, or "true"/"false" for a box. */
 export type SigningValues = Record<string, SignatureValue | string>;
 
-/** A drawn signature's picture: a PNG data URL, as the database takes it. */
+/** A drawn or uploaded signature's picture: a PNG data URL, as the database takes it. */
 export const MAX_SIGNATURE_IMAGE = 400_000;
 
 /** The fields a signer fills themselves; date, name and email are filled in for them when they finish. */
