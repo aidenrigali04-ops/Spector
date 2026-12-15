@@ -48,6 +48,8 @@ export interface EventForm {
   /** An out of office's: whether it declines invitations, and what it says. */
   declineInvites: boolean;
   declineNote: string;
+  /** How it repeats (Slice 4b), as RRULE text; "" when it doesn't. */
+  recurrence: string;
   /** The start as it last was whole, while the start field is blank on its way to a new value. */
   lastStart?: { day: string; time: string };
 }
@@ -100,6 +102,7 @@ export function formOf(e: EditorEvent): EventForm {
     guests: e.guests,
     declineInvites: e.declineInvites ?? true,
     declineNote: e.declineNote ?? DEFAULT_DECLINE_NOTE,
+    recurrence: "",
   };
 }
 
@@ -183,6 +186,7 @@ export function inputOf(f: EventForm): RawEventInput {
     guestIds: f.guests.map((g) => g.id),
     declineInvites: f.declineInvites,
     declineNote: blank(f.declineNote),
+    recurrence: f.recurrence || null,
   };
 }
 
