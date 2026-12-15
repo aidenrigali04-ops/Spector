@@ -43,6 +43,7 @@ import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { ProductLogo } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
+import { scrollWithin } from "@/lib/scroll-within";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import type { BusyBlock, CalendarEntry, CalendarWeek, Named, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { CalendarList, type ListActions, type MeetWithList } from "./calendar-list";
@@ -470,7 +471,7 @@ function GridFrom({
       const from = event && blockOf(eventKey(event));
       if (!event || !from) return;
       opened.current = named;
-      from.scrollIntoView({ block: "nearest" });
+      scrollWithin(from, { block: "nearest" });
       setCard({ type: "event", event, from });
     }, 0);
     return () => window.clearTimeout(timer);

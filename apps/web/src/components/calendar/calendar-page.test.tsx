@@ -117,6 +117,8 @@ const WEEK: CalendarWeek = {
 
 // Under load (a busy CI runner, the whole gate at once) one mount of the calendar takes seconds. A test past its time
 // limit isn't stopped: it goes on rendering into this file's shared root, and most tests after it fail too.
+const scrollWithin = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/scroll-within", () => ({ scrollWithin }));
 const { takeTypedAhead } = await import("./type-ahead");
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -591,7 +593,7 @@ describe("deadlines on the week", () => {
   });
 
   it("opens the card of a named event whose calendar is hidden, and draws nothing else of that calendar", async () => {
-    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    scrollWithin.mockClear();
     const hidden = { ...withDeadlines, events: withDeadlines.events.map((e) => (e.id === "d1" ? { ...e, named: true as const } : e)), calendars: WEEK.calendars.map((c) => ({ ...c, shown: false })) };
     await render("2026-12-16", hidden, DANA, "d1");
     await act(async () => {
@@ -600,8 +602,7 @@ describe("deadlines on the week", () => {
     expect(document.querySelector("[role='dialog']")!.textContent).toContain("Opposition due");
     expect([...document.querySelectorAll("[data-event-id]")].map((e) => e.getAttribute("data-event-id"))).toEqual(["d1"]);
     // An evening event is below the hours on screen: the grid scrolls to it.
-    expect(scrolled.mock.contexts[0]).toBe(chip("d1"));
-    scrolled.mockRestore();
+    expect(scrollWithin).toHaveBeenCalledExactlyOnceWith(chip("d1"), { block: "nearest" });
   });
 
   it("draws a done deadline struck through, with a check in place of its flag", async () => {
