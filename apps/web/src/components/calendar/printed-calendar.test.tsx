@@ -125,7 +125,14 @@ describe("a week on paper", () => {
   });
 
   it("says when some events aren't on it", () => {
-    expect(print("week", { cut: true }).textContent).toContain("Some events are missing");
+    expect(print("week", { cut: "events" }).textContent).toContain("Some events are missing");
+  });
+
+  it.each([
+    ["tasks", "Some tasks are missing"],
+    ["busy", "Some busy times are missing"],
+  ] as const)("says when some %s aren't on it", (cut, said) => {
+    expect(print("week", { cut }).textContent).toContain(said);
   });
 });
 

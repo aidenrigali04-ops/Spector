@@ -257,13 +257,17 @@ describe("coming back from the editor", () => {
   });
 });
 
-it("says when there were more events than it read", async () => {
-  await render("week", { on: { cut: true } });
+it("says when there were more events, tasks or busy times than it read", async () => {
+  await render("week", { on: { cut: "events" } });
   const said = () => document.querySelector("[role='status']")!.textContent;
   expect(said()).toBe("Too many events to show them all. Deadlines come first. Hide a calendar to see the rest.");
   // A year has only deadlines, and hiding their calendar would show none of them.
-  await render("year", { on: { cut: true } });
+  await render("year", { on: { cut: "events" } });
   expect(said()).toBe("Too many deadlines to mark them all. Open a month to see its own.");
+  await render("week", { on: { cut: "tasks" } });
+  expect(said()).toBe("Too many tasks to show them all. Open fewer days to see the rest.");
+  await render("week", { on: { cut: "busy" } });
+  expect(said()).toBe("Too many busy times to show them all. Hide a colleague's calendar to see the rest.");
 });
 
 describe("what's open when the view changes", () => {

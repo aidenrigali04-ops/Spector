@@ -634,7 +634,7 @@ function GridFrom({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div role="status">
         {data.cut && current ? (
-          <p className="border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">{frame.view === "year" ? "Too many deadlines to mark them all. Open a month to see its own." : "Too many events to show them all. Deadlines come first. Hide a calendar to see the rest."}
+          <p className="border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">{cutNotice(data.cut, frame.view)}
           </p>
         ) : null}
         {deadlinesHidden ? (
@@ -780,6 +780,13 @@ export function newEventHref(f: QuickFields): string {
   if (f.matterId) params.set("matter", f.matterId);
   for (const id of f.guestIds) params.append("guest", id);
   return `/calendar/event/new?${params}`;
+}
+
+/** What the notice says when the calendar read only part of what's there. */
+function cutNotice(cut: Exclude<CalendarWeek["cut"], false>, view: View): string {
+  if (cut === "tasks") return "Too many tasks to show them all. Open fewer days to see the rest.";
+  if (cut === "busy") return "Too many busy times to show them all. Hide a colleague's calendar to see the rest.";
+  return view === "year" ? "Too many deadlines to mark them all. Open a month to see its own." : "Too many events to show them all. Deadlines come first. Hide a calendar to see the rest.";
 }
 
 /**

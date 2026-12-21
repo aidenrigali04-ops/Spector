@@ -215,8 +215,11 @@ export interface CalendarWeek {
   events: WeekEvent[];
   busy: BusyBlock[];
   tasks: WeekTask[];
-  /** Whether there were more events than it reads (MAX_EVENTS), so some aren't here. */
-  cut: boolean;
+  /**
+   * What there was more of than it reads, so some aren't here: events (MAX_EVENTS), tasks (MAX_TASKS) or colleagues'
+   * busy times (MAX_BUSY), the first of them that ran over; false when nothing is missing.
+   */
+  cut: Cut;
   calendars: CalendarEntry[];
   /** The person's working hours. */
   hours: WorkingHours;
@@ -299,6 +302,13 @@ const drawOrder = (a: WeekEvent, b: WeekEvent) =>
 
 /** The most events read at once. Past it the calendar says some are missing, rather than leaving them out quietly. */
 const MAX_EVENTS = 2000;
+/** The most tasks, and colleagues' busy times, read at once; past either the calendar says so too. */
+const MAX_TASKS = 500;
+const MAX_BUSY = 2000;
+/** `busy_blocks` returns at most this many rows: a full answer may have left some out, so it counts as cut. */
+const BUSY_ROWS = 2000;
+
+export type Cut = false | "events" | "tasks" | "busy";
 
 /**
  * The days a view shows around `date` (YYYY-MM-DD), from the calendars the person shows. A year marks its deadlines
@@ -385,14 +395,13 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
              left join public.matters m on m.id = t.matter_id
              where t.workspace_id = $1 and t.assignee_id = $2 and t.deleted_at is null and t.due_at >= $3 and t.due_at < $4
              order by t.due_at, t.title
-             limit 500`,
+             limit ${MAX_TASKS + 1}`,
             [viewer.firm.id, viewer.id, range.from, range.to],
           )
         : Promise.resolve([] as WeekTask[]),
       memberHours(q, viewer.firm.id, [viewer.id]),
     ]);
-    const cut = readRows.length > MAX_EVENTS;
-    const eventRows = cut ? readRows.slice(0, MAX_EVENTS) : readRows;
+    const eventRows = readRows.slice(0, MAX_EVENTS);
     const seriesIds = eventRows.filter((e) => e.recurrence !== null).map((e) => e.id);
     const [guests, skipsOf, answersOf] = await Promise.all([
       guestsOf(q, eventRows.map((e) => e.id)),
@@ -457,7 +466,7 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
       });
     });
     events.sort(drawOrder);
-    const busy: BusyBlock[] = busyRows.flatMap((b) =>
+    const allBusy: BusyBlock[] = busyRows.flatMap((b) =>
       busyOccurrences(b, { from: range.from, to: range.to, timeZone }).map((o) => ({
         calendar: `member:${b.member_id}` as CalendarId,
         who: { id: b.member_id, name: names.get(b.member_id) ?? "Former member" },
@@ -465,7 +474,10 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
         ...o,
       })),
     ).map((b, i) => ({ key: `${b.who.id}:${b.startsAt ?? b.startDate}:${i}`, ...b }));
-    const tasks = taskRows.map((t) => ({ ...t, dueAt: iso(t.dueAt)! }));
+    // A repeating busy time is one row with many times: they're counted as drawn.
+    const busy = allBusy.slice(0, MAX_BUSY);
+    const tasks = taskRows.slice(0, MAX_TASKS).map((t) => ({ ...t, dueAt: iso(t.dueAt)! }));
+    const cut: Cut = readRows.length > MAX_EVENTS ? "events" : taskRows.length > MAX_TASKS ? "tasks" : busyRows.length >= BUSY_ROWS || allBusy.length > MAX_BUSY ? "busy" : false;
     const own = hours ?? defaultHours(timeZone);
     const mine: WorkingHours = { timeZone: own.timeZone, days: own.days, start: own.start, end: own.end };
     return { date, days, range, timeZone, now: now.toISOString(), today: zonedParts(now, timeZone).date, events, busy, tasks, cut, calendars, hours: mine };

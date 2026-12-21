@@ -71,7 +71,13 @@ export function PrintedCalendar({
           <p className="text-sm">{firm}</p>
         </header>
         {week.cut ? (
-          <p className="mt-3 border border-black px-2 py-1 text-sm font-medium">Some events are missing: there were too many to print. Deadlines come first. Print fewer days to see them all.</p>
+          <p className="mt-3 border border-black px-2 py-1 text-sm font-medium">
+            {week.cut === "tasks"
+              ? "Some tasks are missing: there were too many to print. Print fewer days to see them all."
+              : week.cut === "busy"
+                ? "Some busy times are missing: there were too many to print. Print fewer days to see them all."
+                : "Some events are missing: there were too many to print. Deadlines come first. Print fewer days to see them all."}
+          </p>
         ) : null}
         {deadlinesHidden ? (
           <p className="mt-3 border border-black px-2 py-1 text-sm font-medium">Deadlines aren&apos;t on this page: the Deadlines calendar is hidden. Show it and print again to have them all.</p>

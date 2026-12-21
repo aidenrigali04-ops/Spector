@@ -1051,11 +1051,37 @@ describe("the other views", () => {
       [SEED.firmId, dana, NY, startsAt, endsAt],
     );
     const full = await calendarWeek(day, "day");
-    expect(full.cut).toBe(true);
+    expect(full.cut).toBe("events");
     expect(full.events.length).toBeLessThanOrEqual(2000);
     expect(titles(full)).toContain("Notice of appeal due");
     await q("delete from public.events where title like 'Call %' and length(title) <= 8 and starts_at = $1", [startsAt]);
     expect((await calendarWeek(day, "day")).cut).toBe(false);
     await q("delete from public.events where title like 'Call %' and starts_at = $1", [startsAt]);
+  });
+
+  it("says when there are more tasks, or more busy times, than it reads", async () => {
+    const day = addDays(today, 910);
+    const { startsAt, endsAt } = timedAt(day, 10 * 60, 11 * 60, NY);
+    await q(
+      `insert into public.tasks (workspace_id, title, due_at, assignee_id, created_by)
+       select $1, 'Chore ' || n, $2, $3, $3 from generate_series(1, 501) n`,
+      [SEED.firmId, startsAt, dana],
+    );
+    const tasks = await calendarWeek(day, "day");
+    expect([tasks.cut, tasks.tasks.length]).toEqual(["tasks", 500]);
+    await q("delete from public.tasks where title like 'Chore %' and due_at = $1", [startsAt]);
+    expect((await calendarWeek(day, "day")).cut).toBe(false);
+
+    await q(
+      `insert into public.events (workspace_id, title, organizer_id, created_by, time_zone, starts_at, ends_at, visibility)
+       select $1, 'Busy ' || n, $2, $2, $3, $4, $5, 'private' from generate_series(1, 2001) n`,
+      [SEED.firmId, sam, NY, startsAt, endsAt],
+    );
+    await actions.setCalendarShown(`member:${sam}`, true);
+    const busy = await calendarWeek(day, "day");
+    expect(busy.cut).toBe("busy");
+    expect(busy.busy.length).toBe(2000);
+    await actions.setCalendarShown(`member:${sam}`, false);
+    await q("delete from public.events where title like 'Busy %' and starts_at = $1", [startsAt]);
   });
 });
