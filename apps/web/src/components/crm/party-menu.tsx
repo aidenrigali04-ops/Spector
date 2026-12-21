@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { changePartyRole, removeParty, restoreParty, type PartyDone } from "@/app/(paper)/(app)/matters/actions";
 import type { PartyRole } from "@/server/crm/conflicts";
 import type { MatterParty } from "@/server/crm/matter-record";
+import { PartyAliases } from "./party-aliases";
 import { useShell } from "../shell/shell-context";
 import { floating, menuItem, menuItemDanger, menuLabel, menuSeparator, Tip } from "../ui";
 import { ON_CARD_HOVER } from "./log-sheets";
@@ -109,8 +110,10 @@ export function PartyMenu({ party, role, changes }: { party: MatterParty; role: 
   const trigger = useRef<HTMLButtonElement>(null);
   /** The row is going: the menu doesn't hand focus back to its button. */
   const leaving = useRef(false);
+  const [naming, setNaming] = useState(false);
   return (
-    // Not modal, as a contact's: the card behind it stays readable to a screen reader.
+    <>
+    {/* Not modal, as a contact's: the card behind it stays readable to a screen reader. */}
     <DropdownMenu.Root modal={false}>
       <Tip label="Role and more" side="left">
         <DropdownMenu.Trigger asChild>
@@ -152,6 +155,9 @@ export function PartyMenu({ party, role, changes }: { party: MatterParty; role: 
             ))}
           </DropdownMenu.RadioGroup>
           <DropdownMenu.Separator className={menuSeparator} />
+          <DropdownMenu.Item className={clsx(menuItem, "pl-8")} onSelect={() => setNaming(true)}>
+            Also known as…
+          </DropdownMenu.Item>
           <DropdownMenu.Item
             className={clsx(menuItemDanger, "pl-8")}
             onSelect={() => {
@@ -164,5 +170,7 @@ export function PartyMenu({ party, role, changes }: { party: MatterParty; role: 
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+    <PartyAliases party={party} open={naming} onOpenChange={setNaming} />
+    </>
   );
 }

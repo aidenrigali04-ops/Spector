@@ -2,7 +2,7 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui";
-import type { MatterConflictHit, MatterDetail } from "@/server/crm/matter-record";
+import type { ConflictRecheck, MatterConflictHit, MatterDetail } from "@/server/crm/matter-record";
 import { ConflictsPanel } from "./conflicts-panel";
 
 // The panel follows the walls the database holds: a reader who can't see every party neither searches nor
@@ -40,6 +40,9 @@ const MATTER: MatterDetail = {
   conflictsHidden: 0,
   seesEveryParty: true,
   conflictsStale: false,
+  conflictsOnHold: false,
+  conflictsReviewers: ["Dana Whitfield"],
+  conflictRechecks: [],
   intakeStageId: "00000000-0000-4000-8000-0000000000b1",
   intakeEnteredAt: "2026-12-08T15:00:00.000Z",
   workStageId: null,
@@ -117,5 +120,56 @@ describe("the conflicts panel", () => {
     const { text, buttons } = render({ conflictsStale: true });
     expect(buttons).toEqual(["Mark conflict", "Search again"]);
     expect(text).toContain("Parties changed after the last search. Search again before clearing.");
+  });
+
+  it("shows the team the hold and who decides, and nothing of the party", () => {
+    const { text } = render({ conflictsStatus: "cleared", conflictsOnHold: true, conflictsStale: true });
+    expect(text).toContain("On hold: a party was added after conflicts were cleared. Dana Whitfield decides whether to reopen the check.");
+    expect(text).not.toContain("Search again before clearing");
+    expect(text).not.toContain("Reopen the check");
+  });
+
+  it("asks the reviewer, with what the party matched and both answers side by side", () => {
+    const recheck: ConflictRecheck = {
+      id: "00000000-0000-4000-8000-0000000000d1",
+      status: "open",
+      role: "adverse_party",
+      createdAt: "2026-12-09T15:00:00.000Z",
+      partyName: "John Smith",
+      aliases: ["Jack Smith"],
+      matches: [{ as: "party", basis: "name", name: "John Smith", role: "adverse_party" }],
+      askedBy: "Alex Reyes",
+      decidedBy: null,
+      decidedAt: null,
+      reason: null,
+      clearance: { basis: "cleared", decidedAt: "2026-12-08T15:00:00.000Z", decidedBy: "Dana Whitfield", parties: 2 },
+    };
+    const { text } = render({ conflictsStatus: "cleared", conflictsOnHold: true, conflictsStale: true, conflictRechecks: [recheck] });
+    expect(text).toContain("You're asked whether to reopen the check.");
+    expect(text).toContain("John Smith, added as adverse party");
+    expect(text).toContain("Also known as Jack Smith");
+    expect(text).toContain("Shares the same name as John Smith, adverse party.");
+    expect(text).toContain("Reopen the check");
+    expect(text).toContain("Keep cleared");
+  });
+
+  it("says no match isn't a clearance", () => {
+    const recheck: ConflictRecheck = {
+      id: "00000000-0000-4000-8000-0000000000d2",
+      status: "open",
+      role: "related_party",
+      createdAt: "2026-12-09T15:00:00.000Z",
+      partyName: null,
+      aliases: [],
+      matches: [],
+      askedBy: null,
+      decidedBy: null,
+      decidedAt: null,
+      reason: null,
+      clearance: null,
+    };
+    const { text } = render({ conflictsStatus: "cleared", conflictsOnHold: true, conflictRechecks: [recheck] });
+    expect(text).toContain("A party you can't see");
+    expect(text).toContain("That isn't a clearance");
   });
 });

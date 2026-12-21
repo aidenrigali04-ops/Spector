@@ -582,3 +582,11 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - `POST /api/chats` still adds about 1 s before the first word of a new chat's answer.
   - Quick's quality on the mid model has no live conversation eval (the conversation gates run on fixtures only). Check it in production: ai_work_log time and cost, and a few answers read by a person.
 
+
+### From O Firm operations, slice 6 (conflicts when parties change; 2026-12-20)
+
+- The board's conflicts badge doesn't show a hold: a held matter is still Cleared, and the badge only shows before clearing. Showing it means recreating `matter_index` with `conflicts_on_hold`. The record's Conflicts card shows the hold, and moving a held matter to Open lists conflicts as its blocker.
+- Aliases feed the recheck's comparison only. `conflict_search` still matches names alone; aliases join it with the conflicts engine (Phase 3).
+- Adding an alias to a party already on a cleared matter doesn't ask the reviewer. Only a party joining the search does.
+- Aliases are edited from a party's menu on the matter. The person and client records don't have an alias editor yet.
+- The reviewer's notice goes out whatever the member's notification settings are. It has no switch of its own.

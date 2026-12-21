@@ -84,6 +84,9 @@ export function noticeText(n: Notice): string {
       return n.count > 1 ? `assigned you ${n.count} tasks` : `assigned you a task: ${n.task?.title ?? "a task"}`;
     case "stage":
       return `moved ${about(n)} to ${n.stage ?? "a new stage"}`;
+    // Asked privately: the notice names the matter and nothing of the party.
+    case "conflicts":
+      return `added a party to ${about(n)} after its conflicts were cleared: you're asked whether to reopen the check`;
     case "invite":
       return `invited you: ${n.event?.title ?? "an event"}`;
     case "rsvp":

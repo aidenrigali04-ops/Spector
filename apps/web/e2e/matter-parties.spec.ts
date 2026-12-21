@@ -18,8 +18,8 @@ import {
 /*
  * A matter's parties, from its record's Parties card: found by search, typed as a new organization,
  * or created in People, each in a role; a role changed, or a party removed with Undo, from its menu.
- * A name the last conflict search didn't cover sends cleared conflicts back to review, on the record
- * and on the board. Every record here is made for the test, on a client no seed uses.
+ * A name the last conflict search didn't cover puts cleared conflicts on hold for the conflicts reviewer,
+ * who reopens the check with a reason. Every record here is made for the test, on a client no seed uses.
  */
 
 const CLIENT = "Brackenfold Ironmongers";
@@ -117,7 +117,7 @@ test.describe("a matter's parties, as Rachel Lee", () => {
     await sheet.getByRole("radio", { name: /Thornquill Freight LLC.*new organization/ }).click();
     await chooseRole(page, sheet, "Adverse party");
     // Nothing was searched on this matter yet: the first search will include it.
-    await expect(sheet.getByText(/Conflicts go back to review/)).toHaveCount(0);
+    await expect(sheet.getByText(/Conflicts go on hold|A new conflict search is due/)).toHaveCount(0);
     await sheet.getByRole("button", { name: "Add party" }).click();
     await expect(sheet).toBeHidden();
     await expect(parties.getByRole("listitem")).toHaveText([/^Thornquill Freight LLC\s*Adverse party$/]);
@@ -149,7 +149,7 @@ test.describe("a matter's parties, as Rachel Lee", () => {
     ]);
   });
 
-  test("adding an adverse party to a cleared matter asks for a new conflict search", async ({ page }) => {
+  test("adding an adverse party to a cleared matter holds it for the conflicts reviewer, who reopens the check", async ({ page }) => {
     const client = await createTestClient(CLIENT);
     const id = await addIntakeMatter(client, "BI-203", "Wharf lease", { stage: "Engagement", fee_terms: "hourly" });
     await makeReadyToOpen(id);
@@ -161,23 +161,34 @@ test.describe("a matter's parties, as Rachel Lee", () => {
     await sheet.getByRole("searchbox", { name: "Who" }).fill("Pellmoor Docks");
     await sheet.getByRole("radio", { name: /Pellmoor Docks.*new organization/ }).click();
     await chooseRole(page, sheet, "Adverse party");
-    // Said before it happens: the search that cleared the matter didn't include this name.
-    await expect(sheet.getByText("Conflicts go back to review until a new search includes this party.")).toBeVisible();
+    // Said before it happens: the clearing didn't include this name.
+    await expect(sheet.getByText("Conflicts go on hold: the conflicts reviewer decides whether to reopen the check.")).toBeVisible();
     await sheet.getByRole("button", { name: "Add party" }).click();
     await expect(sheet).toBeHidden();
 
-    await expect(field(conflicts, "Status")).toHaveText("In review");
-    await expect(conflicts.getByText("Parties changed after the last search. Search again before clearing.")).toBeVisible();
-    await expect(conflicts.getByRole("button", { name: "Mark cleared" })).toHaveCount(0);
-    expect(await matterRow(id)).toMatchObject({ conflicts_status: "in_review", conflicts_stale: true });
-    expect((await auditEventsFor(id)).find((e) => e.action === "matter.conflicts_reopened")?.details).toEqual({ party_id: expect.any(String), role: "adverse_party" });
+    // Still cleared, on hold. With no reviewer named, the firm's owners are asked, so the person signed in is.
+    await expect(field(conflicts, "Status")).toHaveText("Cleared");
+    await expect(conflicts.getByText(/^On hold: a party was added after conflicts were cleared\. You're asked/)).toBeVisible();
+    const asked = conflicts.getByRole("region", { name: "Party change: Pellmoor Docks" });
+    await expect(asked).toContainText("No record, name or alias in common with the cleared parties.");
+    expect(await matterRow(id)).toMatchObject({ conflicts_status: "cleared", conflicts_stale: true, conflicts_on_hold: true });
+    expect((await auditEventsFor(id)).find((e) => e.action === "matter.conflicts_held")?.details).toEqual({
+      party_id: expect.any(String),
+      role: "adverse_party",
+      recheck_id: expect.any(String),
+    });
 
-    // The board asks for the search too.
-    await page.goto("/matters?layout=board&q=wharf");
-    await expect(page.getByRole("listitem").filter({ hasText: "Wharf lease" })).toContainText("Search again");
+    // A reason first; then reopening puts the matter In review, and a new search is due before it clears again.
+    await asked.getByRole("button", { name: "Reopen the check" }).click();
+    await expect(asked.getByRole("alert")).toHaveText("Say why before you decide.");
+    await asked.getByRole("textbox", { name: "Why, for Pellmoor Docks" }).fill("New landlord on the other side: search before we go on.");
+    await asked.getByRole("button", { name: "Reopen the check" }).click();
+    await expect(field(conflicts, "Status")).toHaveText("In review");
+    await expect(conflicts.getByText(/^On hold/)).toHaveCount(0);
+    await expect(conflicts.getByText("Parties changed after the last search. Search again before clearing.")).toBeVisible();
+    expect(await matterRow(id)).toMatchObject({ conflicts_status: "in_review", conflicts_stale: true, conflicts_on_hold: false });
 
     // A search that includes the new name lets the matter be cleared again.
-    await openMatter(page, id);
     await conflicts.getByRole("button", { name: "Search again" }).click();
     await expect(conflicts.getByText(/Parties changed after the last search/)).toHaveCount(0);
     await conflicts.getByRole("button", { name: "Mark cleared" }).click();

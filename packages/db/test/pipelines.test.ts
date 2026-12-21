@@ -818,7 +818,7 @@ describe("a matter's parties", () => {
     id("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, $2, $3, $4) returning id", [firm, first, last, RACHEL]);
   const clear = (tx: TestTx, matter: string) => tx.query(`select public.update_property('matter', $1, 'conflicts_status', '"in_review"', '"cleared"')`, [matter]);
 
-  it("adding an opposing party after clearance sends conflicts back to review; a witness doesn't", async () => {
+  it("adding an opposing party after clearance holds conflicts for the reviewer; a witness doesn't", async () => {
     const matter = await newMatter({ name: "Dockside lease", ...READY });
     // A search on record whose hits wait for review: Mark cleared mustn't skip a party added since.
     const reviewing = await newMatter({ name: "Harbor dredging", conflicts_status: "in_review", conflicts_checked_at: "2026-12-01T15:00:00Z" });
@@ -838,11 +838,10 @@ describe("a matter's parties", () => {
       const adverse = await addParty(tx, matter, "adverse_party", { org: "Pellucid Holdings" });
       const afterAdverse = await conflictsOf(tx, matter);
       const audit = await tx.query<{ summary: string; details: unknown }>(
-        "select summary, detail as details from public.audit_events where action = 'matter.conflicts_reopened' and target_id = $1",
+        "select summary, detail as details from public.audit_events where action = 'matter.conflicts_held' and target_id = $1",
         [matter],
       );
-      // Clearing waits for a search that covers the new party, and nobody can say one does.
-      const clearing = await refused(tx, () => clear(tx, matter));
+      // Nobody can say the last search covers the new party.
       const forged = await refused(tx, () => tx.query("update public.matters set conflicts_stale = false where id = $1", [matter]));
       await tx.query("select public.check_matter_conflicts($1)", [matter]);
       const searched = await conflictsOf(tx, matter);
@@ -861,7 +860,6 @@ describe("a matter's parties", () => {
         adverse,
         afterAdverse,
         audit: audit.rows,
-        clearing: clearing.code,
         forged: forged.code,
         searched,
         cleared,
@@ -875,20 +873,21 @@ describe("a matter's parties", () => {
     expect(got.witness).toMatchObject({ added: true, id: expect.any(String) });
     expect(got.afterWitness).toEqual(got.before);
     expect(got.adverse).toMatchObject({ added: true });
-    // Back to review, waiting for a search; the last one stays on record, its time and hits as they were.
-    expect(got.afterAdverse).toEqual({ ...got.before, conflicts_status: "in_review", conflicts_stale: true });
+    // Still cleared, held for the conflicts reviewer (conflict-rechecks.test.ts), and the next search is due; the
+    // last one stays on record, its time and hits as they were.
+    expect(got.afterAdverse).toEqual({ ...got.before, conflicts_status: "cleared", conflicts_stale: true });
     // No party's name: the line is read by everyone who reads the matter (walls-slice3 covers why).
     expect(got.audit).toEqual([
       {
-        summary: expect.stringMatching(/^Sent conflicts for Dockside lease \(.+\) back to review: a party was added as adverse party$/),
-        details: { party_id: got.adverse.id, role: "adverse_party" },
+        summary: expect.stringMatching(/^Held conflicts for Dockside lease \(.+\) for the conflicts reviewer: a party was added as adverse party after they were cleared$/),
+        details: { party_id: got.adverse.id, role: "adverse_party", recheck_id: expect.any(String) },
       },
     ]);
-    expect(got).toMatchObject({ clearing: "23514", forged: "42501", skipping: "23514" });
+    expect(got).toMatchObject({ forged: "42501", skipping: "23514" });
     expect(got.searched).toMatchObject({ conflicts_status: "in_review", conflicts_stale: false });
     expect(got.cleared.saved).toBe(true);
     expect(got.changed.changed).toBe(true);
-    expect(got.afterRole).toMatchObject({ conflicts_status: "in_review", conflicts_stale: true });
+    expect(got.afterRole).toMatchObject({ conflicts_status: "cleared", conflicts_stale: true });
     expect(got.reviewed).toMatchObject({ conflicts_status: "in_review", conflicts_stale: true });
     expect(await conflictsOf(db, imported)).toMatchObject({ conflicts_status: "cleared", conflicts_stale: false });
   });
@@ -1128,15 +1127,17 @@ describe("deleting a matter", () => {
     const got = await asUser(db, RACHEL, async (tx) => {
       const lapsedRestore = await refused(tx, () => tx.query("update public.matters set deleted_at = null where id = $1", [lapsed]));
       const recentRestore = (await tx.query("update public.matters set deleted_at = null where id = $1 returning deleted_at, deleted_by", [recent])).rows;
-      // An opposing party joins the open matter, which sends its conflicts back to review; then it's deleted.
+      // An opposing party joins the open matter, which holds its conflicts for the reviewer; then it's deleted.
       await tx.query("select public.add_matter_party($1, 'adverse_party', null, null, 'Tidewater Shipping')", [reopened]);
       await tx.query("update public.matters set deleted_at = now() where id = $1", [reopened]);
-      const back = (await tx.query("update public.matters set deleted_at = null where id = $1 returning status, conflicts_status, conflicts_stale", [reopened])).rows;
+      const back = (
+        await tx.query("update public.matters set deleted_at = null where id = $1 returning status, conflicts_status, conflicts_stale, conflicts_on_hold", [reopened])
+      ).rows;
       return { lapsed: lapsedRestore, recent: recentRestore, back };
     });
     expect(got.lapsed).toMatchObject({ code: "P0001", message: "restore_expired" });
     expect(got.recent).toEqual([{ deleted_at: null, deleted_by: null }]);
-    expect(got.back).toEqual([{ status: "open", conflicts_status: "in_review", conflicts_stale: true }]);
+    expect(got.back).toEqual([{ status: "open", conflicts_status: "cleared", conflicts_stale: true, conflicts_on_hold: true }]);
   });
 });
 

@@ -177,6 +177,7 @@ export function MatterRecordView({
               number: matter.number,
               name: matter.name,
               searched: matter.conflictsCheckedAt !== null || matter.conflictsStatus === "cleared",
+              cleared: matter.conflictsStatus === "cleared",
             }}
             open={addingParty}
             onOpenChange={(open) => {
@@ -435,6 +436,7 @@ function Connected({
                       {p.detail ? `${p.detail} · ` : null}
                       <span className={clsx(OPPOSED.has(role) && "font-medium text-warn")}>{PARTY_ROLE[role]}</span>
                     </p>
+                    {p.aliases.length ? <p className="truncate text-xs text-muted">Also known as {p.aliases.map((a) => a.alias).join(", ")}</p> : null}
                   </div>
                   {onAdd ? <PartyMenu party={p} role={role} changes={changes} /> : null}
                 </li>
