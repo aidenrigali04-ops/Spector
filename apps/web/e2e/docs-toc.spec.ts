@@ -214,9 +214,15 @@ test.describe("the table of contents, as Dana Okafor", () => {
       heading(1, `Article ${i + 1}`),
       para(text(`Text of article ${i + 1}.`)),
     ]).flat();
-    const id = await make("long", doc([contents("page_numbers"), ...headings]));
+    const id = await make(
+      "long",
+      doc([para(text("Cover page")), { type: "pageBreak" }, contents("page_numbers"), ...headings]),
+    );
     await openDocument(page, id);
     await expect(entries(page)).toHaveCount(70);
+    // One gap between each two pages: none drawn twice.
+    const gaps = () => body(page).locator("[data-page-gap]").count();
+    expect(await gaps()).toBe((await sheets(page).count()) - 1);
     // Some entries are on page 2, and none crosses the gap between pages: each is inside a page's text.
     const pages = await pagesOf(page, entries(page));
     expect(new Set(pages).size).toBeGreaterThan(1);
@@ -231,6 +237,19 @@ test.describe("the table of contents, as Dana Okafor", () => {
     });
     expect(crossing).toBe(0);
     // Each number still the page its heading is on.
+    await expect
+      .poll(async () => shownPages(page))
+      .toEqual(await pagesOf(page, body(page).locator("h1")));
+
+    // A line added on the cover page: the pages after it are laid out again, each gap drawn once.
+    await body(page).getByText("Cover page", { exact: true }).click();
+    await page.keyboard.press(process.platform === "darwin" ? "Control+e" : "End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Draft of the agreement");
+    await laidOut(page);
+    await expect.poll(gaps).toBe((await sheets(page).count()) - 1);
+    const pagesAfter = await pagesOf(page, entries(page));
+    expect(new Set(pagesAfter).size).toBeGreaterThan(2);
     await expect
       .poll(async () => shownPages(page))
       .toEqual(await pagesOf(page, body(page).locator("h1")));

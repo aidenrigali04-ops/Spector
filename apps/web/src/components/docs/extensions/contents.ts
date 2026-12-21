@@ -18,6 +18,7 @@ import type { Decoration, EditorView, NodeView } from "@tiptap/pm/view";
 import { scrollWithin } from "@/lib/scroll-within";
 import { textOf } from "./footnote";
 import { numberingKey } from "./numbering";
+import { PAGE_BREAK_INSERTED } from "./page-break";
 import { entryGapsOf, layOutAgain, pageLayoutKey, pageLayoutOf, type EntryGap } from "./page-layout";
 
 /*
@@ -189,7 +190,10 @@ class ContentsView implements NodeView {
     this.keys.length = entries.length;
     this.empty.hidden = entries.length > 0;
     this.placeGaps();
-    const shape = `${style}\n${entries.map((e) => `${e.level} ${e.label ?? ""} ${e.text}`).join("\n")}`;
+    // A leader is drawn only with a page: its coming can wrap a long heading onto another line.
+    const shape = `${style}\n${entries
+      .map((e) => `${e.level} ${e.label ?? ""} ${e.text}${numbers && e.page !== undefined ? " #" : ""}`)
+      .join("\n")}`;
     const reshaped = this.shape !== null && shape !== this.shape;
     this.shape = shape;
     const pos = this.getPos();
@@ -468,9 +472,11 @@ export const TableOfContents = Node.create({
                   tr.insert($to.end(), state.schema.nodes.paragraph!.create());
                   tr.setSelection(TextSelection.create(tr.doc, $to.end() + 1));
                 }
+                // The caret is followed once the pages are laid out, as after a page break: a long table of
+                // contents pushes it pages down. Only the desk scrolls.
+                tr.setMeta(PAGE_BREAK_INSERTED, true);
                 return true;
               })
-              .scrollIntoView()
               .run()
           );
         },

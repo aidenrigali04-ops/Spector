@@ -355,6 +355,10 @@ interface Entry {
 const isTable = (node: ProseMirrorNode) => node.type.spec.tableRole === "table";
 /** A table of contents: it splits between its entries, as a paragraph does between lines. */
 const isContents = (node: ProseMirrorNode) => node.type.name === TABLE_OF_CONTENTS;
+const isContentsAt = (doc: ProseMirrorNode, pos: number) => {
+  const node = doc.nodeAt(pos);
+  return node !== null && isContents(node);
+};
 
 /** The document's blocks in order, from the one at `from`. */
 function* blocksFrom(doc: ProseMirrorNode, from: number): Generator<Entry> {
@@ -448,8 +452,9 @@ export interface EntryGap {
   height: number;
 }
 
-const isEntryGap = (spec: unknown): boolean =>
-  typeof (spec as { entryGap?: EntryGap } | null)?.entryGap === "object";
+const entryGapOf = (spec: unknown): EntryGap | undefined =>
+  (spec as { entryGap?: EntryGap } | null)?.entryGap;
+const isEntryGap = (spec: unknown): boolean => typeof entryGapOf(spec) === "object";
 
 /** A table of contents' page gaps, from the decorations on it. */
 export const entryGapsOf = (decorations: readonly Decoration[]): EntryGap[] =>
@@ -680,8 +685,7 @@ export function layOut(
   const noteOnly = (i: number) =>
     old[i]!.kind !== "within" &&
     old[i + 1]?.pos === old[i]!.pos &&
-    old[i + 1]!.kind === old[i]!.kind &&
-    old[i + 1]!.line === old[i]!.line;
+    old[i + 1]!.kind === old[i]!.kind;
   let from: PageStart | undefined;
   let startPos = 0;
   if (!first) {
@@ -974,12 +978,19 @@ export function layOut(
   let fresh: PageMark[];
   let pages: PageMark[];
   let bound: number;
+  /** The gaps of a table of contents, from this entry on, that belong to the old pages kept. */
+  let kept: { pos: number; entry: number } | null = null;
   let nextTodo: Todo | null = null;
   if (ended && "match" in ended) {
     // The last new page is the old page `match`: from there on the old layout stands.
     fresh = marks.slice(0, -1);
     pages = [...head, ...fresh, ...old.slice(ended.match)];
-    bound = anchorAt(doc, old[ended.match]!.pos);
+    const met = old[ended.match]!;
+    // A table of contents' page: the gaps on it before that page are the new pages' to draw again.
+    if (met.kind === "line" && isContentsAt(doc, met.pos)) {
+      bound = met.pos + 1;
+      kept = { pos: met.pos, entry: met.line ?? 0 };
+    } else bound = anchorAt(doc, met.pos);
     nextTodo = then;
   } else if (ended) {
     fresh = marks;
@@ -995,9 +1006,14 @@ export function layOut(
   // The gaps after the start of the page it began at (that page's own stays, as the pages before it).
   const keep = r > 0 ? old[r]!.pos : startPos;
   // A table of contents' gaps are on the block, from its position: laid out from its top, they're redrawn too.
+  const keptGap = (d: Decoration) =>
+    kept !== null && d.from === kept.pos && (entryGapOf(d.spec)?.entry ?? -1) >= kept.entry;
   const doomed = layout.decorations
     .find(keep, bound)
-    .filter((d) => (d.from > keep || (d.from === keep && isEntryGap(d.spec))) && d.from < bound);
+    .filter(
+      (d) =>
+        (d.from > keep || (d.from === keep && isEntryGap(d.spec))) && d.from < bound && !keptGap(d),
+    );
   // A gap drawn again where it was, as tall, stays as it is: the page's DOM changes only where a page moved.
   // Pages that start at one place (all but the last of them all note) have one gap, as tall as all of theirs.
   const added = new Map<string, Decoration>();
