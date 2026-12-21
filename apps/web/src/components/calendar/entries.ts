@@ -1,4 +1,4 @@
-import { addDays, clockLabel, timeRange, wallMinutes, zonedParts, type AllDayItem } from "@spector/core";
+import { addDays, clockLabel, timeRange, wallMinutes, zonedParts, type AllDayItem, type Clock } from "@spector/core";
 import type { BusyBlock, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { eventKey } from "./occurrence";
 
@@ -61,13 +61,13 @@ export function entriesOn(entries: DayEntry[], day: string): DayEntry[] {
 }
 
 /** When an entry is, on one of its days: a call over midnight has an evening and a morning. */
-export function timeOn(entry: DayEntry, day: string, timeZone: string): string {
+export function timeOn(entry: DayEntry, day: string, timeZone: string, hours: Clock = "12"): string {
   if (!entry.timed) return "All day";
   const { startsAt, endsAt } = entry.timed;
-  const clock = (at: string) => clockLabel(wallMinutes(new Date(at), timeZone));
-  if (entry.endDate === addDays(day, 1)) return entry.startDate === day ? timeRange(startsAt, endsAt, timeZone) : `Until ${clock(endsAt)}`;
+  const clock = (at: string) => clockLabel(wallMinutes(new Date(at), timeZone), hours);
+  if (entry.endDate === addDays(day, 1)) return entry.startDate === day ? timeRange(startsAt, endsAt, timeZone, hours) : `Until ${clock(endsAt)}`;
   if (entry.startDate !== day) return "All day";
-  return Date.parse(endsAt) - Date.parse(startsAt) < 86_400_000 ? timeRange(startsAt, endsAt, timeZone) : `From ${clock(startsAt)}`;
+  return Date.parse(endsAt) - Date.parse(startsAt) < 86_400_000 ? timeRange(startsAt, endsAt, timeZone, hours) : `From ${clock(startsAt)}`;
 }
 
 const daysFrom = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);

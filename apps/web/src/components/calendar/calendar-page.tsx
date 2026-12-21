@@ -17,7 +17,7 @@ import {
   type CalendarView as View,
   type GuestResponse,
 } from "@spector/core";
-import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Search, Settings, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
@@ -51,6 +51,7 @@ import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
 import { lastView, useLastView } from "./last-view";
 import { useCalendarPrefs } from "./prefs";
+import { CalendarSettingsDialog } from "./settings-dialog";
 import { MiniMonth } from "./mini-month";
 import { MonthGrid } from "./month-grid";
 import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
@@ -121,8 +122,11 @@ export function CalendarView({
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
-  const { weekStart } = useCalendarPrefs();
+  const prefs = useCalendarPrefs();
+  const { weekStart } = prefs;
   const router = useRouter();
+  // Counted, so each opening starts from the settings kept now.
+  const [settings, setSettings] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
   const { notify } = useShell();
   const [moving, startMove] = useTransition();
   const [at, setAt] = useOptimistic({ view, date });
@@ -318,6 +322,9 @@ export function CalendarView({
             <Search />
           </IconButton>
           <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={openView} />
+          <IconButton label="Settings" size="sm" onClick={() => setSettings((x) => ({ n: x.n + 1, open: true }))}>
+            <Settings />
+          </IconButton>
           <div className="md:hidden">
             <Sheet
               open={sheet}
@@ -335,6 +342,18 @@ export function CalendarView({
           </div>
         </div>
       </header>
+      <CalendarSettingsDialog
+        key={settings.n}
+        open={settings.open}
+        onOpenChange={(open) => setSettings((x) => ({ ...x, open }))}
+        prefs={prefs}
+        day={today}
+        onSaved={() => {
+          setSettings((x) => ({ ...x, open: false }));
+          notify("Settings saved");
+          router.refresh();
+        }}
+      />
       <div className="flex min-h-0 flex-1">
         <aside className="scroll-quiet hidden w-64 shrink-0 overflow-y-auto border-r border-line px-3 py-3 md:block">
           <div className="mb-4">

@@ -7,6 +7,7 @@ import {
   isCalendarDate,
   isCalendarId,
   MAX_GUEST_NOTE,
+  parseCalendarPrefs,
   parseEventInput,
   parseWorkingHours,
   PRIVATE_DEADLINE,
@@ -19,6 +20,7 @@ import {
   type TriggerMove,
   type CalendarColor,
   type CalendarId,
+  type CalendarPrefsField,
   type EventInput,
   type DayOf,
   type EventInputField,
@@ -27,6 +29,7 @@ import {
 } from "@spector/core";
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { calendarPrefsOn } from "@/server/calendar/preferences";
 import { busyOccurrences, instantsOf } from "@/server/calendar/series";
 import {
   COPIED_COLUMNS,
@@ -403,6 +406,30 @@ export async function saveWorkingHours(raw: unknown): Promise<HoursResult> {
   return { ok: true };
 }
 
+export type PrefsResult = { ok: true } | { ok: false; message: string; field?: CalendarPrefsField };
+
+/** Saves the signed-in person's calendar settings: week start, clock, their own zone and a second one. */
+export async function saveCalendarPrefs(raw: unknown): Promise<PrefsResult> {
+  const parsed = parseCalendarPrefs(raw);
+  if (!parsed.ok) return parsed;
+  const p = parsed.value;
+  const { error } = await tryAsViewer((q, viewer) =>
+    q.query(
+      `insert into public.calendar_preferences (workspace_id, week_start, clock, time_zone, second_time_zone)
+       values ($1, $2, $3, $4, $5)
+       on conflict (workspace_id, user_id) do update
+         set week_start = excluded.week_start, clock = excluded.clock, time_zone = excluded.time_zone, second_time_zone = excluded.second_time_zone`,
+      [viewer.firm.id, p.weekStart, p.clock, p.timeZone, p.secondTimeZone],
+    ),
+  );
+  if (error) {
+    console.error("[spector] Couldn't save calendar settings", error);
+    return { ok: false, message: "Couldn't save your settings. Try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
 /** A person as Find a time lays them out: their hours, and when they're busy that day. Never what they're doing, only whether they're out of office. */
 export interface FindTimePerson extends DayOf {
   id: string;
@@ -447,20 +474,22 @@ export async function findTime(
   const ids = [...new Set(members)];
   if (ids.length > FIND_TIME_MAX) return { ok: false, message: `Find a time for up to ${FIND_TIME_MAX} people at once.` };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
-    const range = rangeFor([day], viewer.firm.timezone);
+    // The day is the person's, on the zone their calendar draws in.
+    const { timeZone } = await calendarPrefsOn(q, viewer);
+    const range = rangeFor([day], timeZone);
     const [hours, busy] = await Promise.all([
       memberHours(q, viewer.firm.id, ids),
       q.query<MemberBusyRow>("select * from public.member_busy($1, $2::uuid[], $3, $4, $5, $6)", [viewer.firm.id, ids, range.from, range.to, except ?? null, exceptAt ?? null]),
     ]);
     // A series comes once; its occurrences on the day are worked out here, by each person's answers.
-    const span = { ...range, timeZone: viewer.firm.timezone };
+    const span = { ...range, timeZone };
     return hours.map(({ id, name, ...h }) => ({
       id,
       name,
       hours: h,
       busy: busy.rows
         .filter((b) => b.member_id === id)
-        .flatMap((b) => busyOccurrences(b, span).map((o) => ({ ...instantsOf(o, viewer.firm.timezone), away: b.away })))
+        .flatMap((b) => busyOccurrences(b, span).map((o) => ({ ...instantsOf(o, timeZone), away: b.away })))
         .filter((b) => b.from < range.to && b.to > range.from)
         .sort((a, b) => a.from.localeCompare(b.from)),
     }));

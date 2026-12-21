@@ -1,6 +1,6 @@
 "use client";
 
-import { addDays, clockLabel, longDay, timeRange, wallMinutes, type CalendarColor, type CalendarId } from "@spector/core";
+import { addDays, clockLabel, longDay, timeRange, wallMinutes, type CalendarColor, type CalendarId, type Clock } from "@spector/core";
 import { Check, Lock } from "lucide-react";
 import type { CSSProperties, PointerEvent } from "react";
 import { Checkbox } from "@/components/ui";
@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import type { BusyBlock, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { nextDay, type DayEntry } from "./entries";
 import { calendarColor, KIND } from "./kinds";
+import { useCalendarPrefs } from "./prefs";
 import { eventKey } from "./occurrence";
 
 /*
@@ -52,12 +53,12 @@ export function standing(event: WeekEvent) {
 }
 
 /** When it is, for a screen reader: in a month nothing else says which day a chip is on. */
-function whenSaid({ timed, startDate, endDate }: DayEntry, timeZone: string): string {
+function whenSaid({ timed, startDate, endDate }: DayEntry, timeZone: string, hours: Clock): string {
   const first = longDay(startDate);
   const last = longDay(addDays(endDate, -1));
   if (!timed) return first === last ? `all day, ${first}` : `all day, ${first} to ${last}`;
-  if (first === last) return `${timeRange(timed.startsAt, timed.endsAt, timeZone)}, ${first}`;
-  const clock = (at: string) => clockLabel(wallMinutes(new Date(at), timeZone));
+  if (first === last) return `${timeRange(timed.startsAt, timed.endsAt, timeZone, hours)}, ${first}`;
+  const clock = (at: string) => clockLabel(wallMinutes(new Date(at), timeZone), hours);
   return `${clock(timed.startsAt)}, ${first} to ${clock(timed.endsAt)}, ${last}`;
 }
 
@@ -82,11 +83,12 @@ export function ItemChip({
   compact?: boolean;
   onGrab?: (event: WeekEvent, e: PointerEvent<HTMLElement>) => void;
 }) {
+  const { clock: hours } = useCalendarPrefs();
   if (entry.type === "task") return <TaskChip task={entry.task} color={on.taskColor} timeZone={timeZone} style={style} onToggle={on.onToggleTask} />;
   // One of a day or more is drawn across its days, as an all-day one is.
   const bar = !entry.timed || entry.endDate > nextDay(entry.startDate);
-  const time = entry.timed ? clockLabel(wallMinutes(new Date(entry.timed.startsAt), timeZone)) : null;
-  const when = whenSaid(entry, timeZone);
+  const time = entry.timed ? clockLabel(wallMinutes(new Date(entry.timed.startsAt), timeZone), hours) : null;
+  const when = whenSaid(entry, timeZone, hours);
   if (entry.type === "busy") {
     return (
       <button
@@ -174,7 +176,8 @@ export function TaskChip({
   style?: CSSProperties;
   onToggle: (task: WeekTask, done: boolean) => void;
 }) {
-  const time = clockLabel(wallMinutes(new Date(task.dueAt), timeZone));
+  const { clock: hours } = useCalendarPrefs();
+  const time = clockLabel(wallMinutes(new Date(task.dueAt), timeZone), hours);
   return (
     <div
       style={{ ...style, ...calendarColor(color) }}

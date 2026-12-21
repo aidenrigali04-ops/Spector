@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import { TooltipProvider } from "@/components/ui";
 import type { CalendarWeek, WeekEvent } from "@/server/calendar/week";
+import { calendarPrefs } from "@spector/core";
 
 const push = vi.fn();
 const replace = vi.fn();
@@ -58,6 +59,7 @@ const WEEK: CalendarWeek = {
   range: { from: "2026-12-13T05:00:00.000Z", to: "2026-12-20T05:00:00.000Z" },
   timeZone: NY,
   now: "2026-12-16T17:00:00.000Z",
+  prefs: calendarPrefs(null, NY),
   today: "2026-12-16",
   hours: { timeZone: NY, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" },
   events: [

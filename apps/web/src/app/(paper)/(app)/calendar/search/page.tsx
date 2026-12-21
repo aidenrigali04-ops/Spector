@@ -4,6 +4,8 @@ import { headers } from "next/headers";
 import { Suspense } from "react";
 import { CalendarCrumbs } from "@/components/calendar/calendar-trash";
 import { EventSearch } from "@/components/calendar/event-search";
+import { CalendarPrefsProvider } from "@/components/calendar/prefs";
+import { calendarPrefsOn } from "@/server/calendar/preferences";
 import { listCalendars, type Named } from "@/server/calendar/week";
 import { isPhone } from "@/server/phone";
 import { asViewer } from "@/server/sql";
@@ -26,22 +28,24 @@ export default function CalendarSearchPage() {
 }
 
 async function Search() {
-  const [request, { viewer, calendars }] = await Promise.all([
+  const [request, { viewer, calendars, prefs }] = await Promise.all([
     headers(),
-    asViewer(async (q, viewer) => ({ viewer, calendars: await listCalendars(q, viewer) })),
+    asViewer(async (q, viewer) => ({ viewer, calendars: await listCalendars(q, viewer), prefs: await calendarPrefsOn(q, viewer) })),
   ]);
   // The clock is read after the session, so the page isn't prerendered around it.
-  const today = zonedParts(new Date(), viewer.firm.timezone).date;
+  const today = zonedParts(new Date(), prefs.timeZone).date;
   const named = (group: "firm" | "matters"): Named[] => calendars.filter((c) => c.group === group).map((c) => ({ id: c.id.slice(7), name: c.name }));
   return (
+    <CalendarPrefsProvider prefs={prefs}>
     <EventSearch
       key={viewer.id}
       viewerId={viewer.id}
       today={today}
-      timeZone={viewer.firm.timezone}
+      timeZone={prefs.timeZone}
       phone={isPhone(request)}
       people={named("firm")}
       matters={named("matters")}
     />
+    </CalendarPrefsProvider>
   );
 }

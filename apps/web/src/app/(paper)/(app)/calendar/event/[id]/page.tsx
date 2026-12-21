@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { EventEditor, EventEditorFallback } from "@/components/calendar/event-editor";
+import { CalendarPrefsProvider } from "@/components/calendar/prefs";
 import { eventForEdit } from "@/server/calendar/event";
+import { calendarPreferences } from "@/server/calendar/preferences";
 import { firmMembers } from "@/server/crm/members";
 import { getViewer } from "@/server/viewer";
 
@@ -22,11 +24,13 @@ export default function EventPage({ params, searchParams }: PageProps<"/calendar
 }
 
 async function Event({ params, searchParams }: Pick<PageProps<"/calendar/event/[id]">, "params" | "searchParams">) {
-  const [{ id }, query, viewer] = await Promise.all([params, searchParams, getViewer()]);
+  const [{ id }, query, viewer, prefs] = await Promise.all([params, searchParams, getViewer(), calendarPreferences()]);
   const at = openOccurrenceOf(query) ?? undefined;
   const [event, members] = await Promise.all([eventForEdit(id, at), firmMembers()]);
   if (!event) notFound();
   return (
-    <EventEditor key={`${event.id}@${event.occurrence ?? ""}`} event={event} timeZone={viewer.firm.timezone} members={members.map(({ id, name }) => ({ id, name }))} viewerId={viewer.id} />
+    <CalendarPrefsProvider prefs={prefs}>
+      <EventEditor key={`${event.id}@${event.occurrence ?? ""}`} event={event} timeZone={prefs.timeZone} members={members.map(({ id, name }) => ({ id, name }))} viewerId={viewer.id} />
+    </CalendarPrefsProvider>
   );
 }

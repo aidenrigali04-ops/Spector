@@ -1086,3 +1086,44 @@ describe("the other views", () => {
     // Two bulk inserts and four reads of a full day.
   }, 60_000);
 });
+
+describe("calendar settings", () => {
+  const LA = "America/Los_Angeles";
+  afterAll(() => q("delete from public.calendar_preferences"));
+
+  it("a member's own zone and week start decide the days read; a colleague keeps the firm's", async () => {
+    expect(await actions.saveCalendarPrefs({ weekStart: 1, clock: "24", timeZone: LA, secondTimeZone: "America/New_York" })).toEqual({ ok: true });
+    const week = await calendarWeek("2026-12-16");
+    expect(week.timeZone).toBe(LA);
+    expect(week.days).toEqual(weekDays("2026-12-16", 1));
+    expect(week.range.from).toBe("2026-12-14T08:00:00.000Z");
+    expect(week.prefs).toEqual({ weekStart: 1, clock: "24", timeZone: LA, ownTimeZone: LA, firmTimeZone: "America/New_York", secondTimeZone: "America/New_York" });
+    const sams = await as(sam, () => calendarWeek("2026-12-16"));
+    expect([sams.timeZone, sams.days[0], sams.prefs.clock]).toEqual(["America/New_York", "2026-12-13", "12"]);
+  });
+
+  it("drops a second zone that is the first, and follows the firm again when the own zone is cleared", async () => {
+    expect(await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: LA, secondTimeZone: LA })).toEqual({ ok: true });
+    expect((await calendarWeek("2026-12-16")).prefs.secondTimeZone).toBeNull();
+    expect(await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: null, secondTimeZone: LA })).toEqual({ ok: true });
+    const week = await calendarWeek("2026-12-16");
+    expect([week.timeZone, week.prefs.ownTimeZone, week.prefs.secondTimeZone]).toEqual(["America/New_York", null, LA]);
+  });
+
+  it("refuses a zone nobody knows, naming the field, and saves nothing", async () => {
+    await q("delete from public.calendar_preferences");
+    expect(await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: "Mars/Olympus" })).toEqual({ ok: false, field: "timeZone", message: "Choose a time zone" });
+    expect(await q("select 1 from public.calendar_preferences")).toEqual([]);
+  });
+
+  it("Find a time reads the day on the member's zone", async () => {
+    await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: "Asia/Tokyo", secondTimeZone: null });
+    const tokyo = await actions.findTime("2026-12-16", [sam]);
+    await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: null, secondTimeZone: null });
+    const ny = await actions.findTime("2026-12-16", [sam]);
+    expect(tokyo.ok && ny.ok).toBe(true);
+    // Sam's 9 to 5 in New York is the evening of Dec 16 to the morning of Dec 17 in Tokyo: only its start is on Tokyo's Dec 16.
+    expect(tokyo.ok && tokyo.people[0]!.hours.timeZone).toBe("America/New_York");
+    expect(JSON.stringify(tokyo)).not.toEqual(JSON.stringify(ny));
+  });
+});

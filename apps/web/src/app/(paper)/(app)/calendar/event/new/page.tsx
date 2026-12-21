@@ -3,6 +3,8 @@ import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { EventEditor, EventEditorFallback } from "@/components/calendar/event-editor";
 import { newEvent } from "@/components/calendar/event-form";
+import { CalendarPrefsProvider } from "@/components/calendar/prefs";
+import { calendarPreferences } from "@/server/calendar/preferences";
 import { matterLink } from "@/server/calendar/event";
 import { firmMembers } from "@/server/crm/members";
 import { getViewer } from "@/server/viewer";
@@ -22,10 +24,10 @@ export default function NewEventPage({ searchParams }: PageProps<"/calendar/even
 }
 
 async function NewEvent({ searchParams }: Pick<PageProps<"/calendar/event/new">, "searchParams">) {
-  const [params, viewer] = await Promise.all([searchParams, getViewer()]);
+  const [params, viewer, prefs] = await Promise.all([searchParams, getViewer(), calendarPreferences()]);
   // The clock is read after the session, so the page isn't prerendered around it.
   const now = new Date();
-  const timeZone = viewer.firm.timezone;
+  const { timeZone } = prefs;
   // A matter that can't be read leaves the event without one; it never stops the event being made.
   const [linked, members] = await Promise.all([
     matterLink(params.matter).catch((error: unknown) => {
@@ -37,5 +39,9 @@ async function NewEvent({ searchParams }: Pick<PageProps<"/calendar/event/new">,
   ]);
   const named = members.map(({ id, name }) => ({ id, name }));
   const event = { ...newEvent(params, now, timeZone, { id: viewer.id, name: viewer.name }, named), ...linked };
-  return <EventEditor key={JSON.stringify(params)} event={event} timeZone={timeZone} members={named} viewerId={viewer.id} />;
+  return (
+    <CalendarPrefsProvider prefs={prefs}>
+      <EventEditor key={JSON.stringify(params)} event={event} timeZone={timeZone} members={named} viewerId={viewer.id} />
+    </CalendarPrefsProvider>
+  );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clockLabel, eventWhen, timeRange } from "./format";
-import { calendarPrefs, secondZoneHour } from "./preferences";
+import { calendarPrefs, parseCalendarPrefs, secondZoneHour } from "./preferences";
 
 describe("calendar preferences", () => {
   it("are the defaults on the firm's zone until a member saves any", () => {
@@ -9,6 +9,7 @@ describe("calendar preferences", () => {
       clock: "12",
       timeZone: "America/New_York",
       ownTimeZone: null,
+      firmTimeZone: "America/New_York",
       secondTimeZone: null,
     });
   });
@@ -44,5 +45,23 @@ describe("the second zone's gutter", () => {
     expect(secondZoneHour("2027-03-29", 9 * 60, "America/New_York", "Europe/London")).toBe("2 PM");
     expect(secondZoneHour("2027-03-16", 9 * 60, "America/New_York", "Europe/London")).toBe("1 PM");
     expect(secondZoneHour("2027-03-10", 9 * 60, "America/New_York", "Europe/London")).toBe("2 PM");
+  });
+});
+
+describe("the settings dialog's fields", () => {
+  it("take a week start, a clock, and zones the browser knows or none", () => {
+    expect(parseCalendarPrefs({ weekStart: 1, clock: "24", timeZone: "America/Los_Angeles", secondTimeZone: null })).toEqual({
+      ok: true,
+      value: { weekStart: 1, clock: "24", timeZone: "America/Los_Angeles", secondTimeZone: null },
+    });
+    expect(parseCalendarPrefs({ weekStart: 0, clock: "12" })).toMatchObject({ ok: true, value: { timeZone: null, secondTimeZone: null } });
+  });
+
+  it("refuse anything else, naming the field", () => {
+    expect(parseCalendarPrefs({ weekStart: 6, clock: "12" })).toMatchObject({ ok: false, field: "weekStart" });
+    expect(parseCalendarPrefs({ weekStart: 0, clock: "13" })).toMatchObject({ ok: false, field: "clock" });
+    expect(parseCalendarPrefs({ weekStart: 0, clock: "12", timeZone: "Mars/Olympus" })).toMatchObject({ ok: false, field: "timeZone" });
+    expect(parseCalendarPrefs({ weekStart: 0, clock: "12", secondTimeZone: "'; drop table x" })).toMatchObject({ ok: false, field: "secondTimeZone" });
+    expect(parseCalendarPrefs(null)).toMatchObject({ ok: false, field: "weekStart" });
   });
 });
