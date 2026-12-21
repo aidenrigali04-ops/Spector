@@ -188,23 +188,24 @@ From the master reference, pages 35 and 36 (F07 "Link reviewed meeting work to M
 
 ### Task 2: The firm's conversations in the seed
 
+The app and its e2e tests run on the built-in local database (PGlite, Marrow & Lisle LLP: Dana Okafor, Sam Reyes and Priya Natarajan), so the conversations go into the local seed beside the agreements and calendar seeds. The Supabase-stack seed (Hale & Ortiz) gets its conversations when that stack is next used for a demo.
+
 **Files:**
 
-- Create: `packages/db/seed/messages.ts`, `packages/db/seed/seed-messages.ts`, `packages/db/test/seed-messages.test.ts`
-- Modify: `packages/db/seed/seed.ts` (one call to `seedMessages`)
+- Create: `packages/db/src/seed-messages.ts`, `packages/db/test/seed-messages.test.ts`
+- Modify: `packages/db/src/seed.ts` (one call to `seedLocalMessages`), `packages/db/src/index.ts` (export `SEED_CHANNELS`)
 
 **Interfaces:**
 
-- Produces `generateConversations(seed: number, firm: SeededFirm, now: Date)`: every date relative to `now`, no randomness beyond the seeded generator Clients uses (mulberry32).
-- The story from the blueprint's wireframe in #vendor-nda: Rachel says Northwind sent their markup; Marcus is fine on 2.3 and asks @Priya to take 5.1; Priya is on it. Rachel ends with 2 unread messages there and an unread mention from Priya in their direct message.
-- Two weeks of #firm-general; #acme-corp and #smith-v-jones; direct messages Rachel with Marcus and with Priya; a group message of Rachel, Marcus and Sofia; one archived channel of a closed matter; and one generated matter channel with 10,000 messages over three years, for the speed test.
-- Edge cases in the history: an edited message, a deleted one, accents (José Álvarez), a message of only emoji, a 2,000-character message, and a link with parentheses. Northgate has #firm-general with Avery and no messages.
+- Produces `localConversations(now: Date)`, every time relative to `now`, and `seedLocalMessages(db, now?)`, which writes what `message_post`, `message_edit` and `message_delete` would, once.
+- The wireframe's story in #bellhaven-contract-dispute: Sam says Bellhaven's counsel sent their markup; Dana will read it tonight; Sam is fine on 2.3 and asks @Priya to take 5.1; Priya is on it. Dana ends with 2 unread messages there and an unread mention from Priya in their direct message.
+- Two weeks of #firm-general; #bellhaven-marine-supply-inc; the walled #ridgeway-acquisition-review (Priya is off the wall); direct messages Dana with Sam and with Priya; a group message of all three; and an archived open channel, #holiday-party-<year>.
+- Edge cases in the history: an edited message, a deleted one, accents (José Álvarez), a message of only emoji, a 2,000-character message, and a link with parentheses, all on example.com.
+- **The 10,000-message channel is not in this seed:** every test that opens a local database runs it. Task 5's speed test seeds its own long channel. The message trigger that keeps `last_message_at` runs once per statement, so that bulk insert stays fast.
 
-* [ ] **Step 1: Write the failing tests:** the same conversations twice for the same seed; only `.example` addresses; Rachel's unread counts are as described; a second seed run adds nothing.
-* [ ] **Step 2: Run** `pnpm --filter @spector/db test -- seed-messages` and see them fail.
-* [ ] **Step 3: Implement,** writing through the service role with `message_post`'s rules mirrored, then setting read markers.
-* [ ] **Step 4: Run** the tests, then `pnpm db:reset && pnpm db:seed` twice; the second run reports nothing added.
-* [ ] **Step 5: Commit** `feat(seed): the firm's conversations`.
+* [x] **Step 1: Write the failing tests:** the same conversations for the same time; only example.com links and addresses; Dana's unread counts as described; Priya never sees the walled channel or Dana's direct message with Sam; the edit and the delete keep their history; a second run adds nothing.
+* [x] **Step 2–4:** implemented and green with the other local seed tests.
+* [x] **Step 5: Commit** `feat(seed): the firm's conversations`.
 
 ### Task 3: Grouping, unread, merging, names and times (pure)
 

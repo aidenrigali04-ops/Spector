@@ -338,14 +338,16 @@ create trigger matters_follow_channel after update of name, number, lead_id, sta
 create or replace function private.touch_channel()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  update public.channels set last_message_at = greatest(coalesce(last_message_at, new.created_at), new.created_at)
-  where id = new.channel_id;
+  -- Once per statement, so a bulk insert (a seed, an import) touches each channel once.
+  update public.channels c set last_message_at = greatest(coalesce(c.last_message_at, a.newest), a.newest)
+  from (select channel_id, max(created_at) as newest from added where kind = 'message' group by channel_id) a
+  where c.id = a.channel_id;
   return null;
 end;
 $$;
 revoke all on function private.touch_channel() from public, anon, authenticated;
 create trigger channel_messages_touch_channel after insert on public.channel_messages
-  for each row when (new.kind = 'message') execute function private.touch_channel();
+  referencing new table as added for each statement execute function private.touch_channel();
 
 -- Earlier versions are append-only for everyone.
 create or replace function private.message_edits_append_only()
