@@ -29,6 +29,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { scrollWithin } from "@/lib/scroll-within";
 import type { DocUi } from "./commands";
 import {
   DocSheet,
@@ -309,7 +310,10 @@ export function PagedSheet({
       if (!node) return;
       const { state, view } = editor;
       const at = Math.min(pos + node.nodeSize, state.doc.content.size);
-      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)).scrollIntoView());
+      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)));
+      // Into view inside the desk only: ProseMirror's own scrolls every scrolling ancestor, the shell's frame too.
+      const ref = view.nodeDOM(pos);
+      if (ref instanceof HTMLElement) scrollWithin(ref, { block: "nearest" });
       view.focus();
     },
     [editor, desk, noteNumbered],

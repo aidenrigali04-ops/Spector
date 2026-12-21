@@ -244,8 +244,10 @@ export class NoteDesk {
     const at = node && isFootnote(node) ? pos + node.nodeSize : null;
     const { state, view } = main;
     if (at !== null) {
-      const tr = state.tr.setSelection(TextSelection.create(state.doc, at));
-      view.dispatch(scroll ? tr.scrollIntoView() : tr);
+      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)));
+      // Into view inside the desk only: ProseMirror's own scrolls every scrolling ancestor, the shell's frame too.
+      const ref = view.nodeDOM(pos);
+      if (scroll && ref instanceof HTMLElement) scrollWithin(ref, { block: "nearest" });
     }
     view.focus();
   }
