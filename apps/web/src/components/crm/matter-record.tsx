@@ -228,6 +228,9 @@ function Identity({
           <Button asChild variant="ghost" size="sm">
             <Link href={`/matters/${matter.id}/outbox`}>Outbox</Link>
           </Button>
+          <Button asChild variant="ghost" size="sm">
+            <Link href={`/matters/${matter.id}/theory`}>Theory</Link>
+          </Button>
           <RecordActionsMenu
             target={{ object: "matter", id: matter.id }}
             name={matter.name}
