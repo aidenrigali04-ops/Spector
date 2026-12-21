@@ -511,6 +511,8 @@ The table of contents:
 - entries from `outlineOf` with labels, indented by level, updated at most once a frame;
 - page numbers from the layout.
 
+Built (2026-12-21): `extensions/contents.ts`. The entries are read from the editor's own document, not `outlineOf`, which needs the document as JSON: on a 300-page agreement that's too slow to do every frame. Each heading's number comes from the numbering plugin's labels. A long table of contents splits between entries as a paragraph splits between lines: the layout draws a page's gap as a decoration on the block, and the block draws it before the entry the page starts at. When its entries change height, it asks the layout to lay out its own pages again (`layOutAgain`).
+
 Tests:
 
 - Core: footnote order, including notes in a table.

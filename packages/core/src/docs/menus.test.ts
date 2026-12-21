@@ -98,6 +98,7 @@ describe("the menus", () => {
         ],
       },
       "page_break",
+      { "Table of contents": ["contents.page_numbers", "contents.links"] },
       "—",
       "insert_date",
       "smart_chips",

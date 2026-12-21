@@ -2,6 +2,7 @@ import {
   SPECIAL_CHARACTERS,
   parseStyles,
   stepFontSize,
+  type ContentsStyle,
   type DocStyles,
   type HeaderFooterKind,
   type NamedStyle,
@@ -16,6 +17,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
+import { canInsertContents } from "./extensions/contents";
 import {
   bodyState,
   canInsertFootnote,
@@ -406,6 +408,13 @@ const table = (
 ): DocCommand => ({
   ...tableCommand(act),
   whyDisabled: (editor) => (inTable(editor) ? reason(editor) : NOT_IN_TABLE),
+});
+
+/** Insert > Table of contents: in the body's own text, not in a table, a list or a quote. */
+const contents = (style: ContentsStyle): DocCommand => ({
+  run: (editor) => editor.chain().focus().insertTableOfContents(style).run(),
+  isEnabled: (editor) => canInsertContents(editor.state),
+  whyDisabled: () => "Not in a table, list or quote",
 });
 
 const align = (to: Alignment): DocCommand => ({
@@ -830,6 +839,8 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     isEnabled: (editor) => canInsertFootnote(editor.state),
     whyDisabled: () => "Not in code",
   },
+  "contents.page_numbers": contents("page_numbers"),
+  "contents.links": contents("links"),
   insert_date: { run: insertToday },
   smart_chips: { run: typeAt },
   "special_characters.section": character("special_characters.section"),
