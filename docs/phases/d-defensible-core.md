@@ -1,0 +1,147 @@
+# D: Defensible core Implementation Plan
+
+**Goal:** Every statement Spector shows can be defended. An answer stays tied to the matter and the exact fact version it was written from, a doubtful page can't be marked Verified, every page of a review is accounted for, and any statement opens at its page and passage, even from a pasted link.
+
+**Architecture:** Status is decided once, by a pure `decideSupport` function in `@spector/core` (`packages/core/src/review/`), and every surface uses it: chat cards, the Defense Report, copied citations and exports. Facts gain an append-only version history in new migrations. Record reviews get a frozen manifest with one outcome per page, kept separate from ranked search. Readers and writes run under the member's own permissions, as today.
+
+**Tech stack:** as main: Next 16, React 19, Supabase (Postgres 17), Vitest, PGlite, Playwright with axe.
+
+**Source:** the Spector master reference (Dec 2026): implementation guide workstream A, the foundation audit, and edition 3's F01 and F06. Each slice below carries what it needs, so you don't have to open the reference.
+
+## Global constraints
+
+- No AI work in this phase. Tests use fixtures and mocked reviewers, and never run live model calls.
+- No integrations.
+- Database changes are new files in `supabase/migrations/`, sorting after the newest on `origin/main`. Every new table gets RLS and a test in `packages/db/test/`. Never edit an applied migration.
+- Status order, applied in this order on every surface:
+  1. **No access:** respond exactly as for an unknown item, with no counts, filenames or prior approvals.
+  2. **Fails:** a specific check failed.
+  3. **Needs review:** the source changed, is disputed or is doubtful.
+  4. **Unverified:** no support, or the check is unavailable.
+  5. **Verified:** only for this assertion and this revision.
+- Never invent history. A legacy reference with no proven version can't borrow a newer value or approval.
+- Synthetic data only.
+- One pull request per slice, from `origin/main`. Run the full gates once, at the end of the slice.
+
+## Review focus
+
+1. **A corrected fact:** an answer saved on March 12, corrected to March 5, never shows Verified beside the new date.
+2. **A doubtful scan:** a positive support check on low-confidence text gives Needs review in chat, the report and the export alike.
+3. **Page 7 of 8:** full review accounts for it, while focused search labels its own limited scope.
+4. **Walls:** a walled colleague gets nothing from a copied link, a search, a count or an export.
+5. **Two editors at once:** one correction wins and the other gets a conflict, never a silent overwrite.
+
+---
+
+## Slices
+
+| Slice | What you can do at the end |
+|---|---|
+| **1. The right matter** | Start Chat from a client or a matter, reload and go back, and the right client and matter stay selected. Revoked access hides the old chat everywhere |
+| 2. Stale approvals contained | Reopen an answer whose fact changed and see Needs review with the historical text, never a borrowed Verified |
+| 3. Doubtful scans | A low-confidence page can't make a statement Verified, on any surface |
+| 4. Fact history | Correct a fact and keep every earlier version, labelled verified, client-reported, attorney interpretation or unresolved |
+| 5. Every page accounted for | Run "Review all records" and see each page as analyzed, excluded (with the reason), pending or failed. Resume after a stop |
+| 6. Open the exact passage | Any finding opens its exact span on the right page. A repeated quote asks which occurrence |
+| 7. Portable citations | Copy a citation into a spreadsheet or draft and it still opens the passage for permitted readers |
+| 8. Acceptance | The regression scenarios run as release tests, plus a walkthrough as Dana, Sam and Priya |
+
+---
+
+## Slice 1: The right matter
+
+**Bug (reproduced on main):** launching Chat from a client record carries the client's name into the composer but loses the structured client selection. A launch from a matter keeps the matter.
+
+- Write the failing composer test first, for both launch routes.
+- Change `startFrom`, the composer state, `ChatThread`, `startChat` and `CreateChatBody` together. Add a strict selection union: `client`, `matter` (with its `clientId`), or `unfiled`. Keep accepting the old empty and matter-only requests.
+- Resolve the matter's client on the server and reject a pair that doesn't match. Add a nullable client scope to conversations, keep the legacy `matter_id`, and enforce same-workspace relationships (migration, RLS, db test).
+- Update the create, list, reopen, recall, search, file and share paths. Until client-aware sharing and recall exist, exclude client-only chats from those paths and reject direct requests on the server.
+- Show the active client or matter before the first question.
+
+**Done when:**
+- A client with two matters, plus a second client with the same name: pick the second matter, reload and go back, and the right IDs survive. No staff member sees an inaccessible matter or its count.
+- Revoke access after opening a chat. The list, recall, a shared URL, turn submission and a cached preview all withhold the content.
+- Old unfiled and matter-only chats still open for their owners.
+
+## Slice 2: Stale approvals contained
+
+**Bug (reproduced on main):** an answer is saved citing a first visit on March 12, then the fact is corrected to March 5. Reopening the Defense Report pairs the old sentence with the new date and keeps "Verified", because the report reads the fact's current value.
+
+- Reproduce it first in `defense-report.test.ts` and the report screen test.
+- References with no proven version show Needs review. Old claims don't show the current quote or approval. The historical sentence stays visible.
+- Add `decideSupport` in `packages/core/src/review/`. It returns a status, reason codes and whether review is needed. The chat card and the report both use it, through an adapter that keeps the current badge meanings.
+- This slice only contains the problem. Versioning comes in Slice 4.
+
+**Done when:**
+- Reopening the March 12 answer after the change to March 5 shows Needs review in the row and in the summary.
+- A deleted fact and a failed fact read are both handled.
+- It passes on the real test database as well as fixtures.
+
+## Slice 3: Doubtful scans
+
+**Bug (reproduced on main):** text marked low-confidence can still reach "Verified" when the quote matches the transcription.
+
+- Carry page quality and the reading revision through excerpt, grounding, the support check, the saved answer and the report.
+- A low or missing quality value caps the result at Needs review. Unreadable and blank pages are skipped.
+- A person's comparison of the page image with the text is recorded against that exact page revision and span. A corrected transcription is saved as a new layer, and earlier approvals on changed text are cleared.
+
+**Done when:**
+- A mocked reviewer that says "supports" can't make doubtful text Verified.
+- A clean control, an unreadable page and a canceled check each give the right status.
+- Chat, the report and the export agree.
+
+## Slice 4: Fact history
+
+- Add `fact_versions`: fact, sequence (unique per fact), prior version, value, classification, source links, reason, actor and time. Add `current_version_id` and `retired_at` to `matter_facts`. Store the version ID on each answer reference.
+- Correct a fact atomically: lock the row, compare the expected version, append the new version and an audit entry, update the pointer.
+- Facts are retired, never deleted through the editor.
+- Labels: Verified fact, Client-reported, Attorney interpretation, Unresolved. Verifying needs a source and an authorized attorney's decision. A note copied from chat keeps its origin; copying or editing it can't promote it.
+- Backfill one baseline version per existing fact, in resumable batches, and reconcile the counts per matter. Old facts start as Unresolved. Never invent an approval.
+- Update `SourceRef`, the chat context, the fact actions and the report lookup.
+
+**Done when:**
+- The backfill runs twice on a disposable database with no duplicates and no invented approvals.
+- Reads across matters are denied.
+- Of two concurrent corrections, one wins and the other gets a conflict.
+- An old export still names the original speaker.
+
+## Slice 5: Every page accounted for
+
+**Bug (reproduced on main):** all eight test pages match "lumbar pain", chat picks pages 1 to 6, and only page 7 shows symptoms before the accident.
+
+- Keep fast search for questions. Add "Review all records", which freezes a manifest of the active file revisions and page IDs.
+- Record one outcome per page and run: analyzed, excluded (blank, duplicate or unreadable, with a pointer to the canonical page for a duplicate), pending, or failed. Show the counts.
+- Resume by run and page key. Recheck visibility before each write. A newly arrived file makes the snapshot stale and needs an explicit refresh.
+- Answers built from search carry a scope line. A claim that something is absent is withheld unless the full review supports it.
+- Leave model analysis of the pages out; it arrives with the AI phases.
+
+**Done when:**
+- On the eight-page fixture, stop after page 6 and resume twice: there are eight unique outcomes, with page 7 included.
+- Search labels its limited scope.
+- An unavailable checker leaves the claim unchecked.
+
+## Slice 6: Open the exact passage
+
+- Add `evidence_spans`: file, page, text revision, start (inclusive), end (exclusive), exact quote, and optionally the printed page, line range or image region. Use the existing character-offset convention. Offsets are computed in code, then the slice is compared with the stored quote.
+- Every finding, event, issue and excerpt opens its span, with a toggle between the highlighted text and the page image.
+- When the same text appears more than once, ask which occurrence. An observation with no location is stored apart and kept out of verified findings.
+
+**Done when:** the same quote twice on one page, line breaks, accented names and page headers all open the intended occurrence, and removing access hides both the passage and its filename.
+
+## Slice 7: Portable citations
+
+- Use one serializer for chat, exports, Docs and the report. It carries the filename, the printed or file page, transcript lines if available, the exact quote, the source revision and an authenticated app link. Never put temporary storage URLs in documents.
+- Add a CSV text fallback that guards cells starting with formula characters. After the Docs recovery fix, add a Docs citation mark (bump `DOC_SCHEMA`).
+- Check access on every open. When a newer transcription exists, permitted readers see a source-changed notice.
+
+**Done when:** a citation pasted into a spreadsheet and into a draft reopens the same passage, an excluded colleague sees no identifying detail, and quotes, line breaks and formula-like cells survive.
+
+## Slice 8: Acceptance
+
+- Turn the review-focus cases into release tests: the corrected date, the doubtful scan, page 7 of 8, walls, and concurrent edits.
+- Walk through one synthetic matter as Dana, Sam and Priya. Record what each person sees in the PR, with screenshots.
+
+### Skipped for now
+
+- **Needs a live AI model:** model-driven page analysis, the matter debrief and claim extraction.
+- **Personal injury only, for the Case Review phase:** the provider tracker, encounter chronology and bill lines (`docs/phases/cr-case-review.md`).
