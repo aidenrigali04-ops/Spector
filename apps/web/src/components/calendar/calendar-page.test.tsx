@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui";
 import type { CalendarWeek, WeekEvent } from "@/server/calendar/week";
 
 const push = vi.fn();
+const replace = vi.fn();
 const refresh = vi.fn();
 const notify = vi.fn();
 const setCalendarShown = vi.fn(async () => ({ ok: true }));
@@ -24,7 +25,7 @@ const restoreEvent = vi.fn<(id: string) => Promise<Saved>>(async () => ({ ok: tr
 const respond = vi.fn<(id: string, response: string, note?: string, options?: unknown) => Promise<Saved>>(async () => ({ ok: true }));
 const saveWorkingHours = vi.fn<(raw: unknown) => Promise<Saved>>(async () => ({ ok: true }));
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useRouter: () => ({ push, refresh }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useRouter: () => ({ push, replace, refresh }) }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify, openRecord: vi.fn() }) }));
 vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({
   setCalendarShown,
@@ -623,6 +624,18 @@ describe("deadlines on the week", () => {
     expect([...document.querySelectorAll("[data-event-id]")].map((e) => e.getAttribute("data-event-id"))).toEqual(["d1"]);
     // An evening event is below the hours on screen: the grid scrolls to it.
     expect(scrollWithin).toHaveBeenCalledExactlyOnceWith(chip("d1"), { block: "nearest" });
+  });
+
+  it("stops naming the event when a calendar is hidden, so it goes with the rest of its calendar", async () => {
+    await render("2026-12-18", withDeadlines, DANA, "d1");
+    await act(tick);
+    await click(byLabel("Deadlines"));
+    expect(replace).toHaveBeenLastCalledWith("/calendar?date=2026-12-18", { scroll: false });
+    replace.mockClear();
+    // With nothing named, hiding a calendar leaves the address alone.
+    await render("2026-12-18", withDeadlines);
+    await click(byLabel("Tasks"));
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it("draws a done deadline struck through, with a check in place of its flag", async () => {

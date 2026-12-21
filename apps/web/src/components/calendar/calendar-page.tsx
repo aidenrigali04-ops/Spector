@@ -222,9 +222,20 @@ export function CalendarView({
       if (!result.ok) notify(result.message, { tone: "danger" });
     });
 
+  // An event the address names is drawn even when its calendar is hidden. Hiding a calendar stops naming it, so the
+  // event goes with the rest of its calendar; one on a calendar still shown stays as it is.
+  const unname = () => {
+    if (openEvent) router.replace(calendarHref(at, { today, home }), { scroll: false });
+  };
   const actions: ListActions = {
-    onShown: (id, shown) => change({ id, shown }, () => setCalendarShown(id, shown)),
-    onOnly: (id) => change({ only: id }, () => showOnly(id)),
+    onShown: (id, shown) => {
+      if (!shown) unname();
+      change({ id, shown }, () => setCalendarShown(id, shown));
+    },
+    onOnly: (id) => {
+      unname();
+      change({ only: id }, () => showOnly(id));
+    },
     onColor: (id, color) => change({ id, color }, () => setCalendarColor(id, color)),
     onAddMatter: (matterId) => change({ id: `matter:${matterId}`, shown: true }, () => addMatterCalendar(matterId)),
     onRemoveMatter: (matterId) => change({ id: `matter:${matterId}`, shown: false }, () => removeMatterCalendar(matterId)),
