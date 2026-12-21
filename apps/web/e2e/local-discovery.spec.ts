@@ -55,7 +55,7 @@ test.describe("the discovery register, as Dana", () => {
     ] as const) {
       await itemButton(page, label).click();
       await set.getByRole("button", { name: "Record response" }).click();
-      await set.getByLabel("Response", { exact: true }).fill(answer);
+      await set.getByRole("textbox", { name: "Response", exact: true }).fill(answer);
       await set.getByRole("button", { name: "Save response" }).click();
       await expect(page.getByText("Response recorded.")).toBeVisible();
       await itemButton(page, label).click();
@@ -74,7 +74,7 @@ test.describe("the discovery register, as Dana", () => {
     // Replacing (a)'s answer: version 2 is current, version 1 is kept.
     await itemButton(page, "3(a)").click();
     await set.getByRole("button", { name: "Replace response" }).click();
-    await set.getByLabel("Response", { exact: true }).fill("Orbit Parts Inc and Delta Machining LLC.");
+    await set.getByRole("textbox", { name: "Response", exact: true }).fill("Orbit Parts Inc and Delta Machining LLC.");
     await set.getByRole("button", { name: "Save response" }).click();
     await expect(page.getByText("Version 2 recorded; version 1 is kept.")).toBeVisible();
     await expect(set.getByText(/^Version 2 \(current\)/)).toBeVisible();
