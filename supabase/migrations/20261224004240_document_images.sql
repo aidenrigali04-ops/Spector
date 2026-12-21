@@ -14,7 +14,7 @@
 --    server copies the file. Pasted back into its own document, it's the same image.
 -- 6. Nobody writes the table directly. Following main's Postgres 17 rule, members and anonymous callers may call
 --    the public functions, and each refuses inside on its first statements. Marking an image ready is the
---    server's alone: a member calling it straight through the Data API would skip the check of the bytes.
+--    server's alone: it refuses a member's or a visitor's session, who would otherwise skip the check of the bytes.
 
 create table public.document_images (
   id uuid primary key default gen_random_uuid(),
@@ -105,13 +105,17 @@ $$;
 create or replace function private.document_image_ready(image uuid, by uuid)
 returns boolean language plpgsql security definer set search_path = '' as $$
 begin
+  -- The session's role, not current_user, which inside a security-definer function is its owner whoever called it.
+  if coalesce(nullif(current_setting('role', true), ''), 'none') in ('anon', 'authenticated') then
+    raise exception 'only the server marks an image ready' using errcode = 'insufficient_privilege';
+  end if;
   update public.document_images i set ready_at = now()
   where i.id = image and i.uploaded_by = by and i.ready_at is null;
   return found;
 end;
 $$;
-revoke all on function private.document_image_ready(uuid, uuid) from public, anon, authenticated;
-grant execute on function private.document_image_ready(uuid, uuid) to service_role;
+revoke all on function private.document_image_ready(uuid, uuid) from public, anon;
+grant execute on function private.document_image_ready(uuid, uuid) to anon, authenticated, service_role;
 
 -- Throws away an upload whose bytes didn't check out, or never came: only its starter's, only before it was
 -- ready. The path it had, for the server to remove the file; null when there was nothing to throw away.
