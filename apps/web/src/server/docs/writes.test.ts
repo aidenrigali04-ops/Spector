@@ -519,6 +519,19 @@ describe("saving a document's text", () => {
     expect((await docRow(id))?.body_text).toBe("Dana's words");
   });
 
+  it("is refused, writing nothing, when someone other than who typed it is signed in now", async () => {
+    const id = await started({ clientId: bellhaven, matterId: null });
+    const sent = (person: string) =>
+      saveDocumentText(
+        id,
+        { schema: DOC_SCHEMA, revision: 0, attempt: randomUUID(), person, content: text("Typed") },
+        member!,
+      );
+    await expect(sent(randomUUID())).resolves.toEqual({ otherPerson: true });
+    expect((await docRow(id))?.revision).toBe(0);
+    await expect(sent(member!.userId)).resolves.toEqual({ revision: 1 });
+  });
+
   it("answers removed for a document in the trash, missing for one not there or behind a wall", async () => {
     const removed = await started({ clientId: bellhaven, matterId: null });
     await actions.removeDocument(removed);

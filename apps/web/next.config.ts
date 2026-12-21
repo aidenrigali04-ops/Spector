@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { withWorkflow } from "workflow/next";
+import { BUILD_MIGRATIONS_ENV, findMigrationsDir, migrationVersions } from "./src/deploy/migrations";
 import { REDIRECTS } from "./src/deploy/redirects";
 import { localWorldEnv } from "./src/lib/local-world";
 
@@ -9,6 +10,9 @@ Object.assign(process.env, localWorldEnv(process.env, process.cwd()));
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // The migrations this build expects, so /api/health can say whether the database has them all. A build that can't
+  // find supabase/migrations fails here rather than ship a check that always passes.
+  env: { [BUILD_MIGRATIONS_ENV]: migrationVersions(findMigrationsDir(process.cwd())).join(",") },
   // End-to-end tests run their own dev server beside yours, in their own build folder.
   ...(process.env.SPECTOR_NEXT_DIST_DIR ? { distDir: process.env.SPECTOR_NEXT_DIST_DIR } : {}),
   // No idle badge: bottom left it covers the account menu, bottom right the primary button of every

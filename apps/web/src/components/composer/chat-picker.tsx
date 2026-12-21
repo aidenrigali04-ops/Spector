@@ -72,6 +72,8 @@ interface ListedChat {
   updatedAt: string;
   archived: boolean;
   matter: { id: string; name: string } | null;
+  /** A client chat's client: never offered, since recall doesn't read client chats yet (D1). */
+  client?: { id: string; name: string } | null;
 }
 
 /** The member's recent chats from `GET /api/chats`, the open and the archived ones, newest first. */
@@ -89,7 +91,7 @@ export async function loadPickerChats(fetchImpl: FetchLike = (u) => fetch(u)): P
   const [open, archived] = await Promise.all([read("/api/chats?limit=50"), read("/api/chats?limit=50&archived=1")]);
   const seen = new Set<string>();
   return [...open, ...archived]
-    .filter((c) => !seen.has(c.id) && seen.add(c.id))
+    .filter((c) => !c.client && !seen.has(c.id) && seen.add(c.id))
     .map((c) => ({
       id: c.id,
       title: c.title ?? "New chat",

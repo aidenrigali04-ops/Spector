@@ -12,6 +12,8 @@ export interface ContextRef {
   kind: RefKind;
   id: string;
   label: string;
+  /** A matter's client, where it is known: a chat started from the matter is checked against it (D1). */
+  clientId?: string;
 }
 
 /** The shell's one preview tab: the record a row or chip opened. (Checks and chats have their own panel, AppFrame's.) */
@@ -47,7 +49,10 @@ export interface ShellApi {
   /** True when the preview has anything to show, so its toggle never opens an empty panel. */
   previewAvailable: boolean;
 
-  /** What a new chat starts with: its text, and the record it is about (a matter's becomes the chat's matter). Changing `key` resets the home screen. */
+  /**
+   * What a new chat starts with: its text, and the record it is about (a matter's becomes the chat's matter, a
+   * client's its client). Changing `key` resets the home screen.
+   */
   seed: Seed;
   startChat: (text?: string, refs?: ContextRef[]) => void;
   /** Home has used the seed with this key: it is emptied, so a later visit to Home starts fresh. */

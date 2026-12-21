@@ -94,6 +94,11 @@ describe("nearestOccurrence", () => {
     expect(nearestOccurrence(daily, open)?.startDate).toBe("2020-06-15");
   });
 
+  it("finds the next one of a series that repeats every ten years, or every 99", () => {
+    expect(nearestOccurrence(weekly("FREQ=YEARLY;INTERVAL=10"), open)?.startsAt).toBe("2036-01-05T14:00:00.000Z");
+    expect(nearestOccurrence(weekly("FREQ=YEARLY;INTERVAL=99"), { ...open, now: "2026-01-06T00:00:00.000Z" })?.startsAt).toBe("2125-01-05T14:00:00.000Z");
+  });
+
   it("skips the ones changed or deleted on their own", () => {
     expect(nearestOccurrence(weekly("FREQ=WEEKLY"), open, new Set(["2026-12-21T14:00:00.000Z"]))?.startsAt).toBe("2026-12-28T14:00:00.000Z");
   });

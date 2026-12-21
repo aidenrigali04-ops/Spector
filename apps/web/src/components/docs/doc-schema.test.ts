@@ -13,54 +13,128 @@ import { DocChips } from "./extensions/mention";
  * change here that doesn't raise the number would let that tab delete what's new.
  */
 describe("the document schema", () => {
-  it("is the one DOC_SCHEMA says: adding a node, a mark or a setting raises it", () => {
+  it("is the one DOC_SCHEMA says: adding a node, a mark, an attribute or a setting raises it", () => {
     const schema = getSchema([
       ...DOC_EXTENSIONS,
       Indent,
       DocChips({ onOpen: () => undefined, items: () => [], render: () => ({}) }),
     ]);
+    // Each node's and mark's attributes too: a new one is something an older tab would drop as well.
+    const attrs = (types: Record<string, { spec: { attrs?: Record<string, unknown> | null } }>) =>
+      Object.fromEntries(
+        Object.keys(types)
+          .sort()
+          .map((name) => [name, Object.keys(types[name]!.spec.attrs ?? {}).sort()]),
+      );
     expect({
       schema: DOC_SCHEMA,
-      nodes: Object.keys(schema.nodes).sort(),
-      marks: Object.keys(schema.marks).sort(),
+      nodes: attrs(schema.nodes),
+      marks: attrs(schema.marks),
       settings: Object.keys(DOC_ATTRIBUTES).sort(),
     }).toMatchInlineSnapshot(`
       {
-        "marks": [
-          "bold",
-          "code",
-          "highlight",
-          "italic",
-          "link",
-          "strike",
-          "subscript",
-          "superscript",
-          "textStyle",
-          "underline",
-        ],
-        "nodes": [
-          "blockquote",
-          "bulletList",
-          "codeBlock",
-          "doc",
-          "footnote",
-          "hardBreak",
-          "heading",
-          "horizontalRule",
-          "listItem",
-          "mention",
-          "orderedList",
-          "pageBreak",
-          "paragraph",
-          "table",
-          "tableCell",
-          "tableHeader",
-          "tableRow",
-          "taskItem",
-          "taskList",
-          "text",
-        ],
-        "schema": 2,
+        "marks": {
+          "bold": [],
+          "code": [],
+          "highlight": [
+            "color",
+          ],
+          "italic": [],
+          "link": [
+            "class",
+            "href",
+            "rel",
+            "target",
+            "title",
+          ],
+          "strike": [],
+          "subscript": [],
+          "superscript": [],
+          "textStyle": [
+            "color",
+            "fontFamily",
+            "fontSize",
+          ],
+          "underline": [],
+        },
+        "nodes": {
+          "blockquote": [],
+          "bulletList": [],
+          "codeBlock": [
+            "language",
+          ],
+          "doc": [
+            "differentFirstPage",
+            "firstFooter",
+            "firstHeader",
+            "footer",
+            "header",
+            "headingNumbering",
+            "styles",
+          ],
+          "footnote": [],
+          "hardBreak": [],
+          "heading": [
+            "indentFirstLine",
+            "indentLeft",
+            "indentRight",
+            "level",
+            "lineHeight",
+            "textAlign",
+          ],
+          "horizontalRule": [],
+          "image": [
+            "alt",
+            "height",
+            "imageId",
+            "width",
+          ],
+          "listItem": [],
+          "mention": [
+            "date",
+            "id",
+            "kind",
+            "label",
+          ],
+          "orderedList": [
+            "continues",
+            "scheme",
+            "start",
+            "type",
+          ],
+          "pageBreak": [],
+          "paragraph": [
+            "indentFirstLine",
+            "indentLeft",
+            "indentRight",
+            "lineHeight",
+            "namedStyle",
+            "textAlign",
+          ],
+          "table": [],
+          "tableCell": [
+            "align",
+            "colspan",
+            "colwidth",
+            "rowspan",
+          ],
+          "tableHeader": [
+            "align",
+            "colspan",
+            "colwidth",
+            "rowspan",
+          ],
+          "tableOfContents": [
+            "style",
+          ],
+          "tableRow": [],
+          "taskItem": [
+            "checked",
+          ],
+          "taskList": [],
+          "text": [],
+        },
+        "schema": 4,
         "settings": [
           "differentFirstPage",
           "firstFooter",

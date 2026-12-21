@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BrandKitForm } from "@/components/settings/brand-kit-form";
+import { ConsultationSettings } from "@/components/settings/consultation-settings";
+import { IntakeLink } from "@/components/settings/intake-link";
 import { Skeleton } from "@/components/ui";
 import { brandKit } from "@/server/brand-kit";
+import { firmMembers } from "@/server/crm/members";
+import { intakeSettings } from "@/server/intake";
 import { SettingsHeader } from "../settings-ui";
 
 export const metadata: Metadata = { title: "Brand" };
@@ -23,8 +27,15 @@ export default function BrandSettingsPage() {
 
 async function Brand() {
   const view = await brandKit();
+  const open = view.isFirm && view.published;
+  // Who takes consultations booked from the form (Slice 2): shown with the form's link, once it's published.
+  const [consult, members] = open ? await Promise.all([intakeSettings(), firmMembers()]) : [null, []];
+  const takers = members.filter((m) => ["owner", "admin", "attorney"].includes(m.role) || m.id === consult?.consultWith);
   return (
-    <BrandKitForm
+    <>
+      {view.isFirm && view.published ? <IntakeLink address={view.published.portalAddress} /> : null}
+      {consult ? <ConsultationSettings view={consult} members={takers.map(({ id, name }) => ({ id, name }))} canEdit={view.canEdit} /> : null}
+      <BrandKitForm
       initial={view.draft}
       published={view.published}
       canEdit={view.canEdit}
@@ -33,7 +44,8 @@ async function Brand() {
       timeZone={view.timeZone}
       isFirm={view.isFirm}
       portalDomain={view.portalDomain}
-    />
+      />
+    </>
   );
 }
 

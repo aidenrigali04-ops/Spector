@@ -7,6 +7,7 @@ import { findTime, type FindTimePerson } from "@/app/(paper)/(app)/calendar/acti
 import { Button, IconButton, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { Named } from "@/server/calendar/week";
+import { useCalendarPrefs } from "./prefs";
 
 /*
  * Find a time (M2, Slice 4a), the editor's second tab, as Google Calendar's: one day at a time, a column for you and
@@ -48,6 +49,7 @@ export function FindATime({
   /** No suggestion starts before it. */
   now?: string;
 }) {
+  const { clock } = useCalendarPrefs();
   const [shown, setShown] = useState(day);
   const [attempt, setAttempt] = useState(0);
   const [after] = useState(() => now ?? new Date().toISOString());
@@ -120,7 +122,7 @@ export function FindATime({
           <div role="group" aria-label="Suggested times" className="flex flex-wrap gap-2">
             {suggestions.map((s) => (
               <Button key={s.startsAt} variant="secondary" size="sm" onClick={() => onPick(s.startsAt)}>
-                {slotLabel(s.startsAt, s.endsAt, timeZone)}
+                {slotLabel(s.startsAt, s.endsAt, timeZone, clock)}
               </Button>
             ))}
           </div>
@@ -141,7 +143,7 @@ export function FindATime({
             <div className="relative" style={{ height: 24 * FIND_HOUR }} aria-hidden>
               {Array.from({ length: 23 }, (_, h) => (
                 <span key={h} className="absolute right-2 -translate-y-1/2 text-[10px] whitespace-nowrap text-muted tabular-nums" style={{ top: (h + 1) * FIND_HOUR }}>
-                  {clockLabel((h + 1) * 60)}
+                  {clockLabel((h + 1) * 60, clock)}
                 </span>
               ))}
             </div>

@@ -44,6 +44,25 @@ export interface MatterConflictHit extends ConflictHit {
   as: "client" | PartyRole | "earlier";
 }
 
+/** A party added after conflicts were cleared, as the conflicts reviewer is asked about it. */
+export interface ConflictRecheck {
+  id: string;
+  status: "open" | "reopened" | "kept" | "superseded";
+  role: PartyRole;
+  createdAt: string;
+  /** Null when the party is a person or client behind a wall this reader isn't on. */
+  partyName: string | null;
+  aliases: string[];
+  /** The cleared parties (or the client) it shares a record, name or alias with; a name is null when it can't be shown. */
+  matches: { as: "client" | "party"; basis: "same_record" | "name" | "alias"; name: string | null; role: PartyRole | null }[];
+  askedBy: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  reason: string | null;
+  /** The clearing it's compared with. */
+  clearance: { basis: "cleared" | "kept" | "before"; decidedAt: string; decidedBy: string | null; parties: number } | null;
+}
+
 export interface MatterDetail {
   id: string;
   number: string;
@@ -68,6 +87,12 @@ export interface MatterDetail {
   seesEveryParty: boolean;
   /** A name joined the matter's conflict search after the last one ran: clearing waits for the next. */
   conflictsStale: boolean;
+  /** A party joined after conflicts were cleared: the conflicts reviewer decides whether to reopen. */
+  conflictsOnHold: boolean;
+  /** Who is asked about a party change on this matter. Everyone reading the matter may see who. */
+  conflictsReviewers: string[];
+  /** The party changes this reader was asked about; empty for everyone else. Open ones first. */
+  conflictRechecks: ConflictRecheck[];
   intakeStageId: string;
   intakeEnteredAt: string;
   /** Its stage in its practice area's pipeline, while open. */
@@ -92,6 +117,8 @@ export interface MatterParty {
   name: string;
   /** What they are beyond the role: a person's job and where, or a client's status. */
   detail: string | null;
+  /** Other names they're known by, the conflict recheck compares too. */
+  aliases: { id: string; alias: string }[];
 }
 
 export interface MatterRecord {
@@ -135,6 +162,38 @@ const toHit = (row: ConflictRow & { query?: string | null; as?: string }): Matte
   as: (row.as ?? "client") as MatterConflictHit["as"],
 });
 
+type RecheckRow = {
+  id: string;
+  status: ConflictRecheck["status"];
+  role: PartyRole;
+  created_at: string;
+  party_name: string | null;
+  aliases: string[];
+  matches: ConflictRecheck["matches"];
+  asked_by: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  reason: string | null;
+  clearance: { basis: "cleared" | "kept" | "before"; decided_at: string; decided_by: string | null; parties: number } | null;
+};
+
+const toRecheck = (r: RecheckRow): ConflictRecheck => ({
+  id: r.id,
+  status: r.status,
+  role: r.role,
+  createdAt: r.created_at,
+  partyName: r.party_name,
+  aliases: r.aliases,
+  matches: r.matches,
+  askedBy: r.asked_by,
+  decidedBy: r.decided_by,
+  decidedAt: r.decided_at,
+  reason: r.reason,
+  clearance: r.clearance
+    ? { basis: r.clearance.basis, decidedAt: r.clearance.decided_at, decidedBy: r.clearance.decided_by, parties: r.clearance.parties }
+    : null,
+});
+
 /**
  * The matter's record, or null when there's no such matter for this reader: a malformed id, one
  * that never existed, another firm's (the database's walls decide), or one deleted more than 90 days
@@ -151,6 +210,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
     person_id: string | null;
     clients: { name: string; status: ClientStatus } | null;
     people: { first_name: string; last_name: string | null; title: string | null; company: string | null } | null;
+    aliases: { id: string; alias: string }[];
   };
   const [read, firstPage, pinned, lastActivity] = await Promise.all([
     asViewer(async (q, viewer) => {
@@ -171,6 +231,9 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         conflicts_checked_at: string | null;
         conflicts_review: { hits: (ConflictRow & { query: string | null; as: string })[]; hidden: number; sees_every_party: boolean };
         conflicts_stale: boolean;
+        conflicts_on_hold: boolean;
+        conflicts_reviewers: string[];
+        conflict_rechecks: RecheckRow[];
         intake_stage_id: string;
         intake_entered_at: string;
         work_stage_id: string | null;
@@ -183,7 +246,8 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       }>(
         q,
         `select id, client_id, number, name, status, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status,
-                conflicts_status, conflicts_checked_at, public.matter_conflict_review(id) as conflicts_review, conflicts_stale, intake_stage_id, intake_entered_at, work_stage_id, work_entered_at,
+                conflicts_status, conflicts_checked_at, public.matter_conflict_review(id) as conflicts_review, conflicts_stale,
+                conflicts_on_hold, public.matter_conflicts_reviewers(id) as conflicts_reviewers, public.matter_conflict_rechecks(id) as conflict_rechecks, intake_stage_id, intake_entered_at, work_stage_id, work_entered_at,
                 opened_on, closed_on, created_at, deleted_at, deleted_by
          from public.matters where workspace_id = $1 and id = $2`,
         [firm, id],
@@ -203,7 +267,10 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         `select mp.id, mp.role, mp.organization, mp.client_id, mp.person_id,
                 case when c.id is null then null else json_build_object('name', c.name, 'status', c.status) end as clients,
                 case when pe.id is null then null
-                     else json_build_object('first_name', pe.first_name, 'last_name', pe.last_name, 'title', pe.title, 'company', pe.company) end as people
+                     else json_build_object('first_name', pe.first_name, 'last_name', pe.last_name, 'title', pe.title, 'company', pe.company) end as people,
+                coalesce((select json_agg(json_build_object('id', a.id, 'alias', a.alias) order by a.created_at, a.id)
+                          from public.name_aliases a
+                          where a.person_id = mp.person_id or a.client_id = mp.client_id or a.party_id = mp.id), '[]'::json) as aliases
          from public.matter_parties mp
          left join public.clients c on c.id = mp.client_id
          left join public.people pe on pe.id = mp.person_id
@@ -255,13 +322,13 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
 
   const partyList: MatterParty[] = parties.map((p) => {
     if (p.client_id && p.clients) {
-      return { id: p.id, role: p.role, kind: "client", recordId: p.client_id, name: p.clients.name, detail: STATUS_WORD[p.clients.status] };
+      return { id: p.id, role: p.role, kind: "client", recordId: p.client_id, name: p.clients.name, detail: STATUS_WORD[p.clients.status], aliases: p.aliases };
     }
     if (p.person_id && p.people) {
       const where = [p.people.title, p.people.company].filter(Boolean).join(" at ");
-      return { id: p.id, role: p.role, kind: "person", recordId: p.person_id, name: fullName(p.people.first_name, p.people.last_name), detail: where || null };
+      return { id: p.id, role: p.role, kind: "person", recordId: p.person_id, name: fullName(p.people.first_name, p.people.last_name), detail: where || null, aliases: p.aliases };
     }
-    return { id: p.id, role: p.role, kind: "organization", recordId: null, name: p.organization ?? "", detail: null };
+    return { id: p.id, role: p.role, kind: "organization", recordId: null, name: p.organization ?? "", detail: null, aliases: p.aliases };
   });
 
   // A call on the matter can be with anyone at the client, or anyone on the matter.
@@ -291,6 +358,9 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       conflictsHidden: row.conflicts_review.hidden,
       seesEveryParty: row.conflicts_review.sees_every_party,
       conflictsStale: row.conflicts_stale,
+      conflictsOnHold: row.conflicts_on_hold,
+      conflictsReviewers: row.conflicts_reviewers,
+      conflictRechecks: row.conflict_rechecks.map(toRecheck),
       intakeStageId: row.intake_stage_id,
       intakeEnteredAt: row.intake_entered_at,
       workStageId: row.work_stage_id,

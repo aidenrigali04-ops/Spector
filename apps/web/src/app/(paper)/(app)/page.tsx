@@ -3,26 +3,36 @@ import { HomeSetup } from "@/components/setup/home-setup";
 import { CheckWorkspace } from "@/components/shell/check-workspace";
 import { WithMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
+import { homeScope } from "@/lib/home-scope";
 
 /**
  * The home page: the chat-first check workspace. Open to a visitor too (owner, 2026-12-06: the dashboard is free).
- * Owners and admins of a firm still setting up see its checklist under the composer.
+ * Owners and admins of a firm still setting up see its checklist under the composer. `?client=` or `?matter=` names
+ * what the next chat is about, so a record's Chat survives a reload and Back (D1).
  */
-export default function Home() {
+export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <>
       <Suspense fallback={null}>
         <WithMember>
-          <CheckWorkspace
-            nav={navFeatures(process.env)}
-            below={
-              <Suspense fallback={null}>
-                <HomeSetup />
-              </Suspense>
-            }
-          />
+          <HomeWorkspace searchParams={searchParams} />
         </WithMember>
       </Suspense>
     </>
+  );
+}
+
+async function HomeWorkspace({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
+  const scope = await homeScope(await searchParams);
+  return (
+    <CheckWorkspace
+      nav={navFeatures(process.env)}
+      scope={scope}
+      below={
+        <Suspense fallback={null}>
+          <HomeSetup />
+        </Suspense>
+      }
+    />
   );
 }

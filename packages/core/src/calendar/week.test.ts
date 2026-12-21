@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { openEventOf, openOccurrenceOf, parseCalendarQuery } from "./query";
+import { isCalendarDate, openEventOf, openOccurrenceOf, parseCalendarQuery } from "./query";
+import { shiftView, viewDays } from "./views";
 import { addDays, nowLine, rangeFor, snapMinutes, weekDays, weekLabel } from "./week";
 
 const NY = "America/New_York";
@@ -15,6 +16,17 @@ describe("parseCalendarQuery", () => {
     }
     expect(parseCalendarQuery({ view: "secret" }, "2026-12-13").view).toBe("week");
     expect(parseCalendarQuery({}, "2026-12-13")).toEqual({ view: "week", date: "2026-12-13" });
+  });
+
+  it("opens a date late in the year 9999 on the last day every view can show", () => {
+    for (const view of ["day", "week", "4days", "month", "year", "schedule"] as const) {
+      const { date } = parseCalendarQuery({ view, date: "9999-12-31" }, "2026-12-13");
+      expect(date).toBe("9999-11-30");
+      const days = viewDays(view, date, 0);
+      expect(days.every(isCalendarDate)).toBe(true);
+      expect(isCalendarDate(shiftView(view, date, 1, "2026-12-13"))).toBe(true);
+    }
+    expect(parseCalendarQuery({ date: "9999-06-01" }, "2026-12-13").date).toBe("9999-06-01");
   });
 
   it("reads the event whose card opens with the week, and nothing that isn't an id", () => {

@@ -15,9 +15,9 @@
 
 | Slice | What you can do at the end | Waits on |
 |---|---|---|
-| **24. Signed copy for people copied in** | Everyone copied on an agreement gets their own link to the signed copy when the last person signs. **Built:** branch `agreements/slice24-copied-links`, migration `20261224004024` | Nothing |
+| **24. Signed copy for people copied in** | Everyone copied on an agreement gets their own link to the signed copy when the last person signs. **Built:** branch `agreements/slice24-copied-links`, migration `20261224004460` | Nothing |
 | 25. A chat that stays with its agreement | The AI panel's chat comes back on reload, and the chat page links to its agreement | Phase D Slice 1 (both change `conversations`) |
-| 26. Send and sign, end to end | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
+| 26. Send and sign, end to end (built) | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
 | 27. Open the file after an engagement is signed | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm | Slice 24 |
 | Later: AI edits you keep or undo | Waits on live AI and the owner's yes to paid runs | |
 | Later: fee tables and payments | Waits on M5 Invoicing | |
@@ -46,6 +46,8 @@
 - Add a second run where Dana signs first, and check that the client's link appears only after that.
 
 **Done when:** both runs pass with axe clean, and the test runs in the `e2e` project.
+
+**Built (2026-12-20):** [local-agreements-sign.spec.ts](../../apps/web/e2e/local-agreements-sign.spec.ts). There's no Playwright project called `e2e`: the test runs with the other local-mode specs in the `docs` project, `pnpm e2e:docs`, because main's `pnpm e2e` project needs the Supabase stack. The second run duplicates the seeded letter, so the two runs don't depend on each other. Axe found three places where the signed and signing pages read `text-faint` as body text, and a signed agreement's scrolling page that the keyboard couldn't reach. Both are fixed.
 
 ## Slice 27: Open the file after an engagement is signed
 

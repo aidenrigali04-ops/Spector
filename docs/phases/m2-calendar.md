@@ -43,6 +43,7 @@
 | 4. People (4a), Recurrence (4b) | Guests and RSVP, Meet with, private events and walled matters as Busy on the overlay, working hours and out of office, Find a time, and recurrence (this event, this and following, all) |
 | 5. More views and the records | Day, 4 days, Month, Year and Schedule; search; preferences (week start, 12 or 24 hour clock, your own and a second time zone); print; ICS import and export; the Upcoming card and Events tab on client and matter records; the phone layout |
 | 6. Acceptance | Live updates, the shortcut sheet's Calendar section, a side-by-side review against Google Calendar, axe, and the done-when list as Playwright tests |
+| 7. Confirmed deadlines (7a, 7b) | A critical calculated deadline is "Pending verification" until an attorney who didn't prepare it confirms it against the exact inputs; changed inputs undo the confirmation and show both dates; an amended scheduling order is entered as old date against new, and an organizer approves the calendar edits as one group |
 
 ### Calls made where the blueprint is silent
 
@@ -1094,7 +1095,20 @@ Deferred minors (Slice 5b, unless noted):
 
 ### Task 4: 5a's small fixes
 
-**Not started.** Tasks 1 to 3 went out on their own on 2026-12-15; this is the next calendar work, before Slice 5c.
+**Done** (2026-12-20), on its own branch after Tasks 1 to 3 (#108). Each fix below has a test that failed first. What the review left is fixed too:
+- From after To swaps the fields as well as the search, so what's shown is what's searched.
+- A result's link always names its date, so a tab left open overnight opens the right day.
+- Paper names both zones when its days cross a change of clocks ("EST and EDT").
+- Signing out forgets what the tab kept (`forgetTab`): a search's words, the last view, Meet with.
+- A series' next time is looked for as far as its longest gap (every 99 years), so it's never under Past while it still has one.
+- Hiding a calendar, or Only, stops naming an event in the address, so a named event on that calendar goes with it.
+
+Calls made where the plan was silent:
+- *Deleting from "N more" keeps the keyboard on that line;* when the rest of the day now fits and the line goes, on the day's number. Cancel on a repeating event's question goes back to the line too.
+- *A view opened by its key or from the menu takes the keyboard* (its `data-view-body`), so the arrows and Tab start there.
+- *A drop is worked out where the button goes up,* not where the last move was seen. Off the grid a move moves nothing; a resize may still reach past the hours on screen.
+- *Too many tasks or busy times says which:* `cut` is `"events"`, `"tasks"` or `"busy"`. `busy_blocks` stops at 2,000 rows, so a full answer counts as cut.
+- *A date late in 9999 opens on November 30, 9999,* the last day whose every view (December's month grid, four weeks of Schedule) stays in a year a date can be written in. Next stops there too.
 
 **Tests, each failing first:**
 - deleting from "N more", and Cancel there, keep the keyboard in that day; opening another view by keyboard lands on the view;
@@ -1135,29 +1149,255 @@ Slice 5b is done when the done gate passes and the demo shows each of these:
 
 ---
 
-## Slices 5c, 5d and 6 (outlined; each gets its tasks when it starts)
+## Slice 5c: preferences, and 4b's questions
 
-**5c. Preferences, and 4b's questions:**
-- **Preferences:** week start, 12 or 24 hour clock, your own time zone and a second one in the gutter.
-- **From 4b:** "This and following" says that guests are asked again; Undo of an answer to all events notifies the organizer once; two changes to one occurrence at once say "This event just changed"; the dialog warns about lost changes only when there are some.
+**What it adds:** each person's week start, 12 or 24 hour clock, their own time zone and a second one down the gutter, as Google Calendar's settings; and four of 4b's leftovers.
 
-**5d. Import, export and the records:**
-- **ICS:** import an `.ics` file; export a calendar or a matter's dates.
-- **Records:** client and matter records' Upcoming card shows events beside tasks, and a new Events tab lists them all.
-- **From 4b:** a series opens without `?at=` when its first occurrence is in the trash; `busy_blocks` and `member_busy` return only whether a member attends.
+### Calls made where the blueprint is silent (Slice 5c)
 
-**6. Acceptance:**
-- **Live updates:** colleagues' changes appear without a reload.
-- **Shortcuts:** the shortcut sheet gets a Calendar section.
-- **Review:** a side-by-side review against Google Calendar's week view, event card and quick create.
-- **Tests:** axe, and the done-when list below as Playwright tests.
+- *Settings is a dialog,* opened from the gear in Calendar's header. Google gives them a page; four fields don't need one. Save keeps them, Cancel and Esc drop them, and every view redraws at once.
+- *Week start is Sunday or Monday.* Google also offers Saturday; a US firm doesn't need it. It applies to Week, Month, Year, the mini month, search's ranges and paper.
+- *Your time zone is the firm's until you pick one.* Picking one draws every view, the card, search, the trash and paper in it, and new events are set in it. An event keeps the zone it was set in (the card names it when it differs, as now). Deadlines are dates and don't move.
+- *The second zone is a second column in the week grid's gutter,* each headed with its short name ("EST", "PST"), on Day, 3 days, 4 days and Week. It is hidden under 640px, where the gutter has no room. A second zone that is the first is dropped.
+- *The 24 hour clock reads everywhere Calendar writes a time:* the gutter, chips, the card, Schedule, search, Find a time, the trash and paper. The editor's time fields are the browser's own and follow its language, as every other form in Spector does.
+- *A member's preferences are theirs alone* (`calendar_preferences`, one row each, read and written only by them while in the firm). They go when the member leaves.
+
+### Task 1: Preferences in the database
+
+**Done in the first commit.** Migration `20261224004020_calendar_preferences.sql`: `calendar_preferences (workspace_id, user_id, week_start 0|1, clock '12'|'24', time_zone, second_time_zone, updated_at)`, the zones checked as `workspaces.timezone` is, RLS for the member's own row while a member, gone with the membership. Tests in `packages/db/test/calendar-preferences.test.ts`: saves and changes their own, sees no one else's; refuses another firm, someone else's row, values out of range; goes when the member leaves.
+
+### Task 2: Preferences, pure
+
+**Done in the first commit.** `@spector/core/calendar/preferences.ts`: `calendarPrefs(row, firmZone)` (defaults, own zone, a second zone equal to the first dropped) and `secondZoneHour(day, minutes, from, to, clock)`; `clockLabel`, `timeRange`, `eventWhen` take a clock. Tests: the defaults; the member's own zone; a 24 hour clock for hours and spans; the 12 hour clock unchanged; the second zone's gutter on a day the clocks change.
+
+### Task 3: Reading and saving them
+
+**Done.**
+- `calendarPreferences()` (once a request) and `saveCalendarPrefs(form)` (an action: validates the week start, clock and both zones against the list the browser knows, upserts the row, revalidates `/calendar`).
+- Every Calendar read uses the member's zone and week start: the page, `calendarWeek`, search, the trash, the event pages, Find a time and `newEventWith`'s default zone. `CalendarWeek` carries the prefs, so the view draws with what it was read with.
+- Tests: a member with Los Angeles reads a 9 AM New York meeting at 6 AM in the week, search and the trash; Monday starts the week read; a saved second zone equal to the first is dropped; an unknown zone is refused.
+
+### Task 4: The settings dialog, and the views
+
+**Done.** The second zone reads the view's first day's hours: one gutter serves every day shown, so in a week whose clocks change on one side only, the days after the change are an hour off in the second column (Google's gutter does the same).
+- The gear opens "Settings": Week starts on (Sunday, Monday), Time format (1:00 PM, 13:00), Your time zone (the firm's, or one picked), Second time zone (none, or one picked). Save, Cancel. A toast says "Settings saved".
+- The clock goes through every time Calendar writes; the week start through every view; the second zone down the gutter.
+- Tests: the dialog saves and the week redraws on Monday with a 24 hour gutter; Cancel keeps what was there; the second zone's gutter reads Los Angeles beside New York; chips, card, Schedule and search on a 24 hour clock; axe on the dialog.
+
+### Task 5: 4b's questions
+
+**Done.** Calls made where the plan was silent:
+- *A single change is* a live exception or a guest's answer to one occurrence. An occurrence deleted on its own stays deleted through any change, so it isn't one. Each occurrence the person may change carries `singleChanges: { before, after }` (from `singleChangeKeys`); one they can't change carries nothing, and the dialog warns as before.
+- *Undo tells the organizer once:* by the answer to the series it puts back, or, when that goes back to unanswered (which tells no one), by the first single answer. The rest go back with `spector.quiet_answers` set for that transaction (migration `20261224004021_calendar_quiet_restores.sql`); PostgREST can't set it.
+- *"This event just changed"* comes from the unique key on a series' occurrence: the second save's exception finds the first's standing, and the whole save rolls back.
+
+- **"This and following" says that guests are asked again.** The choice dialog adds "Guests will be asked again." when the series has guests.
+- **Undo of an answer to all events notifies the organizer once,** not once for each single answer it puts back.
+- **Two changes to one occurrence at once say "This event just changed".** The second save sees the occurrence changed under it and says so, with Reload, instead of the generic error.
+- **The dialog warns about lost changes only when there are some.** "Changes to single events after this one will be lost" shows only when the series has a changed occurrence after the one chosen.
+- Tests, each failing first: one for each.
+
+Slice 5c is done when the done gate passes and the demo shows: the settings saved and the week on Monday, 24 hour, in Los Angeles with New York down the gutter; the same in Month, Schedule, search and paper; Cancel; and each of 4b's four by hand.
+
+---
+
+## Slice 5d: import and export, and 4b's last two
+
+**What it adds:** a calendar file (.ics) imported onto your calendar or a matter's, any of your calendars exported as one, and two leftovers from 4b. The records part (events on client and matter records) changes M1's record pages, so it waits for M1's answer on issue #131 and comes as its own PR.
+
+### Calls made where the blueprint is silent (Slice 5d)
+
+- *Import is Google's Import:* from your own calendar's menu ("Import events"), a dialog takes one file (chosen or dropped), shows what's in it ("12 events, 3 of them repeating") and what won't come, and puts it on My calendar or on a matter in your list. The browser reads the file for the preview; the server reads it again to import.
+- *An imported event is a meeting you organize, with no guests:* nobody is invited or told. Its title, times and zone, place, notes and CLASS:PRIVATE come; attendees, alarms and attachments don't. A time without a zone is on your clock.
+- *Each event goes through the event form's own checks.* One that fails them is named in a note and left out ("Old series: ends before it starts, so not imported."); the rest still come.
+- *A series keeps its deleted dates and its moved ones:* EXDATE becomes an occurrence deleted on its own, RECURRENCE-ID a changed one. A changed occurrence whose series isn't in the file comes as an event of its own. A rule Spector can't repeat keeps its first time, with a note.
+- *The same file twice doesn't double anything.* An imported event keeps its UID (`events.ics_uid`, unique per organizer outside the trash), and one already there is counted, not imported again. Two members who import the same invitation each get their own.
+- *Files are at most 800 KB,* under the 1 MB a server action takes, and 2,000 events.
+- *Export is in the menu of your own calendar, Deadlines and each matter's* (a colleague's shows only busy times, so it has none). It saves `<calendar name>.ics` with what that calendar shows, at any date: its newest 2,000 events and series, each series with its deleted dates and changed occurrences. Times are written on their own zone's clock (TZID), so a weekly 9 AM stays 9 AM across a change of clocks. A Spector event's UID is `<id>@spector`; an imported one keeps the file's.
+- *Export isn't audited yet.* The audit log's export line is for CRM records; a calendar's goes in when the audit log takes other kinds (open item).
+
+### Task 1: The file, pure
+
+**Done.** `@spector/core/calendar/ics.ts`: `parseIcs(text, fallbackZone)` and `toIcs(events, { name, now })`, and `icsExportable(calendar)`. Reading unfolds lines, takes quoted parameters, VALUE=DATE, UTC, TZID (IANA and Windows names), floating times, DURATION and X-WR-TIMEZONE, an end missing (15 minutes), RRULE (UNTIL as a date, WKST dropped), EXDATE lists and RECURRENCE-ID; skips cancelled events and alarms. Writing folds at 75 octets and escapes text. Tests: 8, among them a round trip and the folding.
+
+### Task 2: The database
+
+**Done.** Migration `20261224004022_calendar_ics.sql`: `events.ics_uid` (1 to 255 characters) and its unique index per organizer, outside the trash and leaving out exceptions; `busy_blocks` and `member_busy` return `attends` (the series) and `attending` (the occurrences where that differs) in place of each answer. Tests in `packages/db/test/calendar-ics.test.ts`: the UID once per organizer, a trashed one or an exception not counting, lengths refused; a private series with a maybe, a yes and a no gives only who attends, in both functions.
+
+### Task 3: Import and export on the server
+
+**Done.** `importEvents({ text, matterId })` (an action, through `importCalendarFile` in `server/calendar/ics.ts`) and `GET /api/calendar/export?calendar=` (through `exportCalendar`), each read with the person's own access. Tests in `calendar-ics.test.ts`: a file's one-off, series with a deleted and a moved date, private day and refused series; the same file again finds all three and tells nobody; onto a matter you can open, never one you can't; a file that isn't one; your calendar exported and read back the same; a matter's for someone who can open it, nothing of a walled one, a colleague's or a made-up one.
+
+### Task 4: The dialog and the menus
+
+**Done.** `ImportDialog` and `downloadCalendar` in `components/calendar/import-dialog.tsx`; Import events and Export in the calendar list's menus. A toast says "Imported 12 events. 3 were already there." An export that fails says so in a toast instead of saving an error as a file. Tests: which menus offer which; the preview, its notes, and Import onto your calendar; a file that isn't one, and a refusal kept in the dialog; Export saving the named file, and its failure.
+
+### Task 5: 4b's last two
+
+**Done.**
+- **A series opens without `?at=` when its first occurrence is in the trash:** on its first occurrence that isn't (`firstLiveKey` in `server/calendar/event.ts`), or on the change standing for it.
+- **`busy_blocks` and `member_busy` return only whether someone attends** (Task 2). A colleague shown a private series as Busy learns nothing of how anyone answered it.
+
+Slice 5d is done when the done gate passes and the demo shows: a file previewed and imported, the same file again counted as already there, an import onto a matter, and an export of your calendar and a matter's opened in another calendar.
+
+---
+
+## Slice 6: acceptance
+
+**What it adds:** colleagues' changes without a reload, Duplicate and a description in quick create from the review against Google Calendar, the spring-forward fix 2's review left, and the done-when list as tests.
+
+### Calls made where the blueprint is silent (Slice 6)
+
+- *Live updates poll, as Notifications does.* An open calendar asks `/api/calendar/version` every 20 seconds, and at once when its tab comes back, and reads the view again when the stamp changes. A tab out of sight doesn't ask. Push (a socket or Supabase Realtime) is a go-live item: polling needs nothing new to run locally or on Vercel.
+- *The stamp covers the whole firm's events, guests and answers* (`calendar_version`, security definer), and the person's own tasks. A colleague's private event moving changes the Busy others see, so it counts. The stamp is a hash and says nothing of what changed.
+- *A refresh waits for the person:* not over a drag (`data-calendar-hold` on the grid), a draft in quick create, or a change being saved. The change is read once they're done, or at the next ask.
+- *Duplicate is on the card of any event the person can read, but not a deadline,* which is counted from a trigger. It opens the editor on a copy that's theirs (`/calendar/event/new?copy=`): every field and the rule, the guests asked afresh, the original organizer among them when it wasn't theirs. Nothing is saved until Save.
+- *Quick create takes a description,* as Google's does; More options carries it to the editor.
+- *The review is against Google Calendar's interface as it is documented,* not a live account: Spector's week view, card and quick create were read item by item against Google's. What's "Small" is what a lawyer would miss in a day's use and costs a few hours; the rest is listed as Later with its reason.
+
+### Task 1: Live updates
+
+**Done.** Migration `20261224004023_calendar_version.sql` (`calendar_version(ws)`; null outside the firm). `GET /api/calendar/version` (`server/calendar/version.ts`) and `useLiveCalendar(busy)` in `components/calendar/live.ts`, used by the grid's frame. Tests: db `calendar-version.test.ts` (a colleague's private event, its move, a guest, an answer and a note each change it; nothing new, nothing changed; another firm gets null); `live.test.tsx` (reads again on a change and only then; waits while busy and reads after; waits out a drag; a hidden tab doesn't ask).
+
+### Task 2: The shortcut sheet
+
+**Already done** (Slices 2 and 5a): the sheet's Calendar and Calendar search groups list every key the calendar answers (`T`, `J`/`→`, `K`/`←`, `D`, `W`, `M`, `Y`, `A`, `X`, `/`, `C`, `E`, `Delete`, `Esc`), checked against the key handler for this slice.
+
+### Task 3: The review against Google Calendar
+
+**Done.** Small items built: **Duplicate** on the card, and a **description** in quick create.
+
+| Where | Google Calendar | Spector | Size |
+|---|---|---|---|
+| Week view | Today, previous and next, the range, views, search, settings | The same, plus Print | Same |
+| Week view | Create, mini month, "Meet with", calendars with colours | The same, plus matters' calendars | Same |
+| Week view | All-day row, hours, now line, working hours, second zone, drag to create, move and resize | The same | Same |
+| Week view | Declined events struck through; invitations outlined | The same | Same |
+| Week view | Show weekends, Show declined events (view menu) | Not built | Later: a preference each |
+| Week view | Week numbers | Not built | Later: a preference |
+| Week view | Dragging an all-day event | The editor moves it (Slice 2's call) | Later |
+| Event card | Title, time, repeat, place, Join, guests with their answers and counts, description, Going? with a note | The same, plus the matter, client and a hearing's or deposition's details | Same |
+| Event card | Edit, Delete, Close | The same | Same |
+| Event card | Duplicate (Options) | **Built** | Small |
+| Event card | Email guests, Print one event, Propose a new time, event notifications | Not built | Later: email and notifications are go-live; a view prints |
+| Quick create | Title, when, guests, place, More options, Save | The same, plus the matter | Same |
+| Quick create | Description | **Built** | Small |
+| Quick create | Changing the time in the popover | More options | Later |
+| Quick create | Meet link, Task and Appointment schedule tabs, notification | Not built | Later: Meet is go-live; tasks are Clients'; booking pages are Phase 3's |
+
+### Task 4: The done-when list as tests
+
+**Done.** `e2e/local-calendar-done.spec.ts`:
+- create from a slot, move, resize, edit, delete and Undo by mouse;
+- the same by keyboard: `c`, the card's `e`, the editor's fields, `Delete` and `z`;
+- a walled colleague's event is Busy to Priya, with nothing of what it is;
+- axe on Day, 4 days, Month, Year, Schedule, search, Trash, a new event and paper (the week is checked in `local-calendar.spec.ts`).
+
+What the tests turned up, fixed here:
+- Month's chips were 20px tall, 2px apart (axe: target-size). They're 22px now, the all-day row's height, so each target has room around it.
+- The 1st of a month showed "Dec 1" but was named "Tuesday, December 1" (axe: label-content-name-mismatch). It's named "Tuesday, Dec 1".
+- The import and working hours dialogs were both keyed by counters that start at 0, so React saw duplicate keys (fixed in 5d too).
+
+A new firm's empty week is a server test (`calendar.test.ts`: no events, no busy times, its own three calendars), since local mode has one seeded firm. Reminders at 7, 3 and 1 days are Slice 3's db and server tests.
+
+### Task 5: 2's minor
+
+**Done.** A click in the hour the clocks skip (2 AM on the spring-forward day) made an event with no length. `timedAt` now keeps its length from the hour after. Test in `edit.test.ts`.
+
+Slice 6 is done when the done gate passes and the demo shows: a change in one window appearing in another within 20 seconds, Duplicate, a description from quick create, and the e2e specs passing.
+
+## Slice 7: Confirmed deadlines (7a and 7b built)
+
+**Source:** master reference pages 29 (W08, "Review an amended scheduling order") and 77 (R18, "Require independent deadline confirmation"), and PLAN.md §0: "A calculated deadline is never shown as confirmed until an attorney verifies it." Today a deadline counted from a trigger shows its date as fact. This slice keeps the counting and adds a second person's check.
+
+**Not in this slice:** AI extraction of dates from an order (the gateway's), Google Calendar sync and Zoom (go-live), court holidays and court days (the rules engine, Phase 6), and linking the order's passage (Track D's records store; until then the order is named in words).
+
+**What it adds:**
+- **7a. Pending verification and confirmation.** Critical calculated dates, a confirmation bound to the exact inputs, and what happens when they change.
+- **7b. An amended scheduling order.** Old date against new, by hand, approved as one group, with history kept.
+
+### Calls made where the blueprint is silent (Slice 7)
+
+- *A deadline is critical when it is counted from a trigger,* and when someone ticks Critical in the editor (a typed date can be critical too). A counted one can't be unticked. Only critical deadlines need confirming.
+- *A critical deadline starts as "Pending verification"* (amber, the Defense standard's Needs review colour), on the card, the chip, Schedule, search results and paper. The card shows what it rests on: the trigger and where it came from, the jurisdiction, the rule, the count, the counting assumptions ("Calendar days. A last day on a weekend moves to the next weekday. Court holidays aren't counted in: check them."), and who is responsible.
+- *The inputs* are the trigger's name, date and source, the jurisdiction, the rule, the count and the due date. Their canonical form and its hash (`inputs_hash`) are what a confirmation is bound to.
+- *Who confirms:* a member whose role is owner, admin or attorney, who can read the deadline, and who isn't its preparer. The preparer is whoever last changed an input (or created it). The database refuses anyone else, so a staff member's direct call fails as well as the button.
+- *Confirming means entering the date independently, with its basis,* not ticking a box. A matching date confirms it. A different date records a disagreement: the deadline stays pending, says "Dates disagree", and notifies the responsible and backup attorneys and the matter's lead.
+- *A confirmation names the inputs it saw.* `confirm_deadline` takes the hash the screen showed and refuses one that no longer matches. A stale card, or an acknowledged reminder, can't confirm a changed date.
+- *Changed inputs undo the confirmation.* The deadline goes back to pending and shows both dates: "Confirmed Dec 11 by R. Lee. Now Dec 14 (trigger moved): not yet confirmed." The old review row stays.
+- *Reminders stay on while a date is pending,* at the same stages, and say "not yet confirmed". A deadline with no one who may confirm it stays visibly pending and says why.
+- *An amended scheduling order is entered by hand* from the matter's deadlines: the order's name and date, the order it amends, and for each event or deadline on the matter its old date and a new one (or "unchanged"), plus any new rows. A superseding order and an additional one are told apart.
+- *An organizer approves the edits as one group:* someone who may change every event in it (its organizer, or a deadline's responsible or backup attorney). It applies in one transaction or not at all. If any listed event changed after the group was prepared, the group stays pending and says which. A rejected group changes nothing, and the old reminders keep running until a group is applied.
+- *History is kept.* Each applied group, its rows and their old dates stay readable on the matter. A moved critical deadline goes back to pending, because its inputs changed.
+
+### 7a: Pending verification and confirmation (built)
+
+**Calls made while building it:**
+- *The database alone computes the inputs' hash.* `private.deadline_inputs(e)` gives what a deadline rests on, as jsonb; the hash is the md5 of its text. The screen gets the hash with the review and sends it back. Because nothing else computes it, there's no second canonical form to keep in step, so the core has no `inputsHash`.
+- *`public.deadline_review(e)`* gives the whole review in one call, for the week, the card, search and notifications: the state, the hash, the inputs now, the newest matching review on any inputs, the newest review when it differed, and how many members may confirm it. It's the plan's `deadline_status` plus what the card needs to show both dates.
+- *The newest review of the current inputs decides the state.* A later matching date confirms a deadline that was disputed, and a later different date disputes one that was confirmed.
+- *The preparer is stamped by a trigger, never taken from the request.* It's whoever creates the deadline, changes an input, or ticks it critical. The seed's deadlines and those written before this migration count their organizer as the preparer. The trigger runs only for rows that are or were deadlines, or that carry a deadline's fields, so a firm's meetings don't pay for it.
+- *A disagreement is a notice of its own kind* (`deadline_review`), from the attorney who entered the date, to the responsible and backup attorneys and the matter's lead. Confirmations and disagreements are both audited (`event.deadline_confirmed`, `event.deadline_disputed`).
+- *The Confirm date form never shows the date it checks against.* The attorney counts it from the trigger and the rule. The card above it shows the date, as it always has, so the check is honest only if the attorney uses the form as asked. That's the most a screen can do.
+
+**Tasks:**
+1. **Database.** Done: `20261224004024_calendar_deadline_reviews.sql`, tested in `packages/db/test/calendar-deadline-reviews.test.ts` (6 tests):
+   - who may confirm: not staff, not the preparer, not someone who can't read the deadline;
+   - a stale hash and a deadline that isn't critical are refused;
+   - matching dates confirm, a different date disputes and notifies;
+   - changed inputs go back to pending and keep what was confirmed;
+   - reviews can't be written or changed directly.
+2. **Pure.** Done: `@spector/core/calendar/confirmation.ts` has `countingAssumptions`, `changedInputs`, `reviewSentence` and `REVIEW_LABEL` (5 tests).
+3. **Server.** Done:
+   - the `confirmDeadline` action;
+   - `DeadlineInfo` gains `critical`, `jurisdiction`, `triggerSource` and `review`, with `mayConfirm` worked out for the person looking;
+   - search results carry the state.
+4. **UI.** Done:
+   - the card's verification panel and Confirm date form (`deadline-review.tsx`), and the card's source and jurisdiction rows;
+   - a mark on chips and week blocks, the words in Schedule, search and paper;
+   - the editor's Critical, Jurisdiction and Trigger source fields.
+5. **Notifications.** Done: the disagreement notice, and a reminder for a pending date ends ", not yet confirmed".
+
+**Tests:**
+- web: card, views, editor, notifications and a server test of `confirmDeadline` against the database;
+- e2e: `e2e/local-calendar-confirm.spec.ts`, where Dana disputes the seeded counted deadline and then confirms it.
+
+### 7b: An amended scheduling order (built)
+
+**Calls made while building it:**
+- *An order lives on its matter.* "Amended orders" is on a matter calendar's menu and opens `/calendar/orders?matter=<id>`: the orders waiting for approval, then the history. "Prepare changes from an order" opens the form at `/calendar/orders/new`.
+- *Anyone who can see the matter prepares an order,* a paralegal included. Only someone who may change every event in it approves it (its organizer, or a deadline's responsible or backup attorney). Whoever prepared it, or anyone who may approve it, can reject it with an optional reason. There is no preparer-can't-approve rule here as there is for confirming a date: the check is on each moved critical deadline, which goes back to pending.
+- *The form lists the matter's one-off events and deadlines from 30 days back,* each with its day and a New date box. A row left blank, or set to its own day, isn't a change. Repeating events and series are refused ("…repeats: change it on the calendar."), so an order never splits a series. New deadlines are a title and a due day. They're created all-day on the firm's clock, organized by and the responsibility of whoever approves the order.
+- *"Changed since it was prepared" is decided by the whole row.* Each row keeps the md5 of its event's row as it was when prepared (`seen`). Any later edit, deletion included, flags the row and stops approval (40001, naming the row as the order lists it). Comparing `updated_at` would miss a change made in the same transaction. The page disables Approve and says to prepare the order again.
+- *A timed event moves by whole days in its own zone,* so its local time stays put across a daylight saving change. An all-day event moves its start and end dates together.
+- *A moved counted deadline stops counting from its trigger.* Slice 3's trigger already clears the count when the day moves with the trigger unchanged. It stays critical, and because its inputs changed it goes back to Pending verification, with the approver as its preparer. So a second attorney has to check it.
+- *One rule for who may change an event,* `private.may_change_event`, used by the database's checks and by the page's read. It is always true or false: an earlier form returned null for a deadline with no backup, and `not null` let a refused event through. The database test covers that case.
+- *Applied and rejected orders stay readable,* with who decided, when and why, and each row's old and new day. Both are audited (`event.schedule_change_applied`, `event.schedule_change_rejected`). Nothing notifies anyone about a waiting order yet (see OPEN-ITEMS).
+
+**Tasks:**
+1. **Database.** Done: `20261224004025_calendar_schedule_changes.sql` (`schedule_changes`, `schedule_change_rows`, RLS through the matter, select only). Writes go through `prepare_schedule_change`, `apply_schedule_change` and `reject_schedule_change`. Tested in `packages/db/test/calendar-schedule-changes.test.ts` (5 tests).
+2. **Server.** Done: `server/calendar/orders.ts` (`matterOrders`: the movable events, and the orders with `changed`, `mayChange`, `mayApply` and `mayReject` for the person looking). The actions are in `calendar/orders/actions.ts`.
+3. **UI.** Done:
+   - `components/calendar/amended-orders.tsx`: the list (old → new with the shift, New deadline, Changed since it was prepared, You can't change this, Approve N changes, Reject with a reason, history) and the form;
+   - the pages `calendar/orders` and `calendar/orders/new`;
+   - the matter menu's "Amended orders".
+
+**Tests:**
+- web: the component (8), the matter menu, and a server test of the actions against the database (`calendar/orders/orders.test.ts`);
+- e2e: `e2e/local-calendar-orders.spec.ts`. Priya prepares an order on the dispute and can't approve it. Dana approves it, and the hearing and the new deadline are on their days.
+
+**Acceptance (from the source):**
+- Move one hearing and the preparation deadline that depends on it, and keep a second hearing unchanged. After the approvals, each dated task appears once and the old dates are in history.
+- A missing service trigger, a holiday with no approved rule, and an organizer's edit at the same time each stay pending with a reason. A rejected update leaves the old reminders running.
+- Change a trigger across a weekend next to a holiday that isn't counted in: the assumptions are shown and a new check is required. A staff member's direct call fails. An acknowledged reminder can't confirm a changed date.
+- Release gate: an attorney independently confirms each critical date; the organizer approves the edits; a disagreement makes a review item for the lead and the backup; the task list shows each confirmed date once.
 
 ## Done when (from the blueprint)
 
-- [ ] A new firm opens Calendar on an empty week grid.
-- [ ] Creating, moving, resizing, editing and deleting an event all work by mouse and by keyboard.
-- [ ] A deadline reminds both the responsible and the backup attorney at 7, 3 and 1 days.
-- [ ] A walled colleague sees Busy.
-- [ ] A side-by-side review against Google Calendar's week view, event card and quick create finds nothing missing from the Small list.
-- [ ] axe reports no violations.
+- [x] A new firm opens Calendar on an empty week grid. (`calendar.test.ts`)
+- [x] Creating, moving, resizing, editing and deleting an event all work by mouse and by keyboard. (`local-calendar-done.spec.ts`)
+- [x] A deadline reminds both the responsible and the backup attorney at 7, 3 and 1 days. (Slice 3's db and server tests)
+- [x] A walled colleague sees Busy. (`local-calendar-done.spec.ts`)
+- [x] A side-by-side review against Google Calendar's week view, event card and quick create finds nothing missing from the Small list. (Slice 6, Task 3)
+- [x] axe reports no violations. (`local-calendar-done.spec.ts`, `local-calendar.spec.ts`)
 - [ ] (Waits for the gateway) A synthetic scheduling order, uploaded, has its dates listed, each with its sentence, and only the approved rows become deadlines.

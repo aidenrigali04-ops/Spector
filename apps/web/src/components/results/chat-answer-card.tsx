@@ -16,11 +16,13 @@ import {
   recordSpanLabel,
   TEXT_NOT_CHECKED_COPY,
   type AnswerField,
-  type CheckResult,
   type ChatAnswer,
   type GeneralAnswer,
+  decideEvidence,
   type QuoteResult,
   type SourceRef,
+  type SupportDecision,
+  type SupportReason,
 } from "@spector/core";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
@@ -60,32 +62,35 @@ const QUOTE_LINE: Record<QuoteResult, string> = {
 };
 const QUOTE_UNCHECKED_LINE = "Quote couldn't be checked";
 
-const QUOTE_STATUS: Record<QuoteResult, ResultStatus> = {
-  exact: { kind: "verified", word: "Verified" },
-  exact_with_alterations: { kind: "verified", word: "Verified" },
-  mismatch: { kind: "mismatch", word: "Mismatch" },
-  not_found: { kind: "not_found", word: "Not found" },
-};
-
-/** What the support review found for a record quote: pass is Verified, warn or uncertain needs a look, fail is a finding. */
-const SUPPORT_STATUS: Record<CheckResult["outcome"], ResultStatus> = {
-  pass: { kind: "verified", word: "Verified" },
-  warn: { kind: "review", word: "Needs review" },
-  uncertain: { kind: "review", word: "Needs review" },
-  fail: { kind: "mismatch", word: "Mismatch" },
-  not_applicable: { kind: "unchecked", word: "Unchecked" },
-  out_of_coverage: { kind: "unchecked", word: "Unchecked" },
-};
+/**
+ * The card's badge for a decision from `decideSupport`, in the words the card has always used: a failed quote or
+ * case reads Mismatch or Not found, a check that doesn't apply reads Unchecked, and a check that hasn't arrived
+ * reads Checking or Not finished.
+ */
+export function supportBadge(d: SupportDecision): ResultStatus {
+  const has = (r: SupportReason) => d.reasons.includes(r);
+  switch (d.status) {
+    case "verified":
+      return { kind: "verified", word: "Verified" };
+    case "needs_review":
+      return { kind: "review", word: "Needs review" };
+    case "fails":
+      return has("quote_not_found") || has("case_not_found") ? { kind: "not_found", word: "Not found" } : { kind: "mismatch", word: "Mismatch" };
+    case "unverified":
+      if (has("check_pending")) return { kind: "pending", word: PENDING_WORD };
+      if (has("check_unfinished")) return { kind: "unfinished", word: UNFINISHED_WORD };
+      return { kind: "unchecked", word: "Unchecked" };
+  }
+}
 
 /**
- * A record quote's status: Checking while the answer streams, then what the support review found. A quote with no
- * review (it didn't finish, or the answer predates it) is Needs review, as in the Defense Report: code placed it on
- * its page word for word, but nothing checked that it supports the point.
+ * A record quote's status: Checking while the answer streams, then what the support review found, decided as in
+ * the Defense Report. A quote with no review (it didn't finish, or the answer predates it) is Needs review: code
+ * placed it on its page word for word, but nothing checked that it supports the point.
  */
 export function recordSupportStatus(state: SourceState | undefined, final: boolean): ResultStatus {
-  if (state?.support) return SUPPORT_STATUS[state.support.outcome];
-  if (state || final) return { kind: "review", word: "Needs review" };
-  return { kind: "pending", word: PENDING_WORD };
+  if (!state && !final) return { kind: "pending", word: PENDING_WORD };
+  return supportBadge(decideEvidence({ kind: "record", placed: true, support: state?.support }));
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -102,12 +107,9 @@ function sourceStatus(
   state: SourceState | undefined,
   final: boolean,
 ): ResultStatus {
-  if (state) {
-    if (source.kind === "case" && state.citation) return resultStatus(state.citation, true);
-    if (source.kind === "document")
-      return state.quote ? QUOTE_STATUS[state.quote] : { kind: "unchecked", word: "Unchecked" };
-    return { kind: "unchecked", word: "Unchecked" };
-  }
+  if (state && source.kind === "case" && state.citation) return resultStatus(state.citation, true);
+  if (source.kind === "document") return supportBadge(decideEvidence({ kind: "quote", result: state ? state.quote : undefined, final }));
+  if (state) return { kind: "unchecked", word: "Unchecked" };
   return final
     ? { kind: "unfinished", word: UNFINISHED_WORD }
     : { kind: "pending", word: PENDING_WORD };

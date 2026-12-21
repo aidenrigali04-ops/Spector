@@ -2,14 +2,22 @@
 
 This is for whoever picks up the document editor next. It covers the unfinished footnotes on this branch, the table of contents after it, and the small issues put off along the way. The spec is [m4-docs.md](m4-docs.md), "Slice 3: Legal formatting", Tasks 16 and 17. Where this file and the spec disagree, the spec wins.
 
-**Don't merge this branch as it is.** Nothing draws a footnote's text yet, and no menu or shortcut adds one.
+**Steps 4 to 7 are done (2026-12-21, the `docs/footnotes-draw` pull request).** Footnotes are drawn at the foot of their pages, edited in place, put in by Insert > Footnote and ⌘⌥F, and measured. What's left from them is in [OPEN-ITEMS.md](../OPEN-ITEMS.md), "From Docs footnotes, steps 4 to 7". The table of contents is next.
 
 ## Where Docs stands
 
 - **On main:** Slices 1 and 2, and from Slice 3 legal numbering, paragraph styles, tables, real pages, headers, footers and page numbers.
-- **Draft PR #109:** the guard that stops a tab on an older build from saving over formatting it doesn't know. It isn't ready: its description lists what to fix. Finish and merge it first. This branch is built on top of it, so rebase this one afterwards.
-- **This branch:** footnotes, steps 1 to 3 of 7 done and step 4 half done.
+- **PR #109** (merged): the guard that stops a tab on an older build from saving over formatting it doesn't know. Its fix list is done in the `docs/keptcopy-conflict` PR.
+- **Footnotes:** done, steps 1 to 7 (#110, then `docs/footnotes-draw`).
 - **Not started:** the table of contents, spelling with the firm's words, images, the small issues below, then Slices 4 to 9.
+
+**How steps 4 to 7 were built**
+
+- `footnotes.tsx` draws each page's notes from the layout's pages, read as parts (a note, its number, which lines) and never as places, so typing elsewhere draws nothing again. Pageless and a narrow window list them after the text; on pages that list is there for screen readers and for printing.
+- `footnote-editor.ts` (`NoteDesk`) is the note's own editor: made and focused in the same task as the key or click, placed over the drawn note once it's drawn, its changes put into the footnote node as the one smallest replace (a diff), marked `FROM_NOTE`. An undo there comes back as a diff too. `extensions/note-schema.ts` is its schema: one paragraph, Enter a line break.
+- The header's way to send commands to what's edited in place is now general: `DocUi.nestedEditor()`, `nestedOnly(tr)` and `leaveNested()` serve a header, a footer or a note, and `openNote(pos)` opens one.
+- A reference's click had never worked: `posAtDOM` on it gives a place inside the note. `referenceAt` now tries the place before.
+- `longAgreement(pages, seed, { footnotes })` has a footnote on each page's opening paragraph, one in seven a long one; the text is the same without.
 
 ## What's on this branch
 
@@ -55,7 +63,7 @@ If notes that run on make the layout unstable after a serious try, fall back to 
 
 **Tests it still needs:** insert by keyboard; a note added before another renumbers both; deleting the reference removes the note and one undo restores both; reload; Pageless; copying into another document; undo in a note after typing in the text; axe.
 
-**Decide before it ships:** printing. A printed page would show reference numbers with no notes, because printing is Slice 7.
+**Decided:** printing lists the notes after the text, as endnotes, until Slice 7 prints the pages as they're drawn.
 
 ## Calls made
 

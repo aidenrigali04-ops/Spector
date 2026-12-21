@@ -44,6 +44,7 @@ const anEvent = (extra: Partial<FoundEvent> = {}): FoundEvent => ({
   repeats: null,
   done: false,
   private: false,
+  review: null,
   ...extra,
 });
 const found = (upcoming: FoundEvent[] = [], past: FoundEvent[] = [], more = { upcoming: false, past: false }): FoundEvents => ({ upcoming, past, more });
@@ -336,7 +337,8 @@ describe("what a result says", () => {
 
   it("an occurrence changed on its own opens as its own event", async () => {
     const row = await show(anEvent({ id: "changed", seriesId: "s1", occurrence: "2026-12-15T15:00:00.000Z" }));
-    expect(row.getAttribute("href")).toBe("/calendar?event=changed");
+    // Today's date is named too: a tab left open overnight would otherwise open on its old today.
+    expect(row.getAttribute("href")).toBe("/calendar?date=2026-12-16&event=changed");
   });
 });
 
@@ -350,6 +352,14 @@ describe("the filters", () => {
     await type("motion");
     await wait(250);
     expect(asked[2]!.search).toEqual({ q: "motion", calendar: null, kind: null, from: "2027-01-01", to: "2027-01-31" });
+  });
+
+  it("swap a From after To, in the fields too", async () => {
+    await render();
+    await act(async () => setValue(labelled("To") as HTMLInputElement, "2027-01-01"));
+    await act(async () => setValue(labelled("From") as HTMLInputElement, "2027-01-31"));
+    expect(asked.at(-1)!.search).toMatchObject({ from: "2027-01-01", to: "2027-01-31" });
+    expect([(labelled("From") as HTMLInputElement).value, (labelled("To") as HTMLInputElement).value]).toEqual(["2027-01-01", "2027-01-31"]);
   });
 
   it("offer each kind, and yours, each colleague's and each matter you added", async () => {

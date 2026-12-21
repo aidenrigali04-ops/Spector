@@ -10,6 +10,7 @@ import {
   type EventSearch,
 } from "@spector/core";
 import { asViewer, rows } from "@/server/sql";
+import { calendarPrefsOn } from "./preferences";
 import { exceptionKeys, seriesOf } from "./series";
 import type { Named } from "./week";
 
@@ -43,6 +44,8 @@ export interface FoundEvent {
   /** A deadline marked done. */
   done: boolean;
   private: boolean;
+  /** An open critical deadline not yet confirmed (Slice 7a); null otherwise. */
+  review: "pending" | "disagree" | null;
 }
 
 export interface FoundEvents {
@@ -84,7 +87,8 @@ export async function searchEvents(search: EventSearch): Promise<FoundEvents> {
   return asViewer(async (q, viewer) => {
     if (!isSearching(search)) return { upcoming: [], past: [], more: { upcoming: false, past: false } };
     const now = new Date();
-    const timeZone = viewer.firm.timezone;
+    // Days are the person's, on their own zone (the firm's until they pick one).
+    const { timeZone } = await calendarPrefsOn(q, viewer);
     const today = zonedParts(now, timeZone).date;
     const from = search.from && rangeFor([search.from], timeZone).from;
     const to = search.to && rangeFor([search.to], timeZone).to;
@@ -132,6 +136,7 @@ export async function searchEvents(search: EventSearch): Promise<FoundEvents> {
          select e.id, e.kind::text as kind, e.title, e.all_day as "allDay", e.starts_at as "startsAt", e.ends_at as "endsAt",
            e.start_date as "startDate", e.end_date as "endDate", e.time_zone as "timeZone", e.location, e.recurrence,
            e.series_id as "seriesId", e.occurrence, e.done_at is not null as done, e.visibility = 'private' as private,
+           case when e.kind = 'deadline' and e.critical and e.done_at is null then nullif(public.deadline_review(e) ->> 'state', 'confirmed') end as review,
            e.organizer_id as "organizerId", coalesce(nullif(o.display_name, ''), o.email, 'Former member') as "organizerName",
            case when c.id is null then null else jsonb_build_object('id', c.id, 'name', c.name) end as client,
            case when m.id is null then null else jsonb_build_object('id', m.id, 'name', m.name) end as matter,
@@ -201,5 +206,6 @@ function found(r: Row): FoundEvent {
     repeats: null,
     done: r.done,
     private: r.private,
+    review: r.review,
   };
 }

@@ -144,7 +144,7 @@ export function SignedCopy({ copy, timeZone, recipient = false }: { copy: CopyDa
                   {done?.ip ? (
                     <p className="text-xs text-muted">
                       From IP {done.ip}
-                      {done.user_agent ? <span className="block truncate text-faint">{done.user_agent}</span> : null}
+                      {done.user_agent ? <span className="block truncate text-muted">{done.user_agent}</span> : null}
                     </p>
                   ) : null}
                   {r.decline_reason ? <p className="mt-1 text-xs text-ink-2">Declined: “{r.decline_reason}”</p> : null}
@@ -178,7 +178,7 @@ export function SignedCopy({ copy, timeZone, recipient = false }: { copy: CopyDa
           ))}
         </ol>
 
-        <p className="mt-6 text-[11px] text-faint">
+        <p className="mt-6 text-[11px] text-muted">
           Times are in {timeZone}. Each signer consented to sign electronically before signing. Made by Spector for {firm}.
         </p>
       </section>

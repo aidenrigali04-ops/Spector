@@ -1,6 +1,5 @@
 import "server-only";
 import {
-  CALENDAR_WEEK_START,
   calendarGroup,
   defaultCalendarColor,
   defaultHours,
@@ -13,14 +12,18 @@ import {
   type CalendarColor,
   type CalendarGroup,
   type CalendarId,
+  type CalendarPrefs,
   type CalendarView,
+  type DeadlineInputs,
   type GuestResponse,
+  type ReviewState,
   type WorkingHours,
 } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
-import { busyOccurrences, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf } from "./series";
+import { calendarPrefsOn } from "./preferences";
+import { busyOccurrences, changesAround, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf, singleChangeKeys, type SingleChanges } from "./series";
 
 /*
  * The days on screen as the calendar page shows them (a week, or any other view's), read as the signed-in person: row-level security decides which events
@@ -49,12 +52,51 @@ export interface DeadlineInfo {
   /** Calendar days from the trigger, when it was counted. */
   countDays: number | null;
   done: { at: string; by: Named } | null;
+  /** Slice 7a: counted from a trigger, or ticked; only a critical deadline is confirmed. */
+  critical: boolean;
+  jurisdiction: string | null;
+  /** Where the trigger came from: "Proof of service, Dkt. 4". */
+  triggerSource: string | null;
+  /** A critical deadline's review; null for any other. */
+  review: DeadlineReview | null;
 }
+
+/** A critical deadline's second check (Slice 7a), as public.deadline_review gives it, with names. */
+export interface DeadlineReview {
+  state: ReviewState;
+  /** What confirmDeadline must be given back: the inputs this screen shows. */
+  hash: string;
+  inputs: DeadlineInputs;
+  preparedBy: Named | null;
+  /** The newest review that matched, on any inputs. */
+  confirmed: { date: string; by: Named | null; at: string; basis: string; inputs: DeadlineInputs } | null;
+  /** The newest review, when its date differed. */
+  disagreed: { date: string; by: Named | null; at: string; basis: string } | null;
+  /** How many members may confirm it. */
+  confirmers: number;
+  /** Whether the person looking may: an owner, admin or attorney who didn't prepare it. */
+  mayConfirm: boolean;
+}
+
+interface ReviewColumn {
+  state: ReviewState;
+  hash: string;
+  inputs: DeadlineInputs;
+  preparedBy: string | null;
+  confirmed: { date: string; by: string | null; at: string; basis: string; inputs: DeadlineInputs } | null;
+  disagreed: { date: string; by: string | null; at: string; basis: string } | null;
+  confirmers: number;
+}
+
+/** Who may confirm a deadline someone else prepared. */
+export const CONFIRMING_ROLES: readonly string[] = ["owner", "admin", "attorney"];
 
 /** The columns `deadlineOf` reads, from events `e`. */
 export const DEADLINE_COLUMNS = `e.responsible_id as "responsibleId", e.backup_id as "backupId", e.rule, e.trigger_event as "triggerEvent",
   to_char(e.trigger_date, 'YYYY-MM-DD') as "triggerDate", e.count_days as "countDays",
-  to_char(e.done_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "doneAt", e.done_by as "doneBy"`;
+  to_char(e.done_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "doneAt", e.done_by as "doneBy",
+  e.critical, e.jurisdiction, e.trigger_source as "triggerSource",
+  case when e.kind = 'deadline' and e.critical then public.deadline_review(e) end as review`;
 
 export interface DeadlineColumns {
   responsibleId: string | null;
@@ -65,12 +107,38 @@ export interface DeadlineColumns {
   countDays: number | null;
   doneAt: string | null;
   doneBy: string | null;
+  critical: boolean;
+  jurisdiction: string | null;
+  triggerSource: string | null;
+  review: ReviewColumn | null;
 }
 
-/** A deadline's fields from its columns, with names from `nameOf`; null for every other kind. */
-export function deadlineOf(kind: string, c: DeadlineColumns, nameOf: (id: string) => string): DeadlineInfo | null {
+/** The deadline columns of a row, apart from the rest of it. */
+export function splitDeadline<T extends DeadlineColumns>(r: T): [DeadlineColumns, Omit<T, keyof DeadlineColumns>] {
+  const { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, critical, jurisdiction, triggerSource, review, ...rest } = r;
+  return [{ responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, critical, jurisdiction, triggerSource, review }, rest];
+}
+
+/**
+ * A deadline's fields from its columns, with names from `nameOf`; null for every other kind. `viewer`, when given,
+ * says whether they may confirm it.
+ */
+export function deadlineOf(kind: string, c: DeadlineColumns, nameOf: (id: string) => string, viewer?: { id: string; role: string }): DeadlineInfo | null {
   if (kind !== "deadline" || !c.responsibleId) return null;
   const named = (id: string): Named => ({ id, name: nameOf(id) });
+  const r = c.review;
+  const review: DeadlineReview | null = r
+    ? {
+        state: r.state,
+        hash: r.hash,
+        inputs: r.inputs,
+        preparedBy: r.preparedBy ? named(r.preparedBy) : null,
+        confirmed: r.confirmed ? { ...r.confirmed, by: r.confirmed.by ? named(r.confirmed.by) : null } : null,
+        disagreed: r.disagreed ? { ...r.disagreed, by: r.disagreed.by ? named(r.disagreed.by) : null } : null,
+        confirmers: r.confirmers,
+        mayConfirm: viewer !== undefined && CONFIRMING_ROLES.includes(viewer.role) && r.preparedBy !== viewer.id,
+      }
+    : null;
   return {
     responsible: named(c.responsibleId),
     backup: c.backupId ? named(c.backupId) : null,
@@ -79,6 +147,10 @@ export function deadlineOf(kind: string, c: DeadlineColumns, nameOf: (id: string
     triggerDate: c.triggerDate,
     countDays: c.countDays,
     done: c.doneAt && c.doneBy ? { at: c.doneAt, by: named(c.doneBy) } : null,
+    critical: c.critical,
+    jurisdiction: c.jurisdiction,
+    triggerSource: c.triggerSource,
+    review,
   };
 }
 
@@ -170,6 +242,8 @@ export interface WeekEvent {
   repeat: string | null;
   /** Whether it's the series' first occurrence, where "this and following" is every one. */
   firstOccurrence: boolean;
+  /** For an occurrence the person may change: whether others in its series were changed on their own, before it and after. */
+  singleChanges?: SingleChanges;
   /** The event the address names: on screen even when its calendar is hidden. */
   named?: true;
 }
@@ -206,17 +280,23 @@ export interface CalendarWeek {
   /** The day asked for. */
   date: string;
   days: string[];
-  /** The instants the days cover in the firm's zone. */
+  /** The instants the days cover in the person's zone. */
   range: { from: string; to: string };
+  /** The person's zone (their own, or the firm's): the days were read on it. */
   timeZone: string;
   now: string;
-  /** The firm's today. */
+  /** The person's today. */
   today: string;
+  /** What the days were read with (week start, zone) and the clock and second zone they're drawn with. */
+  prefs: CalendarPrefs;
   events: WeekEvent[];
   busy: BusyBlock[];
   tasks: WeekTask[];
-  /** Whether there were more events than it reads (MAX_EVENTS), so some aren't here. */
-  cut: boolean;
+  /**
+   * What there was more of than it reads, so some aren't here: events (MAX_EVENTS), tasks (MAX_TASKS) or colleagues'
+   * busy times (MAX_BUSY), the first of them that ran over; false when nothing is missing.
+   */
+  cut: Cut;
   calendars: CalendarEntry[];
   /** The person's working hours. */
   hours: WorkingHours;
@@ -285,8 +365,8 @@ type BusyRow = {
   time_zone: string;
   recurrence: string | null;
   skips: string[];
-  answer: string | null;
-  answers: Record<string, string> | null;
+  attends: boolean;
+  attending: Record<string, boolean> | null;
 };
 
 /** Events in the order the week draws them: all-day first, then by when, then by id. */
@@ -299,6 +379,13 @@ const drawOrder = (a: WeekEvent, b: WeekEvent) =>
 
 /** The most events read at once. Past it the calendar says some are missing, rather than leaving them out quietly. */
 const MAX_EVENTS = 2000;
+/** The most tasks, and colleagues' busy times, read at once; past either the calendar says so too. */
+const MAX_TASKS = 500;
+const MAX_BUSY = 2000;
+/** `busy_blocks` returns at most this many rows: a full answer may have left some out, so it counts as cut. */
+const BUSY_ROWS = 2000;
+
+export type Cut = false | "events" | "tasks" | "busy";
 
 /**
  * The days a view shows around `date` (YYYY-MM-DD), from the calendars the person shows. A year marks its deadlines
@@ -309,8 +396,9 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
   return asViewer(async (q, viewer) => {
     // The clock is read after the session: a page that reads it first can't be prerendered around it.
     const now = new Date();
-    const timeZone = viewer.firm.timezone;
-    const days = viewDays(view, date, CALENDAR_WEEK_START);
+    const prefs = await calendarPrefsOn(q, viewer);
+    const { timeZone } = prefs;
+    const days = viewDays(view, date, prefs.weekStart);
     const whole = view !== "year";
     const range = rangeFor(days, timeZone);
     const calendars = await listCalendars(q, viewer);
@@ -385,19 +473,19 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
              left join public.matters m on m.id = t.matter_id
              where t.workspace_id = $1 and t.assignee_id = $2 and t.deleted_at is null and t.due_at >= $3 and t.due_at < $4
              order by t.due_at, t.title
-             limit 500`,
+             limit ${MAX_TASKS + 1}`,
             [viewer.firm.id, viewer.id, range.from, range.to],
           )
         : Promise.resolve([] as WeekTask[]),
       memberHours(q, viewer.firm.id, [viewer.id]),
     ]);
-    const cut = readRows.length > MAX_EVENTS;
-    const eventRows = cut ? readRows.slice(0, MAX_EVENTS) : readRows;
+    const eventRows = readRows.slice(0, MAX_EVENTS);
     const seriesIds = eventRows.filter((e) => e.recurrence !== null).map((e) => e.id);
-    const [guests, skipsOf, answersOf] = await Promise.all([
+    const [guests, skipsOf, answersOf, changedOf] = await Promise.all([
       guestsOf(q, eventRows.map((e) => e.id)),
       exceptionKeys(q, viewer.firm.id, seriesIds),
       occurrenceAnswers(q, seriesIds),
+      singleChangeKeys(q, viewer.firm.id, [...new Set([...seriesIds, ...eventRows.flatMap((e) => (e.seriesId ? [e.seriesId] : []))])]),
     ]);
 
     const calendarOf = (kind: EventKind, organizerId: string, matterId: string | null, invited: Guest[], mine: boolean): CalendarId => {
@@ -421,7 +509,8 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
       (matterId !== null && shownMatters.includes(matterId)) ||
       invited.some((g) => organizers.includes(g.id) && (g.response !== "no" || g.id === viewer.id));
     const events: WeekEvent[] = eventRows.flatMap((r) => {
-      const { organizerId, matterId, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, recurrence, seriesRule, seriesFirst, ...e } = r;
+      const [columns, { organizerId, matterId, recurrence, seriesRule, seriesFirst, ...e }] = splitDeadline(r);
+      const { responsibleId, backupId } = columns;
       const event = (
         invited: Guest[],
         when: Pick<WeekEvent, "startsAt" | "endsAt" | "startDate" | "endDate">,
@@ -430,14 +519,19 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
         const myResponse = invited.find((g) => g.id === viewer.id)?.response ?? null;
         const on = calendarOf(e.kind, organizerId, matterId, invited, myResponse !== null);
         const itsNamed = isNamed(e.id, series.seriesId, series.occurrence);
+        const changes =
+          series.seriesId && series.occurrence && mayChange(viewer.id, { kind: e.kind, organizerId, responsibleId, backupId })
+            ? changesAround(changedOf.get(series.seriesId), series.occurrence)
+            : null;
         return {
           ...e,
           ...when,
           ...series,
           ...(itsNamed ? { named: true } : {}),
+          ...(changes ? { singleChanges: changes } : {}),
           calendar: itsNamed && !shown.has(on) ? ownCalendar(e.kind, organizerId, myResponse !== null) : on,
           organizer: { id: organizerId, name: nameOf(organizerId) },
-          deadline: deadlineOf(e.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, nameOf),
+          deadline: deadlineOf(e.kind, columns, nameOf, viewer),
           guests: invited,
           myResponse,
         };
@@ -457,7 +551,7 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
       });
     });
     events.sort(drawOrder);
-    const busy: BusyBlock[] = busyRows.flatMap((b) =>
+    const allBusy: BusyBlock[] = busyRows.flatMap((b) =>
       busyOccurrences(b, { from: range.from, to: range.to, timeZone }).map((o) => ({
         calendar: `member:${b.member_id}` as CalendarId,
         who: { id: b.member_id, name: names.get(b.member_id) ?? "Former member" },
@@ -465,10 +559,13 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
         ...o,
       })),
     ).map((b, i) => ({ key: `${b.who.id}:${b.startsAt ?? b.startDate}:${i}`, ...b }));
-    const tasks = taskRows.map((t) => ({ ...t, dueAt: iso(t.dueAt)! }));
+    // A repeating busy time is one row with many times: they're counted as drawn.
+    const busy = allBusy.slice(0, MAX_BUSY);
+    const tasks = taskRows.slice(0, MAX_TASKS).map((t) => ({ ...t, dueAt: iso(t.dueAt)! }));
+    const cut: Cut = readRows.length > MAX_EVENTS ? "events" : taskRows.length > MAX_TASKS ? "tasks" : busyRows.length >= BUSY_ROWS || allBusy.length > MAX_BUSY ? "busy" : false;
     const own = hours ?? defaultHours(timeZone);
     const mine: WorkingHours = { timeZone: own.timeZone, days: own.days, start: own.start, end: own.end };
-    return { date, days, range, timeZone, now: now.toISOString(), today: zonedParts(now, timeZone).date, events, busy, tasks, cut, calendars, hours: mine };
+    return { date, days, range, timeZone, now: now.toISOString(), today: zonedParts(now, timeZone).date, events, busy, tasks, cut, calendars, hours: mine, prefs };
   });
 }
 

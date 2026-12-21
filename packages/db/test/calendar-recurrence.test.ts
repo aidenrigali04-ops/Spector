@@ -341,12 +341,12 @@ describe("busy time", () => {
       return rows;
     });
     expect(got).toHaveLength(1);
-    expect(Object.keys(got[0]!)).toEqual(["member_id", "all_day", "starts_at", "ends_at", "start_date", "end_date", "time_zone", "recurrence", "skips", "answer", "answers"]);
-    expect(got[0]).toMatchObject({ member_id: PRIYA, all_day: false, time_zone: "America/New_York", recurrence: "FREQ=WEEKLY;BYDAY=TU", skips: [DEC_22], answer: null });
+    expect(Object.keys(got[0]!)).toEqual(["member_id", "all_day", "starts_at", "ends_at", "start_date", "end_date", "time_zone", "recurrence", "skips", "attends", "attending"]);
+    expect(got[0]).toMatchObject({ member_id: PRIYA, all_day: false, time_zone: "America/New_York", recurrence: "FREQ=WEEKLY;BYDAY=TU", skips: [DEC_22], attends: true, attending: {} });
     expect(new Date(got[0]!.starts_at as string).toISOString()).toBe("2026-12-15T15:00:00.000Z");
   });
 
-  it("member_busy gives a series with each guest's answers, and can leave out the occurrence being edited", async () => {
+  it("member_busy gives a series with whether each guest attends, and can leave out the occurrence being edited", async () => {
     const got = await asUser(db, SAM, async (tx) => {
       const series = await event(tx, { title: "Acme prep" });
       await invite(tx, series, DEV);
@@ -356,8 +356,8 @@ describe("busy time", () => {
       await actAs(tx, RACHEL);
       const busy = (except: string | null, at: string | null) =>
         tx
-          .query<{ member_id: string; recurrence: string; skips: string[]; answer: string | null; answers: Record<string, string> }>(
-            "select member_id, recurrence, skips, answer, answers from public.member_busy($1, $2::uuid[], $3, $4, $5, $6) order by member_id",
+          .query<{ member_id: string; recurrence: string; skips: string[]; attends: boolean; attending: Record<string, boolean> }>(
+            "select member_id, recurrence, skips, attends, attending from public.member_busy($1, $2::uuid[], $3, $4, $5, $6) order by member_id",
             [firm, [SAM, DEV], ...LATER, except, at],
           )
           .then((r) => r.rows);
@@ -365,8 +365,8 @@ describe("busy time", () => {
     });
     // Dev declined the series but said yes to the 29th, so the series is still his to work out, occurrence by occurrence.
     expect(got.all).toEqual([
-      { member_id: SAM, recurrence: "FREQ=WEEKLY;BYDAY=TU", skips: [], answer: null, answers: {} },
-      { member_id: DEV, recurrence: "FREQ=WEEKLY;BYDAY=TU", skips: [], answer: "no", answers: { [DEC_29]: "yes" } },
+      { member_id: SAM, recurrence: "FREQ=WEEKLY;BYDAY=TU", skips: [], attends: true, attending: {} },
+      { member_id: DEV, recurrence: "FREQ=WEEKLY;BYDAY=TU", skips: [], attends: false, attending: { [DEC_29]: true } },
     ].sort((a, b) => a.member_id.localeCompare(b.member_id)));
     expect(got.editing.map((r) => r.skips)).toEqual([[DEC_29], [DEC_29]]);
   });

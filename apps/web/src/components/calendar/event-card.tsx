@@ -15,6 +15,7 @@ import {
   zoneCity,
   type CalendarColor,
   type CalendarId,
+  type Clock,
   type GuestResponse,
 } from "@spector/core";
 import {
@@ -26,6 +27,8 @@ import {
   CalendarClock,
   Check,
   CircleCheck,
+  Copy,
+  FileText,
   Lock,
   MapPin,
   Pencil,
@@ -44,11 +47,14 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useShell, type ContextRef } from "@/components/shell/shell-context";
 import { Button, buttonClass, floating, FOCUS_RING, IconButton, Input, PILL_BASE } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import type { ConfirmResult } from "@/app/(paper)/(app)/calendar/actions";
 import type { BusyBlock, Guest, WeekEvent } from "@/server/calendar/week";
 import { AnswerMark } from "./answer-mark";
+import { type ConfirmCheck, DeadlineReviewPanel } from "./deadline-review";
 import { DeleteDeadline } from "./delete-deadline";
 import { calendarColor, deadlineDue, KIND } from "./kinds";
-import { blockAfter, eventKey } from "./occurrence";
+import { useCalendarPrefs } from "./prefs";
+import { blockAfter, eventKey, landing } from "./occurrence";
 
 /*
  * An event's card, as Google Calendar opens one: beside the event, over the grid, without hiding it. It says
@@ -86,10 +92,12 @@ export function EventCard({
   onClose,
   canEdit,
   onEdit,
+  onDuplicate,
   onDelete,
   today,
   viewerId,
   onDone,
+  onConfirm,
   onRespond,
 }: {
   /** The event or busy block whose card is open, and the block it opens beside; null when none is. */
@@ -101,6 +109,8 @@ export function EventCard({
   /** Whether the person may change an event: they organized it, or it's a deadline of theirs. */
   canEdit?: (event: WeekEvent) => boolean;
   onEdit?: (event: WeekEvent) => void;
+  /** A copy of the event in the editor, as the person's own; any event but a deadline, whoever organized it. */
+  onDuplicate?: (event: WeekEvent) => void;
   /** A deadline comes with the reason the person gave. */
   onDelete?: (event: WeekEvent, reason?: string) => void;
   /** The firm's today, which a deadline counts down to. */
@@ -109,6 +119,8 @@ export function EventCard({
   viewerId?: string;
   /** Mark done, and Mark not done. */
   onDone?: (event: WeekEvent, done: boolean) => void;
+  /** A critical deadline's independent check (Slice 7a): the date the attorney counted and its basis. */
+  onConfirm?: (event: WeekEvent, check: ConfirmCheck) => Promise<ConfirmResult>;
   /** A guest's answer, and the note with it when they wrote one ("" clears it). */
   onRespond?: (event: WeekEvent, response: GuestResponse, note?: string) => void;
 }) {
@@ -190,7 +202,7 @@ export function EventCard({
             }}
             onCloseAutoFocus={(e) => {
               e.preventDefault();
-              const next = afterDelete.current;
+              const next = landing(afterDelete.current);
               afterDelete.current = null;
               if (next?.isConnected) return next.focus({ preventScroll: true });
               // Back to the event, unless the click away landed on something that took focus (another event).
@@ -217,6 +229,11 @@ export function EventCard({
                   </IconButton>
                 </>
               ) : null}
+              {card.type === "event" && card.event.kind !== "deadline" && onDuplicate ? (
+                <IconButton label={`Duplicate ${noun(card.event)}`} size="sm" onClick={() => onDuplicate(card.event)}>
+                  <Copy />
+                </IconButton>
+              ) : null}
               <IconButton label="Close" size="sm" onClick={onClose}>
                 <X />
               </IconButton>
@@ -226,6 +243,9 @@ export function EventCard({
             ) : (
               <BusyBody busy={card.busy} titleId={titleId} />
             )}
+            {card.type === "event" && card.event.deadline?.review ? (
+              <DeadlineReviewPanel key={`${card.event.id}:${card.event.deadline.review.hash}`} event={card.event} viewerId={viewerId} onConfirm={onConfirm} />
+            ) : null}
             {card.type === "event" && card.event.myResponse !== null && onRespond ? (
               <Going key={card.event.id} event={card.event} note={card.event.guests.find((g) => g.id === viewerId)?.note ?? null} onRespond={onRespond} />
             ) : null}
@@ -284,7 +304,8 @@ function EventBody({
 }) {
   const { openRecord } = useShell();
   const kind = KIND[event.kind];
-  const ownZone = otherZoneTimes(event, timeZone);
+  const { clock } = useCalendarPrefs();
+  const ownZone = otherZoneTimes(event, timeZone, clock);
   const repeats = repeatLine(event);
   const details = DETAILS.filter((d) => event[d.key]);
   const records: ContextRef[] = [
@@ -299,7 +320,7 @@ function EventBody({
         <h2 id={titleId} className="mt-0.5 text-lg leading-snug font-semibold [overflow-wrap:anywhere]">
           {event.title}
         </h2>
-        <p className="mt-1 text-ink-2 tabular-nums">{eventWhen(event, timeZone)}</p>
+        <p className="mt-1 text-ink-2 tabular-nums">{eventWhen(event, timeZone, clock)}</p>
         {ownZone ? (
           <p className="text-muted tabular-nums" data-other-zone>
             {ownZone}
@@ -568,9 +589,14 @@ function DeadlineRows({ deadline }: { deadline: NonNullable<WeekEvent["deadline"
           </span>
         </Row>
       ) : null}
-      {deadline.rule ? (
+      {deadline.triggerSource ? (
+        <Row icon={FileText}>
+          <span className="[overflow-wrap:anywhere]">From {deadline.triggerSource}</span>
+        </Row>
+      ) : null}
+      {deadline.rule || deadline.jurisdiction ? (
         <Row icon={BookOpen}>
-          <span className="[overflow-wrap:anywhere]">{deadline.rule}</span>
+          <span className="[overflow-wrap:anywhere]">{[deadline.rule, deadline.jurisdiction].filter(Boolean).join(", ")}</span>
         </Row>
       ) : null}
       <Row icon={UsersRound}>
@@ -617,11 +643,11 @@ function Row({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }
   );
 }
 
-/** The event's times on its own zone's clocks, when they read differently from the firm's: "8:30 – 9:30 AM Chicago". */
-function otherZoneTimes(event: WeekEvent, timeZone: string): string | null {
+/** The event's times on its own zone's clocks, when they read differently from the person's: "8:30 – 9:30 AM Chicago". */
+function otherZoneTimes(event: WeekEvent, timeZone: string, clock: Clock): string | null {
   if (event.allDay || !event.startsAt || !event.endsAt || event.timeZone === timeZone) return null;
-  const theirs = timeRange(event.startsAt, event.endsAt, event.timeZone);
-  return theirs === timeRange(event.startsAt, event.endsAt, timeZone) ? null : `${theirs} ${zoneCity(event.timeZone)}`;
+  const theirs = timeRange(event.startsAt, event.endsAt, event.timeZone, clock);
+  return theirs === timeRange(event.startsAt, event.endsAt, timeZone, clock) ? null : `${theirs} ${zoneCity(event.timeZone)}`;
 }
 
 /** How a repeating event repeats ("Weekly on Tuesday"), read from the day its occurrence was due; null for one that doesn't. */

@@ -10,6 +10,8 @@ export type FileCheckResult = { ok: true; matter: { id: string; name: string } }
 export interface FilingTarget {
   id: string;
   name: string;
+  /** The matter's client: a chat started on the matter is checked against it (D1). */
+  clientId: string;
   clientName: string;
 }
 

@@ -1,6 +1,7 @@
 export type { FirmRole, Queryable, SpectorDb } from "./types";
 export { FIRM_ROLE_LABELS } from "./types";
 export { applyMigrations, supabaseShimPath } from "./migrate";
+export { pendingMigrations } from "./migration-status";
 export { openLocalDb, spectorDbOver, type LocalDb } from "./local";
 export { databaseTarget, DatabaseUrlError, sameDatabase, type DatabaseTarget, type SslMode } from "./connection-url";
 export { hostedSql, openHostedDb, spectorDbOverSql, type HostedDbOptions } from "./hosted";
@@ -82,6 +83,7 @@ export {
   TITLE_MAX,
   type AssistantMessageContent,
   type ConversationListRow,
+  type ConversationScope,
   type ConversationRow,
   type MessageContent,
   type MessageRow,

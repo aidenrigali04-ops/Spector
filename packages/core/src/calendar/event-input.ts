@@ -43,6 +43,11 @@ export interface EventInput {
   triggerDate: string | null;
   /** Calendar days from the trigger: negative counts back. */
   countDays: number | null;
+  /** Slice 7a: a critical deadline waits for a second attorney's check. A counted one always is. */
+  critical: boolean;
+  jurisdiction: string | null;
+  /** Where the trigger came from: "Proof of service, Dkt. 4". */
+  triggerSource: string | null;
   /** Firm members invited (Slice 4a), once each; none on a deadline or out of office. */
   guestIds: string[];
   /** Out of office only: whether it declines new invitations, and with what message. */
@@ -71,6 +76,8 @@ const LIMITS = {
   courtReporter: 200,
   rule: 500,
   triggerEvent: 200,
+  triggerSource: 300,
+  jurisdiction: 200,
   declineNote: 300,
 } as const;
 
@@ -86,6 +93,8 @@ const LABELS: Record<keyof typeof LIMITS, string> = {
   courtReporter: "the court reporter",
   rule: "the rule",
   triggerEvent: "what it counts from",
+  triggerSource: "where the trigger came from",
+  jurisdiction: "the jurisdiction",
   declineNote: "the message",
 };
 
@@ -156,7 +165,9 @@ function declining(r: Record<string, unknown>, kind: EventKind): { declineInvite
 export const PRIVATE_DEADLINE = "A deadline that names someone else can't be private";
 
 function deadlineFields(r: Record<string, unknown>, kind: EventKind) {
-  if (kind !== "deadline") return { responsibleId: null, backupId: null, rule: null, triggerEvent: null, triggerDate: null, countDays: null };
+  if (kind !== "deadline") {
+    return { responsibleId: null, backupId: null, rule: null, triggerEvent: null, triggerDate: null, countDays: null, critical: false, jurisdiction: null, triggerSource: null };
+  }
   const responsibleId = id(r, "responsibleId");
   const backupId = id(r, "backupId");
   if (backupId && backupId === responsibleId) throw new Refused("backupId", "Choose a different backup");
@@ -171,7 +182,12 @@ function deadlineFields(r: Record<string, unknown>, kind: EventKind) {
   }
   if (triggerDate && !triggerEvent) throw new Refused("triggerEvent", "Name what it counts from");
   if ((triggerEvent || rawCount !== null) && !triggerDate) throw new Refused("triggerDate", "Choose the trigger date");
-  return { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays: rawCount as number | null };
+  const triggerSource = text(r, "triggerSource");
+  if (triggerSource && !triggerEvent) throw new Refused("triggerEvent", "Name what it counts from");
+  const jurisdiction = text(r, "jurisdiction");
+  // Counted from a trigger, it's critical whatever the box says.
+  const critical = rawCount !== null || r.critical === true;
+  return { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays: rawCount as number | null, critical, jurisdiction, triggerSource };
 }
 
 function realZone(zone: unknown): zone is string {

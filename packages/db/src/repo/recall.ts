@@ -138,18 +138,22 @@ export async function findRecall(db: SpectorDb, m: Actor, conversationId: string
   const about = req.about.trim();
   return db.asMember(m.userId, async (q): Promise<RecallResult> => {
     const current = (
-      await q.query<{ matterId: string | null }>(
-        `select matter_id::text as "matterId" from public.conversations where id = $1 and workspace_id = $2`,
+      await q.query<{ matterId: string | null; client: boolean }>(
+        `select matter_id::text as "matterId", client_id is not null as client from public.conversations where id = $1 and workspace_id = $2`,
         [conversationId, m.firmId],
       )
     ).rows[0];
-    if (!current) return { kind: "none" };
+    // A client chat recalls nothing, and is never recalled, until recall knows about clients (D1).
+    if (!current || current.client) return { kind: "none" };
 
     // Picked with @: used as given. The first one the member can open; none of them, nothing.
     if (req.picked.length > 0) {
       for (const id of req.picked) {
         if (!isUuid(id)) continue;
-        const open = await q.query("select 1 from public.conversations where id = $1 and workspace_id = $2", [id, m.firmId]);
+        const open = await q.query("select 1 from public.conversations where id = $1 and workspace_id = $2 and client_id is null", [
+          id,
+          m.firmId,
+        ]);
         if (open.rows.length === 0) continue;
         const best = await bestIn(q, id, about);
         if (best) return found(best);
@@ -165,7 +169,7 @@ export async function findRecall(db: SpectorDb, m: Actor, conversationId: string
 
     // Other chats: the current matter's, chats with no matter, and those of a matter the message names.
     const matters = [...new Set([...(current.matterId ? [current.matterId] : []), ...(await namedMatters(q, m.firmId, text))])];
-    const scope = `c.workspace_id = $1 and c.id <> $2 and (c.matter_id is null or c.matter_id = any($3::uuid[]))`;
+    const scope = `c.workspace_id = $1 and c.id <> $2 and c.client_id is null and (c.matter_id is null or c.matter_id = any($3::uuid[]))`;
 
     if (req.last) {
       const last = (

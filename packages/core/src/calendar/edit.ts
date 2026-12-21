@@ -31,10 +31,11 @@ export function dragSpan(from: number, to: number): { start: number; end: number
 
 /** A day's start and end minutes as moments on the firm's clocks. An end of 24:00 is the next midnight. */
 export function timedAt(date: string, start: number, end: number, timeZone: string): { startsAt: string; endsAt: string } {
-  return {
-    startsAt: zonedTime(date, hhmm(start), timeZone),
-    endsAt: end >= DAY_MINUTES ? zonedTime(addDays(date, 1), "00:00", timeZone) : zonedTime(date, hhmm(end), timeZone),
-  };
+  const startsAt = zonedTime(date, hhmm(start), timeZone);
+  const endsAt = end >= DAY_MINUTES ? zonedTime(addDays(date, 1), "00:00", timeZone) : zonedTime(date, hhmm(end), timeZone);
+  // A start in the hour the clocks skip lands on the hour after it, where the end may be too: it keeps its length.
+  if (Date.parse(endsAt) <= Date.parse(startsAt)) return { startsAt, endsAt: new Date(Date.parse(startsAt) + (end - start) * 60_000).toISOString() };
+  return { startsAt, endsAt };
 }
 
 /** An event moved to start at `to`, as long as it was. */

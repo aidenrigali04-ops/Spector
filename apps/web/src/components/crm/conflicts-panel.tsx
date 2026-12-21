@@ -9,6 +9,7 @@ import type { SaveResult } from "@/app/(paper)/(app)/clients/property-actions";
 import type { MatterConflictHit, MatterDetail } from "@/server/crm/matter-record";
 import { Badge, Button, type BadgeTone } from "../ui";
 import { ConflictHitItem } from "./conflict-hits";
+import { ConflictRechecks, ConflictsHold } from "./conflict-rechecks";
 import { PropertyHistory, propertyDef, useAnnounce, type PropertyChoices } from "./properties";
 import { PARTY_ROLE } from "./record-parts";
 
@@ -63,7 +64,8 @@ export function ConflictsPanel({
   const def = propertyDef("matter", "conflicts_status");
   const searched = matter.conflictsCheckedAt !== null;
   // A name joined the search after it ran: the next search comes before any clearing.
-  const stale = matter.conflictsStale;
+  // On hold, the hold says what's next: the reviewer decides first.
+  const stale = matter.conflictsStale && !matter.conflictsOnHold;
   const current = matter.conflictsStatus;
   // A party is behind a wall this person isn't on: someone who can see every party searches and clears.
   const walled = !matter.seesEveryParty;
@@ -131,6 +133,9 @@ export function ConflictsPanel({
           </dd>
         </div>
       </dl>
+
+      <ConflictsHold matter={matter} />
+      <ConflictRechecks matter={matter} timeZone={timeZone} readOnly={readOnly} />
 
       {walled ? (
         <p className={clsx("flex items-start gap-1.5 text-sm", stale ? "font-medium text-warn" : "text-ink-2")}>

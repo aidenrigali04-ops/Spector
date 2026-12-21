@@ -52,6 +52,7 @@ export async function filingTargets(): Promise<FilingTarget[]> {
   return (await listMatters(db, member)).map((m) => ({
     id: m.id,
     name: m.name,
+    clientId: m.clientId,
     clientName: m.clientName,
   }));
 }

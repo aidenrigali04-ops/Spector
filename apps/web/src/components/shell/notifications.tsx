@@ -70,8 +70,11 @@ export function noticeText(n: Notice): string {
     case "deadline": {
       const left = n.deadline?.daysLeft ?? 0;
       const when = left === 0 ? "today" : left === 1 ? "tomorrow" : `in ${left} days`;
-      return `Deadline ${when}: ${n.deadline?.title ?? "a deadline"}`;
+      // A critical deadline waiting for its second check is reminded about as such (Slice 7a).
+      return `Deadline ${when}: ${n.deadline?.title ?? "a deadline"}${n.deadline?.unconfirmed ? ", not yet confirmed" : ""}`;
     }
+    case "deadline_review":
+      return `counted a different date for ${n.deadline?.title ?? "a deadline"}: it stays pending until the dates agree`;
     case "mention":
       return `mentioned you in a ${n.activity?.kind ?? "note"} on ${about(n)}`;
     case "activity":
@@ -84,6 +87,9 @@ export function noticeText(n: Notice): string {
       return n.count > 1 ? `assigned you ${n.count} tasks` : `assigned you a task: ${n.task?.title ?? "a task"}`;
     case "stage":
       return `moved ${about(n)} to ${n.stage ?? "a new stage"}`;
+    // Asked privately: the notice names the matter and nothing of the party.
+    case "conflicts":
+      return `added a party to ${about(n)} after its conflicts were cleared: you're asked whether to reopen the check`;
     case "invite":
       return `invited you: ${n.event?.title ?? "an event"}`;
     case "rsvp":

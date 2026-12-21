@@ -6,8 +6,8 @@ import type { DocView } from "./commands";
 import { usePersonSetting } from "./person-setting";
 
 /*
- * View's settings for a document: Show ruler, Show outline and the word count while typing, the
- * person's (kept in this browser); and Full screen, for this visit. Full screen hides the title
+ * View's settings for a document: Show ruler, Show outline and the word count while typing, and Tools'
+ * Show spelling suggestions, the person's (kept in this browser); and Full screen, for this visit. Full screen hides the title
  * bar, the menus and the toolbar, and Escape brings them back: in the text, the editor's LastEscape
  * does it once nothing else in the editor wanted the key; elsewhere, the window listener here,
  * unless a dialog, a menu or a list has the key, or the shell's preview is open, whose own Escape
@@ -19,6 +19,7 @@ export function useDocView(personId: string) {
   const [countSetting, setCountSetting] = usePersonSetting("word-count", personId);
   const [rulerSetting, setRulerSetting] = usePersonSetting("ruler", personId);
   const [outlineSetting, setOutlineSetting] = usePersonSetting("outline", personId);
+  const [spellingSetting, setSpellingSetting] = usePersonSetting("spelling", personId);
   const [fullScreen, setFullScreen] = useState(false);
 
   const shown = useMemo<Record<DocView, boolean>>(
@@ -27,8 +28,9 @@ export function useDocView(personId: string) {
       outline: outlineSetting !== "collapsed",
       wordCount: countSetting === "on",
       fullScreen,
+      spelling: spellingSetting !== "off",
     }),
-    [rulerSetting, outlineSetting, countSetting, fullScreen],
+    [rulerSetting, outlineSetting, countSetting, fullScreen, spellingSetting],
   );
 
   const show = useCallback(
@@ -36,9 +38,10 @@ export function useDocView(personId: string) {
       if (view === "ruler") setRulerSetting(on ? "on" : "off");
       else if (view === "outline") setOutlineSetting(on ? "open" : "collapsed");
       else if (view === "wordCount") setCountSetting(on ? "on" : "off");
+      else if (view === "spelling") setSpellingSetting(on ? "on" : "off");
       else setFullScreen(on);
     },
-    [setRulerSetting, setOutlineSetting, setCountSetting],
+    [setRulerSetting, setOutlineSetting, setCountSetting, setSpellingSetting],
   );
 
   const previewOpen = preview.open;

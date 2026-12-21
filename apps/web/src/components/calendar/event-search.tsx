@@ -6,11 +6,13 @@ import {
   isSearching,
   NO_SEARCH,
   parseEventSearch,
+  REVIEW_LABEL,
   shortDay,
   timeRange,
   zonedParts,
   type CalendarId,
   type CalendarView,
+  type Clock,
   type EventKind,
   type EventSearch as Search,
 } from "@spector/core";
@@ -27,6 +29,7 @@ import { KIND } from "./kinds";
 import { lastHref, useLastView } from "./last-view";
 import { cardHref } from "./occurrence";
 import { takeTypedAhead } from "./type-ahead";
+import { useCalendarPrefs } from "./prefs";
 
 /*
  * Searching the calendar (M2, Slice 5b): results follow typing after a short pause, what's coming up first and then
@@ -159,9 +162,16 @@ export function EventSearch({
   }, [answer, opened, setOpened]);
 
   const filter = (change: Partial<Search>) => send({ ...search, q: text, ...change });
+  // A From after To swaps them, in the fields too: what's shown is what's searched.
   const pickDay = (which: "from" | "to", day: string) => {
+    const next = { from: dates.from ?? search.from ?? "", to: dates.to ?? search.to ?? "", [which]: day };
+    const real = (d: string) => d >= EARLIEST;
+    if (real(next.from) && real(next.to) && next.from > next.to) {
+      setDates({ from: next.to, to: next.from });
+      return filter({ from: next.to, to: next.from });
+    }
     setDates((d) => ({ ...d, [which]: day }));
-    if (!day || day >= EARLIEST) filter({ [which]: day || null });
+    if (!day || real(day)) filter({ [which]: day || null });
   };
   const filtered = search.calendar !== null || search.kind !== null || search.from !== null || search.to !== null;
   const clearFilters = () => {
@@ -362,14 +372,14 @@ function Found({ title, events, more, ...shown }: Shown & { title: string; event
 
 const MONTH_DAY = (day: string) => shortDay(day).split(", ")[1]!;
 
-/** The day it's on in the firm's zone, the year when it isn't this one, and the time. */
-function whenOf(e: FoundEvent, timeZone: string, today: string): { date: string; day: string; time: string } {
+/** The day it's on in the person's zone, the year when it isn't this one, and the time. */
+function whenOf(e: FoundEvent, timeZone: string, today: string, clock: Clock): { date: string; day: string; time: string } {
   const date = e.allDay ? e.startDate! : zonedParts(new Date(e.startsAt!), timeZone).date;
   const year = date.slice(0, 4) === today.slice(0, 4) ? "" : `, ${date.slice(0, 4)}`;
   // An event ending at midnight ends on its own day, and one that only runs past midnight is that night's.
   const long = !e.allDay && Date.parse(e.endsAt!) - Date.parse(e.startsAt!) >= 86_400_000;
   const last = e.allDay ? addDays(e.endDate!, -1) : long ? zonedParts(new Date(Date.parse(e.endsAt!) - 1), timeZone).date : date;
-  const time = e.allDay ? "All day" : timeRange(e.startsAt!, e.endsAt!, timeZone);
+  const time = e.allDay ? "All day" : timeRange(e.startsAt!, e.endsAt!, timeZone, clock);
   if (last > date) {
     const end = last.slice(0, 7) === date.slice(0, 7) ? String(Number(last.slice(8))) : MONTH_DAY(last);
     return { date, day: `${MONTH_DAY(date)} – ${end}${year}`, time };
@@ -378,7 +388,8 @@ function whenOf(e: FoundEvent, timeZone: string, today: string): { date: string;
 }
 
 function Line({ event, today, timeZone, home, viewerId, onOpen }: Shown & { event: FoundEvent }) {
-  const { date, day, time } = whenOf(event, timeZone, today);
+  const { clock } = useCalendarPrefs();
+  const { date, day, time } = whenOf(event, timeZone, today, clock);
   const Icon = event.done ? Check : KIND[event.kind].icon;
   const about = [
     event.matter?.name ?? event.client?.name,
@@ -387,7 +398,7 @@ function Line({ event, today, timeZone, home, viewerId, onOpen }: Shown & { even
   ].filter(Boolean);
   return (
     <Link
-      href={cardHref(event, date, { today, home })}
+      href={cardHref(event, date, { home })}
       prefetch={false}
       data-result={event.id}
       onClick={() => onOpen(event.id)}
@@ -403,6 +414,11 @@ function Line({ event, today, timeZone, home, viewerId, onOpen }: Shown & { even
         <span className="sr-only">{KIND[event.kind].label}: </span>
         <span className={cn("font-medium text-ink", event.done && "text-ink-2 line-through")}>{event.title}</span>
         {event.done ? <span className="ml-2 text-xs font-medium text-ok">Done</span> : null}
+        {event.review ? (
+          <span data-review-label className={cn("ml-2 text-xs font-medium", event.review === "disagree" ? "text-danger" : "text-warn")}>
+            {REVIEW_LABEL[event.review]}
+          </span>
+        ) : null}
         {event.private ? (
           <>
             <Lock aria-hidden className="ml-1.5 inline size-3 text-muted" />

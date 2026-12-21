@@ -1,3 +1,4 @@
+import { calendarPrefs } from "@spector/core";
 import type { BusyBlock, CalendarWeek, WeekEvent, WeekTask } from "@/server/calendar/week";
 
 /*
@@ -65,6 +66,10 @@ export const aDeadline = (day: string, next: string, title: string, done = false
       triggerDate: null,
       countDays: null,
       done: done ? { at: "2026-12-15T15:00:00.000Z", by: { id: DANA, name: "Dana Okafor" } } : null,
+      critical: false,
+      jurisdiction: null,
+      triggerSource: null,
+      review: null,
     },
   });
 
@@ -91,6 +96,7 @@ export function aWeek(days: string[], on: Partial<Pick<CalendarWeek, "events" | 
     range: { from: `${days[0]}T05:00:00.000Z`, to: `${days.at(-1)}T05:00:00.000Z` },
     timeZone: NY,
     now: "2026-12-16T17:00:00.000Z",
+    prefs: calendarPrefs(null, NY),
     today: TODAY,
     hours: { timeZone: NY, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" },
     events: [],

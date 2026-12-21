@@ -347,7 +347,12 @@ export function AgreementView({
 
       {/* The page and its panel each scroll: side by side, or on a narrow screen the panel under the page as a sheet. */}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main inert={covered} className="@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 md:px-8">
+        {/* Focusable so the keyboard can scroll it: a signed agreement's text has nothing else in it to focus. */}
+        <main
+          inert={covered}
+          tabIndex={0}
+          className="@container/desk scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 focus-visible:-outline-offset-2 md:px-8"
+        >
           {draft ? (
             <div className="@container/tools sticky top-0 z-20 mx-auto mb-3 flex max-w-[816px] items-center gap-2 rounded-md border border-line bg-paper/95 px-2 py-1.5 shadow-[0_1px_2px_rgb(14_20_34/0.06)] backdrop-blur">
               {mode === "edit" ? (
@@ -716,7 +721,7 @@ function Warnings({ agreement: a, timeZone, onFill }: { agreement: AgreementDeta
           </span>
         ) : null}
         {a.content_hash ? (
-          <span className="mt-1 block font-mono text-[10px] break-all text-faint" title="SHA-256 of the agreement as sent">
+          <span className="mt-1 block font-mono text-[10px] break-all text-muted" title="SHA-256 of the agreement as sent">
             {a.status === "completed" ? "Signed copy" : "Sent copy"} {a.content_hash}
           </span>
         ) : null}

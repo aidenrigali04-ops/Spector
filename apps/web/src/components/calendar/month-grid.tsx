@@ -20,7 +20,7 @@ import type { Draft } from "./quick-create";
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** A chip's row with the gap under it, and what a week needs above and below its chips, in pixels. */
-const ROW = 22;
+const ROW = 24;
 const AROUND = 34;
 /** Until the weeks are measured, and the fewest a short window shows; past that the month scrolls. */
 const ROWS = 3;
@@ -95,7 +95,7 @@ export function MonthGrid({
     return null;
   };
 
-  // A drag follows the pointer anywhere on the page until it's dropped or Esc; off the month it stays on its last day.
+  // A drag follows the pointer anywhere on the page until it's dropped or Esc; off the month it shows on its last day.
   useEffect(() => {
     if (!held) return;
     const onPointer = (e: PointerEvent | MouseEvent) => {
@@ -105,13 +105,16 @@ export function MonthGrid({
       const to = dayAt(e.clientX, e.clientY) ?? held.to;
       if (!held.moved || to !== held.to) setHeld({ ...held, moved: true, to });
     };
-    const onUp = () => {
+    // The drop is worked out from where the button went up: a fast drop has no move seen over its last day. Off the
+    // month, nothing moves.
+    const onUp = (e: PointerEvent | MouseEvent) => {
       setHeld(null);
-      if (!held.moved) return;
+      if (!held.moved && Math.abs(e.clientX - held.x0) < DRAG_PX && Math.abs(e.clientY - held.y0) < DRAG_PX) return;
       justDragged();
-      if (held.to === held.day) return;
+      const to = dayAt(e.clientX, e.clientY);
+      if (!to || to === held.day) return;
       const { startsAt, endsAt } = held.event;
-      onMove?.(held.event, moveTimed({ startsAt: startsAt!, endsAt: endsAt! }, { date: held.to, start: wallMinutes(new Date(startsAt!), timeZone) }, timeZone));
+      onMove?.(held.event, moveTimed({ startsAt: startsAt!, endsAt: endsAt! }, { date: to, start: wallMinutes(new Date(startsAt!), timeZone) }, timeZone));
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -211,7 +214,7 @@ export function MonthGrid({
                   <MonthDay key={day} day={day} today={today} inMonth={day.startsWith(month)} onPick={onPickDay} />
                 ))}
               </div>
-              <div className="pointer-events-none relative grid auto-rows-[20px] grid-cols-7 gap-y-0.5 pt-0.5 [&>*]:pointer-events-auto">
+              <div className="pointer-events-none relative grid auto-rows-[22px] grid-cols-7 gap-y-0.5 pt-0.5 [&>*]:pointer-events-auto">
                 {placed.map((p) => {
                   const entry = byId.get(p.id)!;
                   return (
@@ -260,10 +263,13 @@ export function MonthGrid({
 function MonthDay({ day, today, inMonth, onPick }: { day: string; today: string; inMonth: boolean; onPick?: (day: string) => void }) {
   const isToday = day === today;
   const number = Number(day.slice(8));
+  const label = number === 1 ? `${MONTHS[Number(day.slice(5, 7)) - 1]} 1` : String(number);
   return (
     <button
       type="button"
-      aria-label={longDay(day)}
+      // The name carries what's shown: "Tuesday, Dec 1" on the 1st, "Tuesday, December 2" after it.
+      aria-label={number === 1 ? `${longDay(day).split(",")[0]}, ${label}` : longDay(day)}
+      data-day-number={day}
       aria-current={isToday ? "date" : undefined}
       onClick={() => onPick?.(day)}
       className={cn(
@@ -271,7 +277,7 @@ function MonthDay({ day, today, inMonth, onPick }: { day: string; today: string;
         isToday ? "bg-cta font-semibold text-cta-fg hover:brightness-110" : cn("hover:bg-surface-strong", inMonth ? "text-ink" : "text-muted"),
       )}
     >
-      {number === 1 ? `${MONTHS[Number(day.slice(5, 7)) - 1]} 1` : number}
+      {label}
     </button>
   );
 }
@@ -299,6 +305,14 @@ function More({
   const line = useRef<HTMLButtonElement>(null);
   // The card opens beside this line and takes the keyboard, so closing the list doesn't take it back.
   const opening = useRef(false);
+  // When the line goes while it has the keyboard (an event behind it was deleted and the rest now fit), the keyboard
+  // stays on the day: its number. The line is still on the page when this runs.
+  useLayoutEffect(() => {
+    const el = line.current;
+    return () => {
+      if (el && document.activeElement === el) document.querySelector<HTMLElement>(`[data-calendar-view] [data-day-number="${CSS.escape(day)}"]`)?.focus({ preventScroll: true });
+    };
+  }, [day]);
   const openEvent = (event: WeekEvent) => {
     opening.current = true;
     setOpen(false);
@@ -318,7 +332,7 @@ function More({
         <button
           ref={line}
           type="button"
-          data-more
+          data-more={day}
           aria-label={`${count} more${due ? `, ${due} ${due === 1 ? "deadline" : "deadlines"}` : ""}, ${longDay(day)}`}
           style={style}
           className="mx-0.5 flex min-w-0 items-center gap-1 truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium text-ink-2 outline-none hover:bg-surface-strong focus-visible:ring-2 focus-visible:ring-cta"

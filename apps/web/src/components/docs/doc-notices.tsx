@@ -44,8 +44,8 @@ export function StaleNotice({
             : "This document changed in another tab or by someone else"}
         </p>
         <p className="text-ink-2">
-          {editing ? "" : who}What you typed since isn&apos;t saved: copy anything you want to keep,
-          then reload.
+          {editing ? "" : who}What you typed since isn&apos;t saved. It&apos;s kept in this browser:
+          reload to compare it with the newer version, then copy it or keep it as a separate draft.
         </p>
       </div>
       <Button size="sm" variant="primary" onClick={onReload}>

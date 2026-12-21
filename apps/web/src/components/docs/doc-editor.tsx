@@ -2,6 +2,7 @@
 
 import {
   DOC_SCHEMA,
+  IMAGE_TYPES,
   addedSince,
   fitZoom,
   pageBox,
@@ -28,6 +29,11 @@ import {
   setDocumentPageSetup,
   starDocument,
 } from "@/app/(paper)/(app)/docs/actions";
+import {
+  finishImageUpload,
+  resolveImages,
+  startImageUpload,
+} from "@/app/(paper)/(app)/docs/image-actions";
 import { tabTitle } from "@/lib/title";
 import type { EditorDoc } from "@/server/docs/queries";
 import { ProductLogo } from "../brand/logos";
@@ -58,13 +64,17 @@ import { pageLayoutOf } from "./extensions/page-layout";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
 import { FindReplaceDialog } from "./find-replace-dialog";
+import { uploadImage } from "./image-upload";
 import { PagedSheet, type HeaderFooterControl } from "./header-footer";
 import { PageSetupDialog } from "./page-setup-dialog";
 import { setSaveNavigator } from "./save-alerts";
 import { useAutosave } from "./use-autosave";
 import { useDocLock } from "./use-doc-lock";
+import { KeptConflictDialog, KeptConflictNotice, saveKeptApart } from "./kept-conflict";
 import { useKeptText } from "./use-kept-text";
 import { useDocView } from "./use-doc-view";
+import type { SpellingHost } from "./extensions/spelling";
+import { FirmDictionaryDialog, SpellCheckCard, SpellMenu, useSpelling } from "./spelling";
 import { WordCountChip, WordCountDialog } from "./word-count";
 import { useZoom } from "./zoom";
 
@@ -113,7 +123,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const [liveEditor, setLiveEditor] = useState<Editor | null>(null);
   // This document's saves in this tab (the page keys the editor by document); unsaved text kept in
   // the browser is this person's.
-  const [saves] = useState(() => savesFor({ ...doc, person: viewer.id }));
+  const [saves] = useState(() => savesFor({ ...doc, person: viewer.id, firm: firm.id }));
   // The text as the server has it, with the first editor's indents in inches.
   const [opened] = useState(() => upgradeLegacyIndents(doc.content));
   const base = useRef(opened);
@@ -262,6 +272,11 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const [replaceOpen, setReplaceOpen] = useState(false);
   // Word count (⌘⇧C). View's toggles (the word count while typing among them) and Full screen.
   const [countOpen, setCountOpen] = useState(false);
+  // Tools > Spelling and grammar: Spell check (⌘⌥X) and the Firm dictionary; what spelling lends the editor.
+  const [spellCheckOpen, setSpellCheckOpen] = useState(false);
+  const [spellCheckRequest, setSpellCheckRequest] = useState(0);
+  const [firmWordsOpen, setFirmWordsOpen] = useState(false);
+  const spellingHost = useRef<() => SpellingHost | null>(() => null);
   const { shown: viewShown, show } = useDocView(viewer.id);
   const { ruler: showRuler, wordCount: showCount, fullScreen } = viewShown;
   // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
@@ -314,6 +329,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       // Finding is in the text: a header being edited is left for it.
       openFind: () => {
         headers.current?.close();
+        setSpellCheckOpen(false);
         setFindOpen(true);
         setFindRequest((n) => n + 1);
       },
@@ -351,13 +367,67 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       saveFirmStyles: (styles) => void saveStyles(styles),
       notify: (message) => notify(message),
       openHeaderFooter: (kind) => headers.current?.open(kind) ?? false,
-      leaveHeaderFooter: () => {
+      leaveNested: () => {
         headers.current?.close();
         editor.current?.view.focus();
       },
-      headerEditor: () => headers.current?.editor() ?? null,
+      nestedEditor: () => headers.current?.editor() ?? null,
+      nestedOnly: (tr) => headers.current?.nestedOnly(tr) ?? false,
+      openNote: (pos) => headers.current?.openNote(pos) ?? false,
+      // Spell check walks the text: a header being edited is left for it, and its card takes the find box's corner.
+      openSpellCheck: () => {
+        headers.current?.close();
+        if (editor.current) endFind(editor.current, { select: true });
+        setFindOpen(false);
+        setSpellCheckRequest((n) => n + 1);
+        setSpellCheckOpen(true);
+      },
+      openFirmDictionary: () => setFirmWordsOpen(true),
+      spelling: () => spellingHost.current(),
+      // The browser's file picker, from an input made for it and gone once it closes.
+      chooseImages: () => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = IMAGE_TYPES.join(",");
+        input.multiple = true;
+        input.hidden = true;
+        input.dataset.imagePicker = "";
+        const done = () => input.remove();
+        input.addEventListener(
+          "change",
+          () => {
+            const picked = Array.from(input.files ?? []);
+            done();
+            const text = editor.current;
+            if (picked.length && text && !text.isDestroyed)
+              text.chain().focus().insertImageFiles(picked).run();
+          },
+          { once: true },
+        );
+        input.addEventListener("cancel", done, { once: true });
+        document.body.append(input);
+        input.click();
+      },
+      openImageAlt: () => dialogs.current?.open("imageAlt"),
+      openImageSize: () => dialogs.current?.open("imageSize"),
+      images: {
+        upload: (image) =>
+          uploadImage(image, {
+            start: (meta) => startImageUpload(doc.id, meta),
+            finish: finishImageUpload,
+          }),
+        resolve: async (ids) => {
+          try {
+            const result = await resolveImages(doc.id, ids);
+            return "ids" in result ? result.ids : null;
+          } catch {
+            return null;
+          }
+        },
+        notify: (message) => notify(message, { tone: "danger" }),
+      },
     }),
-    [openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],
+    [doc.id, openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],
   );
 
   // The page: its size and margins, how wide its text is in inches, and Pageless.
@@ -509,6 +579,10 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     endFinding();
     focusText();
   }, [endFinding, focusText]);
+  const closeSpellCheck = useCallback(() => {
+    setSpellCheckOpen(false);
+    focusText();
+  }, [focusText]);
   const closeReplace = useCallback(() => {
     setReplaceOpen(false);
     endFinding();
@@ -669,6 +743,17 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
             : holderName
               ? `${holderName} is editing. Ask to edit to make changes.`
               : null;
+  const spelling = useSpelling({
+    docId: doc.id,
+    editor: liveEditor,
+    on: viewShown.spelling,
+    editable,
+    wanted: firmWordsOpen,
+    notify,
+  });
+  useEffect(() => {
+    spellingHost.current = spelling.host;
+  }, [spelling.host]);
   const firstAsk = lock.kind === "held" ? lock.asks[0] : undefined;
   const lease: LeaseNote | null =
     lock.kind === "other"
@@ -691,31 +776,77 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
 
   // Opening it: text this browser kept from a visit that never saved is offered back, once it can be
   // edited, only while it was typed on the revision the document is at (use-kept-text.ts).
-  const kept = useKeptText(saves, editable && liveEditor !== null);
+  const kept = useKeptText(saves, liveEditor !== null, editable);
+  // The document as it was when Compare was pressed: read once, not on every render.
+  const [comparing, setComparing] = useState<DocJSON | null>(null);
   useEffect(() => {
     withdrawKept.current = kept.withdraw;
   }, [kept.withdraw]);
   // Kept by a build from before something this document has (its footnotes): the offer says Restore takes it out.
   const keptWithout = useMemo(
     () =>
-      kept.offer && liveEditor && !liveEditor.isDestroyed && (kept.offer.schema ?? 0) < DOC_SCHEMA
-        ? addedSince(kept.offer.schema, liveEditor.getJSON() as DocJSON)
+      kept.offer &&
+      liveEditor &&
+      !liveEditor.isDestroyed &&
+      (kept.offer.text.schema ?? 0) < DOC_SCHEMA
+        ? addedSince(kept.offer.text.schema, liveEditor.getJSON() as DocJSON)
         : [],
     [kept.offer, liveEditor],
   );
   const restoreKept = useCallback(async () => {
     const found = await kept.restore();
     const live = editor.current && !editor.current.isDestroyed ? editor.current : null;
-    if (!found || !live || found.revision !== saves.revision) {
-      notify("This document changed since, so the text this browser kept can't be put back.", {
+    if (!found || !live || found.text.revision !== saves.revision) {
+      notify(
+        "This document changed since. Compare your changes to copy them or keep them as a separate draft.",
+        {
+          tone: "danger",
+        },
+      );
+      return;
+    }
+    // Through the editor, so it saves as typing does; the browser's copy goes once that save is confirmed.
+    saves.adoptKept(found.key);
+    replaceDocument(live, upgradeLegacyIndents(found.text.content as DocJSON), {
+      emitUpdate: true,
+    });
+    focusText();
+  }, [kept, notify, saves, focusText]);
+  const copyKept = useCallback(
+    async (text: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        notify("Copied your changes");
+      } catch {
+        notify("Couldn't copy. Select the text in the comparison and copy it instead.", {
+          tone: "danger",
+        });
+      }
+    },
+    [notify],
+  );
+  const saveKeptAsDraft = useCallback(async () => {
+    const conflict = kept.conflict;
+    if (!conflict) return;
+    const id = await saveKeptApart(doc.id, conflict.text.content);
+    if (!id) {
+      notify("Couldn't save a separate draft. Your changes are still kept here. Try again.", {
         tone: "danger",
       });
       return;
     }
-    // Through the editor, so it saves as typing does.
-    replaceDocument(live, upgradeLegacyIndents(found.content as DocJSON), { emitUpdate: true });
-    focusText();
-  }, [kept, notify, saves, focusText]);
+    setComparing(null);
+    await kept.settle(conflict.key);
+    notify("Saved your changes as a separate draft");
+    router.push(`/docs/${id}`);
+  }, [kept, doc.id, notify, router]);
+  const discardKept = useCallback(async () => {
+    const conflict = kept.conflict;
+    if (!conflict) return;
+    setComparing(null);
+    await kept.settle(conflict.key);
+    notify("Discarded your unsaved changes");
+  }, [kept, notify]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -784,11 +915,35 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         <GoneNotice because={saves.goneBecause} />
       ) : kept.offer ? (
         <KeptNotice
-          at={kept.offer.at}
+          at={kept.offer.text.at}
           timeZone={firm.timezone}
           without={keptWithout}
           onRestore={() => void restoreKept()}
-          onDiscard={kept.discard}
+          onDiscard={() => void kept.settle(kept.offer!.key)}
+        />
+      ) : kept.conflict ? (
+        <KeptConflictNotice
+          at={kept.conflict.text.at}
+          timeZone={firm.timezone}
+          onCompare={() => {
+            if (liveEditor && !liveEditor.isDestroyed)
+              setComparing(liveEditor.getJSON() as DocJSON);
+          }}
+        />
+      ) : null}
+      {/* Read when opened: the document as it is then, not on every keystroke. */}
+      {comparing && kept.conflict ? (
+        <KeptConflictDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setComparing(null);
+          }}
+          kept={kept.conflict.text}
+          current={comparing}
+          timeZone={firm.timezone}
+          onCopy={copyKept}
+          onSaveApart={saveKeptAsDraft}
+          onDiscard={discardKept}
         />
       ) : null}
       <div ref={area} className="relative flex min-h-0 flex-1">
@@ -803,7 +958,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
               pageless={pageless}
               ui={ui}
               control={headers}
-              onHeaderEditor={setHeaderEditor}
+              onNestedEditor={setHeaderEditor}
             >
               <DocBody
                 content={currentContent}
@@ -842,6 +997,14 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
             onOpenReplace={ui.openReplace}
           />
         ) : null}
+        {spellCheckOpen && editable && liveEditor ? (
+          <SpellCheckCard
+            key={spellCheckRequest}
+            editor={liveEditor}
+            spelling={spelling}
+            onClose={closeSpellCheck}
+          />
+        ) : null}
         {showCount && liveEditor ? (
           <WordCountChip editor={liveEditor} onOpen={ui.openWordCount} />
         ) : null}
@@ -858,6 +1021,14 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         editor={liveEditor}
         readOnlyReason={readOnlyReason}
         onClose={closeReplace}
+        onCloseAutoFocus={returnToText}
+      />
+      <SpellMenu editor={liveEditor} spelling={spelling} />
+      <FirmDictionaryDialog
+        open={firmWordsOpen}
+        onOpenChange={setFirmWordsOpen}
+        spelling={spelling}
+        notify={notify}
         onCloseAutoFocus={returnToText}
       />
       <WordCountDialog

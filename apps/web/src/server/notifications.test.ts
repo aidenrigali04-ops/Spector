@@ -279,9 +279,9 @@ describe("deadline reminders", () => {
     const matter = { object: "matter", recordName: "Bellhaven contract dispute" };
     expect(notices).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ kind: "deadline", count: 1, deadline: { title: "Opposition due", daysLeft: 3 }, ...matter, href: `/calendar?date=2031-03-05&event=${opposition}` }),
-        expect.objectContaining({ kind: "deadline", count: 1, deadline: { title: "Answer due", daysLeft: 1 }, ...matter, href: `/calendar?date=2031-03-03&event=${answer}` }),
-        expect.objectContaining({ kind: "deadline", deadline: { title: "Notice of claim due", daysLeft: 0 }, object: null, recordName: null, href: `/calendar?date=2031-03-02&event=${notice}` }),
+        expect.objectContaining({ kind: "deadline", count: 1, deadline: { title: "Opposition due", daysLeft: 3, unconfirmed: false }, ...matter, href: `/calendar?date=2031-03-05&event=${opposition}` }),
+        expect.objectContaining({ kind: "deadline", count: 1, deadline: { title: "Answer due", daysLeft: 1, unconfirmed: false }, ...matter, href: `/calendar?date=2031-03-03&event=${answer}` }),
+        expect.objectContaining({ kind: "deadline", deadline: { title: "Notice of claim due", daysLeft: 0, unconfirmed: false }, object: null, recordName: null, href: `/calendar?date=2031-03-02&event=${notice}` }),
       ]),
     );
     expect(await unreadCount()).toBe(3);
@@ -295,6 +295,33 @@ describe("deadline reminders", () => {
     // Sam, the backup, has his own.
     expect(await as(sam, () => inbox({ unread: true }))).toHaveLength(3);
     expect(await as(priya, () => inbox({ unread: false }))).toEqual([]);
+  });
+
+  it("a counted deadline is reminded about as not yet confirmed, and a different date tells who answers for it", async () => {
+    // 14 days after Feb 18, 2031: Tuesday Mar 4. Dana prepared it, so Sam checks it.
+    const reply = await db!.asMember(dana, async (q) => {
+      const { rows: made } = await q.query<{ id: string }>(
+        `insert into public.events (workspace_id, kind, title, client_id, matter_id, all_day, start_date, end_date, time_zone, responsible_id, backup_id,
+           trigger_event, trigger_date, count_days)
+         values ($1, 'deadline', 'Reply due', $2, $3, true, '2031-03-04', '2031-03-05', 'America/New_York', $4, $5, 'Opposition served', '2031-02-18', 14) returning id`,
+        [SEED.firmId, bellhaven, contractDispute, dana, sam],
+      );
+      return made[0]!.id;
+    });
+    await db!.asServer((q) => q.query("select public.send_deadline_reminders($1)", ["2031-03-02T12:00:00Z"]));
+    const reminded = (await inbox({ unread: true })).find((n) => n.kind === "deadline" && n.deadline?.title === "Reply due");
+    expect(reminded?.deadline).toEqual({ title: "Reply due", daysLeft: 2, unconfirmed: true });
+
+    await db!.asMember(sam, async (q) => {
+      const { rows } = await q.query<{ hash: string }>("select public.deadline_review(e) ->> 'hash' as hash from public.events e where e.id = $1", [reply]);
+      await q.query("select public.confirm_deadline($1, $2, '2031-03-07', 'Served by mail: three days more.')", [reply, rows[0]!.hash]);
+    });
+    const disputed = (await inbox({ unread: true })).find((n) => n.kind === "deadline_review");
+    expect(disputed).toEqual(
+      expect.objectContaining({ actorName: "Sam Reyes", deadline: { title: "Reply due", daysLeft: 0, unconfirmed: true }, href: `/calendar?date=2031-03-04&event=${reply}` }),
+    );
+    // Sam disagreed, so Sam isn't told.
+    expect((await as(sam, () => inbox({ unread: true }))).some((n) => n.kind === "deadline_review")).toBe(false);
   });
 });
 

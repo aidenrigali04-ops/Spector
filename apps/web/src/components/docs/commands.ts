@@ -2,6 +2,7 @@ import {
   SPECIAL_CHARACTERS,
   parseStyles,
   stepFontSize,
+  type ContentsStyle,
   type DocStyles,
   type HeaderFooterKind,
   type NamedStyle,
@@ -16,12 +17,18 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
-import { bodyState, isFootnote, isMarkOn, outsideNotes, textOf } from "./extensions/footnote";
+import { canInsertContents } from "./extensions/contents";
+import { canInsertImage, selectedImage, type ImageHost } from "./extensions/image";
 import {
-  changesOnlyHeaders,
-  insertPageField,
-  placePageNumbersIn,
-} from "./extensions/header-footer";
+  bodyState,
+  canInsertFootnote,
+  insertFootnote,
+  isFootnote,
+  isMarkOn,
+  outsideNotes,
+  textOf,
+} from "./extensions/footnote";
+import { insertPageField, placePageNumbersIn } from "./extensions/header-footer";
 import { DEFAULT_LINE_SPACING, lineSpacingOf, type LineSpacing } from "./extensions/line-spacing";
 import { insertChip } from "./extensions/mention";
 import {
@@ -34,6 +41,7 @@ import {
   setListScheme,
 } from "./extensions/numbering";
 import { pageLayoutKey } from "./extensions/page-layout";
+import type { SpellingHost } from "./extensions/spelling";
 import { isPainting } from "./extensions/paint-format";
 import {
   pointsOf,
@@ -128,14 +136,34 @@ export interface DocUi {
    * false where there are no pages (Pageless, a narrow window).
    */
   openHeaderFooter: (kind: HeaderFooterKind) => boolean;
-  /** Back to the text from the header or footer being edited: the text takes the keyboard. */
-  leaveHeaderFooter: () => void;
-  /** The header's or footer's own editor while one is being edited, else null. */
-  headerEditor: () => Editor | null;
+  /** Back to the text from the header, footer or footnote being edited in place: the text takes the keyboard. */
+  leaveNested: () => void;
+  /** The header's, footer's or footnote's own editor while one is being edited in place, else null. */
+  nestedEditor: () => Editor | null;
+  /** Whether a change (an undo) touches only what's being edited in place: the headers, or the open footnote. */
+  nestedOnly: (tr: Transaction) => boolean;
+  /** Opens the footnote whose reference is at `pos`, to edit in place, with the keyboard; false where there's none. */
+  openNote: (pos: number) => boolean;
+  /** Tools > Spelling and grammar > Spell check (⌘⌥X): the dialog that steps through the misspellings. */
+  openSpellCheck: () => void;
+  /** Tools > Spelling and grammar > Firm dictionary. */
+  openFirmDictionary: () => void;
+  /** What spelling needs of the page while Show spelling suggestions is on; null while it's off. */
+  spelling: () => SpellingHost | null;
+  /** Insert > Image > Upload from computer: the browser's file picker, its images uploaded at the caret. */
+  chooseImages: () => void;
+  /** Format > Image > Alt text (⌘⌥Y) and Size: their dialogs, for the selected image. */
+  openImageAlt: () => void;
+  openImageSize: () => void;
+  /** Where the text's images go up, and how another document's are made this one's. Read once. */
+  images: ImageHost;
 }
 
-/** A part of the page View shows or hides. */
-export type DocView = "ruler" | "outline" | "wordCount" | "fullScreen";
+/**
+ * A part of the page View shows or hides, and Tools > Spelling and grammar > Show spelling suggestions (the
+ * underlines, the person's).
+ */
+export type DocView = "ruler" | "outline" | "wordCount" | "fullScreen" | "spelling";
 
 /** Edit's items that use the clipboard. */
 export type ClipboardCommand = "cut" | "copy" | "paste" | "paste_plain";
@@ -284,8 +312,11 @@ export function setHighlight(editor: Editor, color: string | null): boolean {
     : editor.chain().unsetHighlight().run();
 }
 
+/** Whether an editor aligns paragraphs: a footnote's doesn't (it's one run of lines). */
+export const aligns = (editor: Editor): boolean => "setTextAlign" in editor.commands;
+
 export function setAlign(editor: Editor, align: Alignment): boolean {
-  return editor.chain().setTextAlign(align).run();
+  return aligns(editor) && editor.chain().setTextAlign(align).run();
 }
 
 export function setLineSpacing(editor: Editor, spacing: LineSpacing): boolean {
@@ -397,6 +428,30 @@ const table = (
   whyDisabled: (editor) => (inTable(editor) ? reason(editor) : NOT_IN_TABLE),
 });
 
+/** Insert > Image > Upload from computer: anywhere but code. */
+const insertImage: DocCommand = {
+  run: (_editor, ui) => {
+    ui.chooseImages();
+    return true;
+  },
+  isEnabled: (editor) => canInsertImage(editor.state),
+  whyDisabled: () => "Not in code",
+};
+
+/** Format > Image: on the selected image. */
+const imageCommand = (run: DocCommand["run"]): DocCommand => ({
+  run: (editor, ui) => (selectedImage(editor.state) ? run(editor, ui) : false),
+  isEnabled: (editor) => selectedImage(editor.state) !== null,
+  whyDisabled: () => "Select an image first",
+});
+
+/** Insert > Table of contents: in the body's own text, not in a table, a list or a quote. */
+const contents = (style: ContentsStyle): DocCommand => ({
+  run: (editor) => editor.chain().focus().insertTableOfContents(style).run(),
+  isEnabled: (editor) => canInsertContents(editor.state),
+  whyDisabled: () => "Not in a table, list or quote",
+});
+
 const align = (to: Alignment): DocCommand => ({
   run: (editor) => setAlign(editor, to),
   isActive: (editor) => currentAlign(editor) === to,
@@ -406,6 +461,7 @@ const align = (to: Alignment): DocCommand => ({
     : {
         inHeader: {
           run: (header: Editor) => setAlign(header, to),
+          isEnabled: aligns,
           isActive: (header: Editor) => currentAlign(header) === to,
         },
       }),
@@ -524,22 +580,22 @@ const clipboard = (
   });
 
 /**
- * Undo or redo, in the one history the text and its headers share. From a header, a step that changes
- * headers alone leaves the page where it is rather than going to the text's caret; one that changes
- * the text goes back to the text to show it, as Google Docs does, or it would be changed unseen.
+ * Undo or redo, in the one history the text, its headers and its footnotes share. From a header or a note, a step
+ * that changes only what's being edited there leaves the page where it is rather than going to the text's caret; one
+ * that changes the text goes back to the text to show it, as Google Docs does, or it would be changed unseen.
  */
 const history = (name: "undo" | "redo"): DocCommand => ({
   run: (editor, ui) => {
-    if (ui.headerEditor()) {
+    if (ui.nestedEditor()) {
       const next: Transaction[] = [];
       const step = name === "undo" ? undoNoScroll : redoNoScroll;
       step(editor.state, (tr) => next.push(tr));
       if (!next[0]) return false;
-      if (changesOnlyHeaders(next[0])) {
+      if (ui.nestedOnly(next[0])) {
         editor.view.dispatch(next[0]);
         return true;
       }
-      ui.leaveHeaderFooter();
+      ui.leaveNested();
     }
     return editor.chain()[name]().run();
   },
@@ -636,6 +692,23 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     edits: false,
     run: (_editor, ui) => {
       ui.openWordCount();
+      return true;
+    },
+  },
+  // Spell check turns the underlines on, if they're off, and walks them.
+  spell_check: {
+    run: (_editor, ui) => {
+      if (!ui.isShown("spelling")) ui.show("spelling", true);
+      ui.openSpellCheck();
+      return true;
+    },
+    inHeader: "document",
+  },
+  show_spelling: view("spelling"),
+  firm_dictionary: {
+    edits: false,
+    run: (_editor, ui) => {
+      ui.openFirmDictionary();
       return true;
     },
   },
@@ -802,9 +875,36 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     run: () => false,
     isEnabled: () => false,
     whyDisabled: () => NOT_IN_HEADER,
-    inHeader: { run: (header) => insertPageField(header, "pageCount") },
+    inHeader: {
+      run: (header) => insertPageField(header, "pageCount"),
+      // Not in a footnote, whose editor has no fields.
+      isEnabled: (header) => Boolean(header.schema.nodes.pageCount),
+    },
   },
   page_break: { run: (editor) => editor.chain().setPageBreak().run() },
+  // After the caret or what's selected, never over it, the caret into the new note to type it.
+  footnote: {
+    run: (editor, ui) => {
+      const at = insertFootnote(editor);
+      return at !== null && ui.openNote(at);
+    },
+    isEnabled: (editor) => canInsertFootnote(editor.state),
+    whyDisabled: () => "Not in code",
+  },
+  "contents.page_numbers": contents("page_numbers"),
+  "contents.links": contents("links"),
+  "image.upload": insertImage,
+  "image.alt_text": imageCommand((_editor, ui) => {
+    ui.openImageAlt();
+    return true;
+  }),
+  "image.size": imageCommand((_editor, ui) => {
+    ui.openImageSize();
+    return true;
+  }),
+  "image.original_size": imageCommand((editor) =>
+    editor.chain().focus().setImageWidth("original").run(),
+  ),
   insert_date: { run: insertToday },
   smart_chips: { run: typeAt },
   "special_characters.section": character("special_characters.section"),
@@ -852,7 +952,7 @@ function headerMode(
   command: DocCommand,
   ui: DocUi | undefined,
 ): { kind: "document" } | { kind: "off" } | { kind: "header"; header: Editor } {
-  const header = ui?.headerEditor() ?? null;
+  const header = ui?.nestedEditor() ?? null;
   if (!header || header.isDestroyed || command.inHeader === "document") return { kind: "document" };
   if (command.inHeader) return { kind: "header", header };
   return { kind: command.edits === false ? "document" : "off" };
