@@ -30,6 +30,8 @@ export interface ChatMenuChat {
   pinned: boolean;
   archived: boolean;
   matter: { id: string; name: string } | null;
+  /** A client chat's client (no matter chosen, D1): not filed or shared until those know about clients. */
+  client?: { id: string; name: string } | null;
 }
 
 /** The ⋯ menu and its popovers: 12px corners, a soft shadow, a short fade and scale in (none under reduced motion). */
@@ -142,14 +144,18 @@ export function ChatMenu({
                     Rename
                   </DropdownMenu.Item>
                 ) : null}
-                <DropdownMenu.Item className={menuItem} disabled={chat.matter !== null} onSelect={() => setPane("matter")}>
+                <DropdownMenu.Item className={menuItem} disabled={chat.matter !== null || Boolean(chat.client)} onSelect={() => setPane("matter")}>
                   <Briefcase aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{chat.matter ? `On ${chat.matter.name}` : "Add to matter"}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {chat.matter ? `On ${chat.matter.name}` : chat.client ? `On ${chat.client.name}` : "Add to matter"}
+                  </span>
                 </DropdownMenu.Item>
-                <DropdownMenu.Item className={menuItem} onSelect={() => setPane("share")}>
-                  <Users aria-hidden />
-                  Share
-                </DropdownMenu.Item>
+                {chat.client ? null : (
+                  <DropdownMenu.Item className={menuItem} onSelect={() => setPane("share")}>
+                    <Users aria-hidden />
+                    Share
+                  </DropdownMenu.Item>
+                )}
               </>
             ) : null}
             {archiveItem}
@@ -286,7 +292,7 @@ export function ChatBar({ chat }: { chat: ChatMenuChat }) {
           )}
         </li>
       </TopBarCrumbs>
-      {chat.owned ? (
+      {chat.owned && !chat.client ? (
         <TopBarActions>
           <Button variant="secondary" size="sm" className={clsx("order-first", FOCUS)} onClick={() => setSharing(true)}>
             <Users aria-hidden />

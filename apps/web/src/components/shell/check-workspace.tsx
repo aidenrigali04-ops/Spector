@@ -16,6 +16,7 @@ import { ClientContextProvider, SelectionPopover } from "@/components/firm/selec
 import { ReportRow } from "@/components/report/copy-summary";
 import type { CheckRecord } from "@/lib/check-record";
 import { CHECKS_OFF_COPY, type CheckInput } from "@/lib/check-session";
+import { sameScope, scopeClient, scopeFromRefs, scopeHref, scopeMatter, UNFILED, type ChatScope } from "@/lib/chat-scope";
 import type { ChatAsk } from "@/lib/composer-state";
 import { handOff, startChat, type HandOff } from "@/lib/use-chat";
 import { reportText } from "@/lib/report";
@@ -25,7 +26,7 @@ import { MessageSquare, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ShellContext, type ContextRef, type Seed } from "./shell-context";
+import { ShellContext, type Seed } from "./shell-context";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro } from "./first-run";
@@ -45,10 +46,17 @@ export function CheckWorkspace({
   initial,
   nav,
   below,
+  scope: addressScope = UNFILED,
 }: {
   runId?: string | null;
   initial?: CheckRecord;
   nav?: NavFeatures;
+  /**
+   * The client or matter Home's address names (`/?client=<id>`, `/?matter=<id>`), as the member may read it: a reload
+   * or Back keeps what a record's Chat or the composer chose (D1). Unfiled when the address names none, or one the
+   * member can't read.
+   */
+  scope?: ChatScope;
   /** Under the composer on the first screen (Home's setup checklist). */
   below?: ReactNode;
 } = {}) {
@@ -73,7 +81,28 @@ export function CheckWorkspace({
   useEffect(() => {
     if (runId === null && seed && (seed.text || seed.refs.length > 0)) clearSeed?.(seed.key);
   }, [seed, runId, clearSeed]);
-  const seedMatter = seedStart.matter;
+  // What the next chat is about. It comes from outside (a record's seed, then the address) and changes in the
+  // composer; each change goes in the address, so a reload or Back keeps it.
+  const [scope, setScope] = useState<ChatScope>(() => (seedStart.scope.kind !== "unfiled" ? seedStart.scope : addressScope));
+  // Changes when the scope comes from outside, so the composer starts again with its chip; a pick inside it doesn't.
+  const [scopeKey, setScopeKey] = useState(0);
+  const [seenScope, setSeenScope] = useState({ seed: seedStart.key, address: addressScope });
+  if (seenScope.seed !== seedStart.key || !sameScope(seenScope.address, addressScope)) {
+    const fromSeed = seenScope.seed !== seedStart.key && seedStart.scope.kind !== "unfiled";
+    setSeenScope({ seed: seedStart.key, address: addressScope });
+    const next = fromSeed ? seedStart.scope : addressScope;
+    if (!sameScope(next, scope)) {
+      setScope(next);
+      setScopeKey((k) => k + 1);
+    }
+  }
+  const chooseScope = useCallback((next: ChatScope) => {
+    setScope(next);
+    const href = scopeHref(next);
+    if (window.location.pathname === "/" && window.location.pathname + window.location.search !== href) {
+      window.history.replaceState(window.history.state, "", href);
+    }
+  }, []);
   const [chatNotice, setChatNotice] = useState<string | null>(null);
   // Asking a question is for a signed-in member; a visitor runs checks only (owner, 2026-12-06).
   const member = useMember();
@@ -96,7 +125,7 @@ export function CheckWorkspace({
   // A question asked here opens its chat in place, at once: the question and Spector answering are on screen in the
   // same frame, the chat is made while the question is on its way, and the address moves to it with pushState (no
   // remount, no navigation). Back (or Home, or New chat) returns to the first screen.
-  const [chatStart, setChatStart] = useState<{ key: number; ask: ChatAsk; matter: { id: string; name: string } | null; path: string | null } | null>(null);
+  const [chatStart, setChatStart] = useState<{ key: number; ask: ChatAsk; scope: ChatScope; path: string | null } | null>(null);
   const pathname = usePathname();
   const [seenPath, setSeenPath] = useState(pathname);
   if (seenPath !== pathname) {
@@ -128,17 +157,17 @@ export function CheckWorkspace({
   const agreementsOn = nav?.foundation === true && member !== null;
 
   /**
-   * Opens a new chat and hands it the first question (on `matter`, the composer's matter chip) or the document; false
-   * (with a notice) when it can't start.
+   * Opens a new chat and hands it the first question (on `chatScope`, the composer's client or matter chip) or the
+   * document; false (with a notice) when it can't start.
    */
-  async function openChat(h: HandOff, matter: { id: string; name: string } | null = null): Promise<boolean> {
+  async function openChat(h: HandOff, chatScope: ChatScope = UNFILED): Promise<boolean> {
     setChatNotice(null);
     // A question opens its chat here, in place.
-    if (h.ask && !h.document && (h.ask.matterId === null || matter)) {
-      setChatStart({ key: Date.now(), ask: h.ask, matter, path: null });
+    if (h.ask && !h.document) {
+      setChatStart({ key: Date.now(), ask: h.ask, scope: chatScope, path: null });
       return true;
     }
-    const made = await startChat(h.ask?.matterId ?? null);
+    const made = await startChat(chatScope);
     if (!made.ok) {
       setChatNotice(made.message);
       return false;
@@ -236,10 +265,12 @@ export function CheckWorkspace({
       <ChatThread
         key={chatStart.key}
         chatId={null}
-        start={{ ask: chatStart.ask, matter: chatStart.matter, onCreated: (id) => chatStarted(chatStart.key, id) }}
+        start={{ ask: chatStart.ask, scope: chatStart.scope, onCreated: (id) => chatStarted(chatStart.key, id) }}
         title={null}
         messages={[]}
-        matter={chatStart.matter}
+        matter={scopeMatter(chatStart.scope)}
+        client={scopeClient(chatStart.scope)}
+        clientChat={chatStart.scope.kind === "client"}
         filedChecks={0}
         nav={nav}
       />
@@ -291,7 +322,7 @@ export function CheckWorkspace({
           <>
           {agreementsOn ? agreement.dialog : null}
           <Composer
-            key={`${composerKey}:${seedKey}`}
+            key={`${composerKey}:${seedKey}:${scopeKey}`}
             initialText={run === null ? seedStart.text : undefined}
             onStart={start}
             starting={session.starting}
@@ -304,14 +335,16 @@ export function CheckWorkspace({
             chat={
               chatOn
                 ? {
-                    onAsk: (ask: ChatAsk, matter) => openChat({ ask }, matter),
+                    onAsk: (ask: ChatAsk, chosen) => openChat({ ask }, chosen),
                     currentDocument,
                     // The @ picker: a new chat may use earlier ones.
                     recall: { chatId: null },
                     matter:
-                      run === null && seedMatter
-                        ? { id: seedMatter.id, name: seedMatter.label, locked: false }
+                      run === null && scope.kind === "matter"
+                        ? { ...scope.matter, clientId: scope.clientId, locked: false }
                         : null,
+                    client: run === null && scope.kind === "client" ? { ...scope.client, locked: false } : null,
+                    onScopeChange: run === null ? chooseScope : undefined,
                     // A check's chat starts on the check's own page: its matter is where the check is filed.
                     matters: run === null && nav?.foundation ? filingTargets : undefined,
                     onStartAgreement: agreementsOn ? agreement.start : undefined,
@@ -411,11 +444,11 @@ export function CheckWorkspace({
   );
 }
 
-/** What a seed starts Home with: its text, and the matter it names (a matter record's Chat). */
-function startFrom(seed: Seed | undefined): { key: number; text: string; matter: ContextRef | null } {
+/** What a seed starts Home with: its text, and the matter or client it names (a record's Chat). */
+function startFrom(seed: Seed | undefined): { key: number; text: string; scope: ChatScope } {
   return {
     key: seed?.key ?? 0,
     text: seed?.text ?? "",
-    matter: seed?.refs.find((r) => r.kind === "matter") ?? null,
+    scope: scopeFromRefs(seed?.refs ?? []),
   };
 }

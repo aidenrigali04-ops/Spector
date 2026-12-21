@@ -44,7 +44,12 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/chats/[id]/
   }
 }
 
-/** Shares the chat with exactly `{ firm, members }`. 204; 400 unreadable or someone outside the firm; 404 not theirs. */
+const CLIENT_CHAT_SHARE_COPY = "A client's chat can't be shared yet.";
+
+/**
+ * Shares the chat with exactly `{ firm, members }`. 204; 400 unreadable or someone outside the firm; 404 not theirs;
+ * 409 a client's chat (not shared until sharing knows about clients).
+ */
 export async function PUT(request: Request, ctx: RouteContext<"/api/chats/[id]/shares">): Promise<Response> {
   const c = await context(ctx);
   if (!c.ok) return c.response;
@@ -53,6 +58,7 @@ export async function PUT(request: Request, ctx: RouteContext<"/api/chats/[id]/s
   try {
     const r = await setConversationShares(c.db, c.member, c.id, body.data);
     if (r === "not_allowed") return error(400, SHARE_REFUSED_COPY);
+    if (r === "client_chat") return error(409, CLIENT_CHAT_SHARE_COPY);
     return r === "ok" ? new Response(null, { status: 204 }) : error(404, CHAT_NOT_FOUND_COPY);
   } catch {
     return error(503, "The chat couldn't be shared. Please try again.");

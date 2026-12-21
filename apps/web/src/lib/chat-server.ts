@@ -37,6 +37,7 @@ import {
   summaryDue,
   type Actor,
   type ConversationContext,
+  type ConversationScope,
   type SpectorDb,
 } from "@spector/db";
 import { z } from "zod";
@@ -142,7 +143,22 @@ export async function turnRefusal(
 // ---------------------------------------------------------------------------------------------
 // Requests
 
-export const CreateChatBody = z.object({ matterId: z.string().uuid().optional() }).strict();
+const ScopeBody = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("unfiled") }).strict(),
+  z.object({ kind: z.literal("client"), clientId: z.string().uuid() }).strict(),
+  z.object({ kind: z.literal("matter"), matterId: z.string().uuid(), clientId: z.string().uuid() }).strict(),
+]);
+
+/**
+ * `POST /api/chats`: `{ scope }` (unfiled, a client, or a matter with its client), or the old `{}` and `{ matterId }`,
+ * still taken. Read as the database's `ConversationScope`; an old matter-only request has no client to check.
+ */
+export const CreateChatBody = z
+  .union([z.object({ scope: ScopeBody }).strict(), z.object({ matterId: z.string().uuid().optional() }).strict()])
+  .transform((b): ConversationScope => {
+    if ("scope" in b) return b.scope.kind === "matter" ? { ...b.scope } : b.scope;
+    return b.matterId ? { kind: "matter", matterId: b.matterId, clientId: null } : { kind: "unfiled" };
+  });
 
 const DocumentBody = z.object({ name: z.string().trim().min(1).max(200), text: z.string().min(1) }).strict();
 
