@@ -157,6 +157,12 @@ export interface DocUi {
   openImageSize: () => void;
   /** Where the text's images go up, and how another document's are made this one's. Read once. */
   images: ImageHost;
+  /** Insert > Comment (⌘⌥M): a new comment on what's selected, or the word at the cursor. */
+  addComment: () => void;
+  /** Open comment history (⌘⌥⇧A): every thread, open and resolved. */
+  openComments: () => void;
+  /** Whether this person may comment here now (not on a document in the trash). */
+  canComment: () => boolean;
 }
 
 /**
@@ -882,6 +888,22 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     },
   },
   page_break: { run: (editor) => editor.chain().setPageBreak().run() },
+  // On what's selected, or the word at the cursor; reading or editing, as anyone who can read it comments.
+  comment: {
+    edits: false,
+    run: (_, ui) => {
+      ui.addComment();
+      return true;
+    },
+    isEnabled: (_, ui) => ui?.canComment() ?? true,
+  },
+  comment_history: {
+    edits: false,
+    run: (_, ui) => {
+      ui.openComments();
+      return true;
+    },
+  },
   // After the caret or what's selected, never over it, the caret into the new note to type it.
   footnote: {
     run: (editor, ui) => {

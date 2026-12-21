@@ -1,0 +1,457 @@
+"use client";
+
+import { COMMENT_REACTIONS, keptTime, MAX_COMMENT_LENGTH } from "@spector/core/docs";
+import { clsx } from "clsx";
+import { Check, MoreVertical, RotateCcw, SmilePlus } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  Avatar,
+  Button,
+  IconButton,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+  Popover,
+} from "../ui";
+import type { CommentView, DocComments, ThreadView } from "./comments-data";
+
+/*
+ * A comment thread's card, as Google Docs draws one beside the text: who wrote it and when, what they wrote,
+ * the reactions, and its replies. Folded, it shows the first comment and how many replies; active (clicked, or
+ * the cursor in its text), all of it and a box to reply. Resolve hides the thread; the comment list reopens it.
+ * Only a comment's author edits or deletes it; deleting the first comment deletes the thread. With `canComment`
+ * false (a document in the trash) it's for reading.
+ */
+
+export interface CommentCardProps {
+  thread: ThreadView;
+  active: boolean;
+  viewerId: string;
+  timeZone: string;
+  canComment: boolean;
+  send: DocComments["send"];
+  onActivate: () => void;
+  /** The quote it's on, shown in the comment list; `gone` when that text was deleted. */
+  quote?: { text: string; gone: boolean };
+  /** Goes to the text it's on (in the comment list, the quote is a button). */
+  onJump?: () => void;
+  /** Back to the text, the keyboard with it. */
+  onReturn?: () => void;
+  className?: string;
+}
+
+/** A thread's card. */
+export function CommentCard({
+  thread,
+  active,
+  viewerId,
+  timeZone,
+  canComment,
+  send,
+  onActivate,
+  quote,
+  onJump,
+  onReturn,
+  className,
+}: CommentCardProps) {
+  const resolved = thread.resolvedAt !== null;
+  const replies = active ? thread.replies : [];
+  const label = `Comment by ${thread.authorName}`;
+  return (
+    <article
+      aria-label={label}
+      data-thread={thread.id}
+      data-active={active || undefined}
+      onClick={onActivate}
+      onFocus={onActivate}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && onReturn && !event.defaultPrevented) {
+          event.preventDefault();
+          onReturn();
+        }
+      }}
+      className={clsx(
+        "rounded-lg border bg-card p-3 text-sm text-ink transition-shadow",
+        active
+          ? "border-line-strong shadow-modal"
+          : "cursor-pointer border-line shadow-button hover:shadow-modal",
+        className,
+      )}
+    >
+      {quote ? (
+        <p
+          className={clsx(
+            "mb-2 border-l-2 pl-2 text-xs",
+            quote.gone ? "border-line text-ink-2" : "border-[#f4c430] text-ink-2",
+          )}
+        >
+          {quote.gone ? (
+            <>
+              <span className="italic">The text this was on was deleted: </span>
+              <span className="line-clamp-2">{quote.text}</span>
+            </>
+          ) : onJump ? (
+            <button
+              type="button"
+              aria-label={`Go to “${quote.text.slice(0, 80)}” in the document`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onJump();
+              }}
+              className="line-clamp-2 text-left hover:underline"
+            >
+              {quote.text}
+            </button>
+          ) : (
+            <span className="line-clamp-2">{quote.text}</span>
+          )}
+        </p>
+      ) : null}
+      <OneComment
+        comment={thread}
+        first
+        viewerId={viewerId}
+        timeZone={timeZone}
+        canComment={canComment}
+        send={send}
+        actions={
+          canComment ? (
+            resolved ? (
+              <IconButton
+                label="Reopen"
+                size="sm"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void send({ op: "resolve", comment: thread.id, resolved: false });
+                }}
+              >
+                <RotateCcw className="size-4" />
+              </IconButton>
+            ) : (
+              <IconButton
+                label="Resolve"
+                size="sm"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void send({ op: "resolve", comment: thread.id, resolved: true }).then(() =>
+                    onReturn?.(),
+                  );
+                }}
+              >
+                <Check className="size-4" />
+              </IconButton>
+            )
+          ) : null
+        }
+      />
+      {resolved ? (
+        <p className="mt-2 text-xs text-ink-2">Resolved by {thread.resolvedByName}</p>
+      ) : null}
+      {replies.map((reply) => (
+        <div key={reply.id} className="mt-3 border-t border-line pt-3">
+          <OneComment
+            comment={reply}
+            first={false}
+            viewerId={viewerId}
+            timeZone={timeZone}
+            canComment={canComment}
+            send={send}
+          />
+        </div>
+      ))}
+      {!active && thread.replies.length ? (
+        <p className="mt-2 text-xs font-medium text-cta">
+          {thread.replies.length === 1 ? "1 reply" : `${thread.replies.length} replies`}
+        </p>
+      ) : null}
+      {active && canComment ? (
+        <div className="mt-3" onClick={(event) => event.stopPropagation()}>
+          <Composer
+            label={`Reply to ${thread.authorName}`}
+            placeholder="Reply"
+            submit="Reply"
+            folded
+            onSubmit={(body) => send({ op: "reply", comment: thread.id, body })}
+            onCancel={onReturn}
+          />
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+/** One comment in a thread: its author, when, what it says, its reactions, and its author's Edit and Delete. */
+function OneComment({
+  comment,
+  first,
+  viewerId,
+  timeZone,
+  canComment,
+  send,
+  actions,
+}: {
+  comment: CommentView;
+  first: boolean;
+  viewerId: string;
+  timeZone: string;
+  canComment: boolean;
+  send: DocComments["send"];
+  actions?: React.ReactNode;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const mine = comment.authorId === viewerId && canComment;
+  return (
+    <div>
+      <div className="flex items-start gap-2">
+        <Avatar name={comment.authorName} size="sm" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-ink">{comment.authorName}</p>
+          <p className="text-xs text-ink-2">
+            <time dateTime={comment.createdAt}>
+              {keptTime(new Date(comment.createdAt), timeZone)}
+            </time>
+            {comment.editedAt ? " (edited)" : null}
+          </p>
+        </div>
+        <div className="-mt-1 -mr-1 flex shrink-0 items-center">
+          {actions}
+          {mine ? (
+            <Menu>
+              <MenuTrigger asChild>
+                <IconButton
+                  label={first ? "More options for this thread" : "More options for this reply"}
+                  size="sm"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <MoreVertical className="size-4" />
+                </IconButton>
+              </MenuTrigger>
+              <MenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                <MenuItem onSelect={() => setEditing(true)}>Edit</MenuItem>
+                <MenuItem destructive onSelect={() => setDeleting(true)}>
+                  Delete
+                </MenuItem>
+              </MenuContent>
+            </Menu>
+          ) : null}
+        </div>
+      </div>
+      {editing ? (
+        <div className="mt-2" onClick={(event) => event.stopPropagation()}>
+          <Composer
+            label="Edit comment"
+            initial={comment.body}
+            submit="Save"
+            autoFocus
+            onSubmit={async (body) => {
+              const done = await send({ op: "edit", comment: comment.id, body });
+              if (done) setEditing(false);
+              return done;
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        </div>
+      ) : (
+        <p className="mt-1.5 break-words whitespace-pre-wrap text-ink">{comment.body}</p>
+      )}
+      {deleting ? (
+        <div
+          role="alertdialog"
+          aria-label={first ? "Delete this thread?" : "Delete this reply?"}
+          className="mt-2 rounded-md border border-line bg-surface p-2"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <p className="text-sm text-ink">{first ? "Delete this thread?" : "Delete this reply?"}</p>
+          <div className="mt-2 flex justify-end gap-2">
+            <Button size="sm" onClick={() => setDeleting(false)} autoFocus>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() =>
+                void send({ op: "delete", comment: comment.id }).then(() => setDeleting(false))
+              }
+            >
+              Delete
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      <Reactions comment={comment} canComment={canComment} send={send} />
+    </div>
+  );
+}
+
+/** The reactions under a comment, each with how many and whether this person's among them; and Add reaction. */
+function Reactions({
+  comment,
+  canComment,
+  send,
+}: {
+  comment: CommentView;
+  canComment: boolean;
+  send: DocComments["send"];
+}) {
+  const [open, setOpen] = useState(false);
+  const react = (emoji: (typeof COMMENT_REACTIONS)[number], reacted: boolean) =>
+    void send({ op: "react", comment: comment.id, emoji, reacted });
+  if (!comment.reactions.length && !canComment) return null;
+  return (
+    <div
+      className="mt-2 flex flex-wrap items-center gap-1"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {comment.reactions.map((r) => (
+        <button
+          key={r.emoji}
+          type="button"
+          aria-pressed={r.mine}
+          disabled={!canComment}
+          title={r.names.join(", ")}
+          aria-label={`${r.emoji} ${r.count}: ${r.names.join(", ")}`}
+          onClick={() => react(r.emoji, !r.mine)}
+          className="inline-flex h-6 items-center gap-1 rounded-full border border-line bg-surface px-2 text-xs text-ink-2 transition-colors hover:border-line-strong aria-pressed:border-cta aria-pressed:bg-cta-soft aria-pressed:text-ink disabled:cursor-default"
+        >
+          <span aria-hidden>{r.emoji}</span>
+          <span aria-hidden>{r.count}</span>
+        </button>
+      ))}
+      {canComment ? (
+        <Popover
+          open={open}
+          onOpenChange={setOpen}
+          label="Add reaction"
+          side="bottom"
+          className="flex gap-1 p-1.5"
+          trigger={
+            <button
+              type="button"
+              aria-label="Add reaction"
+              className="inline-flex size-6 items-center justify-center rounded-full text-icon transition-colors hover:bg-surface hover:text-ink"
+            >
+              <SmilePlus aria-hidden className="size-4" />
+            </button>
+          }
+        >
+          {COMMENT_REACTIONS.map((emoji) => {
+            const mine = comment.reactions.some((r) => r.emoji === emoji && r.mine);
+            return (
+              <button
+                key={emoji}
+                type="button"
+                aria-label={emoji}
+                aria-pressed={mine}
+                onClick={() => {
+                  react(emoji, !mine);
+                  setOpen(false);
+                }}
+                className="inline-flex size-8 items-center justify-center rounded-md text-lg transition-colors hover:bg-surface aria-pressed:bg-cta-soft"
+              >
+                {emoji}
+              </button>
+            );
+          })}
+        </Popover>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A box to write a comment, a reply or an edit in. ⌘Enter (Ctrl+Enter) sends it; Esc cancels. `folded`: a one-line
+ * box whose buttons appear once something's typed in it. What's typed stays when sending fails.
+ */
+export function Composer({
+  label,
+  placeholder,
+  submit,
+  initial = "",
+  autoFocus = false,
+  folded = false,
+  onSubmit,
+  onCancel,
+}: {
+  label: string;
+  placeholder?: string;
+  submit: string;
+  initial?: string;
+  autoFocus?: boolean;
+  folded?: boolean;
+  onSubmit: (body: string) => Promise<string | boolean>;
+  onCancel?: () => void;
+}) {
+  const [text, setText] = useState(initial);
+  const [sending, setSending] = useState(false);
+  const [focused, setFocused] = useState(autoFocus);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const hint = useId();
+  useEffect(() => {
+    if (autoFocus) box.current?.focus();
+  }, [autoFocus]);
+  const empty = !text.trim();
+  const go = async () => {
+    if (empty || sending) return;
+    setSending(true);
+    const done = await onSubmit(text.trim());
+    setSending(false);
+    if (done) setText("");
+  };
+  const showButtons = !folded || focused || !empty;
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void go();
+      }}
+    >
+      <textarea
+        ref={box}
+        aria-label={label}
+        aria-describedby={hint}
+        placeholder={placeholder ?? label}
+        value={text}
+        maxLength={MAX_COMMENT_LENGTH}
+        rows={folded && !focused && empty ? 1 : 3}
+        onChange={(event) => setText(event.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            void go();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setText(initial);
+            onCancel?.();
+          }
+        }}
+        className="block w-full resize-none rounded-md border border-line-strong bg-paper px-2.5 py-1.5 text-sm leading-5 text-ink placeholder:text-muted focus:border-cta focus:outline-none"
+      />
+      <span id={hint} className="sr-only">
+        Press Command or Control and Enter to send, Escape to cancel.
+      </span>
+      {showButtons ? (
+        <div className="mt-2 flex justify-end gap-2">
+          <Button
+            size="sm"
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setText(initial);
+              onCancel?.();
+            }}
+          >
+            Cancel
+          </Button>
+          <Button size="sm" variant="primary" type="submit" disabled={empty} loading={sending}>
+            {submit}
+          </Button>
+        </div>
+      ) : null}
+    </form>
+  );
+}
