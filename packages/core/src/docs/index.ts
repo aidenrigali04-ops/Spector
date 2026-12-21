@@ -1,4 +1,5 @@
 export * from "./build";
+export * from "./compare";
 export * from "./find";
 export * from "./fonts";
 export * from "./footnotes";
