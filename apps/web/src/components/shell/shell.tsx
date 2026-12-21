@@ -44,6 +44,7 @@ export function Shell({
   const [recentKey, refreshRecent] = useState("");
 
   const [railMode, setRailMode] = usePersistentState("spector:rail", "open");
+  const inMessages = usePathname().startsWith("/messages");
   const [drawer, setDrawer] = useState(false);
   const [preview, setPreview] = useState<PreviewState>(CLOSED);
   const [seed, setSeed] = useState<Seed>({ text: "", refs: [], key: 0 });
@@ -181,7 +182,8 @@ export function Shell({
             Skip to content
           </a>
           <Rail
-            collapsed={railMode === "collapsed"}
+            // Messages has its own narrow rail beside the sidebar, so the app's rail shows icons only there.
+            collapsed={railMode === "collapsed" || inMessages}
             onToggle={() => setRailMode(railMode === "collapsed" ? "open" : "collapsed")}
             drawerOpen={drawer}
             onDrawerClose={() => setDrawer(false)}
