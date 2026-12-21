@@ -521,6 +521,13 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - **`maxDuration` is 300 s**, the ceiling on every plan. Since the 2026-12-08 stall (a general answer citing two Supreme Court cases waited on treatment's CourtListener minute share, up to the 600 s wait cap, until the function was cut off with no `final`), a chat answer's check never waits on a rate-limited treatment check (treatment says the case database asked us to slow down; a full cite check still waits) and ends at `CHECK_BUDGET_MS` (240 s from the turn's start) with what it finished, the rest Unchecked. Raising the limit needs a plan that allows more.
 - The Files API is not eligible for zero data retention, and a stored file works on Anthropic models only. Chat documents go only to Anthropic profiles today.
 
+### Client chats (D1, the right matter)
+
+- **A client chat isn't shared, filed on a matter, recalled or offered in the @ picker yet.** The server refuses sharing and filing (409, with its own words), the menu hides both, recall skips client chats, and the database refuses a share. These wait for client-aware sharing and recall.
+- **A client chat reads no client context yet:** no fact sheet, no filed checks, no client notes. Its turns run as an unfiled chat's do.
+- **An agreement with no matter starts its AI panel chat unfiled**, as before, not on the agreement's client.
+- **Home's `?client=` / `?matter=` address names the record's id.** A member who can't read it gets an unfiled composer, the same as for an unknown id, but the id is still in the URL they were given.
+
 ## Not started
 
 Left from the plans in progress:

@@ -167,7 +167,7 @@ describe("the @ picker", () => {
       document: null,
       matterId: null,
       recall: [ID.landlord],
-    }, null);
+    }, { kind: "unfiled" });
     // Sent: the tokens go with that question only.
     expect(tokens()).toHaveLength(0);
   });
@@ -217,7 +217,7 @@ describe("the @ picker", () => {
     type("Compare them");
     press("Enter");
     await flush();
-    expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ recall: [ID.landlord, ID.trust, ID.memo] }), null);
+    expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ recall: [ID.landlord, ID.trust, ID.memo] }), { kind: "unfiled" });
   });
 
   it("is not offered when the composer isn't given recall", async () => {

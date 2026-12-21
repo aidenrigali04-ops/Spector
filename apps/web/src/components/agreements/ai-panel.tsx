@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
+import { UNFILED, type ChatScope } from "@/lib/chat-scope";
 import { StartChatError, startChat, useChat } from "@/lib/use-chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { approvalHold } from "./approval";
@@ -94,7 +95,10 @@ export default function AiPanel({
 
   // The chat is made with its first question, under the agreement's matter; after a failure, the next one tries again.
   const makeChat = useCallback(() => {
-    making.current ??= startChat(a.matter_id).then((made) => {
+    const scope: ChatScope = a.matter_id
+      ? { kind: "matter", matter: { id: a.matter_id, name: a.matter_title ?? "this matter" }, clientId: a.client_id }
+      : UNFILED;
+    making.current ??= startChat(scope).then((made) => {
       if (!made.ok) {
         making.current = null;
         throw new StartChatError(made.message);
@@ -103,7 +107,7 @@ export default function AiPanel({
       return made.id;
     });
     return making.current;
-  }, [a.matter_id]);
+  }, [a.matter_id, a.matter_title, a.client_id]);
   const chat = useChat(makeChat, []);
   const latest = chat.turns.at(-1);
   // An approval it waits for is left to do as much as an empty value is. After the rest: what changes once it's
