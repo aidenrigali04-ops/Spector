@@ -25,6 +25,8 @@ export interface RecentChat {
   archived?: boolean;
   /** The chat's matter, for its menu (a filed chat can't be added to another). */
   matter?: { id: string; name: string } | null;
+  /** A client chat's client, for its menu (not filed or shared yet, D1). */
+  client?: { id: string; name: string } | null;
 }
 
 type RecentRow = ReturnType<typeof recentRows>[number];
@@ -209,6 +211,7 @@ export function ChatRow({ chat, current, archivedList = false }: { chat: RecentC
           pinned: chat.pinned === true,
           archived: archivedList || chat.archived === true,
           matter: chat.matter ?? null,
+          client: chat.client ?? null,
         }}
         archivedList={archivedList}
         onRename={() => setRenaming(true)}

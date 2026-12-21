@@ -98,14 +98,20 @@ export type ComposerChip = (
   | { id: string; kind: "paste"; text: string }
   /** The chat's stored document after a reload: its name only (its text isn't held here). */
   | { id: string; kind: "stored" }
-  /** The chat's matter (its fact sheet and filed checks are read). `locked` once the chat has a message. */
-  | { id: string; kind: "matter"; matterId: string; locked: boolean }
+  /** The chat's matter (its fact sheet and filed checks are read), and the client it was picked under (null where unknown). `locked` once the chat has a message. */
+  | { id: string; kind: "matter"; matterId: string; clientId: string | null; locked: boolean }
+  /** The chat's client, with no matter chosen (D1). One scope chip at most: a client or a matter. */
+  | { id: string; kind: "client"; clientId: string; locked: boolean }
 ) &
   ChipText;
 
+/** The chip that says what the chat is about: its client or its matter. */
+export type ScopeChip = Extract<ComposerChip, { kind: "matter" | "client" }>;
+export const isScopeChip = (c: ComposerChip): c is ScopeChip => c.kind === "matter" || c.kind === "client";
+
 /** A document chip: what a check or a question reads. */
 export type DocumentChip = Extract<ComposerChip, { kind: "file" | "paste" | "stored" }>;
-export const isDocumentChip = (c: ComposerChip): c is DocumentChip => c.kind !== "matter";
+export const isDocumentChip = (c: ComposerChip): c is DocumentChip => !isScopeChip(c);
 const documentChip = (state: ComposerState) => state.chips.find(isDocumentChip);
 
 /**
@@ -204,7 +210,8 @@ export type ComposerAction =
   | { type: "pickCommand" }
   | { type: "needDocument" }
   | { type: "asked"; text: string; citations: number }
-  | { type: "setMatter"; matter: { id: string; name: string; locked: boolean } | null }
+  | { type: "setMatter"; matter: { id: string; name: string; locked: boolean; clientId?: string | null } | null }
+  | { type: "setClient"; client: { id: string; name: string; locked: boolean } | null }
   | { type: "attachDocument"; document: { name: string; text: string } }
   | { type: "keptDocument"; document: { name: string } }
   | { type: "askSent" }
@@ -279,12 +286,20 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
       };
     }
     case "remove":
-      return { ...state, chips: state.chips.filter((c) => c.id !== action.id || (c.kind === "matter" && c.locked)), message: null };
+      return { ...state, chips: state.chips.filter((c) => c.id !== action.id || (isScopeChip(c) && c.locked)), message: null };
+    // A matter or a client replaces whichever the chat was about: one scope at a time.
     case "setMatter": {
-      const others = state.chips.filter((c) => c.kind !== "matter");
+      const others = state.chips.filter((c) => !isScopeChip(c));
       if (!action.matter) return { ...state, chips: others };
-      const { id, name, locked } = action.matter;
-      const chip: ComposerChip = { id: `chip-${state.nextId}`, kind: "matter", matterId: id, locked, ...chipText(name, "Matter", `Remove ${name}`) };
+      const { id, name, locked, clientId = null } = action.matter;
+      const chip: ComposerChip = { id: `chip-${state.nextId}`, kind: "matter", matterId: id, clientId, locked, ...chipText(name, "Matter", `Remove ${name}`) };
+      return { ...state, chips: [chip, ...others], nextId: state.nextId + 1 };
+    }
+    case "setClient": {
+      const others = state.chips.filter((c) => !isScopeChip(c));
+      if (!action.client) return { ...state, chips: others };
+      const { id, name, locked } = action.client;
+      const chip: ComposerChip = { id: `chip-${state.nextId}`, kind: "client", clientId: id, locked, ...chipText(name, "Client", `Remove ${name}`) };
       return { ...state, chips: [chip, ...others], nextId: state.nextId + 1 };
     }
     case "attachDocument":
@@ -341,8 +356,8 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
       return {
         ...state,
         input: keepInput ? state.input : "",
-        // The matter stays: it belongs to the chat, not to one check.
-        chips: state.chips.filter((c) => c.kind === "matter"),
+        // The matter or client stays: it belongs to the chat, not to one check.
+        chips: state.chips.filter(isScopeChip),
         menu: INITIAL_COMPOSER.menu,
         message: null,
         reply: null,
@@ -428,8 +443,8 @@ export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): 
 export function statusLine(state: ComposerState, chatOn = false): string {
   const files = state.chips.filter((c) => c.kind === "file").length;
   const pasted = state.chips.some((c) => c.kind === "paste");
-  const matter = state.chips.find((c) => c.kind === "matter");
-  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null, matter?.name].filter(Boolean);
+  const scope = state.chips.find(isScopeChip);
+  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null, scope?.name].filter(Boolean);
   const context = parts.length ? `In context: ${parts.join(", ")}` : "Nothing in context";
   const note = typedTextNotSent(state, chatOn) ? " · typed text not sent" : "";
   return `${context}${note} · ${MODE_LABELS[depthOf(state)]}`;

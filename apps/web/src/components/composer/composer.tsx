@@ -19,6 +19,7 @@ import {
   initComposer,
   isDocumentChip,
   isLongPaste,
+  isScopeChip,
   NOTHING_TO_RESEARCH_COPY,
   NOTHING_TO_SEND_COPY,
   slashMatches,
@@ -37,6 +38,7 @@ import {
   type Submission,
 } from "@/lib/composer-state";
 import { isDeepTab, tabInfo } from "@/lib/composer-tabs";
+import { sameScope, UNFILED, type ChatScope } from "@/lib/chat-scope";
 import { IntegrationsButton } from "@/components/integrations/integrations-overlay";
 import { contextLineText } from "@/components/chat/context-line";
 import { fileProblem } from "@/lib/run-ui";
@@ -75,6 +77,7 @@ export const MODE_KEY = "spector:mode";
 export const FILE_KINDS_COPY = "PDF, Word, text or a photo, up to 4 MB";
 export const PLACEHOLDER = "Paste a brief, add a file, or type / for actions";
 export const MATTER_PLACEHOLDER = "Ask about this matter…";
+export const CLIENT_PLACEHOLDER = "Ask about this client…";
 export const DOCUMENT_PLACEHOLDER = "Ask about this document…";
 export const STOP_ANSWER_LABEL = "Stop answering";
 
@@ -82,8 +85,9 @@ export const STOP_ANSWER_LABEL = "Stop answering";
 export function composerPlaceholder(state: ComposerState, chatOn: boolean): string {
   if (!chatOn) return PLACEHOLDER;
   if (state.tab !== "ask") return tabInfo(state.tab).placeholder;
-  if (state.chips.some((c) => c.kind !== "matter")) return DOCUMENT_PLACEHOLDER;
+  if (state.chips.some(isDocumentChip)) return DOCUMENT_PLACEHOLDER;
   if (state.chips.some((c) => c.kind === "matter")) return MATTER_PLACEHOLDER;
+  if (state.chips.some((c) => c.kind === "client")) return CLIENT_PLACEHOLDER;
   return tabInfo("ask").placeholder;
 }
 
@@ -114,12 +118,16 @@ export interface ComposerProps {
 }
 
 export interface ComposerChat {
-  /** Sends a question, with the matter it is about (its chip). Resolves true once it is on its way; the input then clears. */
-  onAsk: (ask: ChatAsk, matter: { id: string; name: string } | null) => Promise<boolean>;
+  /** Sends a question, with what it is about (its client or matter chip, else unfiled). Resolves true once it is on its way; the input then clears. */
+  onAsk: (ask: ChatAsk, scope: ChatScope) => Promise<boolean>;
   /** The check on screen's document, sent with a question when nothing is attached. */
   currentDocument?: { name: string; text: string } | null;
-  /** The chat's matter, shown as a chip; `locked` once the chat has a message. */
-  matter?: { id: string; name: string; locked: boolean } | null;
+  /** The chat's matter, shown as a chip, with the client it was picked under (null or left out where unknown); `locked` once the chat has a message. */
+  matter?: { id: string; name: string; locked: boolean; clientId?: string | null } | null;
+  /** The chat's client when no matter is chosen (D1), shown as a chip; ignored beside `matter`. */
+  client?: { id: string; name: string; locked: boolean } | null;
+  /** The client or matter chip changed (picked, removed): Home keeps it in its address, so a reload or Back keeps it. */
+  onScopeChange?: (scope: ChatScope) => void;
   /** A document to start with (handed over from a check, or kept from the chat's last question). */
   initialDocument?: { name: string; text: string } | null;
   /** The chat's stored document after a reload (its name only): a chip that keeps it attached until removed. */
@@ -158,10 +166,12 @@ export interface ComposerChat {
   matters?: () => Promise<FilingTarget[]>;
 }
 
-/** The matter chip, as a chat is started on it. */
-function chosenMatter(state: ComposerState): { id: string; name: string } | null {
-  const chip = state.chips.find((c) => c.kind === "matter");
-  return chip?.kind === "matter" ? { id: chip.matterId, name: chip.name } : null;
+/** What the chips say the chat is about, as a chat is started on it: its client, its matter, or nothing yet. */
+export function chosenScope(state: ComposerState): ChatScope {
+  const chip = state.chips.find(isScopeChip);
+  if (chip?.kind === "matter") return { kind: "matter", matter: { id: chip.matterId, name: chip.name }, clientId: chip.clientId };
+  if (chip?.kind === "client") return { kind: "client", client: { id: chip.clientId, name: chip.name } };
+  return UNFILED;
 }
 
 /** The first state with the chat's matter and starting document as chips. */
@@ -175,6 +185,7 @@ function initWithChat(
   if (chat?.remember) state = { ...state, remember: true };
   if (chat?.onStartAgreement) state = { ...state, agreements: true };
   if (chat?.matter) state = composerReducer(state, { type: "setMatter", matter: chat.matter });
+  else if (chat?.client) state = composerReducer(state, { type: "setClient", client: chat.client });
   if (chat?.initialDocument)
     state = {
       ...composerReducer(state, { type: "attachDocument", document: chat.initialDocument }),
@@ -219,6 +230,17 @@ export function Composer({
   const pickerId = `${id}-chats`;
   const reasonId = `${id}-reason`;
   const statusId = `${id}-status`;
+
+  // The client or matter chip, told to the page as it changes (Home keeps it in its address). Not on the first render:
+  // that scope came from the page.
+  const scopeNow = chosenScope(state);
+  const toldScope = useRef(scopeNow);
+  const onScopeChange = chat?.onScopeChange;
+  useEffect(() => {
+    if (sameScope(toldScope.current, scopeNow)) return;
+    toldScope.current = scopeNow;
+    onScopeChange?.(scopeNow);
+  }, [scopeNow, onScopeChange]);
 
   // During hydration the stored mode arrives one render late (the server renders the default).
   useEffect(() => {
@@ -290,7 +312,7 @@ export function Composer({
       sending.current = true;
       const ask = picked.length > 0 ? { ...sub.ask, recall: picked.map((c) => c.id) } : sub.ask;
       try {
-        if (await chat.onAsk(ask, chosenMatter(state))) {
+        if (await chat.onAsk(ask, chosenScope(state))) {
           dispatch({ type: "askSent" });
           // The picked chats go with that question only.
           setPicked([]);
@@ -317,7 +339,7 @@ export function Composer({
     if (sub.kind !== "ask") return false;
     sending.current = true;
     try {
-      return await chat.onAsk(sub.ask, chosenMatter(state));
+      return await chat.onAsk(sub.ask, chosenScope(state));
     } finally {
       sending.current = false;
     }
@@ -360,7 +382,7 @@ export function Composer({
   function debriefClient() {
     startWith(DEBRIEF_PROMPT);
     // The debrief goes on the client's matter: ask which, unless one is chosen. The caret is in the notes after.
-    if (chat?.matters && !chosenMatter(state)) setPickingMatter(true);
+    if (chat?.matters && chosenScope(state).kind !== "matter") setPickingMatter(true);
   }
 
   function pick(command: SlashCommand) {
@@ -662,7 +684,7 @@ export function Composer({
                     load={chat.matters}
                     open={pickingMatter}
                     onOpenChange={setPickingMatter}
-                    onPick={(m) => dispatch({ type: "setMatter", matter: { id: m.id, name: m.name, locked: false } })}
+                    onPick={(m) => dispatch({ type: "setMatter", matter: { id: m.id, name: m.name, locked: false, clientId: m.clientId } })}
                     focusInput={focusInput}
                   />
                 ) : null}
@@ -845,7 +867,7 @@ export function Composer({
  * 1 filed check · Quick".
  */
 export function chatStatusLine(state: ComposerState, chat: ComposerChat): string {
-  const doc = state.chips.find((c) => c.kind !== "matter");
+  const doc = state.chips.find(isDocumentChip);
   const matter = state.chips.find((c) => c.kind === "matter");
   const reads = contextLineText({
     document: doc?.name ?? chat.currentDocument?.name ?? null,

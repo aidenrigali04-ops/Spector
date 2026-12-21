@@ -321,7 +321,7 @@ describe("/remember (C6)", () => {
       mode: "quick",
       document: null,
       matterId: null,
-    }, null);
+    }, { kind: "unfiled" });
   });
 });
 
@@ -779,7 +779,7 @@ describe("with chat on (C4)", () => {
       mode: "quick",
       document: null,
       matterId: null,
-    }, null);
+    }, { kind: "unfiled" });
     expect(onStart).not.toHaveBeenCalled();
     expect(field().value).toBe("");
     expect(document.body.textContent).not.toContain("Answers aren't open yet.");
@@ -799,7 +799,7 @@ describe("with chat on (C4)", () => {
       mode: "quick",
       document: { name: "brief.pdf", file: f },
       matterId: null,
-    }, null);
+    }, { kind: "unfiled" });
   });
 
   it("with nothing attached, asks about the check on screen's document", async () => {
@@ -809,7 +809,7 @@ describe("with chat on (C4)", () => {
     type("Is it timely?");
     press("Enter");
     await flush();
-    expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ document: current }), null);
+    expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ document: current }), { kind: "unfiled" });
   });
 
   it("in a chat, says what the answer reads in the status line under the composer (nothing inside the form), with a fixed matter chip", () => {
@@ -829,6 +829,46 @@ describe("with chat on (C4)", () => {
     expect(button("Remove brief.pdf")).toBeDefined();
   });
 
+  // D1, the right matter: both of a record's launch routes keep their selection as a chip, and send it as the scope.
+  it("launched from a client: the client is the chip, and the question is sent on the client", async () => {
+    const onScopeChange = vi.fn();
+    const { onAsk, chat } = chatProps({ client: { id: "k2", name: "Bellhaven Holdings", locked: false }, onScopeChange });
+    mount({ chat });
+    expect(button("Remove Bellhaven Holdings")).toBeDefined();
+    expect(field().placeholder).toBe("Ask about this client…");
+    type("What's open for them?");
+    press("Enter");
+    await flush();
+    expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ text: "What's open for them?", matterId: null }), {
+      kind: "client",
+      client: { id: "k2", name: "Bellhaven Holdings" },
+    });
+    // Removed: the page hears the chat is about nothing yet.
+    act(() => button("Remove Bellhaven Holdings")!.click());
+    expect(onScopeChange).toHaveBeenLastCalledWith({ kind: "unfiled" });
+  });
+
+  it("launched from a matter: the matter is the chip, and the question is sent on the matter with its client", async () => {
+    const { onAsk, chat } = chatProps({ matter: { id: "m2", name: "Bellhaven lease renewal", clientId: "k1", locked: false } });
+    mount({ chat });
+    expect(button("Remove Bellhaven lease renewal")).toBeDefined();
+    type("When does it renew?");
+    press("Enter");
+    await flush();
+    expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ matterId: "m2" }), {
+      kind: "matter",
+      matter: { id: "m2", name: "Bellhaven lease renewal" },
+      clientId: "k1",
+    });
+  });
+
+  it("in a client chat, the client chip is fixed", () => {
+    const { chat } = chatProps({ client: { id: "k2", name: "Bellhaven Holdings", locked: true }, reads: true });
+    mount({ chat });
+    expect(document.body.textContent).toContain("Bellhaven Holdings");
+    expect(button("Remove Bellhaven Holdings")).toBeUndefined();
+  });
+
   it("after a reload, the chat's kept document is a chip: a question keeps it, and removing it tells the server", async () => {
     const onDocumentRemoved = vi.fn();
     const { onAsk, chat } = chatProps({ storedDocument: { name: "lease.pdf" }, onDocumentRemoved, reads: true });
@@ -837,7 +877,7 @@ describe("with chat on (C4)", () => {
     type("When does it end?");
     press("Enter");
     await flush();
-    expect(onAsk).toHaveBeenCalledWith({ text: "When does it end?", mode: "quick", document: { name: "lease.pdf", kept: true }, matterId: null }, null);
+    expect(onAsk).toHaveBeenCalledWith({ text: "When does it end?", mode: "quick", document: { name: "lease.pdf", kept: true }, matterId: null }, { kind: "unfiled" });
     expect(onDocumentRemoved).not.toHaveBeenCalled();
     act(() => button("Remove lease.pdf")!.click());
     expect(onDocumentRemoved).toHaveBeenCalledTimes(1);

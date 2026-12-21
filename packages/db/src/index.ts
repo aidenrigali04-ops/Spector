@@ -82,6 +82,7 @@ export {
   TITLE_MAX,
   type AssistantMessageContent,
   type ConversationListRow,
+  type ConversationScope,
   type ConversationRow,
   type MessageContent,
   type MessageRow,
