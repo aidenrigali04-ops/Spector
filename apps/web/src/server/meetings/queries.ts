@@ -1,5 +1,5 @@
 import "server-only";
-import { sortForView, type MeetingState, type MeetingView, type NoteVisibility } from "@spector/core/meetings";
+import { consentStanding, sortForView, type Attendance, type ConsentPurpose, type ConsentRecord, type ConsentStanding, type MeetingState, type MeetingView, type NoteVisibility } from "@spector/core/meetings";
 import { asViewer, row, rows } from "@/server/sql";
 
 /*
@@ -96,6 +96,25 @@ export interface MeetingDetail extends Omit<MeetingRow, "notes"> {
   completedBy: Named | null;
   /** The person's own notes first, oldest first; then colleagues' shared notes. */
   notes: MeetingNote[];
+  /** Who was invited or joined, in the order they were added. */
+  participants: MeetingParticipant[];
+}
+
+/** A person in a meeting: a member or a guest, invited or a late joiner, their attendance and their consent. */
+export interface MeetingParticipant {
+  id: string;
+  userId: string | null;
+  name: string;
+  email: string | null;
+  invited: boolean;
+  attendance: Attendance;
+  attendanceSource: "organizer" | "self" | null;
+  attendanceMarkedBy: string | null;
+  attendanceMarkedAt: string | null;
+  /** Each purpose's standing, from their latest decision. */
+  consent: Record<ConsentPurpose, ConsentStanding>;
+  /** Every decision, oldest first, as recorded. */
+  history: (ConsentRecord & { recordedByName: string })[];
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -124,7 +143,29 @@ export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
        order by (n.author_id = $2) desc, n.created_at asc`,
       [id, viewer.id],
     );
+    const people = await rows<Omit<MeetingParticipant, "consent" | "history"> & { history: MeetingParticipant["history"] | null }>(
+      q,
+      `select mp.id, mp.user_id as "userId",
+         coalesce(mp.guest_name, nullif(p.display_name, ''), p.email, 'Former member') as name,
+         coalesce(mp.guest_email, p.email) as email, mp.invited, mp.attendance,
+         mp.attendance_source as "attendanceSource",
+         coalesce(nullif(mb.display_name, ''), mb.email) as "attendanceMarkedBy",
+         mp.attendance_marked_at as "attendanceMarkedAt",
+         (select json_agg(json_build_object('purpose', c.purpose, 'decision', c.decision, 'decidedAt', c.decided_at,
+                   'noticeVersion', c.notice_version, 'recordedBy', c.recorded_by,
+                   'recordedByName', coalesce(nullif(rp.display_name, ''), rp.email, 'Former member'))
+                 order by c.decided_at, c.recorded_at)
+            from public.meeting_consents c left join public.profiles rp on rp.id = c.recorded_by
+           where c.participant_id = mp.id) as history
+       from public.meeting_participants mp
+       left join public.profiles p on p.id = mp.user_id
+       left join public.profiles mb on mb.id = mp.attendance_marked_by
+       where mp.session_id = $1
+       order by mp.added_at, mp.id`,
+      [id],
+    );
+    const participants = people.map((x) => ({ ...x, history: x.history ?? [], consent: consentStanding(x.history ?? []) }));
     const { organizerId, ...rest } = meeting;
-    return { ...rest, mine: organizerId === viewer.id, notes };
+    return { ...rest, mine: organizerId === viewer.id, notes, participants };
   });
 }

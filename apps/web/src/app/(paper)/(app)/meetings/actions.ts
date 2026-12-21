@@ -1,6 +1,16 @@
 "use server";
 
-import { MAX_NOTE, NOTE_VISIBILITIES, parseMeetingInput, type MeetingInputField, type NoteVisibility } from "@spector/core/meetings";
+import {
+  CONSENT_DECISIONS,
+  CONSENT_NOTICE_VERSION,
+  CONSENT_PURPOSES,
+  MAX_NOTE,
+  NOTE_VISIBILITIES,
+  parseMeetingInput,
+  parseParticipantInput,
+  type MeetingInputField,
+  type NoteVisibility,
+} from "@spector/core/meetings";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { tryAsViewer, type DbError } from "@/server/sql";
@@ -129,4 +139,109 @@ export async function saveNote(raw: unknown): Promise<NoteResult> {
   }
   if (!data) return { ok: false, message: "Only the person who wrote these notes can change them." };
   return { ok: true, ...data };
+}
+
+// ───────────────────────────── slice 2: people and consent ─────────────────────────────
+
+export type PeopleResult = { ok: true } | { ok: false; message: string };
+
+const NOT_RUNNING = "Only the person running this meeting can change who is in it.";
+
+/** Adds a firm member or a guest. Someone added once the meeting has started is a late joiner: not invited. */
+export async function addParticipant(meetingId: string, raw: unknown): Promise<PeopleResult> {
+  if (!ID.safeParse(meetingId).success) return { ok: false, message: NOT_RUNNING };
+  const parsed = parseParticipantInput(raw);
+  if (!parsed.ok) return parsed;
+  const v = parsed.value;
+  const { error } = await tryAsViewer(async (q, viewer) => {
+    if (v.kind === "member") {
+      await q.query("insert into public.meeting_participants (session_id, workspace_id, user_id, invited) values ($1, $2, $3, $4)", [meetingId, viewer.firm.id, v.userId, v.invited]);
+    } else {
+      await q.query("insert into public.meeting_participants (session_id, workspace_id, guest_name, guest_email, invited) values ($1, $2, $3, $4, $5)", [
+        meetingId,
+        viewer.firm.id,
+        v.name,
+        v.email,
+        v.invited,
+      ]);
+    }
+  });
+  if (error) {
+    if (error.code === "23505") return { ok: false, message: "They're already in this meeting." };
+    if (error.code === "23514" && /can open/.test(error.message)) return { ok: false, message: "They can't open this meeting's client or matter, so they can't be added." };
+    if (error.code === "23503") return { ok: false, message: "They aren't a member of the firm." };
+    if (error.code === "42501") return { ok: false, message: NOT_RUNNING };
+    console.error("[spector] Couldn't add a participant", error);
+    return { ok: false, message: "Couldn't add them. Try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** Takes off someone added by mistake. Once any consent is recorded for them, they stay, and so does the record. */
+export async function removeParticipant(participantId: string): Promise<PeopleResult> {
+  if (!ID.safeParse(participantId).success) return { ok: false, message: NOT_RUNNING };
+  const { data, error } = await tryAsViewer(async (q) => (await q.query("delete from public.meeting_participants where id = $1", [participantId])).affectedRows ?? 0);
+  if (error) {
+    if (error.code === "23503") return { ok: false, message: "Their consent is on record, so they stay in the meeting." };
+    console.error("[spector] Couldn't remove a participant", error);
+    return { ok: false, message: "Couldn't remove them. Try again." };
+  }
+  if (!data) return { ok: false, message: NOT_RUNNING };
+  refresh();
+  return { ok: true };
+}
+
+const ATTENDANCE_VALUE = z.enum(["unknown", "attended", "absent"]);
+
+/** Marks whether someone attended. The organizer marks anyone; a member marks only themself. */
+export async function setAttendance(participantId: string, attendance: unknown): Promise<PeopleResult> {
+  const a = ATTENDANCE_VALUE.safeParse(attendance);
+  if (!ID.safeParse(participantId).success || !a.success) return { ok: false, message: NOT_RUNNING };
+  const { data, error } = await tryAsViewer(
+    async (q) => (await q.query("update public.meeting_participants set attendance = $2 where id = $1", [participantId, a.data])).affectedRows ?? 0,
+  );
+  if (error) {
+    if (error.code === "42501") return { ok: false, message: "You can mark only your own attendance." };
+    console.error("[spector] Couldn't mark attendance", error);
+    return { ok: false, message: "Couldn't mark attendance. Try again." };
+  }
+  if (!data) return { ok: false, message: "You can mark only your own attendance." };
+  refresh();
+  return { ok: true };
+}
+
+const CONSENT = z.object({
+  participantId: z.uuid(),
+  purpose: z.enum(CONSENT_PURPOSES),
+  decision: z.enum(CONSENT_DECISIONS),
+  /** When the person decided; none is now. */
+  decidedAt: z.iso.datetime({ offset: true }).nullable(),
+});
+
+/**
+ * Records a person's decision for one purpose, as a new record: the notice they were shown is today's version.
+ * The organizer records anyone's; a member records their own. Nothing here touches a meeting app.
+ */
+export async function recordConsent(raw: unknown): Promise<PeopleResult> {
+  const c = CONSENT.safeParse(raw);
+  if (!c.success) return { ok: false, message: "Choose what they decided." };
+  const { participantId, purpose, decision, decidedAt } = c.data;
+  const { error } = await tryAsViewer(async (q, viewer) => {
+    await q.query(
+      `insert into public.meeting_consents (participant_id, workspace_id, purpose, decision, decided_at, notice_version)
+       values ($1, $2, $3, $4, coalesce($5::timestamptz, now()), $6)`,
+      [participantId, viewer.firm.id, purpose, decision, decidedAt, CONSENT_NOTICE_VERSION],
+    );
+  });
+  if (error) {
+    if (error.code === "23514" && /withdrawn/.test(error.message)) return { ok: false, message: "Only consent that was given can be withdrawn." };
+    if (error.code === "23514" && /after the last/.test(error.message)) return { ok: false, message: "That time is before their last decision. Use a later time." };
+    if (error.code === "23514" && /future/.test(error.message)) return { ok: false, message: "A decision can't be in the future." };
+    if (error.code === "42501") return { ok: false, message: "Only the person running this meeting, or the person themself, can record consent." };
+    console.error("[spector] Couldn't record consent", error);
+    return { ok: false, message: "Couldn't record that. Try again." };
+  }
+  refresh();
+  return { ok: true };
 }
