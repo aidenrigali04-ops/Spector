@@ -147,6 +147,27 @@ export function browserKeeper(
       { ok: false } as const,
     );
   };
+  /** The keys and the values in a range, read in one transaction so they pair up; null when the browser didn't answer. */
+  const readRange = async (range: IDBKeyRange) => {
+    const db = await open();
+    if (!db) return null;
+    return within(
+      wait,
+      new Promise<{ keys: IDBValidKey[]; values: unknown[] } | null>((resolve) => {
+        try {
+          const store = db.transaction(STORE, "readonly").objectStore(STORE);
+          const keys = store.getAllKeys(range);
+          const values = store.getAll(range);
+          values.onsuccess = () => resolve({ keys: keys.result, values: values.result });
+          keys.onerror = () => resolve(null);
+          values.onerror = () => resolve(null);
+        } catch {
+          resolve(null);
+        }
+      }),
+      null,
+    );
+  };
   return {
     keep: async (key, text) => {
       if ((await run("readwrite", (s) => s.put(text, key))).ok) return true;
@@ -160,13 +181,12 @@ export function browserKeeper(
     readAll: async (prefix) => {
       // The prefix itself, and every key after it that begins with it and a colon.
       const range = IDBKeyRange.bound(prefix, `${prefix}:\uffff`);
-      const keys = await run("readonly", (s) => s.getAllKeys(range));
-      const values = await run("readonly", (s) => s.getAll(range) as IDBRequest<unknown[]>);
+      const both = await readRange(range);
       const page = await fallback.readAll(prefix);
-      if (!keys.ok || !values.ok) return page;
+      if (!both) return page;
       const found: KeptEntry[] = [];
-      keys.value.forEach((key, i) => {
-        const text = values.value[i];
+      both.keys.forEach((key, i) => {
+        const text = both.values[i];
         if (typeof key === "string" && under(key, prefix) && isKept(text))
           found.push({ key, text });
       });
@@ -198,22 +218,31 @@ function isKept(value: unknown): value is KeptText {
 }
 
 let keeper: TextKeeper | null = null;
+/** Signing out: from here until the page goes, nothing more is kept (a save failing on the way out included). */
+let signedOut = false;
 
 /**
  * Lets go of every document's text kept in this browser, for everyone: on signing out, so the next person at this
  * computer never finds it. Never throws.
  */
 export function forgetEverything(): Promise<void> {
+  signedOut = true;
   return textKeeper().forgetAll();
 }
 
 /** The page's keeper: IndexedDB where there is one. */
 export function textKeeper(): TextKeeper {
   keeper ??= typeof indexedDB === "undefined" ? memoryKeeper() : browserKeeper();
-  return keeper;
+  return signedOut ? closedKeeper(keeper) : keeper;
+}
+
+/** A keeper that keeps nothing more: it reads and forgets as before. */
+function closedKeeper(inner: TextKeeper): TextKeeper {
+  return { ...inner, keep: async () => false };
 }
 
 /** For tests: the keeper the saves use from now on. */
 export function setTextKeeper(next: TextKeeper | null) {
   keeper = next;
+  signedOut = false;
 }

@@ -693,7 +693,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   // Opening it: text this browser kept from a visit that never saved is offered back, once it can be
   // edited, only while it was typed on the revision the document is at (use-kept-text.ts).
   const kept = useKeptText(saves, liveEditor !== null, editable);
-  const [comparing, setComparing] = useState(false);
+  // The document as it was when Compare was pressed: read once, not on every render.
+  const [comparing, setComparing] = useState<DocJSON | null>(null);
   useEffect(() => {
     withdrawKept.current = kept.withdraw;
   }, [kept.withdraw]);
@@ -750,7 +751,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       });
       return;
     }
-    setComparing(false);
+    setComparing(null);
     await kept.settle(conflict.key);
     notify("Saved your changes as a separate draft");
     router.push(`/docs/${id}`);
@@ -758,7 +759,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const discardKept = useCallback(async () => {
     const conflict = kept.conflict;
     if (!conflict) return;
-    setComparing(false);
+    setComparing(null);
     await kept.settle(conflict.key);
     notify("Discarded your unsaved changes");
   }, [kept, notify]);
@@ -840,16 +841,21 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         <KeptConflictNotice
           at={kept.conflict.text.at}
           timeZone={firm.timezone}
-          onCompare={() => setComparing(true)}
+          onCompare={() => {
+            if (liveEditor && !liveEditor.isDestroyed)
+              setComparing(liveEditor.getJSON() as DocJSON);
+          }}
         />
       ) : null}
       {/* Read when opened: the document as it is then, not on every keystroke. */}
-      {comparing && kept.conflict && liveEditor && !liveEditor.isDestroyed ? (
+      {comparing && kept.conflict ? (
         <KeptConflictDialog
           open
-          onOpenChange={setComparing}
+          onOpenChange={(open) => {
+            if (!open) setComparing(null);
+          }}
           kept={kept.conflict.text}
-          current={liveEditor.getJSON() as DocJSON}
+          current={comparing}
           timeZone={firm.timezone}
           onCopy={copyKept}
           onSaveApart={saveKeptAsDraft}

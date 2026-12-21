@@ -1,6 +1,13 @@
 import { DOC_SCHEMA } from "@spector/core/docs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { keptKey, keptPrefix, memoryKeeper, setTextKeeper, type TextKeeper } from "./doc-keep";
+import {
+  forgetEverything,
+  keptKey,
+  keptPrefix,
+  memoryKeeper,
+  setTextKeeper,
+  type TextKeeper,
+} from "./doc-keep";
 import { DocSaves, type Snapshot } from "./doc-saves";
 
 /**
@@ -393,6 +400,36 @@ describe("outdated by newer text arriving while a save is on its way", () => {
     expect(textOf(await keptNow())).toBe("On its way");
     expect(saves.keptForReload).toBe(true);
   });
+
+  it("the save on its way is kept as one that may land: a revision it made reads as saved after a reload", async () => {
+    const keep = lasting();
+    setTextKeeper(keep);
+    fetchMock.mockImplementation(() => new Promise<Response>(() => undefined));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("On its way"));
+    void saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const sent = JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)) as { attempt: string };
+    saves.outdate();
+    await vi.advanceTimersByTimeAsync(0);
+    const kept = await keptNow();
+    expect(kept?.sentAs).toEqual([sent.attempt]);
+    const reopened = new DocSaves({ ...DOC, revision: 1, saveId: sent.attempt });
+    expect(await reopened.keptCopy()).toBeNull();
+  });
+});
+
+describe("signing out", () => {
+  it("lets go of everything kept, and a save failing on the way out keeps nothing again", async () => {
+    await keeper.keep(OLD, { revision: 0, content: snapshot("Earlier").toJSON(), at: 1 });
+    await forgetEverything();
+    expect(await keptNow()).toBeNull();
+    fetchMock.mockResolvedValue(json(401, { error: "signed_out" }));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("Typed as they left"));
+    await saves.flush();
+    expect(await keptNow()).toBeNull();
+  });
 });
 
 describe("text kept in the browser, offered back on opening", () => {
@@ -466,14 +503,15 @@ describe("text kept in the browser, offered back on opening", () => {
     expect(await saves.keptCopy()).toMatchObject({ kind: "conflict" });
   });
 
-  it("kept by a newer build: never restored here, only compared", async () => {
+  it("kept by a newer build: neither restored nor saved apart here, and left for that build", async () => {
     await keeper.keep(OLD, {
       revision: 0,
       schema: DOC_SCHEMA + 1,
       content: snapshot("New").toJSON(),
       at: 1,
     });
-    expect(await new DocSaves(DOC).keptCopy()).toMatchObject({ kind: "conflict" });
+    expect(await new DocSaves(DOC).keptCopy()).toBeNull();
+    expect(await keptNow()).not.toBeNull();
   });
 
   it("bound to its firm and document: another firm's, or another document's, isn't offered", async () => {

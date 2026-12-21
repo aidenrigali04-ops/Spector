@@ -152,6 +152,8 @@ export class DocSaves {
   private listeners = new Set<() => void>();
   /** The save on its way, to call off on Reload. */
   private inflight: AbortController | null = null;
+  /** The attempt of the save on its way, if one is. */
+  private sendingAttempt: string | null = null;
   /** Where this tab keeps this person's unsaved text of it in the browser. */
   private readonly keptAt: string;
   /** Where every tab of this person keeps theirs. */
@@ -303,12 +305,13 @@ export class DocSaves {
         await textKeeper().forget(key);
         continue;
       }
-      // Kept by a newer build than this one: it may hold what this one can't show, so it's never put back here.
-      const newer = (text.schema ?? 0) > DOC_SCHEMA;
+      // Kept by a newer build than this one: it may hold what this one can't show, so this build neither puts it
+      // back nor saves it apart; it stays for the newer build to offer.
+      if ((text.schema ?? 0) > DOC_SCHEMA) continue;
       const current =
         text.revision === this.revision ||
         (own && text.revision < this.revision && text.attempts?.includes(this.readSaveId!));
-      if (current && !newer)
+      if (current)
         restore.push({ kind: "restore", key, text: { ...text, revision: this.revision } });
       else if (text.revision <= this.revision) conflict.push({ kind: "conflict", key, text });
     }
@@ -370,6 +373,9 @@ export class DocSaves {
     this.stopped = true;
     // The text on its way too: its answer comes to nothing now, so it's kept with what's waiting.
     const text = this.waiting ?? this.sending;
+    // The save on its way may still land: its attempt is kept with the text, so after a reload a revision it made
+    // is known as this tab's own, not someone else's.
+    if (this.sending && this.sendingAttempt) this.lost.set(this.sendingAttempt, this.sending);
     if (text) {
       this.kept = text;
       this.waiting = null;
@@ -542,6 +548,7 @@ export class DocSaves {
     });
     const inflight = new AbortController();
     this.inflight = inflight;
+    this.sendingAttempt = attempt;
     let res: Response;
     let data: Record<string, unknown> | null;
     try {
@@ -560,6 +567,7 @@ export class DocSaves {
       return { failed: "retry" };
     } finally {
       if (this.inflight === inflight) this.inflight = null;
+      if (this.sendingAttempt === attempt) this.sendingAttempt = null;
     }
 
     if (res.ok && typeof data?.revision === "number") {
