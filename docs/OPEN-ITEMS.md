@@ -692,3 +692,8 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A 1280-wide window with the sidebar open has no room for the margin, so the comments are the panel there. Google Docs overlaps the cards on the desk instead.
 - When the cards above the active one don't fit above it near the top of the page, it sits a little below its text.
 - Watch: the footnotes e2e "deleting a reference takes its note, and one undo puts both back" failed 3 runs in 23 on the comments branch, every time with the machine at load 13 or more (the note is back in the list after the text, but not at the page's foot for 15 s). It passed 16 of 16 at normal load, and main passed 12 of 12. It looks like a timing race between the page layout and the notes at the page's foot that load exposes: look at it if it shows up again.
+
+### From O slice 4, the discovery register (Merge desk, 2026-12-21)
+
+- The register's forms spread `Field`'s `ids` onto inputs (`{...ids}` in `components/discovery/matter-discovery.tsx`), so `describedBy` reaches the DOM as an unknown prop (a React warning in the console) and a field's hint, such as "Version 1 stays on the record.", isn't linked by `aria-describedby`. Pass `id`, `aria-describedby={ids.describedBy}` and `invalid` instead. `crm/bulk-bar.tsx` and `crm/segments.tsx` on main do the same.
+- The Response form is named "Response" and so is its field, so a screen reader hears the name twice. The e2e now finds the field by role.
