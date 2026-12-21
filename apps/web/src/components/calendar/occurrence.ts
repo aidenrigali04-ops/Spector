@@ -17,14 +17,11 @@ export function editHref(e: { id: string; seriesId: string | null; occurrence: s
 
 /**
  * The calendar on an event's day with its card open, as a deadline's reminder links it: on the view the calendar opens
- * on (`home`), where every event has a block of its own.
+ * on (`home`), where every event has a block of its own. The date is always named: a tab left open overnight has
+ * yesterday's today, and a link without a date would open on the wrong day.
  */
-export function cardHref(
-  e: { id: string; seriesId: string | null; occurrence: string | null },
-  date: string,
-  { today, home }: { today: string; home: CalendarView },
-): string {
-  const href = calendarHref({ view: home, date }, { today, home });
+export function cardHref(e: { id: string; seriesId: string | null; occurrence: string | null }, date: string, { home }: { home: CalendarView }): string {
+  const href = calendarHref({ view: home, date }, { today: "", home });
   const at = e.seriesId === e.id && e.occurrence ? `&at=${encodeURIComponent(e.occurrence)}` : "";
   return `${href}${href.includes("?") ? "&" : "?"}event=${e.id}${at}`;
 }

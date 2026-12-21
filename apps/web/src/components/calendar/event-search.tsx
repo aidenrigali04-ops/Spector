@@ -159,9 +159,16 @@ export function EventSearch({
   }, [answer, opened, setOpened]);
 
   const filter = (change: Partial<Search>) => send({ ...search, q: text, ...change });
+  // A From after To swaps them, in the fields too: what's shown is what's searched.
   const pickDay = (which: "from" | "to", day: string) => {
+    const next = { from: dates.from ?? search.from ?? "", to: dates.to ?? search.to ?? "", [which]: day };
+    const real = (d: string) => d >= EARLIEST;
+    if (real(next.from) && real(next.to) && next.from > next.to) {
+      setDates({ from: next.to, to: next.from });
+      return filter({ from: next.to, to: next.from });
+    }
     setDates((d) => ({ ...d, [which]: day }));
-    if (!day || day >= EARLIEST) filter({ [which]: day || null });
+    if (!day || real(day)) filter({ [which]: day || null });
   };
   const filtered = search.calendar !== null || search.kind !== null || search.from !== null || search.to !== null;
   const clearFilters = () => {
@@ -387,7 +394,7 @@ function Line({ event, today, timeZone, home, viewerId, onOpen }: Shown & { even
   ].filter(Boolean);
   return (
     <Link
-      href={cardHref(event, date, { today, home })}
+      href={cardHref(event, date, { home })}
       prefetch={false}
       data-result={event.id}
       onClick={() => onOpen(event.id)}
