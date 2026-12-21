@@ -8,7 +8,7 @@ import { zonedTime } from "../crm/time";
 import { isCalendarId, type CalendarId } from "./calendars";
 import { EVENT_KINDS, type EventKind } from "./event-input";
 import { isCalendarDate } from "./query";
-import { lastOccurrenceDay, occurrences, type Occurrence, type Series } from "./recurrence";
+import { lastOccurrenceDay, MAX_REPEAT_INTERVAL, occurrences, type Occurrence, type Series } from "./recurrence";
 import { addDays } from "./week";
 
 export interface EventSearch {
@@ -59,8 +59,11 @@ export function searchWords(q: string): string[] {
 }
 
 const DAY = 86_400_000;
-/** How far to look at a time, in days. Near first: a series has at most 1,000 times read at once. */
-const REACH = [60, 400, 3000];
+/**
+ * How far to look at a time, in days. Near first: a series has at most 1,000 times read at once. The last reaches
+ * past the longest gap a series can have (every 99 years, with their leap days), so the next time is always found.
+ */
+const REACH = [60, 400, 3000, (MAX_REPEAT_INTERVAL + 1) * 366];
 
 /**
  * The one of a series' times a result shows: the first that isn't over, else the last there was, between two
