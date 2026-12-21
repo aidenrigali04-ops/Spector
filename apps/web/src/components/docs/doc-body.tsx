@@ -30,6 +30,7 @@ import { PageLayout, pageLayoutKey } from "./extensions/page-layout";
 import { isPainting, PaintFormat } from "./extensions/paint-format";
 import { PastePlain } from "./extensions/paste-plain";
 import { DocShortcuts } from "./extensions/shortcuts";
+import { Spelling } from "./extensions/spelling";
 import { styleVariables, stylesOf } from "./extensions/styles";
 import { Tables } from "./extensions/table";
 import { detectPlatform } from "./platform";
@@ -38,7 +39,7 @@ import { detectPlatform } from "./platform";
  * The text of a document: Tiptap 3 with StarterKit (headings, lists, bold, italic, underline,
  * links, undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font,
  * size, color), highlight, alignment, checklists, superscript and subscript, plus three of our own
- * (indent, line spacing, Title and Subtitle), paint format, find's highlights, smart chips (@, with
+ * (indent, line spacing, Title and Subtitle), paint format, find's highlights, spelling's underlines, smart chips (@, with
  * its menu and a date chip's picker), page breaks, paste without formatting, legal numbering
  * (numbered lists by scheme and numbered headings, their labels computed, with the document's own
  * settings on its top node), paragraph styles drawn from CSS variables, tables, footnotes, and the paged view's
@@ -141,6 +142,10 @@ const TEXT = clsx(
   "[&_a]:text-cta-ink [&_a]:underline [&_hr]:mb-6 [&_hr]:border-t-0 [&_hr]:border-b [&_hr]:pt-3 [&_hr]:border-line-strong",
   // Find's matches, as Google Docs tints them: each one pale yellow, the current one amber.
   "[&_[data-find]]:rounded-[2px] [&_[data-find=match]]:bg-[#fcefb4] [&_[data-find=current]]:bg-[#f7c64a]",
+  // Misspellings, as Google Docs underlines them: a red wavy line under the word, drawn right through its
+  // descenders; the one the Spell check card is on also tinted.
+  "[&_[data-spell]]:underline [&_[data-spell]]:decoration-danger [&_[data-spell]]:decoration-wavy [&_[data-spell]]:[text-decoration-skip-ink:none] [&_[data-spell]]:underline-offset-[3px]",
+  "[&_[data-spell-current]]:rounded-[2px] [&_[data-spell-current]]:bg-danger-soft",
   // A page break: a dashed rule in Pageless (or a window too narrow for the whole page); on the
   // paged view nothing, the page ending there (extensions/page-layout.ts). Printed, the page breaks there.
   "[&_[data-page-break]]:my-6 [&_[data-page-break]]:h-0 [&_[data-page-break]]:border-t [&_[data-page-break]]:border-dashed [&_[data-page-break]]:border-line-ink",
@@ -223,6 +228,8 @@ function DocBody({
       platform: detectPlatform(),
       refused: () => ui.clipboardRefused("paste_plain", "keys"),
     }),
+    // Misspellings underlined while Show spelling suggestions is on (extensions/spelling.ts).
+    Spelling.configure({ host: () => ui.spelling() }),
     // Escape the editor had no use for leaves full screen.
     LastEscape.configure({
       run: () => {

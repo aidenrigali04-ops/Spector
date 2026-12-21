@@ -66,6 +66,8 @@ import { useDocLock } from "./use-doc-lock";
 import { KeptConflictDialog, KeptConflictNotice, saveKeptApart } from "./kept-conflict";
 import { useKeptText } from "./use-kept-text";
 import { useDocView } from "./use-doc-view";
+import type { SpellingHost } from "./extensions/spelling";
+import { FirmDictionaryDialog, SpellCheckCard, SpellMenu, useSpelling } from "./spelling";
 import { WordCountChip, WordCountDialog } from "./word-count";
 import { useZoom } from "./zoom";
 
@@ -263,6 +265,11 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const [replaceOpen, setReplaceOpen] = useState(false);
   // Word count (⌘⇧C). View's toggles (the word count while typing among them) and Full screen.
   const [countOpen, setCountOpen] = useState(false);
+  // Tools > Spelling and grammar: Spell check (⌘⌥X) and the Firm dictionary; what spelling lends the editor.
+  const [spellCheckOpen, setSpellCheckOpen] = useState(false);
+  const [spellCheckRequest, setSpellCheckRequest] = useState(0);
+  const [firmWordsOpen, setFirmWordsOpen] = useState(false);
+  const spellingHost = useRef<() => SpellingHost | null>(() => null);
   const { shown: viewShown, show } = useDocView(viewer.id);
   const { ruler: showRuler, wordCount: showCount, fullScreen } = viewShown;
   // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
@@ -315,6 +322,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       // Finding is in the text: a header being edited is left for it.
       openFind: () => {
         headers.current?.close();
+        setSpellCheckOpen(false);
         setFindOpen(true);
         setFindRequest((n) => n + 1);
       },
@@ -359,6 +367,16 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       nestedEditor: () => headers.current?.editor() ?? null,
       nestedOnly: (tr) => headers.current?.nestedOnly(tr) ?? false,
       openNote: (pos) => headers.current?.openNote(pos) ?? false,
+      // Spell check walks the text: a header being edited is left for it, and its card takes the find box's corner.
+      openSpellCheck: () => {
+        headers.current?.close();
+        if (editor.current) endFind(editor.current, { select: true });
+        setFindOpen(false);
+        setSpellCheckRequest((n) => n + 1);
+        setSpellCheckOpen(true);
+      },
+      openFirmDictionary: () => setFirmWordsOpen(true),
+      spelling: () => spellingHost.current(),
     }),
     [openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],
   );
@@ -512,6 +530,10 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     endFinding();
     focusText();
   }, [endFinding, focusText]);
+  const closeSpellCheck = useCallback(() => {
+    setSpellCheckOpen(false);
+    focusText();
+  }, [focusText]);
   const closeReplace = useCallback(() => {
     setReplaceOpen(false);
     endFinding();
@@ -672,6 +694,17 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
             : holderName
               ? `${holderName} is editing. Ask to edit to make changes.`
               : null;
+  const spelling = useSpelling({
+    docId: doc.id,
+    editor: liveEditor,
+    on: viewShown.spelling,
+    editable,
+    wanted: firmWordsOpen,
+    notify,
+  });
+  useEffect(() => {
+    spellingHost.current = spelling.host;
+  }, [spelling.host]);
   const firstAsk = lock.kind === "held" ? lock.asks[0] : undefined;
   const lease: LeaseNote | null =
     lock.kind === "other"
@@ -915,6 +948,14 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
             onOpenReplace={ui.openReplace}
           />
         ) : null}
+        {spellCheckOpen && editable && liveEditor ? (
+          <SpellCheckCard
+            key={spellCheckRequest}
+            editor={liveEditor}
+            spelling={spelling}
+            onClose={closeSpellCheck}
+          />
+        ) : null}
         {showCount && liveEditor ? (
           <WordCountChip editor={liveEditor} onOpen={ui.openWordCount} />
         ) : null}
@@ -931,6 +972,14 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         editor={liveEditor}
         readOnlyReason={readOnlyReason}
         onClose={closeReplace}
+        onCloseAutoFocus={returnToText}
+      />
+      <SpellMenu editor={liveEditor} spelling={spelling} />
+      <FirmDictionaryDialog
+        open={firmWordsOpen}
+        onOpenChange={setFirmWordsOpen}
+        spelling={spelling}
+        notify={notify}
         onCloseAutoFocus={returnToText}
       />
       <WordCountDialog

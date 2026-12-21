@@ -40,6 +40,7 @@ import {
   setListScheme,
 } from "./extensions/numbering";
 import { pageLayoutKey } from "./extensions/page-layout";
+import type { SpellingHost } from "./extensions/spelling";
 import { isPainting } from "./extensions/paint-format";
 import {
   pointsOf,
@@ -142,10 +143,19 @@ export interface DocUi {
   nestedOnly: (tr: Transaction) => boolean;
   /** Opens the footnote whose reference is at `pos`, to edit in place, with the keyboard; false where there's none. */
   openNote: (pos: number) => boolean;
+  /** Tools > Spelling and grammar > Spell check (⌘⌥X): the dialog that steps through the misspellings. */
+  openSpellCheck: () => void;
+  /** Tools > Spelling and grammar > Firm dictionary. */
+  openFirmDictionary: () => void;
+  /** What spelling needs of the page while Show spelling suggestions is on; null while it's off. */
+  spelling: () => SpellingHost | null;
 }
 
-/** A part of the page View shows or hides. */
-export type DocView = "ruler" | "outline" | "wordCount" | "fullScreen";
+/**
+ * A part of the page View shows or hides, and Tools > Spelling and grammar > Show spelling suggestions (the
+ * underlines, the person's).
+ */
+export type DocView = "ruler" | "outline" | "wordCount" | "fullScreen" | "spelling";
 
 /** Edit's items that use the clipboard. */
 export type ClipboardCommand = "cut" | "copy" | "paste" | "paste_plain";
@@ -657,6 +667,23 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     edits: false,
     run: (_editor, ui) => {
       ui.openWordCount();
+      return true;
+    },
+  },
+  // Spell check turns the underlines on, if they're off, and walks them.
+  spell_check: {
+    run: (_editor, ui) => {
+      if (!ui.isShown("spelling")) ui.show("spelling", true);
+      ui.openSpellCheck();
+      return true;
+    },
+    inHeader: "document",
+  },
+  show_spelling: view("spelling"),
+  firm_dictionary: {
+    edits: false,
+    run: (_editor, ui) => {
+      ui.openFirmDictionary();
       return true;
     },
   },

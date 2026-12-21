@@ -75,6 +75,9 @@ function testUi(): DocUi {
     nestedEditor: () => null,
     nestedOnly: () => false,
     openNote: vi.fn(() => false),
+    openSpellCheck: vi.fn(),
+    openFirmDictionary: vi.fn(),
+    spelling: () => null,
   };
 }
 
