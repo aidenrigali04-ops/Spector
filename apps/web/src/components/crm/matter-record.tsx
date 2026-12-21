@@ -12,6 +12,7 @@ import type { Member } from "@/server/crm/members";
 import type { RecordCustom } from "@/server/crm/record-custom";
 import type { RecordRef } from "@/server/crm/timeline";
 import { tabTitle } from "@/lib/title";
+import { MatterDiscovery } from "../discovery/matter-discovery";
 import { MatterRecords } from "../records/matter-records";
 import { RecordAgreements } from "../agreements/record-agreements";
 import { RecordDocuments } from "../docs/record-documents";
@@ -40,7 +41,10 @@ import { TimelineSubject } from "./timeline";
  * the top, with Restore, and nothing in it changes until it's restored.
  */
 
-type MatterTab = "overview" | "activities" | "records";
+type MatterTab = "overview" | "activities" | "records" | "discovery";
+
+/** Who resolves a substantive discovery objection and reviews a response (the database checks it too). */
+const DECIDES = new Set(["owner", "admin", "attorney"]);
 
 const STATUS_TONE: Record<MatterDetail["status"], BadgeTone> = { intake: "blue", open: "ok", closed: "neutral" };
 
@@ -148,6 +152,7 @@ export function MatterRecordView({
             { value: "overview", label: "Overview" },
             { value: "activities", label: "Activities" },
             { value: "records", label: "Records" },
+            { value: "discovery", label: "Discovery" },
           ]}
         >
           <TabPanel value="overview" className="pt-5">
@@ -158,6 +163,14 @@ export function MatterRecordView({
           </TabPanel>
           <TabPanel value="records" className="pt-5">
             <MatterRecords matterId={matter.id} readOnly={readOnly} timeZone={timeZone} />
+          </TabPanel>
+          <TabPanel value="discovery" className="pt-5">
+            <MatterDiscovery
+              matterId={matter.id}
+              readOnly={readOnly}
+              canDecide={DECIDES.has(members.find((m) => m.id === logChoices.viewerId)?.role ?? "")}
+              members={members.map((m) => ({ id: m.id, name: m.name }))}
+            />
           </TabPanel>
         </Tabs>
       </RecordFrame>
