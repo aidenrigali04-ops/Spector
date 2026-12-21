@@ -437,7 +437,7 @@ export interface FindTimePerson extends DayOf {
   id: string;
 }
 
-/** A row of member_busy: one busy event, or a series once with its rule, its exceptions' keys and the person's answers. */
+/** A row of member_busy: one busy event, or a series once with its rule, its exceptions' keys and whether the person attends. */
 type MemberBusyRow = {
   member_id: string;
   starts_at: string | Date;
@@ -449,8 +449,8 @@ type MemberBusyRow = {
   time_zone: string;
   recurrence: string | null;
   skips: string[];
-  answer: string | null;
-  answers: Record<string, string> | null;
+  attends: boolean;
+  attending: Record<string, boolean> | null;
 };
 
 /** The most people Find a time lays side by side. */

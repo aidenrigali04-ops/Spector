@@ -294,8 +294,8 @@ type BusyRow = {
   time_zone: string;
   recurrence: string | null;
   skips: string[];
-  answer: string | null;
-  answers: Record<string, string> | null;
+  attends: boolean;
+  attending: Record<string, boolean> | null;
 };
 
 /** Events in the order the week draws them: all-day first, then by when, then by id. */
