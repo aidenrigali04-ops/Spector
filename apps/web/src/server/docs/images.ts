@@ -1,0 +1,230 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import {
+  IMAGE_TYPES,
+  imageTypeOf,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_SIDE,
+  type ImageType,
+} from "@spector/core/docs";
+import { z } from "zod";
+import type { Member } from "@/lib/member";
+import { row, rows, tryAsMember, type DbError } from "@/server/sql";
+import { imageStore, isImagePath, type ImageStore } from "./image-store";
+
+/*
+ * Images in documents (Task 19), as the signed-in person; the database decides who may, behind the matter walls
+ * (supabase/migrations/20261224004240_document_images.sql). An upload takes three steps: start (the row, and a
+ * signed URL the browser PUTs the bytes to), the PUT, and finish (the server reads the bytes back and checks
+ * their size, hash and kind before the image is served). An image that came from another document (pasted, or
+ * there since File > Make a copy) is copied, file and all, so each document's images go with it.
+ */
+
+export type ImageError = "missing" | "invalid" | "failed";
+
+/** How long a signed read of an image is good for. The page asks again on its next load. */
+export const READ_SECONDS = 300;
+
+const Meta = z.object({
+  contentType: z.enum(IMAGE_TYPES),
+  bytes: z.number().int().min(1).max(MAX_IMAGE_BYTES),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  width: z.number().int().min(1).max(MAX_IMAGE_SIDE),
+  height: z.number().int().min(1).max(MAX_IMAGE_SIDE),
+});
+export type ImageMeta = z.infer<typeof Meta>;
+const Id = z.uuid();
+
+function imageError(error: DbError, what: string): { error: ImageError } {
+  if (error.code === "P0002") return { error: "missing" };
+  if (["23514", "23503", "23502", "22P02", "42501"].includes(error.code ?? "")) return { error: "invalid" };
+  console.error(`[spector] Could not ${what}`, error);
+  return { error: "failed" };
+}
+
+function storeOrFail(): ImageStore | null {
+  const store = imageStore();
+  if (!store) console.error("[spector] Images have no store: set the Supabase secret key.");
+  return store;
+}
+
+/** Starts an upload of an image into document `docId`: its id, and where the browser puts its bytes. */
+export async function startImageUpload(
+  member: Member,
+  docId: string,
+  meta: unknown,
+): Promise<{ id: string; uploadUrl: string } | { error: ImageError }> {
+  const doc = Id.safeParse(docId);
+  const m = Meta.safeParse(meta);
+  if (!doc.success || !m.success) return { error: "invalid" };
+  const store = storeOrFail();
+  if (!store) return { error: "failed" };
+  const { data, error } = await tryAsMember(member.userId, (q) =>
+    row<{ id: string; storage_path: string }>(
+      q,
+      "select * from public.document_image_add($1, $2, $3, $4, $5, $6)",
+      [doc.data, m.data.contentType, m.data.bytes, m.data.sha256, m.data.width, m.data.height],
+    ),
+  );
+  if (error) return imageError(error, "start an image upload");
+  if (!data || !isImagePath(data.storage_path)) return { error: "failed" };
+  try {
+    return { id: data.id, uploadUrl: await store.signUpload(data.storage_path) };
+  } catch (err) {
+    console.error("[spector] Could not sign an image upload", err);
+    await discard(member, data.id, store);
+    return { error: "failed" };
+  }
+}
+
+interface Stored {
+  storage_path: string;
+  content_type: ImageType;
+  bytes: number;
+  sha256: string;
+  ready_at: string | null;
+}
+
+const readRow = (member: Member, id: string) =>
+  tryAsMember(member.userId, (q) =>
+    row<Stored>(
+      q,
+      "select storage_path, content_type, bytes, sha256, ready_at from public.document_images where id = $1",
+      [id],
+    ),
+  );
+
+/** Throws an unfinished upload away, row and file. Quiet: there's nothing more to do when it fails. */
+async function discard(member: Member, id: string, store: ImageStore): Promise<void> {
+  const { data, error } = await tryAsMember(member.userId, (q) =>
+    row<{ path: string | null }>(q, "select public.document_image_discard($1) as path", [id]),
+  );
+  if (error) console.error("[spector] Could not discard an image upload", error);
+  const path = data?.path;
+  if (path && isImagePath(path)) await store.remove([path]).catch((err) => console.error("[spector] Could not remove an image file", err));
+}
+
+/**
+ * Finishes an upload: reads the bytes back and serves the image only when they're the size, hash and kind it was
+ * started with. Bytes that don't match, or never came, are thrown away.
+ */
+export async function finishImageUpload(
+  member: Member,
+  imageId: string,
+): Promise<{ ok: true } | { error: ImageError }> {
+  const id = Id.safeParse(imageId);
+  if (!id.success) return { error: "invalid" };
+  const store = storeOrFail();
+  if (!store) return { error: "failed" };
+  const { data: stored, error } = await readRow(member, id.data);
+  if (error) return imageError(error, "read an image");
+  if (!stored) return { error: "missing" };
+  if (stored.ready_at) return { ok: true };
+  const bytes = await store.read(stored.storage_path).catch(() => null);
+  const good =
+    bytes !== null &&
+    bytes.byteLength === stored.bytes &&
+    createHash("sha256").update(bytes).digest("hex") === stored.sha256 &&
+    imageTypeOf(bytes.subarray(0, 16)) === stored.content_type;
+  if (!good) {
+    await discard(member, id.data, store);
+    return { error: "invalid" };
+  }
+  const ready = await tryAsMember(member.userId, (q) =>
+    row<{ ready: boolean }>(q, "select public.document_image_ready($1) as ready", [id.data]),
+  );
+  if (ready.error) return imageError(ready.error, "finish an image upload");
+  return ready.data?.ready ? { ok: true } : { error: "missing" };
+}
+
+/** The most images one call resolves: more than any one paste holds. */
+export const MAX_RESOLVE = 200;
+
+/**
+ * Images found in document `docId` that may be another document's: pasted from one, or there since File > Make a
+ * copy. For each id, the id of this document's own image for it: the same id when it already is one, else a copy
+ * made now, file and all. "missing" when the person can't read it, or it's another firm's (the editor takes it
+ * out); "failed" when copying it failed (the editor leaves it, to try again later).
+ */
+export async function resolveImages(
+  member: Member,
+  docId: string,
+  imageIds: unknown,
+): Promise<{ ids: Record<string, string> } | { error: ImageError }> {
+  const doc = Id.safeParse(docId);
+  const list = z.array(Id).max(MAX_RESOLVE).safeParse(imageIds);
+  if (!doc.success || !list.success) return { error: "invalid" };
+  const wanted = [...new Set(list.data)];
+  if (wanted.length === 0) return { ids: {} };
+  const own = await tryAsMember(member.userId, (q) =>
+    rows<{ id: string }>(
+      q,
+      "select id from public.document_images where document_id = $1 and id = any($2::uuid[]) and ready_at is not null",
+      [doc.data, wanted],
+    ),
+  );
+  if (own.error) return imageError(own.error, "read a document's images");
+  const ids: Record<string, string> = {};
+  for (const r of own.data) ids[r.id] = r.id;
+  const others = wanted.filter((id) => !(id in ids));
+  if (others.length === 0) return { ids };
+  const store = storeOrFail();
+  if (!store) return { error: "failed" };
+  for (const id of others) {
+    const copied = await copyOne(member, id, doc.data, store);
+    if ("id" in copied) ids[id] = copied.id;
+    else if (copied.error === "missing" || copied.error === "invalid") ids[id] = "missing";
+    else ids[id] = "failed";
+  }
+  return { ids };
+}
+
+async function copyOne(
+  member: Member,
+  imageId: string,
+  docId: string,
+  store: ImageStore,
+): Promise<{ id: string } | { error: ImageError }> {
+  const { data, error } = await tryAsMember(member.userId, (q) =>
+    row<{ id: string; storage_path: string; source_path: string; copied: boolean }>(
+      q,
+      "select * from public.document_image_copy($1, $2)",
+      [imageId, docId],
+    ),
+  );
+  if (error) return imageError(error, "copy an image");
+  if (!data) return { error: "missing" };
+  if (!data.copied) return { id: data.id };
+  try {
+    await store.copy(data.source_path, data.storage_path);
+  } catch (err) {
+    console.error("[spector] Could not copy an image file", err);
+    await discard(member, data.id, store);
+    return { error: "failed" };
+  }
+  const ready = await tryAsMember(member.userId, (q) =>
+    row<{ ready: boolean }>(q, "select public.document_image_ready($1) as ready", [data.id]),
+  );
+  if (ready.error) return imageError(ready.error, "finish an image copy");
+  return ready.data?.ready ? { id: data.id } : { error: "missing" };
+}
+
+/** Where the page reads an image from, for a short while: null when there's no such image for this person, or it isn't ready. */
+export async function imageReadUrl(
+  member: Member,
+  imageId: string,
+): Promise<{ url: string } | { error: ImageError }> {
+  const id = Id.safeParse(imageId);
+  if (!id.success) return { error: "missing" };
+  const store = storeOrFail();
+  if (!store) return { error: "failed" };
+  const { data, error } = await readRow(member, id.data);
+  if (error) return imageError(error, "read an image");
+  if (!data || !data.ready_at || !isImagePath(data.storage_path)) return { error: "missing" };
+  try {
+    return { url: await store.signRead(data.storage_path, READ_SECONDS) };
+  } catch (err) {
+    console.error("[spector] Could not sign an image read", err);
+    return { error: "failed" };
+  }
+}

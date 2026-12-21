@@ -7,19 +7,29 @@ import { ClipboardHelp, type ClipboardRefusal } from "./clipboard-help";
 import type { DocUi } from "./commands";
 import type { DocFiling } from "./filing";
 import { FileUnderDialog } from "./file-under-dialog";
+import { ImageAltDialog, ImageSizeDialog } from "./image-dialogs";
 import { MenuSearch } from "./menu-search";
 import { OpenDialog } from "./open-dialog";
 import { ShortcutList } from "./shortcut-list";
 import { TablePicker } from "./table-picker";
 
 /*
- * The dialogs File, Insert and Help open from inside a document (New document and Move, which are
- * the file-under dialog; Open; Insert > Table's grid picker; Keyboard shortcuts; Search the menus)
+ * The dialogs File, Insert, Format and Help open from inside a document (New document and Move, which are
+ * the file-under dialog; Open; Insert > Table's grid picker; Format > Image's Alt text and Size; Keyboard
+ * shortcuts; Search the menus)
  * and the Edit menu's clipboard help. Each keeps its own open state here; the editor's `ui` opens them through the handle.
  * Closing one gives the keyboard back to the text.
  */
 
-export type DocDialog = "new" | "move" | "open" | "table" | "shortcuts" | "menuSearch";
+export type DocDialog =
+  | "new"
+  | "move"
+  | "open"
+  | "table"
+  | "shortcuts"
+  | "menuSearch"
+  | "imageAlt"
+  | "imageSize";
 
 export interface DocDialogsHandle {
   open: (dialog: DocDialog) => void;
@@ -60,6 +70,8 @@ export function DocDialogs({
     table: false,
     shortcuts: false,
     menuSearch: false,
+    imageAlt: false,
+    imageSize: false,
   });
   const [clipboardHelp, setClipboardHelp] = useState<ClipboardRefusal | null>(null);
   const setOpen = useCallback(
@@ -124,6 +136,18 @@ export function DocDialogs({
           if (editor?.isEditable)
             editor.chain().insertTable({ rows, cols, withHeaderRow: false }).run();
         }}
+        onCloseAutoFocus={onReturn}
+      />
+      <ImageAltDialog
+        open={opened.imageAlt}
+        onOpenChange={setOpen("imageAlt")}
+        editor={editor}
+        onCloseAutoFocus={onReturn}
+      />
+      <ImageSizeDialog
+        open={opened.imageSize}
+        onOpenChange={setOpen("imageSize")}
+        editor={editor}
         onCloseAutoFocus={onReturn}
       />
       <ShortcutList

@@ -78,6 +78,10 @@ function testUi(): DocUi {
     openSpellCheck: vi.fn(),
     openFirmDictionary: vi.fn(),
     spelling: () => null,
+    chooseImages: vi.fn(),
+    openImageAlt: vi.fn(),
+    openImageSize: vi.fn(),
+    images: { upload: vi.fn(), resolve: vi.fn(async () => ({})), notify: vi.fn() },
   };
 }
 

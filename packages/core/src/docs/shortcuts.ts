@@ -112,6 +112,13 @@ const TABLE = [
   { id: "table", label: "Table", keys: null, group: "Common actions" },
   { id: "horizontal_line", label: "Horizontal line", keys: null, group: "Common actions" },
   { id: "footnote", label: "Footnote", keys: k("⌘⌥F", "Ctrl+Alt+F"), group: "Common actions" },
+  // Insert > Image, and Format > Image for the selected one.
+  { id: "image", label: "Image", keys: null, group: "Common actions" },
+  { id: "insert_image", label: "Insert image", keys: null, group: "Common actions" },
+  { id: "image.upload", label: "Upload from computer", keys: null, group: "Common actions" },
+  { id: "image.alt_text", label: "Alt text", keys: k("⌘⌥Y", "Ctrl+Alt+Y"), group: "Common actions" },
+  { id: "image.size", label: "Size", keys: null, group: "Common actions" },
+  { id: "image.original_size", label: "Original size", keys: null, group: "Common actions" },
   // Insert > Headers & footers, and Insert > Page numbers: Google Docs' four placements and Page count.
   { id: "headers_footers", label: "Headers & footers", keys: null, group: "Common actions" },
   { id: "header", label: "Header", keys: null, group: "Common actions" },

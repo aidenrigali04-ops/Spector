@@ -670,3 +670,12 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - Adding a word to the firm's dictionary leaves its possessive ("Okafor's") underlined until that paragraph is edited. The plugin's `forget` matches the word's key only.
   - Adding a word that's already there in another case ("okafor" when the firm has "Okafor") says it was added, but the lowercase form stays wrong.
   - A word another admin removes stays right in an open tab until reload. `setFirm` only sends added words to the worker.
+
+### From Docs images (M4, 2026-12-21)
+
+- Images go only in the body's text, not in a header, a footer or a footnote. Their editors leave a pasted image out.
+- An image in pasted HTML from another site (an `<img>` without our id) is left out, as in Google Docs without its "paste images" step. A picture copied as a file (a screenshot) uploads.
+- Images taken out of a document stay stored. Undo can bring one back, so nothing deletes the row or the file. Nothing yet cleans up images no document uses any more, or uploads that were started but never finished.
+- An image sits in its line, with text around it (Google Docs' "In line"). Wrap text, Break text, Behind text and In front of text aren't there yet, nor crop, rotate or the image options pane.
+- Copied into another app (an email), an image's link points at Spector and doesn't show there.
+- On a hosted deployment, the upload goes straight to Supabase Storage from the browser. The bucket's own size and type limits apply there, and the server checks the bytes again before the image is served.

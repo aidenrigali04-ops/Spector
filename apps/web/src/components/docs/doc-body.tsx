@@ -17,6 +17,7 @@ import { ChipMenu, ChipMenuStore } from "./chip-menu";
 import { runFromKeys, type DocUi } from "./commands";
 import { DocumentAttributes } from "./extensions/document";
 import { FindHighlight } from "./extensions/find-highlight";
+import { Image, ImageUploads } from "./extensions/image";
 import { bodyKit, Footnote, MarksOutsideNotes, textOf } from "./extensions/footnote";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
 import { LastEscape } from "./extensions/last-escape";
@@ -42,7 +43,7 @@ import { detectPlatform } from "./platform";
  * (indent, line spacing, Title and Subtitle), paint format, find's highlights, spelling's underlines, smart chips (@, with
  * its menu and a date chip's picker), page breaks, paste without formatting, legal numbering
  * (numbered lists by scheme and numbered headings, their labels computed, with the document's own
- * settings on its top node), paragraph styles drawn from CSS variables, tables, footnotes, and the paged view's
+ * settings on its top node), paragraph styles drawn from CSS variables, tables, footnotes, images, and the paged view's
  * real pages (their gaps drawn as decorations). Keys come from the one shortcut table. This is the
  * only module that
  * makes an editor, and the editor loads it on its route alone (see doc-editor.tsx), so no other
@@ -88,6 +89,7 @@ export const DOC_EXTENSIONS = [
   PageBreak,
   TableOfContents,
   ContentsKeys,
+  Image,
   ...Tables,
   PageLayout,
 ];
@@ -164,6 +166,16 @@ const TEXT = clsx(
   // Selected, its rows are tinted as selected cells are, not outlined: an outline would cross the desk
   // between the pages a long one runs over.
   "[&_[data-toc].ProseMirror-selectednode_:is([data-toc-line],[data-toc-empty])]:bg-cta/15",
+  // An image sits in its line, no wider than the text, in a box of its own size from the start (its view sets the
+  // width and shape); selected, it's outlined, with a handle at each corner where it can be edited. One that
+  // can't be read says so in its place; one on its way up is a grey placeholder.
+  "[&_[data-image]]:relative [&_[data-image]]:inline-block [&_[data-image]]:max-w-full [&_[data-image]]:align-bottom [&_[data-image]]:leading-none",
+  "[&_[data-image]>img]:block [&_[data-image]>img]:h-auto [&_[data-image]>img]:w-full",
+  "[&_[data-image].ProseMirror-selectednode]:outline-2 [&_[data-image].ProseMirror-selectednode]:outline-offset-1 [&_[data-image].ProseMirror-selectednode]:outline-cta",
+  "[&_[data-image-broken]]:hidden [&_[data-image][data-broken=true]>img]:hidden",
+  "[&_[data-image][data-broken=true]]:min-h-16 [&_[data-image][data-broken=true]]:min-w-32 [&_[data-image][data-broken=true]]:bg-surface",
+  "[&_[data-image][data-broken=true]>[data-image-broken]]:absolute [&_[data-image][data-broken=true]>[data-image-broken]]:inset-0 [&_[data-image][data-broken=true]>[data-image-broken]]:flex [&_[data-image][data-broken=true]>[data-image-broken]]:items-center [&_[data-image][data-broken=true]>[data-image-broken]]:justify-center [&_[data-image][data-broken=true]>[data-image-broken]]:font-sans [&_[data-image][data-broken=true]>[data-image-broken]]:text-sm [&_[data-image][data-broken=true]>[data-image-broken]]:text-muted",
+  "[&_[data-image-uploading]]:inline-flex [&_[data-image-uploading]]:h-24 [&_[data-image-uploading]]:w-40 [&_[data-image-uploading]]:max-w-full [&_[data-image-uploading]]:items-center [&_[data-image-uploading]]:justify-center [&_[data-image-uploading]]:rounded-sm [&_[data-image-uploading]]:bg-surface [&_[data-image-uploading]]:align-bottom [&_[data-image-uploading]]:font-sans [&_[data-image-uploading]]:text-sm [&_[data-image-uploading]]:text-muted",
   // The pages' gaps and repeated header rows are the screen's: printed, the browser makes its own pages.
   "print:[&_[data-page-gap]]:hidden print:[&_[data-page-clone]]:hidden",
   // Tables: the width of the text (columns dragged wider than it run into the margin); each cell a
@@ -238,6 +250,8 @@ function DocBody({
         return true;
       },
     }),
+    // Images pasted, dropped or picked go up through the page; another document's are made this one's.
+    ImageUploads.configure({ host: ui.images }),
     DocChips({
       // A date chip changes its date where it is, in text that can be edited; the rest open in the
       // preview.

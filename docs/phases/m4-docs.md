@@ -603,6 +603,12 @@ Tests:
   - a person walled off the matter gets no image;
   - axe.
 
+Built (2026-12-21): migration `20261224004240_document_images.sql`; nobody writes the table directly. Four functions do it: add, ready, discard and copy. `ready` is called only after the server has read the bytes back and checked their size, SHA-256 and kind (by their first bytes, never the name). Each image's file is written once. The node keeps `{ imageId, alt, width, height }`: the height lets the page lay out the image's box before the image loads. `server/docs/image-store.ts` is a standalone module beside `evidence-storage.ts`, and main's file is unchanged. Local links are same-origin and the HMAC is domain-separated.
+
+Pasted images are handled in one call, `resolveImages`. It makes each image this document's own: an image already in this document keeps its id, and one from another document is copied, file and all. The editor runs it on paste and drop, and once a document can be edited, for images that came with File > Make a copy. An image the person can't read is taken out, with a toast.
+
+The Insert image button is on the toolbar beside Link. A new image fits the text's width and 90% of a page's height. A corner drag is one undo step, and Escape cancels it. Size takes a width in inches, and the height follows.
+
 ---
 
 ## Slices 4 to 9 (outlined; each gets its tasks when it starts)
