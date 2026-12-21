@@ -26,9 +26,11 @@ import {
   type EventInputField,
   type GuestResponse,
   type WorkingHoursField,
+  ICS_MAX_LENGTH,
 } from "@spector/core";
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { importCalendarFile, type ImportResult } from "@/server/calendar/ics";
 import { calendarPrefsOn } from "@/server/calendar/preferences";
 import { busyOccurrences, instantsOf } from "@/server/calendar/series";
 import {
@@ -59,6 +61,7 @@ import { type DbError, tryAsViewer } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 
 export type { EventUndo, Scope } from "@/server/calendar/series-edit";
+export type { ImportResult } from "@/server/calendar/ics";
 
 /*
  * The calendar list: which calendars a person shows, in what colour, and the matters they add. Each person's own
@@ -455,6 +458,30 @@ type MemberBusyRow = {
 
 /** The most people Find a time lays side by side. */
 const FIND_TIME_MAX = 20;
+
+
+// ───────────────────────────── import (M2, Slice 5d) ─────────────────────────────
+
+const ImportBody = z.object({ text: z.string().max(ICS_MAX_LENGTH), matterId: z.uuid().nullable() });
+
+/**
+ * Imports a calendar file (.ics) onto the person's own calendar, or a matter's: the server reads the file again
+ * rather than trusting what the browser previewed. Times without a zone are on the person's clock.
+ */
+export async function importEvents(raw: unknown): Promise<ImportResult> {
+  const body = ImportBody.safeParse(raw);
+  if (!body.success) return { ok: false, field: "file", message: "The file is too large to read. Export a shorter range and try again." };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const prefs = await calendarPrefsOn(q, viewer);
+    return importCalendarFile(q, viewer, body.data.text, body.data.matterId, prefs.timeZone);
+  });
+  if (error) {
+    console.error("[spector] Couldn't import a calendar file", error);
+    return { ok: false, message: "Couldn't import the file. Try again." };
+  }
+  if (data.ok && data.imported) refresh();
+  return data;
+}
 
 /**
  * Each firm member's working hours and busy times on a day (the firm's day, midnight to midnight), in the order

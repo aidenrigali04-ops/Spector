@@ -1,5 +1,5 @@
 import "server-only";
-import { occurrenceAt, type EventKind, type EventVisibility, type GuestResponse } from "@spector/core";
+import { occurrenceAt, occurrences, type EventKind, type EventVisibility, type GuestResponse } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
 import { changesAround, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf, singleChangeKeys, type SingleChanges } from "./series";
@@ -115,7 +115,8 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
   if (recurrence !== null) {
     const s = seriesOf({ ...event, recurrence });
     const first = firstKey(event);
-    const key = at ?? first;
+    // Opened without a key, a series opens on its first occurrence that isn't in the trash.
+    const key = at ?? (s && first ? await firstLiveKey(q, s, id, first) : null);
     if (!s || !key || key.length > KEY_MAX) return null;
     if ((await exceptionKeys(q, firmId, [id])).get(id)?.has(key)) {
       const changed = await row<{ id: string }>(q, "select id from public.events where series_id = $1 and occurrence = $2 and deleted_at is null", [id, key]);
@@ -142,6 +143,17 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
     myResponse: guests.find((g) => g.id === viewerId)?.response ?? null,
     canEdit,
   };
+}
+
+/** A series' first occurrence not deleted on its own, within ten years of its start; null when there's none. */
+async function firstLiveKey(q: Queryable, s: NonNullable<ReturnType<typeof seriesOf>>, seriesId: string, first: string): Promise<string | null> {
+  const gone = new Set(
+    (await rows<{ occurrence: string }>(q, "select occurrence from public.events where series_id = $1 and deleted_at is not null", [seriesId])).map((r) => r.occurrence),
+  );
+  if (!gone.has(first)) return first;
+  const from = s.allDay ? `${first}T00:00:00.000Z` : first;
+  const to = new Date(Date.parse(from) + 3_660 * 86_400_000).toISOString();
+  return occurrences(s, { from, to, timeZone: s.timeZone }, gone).find((o) => o.key >= first)?.key ?? null;
 }
 
 /** The event the editor opens, for the signed-in person: a series' occurrence at `at`, its key. */

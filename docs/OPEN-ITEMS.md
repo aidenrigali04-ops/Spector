@@ -612,3 +612,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Adding an alias to a party already on a cleared matter doesn't ask the reviewer. Only a party joining the search does.
 - Aliases are edited from a party's menu on the matter. The person and client records don't have an alias editor yet.
 - The reviewer's notice goes out whatever the member's notification settings are. It has no switch of its own.
+
+### From M2 Calendar, slice 5d (import and export; 2026-12-21)
+
+- A calendar export isn't in the audit log. The log's export line (`record_export`) is for CRM records; a calendar's goes in when it takes other kinds.
+- Import takes one file of at most 800 KB (a server action's 1 MB limit, with room for its encoding). A larger export has to be split, or the limit raised for this action alone.
+- An imported event that comes again isn't updated: the copy already there is kept as it is. Google updates it from the file.
+- Events on client and matter records wait for M1's answer on issue #131.

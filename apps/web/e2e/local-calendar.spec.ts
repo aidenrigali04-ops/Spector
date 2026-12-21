@@ -75,3 +75,55 @@ test("settings: Monday, a 24 hour clock and Los Angeles down the gutter, saved a
   await expect(page.locator("[data-day-head]").first()).toHaveAttribute("data-day-head", "2026-12-13");
   await context.close();
 });
+
+test("import a calendar file, find it on its week, import it again to nothing new, and export it back", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: AUTH_STATE.dana, acceptDownloads: true });
+  const page = await context.newPage();
+  const file = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "BEGIN:VEVENT",
+    "UID:e2e-expert@example.com",
+    "DTSTART:20270301T150000Z",
+    "DTEND:20270301T160000Z",
+    "SUMMARY:Expert call (imported)",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "UID:e2e-standup@example.com",
+    "DTSTART;TZID=America/New_York:20270302T090000",
+    "DTEND;TZID=America/New_York:20270302T093000",
+    "RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=3",
+    "SUMMARY:Stand-up (imported)",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const importFile = async () => {
+    await page.getByRole("button", { name: "Options for Dana Okafor" }).click();
+    await page.getByRole("menuitem", { name: "Import events" }).click();
+    const dialog = page.getByRole("dialog", { name: "Import events" });
+    await dialog.locator('input[type="file"]').setInputFiles({ name: "work.ics", mimeType: "text/calendar", buffer: Buffer.from(file) });
+    await expect(dialog.getByTestId("import-summary")).toHaveText("2 events, 1 of them repeating");
+    return dialog;
+  };
+
+  await page.goto("/calendar?view=week&date=2027-03-01");
+  await expectHydrated(page.getByRole("button", { name: "Today" }));
+  const dialog = await importFile();
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Import 2 events" }).click();
+  await expect(page.getByText("Imported 2 events")).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("[data-week-grid]").getByText("Expert call (imported)")).toBeVisible();
+  await expect(page.locator("[data-week-grid]").getByText("Stand-up (imported)")).toBeVisible();
+
+  await (await importFile()).getByRole("button", { name: "Import 2 events" }).click();
+  await expect(page.getByText("Nothing new: all 2 events were already there.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Options for Dana Okafor" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Export" }).click()]);
+  expect(download.suggestedFilename()).toBe("Dana Okafor.ics");
+  const text = await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString("utf8"));
+  expect(text).toContain("UID:e2e-standup@example.com");
+  expect(text).toContain("RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=3");
+  await context.close();
+});

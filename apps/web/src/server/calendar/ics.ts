@@ -1,5 +1,5 @@
 import "server-only";
-import { ICS_MAX_EVENTS, parseEventInput, parseIcs, type CalendarId, type IcsEvent } from "@spector/core";
+import { ICS_MAX_EVENTS, icsExportable, parseEventInput, parseIcs, type CalendarId, type IcsEvent } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { EVENT_COLUMNS, eventValues, findOccurrence, insertException } from "@/server/calendar/series-edit";
 import { row, rows } from "@/server/sql";
@@ -51,7 +51,7 @@ const uidOf = (uid: string) => uid.slice(0, 255) || null;
 export async function importCalendarFile(q: Queryable, viewer: Viewer, text: string, matterId: string | null, zone: string): Promise<ImportResult> {
   const read = parseIcs(text, zone);
   if (read.events.length === 0) return { ok: false, field: "file", message: read.notes[0] ?? "There are no events in this file." };
-  if (matterId && !(await row(q, "select id from public.matters where id = $1 and workspace_id = $2", [matterId, viewer.firm.id]))) {
+  if (matterId && !(await row(q, "select id from public.matters where id = $1 and workspace_id = $2 and deleted_at is null", [matterId, viewer.firm.id]))) {
     return { ok: false, field: "matterId", message: "That matter can't be found." };
   }
 
@@ -165,11 +165,6 @@ type ExportRow = {
   deleted: boolean;
 };
 
-/** The calendars a file can be made of: the person's own, Deadlines, and a matter's. */
-export function exportable(calendar: CalendarId): boolean {
-  return calendar === "me" || calendar === "deadlines" || calendar.startsWith("matter:");
-}
-
 /**
  * A calendar's events for a file, as the week shows them on that calendar, at any date: the person's own (what they
  * organize or haven't declined), the deadlines they answer for or whose matter team they're on, or a matter's. Its
@@ -177,15 +172,15 @@ export function exportable(calendar: CalendarId): boolean {
  * calendar can't be exported or the matter can't be read.
  */
 export async function exportCalendar(q: Queryable, viewer: Viewer, calendar: CalendarId): Promise<{ name: string; events: IcsEvent[] } | null> {
-  if (!exportable(calendar)) return null;
+  if (!icsExportable(calendar)) return null;
   const matterId = calendar.startsWith("matter:") ? calendar.slice(7) : null;
   let name = calendar === "deadlines" ? "Deadlines" : "Spector";
   if (matterId) {
-    const m = await row<{ name: string }>(q, "select name from public.matters where id = $1 and workspace_id = $2", [matterId, viewer.firm.id]);
+    const m = await row<{ name: string }>(q, "select name from public.matters where id = $1 and workspace_id = $2 and deleted_at is null", [matterId, viewer.firm.id]);
     if (!m) return null;
     name = m.name;
   } else if (calendar === "me") {
-    const me = await row<{ name: string | null }>(q, "select full_name as name from public.profiles where id = $1", [viewer.id]);
+    const me = await row<{ name: string | null }>(q, "select coalesce(nullif(display_name, ''), email) as name from public.profiles where id = $1", [viewer.id]);
     name = me?.name ?? "My calendar";
   }
   const which =
@@ -195,7 +190,7 @@ export async function exportCalendar(q: Queryable, viewer: Viewer, calendar: Cal
       : calendar === "deadlines"
         ? `(e.kind = 'deadline' and (e.organizer_id = $2 or e.responsible_id = $2 or e.backup_id = $2
              or exists (select 1 from public.matter_team t where t.matter_id = e.matter_id and t.user_id = $2)))`
-        : "e.matter_id = $3::uuid";
+        : "e.matter_id is not null";
   const COLUMNS = `e.id, e.ics_uid as uid, e.title, e.description, e.location, e.all_day as "allDay",
     to_char(e.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "startsAt",
     to_char(e.ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "endsAt",
@@ -204,7 +199,8 @@ export async function exportCalendar(q: Queryable, viewer: Viewer, calendar: Cal
   const tops = await rows<ExportRow>(
     q,
     `select ${COLUMNS} from public.events e
-     where e.workspace_id = $1 and e.deleted_at is null and e.series_id is null and ${which}
+     where e.workspace_id = $1 and e.deleted_at is null and e.series_id is null and ${which} and $2::uuid is not null
+       and ($3::uuid is null or e.matter_id = $3::uuid)
      order by coalesce(e.starts_at, e.start_date::timestamptz) desc, e.id
      limit ${ICS_MAX_EVENTS}`,
     [viewer.firm.id, viewer.id, matterId],

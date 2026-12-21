@@ -6,6 +6,7 @@
  */
 import { zonedParts, zonedTime } from "../crm/time";
 import { parseRule, ruleText } from "./recurrence";
+import type { CalendarId } from "./calendars";
 import { addDays } from "./week";
 
 export interface IcsEvent {
@@ -32,6 +33,11 @@ export interface IcsEvent {
   private: boolean;
 }
 
+/** The calendars a file can be made of: your own, Deadlines, and a matter's (a colleague's shows only busy times). */
+export function icsExportable(calendar: CalendarId): boolean {
+  return calendar === "me" || calendar === "deadlines" || calendar.startsWith("matter:");
+}
+
 export interface IcsRead {
   events: IcsEvent[];
   /** What wasn't taken, or was taken only in part, and why: "Board call: cancelled". */
@@ -40,8 +46,8 @@ export interface IcsRead {
 
 /** The most events one file brings in. */
 export const ICS_MAX_EVENTS = 2000;
-/** The largest file read, in characters. */
-export const ICS_MAX_LENGTH = 2_000_000;
+/** The largest file read, in characters: under the 1 MB a server action takes, with room for its encoding. */
+export const ICS_MAX_LENGTH = 800_000;
 
 const LIMITS = { title: 300, location: 500, description: 10_000, uid: 255 };
 
