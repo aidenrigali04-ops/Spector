@@ -568,6 +568,10 @@ describe("deadlines on the week", () => {
       triggerDate: "2026-11-27",
       countDays: 21,
       done: null,
+      critical: false,
+      jurisdiction: null,
+      triggerSource: null,
+      review: null,
     },
   };
   const DONE = { ...OPEN, id: "d2", title: "Initial disclosures served", deadline: { ...OPEN.deadline!, done: { at: "2026-12-14T17:00:00.000Z", by: { id: DANA, name: "Dana Okafor" } } } };
@@ -1119,6 +1123,16 @@ describe("import and export", () => {
     expect(await menu("Bellhaven contract dispute")).toEqual(["Export"]);
     expect(await menu("Tasks")).toEqual([]);
     expect(await menu("Sam Reyes")).toEqual([]);
+  });
+
+  it("opens a matter's amended orders from its menu (7b), and offers them on no other calendar", async () => {
+    await render("2026-12-16", LISTED);
+    await click(byLabel("Options for Dana Okafor"));
+    expect(menuItems()).not.toContain("Amended orders");
+    await press("Escape");
+    await click(byLabel("Options for Bellhaven contract dispute"));
+    await click(item("Amended orders"));
+    expect(push).toHaveBeenLastCalledWith("/calendar/orders?matter=m1");
   });
 
   it("previews a file, says what won't come, and imports it onto your calendar", async () => {

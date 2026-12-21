@@ -24,6 +24,7 @@ import { Suspense, use, useCallback, useEffect, useMemo, useOptimistic, useRef, 
 import {
   addMatterCalendar,
   deleteEvent,
+  confirmDeadline,
   markDeadlineDone,
   respond,
   moveEvent,
@@ -34,6 +35,7 @@ import {
   showOnly,
   undoEventChange,
   type CalendarResult,
+  type ConfirmResult,
   type EventResult,
   type EventUndo,
   type Scope,
@@ -453,6 +455,7 @@ function ListFrom({ week, patches, actions, meetWith }: { week: Promise<Calendar
             void downloadCalendar(id).then((failed) => {
               if (failed) notify(failed, { tone: "danger" });
             }),
+          onOrders: (matterId) => router.push(`/calendar/orders?matter=${matterId}`),
         }}
         meetWith={meetWith}
       />
@@ -664,6 +667,20 @@ function GridFrom({
       });
     });
   };
+  // A critical deadline's check (Slice 7a) waits for the database, which decides who may and whether the dates match.
+  // A stale card reloads, so the attorney checks what it rests on now.
+  const confirm = async (event: WeekEvent, check: { date: string; basis: string }) => {
+    const hash = event.deadline?.review?.hash ?? "";
+    const result: ConfirmResult = await confirmDeadline({ id: event.id, hash, date: check.date, basis: check.basis }).catch(() => ({
+      ok: false,
+      message: "Couldn't confirm the date. Try again.",
+    }));
+    if (result.ok) {
+      notify(result.verdict === "confirmed" ? "Date confirmed" : "Dates disagree: the responsible attorneys are told");
+      router.refresh();
+    } else if (result.stale) router.refresh();
+    return result;
+  };
   // An answer draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
   // A note goes with the answer as it stands; Undo puts back the answer and note there were.
   // An answer to an occurrence of a series asks first: this event, or all of them.
@@ -747,6 +764,7 @@ function GridFrom({
         today={today}
         viewerId={viewerId}
         onDone={markDone}
+        onConfirm={confirm}
         onRespond={answer}
       />
       {question}

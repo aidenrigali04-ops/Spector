@@ -118,6 +118,9 @@ describe("the document schema", () => {
             "colwidth",
             "rowspan",
           ],
+          "tableOfContents": [
+            "style",
+          ],
           "tableRow": [],
           "taskItem": [
             "checked",
@@ -125,7 +128,7 @@ describe("the document schema", () => {
           "taskList": [],
           "text": [],
         },
-        "schema": 2,
+        "schema": 3,
         "settings": [
           "differentFirstPage",
           "firstFooter",

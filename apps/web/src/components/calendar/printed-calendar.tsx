@@ -3,6 +3,7 @@ import {
   exactTime,
   longDay,
   ownDays,
+  REVIEW_LABEL,
   viewLabel,
   wallMinutes,
   zoneCity,
@@ -205,5 +206,9 @@ function saidOn(entry: DayEntry, day: string, viewerId: string): { label: string
     event.organizer.id === viewerId ? null : event.organizer.name,
     declined ? "You declined" : event.myResponse === "needs_action" ? "You haven't answered" : null,
   ].filter(Boolean);
-  return { label: done ? `${kind}, done` : event.kind === "meeting" || saysKind ? null : kind, title: of > 1 ? `${event.title} (day ${n} of ${of})` : event.title, note: note.join(", "), struck: done || declined };
+  // A critical deadline not yet confirmed says so on paper too (Slice 7a).
+  const review = event.deadline?.review;
+  const unverified = review && !done && review.state !== "confirmed" ? REVIEW_LABEL[review.state].toLowerCase() : null;
+  const label = done ? `${kind}, done` : unverified ? `${kind}, ${unverified}` : event.kind === "meeting" || saysKind ? null : kind;
+  return { label, title: of > 1 ? `${event.title} (day ${n} of ${of})` : event.title, note: note.join(", "), struck: done || declined };
 }

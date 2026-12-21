@@ -71,9 +71,11 @@ test("by mouse: create from a slot, move, resize, edit, delete and undo", async 
   // Deleted from its card, and back with Undo.
   await edited.click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete event" }).click();
-  await expect(page.getByText("Event deleted")).toBeVisible();
+  // The deletion's own Undo: "End time changed" can still offer one when the editor came and went within its 5 seconds.
+  const deleted = page.getByRole("status", { name: "Notifications" }).locator("> div", { hasText: "Event deleted" });
+  await expect(deleted).toBeVisible();
   await expect(edited).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await deleted.getByRole("button", { name: "Undo" }).click();
   await expect(edited).toBeVisible();
   await context.close();
 });

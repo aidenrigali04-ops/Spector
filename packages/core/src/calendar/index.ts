@@ -12,3 +12,4 @@ export * from "./views";
 export * from "./week";
 export * from "./preferences";
 export * from "./ics";
+export * from "./confirmation";

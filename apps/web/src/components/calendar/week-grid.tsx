@@ -11,6 +11,7 @@ import {
   packAllDay,
   placeTimed,
   resizeTimed,
+  REVIEW_LABEL,
   secondZoneHour,
   slotAt,
   SNAP,
@@ -28,7 +29,7 @@ import { Lock } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { cn } from "@/lib/cn";
 import type { BusyBlock, WeekEvent, WeekTask } from "@/server/calendar/week";
-import { ItemChip, standing, type ItemActions } from "./chips";
+import { ItemChip, ReviewMark, standing, type ItemActions } from "./chips";
 import { useCalendarPrefs } from "./prefs";
 import { dayEntries, type WeekItems } from "./entries";
 import { calendarColor } from "./kinds";
@@ -545,7 +546,7 @@ function EventBlock({
   onOpen?: (event: WeekEvent, from: HTMLElement) => void;
   onEdit?: (event: WeekEvent) => void;
 }) {
-  const { done, declined, unanswered, Icon, data } = standing(event);
+  const { done, declined, unanswered, unverified, Icon, data } = standing(event);
   const { clock: hours } = useCalendarPrefs();
   const when = timeRange(event.startsAt!, event.endsAt!, timeZone, hours);
   const day = zonedParts(new Date(event.startsAt!), timeZone).date;
@@ -592,7 +593,9 @@ function EventBlock({
           {place ? `, ${place}` : ""}
           {done ? ", done" : ""}
           {declined ? ", declined" : unanswered ? ", not answered" : ""}
+          {unverified ? `, ${REVIEW_LABEL[unverified].toLowerCase()}` : ""}
         </span>
+        {unverified ? <ReviewMark state={unverified} /> : null}
         {event.visibility === "private" ? <Lock aria-hidden className="size-3 shrink-0 text-muted" /> : null}
         {compact ? (
           <span aria-hidden className={cn("shrink-0 font-normal text-ink-2", narrow && "max-md:hidden")}>

@@ -3,7 +3,7 @@ import { occurrenceAt, occurrences, type EventKind, type EventVisibility, type G
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
 import { changesAround, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf, singleChangeKeys, type SingleChanges } from "./series";
-import { DEADLINE_COLUMNS, type DeadlineColumns, type DeadlineInfo, deadlineOf, type Guest, guestsOf, mayChange, type Named } from "./week";
+import { DEADLINE_COLUMNS, type DeadlineColumns, type DeadlineInfo, deadlineOf, type Guest, guestsOf, mayChange, type Named, splitDeadline } from "./week";
 
 /*
  * One event as the editor reads it (M2, Slice 2): every field, the names of its client, matter and organizer, and
@@ -93,7 +93,9 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
             coalesce(nullif(p.display_name, ''), p.email, 'Former member') as "organizerName",
             ${DEADLINE_COLUMNS},
             (select coalesce(json_object_agg(x.id, coalesce(nullif(x.display_name, ''), x.email, 'Former member')), '{}'::json)
-             from public.profiles x where x.id in (e.responsible_id, e.backup_id, e.done_by)) as "deadlineNames",
+             from public.profiles x
+             where x.id in (e.responsible_id, e.backup_id, e.done_by, e.prepared_by)
+               or x.id in (select r.reviewer_id from public.deadline_reviews r where r.event_id = e.id)) as "deadlineNames",
             e.recurrence, e.series_id as "seriesId", e.occurrence, sp.recurrence as "seriesRule", ${SERIES_FIRST}
      from public.events e
      left join public.clients c on c.id = e.client_id
@@ -105,7 +107,8 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
   );
   if (!r) return null;
   let guests = (await guestsOf(q, [id])).get(id) ?? [];
-  const { clientId, clientName, matterId, matterName, organizerId, organizerName, deadlineNames, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, recurrence, seriesRule, seriesFirst, ...event } = r;
+  const [columns, { clientId, clientName, matterId, matterName, organizerId, organizerName, deadlineNames, recurrence, seriesRule, seriesFirst, ...event }] = splitDeadline(r);
+  const { responsibleId, backupId } = columns;
   let series: Pick<EditableEvent, "seriesId" | "occurrence" | "repeat" | "firstOccurrence"> = {
     seriesId: event.seriesId,
     occurrence: event.occurrence,
@@ -138,7 +141,7 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
     client: clientId ? { id: clientId, name: clientName ?? "Client" } : null,
     matter: matterId ? { id: matterId, name: matterName ?? "Matter" } : null,
     organizer: { id: organizerId, name: organizerName },
-    deadline: deadlineOf(event.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, (id) => deadlineNames[id] ?? "Former member"),
+    deadline: deadlineOf(event.kind, columns, (id) => deadlineNames[id] ?? "Former member"),
     guests,
     myResponse: guests.find((g) => g.id === viewerId)?.response ?? null,
     canEdit,

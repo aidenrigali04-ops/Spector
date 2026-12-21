@@ -6,6 +6,7 @@ import {
   isSearching,
   NO_SEARCH,
   parseEventSearch,
+  REVIEW_LABEL,
   shortDay,
   timeRange,
   zonedParts,
@@ -413,6 +414,11 @@ function Line({ event, today, timeZone, home, viewerId, onOpen }: Shown & { even
         <span className="sr-only">{KIND[event.kind].label}: </span>
         <span className={cn("font-medium text-ink", event.done && "text-ink-2 line-through")}>{event.title}</span>
         {event.done ? <span className="ml-2 text-xs font-medium text-ok">Done</span> : null}
+        {event.review ? (
+          <span data-review-label className={cn("ml-2 text-xs font-medium", event.review === "disagree" ? "text-danger" : "text-warn")}>
+            {REVIEW_LABEL[event.review]}
+          </span>
+        ) : null}
         {event.private ? (
           <>
             <Lock aria-hidden className="ml-1.5 inline size-3 text-muted" />
