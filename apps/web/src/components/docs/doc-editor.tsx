@@ -352,11 +352,13 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       saveFirmStyles: (styles) => void saveStyles(styles),
       notify: (message) => notify(message),
       openHeaderFooter: (kind) => headers.current?.open(kind) ?? false,
-      leaveHeaderFooter: () => {
+      leaveNested: () => {
         headers.current?.close();
         editor.current?.view.focus();
       },
-      headerEditor: () => headers.current?.editor() ?? null,
+      nestedEditor: () => headers.current?.editor() ?? null,
+      nestedOnly: (tr) => headers.current?.nestedOnly(tr) ?? false,
+      openNote: (pos) => headers.current?.openNote(pos) ?? false,
     }),
     [openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],
   );
@@ -874,7 +876,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
               pageless={pageless}
               ui={ui}
               control={headers}
-              onHeaderEditor={setHeaderEditor}
+              onNestedEditor={setHeaderEditor}
             >
               <DocBody
                 content={currentContent}

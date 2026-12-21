@@ -16,12 +16,16 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
-import { bodyState, isFootnote, isMarkOn, outsideNotes, textOf } from "./extensions/footnote";
 import {
-  changesOnlyHeaders,
-  insertPageField,
-  placePageNumbersIn,
-} from "./extensions/header-footer";
+  bodyState,
+  canInsertFootnote,
+  insertFootnote,
+  isFootnote,
+  isMarkOn,
+  outsideNotes,
+  textOf,
+} from "./extensions/footnote";
+import { insertPageField, placePageNumbersIn } from "./extensions/header-footer";
 import { DEFAULT_LINE_SPACING, lineSpacingOf, type LineSpacing } from "./extensions/line-spacing";
 import { insertChip } from "./extensions/mention";
 import {
@@ -128,10 +132,14 @@ export interface DocUi {
    * false where there are no pages (Pageless, a narrow window).
    */
   openHeaderFooter: (kind: HeaderFooterKind) => boolean;
-  /** Back to the text from the header or footer being edited: the text takes the keyboard. */
-  leaveHeaderFooter: () => void;
-  /** The header's or footer's own editor while one is being edited, else null. */
-  headerEditor: () => Editor | null;
+  /** Back to the text from the header, footer or footnote being edited in place: the text takes the keyboard. */
+  leaveNested: () => void;
+  /** The header's, footer's or footnote's own editor while one is being edited in place, else null. */
+  nestedEditor: () => Editor | null;
+  /** Whether a change (an undo) touches only what's being edited in place: the headers, or the open footnote. */
+  nestedOnly: (tr: Transaction) => boolean;
+  /** Opens the footnote whose reference is at `pos`, to edit in place, with the keyboard; false where there's none. */
+  openNote: (pos: number) => boolean;
 }
 
 /** A part of the page View shows or hides. */
@@ -284,8 +292,11 @@ export function setHighlight(editor: Editor, color: string | null): boolean {
     : editor.chain().unsetHighlight().run();
 }
 
+/** Whether an editor aligns paragraphs: a footnote's doesn't (it's one run of lines). */
+export const aligns = (editor: Editor): boolean => "setTextAlign" in editor.commands;
+
 export function setAlign(editor: Editor, align: Alignment): boolean {
-  return editor.chain().setTextAlign(align).run();
+  return aligns(editor) && editor.chain().setTextAlign(align).run();
 }
 
 export function setLineSpacing(editor: Editor, spacing: LineSpacing): boolean {
@@ -406,6 +417,7 @@ const align = (to: Alignment): DocCommand => ({
     : {
         inHeader: {
           run: (header: Editor) => setAlign(header, to),
+          isEnabled: aligns,
           isActive: (header: Editor) => currentAlign(header) === to,
         },
       }),
@@ -524,22 +536,22 @@ const clipboard = (
   });
 
 /**
- * Undo or redo, in the one history the text and its headers share. From a header, a step that changes
- * headers alone leaves the page where it is rather than going to the text's caret; one that changes
- * the text goes back to the text to show it, as Google Docs does, or it would be changed unseen.
+ * Undo or redo, in the one history the text, its headers and its footnotes share. From a header or a note, a step
+ * that changes only what's being edited there leaves the page where it is rather than going to the text's caret; one
+ * that changes the text goes back to the text to show it, as Google Docs does, or it would be changed unseen.
  */
 const history = (name: "undo" | "redo"): DocCommand => ({
   run: (editor, ui) => {
-    if (ui.headerEditor()) {
+    if (ui.nestedEditor()) {
       const next: Transaction[] = [];
       const step = name === "undo" ? undoNoScroll : redoNoScroll;
       step(editor.state, (tr) => next.push(tr));
       if (!next[0]) return false;
-      if (changesOnlyHeaders(next[0])) {
+      if (ui.nestedOnly(next[0])) {
         editor.view.dispatch(next[0]);
         return true;
       }
-      ui.leaveHeaderFooter();
+      ui.leaveNested();
     }
     return editor.chain()[name]().run();
   },
@@ -802,9 +814,22 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     run: () => false,
     isEnabled: () => false,
     whyDisabled: () => NOT_IN_HEADER,
-    inHeader: { run: (header) => insertPageField(header, "pageCount") },
+    inHeader: {
+      run: (header) => insertPageField(header, "pageCount"),
+      // Not in a footnote, whose editor has no fields.
+      isEnabled: (header) => Boolean(header.schema.nodes.pageCount),
+    },
   },
   page_break: { run: (editor) => editor.chain().setPageBreak().run() },
+  // After the caret or what's selected, never over it, the caret into the new note to type it.
+  footnote: {
+    run: (editor, ui) => {
+      const at = insertFootnote(editor);
+      return at !== null && ui.openNote(at);
+    },
+    isEnabled: (editor) => canInsertFootnote(editor.state),
+    whyDisabled: () => "Not in code",
+  },
   insert_date: { run: insertToday },
   smart_chips: { run: typeAt },
   "special_characters.section": character("special_characters.section"),
@@ -852,7 +877,7 @@ function headerMode(
   command: DocCommand,
   ui: DocUi | undefined,
 ): { kind: "document" } | { kind: "off" } | { kind: "header"; header: Editor } {
-  const header = ui?.headerEditor() ?? null;
+  const header = ui?.nestedEditor() ?? null;
   if (!header || header.isDestroyed || command.inHeader === "document") return { kind: "document" };
   if (command.inHeader) return { kind: "header", header };
   return { kind: command.edits === false ? "document" : "off" };

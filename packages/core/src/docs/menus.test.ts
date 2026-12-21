@@ -84,6 +84,7 @@ describe("the menus", () => {
       "—",
       "table",
       "horizontal_line",
+      "footnote",
       "—",
       { "Headers & footers": ["header", "footer"] },
       {

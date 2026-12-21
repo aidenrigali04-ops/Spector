@@ -98,6 +98,7 @@ const TABLE = [
   { id: "page_setup", label: "Page setup", keys: null, group: "Common actions" },
   { id: "table", label: "Table", keys: null, group: "Common actions" },
   { id: "horizontal_line", label: "Horizontal line", keys: null, group: "Common actions" },
+  { id: "footnote", label: "Footnote", keys: k("⌘⌥F", "Ctrl+Alt+F"), group: "Common actions" },
   // Insert > Headers & footers, and Insert > Page numbers: Google Docs' four placements and Page count.
   { id: "headers_footers", label: "Headers & footers", keys: null, group: "Common actions" },
   { id: "header", label: "Header", keys: null, group: "Common actions" },

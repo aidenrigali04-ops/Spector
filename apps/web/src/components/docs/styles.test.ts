@@ -71,8 +71,10 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     saveFirmStyles: vi.fn(),
     notify: vi.fn(),
     openHeaderFooter: vi.fn(() => true),
-    leaveHeaderFooter: vi.fn(),
-    headerEditor: () => null,
+    leaveNested: vi.fn(),
+    nestedEditor: () => null,
+    nestedOnly: () => false,
+    openNote: vi.fn(() => false),
   } satisfies DocUi;
 }
 
