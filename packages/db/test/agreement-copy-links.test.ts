@@ -215,7 +215,6 @@ describe("a copy link for each outside person copied in", () => {
         `insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, signing_order, copy_token_hash)
          values ($1, $2, 'Omar Reyes', 'omar@acmecounsel.example', 'cc', 1, encode(sha256(convert_to($3, 'UTF8')), 'hex'))`,
         [ag, firm, chosen],
-        tx,
       );
       return ag;
     });
