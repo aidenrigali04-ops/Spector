@@ -270,6 +270,21 @@ describe("EventCard", () => {
   });
 });
 
+describe("EventCard, Duplicate", () => {
+  const duplicate = (dialog: HTMLElement) => dialog.querySelector<HTMLButtonElement>("[aria-label='Duplicate event']");
+
+  it("copies any event the person can read, theirs or not, but never a deadline", async () => {
+    const onDuplicate = vi.fn();
+    const { card } = await openCard(event(HEARING), { onDuplicate });
+    await act(async () => duplicate(card()!)!.click());
+    expect(onDuplicate).toHaveBeenCalledWith(HEARING);
+    act(() => root?.unmount());
+    host.remove();
+    const again = await openCard(event(DEADLINE), { onDuplicate, today: "2026-12-14" });
+    expect(again.card()!.querySelector("[aria-label^='Duplicate']")).toBeNull();
+  });
+});
+
 describe("EventCard, for a deadline", () => {
   const text = (el: Element) => el.textContent!.replace(/\s+/g, " ");
   const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);

@@ -54,7 +54,7 @@ import { useCalendarPrefs } from "./prefs";
 import { CalendarSettingsDialog } from "./settings-dialog";
 import { MiniMonth } from "./mini-month";
 import { MonthGrid } from "./month-grid";
-import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
+import { blockAfter, blockOf, duplicateHref, editHref, eventKey } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { scopeWarnings, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
 import { ScheduleView } from "./schedule-view";
@@ -63,6 +63,7 @@ import { ViewMenu } from "./view-menu";
 import { WeekGrid } from "./week-grid";
 import { WorkingHoursDialog } from "./working-hours";
 import { downloadCalendar, ImportDialog, importedText } from "./import-dialog";
+import { useLiveCalendar } from "./live";
 import { YearView } from "./year-view";
 
 /*
@@ -529,8 +530,10 @@ function GridFrom({
     setDraft(null);
   }
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
-  const [, startEdit] = useTransition();
+  const [editing, startEdit] = useTransition();
   const [question, ask] = useRecurringChoice();
+  // Colleagues' changes come in by themselves, but not over a draft or a change being saved.
+  useLiveCalendar(draft !== null || editing);
   // The event the address names opens its card once, when its block is on the week, on a hidden calendar or not. An
   // occurrence is named by its series and its key, and is found changed on its own too.
   const opened = useRef<string | null>(null);
@@ -572,6 +575,7 @@ function GridFrom({
   // The organizer changes an event; a deadline's responsible and backup attorneys change it too.
   const mine = (event: WeekEvent) => canChange(event, viewerId);
   const edit = (event: WeekEvent) => router.push(editHref(event));
+  const duplicate = (event: WeekEvent) => router.push(duplicateHref(event));
   /** Undo for a change: the change's own when it says how (one to a series), else the given one, else none. */
   const undoing = (result: EventResult, own: (() => Promise<boolean>) | null, scoped: boolean) => {
     const undo: EventUndo | undefined = result.ok ? result.undo : undefined;
@@ -738,6 +742,7 @@ function GridFrom({
         onClose={() => setCard(null)}
         canEdit={mine}
         onEdit={edit}
+        onDuplicate={duplicate}
         onDelete={remove}
         today={today}
         viewerId={viewerId}
@@ -834,6 +839,7 @@ export function newEventHref(f: QuickFields): string {
   params.set("start", (f.allDay ? f.startDate : f.startsAt)!);
   params.set("end", (f.allDay ? f.endDate : f.endsAt)!);
   if (f.location) params.set("location", f.location);
+  if (f.description) params.set("description", f.description);
   if (f.matterId) params.set("matter", f.matterId);
   for (const id of f.guestIds) params.append("guest", id);
   return `/calendar/event/new?${params}`;

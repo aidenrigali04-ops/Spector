@@ -1242,13 +1242,69 @@ Slice 5d is done when the done gate passes and the demo shows: a file previewed 
 
 ---
 
-## Slice 6 (outlined; gets its tasks when it starts)
+## Slice 6: acceptance
 
-**6. Acceptance:**
-- **Live updates:** colleagues' changes appear without a reload.
-- **Shortcuts:** the shortcut sheet gets a Calendar section.
-- **Review:** a side-by-side review against Google Calendar's week view, event card and quick create.
-- **Tests:** axe, and the done-when list below as Playwright tests.
+**What it adds:** colleagues' changes without a reload, Duplicate and a description in quick create from the review against Google Calendar, the spring-forward fix 2's review left, and the done-when list as tests.
+
+### Calls made where the blueprint is silent (Slice 6)
+
+- *Live updates poll, as Notifications does.* An open calendar asks `/api/calendar/version` every 20 seconds, and at once when its tab comes back, and reads the view again when the stamp changes. A tab out of sight doesn't ask. Push (a socket or Supabase Realtime) is a go-live item: polling needs nothing new to run locally or on Vercel.
+- *The stamp covers the whole firm's events, guests and answers* (`calendar_version`, security definer), and the person's own tasks. A colleague's private event moving changes the Busy others see, so it counts. The stamp is a hash and says nothing of what changed.
+- *A refresh waits for the person:* not over a drag (`data-calendar-hold` on the grid), a draft in quick create, or a change being saved. The change is read once they're done, or at the next ask.
+- *Duplicate is on the card of any event the person can read, but not a deadline,* which is counted from a trigger. It opens the editor on a copy that's theirs (`/calendar/event/new?copy=`): every field and the rule, the guests asked afresh, the original organizer among them when it wasn't theirs. Nothing is saved until Save.
+- *Quick create takes a description,* as Google's does; More options carries it to the editor.
+- *The review is against Google Calendar's interface as it is documented,* not a live account: Spector's week view, card and quick create were read item by item against Google's. What's "Small" is what a lawyer would miss in a day's use and costs a few hours; the rest is listed as Later with its reason.
+
+### Task 1: Live updates
+
+**Done.** Migration `20261224004023_calendar_version.sql` (`calendar_version(ws)`; null outside the firm). `GET /api/calendar/version` (`server/calendar/version.ts`) and `useLiveCalendar(busy)` in `components/calendar/live.ts`, used by the grid's frame. Tests: db `calendar-version.test.ts` (a colleague's private event, its move, a guest, an answer and a note each change it; nothing new, nothing changed; another firm gets null); `live.test.tsx` (reads again on a change and only then; waits while busy and reads after; waits out a drag; a hidden tab doesn't ask).
+
+### Task 2: The shortcut sheet
+
+**Already done** (Slices 2 and 5a): the sheet's Calendar and Calendar search groups list every key the calendar answers (`T`, `J`/`→`, `K`/`←`, `D`, `W`, `M`, `Y`, `A`, `X`, `/`, `C`, `E`, `Delete`, `Esc`), checked against the key handler for this slice.
+
+### Task 3: The review against Google Calendar
+
+**Done.** Small items built: **Duplicate** on the card, and a **description** in quick create.
+
+| Where | Google Calendar | Spector | Size |
+|---|---|---|---|
+| Week view | Today, previous and next, the range, views, search, settings | The same, plus Print | Same |
+| Week view | Create, mini month, "Meet with", calendars with colours | The same, plus matters' calendars | Same |
+| Week view | All-day row, hours, now line, working hours, second zone, drag to create, move and resize | The same | Same |
+| Week view | Declined events struck through; invitations outlined | The same | Same |
+| Week view | Show weekends, Show declined events (view menu) | Not built | Later: a preference each |
+| Week view | Week numbers | Not built | Later: a preference |
+| Week view | Dragging an all-day event | The editor moves it (Slice 2's call) | Later |
+| Event card | Title, time, repeat, place, Join, guests with their answers and counts, description, Going? with a note | The same, plus the matter, client and a hearing's or deposition's details | Same |
+| Event card | Edit, Delete, Close | The same | Same |
+| Event card | Duplicate (Options) | **Built** | Small |
+| Event card | Email guests, Print one event, Propose a new time, event notifications | Not built | Later: email and notifications are go-live; a view prints |
+| Quick create | Title, when, guests, place, More options, Save | The same, plus the matter | Same |
+| Quick create | Description | **Built** | Small |
+| Quick create | Changing the time in the popover | More options | Later |
+| Quick create | Meet link, Task and Appointment schedule tabs, notification | Not built | Later: Meet is go-live; tasks are Clients'; booking pages are Phase 3's |
+
+### Task 4: The done-when list as tests
+
+**Done.** `e2e/local-calendar-done.spec.ts`:
+- create from a slot, move, resize, edit, delete and Undo by mouse;
+- the same by keyboard: `c`, the card's `e`, the editor's fields, `Delete` and `z`;
+- a walled colleague's event is Busy to Priya, with nothing of what it is;
+- axe on Day, 4 days, Month, Year, Schedule, search, Trash, a new event and paper (the week is checked in `local-calendar.spec.ts`).
+
+What the tests turned up, fixed here:
+- Month's chips were 20px tall, 2px apart (axe: target-size). They're 22px now, the all-day row's height, so each target has room around it.
+- The 1st of a month showed "Dec 1" but was named "Tuesday, December 1" (axe: label-content-name-mismatch). It's named "Tuesday, Dec 1".
+- The import and working hours dialogs were both keyed by counters that start at 0, so React saw duplicate keys (fixed in 5d too).
+
+A new firm's empty week is a server test (`calendar.test.ts`: no events, no busy times, its own three calendars), since local mode has one seeded firm. Reminders at 7, 3 and 1 days are Slice 3's db and server tests.
+
+### Task 5: 2's minor
+
+**Done.** A click in the hour the clocks skip (2 AM on the spring-forward day) made an event with no length. `timedAt` now keeps its length from the hour after. Test in `edit.test.ts`.
+
+Slice 6 is done when the done gate passes and the demo shows: a change in one window appearing in another within 20 seconds, Duplicate, a description from quick create, and the e2e specs passing.
 
 ## Slice 7: Confirmed deadlines (outlined; tasks are written when it starts)
 
@@ -1295,10 +1351,10 @@ Slice 5d is done when the done gate passes and the demo shows: a file previewed 
 
 ## Done when (from the blueprint)
 
-- [ ] A new firm opens Calendar on an empty week grid.
-- [ ] Creating, moving, resizing, editing and deleting an event all work by mouse and by keyboard.
-- [ ] A deadline reminds both the responsible and the backup attorney at 7, 3 and 1 days.
-- [ ] A walled colleague sees Busy.
-- [ ] A side-by-side review against Google Calendar's week view, event card and quick create finds nothing missing from the Small list.
-- [ ] axe reports no violations.
+- [x] A new firm opens Calendar on an empty week grid. (`calendar.test.ts`)
+- [x] Creating, moving, resizing, editing and deleting an event all work by mouse and by keyboard. (`local-calendar-done.spec.ts`)
+- [x] A deadline reminds both the responsible and the backup attorney at 7, 3 and 1 days. (Slice 3's db and server tests)
+- [x] A walled colleague sees Busy. (`local-calendar-done.spec.ts`)
+- [x] A side-by-side review against Google Calendar's week view, event card and quick create finds nothing missing from the Small list. (Slice 6, Task 3)
+- [x] axe reports no violations. (`local-calendar-done.spec.ts`, `local-calendar.spec.ts`)
 - [ ] (Waits for the gateway) A synthetic scheduling order, uploaded, has its dates listed, each with its sentence, and only the approved rows become deadlines.

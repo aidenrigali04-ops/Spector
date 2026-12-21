@@ -15,6 +15,12 @@ export function editHref(e: { id: string; seriesId: string | null; occurrence: s
   return e.seriesId === e.id && e.occurrence ? `/calendar/event/${e.id}?at=${encodeURIComponent(e.occurrence)}` : `/calendar/event/${e.id}`;
 }
 
+/** A new event copied from this one (Slice 6, as Google's Duplicate): an occurrence of a series by its key. */
+export function duplicateHref(e: { id: string; seriesId: string | null; occurrence: string | null }): string {
+  const at = e.seriesId === e.id && e.occurrence ? `&at=${encodeURIComponent(e.occurrence)}` : "";
+  return `/calendar/event/new?copy=${e.id}${at}`;
+}
+
 /**
  * The calendar on an event's day with its card open, as a deadline's reminder links it: on the view the calendar opens
  * on (`home`), where every event has a block of its own. The date is always named: a tab left open overnight has

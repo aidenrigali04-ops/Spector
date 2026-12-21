@@ -21,7 +21,6 @@ import {
   zonedParts,
   type CalendarColor,
   type CalendarId,
-  type Clock,
   type Placed,
   type WorkingHours,
 } from "@spector/core";
@@ -295,6 +294,8 @@ export function WeekGrid({
     <div
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col", second ? GUTTER.two : GUTTER.one)}
       data-week-grid
+      // A drag under way: live updates wait until it's over (Slice 6).
+      data-calendar-hold={drag || gesture ? "" : undefined}
       data-calendar-view
       style={{ "--days": days.length } as React.CSSProperties}
     >

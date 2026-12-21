@@ -20,7 +20,7 @@ import type { Draft } from "./quick-create";
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** A chip's row with the gap under it, and what a week needs above and below its chips, in pixels. */
-const ROW = 22;
+const ROW = 24;
 const AROUND = 34;
 /** Until the weeks are measured, and the fewest a short window shows; past that the month scrolls. */
 const ROWS = 3;
@@ -214,7 +214,7 @@ export function MonthGrid({
                   <MonthDay key={day} day={day} today={today} inMonth={day.startsWith(month)} onPick={onPickDay} />
                 ))}
               </div>
-              <div className="pointer-events-none relative grid auto-rows-[20px] grid-cols-7 gap-y-0.5 pt-0.5 [&>*]:pointer-events-auto">
+              <div className="pointer-events-none relative grid auto-rows-[22px] grid-cols-7 gap-y-0.5 pt-0.5 [&>*]:pointer-events-auto">
                 {placed.map((p) => {
                   const entry = byId.get(p.id)!;
                   return (
@@ -263,10 +263,12 @@ export function MonthGrid({
 function MonthDay({ day, today, inMonth, onPick }: { day: string; today: string; inMonth: boolean; onPick?: (day: string) => void }) {
   const isToday = day === today;
   const number = Number(day.slice(8));
+  const label = number === 1 ? `${MONTHS[Number(day.slice(5, 7)) - 1]} 1` : String(number);
   return (
     <button
       type="button"
-      aria-label={longDay(day)}
+      // The name carries what's shown: "Tuesday, Dec 1" on the 1st, "Tuesday, December 2" after it.
+      aria-label={number === 1 ? `${longDay(day).split(",")[0]}, ${label}` : longDay(day)}
       data-day-number={day}
       aria-current={isToday ? "date" : undefined}
       onClick={() => onPick?.(day)}
@@ -275,7 +277,7 @@ function MonthDay({ day, today, inMonth, onPick }: { day: string; today: string;
         isToday ? "bg-cta font-semibold text-cta-fg hover:brightness-110" : cn("hover:bg-surface-strong", inMonth ? "text-ink" : "text-muted"),
       )}
     >
-      {number === 1 ? `${MONTHS[Number(day.slice(5, 7)) - 1]} 1` : number}
+      {label}
     </button>
   );
 }

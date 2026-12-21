@@ -27,6 +27,7 @@ import {
   CalendarClock,
   Check,
   CircleCheck,
+  Copy,
   Lock,
   MapPin,
   Pencil,
@@ -88,6 +89,7 @@ export function EventCard({
   onClose,
   canEdit,
   onEdit,
+  onDuplicate,
   onDelete,
   today,
   viewerId,
@@ -103,6 +105,8 @@ export function EventCard({
   /** Whether the person may change an event: they organized it, or it's a deadline of theirs. */
   canEdit?: (event: WeekEvent) => boolean;
   onEdit?: (event: WeekEvent) => void;
+  /** A copy of the event in the editor, as the person's own; any event but a deadline, whoever organized it. */
+  onDuplicate?: (event: WeekEvent) => void;
   /** A deadline comes with the reason the person gave. */
   onDelete?: (event: WeekEvent, reason?: string) => void;
   /** The firm's today, which a deadline counts down to. */
@@ -218,6 +222,11 @@ export function EventCard({
                     <Trash2 />
                   </IconButton>
                 </>
+              ) : null}
+              {card.type === "event" && card.event.kind !== "deadline" && onDuplicate ? (
+                <IconButton label={`Duplicate ${noun(card.event)}`} size="sm" onClick={() => onDuplicate(card.event)}>
+                  <Copy />
+                </IconButton>
               ) : null}
               <IconButton label="Close" size="sm" onClick={onClose}>
                 <X />

@@ -833,10 +833,12 @@ describe("newEventHref", () => {
       endDate: null,
       timeZone: "America/New_York",
       location: null,
+      description: "Bring the exhibit list",
       matterId: null,
       guestIds: ["u2", "u3"],
     });
     expect(new URL(href, "http://x").searchParams.getAll("guest")).toEqual(["u2", "u3"]);
+    expect(new URL(href, "http://x").searchParams.get("description")).toBe("Bring the exhibit list");
   });
 });
 
@@ -1156,9 +1158,15 @@ describe("import and export", () => {
     });
     URL.createObjectURL = vi.fn(() => "blob:calendar");
     URL.revokeObjectURL = vi.fn();
-    const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+    // The calendar asks for its version as it opens (live updates): only the export's answers are stood in for here.
+    const exports: Response[] = [
       new Response("BEGIN:VCALENDAR", { headers: { "Content-Disposition": "attachment; filename=\"Dana Okafor.ics\"; filename*=UTF-8''Dana%20Okafor.ics" } }),
+      new Response("{}", { status: 500 }),
+    ];
+    const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).startsWith("/api/calendar/export") ? exports.shift()! : new Response(JSON.stringify({ version: "v1" })),
     );
+    const exportCalls = () => fetched.mock.calls.map(([url]) => String(url)).filter((u) => u.startsWith("/api/calendar/export"));
     try {
       await render("2026-12-16", LISTED);
       await click(byLabel("Options for Dana Okafor"));
@@ -1167,16 +1175,15 @@ describe("import and export", () => {
         await tick();
         await tick();
       });
-      expect(fetched).toHaveBeenCalledWith("/api/calendar/export?calendar=me");
+      expect(exportCalls()).toEqual(["/api/calendar/export?calendar=me"]);
       expect(saved).toEqual(["Dana Okafor.ics"]);
-      fetched.mockResolvedValueOnce(new Response("{}", { status: 500 }));
       await click(byLabel("Options for Bellhaven contract dispute"));
       await click(item("Export"));
       await act(async () => {
         await tick();
         await tick();
       });
-      expect(fetched).toHaveBeenLastCalledWith("/api/calendar/export?calendar=matter%3Am1");
+      expect(exportCalls()).toEqual(["/api/calendar/export?calendar=me", "/api/calendar/export?calendar=matter%3Am1"]);
       expect(notify).toHaveBeenCalledWith("Couldn't export the calendar. Try again.", { tone: "danger" });
     } finally {
       clickAnchor.mockRestore();
