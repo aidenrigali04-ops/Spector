@@ -1,12 +1,20 @@
 "use server";
 
 import { parseInquiry } from "@spector/core/intake";
-import { submitInquiry, type SubmitResult } from "@/server/intake";
+import { cookies } from "next/headers";
+import { bookConsultation, bookingOptions, submitInquiryForToken, type BookingOptions, type BookResult, type SubmitResult } from "@/server/intake";
 
 /*
- * The intake form's one action. Whoever sends it has no account: the inquiry is checked here, then by the database,
+ * The intake form's actions. Whoever sends it has no account: the inquiry is checked here, then by the database,
  * which finds the firm by its address. The answer never says anything about the firm's clients.
+ *
+ * The booking token the first send gets is kept in a cookie for this form's address only, which the page's scripts
+ * can't read, for seven days: the inquirer books a consultation with it, and nothing else opens with it.
  */
+
+const COOKIE = "spector_booking";
+const WEEK = 7 * 86_400;
+
 export async function sendInquiry(address: string, raw: unknown): Promise<SubmitResult> {
   // A field people can't see, that form-filling robots do: answered as if taken, and nothing kept.
   if (raw && typeof raw === "object" && typeof (raw as { website?: unknown }).website === "string" && (raw as { website: string }).website.trim()) {
@@ -14,5 +22,30 @@ export async function sendInquiry(address: string, raw: unknown): Promise<Submit
   }
   const parsed = parseInquiry(raw);
   if (!parsed.ok) return { ok: false, error: "invalid" };
-  return submitInquiry(String(address), parsed.inquiry);
+  const result = await submitInquiryForToken(String(address), parsed.inquiry);
+  if (!result.ok) return result;
+  if (result.token) {
+    (await cookies()).set(COOKIE, result.token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: `/intake/${String(address)}`,
+      maxAge: WEEK,
+    });
+  }
+  return { ok: true };
+}
+
+async function token(): Promise<string> {
+  return (await cookies()).get(COOKIE)?.value ?? "";
+}
+
+/** The open times for this browser's inquiry, or null when it has none (or its link has run out). */
+export async function loadBooking(address: string): Promise<BookingOptions | null> {
+  return bookingOptions(String(address), await token());
+}
+
+export async function bookTime(address: string, startsAt: unknown): Promise<BookResult> {
+  if (typeof startsAt !== "string") return { ok: false, error: "taken" };
+  return bookConsultation(String(address), await token(), startsAt);
 }

@@ -627,6 +627,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An imported event that comes again isn't updated: the copy already there is kept as it is. Google updates it from the file.
 - Events on client and matter records wait for M1's answer on issue #131.
 
+### From Phase 3, Slice 2 (booking a consultation; 2026-12-21)
+
+- Nothing is sent: the inquirer keeps the booked page, and the firm tells them how they'll meet. Confirmation and reminder emails wait for the email integration.
+- An inquirer can't cancel or move a booking themselves. Staff move it on Calendar. Booking again with the same token is refused.
+- Returning to the form later opens a new form, not the booking already made. The cookie only opens the booking step after a send.
+- One attorney takes every consultation. Choosing by practice area, or round robin, needs firm settings that don't exist yet.
+- Court holidays and the firm's closures aren't taken out of the open times: only the attorney's hours and calendar are.
+
 ### From M2 Calendar, slice 7a (confirmed deadlines; 2026-12-21)
 
 - "No one else here may confirm it" counts the firm's owners, admins and attorneys other than the preparer. It doesn't check whether they can read the deadline's matter: on a walled matter with one attorney on the team, the card shows nothing wrong while no one can confirm it. That needs a who-can-read-this-matter check for another user.

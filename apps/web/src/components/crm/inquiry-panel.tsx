@@ -1,5 +1,8 @@
 "use client";
 
+import { shortDay, timeRange, zonedParts } from "@spector/core";
+import { CalendarCheck } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { reviewIntake } from "@/app/(paper)/(app)/clients/intake-actions";
 import type { InquiryView } from "@/server/intake";
@@ -9,7 +12,8 @@ import { ConflictHitItem } from "./conflict-hits";
 /*
  * The inquiry that made this lead (Phase 3, Slice 1): what the inquirer wrote, and the conflict search on every name
  * they gave, run as the reader so their walls apply. Staff answer no conflict or a conflict. A match is a flag, never
- * a merge: the lead stays its own record until someone decides.
+ * a merge: the lead stays its own record until someone decides. A consultation the inquirer booked (Slice 2) shows
+ * with a link to its day on Calendar.
  */
 
 const REVIEW_BADGE = {
@@ -76,6 +80,18 @@ export function InquiryPanel({
       </p>
 
       <p className="mt-3 text-sm leading-6 whitespace-pre-line text-ink">{inquiry.summary}</p>
+
+      {inquiry.booked ? (
+        <p className="mt-3 flex items-center gap-2 text-sm text-ink" data-booked>
+          <CalendarCheck aria-hidden className="size-4 shrink-0 text-icon" />
+          <span>
+            Consultation booked from the form:{" "}
+            <Link href={`/calendar?date=${zonedParts(new Date(inquiry.booked.startsAt), timeZone).date}`} className="font-medium underline-offset-2 hover:underline">
+              {shortDay(zonedParts(new Date(inquiry.booked.startsAt), timeZone).date)}, {timeRange(inquiry.booked.startsAt, inquiry.booked.endsAt, timeZone)}
+            </Link>
+          </span>
+        </p>
+      ) : null}
 
       {inquiry.matchesClient ? (
         <Callout tone="warn" className="mt-3" title="This may be an existing client">

@@ -1,3 +1,7 @@
+import { addDays } from "../calendar/week";
+import { suggestSlots, type WorkingHours } from "../calendar/people";
+import { zonedParts } from "../crm/time";
+
 /*
  * The public intake form (Phase 3, Slice 1): what an inquirer sends, checked the same way in the browser and on the
  * server before the database checks it again. Limits match public.intake_inquiries.
@@ -75,4 +79,46 @@ export function parseInquiry(raw: unknown): { ok: true; inquiry: Inquiry } | { o
   // A missing or broken id is the page's fault, not the inquirer's: refused without a field to point at.
   if (!UUID.test(id)) return { ok: false, errors: {} };
   return { ok: true, inquiry: { id: id.toLowerCase(), kind, name, email: email || null, phone: phone || null, summary, otherParties: parties } };
+}
+
+// ───────────────────────────── booking (Slice 2) ─────────────────────────────
+
+/** A consultation is booked at least this long ahead, and at most this far (book_consultation checks the same). */
+export const BOOKING_NOTICE_MS = 4 * 3_600_000;
+export const BOOKING_HORIZON_DAYS = 30;
+/** How many days of open times the form offers. */
+export const BOOKING_DAYS = 14;
+
+export interface BookingDay {
+  /** The day on the attorney's clock, YYYY-MM-DD. */
+  day: string;
+  /** Each open start, ISO. */
+  slots: string[];
+}
+
+/**
+ * The open starts on each of the next `days` days (on the attorney's clock): inside their hours, free of everything
+ * they're busy with, at least the notice ahead. Days with nothing open are left out.
+ */
+export function openSlots(input: {
+  now: Date;
+  hours: WorkingHours;
+  busy: { from: string; to: string }[];
+  minutes: number;
+  days?: number;
+}): BookingDay[] {
+  const { now, hours, busy, minutes, days = BOOKING_DAYS } = input;
+  if (hours.days.length === 0) return [];
+  const after = new Date(now.getTime() + BOOKING_NOTICE_MS).toISOString();
+  const horizon = now.getTime() + BOOKING_HORIZON_DAYS * 86_400_000;
+  const first = zonedParts(now, hours.timeZone).date;
+  const out: BookingDay[] = [];
+  for (let i = 0; i < Math.min(days, BOOKING_HORIZON_DAYS); i++) {
+    const day = addDays(first, i);
+    const slots = suggestSlots({ day, timeZone: hours.timeZone, length: minutes, people: [{ busy, hours }], after, count: 96 })
+      .map((s) => s.startsAt)
+      .filter((s) => Date.parse(s) <= horizon);
+    if (slots.length > 0) out.push({ day, slots });
+  }
+  return out;
 }
