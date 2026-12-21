@@ -82,7 +82,8 @@ function keptCopies(page: Page, id: string): Promise<number> {
           const keys = db.transaction("unsaved", "readonly").objectStore("unsaved").getAllKeys();
           keys.onsuccess = () => {
             db.close();
-            resolve(keys.result.filter((key) => String(key).endsWith(`:${docId}`)).length);
+            // person:document, then the tab that kept it.
+            resolve(keys.result.filter((key) => String(key).split(":")[1] === docId).length);
           };
           keys.onerror = () => {
             db.close();
@@ -405,6 +406,8 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     page,
     context,
   }) => {
+    // Compare, then Discard or a separate draft, on top of the rest.
+    test.slow();
     const title = `${PREFIX} kept, then newer`;
     const id = await make("kept, then newer", text("Opening text."));
     await openDocument(page, id);
@@ -509,6 +512,8 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     page,
     context,
   }) => {
+    // Compare, then Discard or a separate draft, on top of the rest.
+    test.slow();
     const id = await make("offline stale", text("Opening text."));
     await openDocument(page, id);
     await expect(status(page)).toHaveText("Saved");

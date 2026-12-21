@@ -97,11 +97,13 @@ export function browserKeeper(
   fallback: TextKeeper = memoryKeeper(),
   wait = STORAGE_WAIT_MS,
 ): TextKeeper {
+  // Opened once, however long the browser takes: a slow first answer falls back for the calls waiting on it, never
+  // for the page's life.
   let opened: Promise<IDBDatabase | null> | null = null;
   const open = () =>
-    (opened ??= within(
+    within(
       wait,
-      new Promise<IDBDatabase | null>((resolve) => {
+      (opened ??= new Promise<IDBDatabase | null>((resolve) => {
         try {
           const request = indexedDB.open(DB_NAME, 1);
           request.onupgradeneeded = () => request.result.createObjectStore(STORE);
@@ -111,9 +113,9 @@ export function browserKeeper(
         } catch {
           resolve(null);
         }
-      }),
+      })),
       null,
-    ));
+    );
   /**
    * One request on the store; not ok when the browser refused it or didn't answer in time. A read answers with
    * its request; a write only once its transaction is complete, when the browser has it for good.
