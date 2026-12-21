@@ -19,6 +19,8 @@ let db: SpectorDb | null = null;
 const { dana, sam, priya } = SEED.people;
 const NAMES: Record<string, string> = { [dana]: "Dana Okafor", [sam]: "Sam Reyes", [priya]: "Priya Natarajan" };
 let who: string = dana;
+/** The firm the viewer is signed in to: the seeded one, or a new one a test makes. */
+let firmId: string = SEED.firmId;
 
 vi.mock("next/cache", () => ({ refresh: () => {} }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
@@ -28,7 +30,7 @@ vi.mock("@/server/viewer", () => ({
     id: who,
     name: NAMES[who],
     role: who === dana ? "owner" : who === sam ? "attorney" : "paralegal",
-    firm: { id: SEED.firmId, name: "Marrow & Lisle LLP", timezone: "America/New_York" },
+    firm: { id: firmId, name: "Marrow & Lisle LLP", timezone: "America/New_York" },
   }),
 }));
 
@@ -72,6 +74,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   who = dana;
+  firmId = SEED.firmId;
   await q("delete from public.calendar_list");
 });
 
@@ -81,6 +84,20 @@ afterAll(async () => {
 });
 
 describe("calendarWeek", () => {
+  it("opens a new firm on an empty week: its own calendars, no events, no busy times", async () => {
+    const [fresh] = await q<{ id: string }>(
+      "insert into public.workspaces (kind, name, created_by, timezone) values ('org', 'Fresh Start LLP', $1, 'America/New_York') returning id",
+      [dana],
+    );
+    await q("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'owner') on conflict do nothing", [fresh!.id, dana]);
+    firmId = fresh!.id;
+    const week = await calendarWeek(today);
+    expect(week.days).toEqual(weekDays(today, 0));
+    expect(week.events).toEqual([]);
+    expect(week.busy).toEqual([]);
+    expect(week.calendars.map((c) => c.id)).toEqual(["me", "deadlines", "tasks"]);
+  });
+
   it("gives the week from Sunday, in the firm's zone, with Dana's own events and their client and matter", async () => {
     const week = await calendarWeek(today);
     expect(week.days).toEqual(weekDays(today, 0));

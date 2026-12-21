@@ -299,7 +299,7 @@ export function newEvent(
     timeZone,
     location: one(params.location)?.slice(0, 500) || null,
     videoUrl: null,
-    description: null,
+    description: one(params.description)?.slice(0, 10_000) || null,
     court: null,
     judge: null,
     courtroom: null,
@@ -318,6 +318,30 @@ export function newEvent(
     seriesId: null,
     occurrence: null,
     repeat: null,
+    firstOccurrence: false,
+  };
+}
+
+/**
+ * A copy of an event for the editor, as Google's Duplicate makes one (Slice 6): every field, its rule too, on the
+ * person's own calendar. Its guests come with it, asked afresh, and its organizer becomes one when it wasn't theirs.
+ * A deadline isn't copied: it's counted from a trigger.
+ */
+export function copyOf(e: EditableEvent, organizer: Named): EditorEvent | null {
+  if (e.kind === "deadline") return null;
+  const asked = (g: { id: string; name: string }) => ({ id: g.id, name: g.name, response: "needs_action" as const, note: null });
+  const guests = e.guests.filter((g) => g.id !== organizer.id).map(asked);
+  if (e.organizer.id !== organizer.id && !guests.some((g) => g.id === e.organizer.id)) guests.unshift(asked(e.organizer));
+  const { singleChanges: _changes, ...fields } = e;
+  return {
+    ...fields,
+    id: null,
+    organizer,
+    guests,
+    myResponse: null,
+    canEdit: true,
+    seriesId: null,
+    occurrence: null,
     firstOccurrence: false,
   };
 }

@@ -833,10 +833,12 @@ describe("newEventHref", () => {
       endDate: null,
       timeZone: "America/New_York",
       location: null,
+      description: "Bring the exhibit list",
       matterId: null,
       guestIds: ["u2", "u3"],
     });
     expect(new URL(href, "http://x").searchParams.getAll("guest")).toEqual(["u2", "u3"]);
+    expect(new URL(href, "http://x").searchParams.get("description")).toBe("Bring the exhibit list");
   });
 });
 

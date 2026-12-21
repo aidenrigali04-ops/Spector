@@ -74,7 +74,7 @@ describe("a month", () => {
     expect(document.querySelector("[data-event-id]")).toBeNull();
     expect(named("Wednesday, December 16").getAttribute("aria-current")).toBe("date");
     // A month's first day names it, so a neighbour's days aren't taken for this one's.
-    expect(named("Friday, January 1").textContent).toBe("Jan 1");
+    expect(named("Friday, Jan 1").textContent).toBe("Jan 1");
   });
 
   it("draws an all-day event across its days, and a timed one under it on its own day, with its start", () => {

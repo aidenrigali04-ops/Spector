@@ -1,7 +1,7 @@
 "use client";
 
 import { addDays, eventWhen, timedAt, type EventInputField, type EventKind } from "@spector/core";
-import { MapPin, X } from "lucide-react";
+import { AlignLeft, MapPin, X } from "lucide-react";
 import { Popover as RadixPopover } from "radix-ui";
 import { useId, useState, type RefObject } from "react";
 import { createEvent } from "@/app/(paper)/(app)/calendar/actions";
@@ -33,6 +33,7 @@ export interface QuickFields {
   endDate: string | null;
   timeZone: string;
   location: string | null;
+  description: string | null;
   matterId: string | null;
   guestIds: string[];
 }
@@ -73,6 +74,7 @@ export function QuickCreate({
   const [kind, setKind] = useState<"meeting" | "deadline">("meeting");
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState("");
+  const [description, setDescription] = useState("");
   const [matter, setMatter] = useState<FoundMatter | null>(null);
   const [guests, setGuests] = useState<Guest[]>(() => initialGuests.map((m) => ({ id: m.id, name: m.name, response: "needs_action", note: null })));
   const [error, setError] = useState<{ field?: EventInputField; message: string } | null>(null);
@@ -91,6 +93,7 @@ export function QuickCreate({
       : { ...timedAt(draft.day, draft.start, draft.end, timeZone), startDate: null, endDate: null }),
     timeZone,
     location: location.trim() || null,
+    description: description.trim() || null,
     matterId: matter?.id ?? null,
     // A deadline has no guests; the ones picked come back if Event is picked again.
     guestIds: kind === "meeting" ? guests.map((g) => g.id) : [],
@@ -199,6 +202,11 @@ export function QuickCreate({
                 <Input aria-label="Location" placeholder="Add location" value={location} onChange={(e) => setLocation(e.target.value)} />
               </label>
               {error?.field === "location" ? <p className="text-xs text-danger">{error.message}</p> : null}
+              <label className="flex items-center gap-2">
+                <AlignLeft aria-hidden className="size-4 shrink-0 text-icon" />
+                <Input aria-label="Description" placeholder="Add description" value={description} onChange={(e) => setDescription(e.target.value)} />
+              </label>
+              {error?.field === "description" ? <p className="text-xs text-danger">{error.message}</p> : null}
             </div>
             <div className="flex items-center justify-end gap-2 border-t border-line px-4 py-2.5">
               <Button type="button" variant="ghost" onClick={() => onMore(fields())}>
