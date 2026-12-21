@@ -251,6 +251,11 @@ describe("coming back from the editor", () => {
     expect(returnHref(sessionStorage.getItem(KEY)!, "2026-12-24")).toBe("/calendar?view=week&date=2026-12-23");
   });
 
+  it("goes from Year to the month on its day for an event, and back to Year for a deadline", () => {
+    expect(returnHref("week:year:2026-12-16", "2027-03-04")).toBe("/calendar?view=month&date=2027-03-04");
+    expect(returnHref("week:year:2026-12-16", "2026-03-04", "deadline")).toBe("/calendar?view=year&date=2026-12-16");
+  });
+
   it("goes to the event's day when nothing is remembered, or it can't be read", () => {
     expect(returnHref("", "2026-12-24")).toBe("/calendar?date=2026-12-24");
     expect(returnHref("week:fortnight:2026-12-24", "2026-12-24")).toBe("/calendar?date=2026-12-24");

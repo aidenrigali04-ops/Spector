@@ -120,7 +120,7 @@ export function EventEditor({
   const dirty = !readOnly && JSON.stringify(form) !== JSON.stringify(pristine);
   // Back to the view it was opened from.
   const [last] = useLastView(viewerId ?? "");
-  const back = returnHref(last, returnDay(event, timeZone));
+  const back = returnHref(last, returnDay(event, timeZone), event.kind === "deadline" ? "deadline" : "event");
   const at = problem ? (problem.field ? (AT[problem.field] ?? problem.field) : "form") : null;
   const note = (field: string) => (at === field ? problem!.message : undefined);
   const set = (patch: Partial<EventForm>) => {
@@ -237,7 +237,7 @@ export function EventEditor({
     setReview(null);
     if (!result.ok) return setProblem(result);
     notify(move?.length ? `Deadline saved, and ${move.length} more moved` : value.kind === "deadline" ? "Deadline saved" : "Event saved");
-    router.replace(returnHref(last, returnDay(value, timeZone)));
+    router.replace(returnHref(last, returnDay(value, timeZone), value.kind === "deadline" ? "deadline" : "event"));
   };
 
   /** A deadline comes with the reason the person gave, which goes to the audit log. */
