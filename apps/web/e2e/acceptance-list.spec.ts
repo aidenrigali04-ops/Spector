@@ -1,13 +1,27 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { startOfDayBefore } from "@spector/core";
 import { expectAccessible, expectHydrated } from "./docs-support";
-import { AUTH_STATE, clientId, EMAIL, FIRM, indexRows, memberId, param, range, shown, TIME_ZONE, toasts } from "./acceptance-support";
+import { arrowTo, AUTH_STATE, clientId, EMAIL, FIRM, indexRows, memberId, param, range, shown, tabTo, TIME_ZONE, toasts } from "./acceptance-support";
 
 /*
  * M1's acceptance list (docs/phases/m1-clients-and-matters.md, "Acceptance list (demo)"), as browser tests at Hale &
  * Ortiz LLP with its 150 synthetic clients. The tests run in this order: the import comes last but one and is undone,
  * so the counts the others read are the seeded firm's.
+ *
+ * Every flow runs by keyboard alone (Tab to a control, then Enter, Space, arrows or typing), as the list asks. The one
+ * exception is the drag, which is the mouse's half of moving a matter; its keyboard half follows it.
  */
+
+/** Opens the focused menu button and picks one item by arrows and Enter; a menu kept open is closed with Escape. */
+async function pick(page: Page, button: Locator, role: "menuitemcheckbox" | "menuitemradio" | "option", name: string): Promise<void> {
+  await tabTo(page, button);
+  await page.keyboard.press("Enter");
+  await arrowTo(page, page.getByRole(role, { name, exact: true }));
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole(role === "option" ? "listbox" : "menu");
+  if (await menu.isVisible()) await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+}
 
 const clientFilters = (page: Page) => page.getByRole("search", { name: "Filter clients" });
 const views = (page: Page) => page.getByRole("navigation", { name: "Views" });
@@ -37,6 +51,9 @@ async function as(browser: Browser, who: keyof typeof AUTH_STATE): Promise<Page>
   return context.newPage();
 }
 
+// Tabbing to each control takes longer than clicking it.
+test.describe.configure({ timeout: 180_000 });
+
 test.describe("at Hale & Ortiz LLP, as Rachel Lee", () => {
   test.use({ storageState: AUTH_STATE.rachel });
 
@@ -59,24 +76,26 @@ test.describe("at Hale & Ortiz LLP, as Rachel Lee", () => {
     await expect(range(page)).toHaveText(shown(150));
     const bar = clientFilters(page);
     await expectHydrated(bar.getByRole("button", { name: "Attorney" }));
-    await bar.getByRole("button", { name: "Attorney" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Rachel Lee" }).click();
-    await page.keyboard.press("Escape");
-    await bar.getByRole("button", { name: "Practice area" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Commercial" }).click();
-    await page.keyboard.press("Escape");
-    await bar.getByRole("button", { name: "Last activity" }).click();
-    await page.getByRole("menuitemradio", { name: "More than 30 days ago" }).click();
+    await pick(page, bar.getByRole("button", { name: "Attorney" }), "menuitemcheckbox", "Rachel Lee");
+    await pick(page, bar.getByRole("button", { name: "Practice area" }), "menuitemcheckbox", "Commercial");
+    await pick(page, bar.getByRole("button", { name: "Last activity" }), "menuitemradio", "More than 30 days ago");
     await expect.poll(() => param(page, "activity")).toBe("over30d");
     await expect(range(page)).toHaveText(shown(expected));
 
     // All clients is built in, so the filters are saved as a new view, shared with the firm.
-    await bar.getByRole("button", { name: "Save as new view" }).click();
+    await tabTo(page, bar.getByRole("button", { name: "Save as new view" }));
+    await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Save as new view" });
-    await dialog.getByRole("textbox", { name: "Name" }).fill("Stale commercial clients");
-    await dialog.getByRole("radio", { name: `Everyone at ${FIRM}` }).check();
+    await tabTo(page, dialog.getByRole("textbox", { name: "Name" }));
+    await page.keyboard.type("Stale commercial clients");
+    // A radio group is one Tab stop: Tab reaches its checked radio, and arrows choose.
+    await tabTo(page, dialog.getByRole("radio", { checked: true }));
+    await arrowTo(page, dialog.getByRole("radio", { name: `Everyone at ${FIRM}` }));
+    await page.keyboard.press("Space");
+    await expect(dialog.getByRole("radio", { name: `Everyone at ${FIRM}` })).toBeChecked();
     await expectAccessible(page);
-    await dialog.getByRole("button", { name: "Save view" }).click();
+    await tabTo(page, dialog.getByRole("button", { name: "Save view" }));
+    await page.keyboard.press("Enter");
     await expect(toasts(page)).toContainText("View created");
     await expect(views(page).getByRole("link", { name: "Stale commercial clients" })).toHaveAttribute("aria-current", "page");
     await expect.poll(() => param(page, "view")).toMatch(/^[0-9a-f-]{36}$/);
@@ -89,14 +108,17 @@ test.describe("at Hale & Ortiz LLP, as Rachel Lee", () => {
     await expect(views(marcus).getByRole("link", { name: "Stale commercial clients" })).toHaveCount(0);
     const allViews = views(marcus).getByRole("button", { name: "All views" });
     await expectHydrated(allViews);
-    await allViews.click();
+    await tabTo(marcus, allViews);
+    await marcus.keyboard.press("Enter");
     const all = marcus.getByRole("dialog", { name: "All views" });
-    await all.getByRole("searchbox", { name: "Search views" }).fill("stale");
+    await tabTo(marcus, all.getByRole("searchbox", { name: "Search views" }));
+    await marcus.keyboard.type("stale");
     const row = all.getByRole("row", { name: /Stale commercial clients/ });
     await expect(row).toContainText("Rachel Lee");
     await expect(row).toContainText("Everyone");
     await expectAccessible(marcus);
-    await row.getByRole("button", { name: "Stale commercial clients" }).click();
+    await tabTo(marcus, row.getByRole("button", { name: "Stale commercial clients" }));
+    await marcus.keyboard.press("Enter");
     await expect(all).toBeHidden();
     await expect.poll(() => param(marcus, "view")).toBe(id);
     await expect(range(marcus)).toHaveText(shown(expected));
@@ -124,24 +146,28 @@ test.describe("at Hale & Ortiz LLP, as Rachel Lee, without leaving the list", ()
 
     const logCall = preview.getByRole("button", { name: "Log call" });
     await expectHydrated(logCall);
-    await logCall.click();
+    await tabTo(page, logCall);
+    await page.keyboard.press("Enter");
     const call = page.getByRole("dialog", { name: "Log call" });
-    await call.getByRole("combobox", { name: "Outcome" }).click();
-    await page.getByRole("option", { name: "Connected" }).click();
-    await call.getByRole("textbox", { name: "Notes" }).fill("jordan - nda redlines back fri, wants call re northwind terms");
+    await pick(page, call.getByRole("combobox", { name: "Outcome" }), "option", "Connected");
+    await tabTo(page, call.getByRole("textbox", { name: "Notes" }));
+    await page.keyboard.type("jordan - nda redlines back fri, wants call re northwind terms");
     await expectAccessible(page);
-    await call.getByRole("button", { name: "Log call" }).click();
+    await tabTo(page, call.getByRole("button", { name: "Log call" }));
+    await page.keyboard.press("Enter");
     await expect(toasts(page).getByText("Call logged")).toBeVisible();
     await expect(call).toHaveCount(0);
     // A pinned note stays on top; the call is the newest of the rest.
     const logged = preview.getByRole("region", { name: "Recent activity" }).getByRole("article").filter({ hasText: "jordan - nda redlines back fri" });
     await expect(logged).toContainText(/^Call .*by Rachel Lee/);
 
-    await preview.getByRole("button", { name: "Task", exact: true }).click();
+    await tabTo(page, preview.getByRole("button", { name: "Task", exact: true }));
+    await page.keyboard.press("Enter");
     const task = page.getByRole("dialog", { name: "Create task" });
     await expect(task.getByRole("textbox", { name: "Title" })).toBeFocused();
     await page.keyboard.type("Send Jordan the NDA redlines");
-    await task.getByRole("button", { name: "Create task" }).click();
+    await tabTo(page, task.getByRole("button", { name: "Create task" }));
+    await page.keyboard.press("Enter");
     await expect(toasts(page).getByText("Task created")).toBeVisible();
     await expect(preview.getByRole("region", { name: /^Upcoming/ })).toContainText("Send Jordan the NDA redlines");
 
@@ -165,46 +191,66 @@ test.describe("at Hale & Ortiz LLP, as Rachel Lee, without leaving the list", ()
     await expect(column(page, "Conflicts").getByRole("listitem")).toHaveCount(1);
     await expectAccessible(page);
 
-    // On its record (Enter opens it; a click previews it): the search's one name is looked at and cleared, and the
+    // By keyboard, Move to Open is refused the same way.
+    const link = () => board(page).getByRole("link", { name: "Employment claim", exact: true });
+    await page.reload();
+    await tabTo(page, link());
+    await page.keyboard.press("m");
+    await arrowTo(page, page.getByRole("menu", { name: "Move Employment claim" }).getByRole("menuitemradio", { name: "Open" }));
+    await page.keyboard.press("Enter");
+    await expect(card(page, "Employment claim").getByRole("alert")).toContainText("Conflicts aren't cleared.");
+    await expect(column(page, "Conflicts").getByRole("listitem")).toHaveCount(1);
+
+    // On its record (Enter opens it; Space previews it): the search's one name is looked at and cleared, and the
     // engagement is signed.
-    await board(page).getByRole("link", { name: "Employment claim", exact: true }).focus();
+    await tabTo(page, link());
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/matters\/[0-9a-f-]{36}$/);
     const conflicts = region(page, "Conflicts");
     await expect(field(conflicts, "Status")).toHaveText("In review");
-    await conflicts.getByRole("button", { name: "Mark cleared" }).click();
+    await tabTo(page, conflicts.getByRole("button", { name: "Mark cleared" }));
+    await page.keyboard.press("Enter");
     await expect(field(conflicts, "Status")).toHaveText("Cleared");
     const about = region(page, "About this matter");
-    await about.getByRole("button", { name: "Edit Engagement" }).click();
-    await page.getByRole("option", { name: "Signed" }).click();
+    await tabTo(page, about.getByRole("button", { name: "Edit Engagement" }));
+    await page.keyboard.press("Enter");
+    await arrowTo(page, page.getByRole("option", { name: "Signed" }));
+    await page.keyboard.press("Enter");
     await expect(field(about, "Engagement")).toHaveText("Signed");
 
-    // Back on the board, it moves to Open, by keyboard this time.
+    // Back on the board, it moves to Open.
     await page.goto("/matters?layout=board&q=1150.001");
-    await board(page).getByRole("link", { name: "Employment claim", exact: true }).focus();
+    await tabTo(page, link());
     await page.keyboard.press("m");
-    await page.getByRole("menu", { name: "Move Employment claim" }).getByRole("menuitemradio", { name: "Open" }).click();
+    await arrowTo(page, page.getByRole("menu", { name: "Move Employment claim" }).getByRole("menuitemradio", { name: "Open" }));
+    await page.keyboard.press("Enter");
     await expect(column(page, "Open").getByRole("link", { name: "Employment claim" })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "Moved Employment claim to Open" })).toHaveCount(1);
   });
 
   test("importing a 200-row CSV flags the 2 duplicates, creates the rest, and shows the run in import history", async ({ page }) => {
     // A dry run, the run and its undo, each over 200 rows on PGlite.
-    test.setTimeout(300_000);
+    test.setTimeout(600_000);
     await page.goto("/clients");
     await expect(range(page)).toHaveText(shown(150));
     const open = page.getByRole("button", { name: "Import", exact: true });
     await expectHydrated(open);
-    await open.click();
+    await tabTo(page, open);
+    await page.keyboard.press("Enter");
     const sheet = page.getByRole("dialog", { name: "Import clients" });
-    await sheet.locator('input[type="file"]').setInputFiles({ name: "quarrystone.csv", mimeType: "text/csv", buffer: Buffer.from(importFile()) });
+    // The file input is visually hidden in its drop box; Tab reaches it and Space opens the chooser.
+    await tabTo(page, sheet.locator('input[type="file"]'));
+    const chooser = page.waitForEvent("filechooser");
+    await page.keyboard.press("Space");
+    await (await chooser).setFiles({ name: "quarrystone.csv", mimeType: "text/csv", buffer: Buffer.from(importFile()) });
     await expect(sheet.locator('[aria-current="step"]')).toContainText("Map columns");
     await expectAccessible(page);
-    await sheet.getByRole("button", { name: "Review" }).click();
+    await tabTo(page, sheet.getByRole("button", { name: "Review" }));
+    await page.keyboard.press("Enter");
 
     // Review is a dry run of every row against the firm, which takes a while on the test server's database.
     const will = sheet.getByRole("region", { name: "What the import will do" });
-    await expect(will).toContainText("198 will be created", { timeout: 90_000 });
+    await expect(will).toContainText("198 will be created", { timeout: 180_000 });
     await expect(will).toContainText("2 skipped");
     const skipped = sheet.getByRole("list", { name: "Rows not imported" }).getByRole("listitem");
     await expect(skipped).toHaveCount(2);
@@ -212,9 +258,11 @@ test.describe("at Hale & Ortiz LLP, as Rachel Lee, without leaving the list", ()
     await expect(skipped).toHaveText([/^Row 200\s*Already in Spector: Acme Corp$/, /^Row 201\s*Already in Spector: Orbit Robotics Inc\.$/]);
     await expectAccessible(page);
 
-    await sheet.getByRole("button", { name: "Import 198 clients" }).click();
-    await expect(sheet).toContainText("Imported 198 clients from quarrystone.csv", { timeout: 90_000 });
-    await sheet.getByRole("link", { name: "View in Import history" }).click();
+    await tabTo(page, sheet.getByRole("button", { name: "Import 198 clients" }));
+    await page.keyboard.press("Enter");
+    await expect(sheet).toContainText("Imported 198 clients from quarrystone.csv", { timeout: 180_000 });
+    await tabTo(page, sheet.getByRole("link", { name: "View in Import history" }));
+    await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/clients\/imports\/[0-9a-f-]{36}$/);
     await expect(page.getByText("quarrystone.csv").first()).toBeVisible();
     await expectAccessible(page);
@@ -224,11 +272,71 @@ test.describe("at Hale & Ortiz LLP, as Rachel Lee, without leaving the list", ()
 
     // Undo puts the firm back as it was for the tests after this one.
     await page.goBack();
-    await page.getByRole("button", { name: "Undo import" }).click();
-    await page.getByRole("dialog", { name: "Undo the import of quarrystone.csv?" }).getByRole("button", { name: "Undo import" }).click();
+    await tabTo(page, page.getByRole("button", { name: "Undo import" }));
+    await page.keyboard.press("Enter");
+    await tabTo(page, page.getByRole("dialog", { name: "Undo the import of quarrystone.csv?" }).getByRole("button", { name: "Undo import" }));
+    await page.keyboard.press("Enter");
     await expect(page.getByText(/^Undid the import: 198 clients went to Recently deleted\./)).toBeVisible({ timeout: 60_000 });
     await page.goto("/clients");
     await expect(range(page)).toHaveText(shown(150));
+  });
+});
+
+test.describe("at Hale & Ortiz LLP, behind a wall", () => {
+  test.use({ storageState: AUTH_STATE.rachel });
+
+  test("a colleague off a walled matter's team sees nothing of it", async ({ page, browser }) => {
+    const smith = await clientId("Smith Dental Group PLLC");
+    // Rachel leads Smith v. Jones (1030.003) and walls it from its file page, by keyboard. Marcus isn't on its team.
+    await page.goto("/matters?q=1030.003");
+    const link = page.getByRole("link", { name: "Smith v. Jones", exact: true }).first();
+    await expectHydrated(link);
+    const href = await link.getAttribute("href");
+    const id = href!.match(/[0-9a-f-]{36}/)![0];
+    await page.goto(`/matters/${id}/file`);
+    const remove = page.getByRole("button", { name: "Remove Marcus Ortiz from the team" });
+    if (await remove.count()) {
+      await tabTo(page, remove);
+      await page.keyboard.press("Enter");
+      await expect(remove).toHaveCount(0);
+    }
+    const walled = page.getByRole("radio", { name: /^Walled/ });
+    await expectHydrated(walled);
+    await tabTo(page, page.getByRole("radio", { checked: true }));
+    await arrowTo(page, walled);
+    await page.keyboard.press("Space");
+    await tabTo(page, page.getByRole("button", { name: "Save access" }));
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("radio", { name: /^Walled/ })).toBeChecked();
+    await page.reload();
+    await expect(page.getByRole("radio", { name: /^Walled/ })).toBeChecked();
+
+    const marcus = await as(browser, "marcus");
+    await marcus.goto(`/matters/${id}`);
+    await expect(marcus.getByText("Smith v. Jones")).toHaveCount(0);
+    await marcus.goto("/matters?q=1030.003");
+    await expect(marcus.getByRole("link", { name: "Smith v. Jones" })).toHaveCount(0);
+    await marcus.goto("/matters?layout=board&q=1030.003");
+    await expect(marcus.getByRole("link", { name: "Smith v. Jones" })).toHaveCount(0);
+    // Its client has no other matter, so the wall hides the client too (as Ridgeway is hidden from Priya).
+    await marcus.goto(`/clients/${smith}`);
+    await expect(marcus.getByRole("heading", { name: "Client not found" })).toBeVisible();
+    await expect(marcus.getByText("Smith v. Jones")).toHaveCount(0);
+    await marcus.goto("/clients?q=Smith%20Dental");
+    await expect(marcus.getByRole("link", { name: "Smith Dental Group PLLC" })).toHaveCount(0);
+    await expectAccessible(marcus);
+    await marcus.context().close();
+
+    // Open to the firm again, for the tests after this one.
+    await page.goto(`/matters/${id}/file`);
+    await expectHydrated(page.getByRole("radio", { name: /^Open to firm/ }));
+    await tabTo(page, page.getByRole("radio", { checked: true }));
+    await arrowTo(page, page.getByRole("radio", { name: /^Open to firm/ }), { key: "ArrowUp" });
+    await page.keyboard.press("Space");
+    await tabTo(page, page.getByRole("button", { name: "Save access" }));
+    await page.keyboard.press("Enter");
+    await page.reload();
+    await expect(page.getByRole("radio", { name: /^Open to firm/ })).toBeChecked();
   });
 });
 

@@ -8,8 +8,8 @@ import { STYLE_IDS } from "./styles";
  * label and keys are only ever the table's, so the menus, the toolbar, the shortcut list and the keys
  * never disagree. A submenu takes its name from the table where the table names it (Special
  * characters, Headers & footers, Page numbers, Line & paragraph spacing, each paragraph style,
- * Table). Only what works is in a menu: History, Comments, Share,
- * Download, the mode menu and the assistant come with their slices.
+ * Table). Only what works is in a menu: History, Share, Download, the mode menu and the assistant
+ * come with their slices.
  *
  * A menu opens from the keyboard with Ctrl+⌥+its letter on a Mac and Alt+its letter elsewhere, as
  * Google Docs does (menuForKeys).
@@ -86,6 +86,7 @@ export const MENUS: readonly Menu[] = [
       c("table"),
       c("horizontal_line"),
       c("footnote"),
+      c("comment"),
       SEPARATOR,
       sub(shortcut("headers_footers").label, c("header"), c("footer")),
       sub(

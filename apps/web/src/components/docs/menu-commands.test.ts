@@ -96,6 +96,9 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     openImageAlt: vi.fn(),
     openImageSize: vi.fn(),
     images: { upload: vi.fn(), resolve: vi.fn(async () => ({})), notify: vi.fn() },
+    addComment: vi.fn(),
+    openComments: vi.fn(),
+    canComment: () => true,
   } satisfies DocUi;
 }
 

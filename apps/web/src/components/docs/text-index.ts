@@ -92,3 +92,13 @@ export function toTextOffset(index: TextIndex, pos: number): number | null {
   if (!block || pos > block.pos + (block.end - block.start)) return null;
   return block.start + (pos - block.pos);
 }
+
+/**
+ * Where a place in the text is in the document, in whichever block's line it falls (a "\n" between two
+ * blocks is the end of the first); null for a text with no blocks.
+ */
+export function toDocPos(index: TextIndex, offset: number): number | null {
+  const block = lastAtOrBefore(index.blocks, "start", offset) ?? index.blocks[0];
+  if (!block) return null;
+  return block.pos + Math.max(0, Math.min(offset - block.start, block.end - block.start));
+}

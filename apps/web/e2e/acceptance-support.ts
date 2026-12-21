@@ -1,4 +1,4 @@
-import { request as playwrightRequest, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, request as playwrightRequest, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 /*
  * Support for the acceptance list's browser tests (acceptance-*.spec.ts, M1 Slice 7). They run on main's local mode:
@@ -62,3 +62,29 @@ export const range = (page: Page) => page.getByText(/^\d+–\d+ of \d+$/);
 export const shown = (n: number) => `1–${Math.min(n, 25)} of ${n}`;
 export const param = (page: Page, name: string) => new URL(page.url()).searchParams.get(name);
 export const toasts = (page: Page) => page.getByRole("status", { name: "Notifications" });
+
+/** Presses Tab (Shift+Tab with `back`) until `target` has focus, as someone with only a keyboard does. */
+export async function tabTo(page: Page, target: Locator, { back = false, max = 150 } = {}): Promise<void> {
+  await expect(target).toBeAttached();
+  for (let i = 0; i <= max; i += 1) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press(back ? "Shift+Tab" : "Tab");
+  }
+  throw new Error(`${max} presses of Tab never reached ${target.toString()}`);
+}
+
+/** In an open menu, listbox or radio group: arrows until `target` has focus, turning back at the end of the list. */
+export async function arrowTo(page: Page, target: Locator, { key = "ArrowDown", max = 40 } = {}): Promise<void> {
+  await expect(target).toBeVisible();
+  const back: Record<string, string> = { ArrowDown: "ArrowUp", ArrowUp: "ArrowDown", ArrowRight: "ArrowLeft", ArrowLeft: "ArrowRight" };
+  const focused = () => page.evaluate(() => document.activeElement?.outerHTML ?? "");
+  let last = await focused();
+  for (let i = 0; i <= max; i += 1) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press(key);
+    const now = await focused();
+    if (now === last) key = back[key] ?? key;
+    last = now;
+  }
+  throw new Error(`${max} arrow presses never reached ${target.toString()}`);
+}
