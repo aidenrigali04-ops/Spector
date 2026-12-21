@@ -80,6 +80,8 @@ const linkClass = "rounded-sm font-medium text-cta-ink underline-offset-2 hover:
 
 /* ───────────────────────────── the status pane ───────────────────────────── */
 
+const CONTACT_WORD = { call: "connected call", update: "delivered update", release: "release confirmed arrived" } as const;
+
 export function StatusPane({ status, context, onActivities }: { status: MatterStatus; context: FollowThroughContext; onActivities: () => void }) {
   const headingId = useId();
   const { matter, members, timeZone } = context;
@@ -160,19 +162,23 @@ export function StatusPane({ status, context, onActivities }: { status: MatterSt
                 <a href={`#update-${status.lastContact.ref}`} className={linkClass}>
                   <DateCell at={status.lastContact.at} timeZone={timeZone} />
                 </a>
+              ) : status.lastContact.kind === "release" ? (
+                <Link href={`/matters/${context.matter.id}/outbox`} className={linkClass}>
+                  <DateCell at={status.lastContact.at} timeZone={timeZone} />
+                </Link>
               ) : (
                 <button type="button" onClick={onActivities} className={linkClass}>
                   <DateCell at={status.lastContact.at} timeZone={timeZone} />
                 </button>
               )}
-              <span className="text-muted">{status.lastContact.kind === "call" ? "connected call" : "delivered update"}</span>
+              <span className="text-muted">{CONTACT_WORD[status.lastContact.kind]}</span>
             </span>
           ) : (
             <span className="font-medium text-ink">Unknown</span>
           )}
         </Row>
       </dl>
-      <p className="border-t border-line px-4 py-2 text-xs text-muted">Contact counts logged calls that connected and updates confirmed delivered. Email isn&apos;t connected.</p>
+      <p className="border-t border-line px-4 py-2 text-xs text-muted">Contact counts logged calls that connected, and updates and releases confirmed delivered. Email isn&apos;t connected.</p>
     </section>
   );
 }
