@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { MatterRecordView } from "@/components/crm/matter-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { clientFacets } from "@/server/crm/clients";
+import { matterFollowThrough, type MatterFollowThrough } from "@/server/crm/follow-through";
 import { getMatterRecord, type MatterRecord } from "@/server/crm/matter-record";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
@@ -37,15 +38,23 @@ export default function MatterPage({ params }: PageProps<"/matters/[id]">) {
 
 async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "params">) {
   const { id } = await params;
-  let loaded: [MatterRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>, RecordCustom, PracticeAreaId[]];
+  let loaded: [
+    MatterRecord | null,
+    Awaited<ReturnType<typeof getViewer>>,
+    Member[],
+    Awaited<ReturnType<typeof clientFacets>>,
+    RecordCustom,
+    PracticeAreaId[],
+    MatterFollowThrough | null,
+  ];
   try {
-    loaded = await Promise.all([getMatterRecord(id), getViewer(), firmMembers(), clientFacets(), recordCustom("matter", id), profileAreas()]);
+    loaded = await Promise.all([getMatterRecord(id), getViewer(), firmMembers(), clientFacets(), recordCustom("matter", id), profileAreas(), matterFollowThrough(id)]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a matter's record:", error);
     return <RecordLoadError what="matter" />;
   }
-  const [record, viewer, members, facets, custom, areas] = loaded;
+  const [record, viewer, members, facets, custom, areas, followThrough] = loaded;
   if (!record) notFound();
   // The practice areas the firm uses, those with a pipeline of their own, and the firm profile's.
   const practices = practiceChoices([...facets.practices, ...record.practiceAreas], areas);
@@ -61,6 +70,8 @@ async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "
         members: members.map((m) => ({ id: m.id, name: m.name })),
         viewerId: viewer.id,
       }}
+      followThrough={followThrough}
+      viewer={{ id: viewer.id, canReview: viewer.role === "owner" || viewer.role === "admin" || viewer.role === "attorney" }}
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
     />

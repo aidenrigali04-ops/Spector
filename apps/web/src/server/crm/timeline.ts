@@ -46,6 +46,8 @@ interface Written {
   body: string;
   /** The colleagues it @mentions who are still in the firm. */
   mentions: Mentioned[];
+  /** An offer, a medical detail or strategy: it stays on its matter (Slice 8). */
+  marked?: "offer" | "medical" | "strategy" | null;
 }
 
 export type CallOutcome = "connected" | "left_voicemail" | "no_answer" | "busy" | "wrong_number";
@@ -223,6 +225,7 @@ function toItem(target: RecordRef, row: Row, names: ReadonlyMap<string, string>,
       const name = names.get(id);
       return name ? [{ id, name }] : [];
     }),
+    marked: (data.marked as "offer" | "medical" | "strategy" | null | undefined) ?? null,
   });
   switch (row.kind) {
     case "note":
