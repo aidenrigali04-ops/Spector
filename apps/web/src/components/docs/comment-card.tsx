@@ -161,9 +161,10 @@ export function CommentCard({
         </div>
       ))}
       {!active && thread.replies.length ? (
-        <p className="mt-2 text-xs font-medium text-cta">
+        // A button, so the replies open from the keyboard even where nothing else on the card takes focus.
+        <button type="button" className="mt-2 block text-xs font-medium text-cta">
           {thread.replies.length === 1 ? "1 reply" : `${thread.replies.length} replies`}
-        </p>
+        </button>
       ) : null}
       {active && canComment ? (
         <div className="mt-3" onClick={(event) => event.stopPropagation()}>

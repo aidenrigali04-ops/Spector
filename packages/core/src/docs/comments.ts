@@ -38,16 +38,24 @@ export function isCommentReaction(value: string): value is CommentReaction {
   return (COMMENT_REACTIONS as readonly string[]).includes(value);
 }
 
+/*
+ * The halves of a character written in two UTF-16 units (an emoji). A half alone can't be stored: JSON can't
+ * carry it, so the database refuses the anchor.
+ */
+const isHigh = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;
+const isLow = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
+/** Whether text[at - 1] and text[at] are one character's two halves. */
+const splits = (text: string, at: number) => isHigh(text.charCodeAt(at - 1)) && isLow(text.charCodeAt(at));
+
 /** The anchor for text[from, to): null for nothing, or more than a thread may quote. */
 export function anchorAt(text: string, from: number, to: number): CommentAnchor | null {
   if (from < 0 || to > text.length || to <= from || to - from > MAX_COMMENT_QUOTE) return null;
-  return {
-    quote: text.slice(from, to),
-    prefix: text.slice(Math.max(0, from - ANCHOR_CONTEXT), from),
-    suffix: text.slice(to, to + ANCHOR_CONTEXT),
-    from,
-    to,
-  };
+  // The context is cut at whole characters: a cut through an emoji leaves the half outside it off.
+  let start = Math.max(0, from - ANCHOR_CONTEXT);
+  if (start > 0 && start < from && splits(text, start)) start++;
+  let end = Math.min(text.length, to + ANCHOR_CONTEXT);
+  if (end > to && splits(text, end)) end--;
+  return { quote: text.slice(from, to), prefix: text.slice(start, from), suffix: text.slice(to, end), from, to };
 }
 
 /** How many characters at the end of `a` and `b` agree. */

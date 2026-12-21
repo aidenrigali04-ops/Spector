@@ -14,6 +14,7 @@ import {
   setCommentThreads,
   threadAt,
 } from "./extensions/comments";
+import { replaceDocument } from "./extensions/document";
 import { textIndex } from "./text-index";
 
 /*
@@ -104,6 +105,32 @@ describe("comment highlights", () => {
     e.commands.insertContentAt(commentRanges(e.state).get("a")!.from + 3, " the");
     setCommentThreads(e.view, [{ id: "a", anchor, resolved: false }]);
     expect(quoted(e, "a")).toBe("pay the rent");
+  });
+
+  it("keeps a thread where the text took it when a newer anchor arrives for it", () => {
+    const e = open();
+    setCommentThreads(e.view, [{ id: "a", anchor: anchorOf(e, "pay rent"), resolved: false }]);
+    e.commands.insertContentAt(commentRanges(e.state).get("a")!.from + 3, " the");
+    // An anchor made before the last edit (a save's write-back answering late) doesn't pull the thread back.
+    const late = { ...anchorOf(e, "pay the rent"), quote: "pay rent" };
+    setCommentThreads(e.view, [{ id: "a", anchor: late, resolved: false }]);
+    expect(quoted(e, "a")).toBe("pay the rent");
+  });
+
+  it("finds every thread again when the whole document is swapped for newer text", () => {
+    const e = open();
+    setCommentThreads(e.view, [
+      { id: "a", anchor: anchorOf(e, "pay rent"), resolved: false },
+      { id: "b", anchor: anchorOf(e, "the roof"), resolved: false },
+    ]);
+    replaceDocument(e, doc("Recitals.", ...PARAS) as never, { emitUpdate: false });
+    expect(quoted(e, "a")).toBe("pay rent");
+    expect(quoted(e, "b")).toBe("the roof");
+    expect(e.view.dom.querySelectorAll("[data-comment]")).toHaveLength(2);
+    // Text that isn't in the new document is on nothing.
+    replaceDocument(e, doc("The Tenant shall pay rent monthly.") as never, { emitUpdate: false });
+    expect(quoted(e, "a")).toBe("pay rent");
+    expect(commentRanges(e.state).get("b")).toBeNull();
   });
 
   it("names the thread at the cursor, the shortest where threads overlap", () => {

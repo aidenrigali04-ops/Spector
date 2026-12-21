@@ -32,6 +32,21 @@ describe("comment anchors", () => {
     expect(anchorAt(long, 0, MAX_COMMENT_QUOTE)).not.toBeNull();
   });
 
+  it("cuts its context at whole characters, never through an emoji", () => {
+    const quote = "pay rent";
+    // 31 letters then an emoji: 32 units back from the quote ends inside the emoji's two halves.
+    const text = `😀${"a".repeat(31)}${quote}${"b".repeat(31)}😀😀`;
+    const from = text.indexOf(quote);
+    const anchor = anchorAt(text, from, from + quote.length)!;
+    expect(anchor.prefix).toBe("a".repeat(31));
+    expect(anchor.suffix).toBe("b".repeat(31));
+    expect(() => JSON.parse(JSON.stringify(anchor))).not.toThrow();
+    expect(JSON.stringify(anchor)).not.toMatch(/\\ud[89a-f]/i);
+    // Whole emojis inside the context stay.
+    const near = `x😀${quote}😀y`;
+    expect(anchorAt(near, 3, 3 + quote.length)).toMatchObject({ prefix: "x😀", suffix: "😀y" });
+  });
+
   it("finds its quote where it was", () => {
     const from = TEXT.indexOf("premises");
     const anchor = anchorAt(TEXT, from, from + 8)!;

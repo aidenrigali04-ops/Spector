@@ -2,6 +2,7 @@ import { anchorAt, findAnchor, sameAnchor, type CommentAnchor } from "@spector/c
 import { Extension } from "@tiptap/core";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { textIndex, toDocPos, toTextOffset } from "../text-index";
 
@@ -9,8 +10,11 @@ import { textIndex, toDocPos, toTextOffset } from "../text-index";
  * The text a document's comments are on, highlighted, as Google Docs does: each open thread's text, the active
  * thread's darker, and the text a new comment is being written on. A thread remembers its text by an anchor (the
  * quote and what's either side: @spector/core/docs comments.ts), found again in the text when the thread arrives
- * or its anchor changes; from then on its place follows every change to the text, here, in this editor. Typing
- * at either end of a thread's text stays outside it. A thread whose text is deleted entirely is on nothing.
+ * or its anchor changes while it's on nothing here; from then on its place follows every change to the text, here,
+ * in this editor (where it is here beats a newer anchor, which was made on text this editor may not have yet).
+ * Typing at either end of a thread's text stays outside it. A thread whose text is deleted entirely is on nothing.
+ * When the whole document is swapped (newer text from whoever edited it, kept text restored), every thread is
+ * found again from its anchor: nothing in the old text maps into the new.
  *
  * The highlights are decorations, never part of the document: commenting never changes the text, so anyone who
  * can read the document comments, whoever is editing it.
@@ -31,7 +35,7 @@ export interface CommentRange {
 interface CommentsState {
   /** Each open thread's text now; null when it was deleted entirely. */
   ranges: ReadonlyMap<string, CommentRange | null>;
-  /** The anchor each range was found from: a thread is found again only when its anchor changes. */
+  /** Each open thread's anchor as it last arrived. */
   known: ReadonlyMap<string, CommentAnchor>;
   active: string | null;
   /** The text a new comment is being written on. */
@@ -44,14 +48,24 @@ type CommentsMeta =
 
 export const commentsKey = new PluginKey<CommentsState>("comments");
 
-/** Where an anchor's text is in this document now; null when it isn't there any more. */
-function locate(doc: EditorState["doc"], anchor: CommentAnchor): CommentRange | null {
-  const index = textIndex(doc);
-  const found = findAnchor(index.text, anchor);
-  if (!found) return null;
-  const from = toDocPos(index, found.from);
-  const to = toDocPos(index, found.to);
-  return from !== null && to !== null && to > from ? { from, to } : null;
+/** Where anchors' text is in this document now (null when it isn't there any more), indexing the text once. */
+function finder(doc: EditorState["doc"]): (anchor: CommentAnchor) => CommentRange | null {
+  let index: ReturnType<typeof textIndex> | null = null;
+  return (anchor) => {
+    index ??= textIndex(doc);
+    const found = findAnchor(index.text, anchor);
+    if (!found) return null;
+    const from = toDocPos(index, found.from);
+    const to = toDocPos(index, found.to);
+    return from !== null && to !== null && to > from ? { from, to } : null;
+  };
+}
+
+/** Whether the transaction swaps the whole document (Tiptap's setContent: one step over all of it). */
+function replacesAll(tr: Transaction): boolean {
+  return tr.steps.some(
+    (step, i) => step instanceof ReplaceStep && step.from === 0 && step.to === tr.docs[i]!.content.size,
+  );
 }
 
 function mapRange(range: CommentRange | null, tr: Transaction): CommentRange | null {
@@ -104,7 +118,11 @@ export const Comments = Extension.create({
             let draft = value.draft;
             let known = value.known;
             let active = value.active;
-            if (tr.docChanged) {
+            const find = finder(next.doc);
+            if (tr.docChanged && replacesAll(tr)) {
+              ranges = new Map([...known].map(([id, anchor]) => [id, find(anchor)]));
+              draft = null;
+            } else if (tr.docChanged) {
               ranges = new Map([...ranges].map(([id, range]) => [id, mapRange(range, tr)]));
               draft = mapRange(draft, tr);
             }
@@ -113,13 +131,10 @@ export const Comments = Extension.create({
               const nextKnown = new Map<string, CommentAnchor>();
               for (const thread of meta.threads) {
                 if (thread.resolved) continue;
+                const here = ranges.get(thread.id);
                 const before = known.get(thread.id);
-                nextRanges.set(
-                  thread.id,
-                  before && sameAnchor(before, thread.anchor) && ranges.has(thread.id)
-                    ? (ranges.get(thread.id) ?? null)
-                    : locate(next.doc, thread.anchor),
-                );
+                const gone = here === null && before && sameAnchor(before, thread.anchor);
+                nextRanges.set(thread.id, here ?? (gone ? null : find(thread.anchor)));
                 nextKnown.set(thread.id, thread.anchor);
               }
               ranges = nextRanges;
