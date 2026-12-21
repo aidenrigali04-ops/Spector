@@ -1,0 +1,133 @@
+/*
+ * M7 Meetings, slice 1: which list a meeting sits in, what a new or edited meeting must hold, and how notes are
+ * shared. No recording and no AI: a meeting is a time, its client and matter, and the notes people type.
+ *
+ * A scheduled meeting is never treated as attended on its own. When its time passes it waits in Needs review
+ * until a person marks it completed (or canceled).
+ */
+import { zonedParts, zonedTime } from "../crm/time";
+
+export const MEETING_STATES = ["scheduled", "completed", "canceled"] as const;
+export type MeetingState = (typeof MEETING_STATES)[number];
+
+export const MEETING_VIEWS = ["upcoming", "review", "completed"] as const;
+export type MeetingView = (typeof MEETING_VIEWS)[number];
+
+/** Each list: its tab's name and what it says when it's empty. */
+export const MEETING_VIEW: Record<MeetingView, { label: string; empty: string }> = {
+  upcoming: { label: "Upcoming", empty: "No meetings coming up." },
+  review: { label: "Needs review", empty: "Nothing to review. Meetings land here when their time has passed." },
+  completed: { label: "Completed", empty: "No completed meetings yet." },
+};
+
+export const NOTE_VISIBILITIES = ["private", "matter"] as const;
+export type NoteVisibility = (typeof NOTE_VISIBILITIES)[number];
+
+/** Who reads a note, in the words the page uses. */
+export const NOTE_VISIBILITY: Record<NoteVisibility, { label: string; hint: string }> = {
+  private: { label: "Private", hint: "Only you can see these notes." },
+  matter: { label: "Shared", hint: "Everyone who can open this meeting can read these notes." },
+};
+
+/** What the database takes in a note's body. */
+export const MAX_NOTE = 100_000;
+export const MAX_MEETING_TITLE = 300;
+
+/**
+ * The list a meeting sits in at `now`. A scheduled meeting is upcoming until it ends, then needs review: its time
+ * passing doesn't make it attended. A completed or canceled meeting is done, and Completed lists both.
+ */
+export function meetingView(m: { state: MeetingState; endsAt: string }, now: Date): MeetingView {
+  if (m.state !== "scheduled") return "completed";
+  return Date.parse(m.endsAt) > now.getTime() ? "upcoming" : "review";
+}
+
+/** Reads a view from the address; anything else is Upcoming. */
+export function parseMeetingView(raw: unknown): MeetingView {
+  return MEETING_VIEWS.includes(raw as MeetingView) ? (raw as MeetingView) : "upcoming";
+}
+
+/** Upcoming runs soonest first; the other lists, most recent first. */
+export function sortForView<T extends { startsAt: string }>(view: MeetingView, list: readonly T[]): T[] {
+  const sign = view === "upcoming" ? 1 : -1;
+  return [...list].sort((a, b) => sign * (Date.parse(a.startsAt) - Date.parse(b.startsAt)));
+}
+
+/** Meetings grouped under the day they start on the firm's clocks, keeping the list's order. */
+export function groupByDay<T extends { startsAt: string }>(list: readonly T[], timeZone: string): { date: string; meetings: T[] }[] {
+  const groups: { date: string; meetings: T[] }[] = [];
+  for (const m of list) {
+    const date = zonedParts(new Date(m.startsAt), timeZone).date;
+    const last = groups.at(-1);
+    if (last?.date === date) last.meetings.push(m);
+    else groups.push({ date, meetings: [m] });
+  }
+  return groups;
+}
+
+export interface MeetingInput {
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  timeZone: string;
+  matterId: string | null;
+  clientId: string | null;
+}
+export type MeetingInputField = "title" | "when" | "timeZone" | "link";
+export type ParsedMeetingInput = { ok: true; value: MeetingInput } | { ok: false; field: MeetingInputField; message: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function realZone(z: unknown): z is string {
+  if (typeof z !== "string" || !z) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: z });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const nextDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+const optionalId = (v: unknown): string | null | undefined => (v === null || v === undefined || v === "" ? null : typeof v === "string" && UUID.test(v) ? v : undefined);
+
+/**
+ * A meeting as the form sends it: a title, a date with start and end times read on `timeZone`'s clocks, and an
+ * optional matter or client. An end at or before the start is refused (00:00 is the midnight it runs to); so is an
+ * id that isn't one.
+ */
+export function parseMeetingInput(raw: unknown): ParsedMeetingInput {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, field: "title", message: "Add a title" };
+  const r = raw as Record<string, unknown>;
+  const title = typeof r.title === "string" ? r.title.trim() : "";
+  if (!title) return { ok: false, field: "title", message: "Add a title" };
+  if (title.length > MAX_MEETING_TITLE) return { ok: false, field: "title", message: `Keep the title under ${MAX_MEETING_TITLE} characters` };
+  if (!realZone(r.timeZone)) return { ok: false, field: "timeZone", message: "Choose a time zone" };
+  const { date, start, end } = r;
+  if (typeof date !== "string" || !DATE.test(date) || Number.isNaN(Date.parse(date))) return { ok: false, field: "when", message: "Choose the date" };
+  if (typeof start !== "string" || !TIME.test(start) || typeof end !== "string" || !TIME.test(end)) return { ok: false, field: "when", message: "Choose the times" };
+  const startsAt = zonedTime(date, start, r.timeZone);
+  // An end of 00:00 is the midnight the meeting runs to, as on a calendar.
+  const endsAt = end === "00:00" && start !== "00:00" ? zonedTime(nextDay(date), end, r.timeZone) : zonedTime(date, end, r.timeZone);
+  if (endsAt <= startsAt) return { ok: false, field: "when", message: "Ends before it starts" };
+  const matterId = optionalId(r.matterId);
+  const clientId = optionalId(r.clientId);
+  if (matterId === undefined || clientId === undefined) return { ok: false, field: "link", message: "Choose a client or matter from the list" };
+  return { ok: true, value: { title, startsAt, endsAt, timeZone: r.timeZone, matterId, clientId } };
+}
+
+/** A meeting's date and times as the form's fields hold them, on `timeZone`'s clocks. */
+export function meetingFields(m: { startsAt: string; endsAt: string }, timeZone: string): { date: string; start: string; end: string } {
+  const s = zonedParts(new Date(m.startsAt), timeZone);
+  return { date: s.date, start: s.time, end: zonedParts(new Date(m.endsAt), timeZone).time };
+}
+
+/** A new meeting's fields: the next half hour, for 30 minutes. */
+export function nextHalfHour(now: Date, timeZone: string): { date: string; start: string; end: string } {
+  const step = 30 * 60_000;
+  const start = Math.ceil((now.getTime() + 1) / step) * step;
+  return meetingFields({ startsAt: new Date(start).toISOString(), endsAt: new Date(start + step).toISOString() }, timeZone);
+}
