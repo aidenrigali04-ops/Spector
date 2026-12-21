@@ -118,6 +118,10 @@ export const e2eOp = z.discriminatedUnion("op", [
   /** The firm's default paragraph styles as stored (null for none), or clears them: Spector's again. */
   z.object({ op: z.literal("styleDefaults") }),
   z.object({ op: z.literal("clearStyleDefaults") }),
+  /** Review tables: records filed on a seeded matter (by number), as Dana, with no bytes; ids in order. */
+  z.object({ op: z.literal("addRecords"), matter: z.string(), names: z.array(z.string().min(1)).min(1).max(20) }),
+  /** Deletes the review tables named with this prefix, and the records named with it. */
+  z.object({ op: z.literal("deleteReviewTables"), prefix: z.string().min(3) }),
 ]);
 
 /** The ops that act as a person, under the walls, through the database's own functions. */
@@ -447,6 +451,30 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
           )
         )?.styles ?? null
       );
+    case "addRecords": {
+      const ids: string[] = [];
+      for (const name of op.names) {
+        const made = await must(
+          row<{ id: string }>(
+            q,
+            `insert into public.evidence_files (matter_id, name, sha256, bytes, content_type, storage_path, uploaded_by)
+             select m.id, $3, encode(sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 'hex'), 1000, 'application/pdf', '', $4
+             from public.matters m where m.workspace_id = $1 and m.number = $2
+             returning id`,
+            [firm, op.matter, name, SEED.people.dana],
+          ),
+          `matter ${op.matter}`,
+        );
+        ids.push(made.id);
+      }
+      return ids;
+    }
+    case "deleteReviewTables": {
+      const like = `${op.prefix.replace(/[\\%_]/g, "\\$&")}%`;
+      await q.query("delete from public.review_tables where workspace_id = $1 and name like $2", [firm, like]);
+      await q.query("delete from public.evidence_files where workspace_id = $1 and name like $2", [firm, like]);
+      return null;
+    }
     case "clearStyleDefaults":
       await q.query("delete from public.document_style_defaults where workspace_id = $1", [firm]);
       return null;
