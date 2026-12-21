@@ -627,12 +627,29 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An imported event that comes again isn't updated: the copy already there is kept as it is. Google updates it from the file.
 - Events on client and matter records wait for M1's answer on issue #131.
 
+### From Phase 3, Slice 2 (booking a consultation; 2026-12-21)
+
+- Nothing is sent: the inquirer keeps the booked page, and the firm tells them how they'll meet. Confirmation and reminder emails wait for the email integration.
+- An inquirer can't cancel or move a booking themselves. Staff move it on Calendar. Booking again with the same token is refused.
+- Returning to the form later opens a new form, not the booking already made. The cookie only opens the booking step after a send.
+- One attorney takes every consultation. Choosing by practice area, or round robin, needs firm settings that don't exist yet.
+- Court holidays and the firm's closures aren't taken out of the open times: only the attorney's hours and calendar are.
+
 ### From M2 Calendar, slice 7a (confirmed deadlines; 2026-12-21)
 
 - "No one else here may confirm it" counts the firm's owners, admins and attorneys other than the preparer. It doesn't check whether they can read the deadline's matter: on a walled matter with one attorney on the team, the card shows nothing wrong while no one can confirm it. That needs a who-can-read-this-matter check for another user.
 - Court holidays aren't counted. The card says so, and the attorney checks them. The rules engine (Phase 6) counts them.
 - A confirmation is bound to the trigger, its source, the jurisdiction, the rule, the count and the due day. A change to anything else (title, notes, responsible attorney) keeps the confirmation.
 - The disagreement notice adds `deadline_review` to the notifications checks by reading each check's current list. A later migration that restates one of those lists by hand must include it.
+
+### From M2 Calendar, slice 7b (amended scheduling orders; 2026-12-21)
+
+- Nothing tells anyone an order is waiting: approvers find it on the matter's Amended orders page. A notice to everyone who may approve it (and to the preparer when it's decided) needs a new notification kind.
+- The orders page is reached from a matter calendar's menu only. The matter record (M1, after #131) should link to it too.
+- The source's "missing service trigger" and "holiday with no approved rule" checks aren't here: an order moves dates, and doesn't check them. A moved critical deadline goes back to pending, so the second attorney's check still applies. Holidays wait for the rules engine (Phase 6).
+- The form lists one-off events from 30 days back, up to 500. A matter with more doesn't say that some are missing.
+- An order can't move a repeating event or a single date of a series. That's done on the calendar.
+- Who may approve uses the same rule as changing an event (organizer, or a deadline's responsible or backup). An owner or admin can't approve someone else's events, as on the calendar.
 
 ### From Docs, the table of contents (M4, 2026-12-21)
 

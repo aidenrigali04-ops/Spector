@@ -7,6 +7,7 @@ import { unstable_rethrow } from "next/navigation";
 import { checkLogo } from "@/lib/brand-logo";
 import { BRAND_COLUMNS, BRAND_FIELDS, brandKitIn, firmDefaults, isFirmWorkspace, kitChanges, kitOf } from "@/server/brand-kit";
 import { asViewer, pgCode, row } from "@/server/sql";
+import { CONSULT_MINUTES, saveIntakeSettings, type ConsultMinutes } from "@/server/intake";
 import { administers, type Viewer } from "@/server/viewer";
 
 /*
@@ -169,4 +170,22 @@ export async function publishBrandKit(input?: { kit: unknown; seen: unknown }): 
   if (!r.ok) return r;
   if (r.value.changed || kit) refresh();
   return { ok: true, changed: r.value.changed, kit: r.value.kit };
+}
+
+export type ConsultationsSaved = { ok: true } | { ok: false; message: string };
+
+const CONSULT_ERROR = {
+  forbidden: "Only owners and admins can change who takes consultations.",
+  not_member: "Consultations are taken by someone at the firm.",
+  unavailable: "The change couldn't be saved. Try again.",
+} as const;
+
+/** Who takes consultations booked from the intake form, and for how long (Phase 3, Slice 2). null: the owner. */
+export async function saveConsultations(consultWith: unknown, minutes: unknown): Promise<ConsultationsSaved> {
+  const who = consultWith === null ? null : typeof consultWith === "string" && /^[0-9a-f-]{36}$/i.test(consultWith) ? consultWith : undefined;
+  if (who === undefined || !CONSULT_MINUTES.includes(minutes as ConsultMinutes)) return { ok: false, message: CONSULT_ERROR.unavailable };
+  const saved = await saveIntakeSettings(who, minutes as ConsultMinutes);
+  if (!saved.ok) return { ok: false, message: CONSULT_ERROR[saved.error] };
+  refresh();
+  return { ok: true };
 }

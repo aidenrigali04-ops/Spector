@@ -1125,6 +1125,16 @@ describe("import and export", () => {
     expect(await menu("Sam Reyes")).toEqual([]);
   });
 
+  it("opens a matter's amended orders from its menu (7b), and offers them on no other calendar", async () => {
+    await render("2026-12-16", LISTED);
+    await click(byLabel("Options for Dana Okafor"));
+    expect(menuItems()).not.toContain("Amended orders");
+    await press("Escape");
+    await click(byLabel("Options for Bellhaven contract dispute"));
+    await click(item("Amended orders"));
+    expect(push).toHaveBeenLastCalledWith("/calendar/orders?matter=m1");
+  });
+
   it("previews a file, says what won't come, and imports it onto your calendar", async () => {
     await render("2026-12-16", LISTED);
     await click(byLabel("Options for Dana Okafor"));

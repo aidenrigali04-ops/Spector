@@ -5,7 +5,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { IntakeForm } from "@/server/intake";
 
 const sendInquiry = vi.fn();
-vi.mock("@/app/(paper)/(intake)/intake/[address]/actions", () => ({ sendInquiry }));
+// After sending, the booking step reads the open times (booking-step.test.tsx covers it): none here.
+vi.mock("@/app/(paper)/(intake)/intake/[address]/actions", () => ({ sendInquiry, loadBooking: async () => null, bookTime: async () => ({ ok: false, error: "link" }) }));
 vi.mock("@/lib/brand-fonts", () => ({ BRAND_FONT_VARIABLES: "" }));
 
 const { IntakeFormView } = await import("./intake-form");

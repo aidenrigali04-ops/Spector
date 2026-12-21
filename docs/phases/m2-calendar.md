@@ -1306,7 +1306,7 @@ A new firm's empty week is a server test (`calendar.test.ts`: no events, no busy
 
 Slice 6 is done when the done gate passes and the demo shows: a change in one window appearing in another within 20 seconds, Duplicate, a description from quick create, and the e2e specs passing.
 
-## Slice 7: Confirmed deadlines (7a built; 7b outlined)
+## Slice 7: Confirmed deadlines (7a and 7b built)
 
 **Source:** master reference pages 29 (W08, "Review an amended scheduling order") and 77 (R18, "Require independent deadline confirmation"), and PLAN.md §0: "A calculated deadline is never shown as confirmed until an attorney verifies it." Today a deadline counted from a trigger shows its date as fact. This slice keeps the counting and adds a second person's check.
 
@@ -1362,10 +1362,29 @@ Slice 6 is done when the done gate passes and the demo shows: a change in one wi
 - web: card, views, editor, notifications and a server test of `confirmDeadline` against the database;
 - e2e: `e2e/local-calendar-confirm.spec.ts`, where Dana disputes the seeded counted deadline and then confirms it.
 
-### 7b tasks (outline)
+### 7b: An amended scheduling order (built)
 
-1. **Database:** `schedule_changes (id, workspace_id, matter_id, order_title, order_date, amends, kind: supersedes | adds, prepared_by, state: pending | applied | rejected, decided_by, decided_at)` and `schedule_change_rows (change_id, event_id null for a new one, title, old_date, new_date, seen_updated_at)`. `apply_schedule_change(id)` applies every row or none, and refuses someone who may not change every event. RLS and tests.
-2. **Server and UI:** "Enter an amended order" on the matter's deadlines, old date against new, then "Approve N changes" or Reject. History on the matter.
+**Calls made while building it:**
+- *An order lives on its matter.* "Amended orders" is on a matter calendar's menu and opens `/calendar/orders?matter=<id>`: the orders waiting for approval, then the history. "Prepare changes from an order" opens the form at `/calendar/orders/new`.
+- *Anyone who can see the matter prepares an order,* a paralegal included. Only someone who may change every event in it approves it (its organizer, or a deadline's responsible or backup attorney). Whoever prepared it, or anyone who may approve it, can reject it with an optional reason. There is no preparer-can't-approve rule here as there is for confirming a date: the check is on each moved critical deadline, which goes back to pending.
+- *The form lists the matter's one-off events and deadlines from 30 days back,* each with its day and a New date box. A row left blank, or set to its own day, isn't a change. Repeating events and series are refused ("…repeats: change it on the calendar."), so an order never splits a series. New deadlines are a title and a due day. They're created all-day on the firm's clock, organized by and the responsibility of whoever approves the order.
+- *"Changed since it was prepared" is decided by the whole row.* Each row keeps the md5 of its event's row as it was when prepared (`seen`). Any later edit, deletion included, flags the row and stops approval (40001, naming the row as the order lists it). Comparing `updated_at` would miss a change made in the same transaction. The page disables Approve and says to prepare the order again.
+- *A timed event moves by whole days in its own zone,* so its local time stays put across a daylight saving change. An all-day event moves its start and end dates together.
+- *A moved counted deadline stops counting from its trigger.* Slice 3's trigger already clears the count when the day moves with the trigger unchanged. It stays critical, and because its inputs changed it goes back to Pending verification, with the approver as its preparer. So a second attorney has to check it.
+- *One rule for who may change an event,* `private.may_change_event`, used by the database's checks and by the page's read. It is always true or false: an earlier form returned null for a deadline with no backup, and `not null` let a refused event through. The database test covers that case.
+- *Applied and rejected orders stay readable,* with who decided, when and why, and each row's old and new day. Both are audited (`event.schedule_change_applied`, `event.schedule_change_rejected`). Nothing notifies anyone about a waiting order yet (see OPEN-ITEMS).
+
+**Tasks:**
+1. **Database.** Done: `20261224004025_calendar_schedule_changes.sql` (`schedule_changes`, `schedule_change_rows`, RLS through the matter, select only). Writes go through `prepare_schedule_change`, `apply_schedule_change` and `reject_schedule_change`. Tested in `packages/db/test/calendar-schedule-changes.test.ts` (5 tests).
+2. **Server.** Done: `server/calendar/orders.ts` (`matterOrders`: the movable events, and the orders with `changed`, `mayChange`, `mayApply` and `mayReject` for the person looking). The actions are in `calendar/orders/actions.ts`.
+3. **UI.** Done:
+   - `components/calendar/amended-orders.tsx`: the list (old → new with the shift, New deadline, Changed since it was prepared, You can't change this, Approve N changes, Reject with a reason, history) and the form;
+   - the pages `calendar/orders` and `calendar/orders/new`;
+   - the matter menu's "Amended orders".
+
+**Tests:**
+- web: the component (8), the matter menu, and a server test of the actions against the database (`calendar/orders/orders.test.ts`);
+- e2e: `e2e/local-calendar-orders.spec.ts`. Priya prepares an order on the dispute and can't approve it. Dana approves it, and the hearing and the new deadline are on their days.
 
 **Acceptance (from the source):**
 - Move one hearing and the preparation deadline that depends on it, and keep a second hearing unchanged. After the approvals, each dated task appears once and the old dates are in history.
