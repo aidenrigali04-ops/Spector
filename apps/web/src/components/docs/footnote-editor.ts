@@ -3,7 +3,7 @@
 import { Editor } from "@tiptap/core";
 import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
-import { AttrStep, type Step } from "@tiptap/pm/transform";
+import { ReplaceAroundStep, ReplaceStep, type Step } from "@tiptap/pm/transform";
 import { scrollWithin } from "@/lib/scroll-within";
 import { runFromHeaderKeys, type DocUi } from "./commands";
 import { FROM_NOTE, footnoteAt, isFootnote, markSteps } from "./extensions/footnote";
@@ -60,7 +60,9 @@ export function changesOnlyNote(tr: Transaction, pos: number): boolean {
   let from = pos + 1;
   let to = pos + node.nodeSize - 1;
   return tr.steps.every((step: Step) => {
-    if (step instanceof AttrStep) return false;
+    // Text and marks only: a document setting's or a node mark's step maps no positions, but it isn't the note's.
+    if (!(step instanceof ReplaceStep || step instanceof ReplaceAroundStep) && !markSteps(step).length)
+      return false;
     if (markSteps(step).some((mark) => mark.from < from || mark.to > to)) return false;
     let inside = true;
     step.getMap().forEach((a, b) => {
@@ -83,7 +85,10 @@ export class NoteDesk {
   /** The page's controls and the sheet's zoom, as they are now. */
   configure({ ui, zoom }: { ui: DocUi; zoom: number }): void {
     this.ui = ui;
+    if (zoom === this.zoom) return;
     this.zoom = zoom;
+    // The notes were drawn, and the box placed, before the zoom was known here: placed again at the new one.
+    this.place();
   }
 
   /** Called when a note opens or closes. */
@@ -325,6 +330,8 @@ export class NoteDesk {
     const open = this.now;
     if (!open || open.main.isDestroyed || open.editor.isDestroyed) return;
     const { main, pos } = open;
+    // A document that went read-only while the note was open takes nothing from it.
+    if (!main.isEditable) return;
     const node = main.state.doc.nodeAt(pos);
     if (!node || !isFootnote(node)) return;
     const typed = open.editor.state.doc.firstChild?.content ?? Fragment.empty;

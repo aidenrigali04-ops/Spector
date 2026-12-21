@@ -4,7 +4,7 @@ import { Editor, type JSONContent } from "@tiptap/core";
 import { undo } from "@tiptap/pm/history";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { runCommand, type DocUi } from "./commands";
+import { isEnabled, runCommand, type DocUi } from "./commands";
 import { DOC_EXTENSIONS } from "./doc-body";
 import { footnotesOf, textOf } from "./extensions/footnote";
 import { changesOnlyNote, NoteDesk } from "./footnote-editor";
@@ -186,6 +186,25 @@ describe("a footnote edited in place", () => {
     expect(desk.open(editor, footnotesOf(editor.state)[0]!.pos)).toBe(true);
     expect(desk.editor()).toBeNull();
   });
+
+  it("takes nothing from an open note once the text can't be edited", () => {
+    const { editor, desk } = open(doc(para("Claim", footnote("Note"))));
+    expect(desk.open(editor, footnotesOf(editor.state)[0]!.pos)).toBe(true);
+    const note = desk.editor()!;
+    editor.setEditable(false);
+    typeIn(note, " more");
+    expect(notes(editor)).toEqual(["Note"]);
+  });
+
+  it("offers no alignment or page count in a note, and running them does nothing", () => {
+    const { editor, desk, ui } = open(doc(para("Claim", footnote("Note"))));
+    expect(desk.open(editor, footnotesOf(editor.state)[0]!.pos)).toBe(true);
+    expect(isEnabled("align.center", editor, ui)).toBe(false);
+    expect(isEnabled("page_count", editor, ui)).toBe(false);
+    expect(runCommand("align.center", editor, ui)).toBe(false);
+    expect(runCommand("page_count", editor, ui)).toBe(false);
+    expect(notes(editor)).toEqual(["Note"]);
+  });
 });
 
 describe("changesOnlyNote", () => {
@@ -198,6 +217,9 @@ describe("changesOnlyNote", () => {
     expect(changesOnlyNote(outside, at.pos)).toBe(false);
     const both = editor.state.tr.insertText("!", at.pos + 2).insertText("?", 1);
     expect(changesOnlyNote(both, at.pos)).toBe(false);
+    // A document setting maps no positions, but it isn't the note's.
+    const setting = editor.state.tr.setDocAttribute("header", "Draft");
+    expect(changesOnlyNote(setting, at.pos)).toBe(false);
     void undo;
   });
 });

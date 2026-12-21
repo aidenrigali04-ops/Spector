@@ -235,6 +235,10 @@ export function PagedSheet({
   /* A footnote edited in place: made and given the keyboard at once (footnote-editor.ts). */
   const [desk] = useState(() => new NoteDesk());
   useLayoutEffect(() => desk.configure({ ui, zoom }), [desk, ui, zoom]);
+  // A document that goes read-only (trashed, access lost, the lease taken by another tab) closes its note.
+  useEffect(() => {
+    if (!editable) desk.close();
+  }, [editable, desk]);
   const edit = useCallback(
     (next: Omit<Editing, "id">) => {
       desk.close();
@@ -266,9 +270,10 @@ export function PagedSheet({
   const onReady = useCallback(
     (next: Editor | null) => {
       headerEditor.current = next;
-      onNestedEditor(next);
+      // A header closed by a click that opened a note: the toolbar works on the note.
+      onNestedEditor(next ?? desk.editor());
     },
-    [onNestedEditor],
+    [onNestedEditor, desk],
   );
   const openNote = useCallback(
     (pos: number) => {

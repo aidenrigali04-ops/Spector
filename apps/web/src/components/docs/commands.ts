@@ -292,8 +292,11 @@ export function setHighlight(editor: Editor, color: string | null): boolean {
     : editor.chain().unsetHighlight().run();
 }
 
+/** Whether an editor aligns paragraphs: a footnote's doesn't (it's one run of lines). */
+export const aligns = (editor: Editor): boolean => "setTextAlign" in editor.commands;
+
 export function setAlign(editor: Editor, align: Alignment): boolean {
-  return editor.chain().setTextAlign(align).run();
+  return aligns(editor) && editor.chain().setTextAlign(align).run();
 }
 
 export function setLineSpacing(editor: Editor, spacing: LineSpacing): boolean {
@@ -414,6 +417,7 @@ const align = (to: Alignment): DocCommand => ({
     : {
         inHeader: {
           run: (header: Editor) => setAlign(header, to),
+          isEnabled: aligns,
           isActive: (header: Editor) => currentAlign(header) === to,
         },
       }),
@@ -810,7 +814,11 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     run: () => false,
     isEnabled: () => false,
     whyDisabled: () => NOT_IN_HEADER,
-    inHeader: { run: (header) => insertPageField(header, "pageCount") },
+    inHeader: {
+      run: (header) => insertPageField(header, "pageCount"),
+      // Not in a footnote, whose editor has no fields.
+      isEnabled: (header) => Boolean(header.schema.nodes.pageCount),
+    },
   },
   page_break: { run: (editor) => editor.chain().setPageBreak().run() },
   // After the caret or what's selected, never over it, the caret into the new note to type it.
