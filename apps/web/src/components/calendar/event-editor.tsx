@@ -38,7 +38,7 @@ import { KIND } from "./kinds";
 import { returnHref, useLastView } from "./last-view";
 import { useCalendarPrefs } from "./prefs";
 import { MatterField } from "./matter-field";
-import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice } from "./recurring-choice";
+import { scopeWarnings, scopesFor, useRecurringChoice } from "./recurring-choice";
 import { RepeatField } from "./repeat-field";
 import { TriggerReview } from "./trigger-review";
 import { zoneOptions } from "./zones";
@@ -222,10 +222,11 @@ export function EventEditor({
     // A rule the person changed is for the series, from this occurrence or from its start; so is one taken away. One
     // that only followed a new day still lets this occurrence move on its own.
     const newRule = ruleChanged(initial, form);
-    const scoped = await occurrenceScope("Change repeating event", scopesFor(event).filter((s) => !newRule || s !== "this"), {
-      following: DROPS_FOLLOWING,
-      ...(retimed || value.recurrence !== was.recurrence ? { all: DROPS_ALL } : {}),
-    });
+    const scoped = await occurrenceScope(
+      "Change repeating event",
+      scopesFor(event).filter((s) => !newRule || s !== "this"),
+      scopeWarnings(event, { resets: retimed || value.recurrence !== was.recurrence }),
+    );
     if (!scoped) return;
     setSaving(true);
     const what = value.kind === "deadline" ? "deadline" : "event";

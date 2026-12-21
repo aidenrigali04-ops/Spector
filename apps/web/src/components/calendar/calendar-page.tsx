@@ -56,7 +56,7 @@ import { MiniMonth } from "./mini-month";
 import { MonthGrid } from "./month-grid";
 import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
-import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
+import { scopeWarnings, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
 import { ScheduleView } from "./schedule-view";
 import { typeAhead } from "./type-ahead";
 import { ViewMenu } from "./view-menu";
@@ -567,7 +567,7 @@ function GridFrom({
     setCard(null);
     startEdit(async () => {
       patchEvent({ id: eventKey(event), ...to });
-      const scoped = await scopeOf(event, "Change repeating event", scopesFor(event), { warn: { following: DROPS_FOLLOWING, all: DROPS_ALL } });
+      const scoped = await scopeOf(event, "Change repeating event", scopesFor(event), { warn: scopeWarnings(event, { resets: true }) });
       if (!scoped) return;
       // Offline or mid-deploy the action throws: that's a failed move too, and the event springs back.
       const failed = { ok: false as const, message: "Couldn't move the event. Try again." };

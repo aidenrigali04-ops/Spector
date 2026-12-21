@@ -1172,17 +1172,24 @@ Slice 5b is done when the done gate passes and the demo shows each of these:
 
 ### Task 3: Reading and saving them
 
+**Done.**
 - `calendarPreferences()` (once a request) and `saveCalendarPrefs(form)` (an action: validates the week start, clock and both zones against the list the browser knows, upserts the row, revalidates `/calendar`).
 - Every Calendar read uses the member's zone and week start: the page, `calendarWeek`, search, the trash, the event pages, Find a time and `newEventWith`'s default zone. `CalendarWeek` carries the prefs, so the view draws with what it was read with.
 - Tests: a member with Los Angeles reads a 9 AM New York meeting at 6 AM in the week, search and the trash; Monday starts the week read; a saved second zone equal to the first is dropped; an unknown zone is refused.
 
 ### Task 4: The settings dialog, and the views
 
+**Done.** The second zone reads the view's first day's hours: one gutter serves every day shown, so in a week whose clocks change on one side only, the days after the change are an hour off in the second column (Google's gutter does the same).
 - The gear opens "Settings": Week starts on (Sunday, Monday), Time format (1:00 PM, 13:00), Your time zone (the firm's, or one picked), Second time zone (none, or one picked). Save, Cancel. A toast says "Settings saved".
 - The clock goes through every time Calendar writes; the week start through every view; the second zone down the gutter.
 - Tests: the dialog saves and the week redraws on Monday with a 24 hour gutter; Cancel keeps what was there; the second zone's gutter reads Los Angeles beside New York; chips, card, Schedule and search on a 24 hour clock; axe on the dialog.
 
 ### Task 5: 4b's questions
+
+**Done.** Calls made where the plan was silent:
+- *A single change is* a live exception or a guest's answer to one occurrence. An occurrence deleted on its own stays deleted through any change, so it isn't one. Each occurrence the person may change carries `singleChanges: { before, after }` (from `singleChangeKeys`); one they can't change carries nothing, and the dialog warns as before.
+- *Undo tells the organizer once:* by the answer to the series it puts back, or, when that goes back to unanswered (which tells no one), by the first single answer. The rest go back with `spector.quiet_answers` set for that transaction (migration `20261224004021_calendar_quiet_restores.sql`); PostgREST can't set it.
+- *"This event just changed"* comes from the unique key on a series' occurrence: the second save's exception finds the first's standing, and the whole save rolls back.
 
 - **"This and following" says that guests are asked again.** The choice dialog adds "Guests will be asked again." when the series has guests.
 - **Undo of an answer to all events notifies the organizer once,** not once for each single answer it puts back.

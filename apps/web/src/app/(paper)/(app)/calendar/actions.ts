@@ -174,6 +174,8 @@ export type EventResult = { ok: true; undo?: EventUndo } | EventFailure;
 type EventFailure = { ok: false; message: string; field?: EventInputField };
 
 const EVENT_FAILED = "Couldn't save the event. Try again.";
+/** Someone else changed the same occurrence of a series in the same moment, and theirs landed first. */
+const JUST_CHANGED = "This event just changed. Reload to see it.";
 const NOT_FOUND = "That event can't be found.";
 const EVENT_ID = z.uuid();
 const RESTORE_DAYS = 30;
@@ -952,6 +954,15 @@ async function answerAgain(id: string, response: GuestResponse, note: string, oc
       [id, viewer.firm.id, response, note.trim().slice(0, MAX_GUEST_NOTE), viewer.id],
     );
     if (r.rows.length === 0) return NOT_INVITED;
+    // The organizer is told once: by the answer to the series, or when that goes back to unanswered (which tells no one)
+    // by the first single answer put back. The rest go back quietly.
+    let told = response !== "needs_action";
+    let quiet = false;
+    const hush = async () => {
+      if (!told || quiet) return;
+      await q.query("select set_config('spector.quiet_answers', 'on', true)");
+      quiet = true;
+    };
     for (const o of occurrences.slice(0, 500)) {
       if (!o || typeof o !== "object") continue;
       const { at, response: was, note: wasNote } = o as Record<string, unknown>;
@@ -959,6 +970,7 @@ async function answerAgain(id: string, response: GuestResponse, note: string, oc
       const t = await findOccurrence(q, viewer.firm.id, id, at);
       if (!t || t === "single") continue;
       const text = typeof wasNote === "string" ? wasNote.trim().slice(0, MAX_GUEST_NOTE) || null : null;
+      await hush();
       if (t.exception) {
         await q.query("update public.event_guests set response = $3, note = $4 where event_id = $1 and user_id = $2", [t.exception.id, viewer.id, was, text]);
       } else if (was !== "needs_action") {
@@ -968,6 +980,7 @@ async function answerAgain(id: string, response: GuestResponse, note: string, oc
           [t.series.id, viewer.firm.id, t.key, viewer.id, was, text],
         );
       }
+      if (was !== "needs_action") told = true;
     }
     return null;
   });
@@ -1058,6 +1071,8 @@ function refused(error: DbError, what: string): EventFailure {
       ? { ok: false, field: "clientId", message: "That client can't be found." }
       : { ok: false, field: "matterId", message: "That matter can't be found." };
   }
+  // Two changes to one occurrence at once: the second finds the first's exception already standing for it.
+  if (error.code === "23505" && error.constraint === "events_series_occurrence_key") return { ok: false, message: JUST_CHANGED };
   if (error.code === "23514" && error.constraint === "events_private_deadline") return { ok: false, field: "visibility", message: PRIVATE_DEADLINE };
   if (error.code === "23514" && !error.constraint) return { ok: false, message: error.message };
   console.error(`[spector] Couldn't ${what}`, error);

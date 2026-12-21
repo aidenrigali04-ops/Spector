@@ -21,7 +21,7 @@ import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 import { calendarPrefsOn } from "./preferences";
-import { busyOccurrences, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf } from "./series";
+import { busyOccurrences, changesAround, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf, singleChangeKeys, type SingleChanges } from "./series";
 
 /*
  * The days on screen as the calendar page shows them (a week, or any other view's), read as the signed-in person: row-level security decides which events
@@ -171,6 +171,8 @@ export interface WeekEvent {
   repeat: string | null;
   /** Whether it's the series' first occurrence, where "this and following" is every one. */
   firstOccurrence: boolean;
+  /** For an occurrence the person may change: whether others in its series were changed on their own, before it and after. */
+  singleChanges?: SingleChanges;
   /** The event the address names: on screen even when its calendar is hidden. */
   named?: true;
 }
@@ -408,10 +410,11 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
     ]);
     const eventRows = readRows.slice(0, MAX_EVENTS);
     const seriesIds = eventRows.filter((e) => e.recurrence !== null).map((e) => e.id);
-    const [guests, skipsOf, answersOf] = await Promise.all([
+    const [guests, skipsOf, answersOf, changedOf] = await Promise.all([
       guestsOf(q, eventRows.map((e) => e.id)),
       exceptionKeys(q, viewer.firm.id, seriesIds),
       occurrenceAnswers(q, seriesIds),
+      singleChangeKeys(q, viewer.firm.id, [...new Set([...seriesIds, ...eventRows.flatMap((e) => (e.seriesId ? [e.seriesId] : []))])]),
     ]);
 
     const calendarOf = (kind: EventKind, organizerId: string, matterId: string | null, invited: Guest[], mine: boolean): CalendarId => {
@@ -444,11 +447,16 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
         const myResponse = invited.find((g) => g.id === viewer.id)?.response ?? null;
         const on = calendarOf(e.kind, organizerId, matterId, invited, myResponse !== null);
         const itsNamed = isNamed(e.id, series.seriesId, series.occurrence);
+        const changes =
+          series.seriesId && series.occurrence && mayChange(viewer.id, { kind: e.kind, organizerId, responsibleId, backupId })
+            ? changesAround(changedOf.get(series.seriesId), series.occurrence)
+            : null;
         return {
           ...e,
           ...when,
           ...series,
           ...(itsNamed ? { named: true } : {}),
+          ...(changes ? { singleChanges: changes } : {}),
           calendar: itsNamed && !shown.has(on) ? ownCalendar(e.kind, organizerId, myResponse !== null) : on,
           organizer: { id: organizerId, name: nameOf(organizerId) },
           deadline: deadlineOf(e.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, nameOf),

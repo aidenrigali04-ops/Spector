@@ -356,6 +356,27 @@ describe("a repeating event in the editor", () => {
     expect(actions.updateEvent).not.toHaveBeenCalled();
   });
 
+  it("warns of lost single changes only when the series has some, and says a new series asks its guests again", async () => {
+    // No single changes anywhere: a new rule for all events goes ahead on the first occurrence without asking.
+    mount({ ...occurrence, repeat: "FREQ=WEEKLY;BYDAY=WE", firstOccurrence: true, singleChanges: { before: false, after: false } });
+    await choose("Repeat", "Daily");
+    await click(button("Save"));
+    expect(choices()).toEqual([]);
+    expect(actions.updateEvent).toHaveBeenCalledWith("e1", expect.anything(), { scope: "all", at: AT });
+  });
+
+  it("names only what a choice loses: changes after this one, or before it, and guests asked again", async () => {
+    const guests = [{ id: "5eed0000-0000-4000-8000-000000005a77", name: "Sam Reyes", response: "yes" as const, note: null }];
+    mount({ ...occurrence, guests, singleChanges: { before: true, after: false } });
+    await choose("Repeat", "Daily");
+    await click(button("Save"));
+    const text = document.querySelector('[role="dialog"]')?.textContent ?? "";
+    expect(text).not.toContain("Changes to single events after this one will be lost.");
+    expect(text).toContain("Guests will be asked again.");
+    expect(text).toContain("Changes to single events in the series will be lost.");
+    await click(button("Cancel"));
+  });
+
   it("deletes the occurrence asked for, with Undo, and the first offers no following", async () => {
     actions.deleteEvent.mockResolvedValueOnce({ ok: true, undo: { drop: "x1" } });
     mount({ ...occurrence, firstOccurrence: true });

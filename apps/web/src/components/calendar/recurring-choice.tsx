@@ -25,6 +25,23 @@ export interface ScopeQuestion {
 /** What a choice costs when occurrences changed on their own no longer line up. */
 export const DROPS_ALL = "Changes to single events in the series will be lost.";
 export const DROPS_FOLLOWING = "Changes to single events after this one will be lost.";
+/** "This and following" makes a new series, which invites the series' guests again. */
+export const ASKED_AGAIN = "Guests will be asked again.";
+
+/**
+ * What each choice costs for one occurrence: changes to single events, said only when there are some (an occurrence
+ * someone may change knows; one that doesn't is warned as before), and guests asked again by a new series. A change
+ * for all events loses single changes only when it gives the series a new time or rule (`resets`).
+ */
+export function scopeWarnings(
+  event: { guests: readonly unknown[]; singleChanges?: { before: boolean; after: boolean } },
+  { resets }: { resets: boolean },
+): Partial<Record<Scope, string>> {
+  const c = event.singleChanges;
+  const following = [!c || c.after ? DROPS_FOLLOWING : null, event.guests.length ? ASKED_AGAIN : null].filter(Boolean).join(" ");
+  const all = resets && (!c || c.before || c.after) ? DROPS_ALL : null;
+  return { ...(following ? { following } : {}), ...(all ? { all } : {}) };
+}
 
 const LABEL: Record<Scope, string> = { this: "This event", following: "This and following events", all: "All events" };
 

@@ -53,6 +53,37 @@ export async function exceptionKeys(q: Queryable, firmId: string, seriesIds: str
   return bySeries;
 }
 
+/** Whether a series was changed on its own at other occurrences: before the one in hand, and after it. */
+export interface SingleChanges {
+  before: boolean;
+  after: boolean;
+}
+
+/**
+ * Where each series was changed on its own, by series: the keys of its live exceptions and of occurrences a guest
+ * answered by themselves, in order. A new rule or time for all events, or a change to this and following, loses those
+ * (an occurrence deleted on its own stays deleted, so it isn't one).
+ */
+export async function singleChangeKeys(q: Queryable, firmId: string, seriesIds: string[]): Promise<Map<string, string[]>> {
+  const bySeries = new Map<string, string[]>();
+  if (seriesIds.length === 0) return bySeries;
+  const listed = await rows<{ id: string; occurrence: string }>(
+    q,
+    `select series_id as id, occurrence from public.events where workspace_id = $1 and series_id = any($2::uuid[]) and deleted_at is null
+     union
+     select event_id, occurrence from public.event_occurrence_answers where workspace_id = $1 and event_id = any($2::uuid[])
+     order by 1, 2`,
+    [firmId, seriesIds],
+  );
+  for (const { id, occurrence } of listed) bySeries.set(id, [...(bySeries.get(id) ?? []), occurrence]);
+  return bySeries;
+}
+
+/** What "all events" or "this and following" would lose, from the occurrence at `key`. Keys sort as they fall. */
+export function changesAround(keys: string[] | undefined, key: string): SingleChanges {
+  return { before: keys?.some((k) => k < key) ?? false, after: keys?.some((k) => k > key) ?? false };
+}
+
 export interface OccurrenceAnswer {
   response: Exclude<GuestResponse, "needs_action">;
   note: string | null;
