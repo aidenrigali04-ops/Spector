@@ -42,7 +42,13 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
   const since = asked ? latest(new Date(Date.parse(asked.createdAt) - START_GRACE_MS).toISOString(), before?.createdAt) : undefined;
 
   const [facts, work] = await Promise.all([
-    chat.matterId ? listFacts(db, member, chat.matterId).catch(() => []) : [],
+    // A failed read is said as one (null), never as facts that were deleted.
+    chat.matterId
+      ? listFacts(db, member, chat.matterId).catch((err: unknown) => {
+          console.error("Reading a matter's facts for its Defense Report failed", errorSummary(err));
+          return null;
+        })
+      : [],
     // A failed read is said as one, never as "no AI calls" (the chat itself was readable just above).
     chatWorkPurposes(db, member, id, { ...(since ? { since } : {}), ...(next ? { until: next.createdAt } : {}) }).catch((err: unknown) => {
       console.error("Reading a chat's AI calls for its Defense Report failed", errorSummary(err));

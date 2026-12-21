@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { addMessage, createConversation, openLocalDb, recordWork, SEED, seedLocalFirm, setConversationShares, settleAnswer, type LocalDb } from "@spector/db";
+import { addFact, addMessage, createConversation, deleteFact, listFacts, openLocalDb, recordWork, SEED, seedLocalFirm, setConversationShares, settleAnswer, updateFact, type LocalDb } from "@spector/db";
 import { renderToString } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -107,5 +107,44 @@ describe("the Defense Report page", () => {
     await expect(render(chatId, clarifyId)).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(render(chatId, crypto.randomUUID())).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(render("not-a-uuid", answerId)).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("shows Needs review, the historical sentence and never the new date once the fact behind an answer is corrected", async () => {
+    member = SAM;
+    const matter = SEED.matters.ridgewayAcquisition;
+    expect(await addFact(db, SAM, matter, { kind: "key_date", label: "First visit", value: "March 12" })).toBe("ok");
+    const fact = (await listFacts(db, SAM, matter)).find((f) => f.label === "First visit")!;
+    const { id: chat } = (await createConversation(db, SAM, { matterId: matter })) as { id: string };
+    await addMessage(db, SAM, chat, "user", { text: "When was the first visit?", slash: null, mode: "quick", document: null });
+    const { id: reply } = await addMessage(db, SAM, chat, "assistant", {
+      kind: "answer",
+      final: true,
+      sources: [],
+      answer: {
+        bottomLine: "The first visit was on March 12.",
+        why: [{ point: "The fact sheet records the first visit on March 12.", source: { kind: "fact", factId: fact.id } }],
+        missing: [],
+        nextStep: "",
+        notInRecord: false,
+      },
+    });
+    const statuses = (html: string) => [...html.matchAll(/>(Verified|Needs review|Unverified|Fails)</g)].map((m) => m[1]);
+
+    // Before the correction: the fact is unchanged since the question, so it stands.
+    const before = await render(chat, reply);
+    expect(before).toContain("Approved by Sam Reyes");
+    expect(statuses(before)).toEqual(["Verified", "Verified"]);
+
+    expect(await updateFact(db, SAM, fact.id, { kind: "key_date", label: "First visit", value: "March 5" })).toBe("ok");
+    const corrected = await render(chat, reply);
+    expect(corrected).toContain("The fact sheet records the first visit on March 12.");
+    expect(corrected).not.toContain("March 5");
+    expect(corrected).not.toContain("Approved by");
+    expect(statuses(corrected)).toEqual(["Needs review", "Needs review"]);
+
+    expect(await deleteFact(db, SAM, fact.id)).toBe("ok");
+    const deleted = await render(chat, reply);
+    expect(deleted).toContain("no longer on the matter&#x27;s fact sheet");
+    expect(statuses(deleted)).toEqual(["Unverified", "Unverified"]);
   });
 });

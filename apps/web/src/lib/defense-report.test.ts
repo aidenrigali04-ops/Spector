@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CitationView } from "@spector/core";
-import { answerWork, buildDefenseReport, defenseReportText, storedAnswer } from "./defense-report";
+import { answerWork, buildDefenseReport, defenseReportText, storedAnswer, type DefenseFact } from "./defense-report";
 
 const SPAN = { matterId: "m1", fileId: "f1", fileName: "ER notes.pdf", page: 4, start: 10, end: 52 };
 const citation = (badge: CitationView["badge"]): CitationView => ({ id: "c1", rawText: "Smith v. Jones, 1 F.4th 1", checks: {}, badge });
@@ -28,7 +28,7 @@ const input = (c: unknown, work: { purpose: string }[] = [{ purpose: "route" }, 
   matterName: "Rivera v. Acme",
   askedAt: "2026-12-13T10:00:00.000Z",
   content: c,
-  facts: [{ id: "fact-1", label: "Incident date", value: "2026-03-02", approvedByName: "Dana", createdAt: "2026-12-01T09:00:00.000Z" }],
+  facts: [{ id: "fact-1", label: "Incident date", value: "2026-03-02", approvedByName: "Dana", createdAt: "2026-12-01T09:00:00.000Z", updatedAt: null }] as DefenseFact[] | null,
   work,
   origin: "https://spector.example",
 });
@@ -101,6 +101,60 @@ describe("the Defense Report", () => {
     expect(text).toContain('Source: ER notes.pdf, p. 4: "patient seen in the emergency department" https://spector.example/matters/m1/records/f1?p=4&s=10-52#passage');
     expect(text).toContain("Status: Needs review.");
     expect(text).not.toMatch(/claude|anthropic|opus|sonnet|haiku|fable/i);
+  });
+});
+
+describe("a fact changed after the answer was saved", () => {
+  // Saved on March 12 citing the first visit on March 12; the fact is corrected to March 5 the next week.
+  const saved = content({
+    answer: {
+      bottomLine: "The client was first seen on March 12.",
+      why: [{ point: "The first visit was on March 12.", source: { kind: "fact", factId: "fact-1" } }],
+      missing: [],
+      nextStep: "",
+      notInRecord: false,
+    },
+    sources: [],
+  });
+  const corrected: DefenseFact = {
+    id: "fact-1",
+    label: "First visit",
+    value: "March 5",
+    approvedByName: "Dana",
+    createdAt: "2026-03-01T09:00:00.000Z",
+    updatedAt: "2026-03-19T09:00:00.000Z",
+  };
+  const asked = { ...input(saved), askedAt: "2026-03-12T15:00:00.000Z" };
+
+  it("shows Needs review in the row and the bottom line, with the historical sentence and never the new value or its approval", () => {
+    const r = buildDefenseReport({ ...asked, facts: [corrected] })!;
+    const row = r.statements.find((s) => s.section === "Why")!;
+    expect(row).toMatchObject({ text: "The first visit was on March 12.", status: "Needs review", approval: null });
+    expect(row.source?.quote ?? null).toBeNull();
+    expect(row.reason).toMatch(/changed since this answer/);
+    expect(r.statements[0]).toMatchObject({ section: "Bottom line", status: "Needs review" });
+    const text = defenseReportText(r);
+    expect(text).not.toContain("March 5");
+    expect(text).not.toContain("Approved by");
+    expect(text).not.toContain("Verified");
+  });
+
+  it("keeps Verified for a fact unchanged since before the question", () => {
+    const r = buildDefenseReport({ ...asked, facts: [{ ...corrected, value: "March 12", updatedAt: null }] })!;
+    expect(r.statements.find((s) => s.section === "Why")).toMatchObject({ status: "Verified", source: { quote: "March 12" }, approval: "Approved by Dana on 2026-03-01" });
+  });
+
+  it("shows Needs review for a reference no time proves, and tells a deleted fact from a fact sheet that couldn't be read", () => {
+    const unproven = buildDefenseReport({ ...asked, askedAt: null, facts: [{ ...corrected, updatedAt: null }] })!;
+    expect(unproven.statements.find((s) => s.section === "Why")).toMatchObject({ status: "Needs review", approval: null, source: { quote: null } });
+    const deleted = buildDefenseReport({ ...asked, facts: [] })!.statements.find((s) => s.section === "Why")!;
+    expect(deleted).toMatchObject({ status: "Unverified", source: null, approval: null });
+    expect(deleted.reason).toMatch(/no longer on the matter's fact sheet/);
+    const unread = buildDefenseReport({ ...asked, facts: null })!;
+    const row = unread.statements.find((s) => s.section === "Why")!;
+    expect(row).toMatchObject({ status: "Unverified", source: null, approval: null });
+    expect(row.reason).toMatch(/couldn't read the matter's fact sheet/);
+    expect(unread.notes.join(" ")).toMatch(/couldn't read the matter's fact sheet/);
   });
 });
 

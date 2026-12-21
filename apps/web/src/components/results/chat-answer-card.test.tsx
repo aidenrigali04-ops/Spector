@@ -17,7 +17,8 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PreviewContext, usePreviewState } from "@/components/shell/preview-state";
 import { TooltipProvider } from "@/components/ui";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
-import { ANSWERING_COPY, ChatAnswerCard } from "./chat-answer-card";
+import { ANSWERING_COPY, ChatAnswerCard, supportBadge } from "./chat-answer-card";
+import { decideEvidence, decideSupport } from "@spector/core";
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -448,5 +449,19 @@ describe("the working mark's motion (globals.css)", () => {
     const breathe = css.match(/@keyframes breathe\s*\{([\s\S]*?)\n\}/)![1];
     expect(breathe).toMatch(/opacity/);
     expect(breathe).not.toMatch(/transform/);
+  });
+});
+
+describe("the card's badge for a support decision", () => {
+  it("keeps the card's words for each status, as decided by decideSupport", () => {
+    expect(supportBadge(decideEvidence({ kind: "quote", result: "exact", final: true }))).toEqual({ kind: "verified", word: "Verified" });
+    expect(supportBadge(decideEvidence({ kind: "quote", result: "not_found", final: true }))).toEqual({ kind: "not_found", word: "Not found" });
+    expect(supportBadge(decideEvidence({ kind: "quote", result: "mismatch", final: true }))).toEqual({ kind: "mismatch", word: "Mismatch" });
+    expect(supportBadge(decideEvidence({ kind: "quote", result: null, final: true }))).toEqual({ kind: "unchecked", word: "Unchecked" });
+    expect(supportBadge(decideEvidence({ kind: "quote", result: undefined, final: true })).kind).toBe("unfinished");
+    expect(supportBadge(decideEvidence({ kind: "quote", result: undefined, final: false })).kind).toBe("pending");
+    expect(supportBadge(decideEvidence({ kind: "record", placed: true, support: undefined }))).toEqual({ kind: "review", word: "Needs review" });
+    // A changed fact never reads Verified.
+    expect(supportBadge(decideSupport(["fact_current", "source_changed"]))).toEqual({ kind: "review", word: "Needs review" });
   });
 });
