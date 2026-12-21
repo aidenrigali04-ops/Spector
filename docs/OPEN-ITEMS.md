@@ -642,3 +642,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The form lists one-off events from 30 days back, up to 500. A matter with more doesn't say that some are missing.
 - An order can't move a repeating event or a single date of a series. That's done on the calendar.
 - Who may approve uses the same rule as changing an event (organizer, or a deadline's responsible or backup). An owner or admin can't approve someone else's events, as on the calendar.
+
+### From Docs, the table of contents (M4, 2026-12-21)
+
+- Printed, a table of contents shows the screen's page numbers. The browser makes its own pages when printing, so they can differ until Slice 7's print and PDF lay the pages out the same way.
+- It goes only in the body's own text, not in a table, a list or a quote (Google Docs allows a table cell).
+- It lists Heading 1 to 3, as the outline does, without the Title. Docs has no Heading 4 to 6.
+- Copied into another app, it's an empty block: its entries are drawn from the document it's in, never stored.
