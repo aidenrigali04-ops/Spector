@@ -16,6 +16,7 @@ import { MatterRecords } from "../records/matter-records";
 import { RecordAgreements } from "../agreements/record-agreements";
 import { RecordDocuments } from "../docs/record-documents";
 import { useShell } from "../shell/shell-context";
+import { MatterNegotiations } from "../negotiations/matter-negotiations";
 import { Badge, Button, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
 import { ConflictsPanel } from "./conflicts-panel";
@@ -40,7 +41,10 @@ import { TimelineSubject } from "./timeline";
  * the top, with Restore, and nothing in it changes until it's restored.
  */
 
-type MatterTab = "overview" | "activities" | "records";
+type MatterTab = "overview" | "activities" | "records" | "negotiations";
+
+/** Who records counsel's notes and confirms a client's instruction; the database checks it again. */
+const DECIDES = new Set(["owner", "admin", "attorney"]);
 
 const STATUS_TONE: Record<MatterDetail["status"], BadgeTone> = { intake: "blue", open: "ok", closed: "neutral" };
 
@@ -148,6 +152,7 @@ export function MatterRecordView({
             { value: "overview", label: "Overview" },
             { value: "activities", label: "Activities" },
             { value: "records", label: "Records" },
+            { value: "negotiations", label: "Negotiations" },
           ]}
         >
           <TabPanel value="overview" className="pt-5">
@@ -158,6 +163,14 @@ export function MatterRecordView({
           </TabPanel>
           <TabPanel value="records" className="pt-5">
             <MatterRecords matterId={matter.id} readOnly={readOnly} timeZone={timeZone} />
+          </TabPanel>
+          <TabPanel value="negotiations" className="pt-5">
+            <MatterNegotiations
+              matterId={matter.id}
+              readOnly={readOnly}
+              canDecide={DECIDES.has(members.find((m) => m.id === logChoices.viewerId)?.role ?? "")}
+              timeZone={timeZone}
+            />
           </TabPanel>
         </Tabs>
       </RecordFrame>
