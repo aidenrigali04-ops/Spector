@@ -37,9 +37,9 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-On Dec 21 the newest migration on `main` was `20261224003910_conflict_rechecks.sql`. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on the evening of Dec 21, when the newest migration on `main` was `20261224004022_calendar_ics.sql`. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
-**Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet · ⬜ not started · 🔒 waits on something
+**Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
 ### M0. Chat and Verify
 
@@ -70,17 +70,19 @@ On Dec 21 the newest migration on `main` was `20261224003910_conflict_rechecks.s
 - 🌿 O7: case theory and intake assumptions (`ops/o7-case-theory`, work in progress). `firm-ops/o7-case-theory-early-start` is an earlier, separate start that was superseded; ignore it unless something is missing.
 - 🔒 O5: closing a matter. Waits on O3 and O4.
 - ✅ Intake form: a web inquiry becomes a lead (#122)
-- ✅ Firm setup Slices 1 to 3
-- ⬜ Firm setup Slice 4 (shares and access requests), Slice 5 (documents and search), brand kit, guided setup
+- ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
+- ⬜ Firm setup Slice 4: shares and access requests
+- ⬜ Firm setup Slice 5: documents and search
 
 ### M2. Calendar
 
-- ✅ Slices 1 to 5b: week grid, editing, deadlines, people, recurrence, views and phone, search and print
-- 🔄 5b Task 4, the small fixes, with Slice 7 added to the plan (#114, draft, `calendar/slice5b-task4-fixes`)
-- 🌿 5c: preferences (`calendar/slice5c-preferences`, part done: table, core clock and more)
-- ⬜ 5d: import, export and the records
-- ⬜ Slice 6: acceptance
-- ⬜ Slice 7: confirmed deadlines
+- ✅ Slices 1 to 5b: week grid, editing, deadlines, people, recurrence, views and phone, search and print, with 5b's small fixes (#114)
+- ✅ 5c: preferences: week start, the 24 hour clock, your own zone and a second one (#132)
+- ✅ 5d: import a calendar file, export any of yours, and 4b's last two (#134)
+- 🔒 5d's records part: events on client and matter records. It changes M1's record pages, so it waits on M1's answer in issue #131.
+- 🔄 Slice 6: acceptance: live updates, Duplicate, the shortcut sheet, the review against Google Calendar, and the done-when list as tests (#137, `calendar/slice6-acceptance`, ready for Merge desk)
+- 🌿 Slice 7a: pending verification and confirmation of critical deadlines. Started on the owner's computer (`calendar/slice7a-confirmations`), not pushed yet, and its tasks aren't in the plan yet.
+- ⬜ Slice 7b: an amended scheduling order
 - 🌿 Booking from the website (`intake/slice2-booking`: database and server side, no screens yet)
 
 ### M3. Messages
@@ -94,9 +96,12 @@ On Dec 21 the newest migration on `main` was `20261224003910_conflict_rechecks.s
 
 ### M4. Docs
 
-- ✅ Slices 1 to 3: home, editor, legal numbering, styles, tables, pages, headers and footers
-- ✅ The old-tab guard (#109), the start of footnotes (#110), and kept text that's never deleted when someone else saves first (#126)
-- ⬜ Footnotes steps 4 to 7, then the table of contents, then spelling and images ([m4-docs-footnotes.md](m4-docs-footnotes.md))
+- ✅ Slices 1 and 2: home and the editor
+- ✅ From Slice 3: legal numbering, styles, tables, pages, headers and footers
+- ✅ The old-tab guard (#109) and kept text that's never deleted when someone else saves first (#126)
+- ✅ Footnotes, steps 1 to 7: in the text (#110), then drawn at the foot of their pages, edited in place and put in by ⌘⌥F (#135)
+- 🌿 The table of contents. Built on the owner's computer (`docs/table-of-contents`), not pushed yet: ask the owner before starting it.
+- ⬜ Spelling with the firm's words, then images, then the small issues put off ([m4-docs-footnotes.md](m4-docs-footnotes.md))
 - ⬜ Slice 4: comments and Suggesting
 - ⬜ Slice 5: versions and sharing
 - ⬜ Slice 6: templates and clauses, built as the one template library M6 uses too ([phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
