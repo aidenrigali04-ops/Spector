@@ -212,7 +212,8 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 **Files:**
 
 - Create: `packages/core/src/messages/group.ts`, `unread.ts`, `merge.ts`, `names.ts`, `body.ts`, `index.ts`, each with a `.test.ts`
-- Modify: `packages/core/src/index.ts` (export `./messages`)
+- Modify: `packages/core/package.json` (a `./messages` subpath export, as `./docs` and `./agreements` have, so names like `dayKey` don't clash with the root's)
+- Also: `time.ts` (`messageTime`, `messageDay`, `dividerLabel`, `messageFullTime`, `dayKey`), `unreadCount`, `textBody`, and `MessageRow.pending` (`sending` or `failed`, only on the sender's own row): a row still sending never replaces the stored one.
 
 **Interfaces:**
 
