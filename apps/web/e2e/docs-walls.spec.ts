@@ -105,15 +105,12 @@ test.describe("Priya, off the walled matter's team", () => {
     page,
   }) => {
     await openHome(page);
-    // The firm's other documents are here: the wall hides only this one.
-    await expect(
-      recents(page).getByRole("link", { name: SEEDED.demand.title, exact: true }),
-    ).toBeVisible();
-    await expect(
-      recents(page).getByRole("link", { name: SEEDED.lease.title, exact: true }),
-    ).toBeVisible();
-    await expect(recents(page).getByRole("link", { name: WALLED, exact: true })).toHaveCount(0);
-    expect(await recents(page).locator("[data-doc]").count()).toBe(5);
+    // The firm's other documents are here: the wall hides only the walled matter's. Named one by one, not
+    // counted, so a document another spec left behind doesn't fail this one.
+    for (const seeded of [SEEDED.demand, SEEDED.memo, SEEDED.lease, SEEDED.engagement, SEEDED.hold])
+      await expect(recents(page).getByRole("link", { name: seeded.title, exact: true })).toBeVisible();
+    for (const walled of [WALLED, SEEDED.diligence.title])
+      await expect(recents(page).getByRole("link", { name: walled, exact: true })).toHaveCount(0);
     await expectAccessible(page);
 
     for (const q of [
