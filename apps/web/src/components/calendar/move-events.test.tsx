@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { WeekEvent } from "@/server/calendar/week";
 import type { Draft } from "./quick-create";
@@ -112,10 +112,11 @@ const pointer = (
     el.dispatchEvent(e);
   });
 
-/** Lays the day columns side by side, 100px each, as a browser would; jsdom puts everything at 0. */
+/** Lays the day columns side by side, 100px each, under the hours, as a browser would; jsdom puts everything at 0. */
 function columns() {
   const real = Element.prototype.getBoundingClientRect;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.hasAttribute("data-week-hours")) return { left: 0, right: 756, top: 0, bottom: 24 * HOUR, width: 756, height: 24 * HOUR, x: 0, y: 0, toJSON() {} } as DOMRect;
     const day = this.getAttribute("data-day");
     if (day && this.closest("[data-week-hours]")) {
       const left = 56 + DAYS.indexOf(day) * 100;
@@ -126,6 +127,24 @@ function columns() {
 }
 
 describe("moving on the week", () => {
+  beforeEach(columns);
+
+  it("moves nothing when dropped off the grid", () => {
+    const { block, onMove, onOpen } = grid();
+    pointer("pointerdown", block, at(14.5) + 5, 56 + 3 * 100 + 40);
+    pointer("pointermove", block, at(15) + 5, 56 + 3 * 100 + 40);
+    pointer("pointerup", block, at(15) + 5, 900);
+    act(() => block.click());
+    expect([onMove.mock.calls.length, onOpen.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it("lands a fast drop on the day under the pointer, with no move seen there", () => {
+    const { block, onMove } = grid();
+    pointer("pointerdown", block, at(14.5) + 5, 56 + 3 * 100 + 40);
+    pointer("pointerup", block, at(14.5) + 5, 56 + 5 * 100 + 40);
+    expect(onMove).toHaveBeenCalledWith(event, { startsAt: "2026-12-18T19:30:00.000Z", endsAt: "2026-12-18T20:30:00.000Z" });
+  });
+
   it("moves an event two slots down to 30 minutes later", () => {
     const { block, onMove } = grid();
     pointer("pointerdown", block, at(14.5) + 5);
@@ -135,7 +154,6 @@ describe("moving on the week", () => {
   });
 
   it("moves an event to another day at the same time", () => {
-    columns();
     const { block, onMove } = grid();
     pointer("pointerdown", block, at(14.5) + 5, 56 + 3 * 100 + 40);
     pointer("pointermove", block, at(14.5) + 5, 56 + 4 * 100 + 40);

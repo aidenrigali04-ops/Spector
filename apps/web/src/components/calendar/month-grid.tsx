@@ -95,7 +95,7 @@ export function MonthGrid({
     return null;
   };
 
-  // A drag follows the pointer anywhere on the page until it's dropped or Esc; off the month it stays on its last day.
+  // A drag follows the pointer anywhere on the page until it's dropped or Esc; off the month it shows on its last day.
   useEffect(() => {
     if (!held) return;
     const onPointer = (e: PointerEvent | MouseEvent) => {
@@ -105,13 +105,16 @@ export function MonthGrid({
       const to = dayAt(e.clientX, e.clientY) ?? held.to;
       if (!held.moved || to !== held.to) setHeld({ ...held, moved: true, to });
     };
-    const onUp = () => {
+    // The drop is worked out from where the button went up: a fast drop has no move seen over its last day. Off the
+    // month, nothing moves.
+    const onUp = (e: PointerEvent | MouseEvent) => {
       setHeld(null);
-      if (!held.moved) return;
+      if (!held.moved && Math.abs(e.clientX - held.x0) < DRAG_PX && Math.abs(e.clientY - held.y0) < DRAG_PX) return;
       justDragged();
-      if (held.to === held.day) return;
+      const to = dayAt(e.clientX, e.clientY);
+      if (!to || to === held.day) return;
       const { startsAt, endsAt } = held.event;
-      onMove?.(held.event, moveTimed({ startsAt: startsAt!, endsAt: endsAt! }, { date: held.to, start: wallMinutes(new Date(startsAt!), timeZone) }, timeZone));
+      onMove?.(held.event, moveTimed({ startsAt: startsAt!, endsAt: endsAt! }, { date: to, start: wallMinutes(new Date(startsAt!), timeZone) }, timeZone));
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;

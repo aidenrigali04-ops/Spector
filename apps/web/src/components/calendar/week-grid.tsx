@@ -142,6 +142,25 @@ export function WeekGrid({
     return { day: fallback, top: cols.find((c) => c.dataset.day === fallback)?.getBoundingClientRect().top ?? 0 };
   };
   const minutesAt = (y: number, top: number) => ((y - top) / HOUR) * 60;
+  /** Whether a point is over the hours, as the scroller shows them now. */
+  const onGrid = (x: number, y: number) => {
+    const r = scroller.current?.getBoundingClientRect();
+    return Boolean(r?.width) && x >= r!.left && x < r!.right && y >= r!.top && y < r!.bottom;
+  };
+  /** Where a drag puts its event with the pointer at a point; null while it's still a press, not yet a drag. */
+  const targetAt = (e: PointerEvent | MouseEvent, g: Gesture): Gesture["to"] | null => {
+    const dx = e.clientX - g.x0;
+    const dy = e.clientY - g.y0;
+    if (!g.moved && Math.abs(dx) < DRAG_PX && Math.abs(dy) < DRAG_PX) return null;
+    if (g.kind === "move") {
+      const col = columnAt(e.clientX, g.to.day);
+      const start = Math.min(Math.max(snapRound(minutesAt(e.clientY, col.top) - g.grab), 0), DAY_MINUTES - g.length);
+      return { day: col.day, start, end: start + g.length };
+    }
+    const col = columnAt(Number.NaN, g.day);
+    const end = Math.min(Math.max(snapRound(minutesAt(e.clientY, col.top)), g.start + SNAP), DAY_MINUTES);
+    return { day: g.day, start: g.start, end };
+  };
 
   // An event's drag follows the pointer anywhere on the page, across days too, until it's dropped or Esc.
   useEffect(() => {
@@ -152,24 +171,18 @@ export function WeekGrid({
         setGesture(null);
         return;
       }
-      const dx = e.clientX - gesture.x0;
-      const dy = e.clientY - gesture.y0;
-      if (!gesture.moved && Math.abs(dx) < DRAG_PX && Math.abs(dy) < DRAG_PX) return;
-      if (gesture.kind === "move") {
-        const col = columnAt(e.clientX, gesture.to.day);
-        const start = Math.min(Math.max(snapRound(minutesAt(e.clientY, col.top) - gesture.grab), 0), DAY_MINUTES - gesture.length);
-        setGesture({ ...gesture, moved: true, to: { day: col.day, start, end: start + gesture.length } });
-      } else {
-        const col = columnAt(Number.NaN, gesture.day);
-        const end = Math.min(Math.max(snapRound(minutesAt(e.clientY, col.top)), gesture.start + SNAP), DAY_MINUTES);
-        setGesture({ ...gesture, moved: true, to: { day: gesture.day, start: gesture.start, end } });
-      }
+      const to = targetAt(e, gesture);
+      if (to) setGesture({ ...gesture, moved: true, to });
     };
-    const onUp = () => {
+    // The drop is worked out from where the button went up: a fast drop has no move seen over its last day. Off the
+    // grid, a move moves nothing (a resize may reach past the hours on screen).
+    const onUp = (e: PointerEvent | MouseEvent) => {
       setGesture(null);
-      if (!gesture.moved) return;
+      const to = targetAt(e, gesture);
+      if (!to) return;
       justDragged();
-      const { event, to } = gesture;
+      if (gesture.kind === "move" && !onGrid(e.clientX, e.clientY)) return;
+      const { event } = gesture;
       const next =
         gesture.kind === "move"
           ? moveTimed({ startsAt: event.startsAt!, endsAt: event.endsAt! }, { date: to.day, start: to.start }, timeZone)
