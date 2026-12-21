@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { Scope } from "@/app/(paper)/(app)/calendar/actions";
 import { Button, Dialog, Radios } from "@/components/ui";
+import { landing } from "./occurrence";
 
 /*
  * The question a change to a repeating event asks (M2, Slice 4b), after the change as in Google Calendar: this
@@ -73,7 +74,7 @@ export function RecurringChoice({ question, onAnswer }: { question: ScopeQuestio
         returnTo
           ? (e) => {
               e.preventDefault();
-              returnTo(answered.current)?.focus({ preventScroll: true });
+              landing(returnTo(answered.current))?.focus({ preventScroll: true });
             }
           : undefined
       }

@@ -264,6 +264,7 @@ function MonthDay({ day, today, inMonth, onPick }: { day: string; today: string;
     <button
       type="button"
       aria-label={longDay(day)}
+      data-day-number={day}
       aria-current={isToday ? "date" : undefined}
       onClick={() => onPick?.(day)}
       className={cn(
@@ -299,6 +300,14 @@ function More({
   const line = useRef<HTMLButtonElement>(null);
   // The card opens beside this line and takes the keyboard, so closing the list doesn't take it back.
   const opening = useRef(false);
+  // When the line goes while it has the keyboard (an event behind it was deleted and the rest now fit), the keyboard
+  // stays on the day: its number. The line is still on the page when this runs.
+  useLayoutEffect(() => {
+    const el = line.current;
+    return () => {
+      if (el && document.activeElement === el) document.querySelector<HTMLElement>(`[data-calendar-view] [data-day-number="${CSS.escape(day)}"]`)?.focus({ preventScroll: true });
+    };
+  }, [day]);
   const openEvent = (event: WeekEvent) => {
     opening.current = true;
     setOpen(false);
@@ -318,7 +327,7 @@ function More({
         <button
           ref={line}
           type="button"
-          data-more
+          data-more={day}
           aria-label={`${count} more${due ? `, ${due} ${due === 1 ? "deadline" : "deadlines"}` : ""}, ${longDay(day)}`}
           style={style}
           className="mx-0.5 flex min-w-0 items-center gap-1 truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium text-ink-2 outline-none hover:bg-surface-strong focus-visible:ring-2 focus-visible:ring-cta"

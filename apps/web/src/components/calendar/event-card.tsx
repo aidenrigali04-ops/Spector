@@ -48,7 +48,7 @@ import type { BusyBlock, Guest, WeekEvent } from "@/server/calendar/week";
 import { AnswerMark } from "./answer-mark";
 import { DeleteDeadline } from "./delete-deadline";
 import { calendarColor, deadlineDue, KIND } from "./kinds";
-import { blockAfter, eventKey } from "./occurrence";
+import { blockAfter, eventKey, landing } from "./occurrence";
 
 /*
  * An event's card, as Google Calendar opens one: beside the event, over the grid, without hiding it. It says
@@ -190,7 +190,7 @@ export function EventCard({
             }}
             onCloseAutoFocus={(e) => {
               e.preventDefault();
-              const next = afterDelete.current;
+              const next = landing(afterDelete.current);
               afterDelete.current = null;
               if (next?.isConnected) return next.focus({ preventScroll: true });
               // Back to the event, unless the click away landed on something that took focus (another event).

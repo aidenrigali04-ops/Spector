@@ -173,6 +173,23 @@ export function CalendarView({
     router.push(SEARCH);
   }, [router]);
 
+  // A view opened by its key or from the menu takes the keyboard once it's drawn, so the arrows and Tab start there,
+  // not on something the last view left behind.
+  const landOnView = useRef(false);
+  useEffect(() => {
+    if (!landOnView.current) return;
+    landOnView.current = false;
+    document.querySelector<HTMLElement>("[data-calendar-view] [data-view-body]")?.focus({ preventScroll: true });
+  }, [view]);
+  const openView = useCallback(
+    (next: View) => {
+      if (next === at.view) return;
+      landOnView.current = true;
+      go({ view: next });
+    },
+    [at.view, go],
+  );
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -190,15 +207,13 @@ export function CalendarView({
       else if (key === "j" || key === "ArrowRight") step(1);
       else if (key === "k" || key === "ArrowLeft") step(-1);
       else if (key === "c") create("meeting");
-      else if (other) {
-        if (other !== at.view) go({ view: other });
-      }
+      else if (other) openView(other);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [at.view, create, go, openSearch, phone, step, today]);
+  }, [create, go, openSearch, openView, phone, step, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -289,7 +304,7 @@ export function CalendarView({
           <IconButton label="Search the calendar" shortcut="/" size="sm" onClick={openSearch}>
             <Search />
           </IconButton>
-          <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
+          <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={openView} />
           <div className="md:hidden">
             <Sheet
               open={sheet}
@@ -547,10 +562,12 @@ function GridFrom({
       return { id: key, gone: true, ...(series ? { series } : {}) };
     };
     // The card has closed by the time the question is answered: the keyboard goes to the next event that stays.
+    // An event listed behind a day's "N more" has no block of its own: the keyboard goes back to that line's day.
+    const from = blockOf(key) ?? (open?.type === "event" && eventKey(open.event) === key ? open.from : null);
     const returnTo = (scope: Scope | null) => {
-      if (!scope) return blockOf(key);
+      if (!scope) return from;
       const staying = new Set(patched(items?.events ?? [], [gone(scope)], viewerId).map(eventKey));
-      return blockAfter(key, (k) => staying.has(k));
+      return blockAfter(key, (k) => staying.has(k), from);
     };
     setCard(null);
     startEdit(async () => {

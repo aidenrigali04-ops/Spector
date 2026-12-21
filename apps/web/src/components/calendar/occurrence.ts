@@ -35,10 +35,22 @@ export function blockOf(key: string): HTMLElement | null {
 }
 
 /**
+ * Where the keyboard lands on an element picked for it earlier: the element, while it's on screen; for a day's
+ * "N more" line that has gone (the day now has room for everything), that day's number.
+ */
+export function landing(el: HTMLElement | null): HTMLElement | null {
+  if (!el || el.isConnected) return el;
+  const day = el.dataset.more;
+  return day ? document.querySelector<HTMLElement>(`[data-calendar-view] [data-day-number="${CSS.escape(day)}"]`) : null;
+}
+
+/**
  * Where the keyboard goes when an event's block leaves the calendar: the next block that stays (another occurrence of
  * its series included), the one before, or the calendar itself. `from` is the block it left, when it's known.
  */
 export function blockAfter(key: string, stays: (key: string) => boolean, from: HTMLElement | null = blockOf(key)): HTMLElement | null {
+  // Opened from a day's "N more": the keyboard stays on that day (see `landing`).
+  if (from?.dataset.more) return from;
   const blocks = [...document.querySelectorAll<HTMLElement>("[data-calendar-view] [data-event-key]")];
   const at = from ? blocks.indexOf(from) : -1;
   const staying = (list: HTMLElement[]) => list.find((b) => stays(b.dataset.eventKey!));

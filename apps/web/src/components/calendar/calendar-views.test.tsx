@@ -142,6 +142,19 @@ describe("the keys", () => {
     expect(lastHref()).toBe("/calendar?date=2026-12-23");
   });
 
+  it("puts the keyboard on the view it opens, by key and from the menu", async () => {
+    await render("week");
+    await press("m");
+    await render("month");
+    expect(document.activeElement?.matches("[data-view-body][aria-label='Month']")).toBe(true);
+    const trigger = labelled("View: Month");
+    trigger.focus();
+    await press("Enter", trigger);
+    await press("Enter", [...document.querySelectorAll("[role='menuitemradio']")].find((i) => i.textContent?.startsWith("Schedule"))!);
+    await render("schedule");
+    expect(document.activeElement?.matches("[data-view-body][aria-label='Schedule']")).toBe(true);
+  });
+
   it("j and k move by what's on screen, and t comes back to today in the same view", async () => {
     await render("4days");
     await press("j");
@@ -303,6 +316,41 @@ describe("the keyboard after a delete", () => {
   it("moves to the calendar when they all go", async () => {
     await remove("All events");
     expect(document.activeElement?.matches("[data-view-body]")).toBe(true);
+  });
+});
+
+describe("the keyboard after a delete from a day's N more", () => {
+  const at = (id: string, hour: number, extra = {}) => anEvent({ id, title: `Call ${id}`, startsAt: `2026-12-16T${hour}:00:00.000Z`, endsAt: `2026-12-16T${hour}:30:00.000Z`, ...extra });
+  const calls = (n: number) => [15, 16, 17, 18, 19].slice(0, n).map((h, i) => at(`c${i}`, h));
+  let finish = () => {};
+  afterEach(() => act(async () => finish()));
+  const removeListed = async (events: ReturnType<typeof anEvent>[], id: string) => {
+    await render("month", { on: { events } });
+    deleteEvent.mockImplementationOnce(() => new Promise((answer) => (finish = () => answer({ ok: true }))));
+    await click(document.querySelector("[data-more='2026-12-16']")!);
+    await click(document.querySelector(`[role='dialog'] [data-event-id='${id}']`)!);
+    await press("Delete", document.querySelector("[role='dialog']")!);
+  };
+
+  it("stays on the line when it still lists some", async () => {
+    await removeListed(calls(5), "c4");
+    expect(deleteEvent).toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute("data-more")).toBe("2026-12-16");
+  });
+
+  it("goes to the day's number when the rest now fit", async () => {
+    await removeListed(calls(4), "c3");
+    expect(document.querySelector("[data-more]")).toBeNull();
+    expect(document.activeElement?.getAttribute("data-day-number")).toBe("2026-12-16");
+  });
+
+  it("goes back to the line on Cancel of a repeating event's question", async () => {
+    const repeating = at("c4", 19, { seriesId: "c4", occurrence: "2026-12-16T19:00:00.000Z", repeat: "FREQ=DAILY" });
+    await removeListed([...calls(4), repeating], "c4");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!);
+    await act(tick);
+    expect(deleteEvent).not.toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute("data-more")).toBe("2026-12-16");
   });
 });
 
