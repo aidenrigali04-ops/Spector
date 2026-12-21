@@ -528,6 +528,15 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - **An agreement with no matter starts its AI panel chat unfiled**, as before, not on the agreement's client.
 - **Home's `?client=` / `?matter=` address names the record's id.** A member who can't read it gets an unfiled composer, the same as for an unknown id, but the id is still in the URL they were given.
 
+### From Phase 3, Slice 1 (the intake form; 2026-12-20)
+
+- **The form opens whenever the brand is published.** There is no switch to keep it closed; a firm that doesn't want one simply doesn't share the link. A setting may be wanted before go-live.
+- **A lead from the form is created by the firm's owner** (`created_by`), because the inquirer has no account. Its source says "Intake form" and its trail says the form added it.
+- **A taken name gets a mark** ("Marla Quince (web inquiry)"), because a firm's client names are unique (`client_name_free`). The inquiry keeps the name as given. Staff merge or rename once they know who it is.
+- **Nobody is told about a new inquiry.** It lands as a lead with a "Conflict check to review" panel. A notification or a Leads filter for unreviewed inquiries is a later slice's call.
+- **Spam guard is a hidden field and thirty inquiries an hour per firm.** Vercel BotID on the form waits for go-live.
+- **The form lives at `/intake/<portal address>`**, not on the portal's own host: the portal host doesn't answer until Slice 3.
+
 ## Not started
 
 Left from the plans in progress:
@@ -589,3 +598,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - `POST /api/chats` still adds about 1 s before the first word of a new chat's answer.
   - Quick's quality on the mid model has no live conversation eval (the conversation gates run on fixtures only). Check it in production: ai_work_log time and cost, and a few answers read by a person.
 
+
+- **Approval before anything leaves (ops/o1-release-approval, O slice 1, 2026-12-20), follow-ups:**
+  - The approver isn't told in Spector when asked, and the requester isn't told the answer. Agreements' `approval` notification needs a release target first. Until then the matter's Outbox shows "asked you to approve it".
+  - No firm-wide view of packages waiting for my approval: the outbox is per matter, linked from the matter record's header.
+  - No Playwright spec for the outbox flow. The DB test and the web server test cover it end to end below the page.
+  - A pending request can only be taken back by editing the package (which voids it). Agreements' withdraw (which restores the prior decision) wasn't carried over.
