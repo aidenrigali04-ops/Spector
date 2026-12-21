@@ -8,8 +8,9 @@ import { currentMember } from "@/lib/member";
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
 /**
- * Starts a chat: `{ matterId? }` → `{ id }`. 404 while chat is off (`chatOn`), 401 signed out. A matter the
- * member can't read answers the same 404 as an unknown one.
+ * Starts a chat: `{ scope }` (unfiled, a client, or a matter with its client; the old `{ matterId? }` still works) →
+ * `{ id }`. 404 while chat is off (`chatOn`), 401 signed out. A matter or client the member can't read, and a matter
+ * under another client, answer the same 404 as an unknown one.
  */
 export async function POST(request: Request) {
   await connection();
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
   if (!db) return error(404, NOT_FOUND_COPY);
   let made: Awaited<ReturnType<typeof createConversation>>;
   try {
-    made = await createConversation(db, member, { matterId: body.data.matterId ?? null });
+    made = await createConversation(db, member, body.data);
   } catch {
     return error(503, "The chat couldn't be started. Please try again.");
   }
@@ -33,7 +34,8 @@ export async function POST(request: Request) {
 /**
  * The member's chats for the rail, pinned first and then newest: their own and those shared with them (`?limit=N`,
  * at most 50; `?archived=1` for the archived ones instead). `{ chats: [{ id, title, updatedAt, pinned, archived,
- * owned, sharedBy, matter }] }` (`matter`: `{ id, name }` or null, for the row's menu).
+ * owned, sharedBy, matter, client }] }` (`matter`: `{ id, name }` or null, for the row's menu; `client`: a client
+ * chat's client, `{ id, name }`, or null).
  */
 export async function GET(request: Request) {
   await connection();
@@ -48,7 +50,7 @@ export async function GET(request: Request) {
   try {
     const rows = await listChats(db, member, { limit, archived: params.get("archived") === "1" });
     return Response.json({
-      chats: rows.map(({ id, title, updatedAt, pinned, archived, owned, sharedBy, matterId, matterName }) => ({
+      chats: rows.map(({ id, title, updatedAt, pinned, archived, owned, sharedBy, matterId, matterName, clientId, clientName }) => ({
         id,
         title,
         updatedAt,
@@ -57,6 +59,7 @@ export async function GET(request: Request) {
         owned,
         sharedBy,
         matter: matterId && matterName ? { id: matterId, name: matterName } : null,
+        client: clientId && clientName ? { id: clientId, name: clientName } : null,
       })),
     });
   } catch {

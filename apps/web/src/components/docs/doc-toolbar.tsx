@@ -50,6 +50,7 @@ import { DropdownMenu, Popover, Toolbar } from "radix-ui";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { floating, menuItem, menuSeparator, Tip } from "../ui";
 import {
+  aligns,
   currentAlign,
   currentFontFamily,
   currentFontSize,
@@ -233,7 +234,10 @@ export default function DocToolbar({
 
   /** One control, by its id: the same in the row and under More. */
   const control = (id: ToolbarId): React.ReactNode => {
-    const off = !live || (inHeader !== null && id !== "align" && !worksInHeader(id));
+    // A header aligns; a footnote doesn't.
+    const off =
+      !live ||
+      (inHeader !== null && (id === "align" ? !header || !aligns(header) : !worksInHeader(id)));
     switch (id) {
       case "print":
         return (

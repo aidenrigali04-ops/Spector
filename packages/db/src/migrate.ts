@@ -11,12 +11,15 @@ export function supabaseShimPath(): string {
 
 /**
  * Migrations renamed after they merged, each new name to its old one. Their versions sorted before one the hosted
- * database already had, which hosted refuses (CLAUDE.md), so they moved after main's newest with their contents
+ * database already had, which hosted refuses (CLAUDE.md), or repeated another's, so they moved after main's newest with their contents
  * unchanged. A local database that applied a file under its old name already has it.
  */
 const RENAMED: Readonly<Record<string, string>> = {
   "20261224001100_merge_records.sql": "20261223002400_merge_records.sql",
   "20261224001200_data_quality.sql": "20261223002500_data_quality.sql",
+  // Merged with the same version as 20261224003600_meetings.sql, which hosted keys its migration table by.
+  "20261224003601_matter_cover.sql": "20261224003600_matter_cover.sql",
+  "20261224003710_release_requests.sql": "20261224003600_release_requests.sql",
 };
 
 /**

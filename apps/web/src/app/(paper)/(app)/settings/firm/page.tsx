@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { firmTimeZones } from "@spector/core";
 import Link from "next/link";
 import { Suspense } from "react";
+import { ConflictsReviewerCard } from "@/components/settings/conflicts-reviewer-card";
 import { FirmProfileForm } from "@/components/settings/firm-profile-form";
 import { Button, Skeleton } from "@/components/ui";
+import { conflictsReviewer } from "@/server/conflicts-reviewer";
 import { firmProfile } from "@/server/firm-profile";
 import { firmSetupOrNull } from "@/server/firm-setup";
 import { SettingsHeader } from "../settings-ui";
@@ -26,6 +28,9 @@ export default function FirmSettingsPage() {
       <Suspense fallback={<ProfileSkeleton />}>
         <FirmProfile />
       </Suspense>
+      <Suspense fallback={<Skeleton className="mt-4 h-36 w-full rounded-lg" />}>
+        <Reviewer />
+      </Suspense>
     </>
   );
 }
@@ -33,6 +38,14 @@ export default function FirmSettingsPage() {
 async function FirmProfile() {
   const { profile, canEdit, roleLabel } = await firmProfile();
   return <FirmProfileForm initial={profile} canEdit={canEdit} roleLabel={roleLabel} zones={canEdit ? firmTimeZones() : []} />;
+}
+
+async function Reviewer() {
+  return (
+    <div className="mt-4">
+      <ConflictsReviewerCard setting={await conflictsReviewer()} />
+    </div>
+  );
 }
 
 /** The way into the guided setup, for the owners and admins who walk through it. */

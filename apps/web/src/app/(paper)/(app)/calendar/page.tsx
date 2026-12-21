@@ -5,6 +5,8 @@ import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { ProductLogo } from "@/components/brand/logos";
 import { CalendarView } from "@/components/calendar/calendar-page";
+import { CalendarPrefsProvider } from "@/components/calendar/prefs";
+import { calendarPreferences } from "@/server/calendar/preferences";
 import { calendarWeek } from "@/server/calendar/week";
 import { isPhone } from "@/server/phone";
 import { getViewer } from "@/server/viewer";
@@ -14,7 +16,8 @@ export const metadata: Metadata = { title: "Calendar" };
 /**
  * Calendar, modeled on Google Calendar. The address is the state (`?view=` and `?date=` keep what's on screen;
  * `?event=` opens an event's card, as a deadline's reminder links, and `&at=` one occurrence of a repeating event).
- * It opens on the week, and on a phone on Schedule. The frame draws once the session and the firm's zone are known;
+ * It opens on the week, and on a phone on Schedule. The frame draws once the session and the person's preferences
+ * (their zone, the firm's until they pick one; their week start) are known;
  * the events stream in after it.
  */
 export default function CalendarPage({ searchParams }: PageProps<"/calendar">) {
@@ -26,16 +29,17 @@ export default function CalendarPage({ searchParams }: PageProps<"/calendar">) {
 }
 
 async function Calendar({ searchParams }: { searchParams: PageProps<"/calendar">["searchParams"] }) {
-  const [params, viewer, request] = await Promise.all([searchParams, getViewer(), headers()]);
+  const [params, viewer, request, prefs] = await Promise.all([searchParams, getViewer(), headers(), calendarPreferences()]);
   // The clock is read after the session, so the page isn't prerendered around it.
   const now = new Date();
-  const timeZone = viewer.firm.timezone;
+  const { timeZone } = prefs;
   const today = zonedParts(now, timeZone).date;
   const phone = isPhone(request);
   const { view, date } = parseCalendarQuery(params, today, phone ? "schedule" : "week");
   const openEvent = openEventOf(params);
   const openAt = openOccurrenceOf(params);
   return (
+    <CalendarPrefsProvider prefs={prefs}>
     <CalendarView
       key={viewer.id}
       view={view}
@@ -49,6 +53,7 @@ async function Calendar({ searchParams }: { searchParams: PageProps<"/calendar">
       openAt={openAt}
       week={calendarWeek(date, view, openEvent ? { id: openEvent, at: openAt } : null).catch(unread)}
     />
+    </CalendarPrefsProvider>
   );
 }
 

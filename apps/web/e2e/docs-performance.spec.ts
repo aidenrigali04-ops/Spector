@@ -35,6 +35,8 @@ import {
 
 const PREFIX = "Performance spec:";
 const PAGES = 300;
+/** `SPECTOR_PERF_FOOTNOTES=0` measures the agreement without its footnotes, to compare with a build before them. */
+const FOOTNOTES = process.env.SPECTOR_PERF_FOOTNOTES !== "0";
 const TYPED = "The Provider shall give the Client notice in writing of any change to the Services";
 /** 100 characters to type. */
 const KEYS = `${TYPED}${" in good time".repeat(2)}`.slice(0, 100);
@@ -133,7 +135,7 @@ test.describe("a 300-page agreement, as Dana Okafor", () => {
     const id = await createTestDocument({
       title: `${PREFIX} Master services agreement`,
       matterNumber: CONTRACT.number,
-      content: longAgreement(PAGES) as TestDocContent,
+      content: longAgreement(PAGES, 1, { footnotes: FOOTNOTES }) as TestDocContent,
     });
     await page.addInitScript(watchTheEditor);
     await page.goto(`/docs/${id}`);
@@ -239,7 +241,7 @@ test.describe("a 300-page agreement, as Dana Okafor", () => {
       content: [{ type: "paragraph", content }],
     });
     const words = (value: string) => ({ type: "text", text: value });
-    const agreement = longAgreement(PAGES) as TestDocContent;
+    const agreement = longAgreement(PAGES, 1, { footnotes: FOOTNOTES }) as TestDocContent;
     const id = await createTestDocument({
       title: `${PREFIX} With headers`,
       matterNumber: CONTRACT.number,

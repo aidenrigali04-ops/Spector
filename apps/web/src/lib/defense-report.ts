@@ -11,15 +11,24 @@ import {
   type ChatEvent,
   type CheckResult,
   type CitationView,
-  type QuoteResult,
+  decideEvidence,
+  factVersion,
+  SUPPORT_ORDER,
+  type FactVersion,
   type SourceRef,
+  type SupportEvidence,
+  type SupportReason,
+  type SupportStatus,
 } from "@spector/core";
 
 /**
  * The Defense Report of one chat answer (PLAN §0): each statement with its source, the check run on it, its
- * status and any approval, and the AI used. Pure and browser-safe; the print page reads from here. A status is
- * never better than what was checked: a source nothing checked is Unverified, and a record quote found on its
- * page in code is Needs review until a support review passes it.
+ * status and any approval, and the AI used. Pure and browser-safe; the print page reads from here. Every status is
+ * decided by `decideSupport` (@spector/core), as on the chat card, and is never better than what was checked: a
+ * source nothing checked is Unverified, a record quote found on its page in code is Needs review until a support
+ * review passes it, and a fact is Verified only when it is unchanged since the question was asked. A fact that
+ * changed since, or whose version nothing proves, is Needs review and shows neither its current value nor its
+ * approval: the answer's own sentence stays, and nothing newer borrows its place.
  */
 
 export type DefenseStatus = "Verified" | "Needs review" | "Fails" | "Unverified";
@@ -60,6 +69,8 @@ export interface DefenseFact {
   approvedByName: string;
   /** ISO time. */
   createdAt: string;
+  /** ISO time of its last change; null when never changed. */
+  updatedAt: string | null;
 }
 
 export interface DefenseInput {
@@ -68,7 +79,8 @@ export interface DefenseInput {
   askedAt: string | null;
   /** The stored answer message's content. */
   content: unknown;
-  facts: readonly DefenseFact[];
+  /** The matter's facts; null when they couldn't be read (never taken as "deleted"). */
+  facts: readonly DefenseFact[] | null;
   /** The work log's rows for this answer (its purposes); null when they couldn't be read. */
   work: readonly { purpose: string }[] | null;
   /** The site's origin, for absolute links. */
@@ -82,6 +94,7 @@ const NO_AI_COPY = "No AI calls are recorded for this answer.";
 const AI_UNREAD_COPY = "Spector couldn't read this answer's AI calls. Open the report again to retry.";
 const UNFINISHED_NOTE = "Some checks had not finished when this answer was saved; those statements are Unverified.";
 const GENERAL_NOTE = "This answer is from general knowledge, not from the matter's record.";
+const FACTS_UNREAD_NOTE = "Spector couldn't read the matter's fact sheet, so its facts are Unverified. Open the report again to retry.";
 const TEXT_UNCHECKED_NOTE = "The citations written in this answer's text couldn't be found to check.";
 
 /** Calls that open a turn: they can start just before its question is saved. Any other call belongs to the turn it follows. */
@@ -121,52 +134,70 @@ export function storedAnswer(content: unknown): { answer: ChatAnswer; checks: Ch
   return { answer: parsed.data, checks, final: c.final === true };
 }
 
-const QUOTE: Record<QuoteResult, { status: DefenseStatus; reason: string }> = {
-  exact: { status: "Verified", reason: "The quote matches the document word for word." },
-  exact_with_alterations: {
-    status: "Verified",
-    reason: "The quote matches the document once its own brackets and ellipses are allowed for.",
-  },
-  mismatch: { status: "Fails", reason: "The quote's words differ from the document." },
-  not_found: { status: "Fails", reason: "The quote isn't in the document." },
+const STATUS: Record<SupportStatus, DefenseStatus> = {
+  fails: "Fails",
+  needs_review: "Needs review",
+  unverified: "Unverified",
+  verified: "Verified",
 };
 
-/** A case citation's status, from its checked badge. */
-function citationStatus(c: CitationView | null): { status: DefenseStatus; reason: string } {
-  const word = c ? citationStatusWord(c) : null;
-  switch (word) {
-    case "Verified":
-      return { status: "Verified", reason: "The case was found and its checks passed." };
-    case "Needs review":
-      return { status: "Needs review", reason: "The case was found; a check needs a lawyer's look." };
-    case "Not found":
-      return { status: "Fails", reason: "The case couldn't be found." };
-    case "Mismatch":
-      return { status: "Fails", reason: "The case was found but doesn't match what the answer says of it." };
-    default:
-      return { status: "Unverified", reason: "The case couldn't be checked." };
-  }
+/** A statement's status and reason in words, from its source's evidence decided by `decideSupport`. */
+function decided(evidence: SupportEvidence, words: (reason: SupportReason) => string): { status: DefenseStatus; reason: string } {
+  const d = decideEvidence(evidence);
+  return { status: STATUS[d.status], reason: words(d.reasons[0]!) };
+}
+
+const QUOTE_WORDS: Partial<Record<SupportReason, string>> = {
+  quote_matches: "The quote matches the document word for word.",
+  quote_mismatch: "The quote's words differ from the document.",
+  quote_not_found: "The quote isn't in the document.",
+  check_unavailable: "The quote couldn't be checked.",
+  check_unfinished: "The quote's check didn't finish.",
+  check_pending: "The quote is still being checked.",
+};
+
+const CASE_WORDS: Partial<Record<SupportReason, string>> = {
+  case_verified: "The case was found and its checks passed.",
+  case_flagged: "The case was found; a check needs a lawyer's look.",
+  case_not_found: "The case couldn't be found.",
+  case_mismatch: "The case was found but doesn't match what the answer says of it.",
+  check_unavailable: "The case couldn't be checked.",
+  check_unfinished: "The case's check didn't finish.",
+  check_pending: "The case is still being checked.",
+};
+
+const FACT_WORDS: Partial<Record<SupportReason, string>> = {
+  fact_current: "On the matter's fact sheet, approved by a member, unchanged since this answer.",
+  source_changed: "This fact has changed since this answer, so its current value and approval aren't shown. Check the fact sheet before relying on it.",
+  version_unproven: "Nothing shows which version of this fact the answer used, so its current value and approval aren't shown.",
+  source_missing: "The fact is no longer on the matter's fact sheet.",
+  source_unread: "Spector couldn't read the matter's fact sheet to check this fact.",
+};
+
+const words = (table: Partial<Record<SupportReason, string>>) => (r: SupportReason) => table[r] ?? "It couldn't be checked.";
+
+/** A case citation's status, from its checked badge (null when it has none). */
+function citationStatus(c: CitationView | null, final = true): { status: DefenseStatus; reason: string } {
+  return decided({ kind: "case", word: c ? citationStatusWord(c) : null, final }, words(CASE_WORDS));
 }
 
 const RECORD_PLACED = "The quote is on this page word for word, found in code.";
 
 /** A placed record quote's status from its support review. Without one it stays Needs review, never better. */
 function recordSupport(support: CheckResult | null | undefined, final: boolean): { status: DefenseStatus; reason: string } {
-  if (!support) {
-    const pending = support === undefined && !final;
-    return { status: "Needs review", reason: `${RECORD_PLACED} ${pending ? "Its support is still being checked." : "Whether it supports the point hasn't been checked."}` };
-  }
-  switch (support.outcome) {
-    case "pass":
-      return { status: "Verified", reason: `${RECORD_PLACED} ${support.reason}` };
-    case "fail":
-      return { status: "Fails", reason: support.reason };
-    case "warn":
-    case "uncertain":
-      return { status: "Needs review", reason: support.reason };
-    default:
-      return { status: "Needs review", reason: `${RECORD_PLACED} Whether it supports the point hasn't been checked.` };
-  }
+  return decided({ kind: "record", placed: true, support }, (r) => {
+    switch (r) {
+      case "support_passed":
+        return `${RECORD_PLACED} ${support!.reason}`;
+      case "support_failed":
+      case "support_unclear":
+        return support!.reason;
+      case "check_unavailable":
+        return `${RECORD_PLACED} Its support couldn't be checked.`;
+      default:
+        return `${RECORD_PLACED} ${support === undefined && !final ? "Its support is still being checked." : "Whether it supports the point hasn't been checked."}`;
+    }
+  });
 }
 
 const UNCHECKED = (reason: string) => ({ status: "Unverified" as const, reason });
@@ -175,7 +206,8 @@ function sourceRow(
   source: SourceRef,
   check: Extract<CheckEvent, { type: "source" }> | undefined,
   final: boolean,
-  facts: ReadonlyMap<string, DefenseFact>,
+  facts: ReadonlyMap<string, DefenseFact> | null,
+  askedAt: string | null,
   origin: string,
 ): Pick<DefenseStatement, "source" | "status" | "reason" | "approval"> {
   const none = { source: null, approval: null };
@@ -189,22 +221,29 @@ function sourceRow(
       };
     case "document": {
       const src = { label: "The chat's document", quote: source.quote, href: null };
-      if (!check) return { source: src, approval: null, ...UNCHECKED(final ? "The quote's check didn't finish." : "The quote is still being checked.") };
-      return { source: src, approval: null, ...(check.quote ? QUOTE[check.quote] : UNCHECKED("The quote couldn't be checked.")) };
+      const said = (r: SupportReason) =>
+        r === "quote_matches" && check?.quote === "exact_with_alterations"
+          ? "The quote matches the document once its own brackets and ellipses are allowed for."
+          : words(QUOTE_WORDS)(r);
+      return { source: src, approval: null, ...decided({ kind: "quote", result: check ? check.quote : undefined, final }, said) };
     }
     case "case": {
       const src = { label: source.citation, quote: source.quote, href: null };
-      if (!check) return { source: src, approval: null, ...UNCHECKED(final ? "The case's check didn't finish." : "The case is still being checked.") };
+      if (!check) return { source: src, approval: null, ...decided({ kind: "case", word: undefined, final }, words(CASE_WORDS)) };
       return { source: src, approval: null, ...citationStatus(check.citation) };
     }
     case "fact": {
-      const fact = facts.get(source.factId);
-      if (!fact) return { ...none, ...UNCHECKED("The fact is no longer on the matter's fact sheet.") };
+      const fact = facts?.get(source.factId);
+      const version: FactVersion = facts === null ? "unread" : factVersion(fact, askedAt);
+      const row = decided({ kind: "fact", version }, words(FACT_WORDS));
+      // Only the version the answer stood on is shown: never a newer value or approval beside the old sentence.
+      if (version !== "current" || !fact) {
+        return { source: fact ? { label: "The matter's fact sheet", quote: null, href: null } : null, approval: null, ...row };
+      }
       return {
         source: { label: `Fact sheet: ${fact.label}`, quote: fact.value, href: null },
-        status: "Verified",
-        reason: "On the matter's fact sheet, approved by a member.",
         approval: `Approved by ${fact.approvedByName || "a member"} on ${fact.createdAt.slice(0, 10)}`,
+        ...row,
       };
     }
     case "check":
@@ -216,12 +255,15 @@ function sourceRow(
   }
 }
 
-const RANK: Record<DefenseStatus, number> = { Verified: 0, "Needs review": 1, Unverified: 2, Fails: 3 };
+const DEFENSE_ORDER: readonly DefenseStatus[] = SUPPORT_ORDER.map((s) => STATUS[s]);
 
-/** The bottom line stands on its reasons: it is as strong as the weakest of them, and Unverified with none. */
+/**
+ * The bottom line stands on its reasons: it takes the first status any of them has in the fixed order (Fails, Needs
+ * review, Unverified, Verified), and Unverified with none.
+ */
 function bottomLineStatus(why: readonly DefenseStatement[]): DefenseStatus {
   if (why.length === 0) return "Unverified";
-  return why.reduce<DefenseStatus>((worst, s) => (RANK[s.status] > RANK[worst] ? s.status : worst), "Verified");
+  return DEFENSE_ORDER.find((s) => why.some((w) => w.status === s))!;
 }
 
 function mentionRows(checks: readonly CheckEvent[]): DefenseStatement[] {
@@ -266,14 +308,15 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
     return { ...head, statements: [text, ...mentionRows(checks)], nextStep: null, notes };
   }
 
-  const facts = new Map(input.facts.map((f) => [f.id, f]));
+  const facts = input.facts === null ? null : new Map(input.facts.map((f) => [f.id, f]));
+  if (facts === null && [...answer.why, ...answer.missing].some((it) => it.source.kind === "fact")) notes.push(FACTS_UNREAD_NOTE);
   const sourceCheck = (item: "why" | "missing", index: number) =>
     checks.find((e): e is Extract<CheckEvent, { type: "source" }> => e.type === "source" && e.item === item && e.index === index);
   const rows = (items: Answer["why"] | Answer["missing"], item: "why" | "missing"): DefenseStatement[] =>
     items.map((it, i) => ({
       section: item === "why" ? "Why" : "What may be missing",
       text: "point" in it ? it.point : it.flag,
-      ...sourceRow(it.source, sourceCheck(item, i), final, facts, input.origin),
+      ...sourceRow(it.source, sourceCheck(item, i), final, facts, input.askedAt, input.origin),
     }));
   const why = rows(answer.why, "why");
   const missing = rows(answer.missing, "missing");

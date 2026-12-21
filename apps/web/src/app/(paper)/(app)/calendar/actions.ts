@@ -7,6 +7,7 @@ import {
   isCalendarDate,
   isCalendarId,
   MAX_GUEST_NOTE,
+  parseCalendarPrefs,
   parseEventInput,
   parseWorkingHours,
   PRIVATE_DEADLINE,
@@ -19,14 +20,18 @@ import {
   type TriggerMove,
   type CalendarColor,
   type CalendarId,
+  type CalendarPrefsField,
   type EventInput,
   type DayOf,
   type EventInputField,
   type GuestResponse,
   type WorkingHoursField,
+  ICS_MAX_LENGTH,
 } from "@spector/core";
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { importCalendarFile, type ImportResult } from "@/server/calendar/ics";
+import { calendarPrefsOn } from "@/server/calendar/preferences";
 import { busyOccurrences, instantsOf } from "@/server/calendar/series";
 import {
   COPIED_COLUMNS,
@@ -52,10 +57,11 @@ import {
 } from "@/server/calendar/series-edit";
 import { listCalendars, memberHours } from "@/server/calendar/week";
 import type { Queryable } from "@spector/db";
-import { type DbError, tryAsViewer } from "@/server/sql";
+import { type DbError, rows, tryAsViewer } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 
 export type { EventUndo, Scope } from "@/server/calendar/series-edit";
+export type { ImportResult } from "@/server/calendar/ics";
 
 /*
  * The calendar list: which calendars a person shows, in what colour, and the matters they add. Each person's own
@@ -171,6 +177,8 @@ export type EventResult = { ok: true; undo?: EventUndo } | EventFailure;
 type EventFailure = { ok: false; message: string; field?: EventInputField };
 
 const EVENT_FAILED = "Couldn't save the event. Try again.";
+/** Someone else changed the same occurrence of a series in the same moment, and theirs landed first. */
+const JUST_CHANGED = "This event just changed. Reload to see it.";
 const NOT_FOUND = "That event can't be found.";
 const EVENT_ID = z.uuid();
 const RESTORE_DAYS = 30;
@@ -403,12 +411,36 @@ export async function saveWorkingHours(raw: unknown): Promise<HoursResult> {
   return { ok: true };
 }
 
+export type PrefsResult = { ok: true } | { ok: false; message: string; field?: CalendarPrefsField };
+
+/** Saves the signed-in person's calendar settings: week start, clock, their own zone and a second one. */
+export async function saveCalendarPrefs(raw: unknown): Promise<PrefsResult> {
+  const parsed = parseCalendarPrefs(raw);
+  if (!parsed.ok) return parsed;
+  const p = parsed.value;
+  const { error } = await tryAsViewer((q, viewer) =>
+    q.query(
+      `insert into public.calendar_preferences (workspace_id, week_start, clock, time_zone, second_time_zone)
+       values ($1, $2, $3, $4, $5)
+       on conflict (workspace_id, user_id) do update
+         set week_start = excluded.week_start, clock = excluded.clock, time_zone = excluded.time_zone, second_time_zone = excluded.second_time_zone`,
+      [viewer.firm.id, p.weekStart, p.clock, p.timeZone, p.secondTimeZone],
+    ),
+  );
+  if (error) {
+    console.error("[spector] Couldn't save calendar settings", error);
+    return { ok: false, message: "Couldn't save your settings. Try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
 /** A person as Find a time lays them out: their hours, and when they're busy that day. Never what they're doing, only whether they're out of office. */
 export interface FindTimePerson extends DayOf {
   id: string;
 }
 
-/** A row of member_busy: one busy event, or a series once with its rule, its exceptions' keys and the person's answers. */
+/** A row of member_busy: one busy event, or a series once with its rule, its exceptions' keys and whether the person attends. */
 type MemberBusyRow = {
   member_id: string;
   starts_at: string | Date;
@@ -420,12 +452,36 @@ type MemberBusyRow = {
   time_zone: string;
   recurrence: string | null;
   skips: string[];
-  answer: string | null;
-  answers: Record<string, string> | null;
+  attends: boolean;
+  attending: Record<string, boolean> | null;
 };
 
 /** The most people Find a time lays side by side. */
 const FIND_TIME_MAX = 20;
+
+
+// ───────────────────────────── import (M2, Slice 5d) ─────────────────────────────
+
+const ImportBody = z.object({ text: z.string().max(ICS_MAX_LENGTH), matterId: z.uuid().nullable() });
+
+/**
+ * Imports a calendar file (.ics) onto the person's own calendar, or a matter's: the server reads the file again
+ * rather than trusting what the browser previewed. Times without a zone are on the person's clock.
+ */
+export async function importEvents(raw: unknown): Promise<ImportResult> {
+  const body = ImportBody.safeParse(raw);
+  if (!body.success) return { ok: false, field: "file", message: "The file is too large to read. Export a shorter range and try again." };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const prefs = await calendarPrefsOn(q, viewer);
+    return importCalendarFile(q, viewer, body.data.text, body.data.matterId, prefs.timeZone);
+  });
+  if (error) {
+    console.error("[spector] Couldn't import a calendar file", error);
+    return { ok: false, message: "Couldn't import the file. Try again." };
+  }
+  if (data.ok && data.imported) refresh();
+  return data;
+}
 
 /**
  * Each firm member's working hours and busy times on a day (the firm's day, midnight to midnight), in the order
@@ -447,20 +503,22 @@ export async function findTime(
   const ids = [...new Set(members)];
   if (ids.length > FIND_TIME_MAX) return { ok: false, message: `Find a time for up to ${FIND_TIME_MAX} people at once.` };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
-    const range = rangeFor([day], viewer.firm.timezone);
+    // The day is the person's, on the zone their calendar draws in.
+    const { timeZone } = await calendarPrefsOn(q, viewer);
+    const range = rangeFor([day], timeZone);
     const [hours, busy] = await Promise.all([
       memberHours(q, viewer.firm.id, ids),
       q.query<MemberBusyRow>("select * from public.member_busy($1, $2::uuid[], $3, $4, $5, $6)", [viewer.firm.id, ids, range.from, range.to, except ?? null, exceptAt ?? null]),
     ]);
     // A series comes once; its occurrences on the day are worked out here, by each person's answers.
-    const span = { ...range, timeZone: viewer.firm.timezone };
+    const span = { ...range, timeZone };
     return hours.map(({ id, name, ...h }) => ({
       id,
       name,
       hours: h,
       busy: busy.rows
         .filter((b) => b.member_id === id)
-        .flatMap((b) => busyOccurrences(b, span).map((o) => ({ ...instantsOf(o, viewer.firm.timezone), away: b.away })))
+        .flatMap((b) => busyOccurrences(b, span).map((o) => ({ ...instantsOf(o, timeZone), away: b.away })))
         .filter((b) => b.from < range.to && b.to > range.from)
         .sort((a, b) => a.from.localeCompare(b.from)),
     }));
@@ -552,6 +610,52 @@ export async function markDeadlineDone(id: string, done: boolean): Promise<Event
     "mark a deadline done",
     { only: "deadline" },
   );
+}
+
+// ───────────────────────────── confirming a deadline (M2, Slice 7a) ─────────────────────────────
+
+export type ConfirmResult =
+  | { ok: true; verdict: "confirmed" | "disagree" }
+  | { ok: false; message: string; field?: "date" | "basis"; stale?: boolean };
+
+const ConfirmBody = z.object({
+  id: z.uuid(),
+  hash: z.string().regex(/^[0-9a-f]{32}$/),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  basis: z.string().max(1000),
+});
+
+/**
+ * An attorney's independent check of a critical deadline: the date they counted and what it rests on, against the
+ * inputs their screen showed (`hash`). The database decides who may and records it; a different date is a
+ * disagreement, which tells the responsible and backup attorneys and the matter's lead.
+ */
+export async function confirmDeadline(raw: unknown): Promise<ConfirmResult> {
+  const body = ConfirmBody.safeParse(raw);
+  if (!body.success) {
+    const field = body.error.issues[0]?.path[0];
+    if (field === "date") return { ok: false, field: "date", message: "Enter the date you counted." };
+    if (field === "basis") return { ok: false, field: "basis", message: "Keep the basis to 1,000 characters." };
+    return { ok: false, message: DEADLINE_NOT_FOUND };
+  }
+  const { id, hash, date, basis } = body.data;
+  if (!basis.trim()) return { ok: false, field: "basis", message: "Say what the date rests on." };
+  const { data, error } = await tryAsViewer((q) =>
+    rows<{ verdict: "confirmed" | "disagree" }>(q, "select public.confirm_deadline($1, $2, $3::date, $4) as verdict", [id, hash, date, basis]),
+  );
+  if (error) return confirmFailed(error);
+  refresh();
+  return { ok: true, verdict: data[0]!.verdict };
+}
+
+function confirmFailed(error: DbError): ConfirmResult {
+  // The database's own sentences say who may confirm and why not.
+  if (error.code === "42501") return { ok: false, message: error.message };
+  if (error.code === "55000") return { ok: false, message: error.message, stale: true };
+  if (error.code === "P0002") return { ok: false, message: DEADLINE_NOT_FOUND };
+  if (error.code === "23514") return { ok: false, message: error.message };
+  console.error("[spector] Couldn't confirm a deadline", error);
+  return { ok: false, message: "Couldn't confirm the date. Try again." };
 }
 
 /**
@@ -923,6 +1027,15 @@ async function answerAgain(id: string, response: GuestResponse, note: string, oc
       [id, viewer.firm.id, response, note.trim().slice(0, MAX_GUEST_NOTE), viewer.id],
     );
     if (r.rows.length === 0) return NOT_INVITED;
+    // The organizer is told once: by the answer to the series, or when that goes back to unanswered (which tells no one)
+    // by the first single answer put back. The rest go back quietly.
+    let told = response !== "needs_action";
+    let quiet = false;
+    const hush = async () => {
+      if (!told || quiet) return;
+      await q.query("select set_config('spector.quiet_answers', 'on', true)");
+      quiet = true;
+    };
     for (const o of occurrences.slice(0, 500)) {
       if (!o || typeof o !== "object") continue;
       const { at, response: was, note: wasNote } = o as Record<string, unknown>;
@@ -930,6 +1043,7 @@ async function answerAgain(id: string, response: GuestResponse, note: string, oc
       const t = await findOccurrence(q, viewer.firm.id, id, at);
       if (!t || t === "single") continue;
       const text = typeof wasNote === "string" ? wasNote.trim().slice(0, MAX_GUEST_NOTE) || null : null;
+      await hush();
       if (t.exception) {
         await q.query("update public.event_guests set response = $3, note = $4 where event_id = $1 and user_id = $2", [t.exception.id, viewer.id, was, text]);
       } else if (was !== "needs_action") {
@@ -939,6 +1053,7 @@ async function answerAgain(id: string, response: GuestResponse, note: string, oc
           [t.series.id, viewer.firm.id, t.key, viewer.id, was, text],
         );
       }
+      if (was !== "needs_action") told = true;
     }
     return null;
   });
@@ -1029,6 +1144,8 @@ function refused(error: DbError, what: string): EventFailure {
       ? { ok: false, field: "clientId", message: "That client can't be found." }
       : { ok: false, field: "matterId", message: "That matter can't be found." };
   }
+  // Two changes to one occurrence at once: the second finds the first's exception already standing for it.
+  if (error.code === "23505" && error.constraint === "events_series_occurrence_key") return { ok: false, message: JUST_CHANGED };
   if (error.code === "23514" && error.constraint === "events_private_deadline") return { ok: false, field: "visibility", message: PRIVATE_DEADLINE };
   if (error.code === "23514" && !error.constraint) return { ok: false, message: error.message };
   console.error(`[spector] Couldn't ${what}`, error);

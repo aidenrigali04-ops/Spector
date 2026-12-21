@@ -154,6 +154,16 @@ describe("quick create", () => {
     expect(props.onSaved).toHaveBeenCalledWith("new-1", "meeting");
   });
 
+  it("takes a description, as Google's does, and hands it to More options", async () => {
+    const props = quick();
+    type(title(), "Board prep");
+    type(document.querySelector<HTMLInputElement>("[aria-label='Description']")!, "Bring the exhibit list");
+    act(() => button("More options").click());
+    expect(props.onMore).toHaveBeenCalledWith(expect.objectContaining({ description: "Bring the exhibit list" }));
+    await act(async () => button("Save").click());
+    expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ title: "Board prep", description: "Bring the exhibit list" }));
+  });
+
   it("saves a deadline when Deadline is picked, and saves on Enter", async () => {
     const props = quick();
     act(() => {

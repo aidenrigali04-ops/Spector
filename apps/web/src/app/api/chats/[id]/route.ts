@@ -19,6 +19,7 @@ const ChatChangeBody = z.union([
 const RENAME_BLANK_COPY = "Give the chat a name.";
 const MATTER_REFUSED_COPY = "This chat can't be added to that matter.";
 const MATTER_FIXED_COPY = "This chat is already on a matter.";
+const CLIENT_CHAT_FIXED_COPY = "A client's chat can't be moved to a matter yet.";
 
 async function context(ctx: { params: Promise<{ id: string }> }) {
   await connection();
@@ -36,7 +37,7 @@ async function context(ctx: { params: Promise<{ id: string }> }) {
  * Changes a chat from its menu: `{ title }` renames it, `{ matterId }` files it (the owner's, unfiled, on a matter
  * they can read); `{ pinned }` and `{ archived }` change the member's own list, for a chat shared with them too.
  * 204 done; 400 unreadable or a blank title; 404 for a chat the member can't change (the same for an unknown one);
- * 409 a chat already on a matter.
+ * 409 a chat already on a matter, or a client's chat (not filed until filing knows about clients).
  */
 export async function PATCH(request: Request, ctx: RouteContext<"/api/chats/[id]">): Promise<Response> {
   const c = await context(ctx);
@@ -53,6 +54,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/chats/[id]
     if ("matterId" in change) {
       const r = await fileConversation(c.db, c.member, c.id, change.matterId);
       if (r === "filed") return error(409, MATTER_FIXED_COPY);
+      if (r === "client_chat") return error(409, CLIENT_CHAT_FIXED_COPY);
       if (r === "not_allowed") return error(404, MATTER_REFUSED_COPY);
       return r === "ok" ? new Response(null, { status: 204 }) : error(404, CHAT_NOT_FOUND_COPY);
     }

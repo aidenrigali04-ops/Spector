@@ -86,6 +86,10 @@ const DEADLINE: WeekEvent = {
     triggerDate: "2026-11-26",
     countDays: 21,
     done: null,
+    critical: false,
+    jurisdiction: null,
+    triggerSource: null,
+    review: null,
   },
 };
 
@@ -270,6 +274,21 @@ describe("EventCard", () => {
   });
 });
 
+describe("EventCard, Duplicate", () => {
+  const duplicate = (dialog: HTMLElement) => dialog.querySelector<HTMLButtonElement>("[aria-label='Duplicate event']");
+
+  it("copies any event the person can read, theirs or not, but never a deadline", async () => {
+    const onDuplicate = vi.fn();
+    const { card } = await openCard(event(HEARING), { onDuplicate });
+    await act(async () => duplicate(card()!)!.click());
+    expect(onDuplicate).toHaveBeenCalledWith(HEARING);
+    act(() => root?.unmount());
+    host.remove();
+    const again = await openCard(event(DEADLINE), { onDuplicate, today: "2026-12-14" });
+    expect(again.card()!.querySelector("[aria-label^='Duplicate']")).toBeNull();
+  });
+});
+
 describe("EventCard, for a deadline", () => {
   const text = (el: Element) => el.textContent!.replace(/\s+/g, " ");
   const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
@@ -443,5 +462,128 @@ describe("EventCard, with guests", () => {
     await act(async () => type(noteBox()!, ""));
     await act(async () => button("Save note")!.click());
     expect(onRespond).toHaveBeenCalledWith(mine, "no", "");
+  });
+});
+
+describe("EventCard, a critical deadline (7a)", () => {
+  const text = (el: Element) => el.textContent!.replace(/\s+/g, " ");
+  const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name);
+  const fill = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const inputs = {
+    triggerEvent: "Motion served",
+    triggerDate: "2026-11-26",
+    triggerSource: "Affidavit of service, Dkt. 12",
+    jurisdiction: "N.Y. Sup. Ct.",
+    rule: "CPLR 2214(b)",
+    countDays: 21,
+    due: "2026-12-17",
+  };
+  type Review = NonNullable<NonNullable<WeekEvent["deadline"]>["review"]>;
+  const critical = (review: Partial<Review> = {}): WeekEvent => ({
+    ...DEADLINE,
+    deadline: {
+      ...DEADLINE.deadline!,
+      critical: true,
+      jurisdiction: "N.Y. Sup. Ct.",
+      triggerSource: "Affidavit of service, Dkt. 12",
+      review: {
+        state: "pending",
+        hash: "0123456789abcdef0123456789abcdef",
+        inputs,
+        preparedBy: { id: DANA, name: "Dana Okafor" },
+        confirmed: null,
+        disagreed: null,
+        confirmers: 3,
+        mayConfirm: true,
+        ...review,
+      },
+    },
+  });
+
+  it("is pending verification, says how it was counted and what it comes from", async () => {
+    const { card } = await openCard(event(critical({ mayConfirm: false })), { today: "2026-12-14", viewerId: SAM });
+    const panel = card()!.querySelector("[data-review='pending']")!;
+    expect(text(panel)).toContain("Pending verification");
+    expect(text(panel)).toContain("Not yet confirmed by a second attorney.");
+    expect(text(panel)).toContain("Calendar days.");
+    expect(text(panel)).toContain("Court holidays aren't counted in: check them.");
+    expect(text(card()!)).toContain("From Affidavit of service, Dkt. 12");
+    expect(text(card()!)).toContain("CPLR 2214(b), N.Y. Sup. Ct.");
+    // Sam may not confirm it here (not an attorney, say): no form.
+    expect(button("Confirm date")).toBeUndefined();
+  });
+
+  it("tells whoever prepared it that someone else confirms it", async () => {
+    const { card } = await openCard(event(critical({ mayConfirm: false })), { today: "2026-12-14", viewerId: DANA });
+    expect(text(card()!)).toContain("You prepared it, so another attorney confirms it.");
+    expect(button("Confirm date")).toBeUndefined();
+  });
+
+  it("takes the date the attorney counted and its basis, never showing the date it checks against in the form", async () => {
+    const onConfirm = vi.fn().mockResolvedValue({ ok: true, verdict: "confirmed" });
+    const { card } = await openCard(event(critical()), { today: "2026-12-14", viewerId: SAM, onConfirm });
+    await act(async () => button("Confirm date")!.click());
+    const form = card()!.querySelector("form")!;
+    const date = form.querySelector<HTMLInputElement>("input[type='date']")!;
+    expect(date.value).toBe("");
+    await act(async () => form.requestSubmit());
+    expect(text(form)).toContain("Enter the date you counted.");
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fill(date, "2026-12-17");
+      fill(form.querySelector("textarea")!, "21 days from the affidavit; a Thursday.");
+    });
+    await act(async () => form.requestSubmit());
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: "e3" }), { date: "2026-12-17", basis: "21 days from the affidavit; a Thursday." });
+    expect(card()!.querySelector("form")).toBeNull();
+  });
+
+  it("says why the database refused", async () => {
+    const onConfirm = vi.fn().mockResolvedValue({ ok: false, message: "The deadline changed since it was opened. Look at it again.", stale: true });
+    const { card } = await openCard(event(critical()), { today: "2026-12-14", viewerId: SAM, onConfirm });
+    await act(async () => button("Confirm date")!.click());
+    const form = card()!.querySelector("form")!;
+    await act(async () => {
+      fill(form.querySelector<HTMLInputElement>("input[type='date']")!, "2026-12-17");
+      fill(form.querySelector("textarea")!, "Counted again.");
+    });
+    await act(async () => form.requestSubmit());
+    expect(form.querySelector("[role='alert']")!.textContent).toBe("The deadline changed since it was opened. Look at it again.");
+  });
+
+  it("shows a disagreement, both dates once its inputs change, and a confirmation without the form", async () => {
+    const { card } = await openCard(event(critical({ state: "disagree", disagreed: { date: "2026-12-21", by: { id: SAM, name: "Sam Reyes" }, at: "2026-12-14T15:00:00Z", basis: "Mail" } })), {
+      today: "2026-12-14",
+    });
+    expect(text(card()!.querySelector("[data-review='disagree']")!)).toContain("Dates disagree: Sam Reyes counted Dec 21, 2026.");
+    act(() => root?.unmount());
+    host.remove();
+
+    const moved = await openCard(
+      event(
+        critical({
+          inputs: { ...inputs, triggerDate: "2026-11-30", due: "2026-12-21" },
+          confirmed: { date: "2026-12-17", by: { id: SAM, name: "Sam Reyes" }, at: "2026-12-10T15:00:00Z", basis: "21 days", inputs },
+        }),
+      ),
+      { today: "2026-12-14" },
+    );
+    expect(text(moved.card()!)).toContain("Confirmed Dec 17, 2026 by Sam Reyes. Now Dec 21, 2026 (trigger moved): not yet confirmed.");
+    act(() => root?.unmount());
+    host.remove();
+
+    const done = await openCard(
+      event(critical({ state: "confirmed", confirmed: { date: "2026-12-17", by: { id: SAM, name: "Sam Reyes" }, at: "2026-12-10T15:00:00Z", basis: "21 days", inputs } })),
+      { today: "2026-12-14", viewerId: SAM },
+    );
+    const panel = done.card()!.querySelector("[data-review='confirmed']")!;
+    expect(text(panel)).toContain("Confirmed by Sam Reyes.");
+    expect(text(panel)).not.toContain("Calendar days.");
+    expect(button("Confirm date")).toBeUndefined();
   });
 });

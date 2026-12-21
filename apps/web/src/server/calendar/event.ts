@@ -1,9 +1,9 @@
 import "server-only";
-import { occurrenceAt, type EventKind, type EventVisibility, type GuestResponse } from "@spector/core";
+import { occurrenceAt, occurrences, type EventKind, type EventVisibility, type GuestResponse } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
-import { exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf } from "./series";
-import { DEADLINE_COLUMNS, type DeadlineColumns, type DeadlineInfo, deadlineOf, type Guest, guestsOf, mayChange, type Named } from "./week";
+import { changesAround, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf, singleChangeKeys, type SingleChanges } from "./series";
+import { DEADLINE_COLUMNS, type DeadlineColumns, type DeadlineInfo, deadlineOf, type Guest, guestsOf, mayChange, type Named, splitDeadline } from "./week";
 
 /*
  * One event as the editor reads it (M2, Slice 2): every field, the names of its client, matter and organizer, and
@@ -51,6 +51,8 @@ export interface EditableEvent {
   repeat: string | null;
   /** Whether it's the series' first occurrence, where "this and following" is every one. */
   firstOccurrence: boolean;
+  /** For an occurrence the person may change: whether others in its series were changed on their own, before it and after. */
+  singleChanges?: SingleChanges;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -91,7 +93,9 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
             coalesce(nullif(p.display_name, ''), p.email, 'Former member') as "organizerName",
             ${DEADLINE_COLUMNS},
             (select coalesce(json_object_agg(x.id, coalesce(nullif(x.display_name, ''), x.email, 'Former member')), '{}'::json)
-             from public.profiles x where x.id in (e.responsible_id, e.backup_id, e.done_by)) as "deadlineNames",
+             from public.profiles x
+             where x.id in (e.responsible_id, e.backup_id, e.done_by, e.prepared_by)
+               or x.id in (select r.reviewer_id from public.deadline_reviews r where r.event_id = e.id)) as "deadlineNames",
             e.recurrence, e.series_id as "seriesId", e.occurrence, sp.recurrence as "seriesRule", ${SERIES_FIRST}
      from public.events e
      left join public.clients c on c.id = e.client_id
@@ -103,7 +107,8 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
   );
   if (!r) return null;
   let guests = (await guestsOf(q, [id])).get(id) ?? [];
-  const { clientId, clientName, matterId, matterName, organizerId, organizerName, deadlineNames, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, recurrence, seriesRule, seriesFirst, ...event } = r;
+  const [columns, { clientId, clientName, matterId, matterName, organizerId, organizerName, deadlineNames, recurrence, seriesRule, seriesFirst, ...event }] = splitDeadline(r);
+  const { responsibleId, backupId } = columns;
   let series: Pick<EditableEvent, "seriesId" | "occurrence" | "repeat" | "firstOccurrence"> = {
     seriesId: event.seriesId,
     occurrence: event.occurrence,
@@ -113,7 +118,8 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
   if (recurrence !== null) {
     const s = seriesOf({ ...event, recurrence });
     const first = firstKey(event);
-    const key = at ?? first;
+    // Opened without a key, a series opens on its first occurrence that isn't in the trash.
+    const key = at ?? (s && first ? await firstLiveKey(q, s, id, first) : null);
     if (!s || !key || key.length > KEY_MAX) return null;
     if ((await exceptionKeys(q, firmId, [id])).get(id)?.has(key)) {
       const changed = await row<{ id: string }>(q, "select id from public.events where series_id = $1 and occurrence = $2 and deleted_at is null", [id, key]);
@@ -125,17 +131,32 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
     guests = guestsAt(guests, (await occurrenceAnswers(q, [id])).get(id), key);
     series = { seriesId: id, occurrence: key, repeat: recurrence, firstOccurrence: key === first };
   }
+  const canEdit = mayChange(viewerId, { kind: event.kind, organizerId, responsibleId, backupId });
+  const changes =
+    canEdit && series.seriesId && series.occurrence ? changesAround((await singleChangeKeys(q, firmId, [series.seriesId])).get(series.seriesId), series.occurrence) : null;
   return {
     ...event,
     ...series,
+    ...(changes ? { singleChanges: changes } : {}),
     client: clientId ? { id: clientId, name: clientName ?? "Client" } : null,
     matter: matterId ? { id: matterId, name: matterName ?? "Matter" } : null,
     organizer: { id: organizerId, name: organizerName },
-    deadline: deadlineOf(event.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, (id) => deadlineNames[id] ?? "Former member"),
+    deadline: deadlineOf(event.kind, columns, (id) => deadlineNames[id] ?? "Former member"),
     guests,
     myResponse: guests.find((g) => g.id === viewerId)?.response ?? null,
-    canEdit: mayChange(viewerId, { kind: event.kind, organizerId, responsibleId, backupId }),
+    canEdit,
   };
+}
+
+/** A series' first occurrence not deleted on its own, within ten years of its start; null when there's none. */
+async function firstLiveKey(q: Queryable, s: NonNullable<ReturnType<typeof seriesOf>>, seriesId: string, first: string): Promise<string | null> {
+  const gone = new Set(
+    (await rows<{ occurrence: string }>(q, "select occurrence from public.events where series_id = $1 and deleted_at is not null", [seriesId])).map((r) => r.occurrence),
+  );
+  if (!gone.has(first)) return first;
+  const from = s.allDay ? `${first}T00:00:00.000Z` : first;
+  const to = new Date(Date.parse(from) + 3_660 * 86_400_000).toISOString();
+  return occurrences(s, { from, to, timeZone: s.timeZone }, gone).find((o) => o.key >= first)?.key ?? null;
 }
 
 /** The event the editor opens, for the signed-in person: a series' occurrence at `at`, its key. */

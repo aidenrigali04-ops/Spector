@@ -1,13 +1,14 @@
 "use client";
 
-import { addDays, clockLabel, longDay, timeRange, wallMinutes, type CalendarColor, type CalendarId } from "@spector/core";
-import { Check, Lock } from "lucide-react";
+import { addDays, clockLabel, longDay, REVIEW_LABEL, timeRange, wallMinutes, type CalendarColor, type CalendarId, type Clock } from "@spector/core";
+import { Check, CircleAlert, Lock, ShieldQuestion } from "lucide-react";
 import type { CSSProperties, PointerEvent } from "react";
 import { Checkbox } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { BusyBlock, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { nextDay, type DayEntry } from "./entries";
 import { calendarColor, KIND } from "./kinds";
+import { useCalendarPrefs } from "./prefs";
 import { eventKey } from "./occurrence";
 
 /*
@@ -34,30 +35,41 @@ export function standing(event: WeekEvent) {
   const done = Boolean(event.deadline?.done);
   const declined = event.myResponse === "no";
   const unanswered = event.myResponse === "needs_action";
+  // A critical deadline not yet confirmed (Slice 7a) says so wherever it's drawn.
+  const review = event.deadline?.review;
+  const unverified = review && !done && review.state !== "confirmed" ? review.state : null;
   return {
     done,
     declined,
     unanswered,
+    unverified,
     Icon: done ? Check : KIND[event.kind].icon,
     /** For a screen reader, after the title and the time. */
-    said: `${event.visibility === "private" ? ", private" : ""}${done ? ", done" : ""}${declined ? ", declined" : unanswered ? ", not answered" : ""}`,
+    said: `${event.visibility === "private" ? ", private" : ""}${done ? ", done" : ""}${declined ? ", declined" : unanswered ? ", not answered" : ""}${unverified ? `, ${REVIEW_LABEL[unverified].toLowerCase()}` : ""}`,
     data: {
       "data-event-id": event.id,
       "data-event-key": eventKey(event),
       "data-done": done || undefined,
       "data-declined": declined || undefined,
       "data-unanswered": unanswered || undefined,
+      "data-review": unverified ?? undefined,
     },
   };
 }
 
+/** The mark of a critical deadline not yet confirmed: a question for pending, an alert when dates disagree. */
+export function ReviewMark({ state, filled = false, className }: { state: "pending" | "disagree"; filled?: boolean; className?: string }) {
+  const Mark = state === "disagree" ? CircleAlert : ShieldQuestion;
+  return <Mark aria-hidden data-review-mark className={cn("size-3 shrink-0", !filled && (state === "disagree" ? "text-danger-mark" : "text-warn-mark"), className)} />;
+}
+
 /** When it is, for a screen reader: in a month nothing else says which day a chip is on. */
-function whenSaid({ timed, startDate, endDate }: DayEntry, timeZone: string): string {
+function whenSaid({ timed, startDate, endDate }: DayEntry, timeZone: string, hours: Clock): string {
   const first = longDay(startDate);
   const last = longDay(addDays(endDate, -1));
   if (!timed) return first === last ? `all day, ${first}` : `all day, ${first} to ${last}`;
-  if (first === last) return `${timeRange(timed.startsAt, timed.endsAt, timeZone)}, ${first}`;
-  const clock = (at: string) => clockLabel(wallMinutes(new Date(at), timeZone));
+  if (first === last) return `${timeRange(timed.startsAt, timed.endsAt, timeZone, hours)}, ${first}`;
+  const clock = (at: string) => clockLabel(wallMinutes(new Date(at), timeZone), hours);
   return `${clock(timed.startsAt)}, ${first} to ${clock(timed.endsAt)}, ${last}`;
 }
 
@@ -82,11 +94,12 @@ export function ItemChip({
   compact?: boolean;
   onGrab?: (event: WeekEvent, e: PointerEvent<HTMLElement>) => void;
 }) {
+  const { clock: hours } = useCalendarPrefs();
   if (entry.type === "task") return <TaskChip task={entry.task} color={on.taskColor} timeZone={timeZone} style={style} onToggle={on.onToggleTask} />;
   // One of a day or more is drawn across its days, as an all-day one is.
   const bar = !entry.timed || entry.endDate > nextDay(entry.startDate);
-  const time = entry.timed ? clockLabel(wallMinutes(new Date(entry.timed.startsAt), timeZone)) : null;
-  const when = whenSaid(entry, timeZone);
+  const time = entry.timed ? clockLabel(wallMinutes(new Date(entry.timed.startsAt), timeZone), hours) : null;
+  const when = whenSaid(entry, timeZone, hours);
   if (entry.type === "busy") {
     return (
       <button
@@ -103,7 +116,7 @@ export function ItemChip({
     );
   }
   const { event } = entry;
-  const { done, declined, unanswered, Icon, said, data } = standing(event);
+  const { done, declined, unanswered, unverified, Icon, said, data } = standing(event);
   const faded = done || declined;
   const common = {
     type: "button" as const,
@@ -128,6 +141,7 @@ export function ItemChip({
       >
         <Icon aria-hidden className={cn("size-3 shrink-0", (faded || unanswered) && "text-[var(--cal)]", compact && "max-md:hidden")} />
         <span className={cn("truncate", compact && "max-md:text-clip", faded && "line-through")}>{event.title}</span>
+        {unverified ? <ReviewMark state={unverified} filled={!faded && !unanswered} className={cn(compact && "max-md:hidden")} /> : null}
       </button>
     );
   }
@@ -156,6 +170,7 @@ export function ItemChip({
         , {when}
         {said}
       </span>
+      {unverified ? <ReviewMark state={unverified} className={cn(compact && "max-md:hidden")} /> : null}
       {event.visibility === "private" ? <Lock aria-hidden className={cn("size-3 shrink-0 text-muted", compact && "max-md:hidden")} /> : null}
     </button>
   );
@@ -174,7 +189,8 @@ export function TaskChip({
   style?: CSSProperties;
   onToggle: (task: WeekTask, done: boolean) => void;
 }) {
-  const time = clockLabel(wallMinutes(new Date(task.dueAt), timeZone));
+  const { clock: hours } = useCalendarPrefs();
+  const time = clockLabel(wallMinutes(new Date(task.dueAt), timeZone), hours);
   return (
     <div
       style={{ ...style, ...calendarColor(color) }}

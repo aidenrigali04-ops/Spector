@@ -17,6 +17,7 @@ import { ChipMenu, ChipMenuStore } from "./chip-menu";
 import { runFromKeys, type DocUi } from "./commands";
 import { DocumentAttributes } from "./extensions/document";
 import { FindHighlight } from "./extensions/find-highlight";
+import { Image, ImageUploads } from "./extensions/image";
 import { bodyKit, Footnote, MarksOutsideNotes, textOf } from "./extensions/footnote";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
 import { LastEscape } from "./extensions/last-escape";
@@ -24,11 +25,13 @@ import { LineSpacingExtension } from "./extensions/line-spacing";
 import { DocChips } from "./extensions/mention";
 import { NamedStyle } from "./extensions/named-style";
 import { NumberedList, Numbering } from "./extensions/numbering";
+import { ContentsKeys, TableOfContents } from "./extensions/contents";
 import { PageBreak } from "./extensions/page-break";
 import { PageLayout, pageLayoutKey } from "./extensions/page-layout";
 import { isPainting, PaintFormat } from "./extensions/paint-format";
 import { PastePlain } from "./extensions/paste-plain";
 import { DocShortcuts } from "./extensions/shortcuts";
+import { Spelling } from "./extensions/spelling";
 import { styleVariables, stylesOf } from "./extensions/styles";
 import { Tables } from "./extensions/table";
 import { detectPlatform } from "./platform";
@@ -37,10 +40,10 @@ import { detectPlatform } from "./platform";
  * The text of a document: Tiptap 3 with StarterKit (headings, lists, bold, italic, underline,
  * links, undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font,
  * size, color), highlight, alignment, checklists, superscript and subscript, plus three of our own
- * (indent, line spacing, Title and Subtitle), paint format, find's highlights, smart chips (@, with
+ * (indent, line spacing, Title and Subtitle), paint format, find's highlights, spelling's underlines, smart chips (@, with
  * its menu and a date chip's picker), page breaks, paste without formatting, legal numbering
  * (numbered lists by scheme and numbered headings, their labels computed, with the document's own
- * settings on its top node), paragraph styles drawn from CSS variables, tables, footnotes, and the paged view's
+ * settings on its top node), paragraph styles drawn from CSS variables, tables, footnotes, images, and the paged view's
  * real pages (their gaps drawn as decorations). Keys come from the one shortcut table. This is the
  * only module that
  * makes an editor, and the editor loads it on its route alone (see doc-editor.tsx), so no other
@@ -84,6 +87,9 @@ export const DOC_EXTENSIONS = [
   PaintFormat,
   FindHighlight,
   PageBreak,
+  TableOfContents,
+  ContentsKeys,
+  Image,
   ...Tables,
   PageLayout,
 ];
@@ -138,12 +144,38 @@ const TEXT = clsx(
   "[&_a]:text-cta-ink [&_a]:underline [&_hr]:mb-6 [&_hr]:border-t-0 [&_hr]:border-b [&_hr]:pt-3 [&_hr]:border-line-strong",
   // Find's matches, as Google Docs tints them: each one pale yellow, the current one amber.
   "[&_[data-find]]:rounded-[2px] [&_[data-find=match]]:bg-[#fcefb4] [&_[data-find=current]]:bg-[#f7c64a]",
+  // Misspellings, as Google Docs underlines them: a red wavy line under the word, drawn right through its
+  // descenders; the one the Spell check card is on also tinted.
+  "[&_[data-spell]]:underline [&_[data-spell]]:decoration-danger [&_[data-spell]]:decoration-wavy [&_[data-spell]]:[text-decoration-skip-ink:none] [&_[data-spell]]:underline-offset-[3px]",
+  "[&_[data-spell-current]]:rounded-[2px] [&_[data-spell-current]]:bg-danger-soft",
   // A page break: a dashed rule in Pageless (or a window too narrow for the whole page); on the
   // paged view nothing, the page ending there (extensions/page-layout.ts). Printed, the page breaks there.
   "[&_[data-page-break]]:my-6 [&_[data-page-break]]:h-0 [&_[data-page-break]]:border-t [&_[data-page-break]]:border-dashed [&_[data-page-break]]:border-line-ink",
   "[&[data-paged=true]_[data-page-break]]:my-0 [&[data-paged=true]_[data-page-break]]:border-0 [&_[data-page-break]+*]:mt-0",
   "[&_[data-page-break].ProseMirror-selectednode]:outline-2 [&_[data-page-break].ProseMirror-selectednode]:outline-offset-2 [&_[data-page-break].ProseMirror-selectednode]:outline-cta",
   "print:[&_[data-page-break]]:m-0! print:[&_[data-page-break]]:h-0! print:[&_[data-page-break]]:border-0 print:[&_[data-page-break]]:break-after-page",
+  // A table of contents: an entry a line, indented by level; with page numbers, the words in ink, a dotted
+  // leader and the page; with blue links, links.
+  "[&_[data-toc]]:mb-3 [&_[data-toc]]:cursor-default [&_[data-toc-empty]]:mb-0! [&_[data-toc-empty]]:text-muted",
+  "[&_[data-toc-entry][data-level='2']>[data-toc-line]]:pl-6 [&_[data-toc-entry][data-level='3']>[data-toc-line]]:pl-12",
+  "[&_[data-toc-line]]:flex [&_[data-toc-line]]:items-baseline [&_[data-toc-line]]:py-0.5",
+  "[&_[data-toc-link]]:min-w-0 [&_[data-toc-link]]:cursor-pointer [&_[data-toc-link]]:outline-none [&_[data-toc-link]]:focus-visible:rounded-xs [&_[data-toc-link]]:focus-visible:ring-2 [&_[data-toc-link]]:focus-visible:ring-cta [&_[data-toc-label]]:mr-[0.25em]",
+  "[&_[data-toc-numbers]_[data-toc-link]]:text-inherit [&_[data-toc-numbers]_[data-toc-link]]:no-underline [&_[data-toc-numbers]_[data-toc-link]:hover_[data-toc-text]]:underline",
+  "[&_[data-toc-leader]]:mx-1 [&_[data-toc-leader]]:min-w-4 [&_[data-toc-leader]]:flex-1 [&_[data-toc-leader]]:border-b [&_[data-toc-leader]]:border-dotted [&_[data-toc-leader]]:border-current",
+  "[&_[data-toc-page]]:min-w-[3ch] [&_[data-toc-page]]:shrink-0 [&_[data-toc-page]]:text-right [&_[data-toc-page]]:[font-variant-numeric:tabular-nums]",
+  // Selected, its rows are tinted as selected cells are, not outlined: an outline would cross the desk
+  // between the pages a long one runs over.
+  "[&_[data-toc].ProseMirror-selectednode_:is([data-toc-line],[data-toc-empty])]:bg-cta/15",
+  // An image sits in its line, no wider than the text, in a box of its own size from the start (its view sets the
+  // width and shape); selected, it's outlined, with a handle at each corner where it can be edited. One that
+  // can't be read says so in its place; one on its way up is a grey placeholder.
+  "[&_[data-image]]:relative [&_[data-image]]:inline-block [&_[data-image]]:max-w-full [&_[data-image]]:align-bottom [&_[data-image]]:leading-none",
+  "[&_[data-image]>img]:block [&_[data-image]>img]:h-auto [&_[data-image]>img]:w-full",
+  "[&_[data-image].ProseMirror-selectednode]:outline-2 [&_[data-image].ProseMirror-selectednode]:outline-offset-1 [&_[data-image].ProseMirror-selectednode]:outline-cta",
+  "[&_[data-image-broken]]:hidden [&_[data-image][data-broken=true]>img]:hidden",
+  "[&_[data-image][data-broken=true]]:min-h-16 [&_[data-image][data-broken=true]]:min-w-32 [&_[data-image][data-broken=true]]:bg-surface",
+  "[&_[data-image][data-broken=true]>[data-image-broken]]:absolute [&_[data-image][data-broken=true]>[data-image-broken]]:inset-0 [&_[data-image][data-broken=true]>[data-image-broken]]:flex [&_[data-image][data-broken=true]>[data-image-broken]]:items-center [&_[data-image][data-broken=true]>[data-image-broken]]:justify-center [&_[data-image][data-broken=true]>[data-image-broken]]:font-sans [&_[data-image][data-broken=true]>[data-image-broken]]:text-sm [&_[data-image][data-broken=true]>[data-image-broken]]:text-muted",
+  "[&_[data-image-uploading]]:inline-flex [&_[data-image-uploading]]:h-24 [&_[data-image-uploading]]:w-40 [&_[data-image-uploading]]:max-w-full [&_[data-image-uploading]]:items-center [&_[data-image-uploading]]:justify-center [&_[data-image-uploading]]:rounded-sm [&_[data-image-uploading]]:bg-surface [&_[data-image-uploading]]:align-bottom [&_[data-image-uploading]]:font-sans [&_[data-image-uploading]]:text-sm [&_[data-image-uploading]]:text-muted",
   // The pages' gaps and repeated header rows are the screen's: printed, the browser makes its own pages.
   "print:[&_[data-page-gap]]:hidden print:[&_[data-page-clone]]:hidden",
   // Tables: the width of the text (columns dragged wider than it run into the margin); each cell a
@@ -208,6 +240,8 @@ function DocBody({
       platform: detectPlatform(),
       refused: () => ui.clipboardRefused("paste_plain", "keys"),
     }),
+    // Misspellings underlined while Show spelling suggestions is on (extensions/spelling.ts).
+    Spelling.configure({ host: () => ui.spelling() }),
     // Escape the editor had no use for leaves full screen.
     LastEscape.configure({
       run: () => {
@@ -216,6 +250,8 @@ function DocBody({
         return true;
       },
     }),
+    // Images pasted, dropped or picked go up through the page; another document's are made this one's.
+    ImageUploads.configure({ host: ui.images }),
     DocChips({
       // A date chip changes its date where it is, in text that can be edited; the rest open in the
       // preview.

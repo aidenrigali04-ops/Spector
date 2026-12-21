@@ -521,6 +521,22 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - **`maxDuration` is 300 s**, the ceiling on every plan. Since the 2026-12-08 stall (a general answer citing two Supreme Court cases waited on treatment's CourtListener minute share, up to the 600 s wait cap, until the function was cut off with no `final`), a chat answer's check never waits on a rate-limited treatment check (treatment says the case database asked us to slow down; a full cite check still waits) and ends at `CHECK_BUDGET_MS` (240 s from the turn's start) with what it finished, the rest Unchecked. Raising the limit needs a plan that allows more.
 - The Files API is not eligible for zero data retention, and a stored file works on Anthropic models only. Chat documents go only to Anthropic profiles today.
 
+### Client chats (D1, the right matter)
+
+- **A client chat isn't shared, filed on a matter, recalled or offered in the @ picker yet.** The server refuses sharing and filing (409, with its own words), the menu hides both, recall skips client chats, and the database refuses a share. These wait for client-aware sharing and recall.
+- **A client chat reads no client context yet:** no fact sheet, no filed checks, no client notes. Its turns run as an unfiled chat's do.
+- **An agreement with no matter starts its AI panel chat unfiled**, as before, not on the agreement's client.
+- **Home's `?client=` / `?matter=` address names the record's id.** A member who can't read it gets an unfiled composer, the same as for an unknown id, but the id is still in the URL they were given.
+
+### From Phase 3, Slice 1 (the intake form; 2026-12-20)
+
+- **The form opens whenever the brand is published.** There is no switch to keep it closed; a firm that doesn't want one simply doesn't share the link. A setting may be wanted before go-live.
+- **A lead from the form is created by the firm's owner** (`created_by`), because the inquirer has no account. Its source says "Intake form" and its trail says the form added it.
+- **A taken name gets a mark** ("Marla Quince (web inquiry)"), because a firm's client names are unique (`client_name_free`). The inquiry keeps the name as given. Staff merge or rename once they know who it is.
+- **Nobody is told about a new inquiry.** It lands as a lead with a "Conflict check to review" panel. A notification or a Leads filter for unreviewed inquiries is a later slice's call.
+- **Spam guard is a hidden field and thirty inquiries an hour per firm.** Vercel BotID on the form waits for go-live.
+- **The form lives at `/intake/<portal address>`**, not on the portal's own host: the portal host doesn't answer until Slice 3.
+
 ## Not started
 
 Left from the plans in progress:
@@ -582,3 +598,86 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - `POST /api/chats` still adds about 1 s before the first word of a new chat's answer.
   - Quick's quality on the mid model has no live conversation eval (the conversation gates run on fixtures only). Check it in production: ai_work_log time and cost, and a few answers read by a person.
 
+
+- **Approval before anything leaves (ops/o1-release-approval, O slice 1, 2026-12-20), follow-ups:**
+  - The approver isn't told in Spector when asked, and the requester isn't told the answer. Agreements' `approval` notification needs a release target first. Until then the matter's Outbox shows "asked you to approve it".
+  - No firm-wide view of packages waiting for my approval: the outbox is per matter, linked from the matter record's header.
+  - No Playwright spec for the outbox flow. The DB test and the web server test cover it end to end below the page.
+  - A pending request can only be taken back by editing the package (which voids it). Agreements' withdraw (which restores the prior decision) wasn't carried over.
+
+### From O Firm operations, slice 6 (conflicts when parties change; 2026-12-20)
+
+- The board's conflicts badge doesn't show a hold: a held matter is still Cleared, and the badge only shows before clearing. Showing it means recreating `matter_index` with `conflicts_on_hold`. The record's Conflicts card shows the hold, and moving a held matter to Open lists conflicts as its blocker.
+- Aliases feed the recheck's comparison only. `conflict_search` still matches names alone; aliases join it with the conflicts engine (Phase 3).
+- Adding an alias to a party already on a cleared matter doesn't ask the reviewer. Only a party joining the search does.
+- Aliases are edited from a party's menu on the matter. The person and client records don't have an alias editor yet.
+- The reviewer's notice goes out whatever the member's notification settings are. It has no switch of its own.
+
+### From Docs footnotes, steps 4 to 7 (M4, 2026-12-21)
+
+- **Speed with a footnote on every page.** `docs-performance.spec.ts` on the dev server, the same afternoon, on a loaded machine (numbers move a lot with load): main, without footnotes, typed at a 40 ms 95th percentile, Enter and Backspace 296 ms, and laid out 306 pages in 11.5 s. This branch, with 300 footnotes, typed at 72 ms, Enter and Backspace 360 ms, and laid out 322 pages in 43.7 s. The 16 ms budgets fail on both. `SPECTOR_PERF_FOOTNOTES=0` measures this branch on the same agreement without footnotes; that run didn't finish before the machine's load passed 300. Look first at the idle-time layout of pages with notes.
+- A note that runs on to the next page is edited in the room of its first part, and scrolls there. Google Docs edits it across both pages.
+- Printing lists the notes after the text, as endnotes: the browser makes its own pages, and the notes at each page's foot are the screen's. Slice 7 prints the pages as they're drawn.
+- The doubts in m4-docs-footnotes.md about the layout (a layout that stops early inside a run of all-note pages, `standIn()`, `unchanged()` with a note that runs on) weren't seen in the browser tests, but no test aims at them.
+
+### From M2 Calendar, slice 5d (import and export; 2026-12-21)
+
+- A calendar export isn't in the audit log. The log's export line (`record_export`) is for CRM records; a calendar's goes in when it takes other kinds.
+- Import takes one file of at most 800 KB (a server action's 1 MB limit, with room for its encoding). A larger export has to be split, or the limit raised for this action alone.
+- An imported event that comes again isn't updated: the copy already there is kept as it is. Google updates it from the file.
+- Events on client and matter records wait for M1's answer on issue #131.
+
+### From Phase 3, Slice 2 (booking a consultation; 2026-12-21)
+
+- Nothing is sent: the inquirer keeps the booked page, and the firm tells them how they'll meet. Confirmation and reminder emails wait for the email integration.
+- An inquirer can't cancel or move a booking themselves. Staff move it on Calendar. Booking again with the same token is refused.
+- Returning to the form later opens a new form, not the booking already made. The cookie only opens the booking step after a send.
+- One attorney takes every consultation. Choosing by practice area, or round robin, needs firm settings that don't exist yet.
+- Court holidays and the firm's closures aren't taken out of the open times: only the attorney's hours and calendar are.
+
+### From M2 Calendar, slice 7a (confirmed deadlines; 2026-12-21)
+
+- "No one else here may confirm it" counts the firm's owners, admins and attorneys other than the preparer. It doesn't check whether they can read the deadline's matter: on a walled matter with one attorney on the team, the card shows nothing wrong while no one can confirm it. That needs a who-can-read-this-matter check for another user.
+- Court holidays aren't counted. The card says so, and the attorney checks them. The rules engine (Phase 6) counts them.
+- A confirmation is bound to the trigger, its source, the jurisdiction, the rule, the count and the due day. A change to anything else (title, notes, responsible attorney) keeps the confirmation.
+- The disagreement notice adds `deadline_review` to the notifications checks by reading each check's current list. A later migration that restates one of those lists by hand must include it.
+
+### From M2 Calendar, slice 7b (amended scheduling orders; 2026-12-21)
+
+- Nothing tells anyone an order is waiting: approvers find it on the matter's Amended orders page. A notice to everyone who may approve it (and to the preparer when it's decided) needs a new notification kind.
+- The orders page is reached from a matter calendar's menu only. The matter record (M1, after #131) should link to it too.
+- The source's "missing service trigger" and "holiday with no approved rule" checks aren't here: an order moves dates, and doesn't check them. A moved critical deadline goes back to pending, so the second attorney's check still applies. Holidays wait for the rules engine (Phase 6).
+- The form lists one-off events from 30 days back, up to 500. A matter with more doesn't say that some are missing.
+- An order can't move a repeating event or a single date of a series. That's done on the calendar.
+- Who may approve uses the same rule as changing an event (organizer, or a deadline's responsible or backup). An owner or admin can't approve someone else's events, as on the calendar.
+
+### From Docs, the table of contents (M4, 2026-12-21)
+
+- Printed, a table of contents shows the screen's page numbers. The browser makes its own pages when printing, so they can differ until Slice 7's print and PDF lay the pages out the same way.
+- It goes only in the body's own text, not in a table, a list or a quote (Google Docs allows a table cell).
+- It lists Heading 1 to 3, as the outline does, without the Title. Docs has no Heading 4 to 6.
+- Copied into another app, it's an empty block: its entries are drawn from the document it's in, never stored.
+
+### From Docs spelling (M4, 2026-12-21)
+
+- Headers, footers and footnote text aren't checked: they're edited in their own views, which don't carry the spelling plugin. The body, tables and lists are.
+- No grammar. Tools > Spelling and grammar checks spelling only; grammar needs a model (Slice 8).
+- Ignore keeps a word for one document in one browser (`localStorage`). Google Docs keeps it with the document for everyone; that needs a table of its own.
+- Suggestions come from `nspell`, which can take a second or two for a long or badly mangled word on a slow machine. The menu says "Looking for suggestions…" until they come.
+- English (US) only. The dictionary is `dictionary-en` 4.0.0 (Hunspell en_US), served from `public/spelling/`; a test checks the copies match the package.
+- The e2e checks the firm's dictionary with Priya opening Sam's document. There's no signed-in state for Sam, so Priya stands in as the second person.
+- From the review (minor):
+  - Adding a word to the firm's dictionary leaves its possessive ("Okafor's") underlined until that paragraph is edited. The plugin's `forget` matches the word's key only.
+  - Adding a word that's already there in another case ("okafor" when the firm has "Okafor") says it was added, but the lowercase form stays wrong.
+  - A word another admin removes stays right in an open tab until reload. `setFirm` only sends added words to the worker.
+
+### From Docs images (M4, 2026-12-21)
+
+- Images go only in the body's text, not in a header, a footer or a footnote. Their editors leave a pasted image out.
+- An image in pasted HTML from another site (an `<img>` without our id) is left out, as in Google Docs without its "paste images" step. A picture copied as a file (a screenshot) uploads.
+- Images taken out of a document stay stored. Undo can bring one back, so nothing deletes the row or the file. Nothing yet cleans up images no document uses any more, or uploads that were started but never finished.
+- An image sits in its line, with text around it (Google Docs' "In line"). Wrap text, Break text, Behind text and In front of text aren't there yet, nor crop, rotate or the image options pane.
+- Copied into another app (an email), an image's link points at Spector and doesn't show there.
+- There's no Insert image button on the toolbar. Insert > Image, paste and drop do it. At 1280px, one more button would push the list controls under More; it comes when the toolbar is laid out again (Comment, the mode menu).
+- An upload whose placeholder was deleted while it went up (the text around it cut) is dropped without a word.
+- On a hosted deployment, the upload goes straight to Supabase Storage from the browser. The bucket's own size and type limits apply there, and the server checks the bytes again before the image is served.

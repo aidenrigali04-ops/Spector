@@ -16,7 +16,7 @@ import { asViewer, rows } from "@/server/sql";
  */
 
 export type OutcomeKind = "agreement_signed" | "agreement_declined" | "agreement_expired";
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "invite" | "rsvp" | "sign" | "approval" | OutcomeKind;
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | OutcomeKind;
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
@@ -42,8 +42,11 @@ export interface Notice {
   /** The note, call or meeting, by its first line. */
   activity: { kind: "note" | "call" | "meeting"; excerpt: string } | null;
   task: { title: string } | null;
-  /** A deadline's reminder: the deadline by its title now, and how many days were left when it was sent. */
-  deadline: { title: string; daysLeft: number } | null;
+  /**
+   * A deadline's reminder: the deadline by its title now, and how many days were left when it was sent. Also a
+   * disagreement over its date (Slice 7a). `unconfirmed` while a critical deadline waits for its second check.
+   */
+  deadline: { title: string; daysLeft: number; unconfirmed: boolean } | null;
   /**
    * An invitation, or a guest's answer (M2, Slice 4a): the event by its title now, the answer, and their note now. An
    * answer to one occurrence of a series (Slice 4b) names it by its key, the occurrence's original start, and its day
@@ -77,7 +80,7 @@ const WINDOW = "interval '90 days'";
 const EXCERPT = 140;
 
 export const NoticeKeySchema = z.object({
-  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired"]),
+  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "deadline_review", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired", "conflicts"]),
   object: z.union([z.enum(["client", "person", "matter"]), z.uuid()]).nullable(),
   actor: z.uuid().nullable(),
   at: z.iso.datetime({ offset: true }),
@@ -103,7 +106,7 @@ export function keyOfCursor(cursor: string): NoticeKey | null {
  * that groups made at one moment have an order too. Every row of a group shares these, so a row comes after a
  * group exactly when its group does.
  */
-const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'invite', 'rsvp') then n.event_id::text else n.object end)";
+const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text else n.object end)";
 const ORDER = `n.created_at desc, n.kind, coalesce(${GROUP_OBJECT}, ''), coalesce(n.actor_id::text, '')`;
 
 /** Rows in the window, of groups after the one whose key is at $p…$p+3 (all four null: from the start). */
@@ -141,6 +144,7 @@ type Row = {
   event_title: string | null;
   due: string | null;
   days_left: number | null;
+  review_state: "pending" | "disagree" | null;
   note: string | null;
   occurrence: string | null;
   /** The occurrence's day on the firm's clock. */
@@ -171,7 +175,7 @@ function hrefOf(r: Row): string {
   if (r.kind === "rsvp" && r.event_id && r.occurrence && r.occurrence_day) {
     return `/calendar?date=${r.occurrence_day}&event=${r.event_id}&at=${encodeURIComponent(r.occurrence)}`;
   }
-  if (r.kind === "deadline" || r.kind === "invite" || r.kind === "rsvp") return r.event_id && r.due ? `/calendar?date=${r.due}&event=${r.event_id}` : "/calendar";
+  if (r.kind === "deadline" || r.kind === "deadline_review" || r.kind === "invite" || r.kind === "rsvp") return r.event_id && r.due ? `/calendar?date=${r.due}&event=${r.event_id}` : "/calendar";
   if (r.kind === "sign") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements?owner=turn";
   if (r.kind === "approval") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements";
   if (isEnding(r.kind)) return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : agreementsHref({ status: ENDED_AS[r.kind], owner: "me" });
@@ -221,6 +225,7 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
            case when g.occurrence ~ '^\d{4}-\d{2}-\d{2}$' then g.occurrence
                 when g.occurrence is not null then to_char((g.occurrence::timestamptz at time zone w.timezone)::date, 'YYYY-MM-DD') end as occurrence_day,
            e.series_id is not null as exception,
+           case when e.kind = 'deadline' and e.critical and e.done_at is null then nullif(public.deadline_review(e) ->> 'state', 'confirmed') end as review_state,
            to_char(case when e.kind = 'deadline' then private.deadline_due(e) when e.all_day then e.start_date
                         else (e.starts_at at time zone w.timezone)::date end, 'YYYY-MM-DD') as due,
            g.agreement_id, ag.title as agreement_title,
@@ -266,7 +271,10 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
     actorName: (r.actor_id && nameOf.get(r.actor_id)) || "Former member",
     activity: r.activity_kind ? { kind: r.activity_kind, excerpt: excerptOf(r.body, r.activity_title) } : null,
     task: r.task_title ? { title: r.task_title } : null,
-    deadline: r.kind === "deadline" ? { title: r.event_title ?? "A deadline", daysLeft: r.days_left ?? 0 } : null,
+    deadline:
+      r.kind === "deadline" || r.kind === "deadline_review"
+        ? { title: r.event_title ?? "A deadline", daysLeft: r.days_left ?? 0, unconfirmed: r.review_state !== null }
+        : null,
     event:
       r.kind === "invite" || r.kind === "rsvp"
         ? {

@@ -71,8 +71,17 @@ function testUi(): DocUi {
     saveFirmStyles: vi.fn(),
     notify: vi.fn(),
     openHeaderFooter: vi.fn(() => true),
-    leaveHeaderFooter: vi.fn(),
-    headerEditor: () => null,
+    leaveNested: vi.fn(),
+    nestedEditor: () => null,
+    nestedOnly: () => false,
+    openNote: vi.fn(() => false),
+    openSpellCheck: vi.fn(),
+    openFirmDictionary: vi.fn(),
+    spelling: () => null,
+    chooseImages: vi.fn(),
+    openImageAlt: vi.fn(),
+    openImageSize: vi.fn(),
+    images: { upload: vi.fn(), resolve: vi.fn(async () => ({})), notify: vi.fn() },
   };
 }
 

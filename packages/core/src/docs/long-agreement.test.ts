@@ -74,4 +74,19 @@ describe("longAgreement", () => {
   it("still saves at 300 pages", () => {
     expect(JSON.stringify(longAgreement(300)).length).toBeLessThan(5_000_000);
   });
+
+  it("has a footnote on each page's opening paragraph, and the same text without them", () => {
+    const withNotes = longAgreement(14);
+    const without = longAgreement(14, 1, { footnotes: false });
+    const notes = JSON.stringify(withNotes).match(/"type":"footnote"/g) ?? [];
+    expect(notes).toHaveLength(14);
+    expect(JSON.stringify(without)).not.toContain('"footnote"');
+    const strip = (node: DocJSON): DocJSON => ({
+      ...node,
+      ...(node.content
+        ? { content: node.content.filter((c) => c.type !== "footnote").map(strip) }
+        : {}),
+    });
+    expect(strip(withNotes)).toEqual(without);
+  });
 });

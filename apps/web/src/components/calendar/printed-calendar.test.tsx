@@ -110,6 +110,9 @@ describe("a week on paper", () => {
     expect(page.textContent).toContain("Marrow & Lisle LLP");
     expect(page.textContent).toContain("Printed by Dana Okafor, Dec 16, 2026, 12:05 PM");
     expect(page.textContent).toContain("Times are New York (EST)");
+    // Days on both sides of a change of clocks name both.
+    act(() => root?.unmount());
+    expect(print("month", {}, "2026-03-16").textContent).toContain("Times are New York (EST and EDT)");
     expect(page.textContent).toContain("Dana Okafor, Deadlines, Tasks");
     expect(page.textContent).not.toContain("Sam Reyes");
   });
@@ -125,7 +128,14 @@ describe("a week on paper", () => {
   });
 
   it("says when some events aren't on it", () => {
-    expect(print("week", { cut: true }).textContent).toContain("Some events are missing");
+    expect(print("week", { cut: "events" }).textContent).toContain("Some events are missing");
+  });
+
+  it.each([
+    ["tasks", "Some tasks are missing"],
+    ["busy", "Some busy times are missing"],
+  ] as const)("says when some %s aren't on it", (cut, said) => {
+    expect(print("week", { cut }).textContent).toContain(said);
   });
 });
 

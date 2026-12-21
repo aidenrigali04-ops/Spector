@@ -190,6 +190,7 @@ export function MatterRecordView({
               number: matter.number,
               name: matter.name,
               searched: matter.conflictsCheckedAt !== null || matter.conflictsStatus === "cleared",
+              cleared: matter.conflictsStatus === "cleared",
             }}
             open={addingParty}
             onOpenChange={(open) => {
@@ -238,6 +239,9 @@ function Identity({
           <Button asChild variant="ghost" size="sm">
             <Link href={`/matters/${matter.id}/file`}>Matter file</Link>
           </Button>
+          <Button asChild variant="ghost" size="sm">
+            <Link href={`/matters/${matter.id}/outbox`}>Outbox</Link>
+          </Button>
           <RecordActionsMenu
             target={{ object: "matter", id: matter.id }}
             name={matter.name}
@@ -278,7 +282,7 @@ function Identity({
           <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
           <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
           <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
-          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name }])} />
+          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name, clientId: client.id }])} />
         </div>
       )}
     </header>
@@ -448,6 +452,7 @@ function Connected({
                       {p.detail ? `${p.detail} · ` : null}
                       <span className={clsx(OPPOSED.has(role) && "font-medium text-warn")}>{PARTY_ROLE[role]}</span>
                     </p>
+                    {p.aliases.length ? <p className="truncate text-xs text-muted">Also known as {p.aliases.map((a) => a.alias).join(", ")}</p> : null}
                   </div>
                   {onAdd ? <PartyMenu party={p} role={role} changes={changes} /> : null}
                 </li>

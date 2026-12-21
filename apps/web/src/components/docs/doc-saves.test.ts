@@ -1,6 +1,13 @@
 import { DOC_SCHEMA } from "@spector/core/docs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { keptKey, memoryKeeper, setTextKeeper, type TextKeeper } from "./doc-keep";
+import {
+  forgetEverything,
+  keptKey,
+  keptPrefix,
+  memoryKeeper,
+  setTextKeeper,
+  type TextKeeper,
+} from "./doc-keep";
 import { DocSaves, type Snapshot } from "./doc-saves";
 
 /**
@@ -16,7 +23,9 @@ const DOC = {
   title: "Brief",
   person: PERSON,
 };
-const KEY = keptKey(PERSON, DOC.id);
+/** Where every tab of Dana's keeps this document's text, and an earlier tab's own key. */
+const PREFIX = keptPrefix(PERSON, DOC.id);
+const OLD = keptKey(PERSON, DOC.id, "earlier-tab");
 const snapshot = (text: string): Snapshot => ({
   toJSON: () => ({
     type: "doc",
@@ -51,10 +60,25 @@ afterEach(() => {
   setTextKeeper(null);
 });
 
-/** The text a keeper holds, as the editor typed it. */
-const textOf = (kept: { content: unknown } | null) =>
-  (kept?.content as { content?: { content?: { text?: string }[] }[] } | undefined)?.content?.[0]
-    ?.content?.[0]?.text;
+/** What the browser keeps of this document now: one tab's, the newest. */
+const keptNow = async () =>
+  (await keeper.readAll(PREFIX)).sort((a, b) => b.text.at - a.text.at)[0]?.text ?? null;
+
+/** A browser whose copy outlives the page, as IndexedDB's does. */
+const lasting = (): TextKeeper => ({
+  ...keeper,
+  keep: async (key, text) => {
+    await keeper.keep(key, text);
+    return true;
+  },
+});
+
+/** The text a keeper holds (or keptCopy found), as the editor typed it. */
+const textOf = (found: { content: unknown } | { text: { content: unknown } } | null) =>
+  (
+    (found && "text" in found ? found.text : found)?.content as
+      { content?: { content?: { text?: string }[] }[] } | undefined
+  )?.content?.[0]?.content?.[0]?.text;
 
 /** Leaves time for every retry the saves would make by themselves: well past the 15-second step. */
 const waitOut = () => vi.advanceTimersByTimeAsync(120_000);
@@ -127,13 +151,13 @@ describe("a save refused for a reason that saving again can't change, said as th
     expect(saves.dirty()).toBe(true);
     await waitOut();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(textOf(await keeper.read(KEY))).toBe("Before signing in again");
+    expect(textOf(await keptNow())).toBe("Before signing in again");
 
     // Signed in again (another tab), then back here: it saves, and the browser's copy goes.
     fetchMock.mockResolvedValue(json(200, { revision: 1 }));
     await saves.flush();
     expect(saves.getStatus()).toBe("saved");
-    expect(await keeper.read(KEY)).toBeNull();
+    expect(await keptNow()).toBeNull();
   });
 
   it.each([
@@ -156,7 +180,7 @@ describe("a save refused for a reason that saving again can't change, said as th
       await waitOut();
       expect(fetchMock).toHaveBeenCalledTimes(1);
       // Nothing to offer back later: there's no document to save it to.
-      expect(await keeper.read(KEY)).toBeNull();
+      expect(await keptNow()).toBeNull();
     },
   );
 
@@ -176,15 +200,6 @@ describe("a save refused for a reason that saving again can't change, said as th
 });
 
 describe("a tab left open on an older build", () => {
-  /** A browser whose copy outlives the page, as IndexedDB's does. */
-  const lasting = (): TextKeeper => ({
-    ...keeper,
-    keep: async (key, text) => {
-      await keeper.keep(key, text);
-      return true;
-    },
-  });
-
   it("every save says the document schema this build knows, and so does the text kept in the browser", async () => {
     fetchMock.mockResolvedValue(json(500, { error: "unavailable" }));
     const saves = new DocSaves(DOC);
@@ -192,7 +207,7 @@ describe("a tab left open on an older build", () => {
     await saves.flush();
     const sent = JSON.parse((fetchMock.mock.calls[0]![1] as RequestInit).body as string) as unknown;
     expect(sent).toMatchObject({ schema: DOC_SCHEMA, revision: 0 });
-    expect(await keeper.read(KEY)).toMatchObject({ schema: DOC_SCHEMA, revision: 0 });
+    expect(await keptNow()).toMatchObject({ schema: DOC_SCHEMA, revision: 0 });
   });
 
   it("refused as outdated: it stops, keeps the text in the browser for after a reload, and leaving doesn't ask", async () => {
@@ -206,7 +221,7 @@ describe("a tab left open on an older build", () => {
     expect(saves.asksBeforeLeaving()).toBe(false);
     await waitOut();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(textOf(await keeper.read(KEY))).toBe("Typed in the old tab");
+    expect(textOf(await keptNow())).toBe("Typed in the old tab");
 
     // Reloaded: the new build opens the same revision, and offers it back.
     const reopened = new DocSaves(DOC);
@@ -224,10 +239,10 @@ describe("a tab left open on an older build", () => {
     saves.change(snapshot("One, two"));
     answer(json(400, { error: "outdated" }));
     await flushed;
-    expect(textOf(await keeper.read(KEY))).toBe("One, two");
+    expect(textOf(await keptNow())).toBe("One, two");
     saves.change(snapshot("One, two, three"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(textOf(await keeper.read(KEY))).toBe("One, two, three");
+    expect(textOf(await keptNow())).toBe("One, two, three");
     expect(saves.getStatus()).toBe("outdated");
     await waitOut();
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -263,20 +278,20 @@ describe("offline", () => {
     expect(saves.getStatus()).toBe("offline");
     await saves.flush();
     expect(saves.getStatus()).toBe("offline");
-    expect(await keeper.read(KEY)).toMatchObject({ revision: 0 });
-    expect(textOf(await keeper.read(KEY))).toBe("Typed on the train");
+    expect(await keptNow()).toMatchObject({ revision: 0 });
+    expect(textOf(await keptNow())).toBe("Typed on the train");
     // Still offline while typing: it doesn't flicker back to Saving.
     saves.change(snapshot("Typed on the train, more"));
     expect(saves.getStatus()).toBe("offline");
     await vi.advanceTimersByTimeAsync(1000);
-    expect(textOf(await keeper.read(KEY))).toBe("Typed on the train, more");
+    expect(textOf(await keptNow())).toBe("Typed on the train, more");
 
     online = true;
     fetchMock.mockResolvedValue(json(200, { revision: 1 }));
     await saves.flush();
     expect(saves.getStatus()).toBe("saved");
     expect(saves.dirty()).toBe(false);
-    expect(await keeper.read(KEY)).toBeNull();
+    expect(await keptNow()).toBeNull();
   });
 
   it("a failure while the browser says it's online is Couldn't save, with Retry, not Offline", async () => {
@@ -285,7 +300,7 @@ describe("offline", () => {
     saves.change(snapshot("Server away"));
     await saves.flush();
     expect(saves.getStatus()).toBe("error");
-    expect(textOf(await keeper.read(KEY))).toBe("Server away");
+    expect(textOf(await keptNow())).toBe("Server away");
   });
 
   it("back online after someone else saved: the stale check refuses it, and the text is kept to copy", async () => {
@@ -315,34 +330,238 @@ describe("offline", () => {
   });
 });
 
+describe("refused for someone else's newer text", () => {
+  const STALE = {
+    stale: {
+      revision: 1,
+      updated_by_name: "Sam Reyes",
+      updated_at: "2026-12-13T15:00:00Z",
+      save_id: null,
+    },
+  };
+
+  it("keeps the text in the browser, and Reload leaves it there for the reloaded editor to offer as a conflict", async () => {
+    fetchMock.mockResolvedValue(json(409, STALE));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("Mine"));
+    await saves.flush();
+    expect(saves.getStatus()).toBe("stale");
+    expect(textOf(await keptNow())).toBe("Mine");
+    saves.discard();
+    await vi.advanceTimersByTimeAsync(0);
+    const reopened = new DocSaves({ ...DOC, revision: 1 });
+    const found = await reopened.keptCopy();
+    expect(found).toMatchObject({ kind: "conflict" });
+    expect(textOf(found)).toBe("Mine");
+  });
+
+  it("gone for this person: nothing is kept", async () => {
+    fetchMock.mockResolvedValue(json(404, { error: "not_found" }));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("Mine"));
+    await saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await keptNow()).toBeNull();
+  });
+});
+
+describe("who typed it", () => {
+  it("every save names the person, so it isn't saved as whoever signs in to this browser next", async () => {
+    fetchMock.mockResolvedValue(json(200, { revision: 1 }));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("Mine"));
+    await saves.flush();
+    const sent = JSON.parse((fetchMock.mock.calls[0]![1] as RequestInit).body as string) as unknown;
+    expect(sent).toMatchObject({ person: PERSON });
+  });
+
+  it("kept text says who, which firm and which document", async () => {
+    fetchMock.mockResolvedValue(json(500, { error: "unavailable" }));
+    const saves = new DocSaves({ ...DOC, firm: "f1" });
+    saves.change(snapshot("Mine"));
+    await saves.flush();
+    expect(await keptNow()).toMatchObject({ person: PERSON, firm: "f1", doc: DOC.id });
+  });
+});
+
+describe("outdated by newer text arriving while a save is on its way", () => {
+  it("keeps the text being sent, in the browser too", async () => {
+    setTextKeeper(lasting());
+    fetchMock.mockImplementation(() => new Promise<Response>(() => undefined));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("On its way"));
+    void saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    saves.outdate();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saves.getStatus()).toBe("outdated");
+    expect(saves.dirty()).toBe(true);
+    expect(saves.resumeFrom(0)?.toJSON()).toEqual(snapshot("On its way").toJSON());
+    expect(textOf(await keptNow())).toBe("On its way");
+    expect(saves.keptForReload).toBe(true);
+  });
+
+  it("the save on its way is kept as one that may land: a revision it made reads as saved after a reload", async () => {
+    const keep = lasting();
+    setTextKeeper(keep);
+    fetchMock.mockImplementation(() => new Promise<Response>(() => undefined));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("On its way"));
+    void saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const sent = JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)) as { attempt: string };
+    saves.outdate();
+    await vi.advanceTimersByTimeAsync(0);
+    const kept = await keptNow();
+    expect(kept?.sentAs).toEqual([sent.attempt]);
+    const reopened = new DocSaves({ ...DOC, revision: 1, saveId: sent.attempt });
+    expect(await reopened.keptCopy()).toBeNull();
+  });
+});
+
+describe("signing out", () => {
+  it("lets go of everything kept, and a save failing on the way out keeps nothing again", async () => {
+    await keeper.keep(OLD, { revision: 0, content: snapshot("Earlier").toJSON(), at: 1 });
+    await forgetEverything();
+    expect(await keptNow()).toBeNull();
+    fetchMock.mockResolvedValue(json(401, { error: "signed_out" }));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("Typed as they left"));
+    await saves.flush();
+    expect(await keptNow()).toBeNull();
+  });
+});
+
 describe("text kept in the browser, offered back on opening", () => {
   it("is offered while its revision is still the document's", async () => {
-    await keeper.keep(KEY, { revision: 3, content: snapshot("Kept").toJSON(), at: 1 });
+    await keeper.keep(OLD, { revision: 3, content: snapshot("Kept").toJSON(), at: 1 });
     const saves = new DocSaves({ ...DOC, revision: 3 });
     expect(textOf(await saves.keptCopy())).toBe("Kept");
   });
 
-  it("isn't offered, and is let go, once the document has a newer revision", async () => {
-    await keeper.keep(KEY, { revision: 2, content: snapshot("Old").toJSON(), at: 1 });
+  it("typed on a revision someone has since saved over: never let go, offered as a conflict to compare", async () => {
+    await keeper.keep(OLD, { revision: 2, content: snapshot("Old").toJSON(), at: 1 });
     const saves = new DocSaves({ ...DOC, revision: 3 });
+    const found = await saves.keptCopy();
+    expect(found).toMatchObject({ kind: "conflict", key: OLD });
+    expect(textOf(found)).toBe("Old");
+    expect(await keptNow()).not.toBeNull();
+    // Discard (or saved as a separate draft) is what lets it go.
+    await saves.forgetKeptAt(OLD);
     expect(await saves.keptCopy()).toBeNull();
-    expect(await keeper.read(KEY)).toBeNull();
+  });
+
+  it("a conflict is offered over text this tab hasn't saved yet, where a restore isn't", async () => {
+    await keeper.keep(OLD, { revision: 2, content: snapshot("Old").toJSON(), at: 1 });
+    const saves = new DocSaves({ ...DOC, revision: 3 });
+    saves.change(snapshot("Typed here"));
+    expect(await saves.keptCopy()).toMatchObject({ kind: "conflict" });
+  });
+
+  it("its own lost save made the revision since: that text is saved, and let go", async () => {
+    const attempt = "a11e0000-0000-4000-8000-000000000001";
+    await keeper.keep(OLD, {
+      revision: 2,
+      content: snapshot("Sent").toJSON(),
+      at: 1,
+      attempts: [attempt],
+      sentAs: [attempt],
+    });
+    const saves = new DocSaves({ ...DOC, revision: 3, saveId: attempt });
+    expect(await saves.keptCopy()).toBeNull();
+    expect(await keptNow()).toBeNull();
+  });
+
+  it("an earlier lost save of its own made the revision since, then more was typed: offered to restore, not as a conflict", async () => {
+    const attempt = "a11e0000-0000-4000-8000-000000000002";
+    await keeper.keep(OLD, {
+      revision: 2,
+      content: snapshot("Sent, then more").toJSON(),
+      at: 1,
+      attempts: [attempt],
+      sentAs: [],
+    });
+    const saves = new DocSaves({ ...DOC, revision: 3, saveId: attempt });
+    const found = await saves.keptCopy();
+    expect(found).toMatchObject({ kind: "restore", text: { revision: 3 } });
+    expect(textOf(found)).toBe("Sent, then more");
+  });
+
+  it("someone else's save made the revision since: a conflict, even with lost saves of its own", async () => {
+    await keeper.keep(OLD, {
+      revision: 2,
+      content: snapshot("Mine").toJSON(),
+      at: 1,
+      attempts: ["a11e0000-0000-4000-8000-000000000003"],
+      sentAs: ["a11e0000-0000-4000-8000-000000000003"],
+    });
+    const saves = new DocSaves({
+      ...DOC,
+      revision: 3,
+      saveId: "5a700000-0000-4000-8000-000000000001",
+    });
+    expect(await saves.keptCopy()).toMatchObject({ kind: "conflict" });
+  });
+
+  it("kept by a newer build: neither restored nor saved apart here, and left for that build", async () => {
+    await keeper.keep(OLD, {
+      revision: 0,
+      schema: DOC_SCHEMA + 1,
+      content: snapshot("New").toJSON(),
+      at: 1,
+    });
+    expect(await new DocSaves(DOC).keptCopy()).toBeNull();
+    expect(await keptNow()).not.toBeNull();
+  });
+
+  it("bound to its firm and document: another firm's, or another document's, isn't offered", async () => {
+    await keeper.keep(OLD, {
+      revision: 0,
+      content: snapshot("Elsewhere").toJSON(),
+      at: 1,
+      firm: "f1",
+    });
+    expect(await new DocSaves({ ...DOC, firm: "f2" }).keptCopy()).toBeNull();
+    expect(await new DocSaves({ ...DOC, firm: "f1" }).keptCopy()).toMatchObject({
+      kind: "restore",
+    });
+    await keeper.forget(OLD);
+    await keeper.keep(OLD, {
+      revision: 0,
+      content: snapshot("Other doc").toJSON(),
+      at: 1,
+      doc: "another",
+    });
+    expect(await new DocSaves(DOC).keptCopy()).toBeNull();
+  });
+
+  it("restored here: the earlier tab's copy goes once this tab's text saves, not before", async () => {
+    await keeper.keep(OLD, { revision: 0, content: snapshot("Kept").toJSON(), at: 1 });
+    fetchMock.mockResolvedValue(json(500, { error: "unavailable" }));
+    const saves = new DocSaves(DOC);
+    saves.adoptKept(OLD);
+    saves.change(snapshot("Kept"));
+    await saves.flush();
+    expect(await keeper.read(OLD)).not.toBeNull();
+    fetchMock.mockResolvedValue(json(200, { revision: 1 }));
+    await saves.flush();
+    expect(await keeper.readAll(PREFIX)).toEqual([]);
   });
 
   it("isn't offered over text this tab hasn't saved yet, and Discard lets it go", async () => {
-    await keeper.keep(KEY, { revision: 0, content: snapshot("Kept").toJSON(), at: 1 });
+    await keeper.keep(OLD, { revision: 0, content: snapshot("Kept").toJSON(), at: 1 });
     const saves = new DocSaves(DOC);
     saves.change(snapshot("Typed here"));
     expect(await saves.keptCopy()).toBeNull();
-    await saves.forgetKept();
-    expect(await keeper.read(KEY)).toBeNull();
+    await saves.forgetKeptAt(OLD);
+    expect(await keeper.read(OLD)).toBeNull();
   });
 
   it("is another person's own: Sam isn't offered Dana's", async () => {
-    await keeper.keep(KEY, { revision: 0, content: snapshot("Dana's").toJSON(), at: 1 });
+    await keeper.keep(OLD, { revision: 0, content: snapshot("Dana's").toJSON(), at: 1 });
     const saves = new DocSaves({ ...DOC, person: "5eed0000-0000-4000-8000-000000005a77" });
     expect(await saves.keptCopy()).toBeNull();
-    expect(await keeper.read(KEY)).not.toBeNull();
+    expect(await keptNow()).not.toBeNull();
   });
 });
 
@@ -395,7 +614,7 @@ describe("Reload while a save is on its way", () => {
     );
     online = false;
     const saves = new DocSaves(DOC);
-    await keeper.keep(KEY, { revision: 0, content: snapshot("Kept before").toJSON(), at: 1 });
+    await keeper.keep(OLD, { revision: 0, content: snapshot("Kept before").toJSON(), at: 1 });
     saves.change(snapshot("In flight"));
     const flushed = saves.flush();
     await vi.advanceTimersByTimeAsync(0);
@@ -404,7 +623,8 @@ describe("Reload while a save is on its way", () => {
     await waitOut();
     expect(signal?.aborted).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(await keeper.read(KEY)).toBeNull();
+    // This tab leaves nothing; an earlier tab's copy isn't this tab's to drop.
+    expect((await keeper.readAll(PREFIX)).map((e) => e.key)).toEqual([OLD]);
     expect(saves.dirty()).toBe(false);
   });
 

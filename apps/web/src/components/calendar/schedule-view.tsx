@@ -1,6 +1,6 @@
 "use client";
 
-import { clockLabel, longDay, wallMinutes } from "@spector/core";
+import { clockLabel, longDay, REVIEW_LABEL, wallMinutes } from "@spector/core";
 import { Lock } from "lucide-react";
 import { Button, Checkbox, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -8,6 +8,7 @@ import type { WeekEvent } from "@/server/calendar/week";
 import { standing, type ItemActions } from "./chips";
 import { dayEntries, dayOf, entriesOn, timeOn, type DayEntry, type WeekItems } from "./entries";
 import { calendarColor } from "./kinds";
+import { useCalendarPrefs } from "./prefs";
 import { DayNumber } from "./week-grid";
 
 /*
@@ -93,12 +94,13 @@ const MARK = "col-start-1 flex self-center max-md:row-start-2 md:col-start-2";
 const TEXT = "min-w-0 max-md:col-start-2 max-md:row-start-2";
 
 function Line({ entry, day, timeZone, ...on }: ItemActions & { entry: DayEntry; day: string; timeZone: string }) {
+  const { clock: hours } = useCalendarPrefs();
   if (entry.type === "task") {
     const { task } = entry;
     const about = task.matter?.name ?? task.client?.name;
     return (
       <div data-task-id={task.id} style={calendarColor(on.taskColor)} className={LINE}>
-        <span className={TIME}>{clockLabel(wallMinutes(new Date(task.dueAt), timeZone))}</span>
+        <span className={TIME}>{clockLabel(wallMinutes(new Date(task.dueAt), timeZone), hours)}</span>
         <span className={MARK}>
           <Checkbox
             aria-label={`${task.done ? "Reopen" : "Complete"} ${task.title}`}
@@ -114,7 +116,7 @@ function Line({ entry, day, timeZone, ...on }: ItemActions & { entry: DayEntry; 
       </div>
     );
   }
-  const time = <span className={TIME}>{timeOn(entry, day, timeZone)}</span>;
+  const time = <span className={TIME}>{timeOn(entry, day, timeZone, hours)}</span>;
   if (entry.type === "busy") {
     return (
       <button type="button" data-busy style={calendarColor(on.colorOf(entry.busy.calendar))} onClick={(e) => on.onOpenBusy?.(entry.busy, e.currentTarget)} className={OPENS}>
@@ -130,7 +132,7 @@ function Line({ entry, day, timeZone, ...on }: ItemActions & { entry: DayEntry; 
     );
   }
   const { event } = entry;
-  const { done, declined, unanswered, Icon, said, data } = standing(event);
+  const { done, declined, unanswered, unverified, Icon, said, data } = standing(event);
   const { n, of } = dayOf(entry, day);
   const about = aboutOf(event);
   return (
@@ -153,6 +155,11 @@ function Line({ entry, day, timeZone, ...on }: ItemActions & { entry: DayEntry; 
         </span>
         <span className="sr-only">{said}</span>
         {event.visibility === "private" ? <Lock aria-hidden className="ml-1 inline size-3 text-muted" /> : null}
+        {unverified ? (
+          <span aria-hidden data-review-label className={cn("ml-2 text-xs font-medium", unverified === "disagree" ? "text-danger" : "text-warn")}>
+            {REVIEW_LABEL[unverified]}
+          </span>
+        ) : null}
         {about ? <span className="block truncate text-xs text-muted">{about}</span> : null}
       </span>
     </button>

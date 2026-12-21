@@ -31,6 +31,11 @@ describe("dragSpan", () => {
 });
 
 describe("timedAt", () => {
+  it("keeps a click in the hour the clocks skip an hour long, on the hour after it", () => {
+    // Mar 14, 2027: New York's clocks go from 2 AM to 3 AM.
+    expect(timedAt("2027-03-14", 120, 180, "America/New_York")).toEqual({ startsAt: "2027-03-14T07:00:00.000Z", endsAt: "2027-03-14T08:00:00.000Z" });
+    expect(timedAt("2027-03-14", 90, 150, "America/New_York")).toEqual({ startsAt: "2027-03-14T06:30:00.000Z", endsAt: "2027-03-14T07:30:00.000Z" });
+  });
   it("reads the times on the firm's clocks", () => {
     expect(timedAt("2026-12-09", 14 * 60, 15 * 60 + 30, NY)).toEqual({
       startsAt: "2026-12-09T19:00:00.000Z",

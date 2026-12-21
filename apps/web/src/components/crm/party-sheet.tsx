@@ -11,19 +11,23 @@ import { PARTY_ROLE, PARTY_ROLE_ORDER, SEARCHED } from "./record-parts";
 /*
  * Add party, from a matter's Parties card: who (a person or client found by name, an organization
  * typed in, or someone new to People), then their role. A name the matter's last conflict search
- * didn't include sends its conflicts back to review, and the sheet says so before it happens.
+ * didn't include means a new search is due, and on a cleared matter it puts conflicts on hold for the
+ * conflicts reviewer. The sheet says so before it happens.
  */
 
 const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
 const ROLE_OPTIONS = PARTY_ROLE_ORDER.map((r) => ({ value: r, label: PARTY_ROLE[r] }));
-const REOPENS = "Conflicts go back to review until a new search includes this party.";
+const REOPENS = "A new conflict search is due once this party is added.";
+const HOLDS = "Conflicts go on hold: the conflicts reviewer decides whether to reopen the check.";
 
 export interface PartyMatter {
   id: string;
   number: string;
   name: string;
-  /** Its conflicts were searched or cleared: a new name in the search sends them back to review. */
+  /** Its conflicts were searched or cleared: a new name in the search makes the next search due. */
   searched: boolean;
+  /** Its conflicts are cleared: a new name puts them on hold for the conflicts reviewer. */
+  cleared?: boolean;
 }
 
 export function AddPartySheet({
@@ -276,7 +280,7 @@ function AddParty({ formId, matter, onSaving, onAdded }: { formId: string; matte
         </fieldset>
       ) : null}
 
-      <Field label="Role" error={errors.role} hint={reopens ? REOPENS : undefined}>
+      <Field label="Role" error={errors.role} hint={reopens ? (matter.cleared ? HOLDS : REOPENS) : undefined}>
         {(ids) => (
           <Select
             id={ids.id}

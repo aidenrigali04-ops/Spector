@@ -2,7 +2,8 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { usePersistentState } from "@/lib/use-persistent-state";
+import { forgetTab, usePersistentState } from "@/lib/use-persistent-state";
+import { scopeFromRefs, scopeHref } from "@/lib/chat-scope";
 import { TooltipProvider } from "../ui";
 import { CommandPalette } from "./command-palette";
 import { PreviewPanel } from "./preview-panel";
@@ -20,6 +21,7 @@ import {
 import { ShortcutsDialog, useShortcutsKey } from "./shortcuts-dialog";
 import { Toasts, type Toast } from "./toasts";
 import { TopBar } from "./top-bar";
+import { forgetEverything } from "../docs/doc-keep";
 
 const CLOSED: PreviewState = { open: false, tab: "record", nonce: 0 };
 const NO_SHELL_NAV: ShellNav = { checksOn: false, history: false };
@@ -102,8 +104,10 @@ export function Shell({
     (text = "", refs: ContextRef[] = []) => {
       setSeed({ text, refs, key: Date.now() });
       setDrawer(false);
-      // Home is the composer; the seed's text starts it there.
-      if (window.location.pathname !== "/") router.push("/");
+      // Home is the composer; the seed's text starts it there. Its client or matter goes in the address, so a reload or
+      // Back keeps it (D1).
+      const href = scopeHref(scopeFromRefs(refs));
+      if (window.location.pathname + window.location.search !== href) router.push(href);
       requestAnimationFrame(() => focusComposer());
     },
     [router],
@@ -162,10 +166,12 @@ export function Shell({
     recentKey,
     refreshRecent,
     signOut: () => {
-      // A full page load, so nothing read as this person stays in the tab's memory for the next.
-      void fetch("/auth/sign-out", { method: "POST" }).finally(() =>
-        window.location.replace("/sign-in"),
-      );
+      // A full page load, so nothing read as this person stays in the tab's memory for the next, nor in its
+      // storage; and no document text they kept in this browser stays for the next person at this computer.
+      forgetTab();
+      void forgetEverything()
+        .then(() => fetch("/auth/sign-out", { method: "POST" }))
+        .finally(() => window.location.replace("/sign-in"));
     },
   };
 

@@ -68,3 +68,23 @@ export async function saveFirmProfile(input: { profile: unknown; seen: unknown }
   if (data.written) refresh();
   return { ok: true, profile: data.profile };
 }
+
+export type ReviewerSaved = { ok: true } | { ok: false; message: string };
+
+/** Names the firm's conflicts reviewer, or no one (`null`). The database checks who may choose and who may be chosen. */
+export async function saveConflictsReviewer(reviewerId: string | null): Promise<ReviewerSaved> {
+  if (reviewerId !== null && !/^[0-9a-f-]{36}$/i.test(reviewerId)) return { ok: false, message: "Choose someone from the list." };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query("update public.workspaces set conflicts_reviewer_id = $2 where id = $1 returning id", [viewer.firm.id, reviewerId]);
+    return r.rows.length > 0;
+  });
+  if (error) {
+    if (error.code === "42501") return { ok: false, message: "Only owners and admins choose the conflicts reviewer." };
+    if (error.code === "23514") return { ok: false, message: "The conflicts reviewer is one of the firm's owners, admins or attorneys." };
+    console.error("[spector] Couldn't save the conflicts reviewer", error);
+    return { ok: false, message: "Couldn't save. Try again." };
+  }
+  if (!data) return { ok: false, message: "Only owners and admins choose the conflicts reviewer." };
+  refresh();
+  return { ok: true };
+}

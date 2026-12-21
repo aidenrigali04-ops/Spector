@@ -156,6 +156,75 @@ export async function decideConflicts(input: { id: string; expected: ConflictsSt
   return result;
 }
 
+export type RecheckResult =
+  | { ok: true; status: "reopened" | "kept" }
+  /** missing: not one this person was asked. decided: answered already (`status` says how). walled: a party they can't see. */
+  | { ok: false; reason: "missing" | "decided" | "reason" | "walled" | "invalid" | "failed"; status?: string };
+
+const Recheck = z.object({ id: z.uuid(), decision: z.enum(["reopen", "keep"]), reason: z.string().max(2000) });
+
+/**
+ * The conflicts reviewer's answer to a party added after clearing: reopen the check (the matter goes In
+ * review) or keep it cleared. A reason is required; the database takes one answer.
+ */
+export async function decideRecheck(input: { id: string; decision: "reopen" | "keep"; reason: string }): Promise<RecheckResult> {
+  const parsed = Recheck.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "invalid" };
+  if (!parsed.data.reason.trim()) return { ok: false, reason: "reason" };
+  const { data: answer, error } = await tryAsViewer((q) =>
+    call<{ decided: true; status: "reopened" | "kept" } | { decided: false; reason: "missing" | "decided" | "reason" | "walled" | "invalid"; status?: string }>(
+      q,
+      "public.decide_conflict_recheck(target => $1, decision => $2, why => $3)",
+      [parsed.data.id, parsed.data.decision, parsed.data.reason],
+    ),
+  );
+  if (error) {
+    console.error("[spector] Could not answer a conflicts recheck", error);
+    return { ok: false, reason: "failed" };
+  }
+  if (answer.decided) {
+    refresh();
+    return { ok: true, status: answer.status };
+  }
+  if (answer.reason === "decided" || answer.reason === "walled") refresh();
+  return { ok: false, reason: answer.reason, ...(answer.status ? { status: answer.status } : {}) };
+}
+
+export type AliasResult = { ok: true } | { ok: false; reason: "invalid" | "missing" | "taken" | "failed" };
+
+const Alias = z.object({ kind: z.enum(["person", "client", "party"]), target: z.uuid(), alias: z.string().trim().min(1).max(200) });
+
+/** Another name a party is known by: the person's, the client's, or the organization party's own. */
+export async function addAlias(input: { kind: "person" | "client" | "party"; target: string; alias: string }): Promise<AliasResult> {
+  const parsed = Alias.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "invalid" };
+  const { data: answer, error } = await tryAsViewer((q) =>
+    call<{ added: true } | { added: false; reason: "invalid" | "missing" | "taken" }>(q, "public.add_name_alias(kind => $1, target => $2, alias => $3)", [
+      parsed.data.kind,
+      parsed.data.target,
+      parsed.data.alias,
+    ]),
+  );
+  if (error) {
+    console.error("[spector] Could not add an alias", error);
+    return { ok: false, reason: "failed" };
+  }
+  if (!answer.added) return { ok: false, reason: answer.reason };
+  refresh();
+  return { ok: true };
+}
+
+export async function removeAlias(id: string): Promise<AliasResult> {
+  if (!z.uuid().safeParse(id).success) return { ok: false, reason: "missing" };
+  const { data: answer, error } = await tryAsViewer((q) => call<{ removed: boolean }>(q, "public.remove_name_alias(target => $1)", [id]));
+  if (error) {
+    console.error("[spector] Could not remove an alias", error);
+    return { ok: false, reason: "failed" };
+  }
+  refresh();
+  return answer.removed ? { ok: true } : { ok: false, reason: "missing" };
+}
+
 export type MoreResult = { ok: true; cards: Card[]; count: number } | { ok: false; reason: "missing" | "failed" };
 
 const More = z.object({ search: z.string().max(4000), stageId: z.uuid(), offset: z.number().int().min(0).max(100_000) });

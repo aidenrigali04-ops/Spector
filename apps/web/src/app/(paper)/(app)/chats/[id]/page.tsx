@@ -68,7 +68,14 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
         matter={
           chat.matterId && chat.matterName ? { id: chat.matterId, name: chat.matterName } : null
         }
-        client={matterRow ? { id: matterRow.clientId, name: matterRow.clientName } : null}
+        client={
+          matterRow
+            ? { id: matterRow.clientId, name: matterRow.clientName }
+            : chat.clientId && chat.clientName
+              ? { id: chat.clientId, name: chat.clientName }
+              : null
+        }
+        clientChat={chat.clientId !== null}
         storedDocument={stored ? { name: stored.name } : null}
         filedChecks={context?.checks.length ?? 0}
         summary={chat.summary}

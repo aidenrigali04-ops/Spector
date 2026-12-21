@@ -660,7 +660,7 @@ describe("ChatThread started from Home", () => {
       root!.render(
         <Wrap>
           <TooltipProvider>
-            <ChatThread chatId={null} start={{ ask: ASK, matter: null, onCreated }} title={null} messages={[]} matter={null} filedChecks={0} nav={{ checksOn: true, history: true, chatOn: true }} />
+            <ChatThread chatId={null} start={{ ask: ASK, scope: { kind: "unfiled" }, onCreated }} title={null} messages={[]} matter={null} filedChecks={0} nav={{ checksOn: true, history: true, chatOn: true }} />
           </TooltipProvider>
         </Wrap>,
       ),

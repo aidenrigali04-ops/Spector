@@ -6,6 +6,7 @@ import { chatFileStoreFromEnv, PROVIDER_MODELS, type MemoryFileStore } from "@sp
 import { citationStatusWord, DOCUMENT_GONE_COPY, DOCUMENT_QUOTES_UNCHECKED_COPY, OUT_OF_SCOPE_COPY, type ChatEvent } from "@spector/core";
 import {
   addFact,
+  addToTeam,
   chatDocument,
   createConversation,
   getConversation,
@@ -13,6 +14,7 @@ import {
   listWork,
   memberOf,
   openLocalDb,
+  removeFromTeam,
   SEED,
   seedLocalFirm,
   type LocalDb,
@@ -73,6 +75,8 @@ const { POST: FEEDBACK } = await import("@/app/api/chats/[id]/feedback/route");
 const { STREAM_ERROR_COPY, readChatStream } = await import("./chat-stream-client");
 const { turnsFromMessages } = await import("./chat-turns");
 const { DELETE: CLEAR_DOCUMENT } = await import("@/app/api/chats/[id]/document/route");
+const { PATCH: CHANGE } = await import("@/app/api/chats/[id]/route");
+const { PUT: SHARE } = await import("@/app/api/chats/[id]/shares/route");
 const { deleteChat, turnDocuments } = await import("./chat-server");
 
 const BRIEF = (await import("node:fs")).readFileSync(
@@ -398,6 +402,92 @@ describe("who may ask", () => {
     member = priya;
     const body = (await (await LIST(new Request("http://localhost/api/chats?limit=50"))).json()) as { chats: { id: string }[] };
     expect(body.chats.map((c) => c.id)).not.toContain(mine);
+  });
+});
+
+describe("D1: a chat's client or matter", () => {
+  const { bellhaven, ridgeway } = SEED.clients;
+  const { contractDispute, leaseRenewal, ridgewayAcquisition } = SEED.matters;
+  const idOf = async (res: Response) => ((await res.json()) as { id: string }).id;
+  const listed = async () =>
+    ((await (await LIST(new Request("http://localhost/api/chats?limit=50"))).json()) as {
+      chats: { id: string; matter: unknown; client: unknown }[];
+    }).chats;
+  const params = (id: string) => ({ params: Promise.resolve({ id }) }) as never;
+  const json = (method: string, body: unknown) => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("starts a chat on a client, lists and reopens it with that client", async () => {
+    const res = await create({ scope: { kind: "client", clientId: bellhaven } });
+    expect(res.status).toBe(200);
+    const id = await idOf(res);
+    expect((await getConversation(db, dana, id))!).toMatchObject({ clientId: bellhaven, matterId: null });
+    expect((await listed()).find((c) => c.id === id)).toMatchObject({ matter: null, client: { id: bellhaven, name: "Bellhaven Marine Supply Inc." } });
+  });
+
+  it("starts the second of a client's matters with its client, and refuses a matter under the wrong client like a missing one", async () => {
+    const ok = await create({ scope: { kind: "matter", matterId: leaseRenewal, clientId: bellhaven } });
+    expect(ok.status).toBe(200);
+    expect((await getConversation(db, dana, await idOf(ok)))!).toMatchObject({ matterId: leaseRenewal });
+    const wrong = await create({ scope: { kind: "matter", matterId: contractDispute, clientId: ridgeway } });
+    const missing = await create({ scope: { kind: "matter", matterId: "5eed0000-0000-4000-8000-0000000fffff", clientId: bellhaven } });
+    expect(wrong.status).toBe(404);
+    expect(await wrong.text()).toBe(await missing.text());
+  });
+
+  it("refuses a request that isn't one scope: both forms at once, a matter with no client, or a stray key", async () => {
+    for (const body of [
+      { scope: { kind: "client", clientId: bellhaven }, matterId: contractDispute },
+      { scope: { kind: "matter", matterId: contractDispute } },
+      { scope: { kind: "client", clientId: bellhaven, matterId: contractDispute } },
+      { clientId: bellhaven },
+    ]) {
+      expect((await create(body)).status).toBe(400);
+    }
+  });
+
+  it("a walled client reads like a missing one", async () => {
+    member = priya;
+    const walled = await create({ scope: { kind: "client", clientId: ridgeway } });
+    const missing = await create({ scope: { kind: "client", clientId: "5eed0000-0000-4000-8000-0000000fffff" } });
+    expect(walled.status).toBe(404);
+    expect(await walled.text()).toBe(await missing.text());
+  });
+
+  it("refuses to file or share a client chat, with its own words", async () => {
+    const id = await idOf(await create({ scope: { kind: "client", clientId: bellhaven } }));
+    const filed = await CHANGE(new Request(`http://localhost/api/chats/${id}`, json("PATCH", { matterId: contractDispute })), params(id));
+    expect(filed.status).toBe(409);
+    expect(await filed.json()).toEqual({ error: "A client's chat can't be moved to a matter yet." });
+    const shared = await SHARE(new Request(`http://localhost/api/chats/${id}/shares`, json("PUT", { firm: true, members: [] })), params(id));
+    expect(shared.status).toBe(409);
+    expect((await getConversation(db, dana, id))!.matterId).toBeNull();
+  });
+
+  it("withholds a client chat from its owner once access is revoked: the list, a turn and the page's read", async () => {
+    member = sam;
+    const id = await idOf(await create({ scope: { kind: "client", clientId: ridgeway } }));
+    expect((await listed()).some((c) => c.id === id)).toBe(true);
+    expect(await removeFromTeam(db, dana, ridgewayAcquisition, sam.userId)).toBe("ok");
+    try {
+      expect((await listed()).some((c) => c.id === id)).toBe(false);
+      const turn = await send(id, { text: TRUST, mode: "quick" });
+      const unknown = await send("5eed0000-0000-4000-8000-0000000fffff", { text: TRUST, mode: "quick" });
+      expect(turn.status).toBe(404);
+      expect(await turn.text()).toBe(await unknown.text());
+      // The chat's page (and a shared URL to it) reads it with getConversation: nothing.
+      expect(await getConversation(db, sam, id)).toBeNull();
+    } finally {
+      expect(await addToTeam(db, dana, ridgewayAcquisition, sam.userId)).toBe("ok");
+    }
+    // Restored: it opens again, its question never stored while revoked.
+    expect((await getConversation(db, sam, id))!.messages).toHaveLength(0);
+  });
+
+  it("old unfiled and matter-only requests still start chats that open for their owner", async () => {
+    const unfiled = await idOf(await create({}));
+    const onMatter = await idOf(await create({ matterId: contractDispute }));
+    expect((await getConversation(db, dana, unfiled))!).toMatchObject({ matterId: null, clientId: null });
+    expect((await getConversation(db, dana, onMatter))!).toMatchObject({ matterId: contractDispute, clientId: null });
   });
 });
 

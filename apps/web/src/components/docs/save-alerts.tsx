@@ -29,10 +29,13 @@ const LINE: Record<SaveAlert["status"], string> = {
   offline:
     "You're offline. Your latest changes are kept in this browser and save when you're back online.",
   signed_out: "You were signed out. Sign in again, then open it to save your latest changes.",
-  stale: "It changed in another tab or by someone else. Open it to copy what you typed.",
-  locked: "Someone else is editing it now. Open it to copy what you typed.",
+  stale:
+    "It changed in another tab or by someone else. Your changes are kept in this browser: open it to compare and copy them.",
+  locked:
+    "Someone else is editing it now. Your changes are kept in this browser: open it to compare and copy them.",
   removed: "It was moved to the trash. Open it and restore it to keep your changes.",
-  outdated: "There's a new version of Spector. Open it and reload to save your latest changes.",
+  outdated:
+    "There's a new version of Spector. Open it and reload: your latest changes are offered back to restore.",
 };
 
 let alerts: readonly SaveAlert[] = [];
