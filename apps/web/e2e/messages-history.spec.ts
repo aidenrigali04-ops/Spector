@@ -47,7 +47,7 @@ test.describe("the message list", () => {
     await composer(page).press("Enter");
     await expect(log(page).getByText(text, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
-    await page.reload();
+    await page.reload({ waitUntil: "commit" });
     await expect(log(page).getByText(text, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined();
   });

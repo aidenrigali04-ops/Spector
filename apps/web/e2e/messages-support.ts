@@ -53,5 +53,6 @@ export async function openChannel(page: Page, name: string): Promise<void> {
 export async function send(page: Page, text: string): Promise<void> {
   await composer(page).fill(text);
   await composer(page).press("Enter");
-  await expect(log(page).getByText(text, { exact: true }).last()).toBeVisible();
+  // Saved, not just shown: the optimistic row has a pending- id until the database has it.
+  await expect(log(page).locator('[role="article"]:not([data-message-id^="pending-"])').filter({ has: page.getByText(text, { exact: true }) }).last()).toBeVisible();
 }

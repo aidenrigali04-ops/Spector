@@ -26,7 +26,7 @@ test.describe("post, edit and delete", () => {
     await composer(page).press("Enter");
     await composer(page).press("Enter");
     await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
-    await page.reload();
+    await page.reload({ waitUntil: "commit" });
     await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
   });
 
@@ -69,7 +69,7 @@ test.describe("post, edit and delete", () => {
     await context.setOffline(false);
     await message.getByRole("button", { name: "Retry" }).click();
     await expect(message.getByRole("alert")).toHaveCount(0);
-    await page.reload();
+    await page.reload({ waitUntil: "commit" });
     await expect(log(page).getByText(text, { exact: true })).toHaveCount(1);
   });
 

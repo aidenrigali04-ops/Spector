@@ -96,19 +96,15 @@ function Row({ row, current }: { row: SidebarRow; current: boolean }) {
   const unread = row.unread > 0;
   const state = row.peerId ? (presence[row.peerId] ?? "away") : null;
   const Icon = row.kind === "dm" ? MessageCircle : row.kind === "group_dm" ? Users : row.isPrivate ? Lock : Hash;
-  const label = [
-    row.kind === "dm" || row.kind === "group_dm" ? row.label : `${row.label} channel`,
-    state,
-    row.mentions ? `${row.mentions} ${row.mentions === 1 ? "mention" : "mentions"}` : unread ? "unread" : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
+  // The link's name is its text ("bellhaven channel, unread", "Priya Natarajan, away, 1 mention"): the visible name
+  // and badge, with the rest for screen readers only, so the name always contains what's on screen.
+  const isDm = row.kind === "dm" || row.kind === "group_dm";
+  const hidden = `${isDm ? "" : " channel"}${state ? `, ${state}` : ""}${row.mentions ? ", " : unread ? ", unread" : ""}`;
   return (
     <li>
       <Link
         href={`/messages/${row.id}`}
         aria-current={current ? "page" : undefined}
-        aria-label={label}
         data-unread={unread || undefined}
         className={cn(rowClass(current), unread && !current && "font-semibold text-ink")}
       >
@@ -119,13 +115,17 @@ function Row({ row, current }: { row: SidebarRow; current: boolean }) {
         ) : (
           <Icon aria-hidden className="size-4 shrink-0 text-muted" />
         )}
-        <span className="min-w-0 flex-1 truncate">{row.label}</span>
+        <span className="min-w-0 flex-1 truncate">
+          {row.label}
+          <span className="sr-only">{hidden}</span>
+        </span>
         {(row.kind === "client" || row.kind === "matter") && (
           <span aria-hidden title={row.kind === "client" ? "Client channel" : "Matter channel"} className="size-1.5 shrink-0 rounded-full bg-line-strong" />
         )}
         {row.mentions > 0 ? (
-          <span aria-hidden className="min-w-5 rounded-full bg-cta px-1.5 text-center text-xs font-semibold text-cta-fg">
+          <span className="min-w-5 rounded-full bg-cta px-1.5 text-center text-xs font-semibold text-cta-fg">
             {row.mentions}
+            <span className="sr-only">{row.mentions === 1 ? " mention" : " mentions"}</span>
           </span>
         ) : null}
       </Link>

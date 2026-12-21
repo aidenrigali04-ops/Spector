@@ -31,8 +31,8 @@ export async function GET(request: Request) {
   const viewer = await getViewerOrNull();
   if (!viewer) return new Response(null, { status: 401 });
   const url = new URL(request.url);
-  const open = url.searchParams.get("channel");
-  const channel = open && UUID.test(open) ? open : null;
+  const asked = url.searchParams.get("channel");
+  const channel = asked && UUID.test(asked) ? asked : null;
   const resume = request.headers.get("last-event-id") ?? url.searchParams.get("since");
   let cursor = resume && !Number.isNaN(Date.parse(resume)) ? new Date(resume).toISOString() : new Date().toISOString();
 
@@ -44,10 +44,20 @@ export async function GET(request: Request) {
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      let open = true;
+      // A tab that went away closes the stream under us; stop writing instead of throwing.
+      const write = (text: string) => {
+        if (!open) return;
+        try {
+          controller.enqueue(encoder.encode(text));
+        } catch {
+          open = false;
+        }
+      };
       const emit = (event: string, data: unknown, id?: string) =>
-        controller.enqueue(encoder.encode(`${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        write(`${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       emit("ready", { cursor }, cursor);
-      while (!request.signal.aborted && Date.now() - started < LIFETIME_MS) {
+      while (open && !request.signal.aborted && Date.now() - started < LIFETIME_MS) {
         const since = new Date(Date.parse(cursor) - OVERLAP_MS).toISOString();
         const r = await tryAsMember(viewer.id, async (q) => {
           const changes = await rows<Change>(
@@ -95,7 +105,7 @@ export async function GET(request: Request) {
             const message: MessageRow = { ...rest };
             delete (message as Partial<Change>).changedAt;
             if (c.channelId === channel) emit("message", { message, authorName }, cursor);
-            else if (member && c.authorId !== viewer.id && !c.editedAt && !c.deletedAt) activity.add(c.channelId);
+            else if (member && c.authorId !== viewer.id && !c.editedAt && !c.deletedAt && Date.parse(c.createdAt) >= Date.parse(since)) activity.add(c.channelId);
           }
           if (activity.size) emit("activity", { channels: [...activity] }, cursor);
           const tk = JSON.stringify(r.data.typing);
@@ -111,10 +121,20 @@ export async function GET(request: Request) {
           // Forget rows past the overlap.
           for (const [k, at] of sent) if (Date.now() - at > OVERLAP_MS * 3) sent.delete(k);
         }
-        controller.enqueue(encoder.encode(": tick\n\n"));
+        write(": tick\n\n");
         await new Promise((resolve) => setTimeout(resolve, TICK_MS));
       }
-      controller.close();
+      if (open) {
+        open = false;
+        try {
+          controller.close();
+        } catch {
+          // Already closed by the client.
+        }
+      }
+    },
+    cancel() {
+      // The tab closed the stream: the loop sees request.signal or the failed write and ends.
     },
   });
 

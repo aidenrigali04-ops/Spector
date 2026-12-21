@@ -117,7 +117,7 @@ test.describe("live delivery", () => {
     await composer(sam).press("Enter");
     await expect(log(dana).getByText(secret, { exact: true })).toBeVisible();
     await priya.waitForTimeout(2_000);
-    await priya.reload();
+    await priya.reload({ waitUntil: "commit" });
     expect(streamed.join("")).not.toContain(secret);
     await expect(priya.getByText(secret)).toHaveCount(0);
     await expect(sidebar(priya).getByRole("link", { name: /^Sam Reyes(, (active|away))?$/ })).toHaveCount(0);
