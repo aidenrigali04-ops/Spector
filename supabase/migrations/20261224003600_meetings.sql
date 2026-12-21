@@ -128,7 +128,7 @@ grant execute on function private.can_read_meeting(uuid) to authenticated, servi
 create table public.meeting_notes (
   id uuid primary key default gen_random_uuid(),
   session_id uuid not null,
-  workspace_id uuid not null,
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
   author_id uuid not null default auth.uid() references auth.users (id),
   body text not null default '' check (length(body) <= 100000),
   visibility text not null default 'private' check (visibility in ('private', 'matter')),
@@ -141,6 +141,7 @@ create table public.meeting_notes (
 create index meeting_notes_session_idx on public.meeting_notes (session_id, created_at);
 create index meeting_notes_session_ws_idx on public.meeting_notes (session_id, workspace_id);
 create index meeting_notes_author_idx on public.meeting_notes (author_id);
+create index meeting_notes_workspace_idx on public.meeting_notes (workspace_id);
 
 -- Before each write: the author, session and firm never change; each save counts one revision.
 create or replace function private.check_meeting_note()
