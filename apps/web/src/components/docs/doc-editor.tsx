@@ -2,6 +2,7 @@
 
 import {
   DOC_SCHEMA,
+  IMAGE_TYPES,
   addedSince,
   fitZoom,
   pageBox,
@@ -28,6 +29,11 @@ import {
   setDocumentPageSetup,
   starDocument,
 } from "@/app/(paper)/(app)/docs/actions";
+import {
+  finishImageUpload,
+  resolveImages,
+  startImageUpload,
+} from "@/app/(paper)/(app)/docs/image-actions";
 import { tabTitle } from "@/lib/title";
 import type { EditorDoc } from "@/server/docs/queries";
 import { ProductLogo } from "../brand/logos";
@@ -58,6 +64,7 @@ import { pageLayoutOf } from "./extensions/page-layout";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
 import { FindReplaceDialog } from "./find-replace-dialog";
+import { uploadImage } from "./image-upload";
 import { PagedSheet, type HeaderFooterControl } from "./header-footer";
 import { PageSetupDialog } from "./page-setup-dialog";
 import { setSaveNavigator } from "./save-alerts";
@@ -377,8 +384,50 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       },
       openFirmDictionary: () => setFirmWordsOpen(true),
       spelling: () => spellingHost.current(),
+      // The browser's file picker, from an input made for it and gone once it closes.
+      chooseImages: () => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = IMAGE_TYPES.join(",");
+        input.multiple = true;
+        input.hidden = true;
+        input.dataset.imagePicker = "";
+        const done = () => input.remove();
+        input.addEventListener(
+          "change",
+          () => {
+            const picked = Array.from(input.files ?? []);
+            done();
+            const text = editor.current;
+            if (picked.length && text && !text.isDestroyed)
+              text.chain().focus().insertImageFiles(picked).run();
+          },
+          { once: true },
+        );
+        input.addEventListener("cancel", done, { once: true });
+        document.body.append(input);
+        input.click();
+      },
+      openImageAlt: () => dialogs.current?.open("imageAlt"),
+      openImageSize: () => dialogs.current?.open("imageSize"),
+      images: {
+        upload: (image) =>
+          uploadImage(image, {
+            start: (meta) => startImageUpload(doc.id, meta),
+            finish: finishImageUpload,
+          }),
+        resolve: async (ids) => {
+          try {
+            const result = await resolveImages(doc.id, ids);
+            return "ids" in result ? result.ids : null;
+          } catch {
+            return null;
+          }
+        },
+        notify: (message) => notify(message, { tone: "danger" }),
+      },
     }),
-    [openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],
+    [doc.id, openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],
   );
 
   // The page: its size and margins, how wide its text is in inches, and Pageless.

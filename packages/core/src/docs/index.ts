@@ -7,6 +7,7 @@ export * from "./footnotes";
 export * from "./format";
 export * from "./header-footer";
 export * from "./home-query";
+export * from "./images";
 export * from "./indent";
 export * from "./locks";
 export * from "./long-agreement";

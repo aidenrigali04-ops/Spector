@@ -82,6 +82,7 @@ describe("the menus", () => {
     expect(outline(menu("insert").items)).toEqual([
       "link",
       "—",
+      { Image: ["image.upload"] },
       "table",
       "horizontal_line",
       "footnote",
@@ -208,6 +209,7 @@ describe("the menus", () => {
           "table.header_row",
         ],
       },
+      { Image: ["image.alt_text", "image.size", "image.original_size"] },
       "—",
       "clear_formatting",
     ]);

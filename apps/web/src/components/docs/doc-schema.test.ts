@@ -83,6 +83,12 @@ describe("the document schema", () => {
             "textAlign",
           ],
           "horizontalRule": [],
+          "image": [
+            "alt",
+            "height",
+            "imageId",
+            "width",
+          ],
           "listItem": [],
           "mention": [
             "date",
@@ -128,7 +134,7 @@ describe("the document schema", () => {
           "taskList": [],
           "text": [],
         },
-        "schema": 3,
+        "schema": 4,
         "settings": [
           "differentFirstPage",
           "firstFooter",

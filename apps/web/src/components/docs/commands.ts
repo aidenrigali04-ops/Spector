@@ -18,6 +18,7 @@ import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
 import { canInsertContents } from "./extensions/contents";
+import { canInsertImage, selectedImage, type ImageHost } from "./extensions/image";
 import {
   bodyState,
   canInsertFootnote,
@@ -149,6 +150,13 @@ export interface DocUi {
   openFirmDictionary: () => void;
   /** What spelling needs of the page while Show spelling suggestions is on; null while it's off. */
   spelling: () => SpellingHost | null;
+  /** Insert > Image > Upload from computer: the browser's file picker, its images uploaded at the caret. */
+  chooseImages: () => void;
+  /** Format > Image > Alt text (⌘⌥Y) and Size: their dialogs, for the selected image. */
+  openImageAlt: () => void;
+  openImageSize: () => void;
+  /** Where the text's images go up, and how another document's are made this one's. Read once. */
+  images: ImageHost;
 }
 
 /**
@@ -418,6 +426,23 @@ const table = (
 ): DocCommand => ({
   ...tableCommand(act),
   whyDisabled: (editor) => (inTable(editor) ? reason(editor) : NOT_IN_TABLE),
+});
+
+/** Insert > Image > Upload from computer: anywhere but code. */
+const insertImage: DocCommand = {
+  run: (_editor, ui) => {
+    ui.chooseImages();
+    return true;
+  },
+  isEnabled: (editor) => canInsertImage(editor.state),
+  whyDisabled: () => "Not in code",
+};
+
+/** Format > Image: on the selected image. */
+const imageCommand = (run: DocCommand["run"]): DocCommand => ({
+  run: (editor, ui) => (selectedImage(editor.state) ? run(editor, ui) : false),
+  isEnabled: (editor) => selectedImage(editor.state) !== null,
+  whyDisabled: () => "Select an image first",
 });
 
 /** Insert > Table of contents: in the body's own text, not in a table, a list or a quote. */
@@ -868,6 +893,18 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   },
   "contents.page_numbers": contents("page_numbers"),
   "contents.links": contents("links"),
+  "image.upload": insertImage,
+  "image.alt_text": imageCommand((_editor, ui) => {
+    ui.openImageAlt();
+    return true;
+  }),
+  "image.size": imageCommand((_editor, ui) => {
+    ui.openImageSize();
+    return true;
+  }),
+  "image.original_size": imageCommand((editor) =>
+    editor.chain().focus().setImageWidth("original").run(),
+  ),
   insert_date: { run: insertToday },
   smart_chips: { run: typeAt },
   "special_characters.section": character("special_characters.section"),

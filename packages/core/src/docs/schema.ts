@@ -1,6 +1,7 @@
 import type { DocJSON } from "./build";
 import { TABLE_OF_CONTENTS } from "./contents";
 import { FOOTNOTE } from "./footnotes";
+import { IMAGE } from "./images";
 
 /*
  * The document schema this build knows, as one number. An editor can only show and save the nodes, marks and
@@ -12,12 +13,13 @@ import { FOOTNOTE } from "./footnotes";
  * Raise it by one in every change that adds a node, a mark or a document setting
  * (apps/web/src/components/docs/doc-schema.test.ts lists them all beside this number, and fails until it's raised).
  */
-export const DOC_SCHEMA = 3;
+export const DOC_SCHEMA = 4;
 
 /** What each number brought, as a person calls it: what a build that knows an older one can't show. */
 const BROUGHT: readonly { schema: number; type: string; called: string }[] = [
   { schema: 2, type: FOOTNOTE, called: "footnotes" },
   { schema: 3, type: TABLE_OF_CONTENTS, called: "tables of contents" },
+  { schema: 4, type: IMAGE, called: "images" },
 ];
 
 const holds = (node: DocJSON, type: string): boolean =>

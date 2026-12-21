@@ -92,6 +92,10 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     openSpellCheck: vi.fn(),
     openFirmDictionary: vi.fn(),
     spelling: () => null,
+    chooseImages: vi.fn(),
+    openImageAlt: vi.fn(),
+    openImageSize: vi.fn(),
+    images: { upload: vi.fn(), resolve: vi.fn(async () => ({})), notify: vi.fn() },
   } satisfies DocUi;
 }
 
