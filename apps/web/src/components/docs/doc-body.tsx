@@ -24,6 +24,7 @@ import { LineSpacingExtension } from "./extensions/line-spacing";
 import { DocChips } from "./extensions/mention";
 import { NamedStyle } from "./extensions/named-style";
 import { NumberedList, Numbering } from "./extensions/numbering";
+import { ContentsKeys, TableOfContents } from "./extensions/contents";
 import { PageBreak } from "./extensions/page-break";
 import { PageLayout, pageLayoutKey } from "./extensions/page-layout";
 import { isPainting, PaintFormat } from "./extensions/paint-format";
@@ -84,6 +85,8 @@ export const DOC_EXTENSIONS = [
   PaintFormat,
   FindHighlight,
   PageBreak,
+  TableOfContents,
+  ContentsKeys,
   ...Tables,
   PageLayout,
 ];
@@ -144,6 +147,16 @@ const TEXT = clsx(
   "[&[data-paged=true]_[data-page-break]]:my-0 [&[data-paged=true]_[data-page-break]]:border-0 [&_[data-page-break]+*]:mt-0",
   "[&_[data-page-break].ProseMirror-selectednode]:outline-2 [&_[data-page-break].ProseMirror-selectednode]:outline-offset-2 [&_[data-page-break].ProseMirror-selectednode]:outline-cta",
   "print:[&_[data-page-break]]:m-0! print:[&_[data-page-break]]:h-0! print:[&_[data-page-break]]:border-0 print:[&_[data-page-break]]:break-after-page",
+  // A table of contents: an entry a line, indented by level; with page numbers, the words in ink, a dotted
+  // leader and the page; with blue links, links. Selected, it's outlined as a page break is.
+  "[&_[data-toc]]:mb-3 [&_[data-toc]]:cursor-default [&_[data-toc-empty]]:mb-0! [&_[data-toc-empty]]:text-muted",
+  "[&_[data-toc-entry][data-level='2']]:pl-6 [&_[data-toc-entry][data-level='3']]:pl-12",
+  "[&_[data-toc-line]]:flex [&_[data-toc-line]]:items-baseline [&_[data-toc-line]]:py-0.5",
+  "[&_[data-toc-link]]:min-w-0 [&_[data-toc-link]]:cursor-pointer [&_[data-toc-link]]:outline-none [&_[data-toc-link]]:focus-visible:rounded-xs [&_[data-toc-link]]:focus-visible:ring-2 [&_[data-toc-link]]:focus-visible:ring-cta [&_[data-toc-label]]:mr-[0.25em]",
+  "[&_[data-toc=page_numbers]_[data-toc-link]]:text-inherit [&_[data-toc=page_numbers]_[data-toc-link]]:no-underline [&_[data-toc=page_numbers]_[data-toc-link]:hover_[data-toc-text]]:underline",
+  "[&_[data-toc-leader]]:mx-1 [&_[data-toc-leader]]:min-w-4 [&_[data-toc-leader]]:flex-1 [&_[data-toc-leader]]:border-b [&_[data-toc-leader]]:border-dotted [&_[data-toc-leader]]:border-current",
+  "[&_[data-toc-page]]:min-w-[3ch] [&_[data-toc-page]]:shrink-0 [&_[data-toc-page]]:text-right [&_[data-toc-page]]:[font-variant-numeric:tabular-nums]",
+  "[&_[data-toc].ProseMirror-selectednode]:outline-2 [&_[data-toc].ProseMirror-selectednode]:outline-offset-2 [&_[data-toc].ProseMirror-selectednode]:outline-cta",
   // The pages' gaps and repeated header rows are the screen's: printed, the browser makes its own pages.
   "print:[&_[data-page-gap]]:hidden print:[&_[data-page-clone]]:hidden",
   // Tables: the width of the text (columns dragged wider than it run into the margin); each cell a

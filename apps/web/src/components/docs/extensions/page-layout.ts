@@ -1,5 +1,6 @@
 import {
   paginate,
+  TABLE_OF_CONTENTS,
   type CarriedNote,
   type LaidOutPage,
   type PageBlock,
@@ -130,7 +131,11 @@ export interface PageLayoutState {
   follow: boolean;
 }
 
-type PageLayoutMeta = { geometry: PageGeometry | null } | { relayout: true } | { laidOut: LaidOut };
+type PageLayoutMeta =
+  | { geometry: PageGeometry | null }
+  | { relayout: true }
+  | { redo: { from: number; to: number } }
+  | { laidOut: LaidOut };
 
 export const pageLayoutKey = new PluginKey<PageLayoutState>("spector:docs:page-layout");
 
@@ -180,6 +185,14 @@ function current(layout: PageLayoutState): Todo | null {
 const pending = (layout: PageLayoutState) => current(layout) !== null;
 
 /** Lays the text out on these pages, or on none (Pageless, or a desk too narrow for a whole page). */
+/** Lays the pages over `from` to `to` out again: a block there was drawn taller or shorter, the document as it was. */
+export function layOutAgain(view: EditorView, from: number, to: number): void {
+  if (view.isDestroyed || !pageLayoutKey.getState(view.state)?.geometry) return;
+  view.dispatch(
+    view.state.tr.setMeta(pageLayoutKey, { redo: { from, to } }).setMeta("addToHistory", false),
+  );
+}
+
 export function setPageGeometry(editor: Editor, geometry: PageGeometry | null): void {
   if (editor.isDestroyed) return;
   const now = pageLayoutKey.getState(editor.state)?.geometry ?? null;
@@ -317,6 +330,11 @@ function apply(tr: Transaction, value: PageLayoutState, newState: EditorState): 
     return { ...next, geometry, todo: everything, follow: false };
   }
   if ("relayout" in meta) return next.geometry ? { ...next, todo: everything } : next;
+  // A block drawn taller or shorter with no change of its own (a table of contents, when a heading changed).
+  if ("redo" in meta)
+    return next.geometry
+      ? { ...next, todo: chain([{ ...meta.redo, inline: false }, ...rangesOf(current(next))]) }
+      : next;
   return { ...next, ...meta.laidOut, follow: false };
 }
 
@@ -335,6 +353,8 @@ interface Entry {
 }
 
 const isTable = (node: ProseMirrorNode) => node.type.spec.tableRole === "table";
+/** A table of contents: it splits between its entries, as a paragraph does between lines. */
+const isContents = (node: ProseMirrorNode) => node.type.name === TABLE_OF_CONTENTS;
 
 /** The document's blocks in order, from the one at `from`. */
 function* blocksFrom(doc: ProseMirrorNode, from: number): Generator<Entry> {
@@ -420,6 +440,32 @@ const CLONE = "data-page-clone";
 interface GapSpec {
   /** The gap's height: a block gap is measured from this. */
   pageGap: number;
+}
+
+/** A page's gap in a table of contents: before entry `entry` (how many are on the pages before), `height` tall. */
+export interface EntryGap {
+  entry: number;
+  height: number;
+}
+
+const isEntryGap = (spec: unknown): boolean =>
+  typeof (spec as { entryGap?: EntryGap } | null)?.entryGap === "object";
+
+/** A table of contents' page gaps, from the decorations on it. */
+export const entryGapsOf = (decorations: readonly Decoration[]): EntryGap[] =>
+  decorations.flatMap((d) => {
+    const gap = (d.spec as { entryGap?: EntryGap }).entryGap;
+    return gap ? [gap] : [];
+  });
+
+/** A table of contents' entries as lines, top to bottom (y as drawn). */
+function entriesOf(el: HTMLElement, y: (v: number) => number): Line[] {
+  return [...el.querySelectorAll<HTMLElement>("[data-toc-line], [data-toc-empty]")].flatMap(
+    (entry) => {
+      const box = entry.getBoundingClientRect();
+      return box.height > 0 ? [{ top: y(box.top), bottom: y(box.bottom) }] : [];
+    },
+  );
 }
 
 function gapBlock(height: number): HTMLElement {
@@ -634,7 +680,8 @@ export function layOut(
   const noteOnly = (i: number) =>
     old[i]!.kind !== "within" &&
     old[i + 1]?.pos === old[i]!.pos &&
-    old[i + 1]!.kind === old[i]!.kind;
+    old[i + 1]!.kind === old[i]!.kind &&
+    old[i + 1]!.line === old[i]!.line;
   let from: PageStart | undefined;
   let startPos = 0;
   if (!first) {
@@ -720,7 +767,7 @@ export function layOut(
       const el = view.nodeDOM(entry.pos);
       if (!(el instanceof HTMLElement)) return undefined;
       let shown: Line[] = [];
-      if (entry.node.isTextblock) {
+      if (entry.node.isTextblock || isContents(entry.node)) {
         const inside = el.querySelectorAll<HTMLElement>(`[${GAP}]`);
         if (inside.length > 0 && changed(entry))
           for (const gap of inside) {
@@ -752,6 +799,9 @@ export function layOut(
           height = drawnHeight - rows.drawnGaps;
           block.rows = { heights: rows.heights, headerRows: headerRowsOf(entry.node) };
         }
+      } else if (isContents(entry.node)) {
+        const flowHeight = height;
+        block.lines = () => lineBottoms(withoutGaps(entriesOf(el, y), shown), top, flowHeight);
       } else if (entry.node.type.name === "paragraph") {
         const flowHeight = height;
         block.lines = () => {
@@ -810,6 +860,11 @@ export function layOut(
       const header = headerOf(entry, at.row, block.rows?.headerRows ?? 0);
       return header === undefined ? { pos, kind: "row", gap } : { pos, kind: "row", gap, header };
     }
+    // A table of contents' page starts at an entry: the block's position, and how many entries are before.
+    if (isContents(entry.node) && at.line !== undefined)
+      return at.within
+        ? { pos: entry.pos, kind: "within", gap }
+        : { pos: entry.pos, kind: "line", gap, line: at.line };
     const pos = at.line !== undefined ? lineAt(block, at.line) : null;
     if (at.within) return { pos: pos ?? entry.pos, kind: "within", gap };
     if (pos !== null) return { pos, kind: "line", gap, line: at.line };
@@ -939,9 +994,10 @@ export function layOut(
   }
   // The gaps after the start of the page it began at (that page's own stays, as the pages before it).
   const keep = r > 0 ? old[r]!.pos : startPos;
+  // A table of contents' gaps are on the block, from its position: laid out from its top, they're redrawn too.
   const doomed = layout.decorations
-    .find(keep + 1, bound)
-    .filter((d) => d.from > keep && d.from < bound);
+    .find(keep, bound)
+    .filter((d) => (d.from > keep || (d.from === keep && isEntryGap(d.spec))) && d.from < bound);
   // A gap drawn again where it was, as tall, stays as it is: the page's DOM changes only where a page moved.
   // Pages that start at one place (all but the last of them all note) have one gap, as tall as all of theirs.
   const added = new Map<string, Decoration>();
@@ -949,7 +1005,13 @@ export function layOut(
   fresh.forEach((mark, i) => {
     const after = pages[head.length + i + 1];
     tall += mark.gap;
-    if (after && after.pos === mark.pos && after.kind === mark.kind && mark.kind !== "within") {
+    if (
+      after &&
+      after.pos === mark.pos &&
+      after.kind === mark.kind &&
+      after.line === mark.line &&
+      mark.kind !== "within"
+    ) {
       // The last of them may be the old page the new ones met: its gap is drawn already.
       return;
     }
@@ -1072,6 +1134,20 @@ function gapsFor(
   entries: Entry[],
 ): Decoration[] {
   if (mark.kind === "within" || mark.kind === "end" || mark.gap <= 0) return [];
+  // In a table of contents: on the block, which draws it before the entry the page starts at.
+  const contents = entries.find((e) => e.pos === mark.pos && isContents(e.node));
+  if (contents && mark.kind === "line")
+    return [
+      Decoration.node(
+        contents.pos,
+        contents.pos + contents.node.nodeSize,
+        {},
+        {
+          key: `entry-gap ${mark.line} ${keyOf(mark.gap)}`,
+          entryGap: { entry: mark.line ?? 0, height: mark.gap },
+        },
+      ),
+    ];
   if (mark.kind === "line") {
     return [
       Decoration.widget(mark.pos, () => gapBlock(mark.gap), {

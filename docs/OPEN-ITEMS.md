@@ -626,3 +626,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Import takes one file of at most 800 KB (a server action's 1 MB limit, with room for its encoding). A larger export has to be split, or the limit raised for this action alone.
 - An imported event that comes again isn't updated: the copy already there is kept as it is. Google updates it from the file.
 - Events on client and matter records wait for M1's answer on issue #131.
+
+### From Docs, the table of contents (M4, 2026-12-21)
+
+- Printed, a table of contents shows the screen's page numbers. The browser makes its own pages when printing, so they can differ until Slice 7's print and PDF lay the pages out the same way.
+- It goes only in the body's own text, not in a table, a list or a quote (Google Docs allows a table cell).
+- It lists Heading 1 to 3, as the outline does, without the Title. Docs has no Heading 4 to 6.
+- Copied into another app, it's an empty block: its entries are drawn from the document it's in, never stored.

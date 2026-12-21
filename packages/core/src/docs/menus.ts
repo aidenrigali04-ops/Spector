@@ -97,6 +97,7 @@ export const MENUS: readonly Menu[] = [
         c("page_count"),
       ),
       c("page_break"),
+      sub(shortcut("contents").label, c("contents.page_numbers"), c("contents.links")),
       SEPARATOR,
       c("insert_date"),
       c("smart_chips"),
