@@ -63,8 +63,10 @@ create table public.covers (
   check (expires_at > starts_at),
   check (expires_at <= starts_at + interval '180 days'),
   check ((ended_at is null) = (ended_by is null)),
-  foreign key (workspace_id, principal_id) references public.workspace_members (workspace_id, user_id) on delete cascade,
-  foreign key (workspace_id, substitute_id) references public.workspace_members (workspace_id, user_id) on delete cascade
+  -- People, not memberships: a removal leaves the record of a cover. Access ends with the membership anyway, as
+  -- the read rule joins it; grant_cover checks both are at the firm.
+  foreign key (principal_id) references auth.users (id),
+  foreign key (substitute_id) references auth.users (id)
 );
 create index covers_workspace_idx on public.covers (workspace_id, expires_at desc);
 create index covers_substitute_idx on public.covers (substitute_id);
@@ -76,16 +78,18 @@ create index covers_unsettled_idx on public.covers (expires_at) where settled_at
 create table public.cover_matters (
   cover_id uuid not null,
   matter_id uuid not null,
-  workspace_id uuid not null,
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
   primary key (cover_id, matter_id),
   foreign key (cover_id, workspace_id) references public.covers (id, workspace_id) on delete cascade,
   foreign key (matter_id, workspace_id) references public.matters (id, workspace_id) on delete cascade
 );
-create index cover_matters_matter_idx on public.cover_matters (matter_id);
+create index cover_matters_matter_idx on public.cover_matters (matter_id, workspace_id);
+create index cover_matters_cover_idx on public.cover_matters (cover_id, workspace_id);
+create index cover_matters_workspace_idx on public.cover_matters (workspace_id);
 
 create table public.cover_task_moves (
   id uuid primary key default gen_random_uuid(),
-  workspace_id uuid not null,
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
   cover_id uuid not null,
   task_id uuid not null,
   matter_id uuid not null,
@@ -120,6 +124,7 @@ create table public.cover_task_moves (
 create unique index cover_task_moves_open_idx on public.cover_task_moves (task_id)
   where status = 'pending' or (status = 'approved' and outcome is null);
 create index cover_task_moves_cover_idx on public.cover_task_moves (cover_id, workspace_id);
+create index cover_task_moves_workspace_idx on public.cover_task_moves (workspace_id);
 create index cover_task_moves_task_idx on public.cover_task_moves (task_id, workspace_id);
 create index cover_task_moves_matter_idx on public.cover_task_moves (matter_id, workspace_id);
 create index cover_task_moves_original_idx on public.cover_task_moves (original_assignee);
@@ -266,13 +271,21 @@ create policy cover_task_moves_select on public.cover_task_moves for select to a
   using ((select private.can_see_cover(cover_id)) and (select private.can_read_matter(matter_id)));
 
 -- ───────────────────────────── 6. the trail ─────────────────────────────
+-- Security invoker, and refused to members: only the cover functions below (security definer) write it. Members
+-- may execute every function (20261207500000), so the refusal is inside.
 create or replace function private.cover_audit(c public.covers, act text, m uuid, said text, extra jsonb, actor uuid default null)
-returns void language sql security definer set search_path = '' as $$
+returns void language plpgsql security invoker set search_path = '' as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'Only the cover functions write a cover''s trail.' using errcode = '42501';
+  end if;
   insert into public.audit_events (workspace_id, actor_id, action, matter_id, subject_user_id, summary, target_type, target_id, detail)
   values (c.workspace_id, coalesce(actor, (select auth.uid()), c.granted_by), act, m, c.substitute_id, left(said, 500), 'cover', c.id::text,
           jsonb_build_object('principal_id', c.principal_id, 'substitute_id', c.substitute_id) || coalesce(extra, '{}'::jsonb));
+end;
 $$;
-revoke all on function private.cover_audit(public.covers, text, uuid, text, jsonb, uuid) from public, anon, authenticated;
+revoke all on function private.cover_audit(public.covers, text, uuid, text, jsonb, uuid) from public, anon;
+grant execute on function private.cover_audit(public.covers, text, uuid, text, jsonb, uuid) to authenticated, service_role;
 
 -- ───────────────────────────── 7. granting ─────────────────────────────
 create or replace function public.grant_cover(
@@ -322,7 +335,7 @@ begin
   if p_expires_at > starts + interval '180 days' then
     raise exception 'A cover can last at most 180 days.' using errcode = '22023';
   end if;
-  if p_on_end not in ('return', 'keep') or not (coalesce(p_actions, '{}') <@ array['tasks', 'activity']::text[]) then
+  if coalesce(p_on_end, '') not in ('return', 'keep') or not (coalesce(p_actions, '{}') <@ array['tasks', 'activity']::text[]) then
     raise exception 'That isn''t a choice a cover offers.' using errcode = '22023';
   end if;
 
@@ -457,8 +470,9 @@ grant execute on function public.decide_cover_move(uuid, boolean, integer, text)
 
 -- ───────────────────────────── 9. ending and settling ─────────────────────────────
 -- Settles a cover that has ended, once: each moved task is kept, returned or flagged; requests still waiting lapse.
+-- Security invoker, and refused to members: reached through end_cover and the settle functions.
 create or replace function private.finish_cover(cid uuid)
-returns integer language plpgsql security definer set search_path = '' as $$
+returns integer language plpgsql security invoker set search_path = '' as $$
 declare
   c public.covers;
   mv public.cover_task_moves;
@@ -467,6 +481,9 @@ declare
   reason text;
   n integer := 0;
 begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'Covers are settled through end_cover or settle_covers.' using errcode = '42501';
+  end if;
   select * into c from public.covers where id = cid for update skip locked;
   if c.id is null or c.settled_at is not null or (c.ended_at is null and now() < c.expires_at) then
     return 0;
@@ -507,7 +524,8 @@ begin
   return n;
 end;
 $$;
-revoke all on function private.finish_cover(uuid) from public, anon, authenticated;
+revoke all on function private.finish_cover(uuid) from public, anon;
+grant execute on function private.finish_cover(uuid) to authenticated, service_role;
 
 -- Ends a cover now. Its grantor, principal, or the firm's owner or an admin.
 create or replace function public.end_cover(p_cover uuid)
@@ -576,8 +594,8 @@ begin
   return n;
 end;
 $$;
-revoke all on function public.settle_all_covers() from public, anon, authenticated;
-grant execute on function public.settle_all_covers() to service_role;
+revoke all on function public.settle_all_covers() from public, anon;
+grant execute on function public.settle_all_covers() to authenticated, service_role;
 
 -- A supervisor has looked at a flagged task. The task itself is left as it is.
 create or replace function public.review_cover_flag(p_move uuid)

@@ -346,3 +346,16 @@ describe("the repo", () => {
     expect((await listCovers(db, alexA)).find((c) => c.id === id)).toMatchObject({ state: "ended", matters: [] });
   });
 });
+
+describe("the cover functions' own helpers", () => {
+  it("refuse a member who calls them directly", async () => {
+    const cover = await grant(dana, [estate]);
+    expect((await refused(q(ALEX, "select private.finish_cover($1)", [cover]))).code).toBe("42501");
+    expect(
+      (await refused(q(ALEX, "select private.cover_audit(c, 'cover.granted', null, 'made up', '{}'::jsonb) from public.covers c where c.id = $1", [cover])))
+        .code,
+    ).toBe("42501");
+    expect((await refused(q(ALEX, "select public.settle_all_covers()"))).code).toBe("42501");
+    await one(dana, "select public.end_cover($1)", [cover]);
+  });
+});
