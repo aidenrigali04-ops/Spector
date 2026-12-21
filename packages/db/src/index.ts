@@ -1,6 +1,7 @@
 export type { FirmRole, Queryable, SpectorDb } from "./types";
 export { FIRM_ROLE_LABELS } from "./types";
 export { applyMigrations, supabaseShimPath } from "./migrate";
+export { pendingMigrations } from "./migration-status";
 export { openLocalDb, spectorDbOver, type LocalDb } from "./local";
 export { databaseTarget, DatabaseUrlError, sameDatabase, type DatabaseTarget, type SslMode } from "./connection-url";
 export { hostedSql, openHostedDb, spectorDbOverSql, type HostedDbOptions } from "./hosted";
@@ -25,6 +26,26 @@ export {
   type TeamMember,
 } from "./repo/team";
 export { createClient, getClient, isUuid, listClients, type ClientKind, type ClientRow } from "./repo/clients";
+export {
+  COVER_ACTIONS,
+  coverableMatters,
+  coverRefusal,
+  decideCoverMove,
+  endCover,
+  grantCover,
+  listCovers,
+  movableTasks,
+  requestCoverMove,
+  reviewCoverFlag,
+  type Cover,
+  type CoverAction,
+  type CoverMatter,
+  type CoverMove,
+  type CoverOnEnd,
+  type CoverState,
+  type GrantCoverInput,
+  type MovableTask,
+} from "./repo/cover";
 export {
   addToTeam,
   createMatter,
@@ -62,6 +83,7 @@ export {
   TITLE_MAX,
   type AssistantMessageContent,
   type ConversationListRow,
+  type ConversationScope,
   type ConversationRow,
   type MessageContent,
   type MessageRow,

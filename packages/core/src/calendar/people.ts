@@ -1,5 +1,5 @@
 import { zonedParts, zonedTime } from "../crm/time";
-import { clockLabel, timeRange, zoneCity } from "./format";
+import { clockLabel, timeRange, zoneCity, type Clock } from "./format";
 
 /*
  * People on an event (M2, Slice 4a): guests' answers, working hours, and the free slots Find a time suggests.
@@ -113,9 +113,9 @@ export function spanOnDay(from: string, to: string, day: string, timeZone: strin
 const SHORT_DAY = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 
 /** A suggested slot as Find a time offers it: "Tue, Dec 15, 2 – 3 PM", on the given clock. */
-export function slotLabel(startsAt: string, endsAt: string, timeZone: string): string {
+export function slotLabel(startsAt: string, endsAt: string, timeZone: string, hours: Clock = "12"): string {
   const day = zonedParts(new Date(startsAt), timeZone).date;
-  return `${SHORT_DAY.format(new Date(`${day}T12:00:00Z`))}, ${timeRange(startsAt, endsAt, timeZone)}`;
+  return `${SHORT_DAY.format(new Date(`${day}T12:00:00Z`))}, ${timeRange(startsAt, endsAt, timeZone, hours)}`;
 }
 
 const STEP = 15 * 60_000;

@@ -4,6 +4,7 @@ import type { ChatEvent } from "@spector/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readChatStream, STREAM_ERROR_COPY } from "./chat-stream-client";
 import { applyChatEvent, newTurn, type Turn } from "./chat-turns";
+import { scopeBody, type ChatScope } from "./chat-scope";
 import type { ChatAsk } from "./composer-state";
 
 /**
@@ -62,13 +63,13 @@ export const STOPPED_COPY = "This answer stopped before it finished. Please try 
 
 export const START_CHAT_FAILED_COPY = "Spector couldn't start a chat. Please try again.";
 
-/** `POST /api/chats`: a new chat's id, or the reason it couldn't start. */
-export async function startChat(matterId: string | null, fetchImpl: FetchLike = (u, i) => fetch(u, i)): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+/** `POST /api/chats`: a new chat on `scope` (unfiled, a client, or a matter with its client), or the reason it couldn't start. */
+export async function startChat(scope: ChatScope, fetchImpl: FetchLike = (u, i) => fetch(u, i)): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
   try {
     const res = await fetchImpl("/api/chats", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(matterId ? { matterId } : {}),
+      body: JSON.stringify(scopeBody(scope)),
     });
     const body = (await res.json().catch(() => null)) as { id?: unknown; error?: unknown } | null;
     if (res.ok && typeof body?.id === "string") return { ok: true, id: body.id };

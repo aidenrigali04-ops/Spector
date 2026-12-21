@@ -53,6 +53,37 @@ export async function exceptionKeys(q: Queryable, firmId: string, seriesIds: str
   return bySeries;
 }
 
+/** Whether a series was changed on its own at other occurrences: before the one in hand, and after it. */
+export interface SingleChanges {
+  before: boolean;
+  after: boolean;
+}
+
+/**
+ * Where each series was changed on its own, by series: the keys of its live exceptions and of occurrences a guest
+ * answered by themselves, in order. A new rule or time for all events, or a change to this and following, loses those
+ * (an occurrence deleted on its own stays deleted, so it isn't one).
+ */
+export async function singleChangeKeys(q: Queryable, firmId: string, seriesIds: string[]): Promise<Map<string, string[]>> {
+  const bySeries = new Map<string, string[]>();
+  if (seriesIds.length === 0) return bySeries;
+  const listed = await rows<{ id: string; occurrence: string }>(
+    q,
+    `select series_id as id, occurrence from public.events where workspace_id = $1 and series_id = any($2::uuid[]) and deleted_at is null
+     union
+     select event_id, occurrence from public.event_occurrence_answers where workspace_id = $1 and event_id = any($2::uuid[])
+     order by 1, 2`,
+    [firmId, seriesIds],
+  );
+  for (const { id, occurrence } of listed) bySeries.set(id, [...(bySeries.get(id) ?? []), occurrence]);
+  return bySeries;
+}
+
+/** What "all events" or "this and following" would lose, from the occurrence at `key`. Keys sort as they fall. */
+export function changesAround(keys: string[] | undefined, key: string): SingleChanges {
+  return { before: keys?.some((k) => k < key) ?? false, after: keys?.some((k) => k > key) ?? false };
+}
+
 export interface OccurrenceAnswer {
   response: Exclude<GuestResponse, "needs_action">;
   note: string | null;
@@ -90,23 +121,23 @@ export function guestsAt<G extends { id: string; response: GuestResponse; note: 
 }
 
 /**
- * Whether an occurrence is someone's busy time: the organizer's always (their answer is null), a guest's unless their
- * answer to it, else to the series, is No.
+ * Whether an occurrence is someone's busy time: by `attending`, the occurrences where that differs from the series,
+ * else by `attends`, for the series (always true for its organizer). Busy rows carry nothing more of anyone's answer.
  */
-export function attends(answer: string | null, answers: Record<string, string> | null | undefined, key: string): boolean {
-  return answer === null || (answers?.[key] ?? answer) !== "no";
+export function attends(series: boolean, attending: Record<string, boolean> | null | undefined, key: string): boolean {
+  return attending?.[key] ?? series;
 }
 
 /** The occurrences of a busy row from busy_blocks or member_busy in a range: its own times when it doesn't repeat. */
 export function busyOccurrences(
-  b: { all_day: boolean; starts_at: string | Date | null; ends_at: string | Date | null; start_date: string | null; end_date: string | null; time_zone: string; recurrence: string | null; skips: string[]; answer: string | null; answers: Record<string, string> | null },
+  b: { all_day: boolean; starts_at: string | Date | null; ends_at: string | Date | null; start_date: string | null; end_date: string | null; time_zone: string; recurrence: string | null; skips: string[]; attends: boolean; attending: Record<string, boolean> | null },
   range: { from: string; to: string; timeZone: string },
 ): Omit<Occurrence, "key">[] {
   const shape = { allDay: b.all_day, startsAt: b.starts_at, endsAt: b.ends_at, startDate: b.start_date, endDate: b.end_date, timeZone: b.time_zone, recurrence: b.recurrence };
   if (!b.recurrence) return [{ startsAt: iso(b.starts_at), endsAt: iso(b.ends_at), startDate: b.start_date, endDate: b.end_date }];
   const s = seriesOf(shape);
   if (!s) return [];
-  return occurrences(s, range, new Set(b.skips)).filter((o) => attends(b.answer, b.answers, o.key));
+  return occurrences(s, range, new Set(b.skips)).filter((o) => attends(b.attends, b.attending, o.key));
 }
 
 /** An occurrence's instants: its own when timed, midnight to midnight on the firm's clock when all-day. */

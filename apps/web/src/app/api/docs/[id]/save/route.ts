@@ -27,6 +27,7 @@ const answer = (body: unknown, status = 200) => Response.json(body, { status, he
  * - 400 { error: "outdated" }: the tab is on an older build, whose saves would leave out what it doesn't know. 400,
  *   so the builds from before this answer read it as a refusal for good: they keep the text in the browser, say it
  *   couldn't save, and don't send it again by themselves.
+ * - 401 { error: "signed_out" } also when someone other than who typed it is signed in now.
  * - 400, 401 (signed out), 403, 404 (missing, or behind a wall), 413, 415: refused as sent; sending the same again
  *   gets the same. 500: failed, worth trying again.
  */
@@ -59,6 +60,8 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/docs/[i
     if ("locked" in result) return answer({ locked: result.locked }, 423);
     if ("removed" in result) return answer({ error: "removed" }, 410);
     if ("outdated" in result) return answer({ error: "outdated" }, 400);
+    // Typed by someone else: to this tab, as if signed out, until its own person signs in again.
+    if ("otherPerson" in result) return answer({ error: "signed_out" }, 401);
     if (result.error === "missing") return answer({ error: "not_found" }, 404);
     if (result.error === "invalid") return answer({ error: "bad_request" }, 400);
     if (result.error === "too_large") return answer({ error: "too_large" }, 413);

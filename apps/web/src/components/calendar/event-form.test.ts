@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formOf, inputOf, newEvent, returnDay, withStart, type EditorEvent } from "./event-form";
+import { copyOf, formOf, inputOf, newEvent, returnDay, withStart, type EditorEvent } from "./event-form";
 
 /*
  * The event editor's fields (M2, Slice 2): an event read into dates and clock times in its own zone, and back;
@@ -177,5 +177,40 @@ describe("returnDay", () => {
   it("is the start's day on the firm's clocks", () => {
     expect(returnDay({ allDay: false, startsAt: "2026-12-17T03:00:00.000Z", startDate: null }, NY)).toBe("2026-12-16");
     expect(returnDay({ allDay: true, startsAt: null, startDate: "2026-12-18" }, NY)).toBe("2026-12-18");
+  });
+});
+
+describe("copyOf", () => {
+  const DEV = { id: "u3", name: "Dev Patel" };
+  const original = {
+    ...timed,
+    id: "e1",
+    organizer: { id: "u2", name: "Sam Reyes" },
+    guests: [
+      { id: "u1", name: "Dana Okafor", response: "yes" as const, note: "On my way" },
+      { id: "u3", name: "Dev Patel", response: "no" as const, note: null },
+    ],
+    myResponse: "yes" as const,
+    canEdit: false,
+    seriesId: "e1",
+    occurrence: "2026-12-16T19:00:00.000Z",
+    repeat: "FREQ=WEEKLY;BYDAY=WE",
+    firstOccurrence: true,
+    singleChanges: { before: false, after: true },
+  };
+
+  it("copies every field and the rule onto the person's own calendar, its guests asked afresh, its organizer one of them", () => {
+    const copy = copyOf({ ...original, id: "e1" }, { id: "u1", name: "Dana Okafor" })!;
+    expect(copy).toMatchObject({ id: null, title: "Strategy call", startsAt: original.startsAt, matter: original.matter, repeat: "FREQ=WEEKLY;BYDAY=WE" });
+    expect(copy).toMatchObject({ organizer: { id: "u1" }, canEdit: true, seriesId: null, occurrence: null, myResponse: null, firstOccurrence: false });
+    expect(copy.guests).toEqual([
+      { id: "u2", name: "Sam Reyes", response: "needs_action", note: null },
+      { ...DEV, response: "needs_action", note: null },
+    ]);
+    expect("singleChanges" in copy).toBe(false);
+  });
+
+  it("doesn't copy a deadline", () => {
+    expect(copyOf({ ...original, id: "e1", kind: "deadline" }, DEV)).toBeNull();
   });
 });

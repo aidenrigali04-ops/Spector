@@ -1,0 +1,156 @@
+"use client";
+
+import { shortDay, timeRange, zonedParts } from "@spector/core";
+import { CalendarCheck } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import { reviewIntake } from "@/app/(paper)/(app)/clients/intake-actions";
+import type { InquiryView } from "@/server/intake";
+import { Badge, Button, Callout } from "../ui";
+import { ConflictHitItem } from "./conflict-hits";
+
+/*
+ * The inquiry that made this lead (Phase 3, Slice 1): what the inquirer wrote, and the conflict search on every name
+ * they gave, run as the reader so their walls apply. Staff answer no conflict or a conflict. A match is a flag, never
+ * a merge: the lead stays its own record until someone decides. A consultation the inquirer booked (Slice 2) shows
+ * with a link to its day on Calendar.
+ */
+
+const REVIEW_BADGE = {
+  pending: { tone: "warn", label: "Conflict check to review" },
+  clear: { tone: "ok", label: "No conflict" },
+  conflict: { tone: "danger", label: "Conflict found" },
+} as const;
+
+const REVIEW_ERROR = {
+  hidden_hits: "Some matches are on matters you can't see. Ask someone on those matters, or an owner, to clear it.",
+  not_found: "This inquiry can't be changed any more. Reload the page.",
+  unavailable: "The answer couldn't be saved. Try again.",
+} as const;
+
+function when(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone }).format(
+    new Date(iso),
+  );
+}
+
+export function InquiryPanel({
+  inquiry,
+  timeZone,
+  readOnly,
+  onChanged,
+}: {
+  inquiry: InquiryView;
+  timeZone: string;
+  readOnly: boolean;
+  onChanged: () => void;
+}) {
+  const [saving, setSaving] = useState<"clear" | "conflict" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const badge = REVIEW_BADGE[inquiry.review];
+  const hitCount = inquiry.searches.reduce((n, s) => n + s.hits.length, 0);
+
+  async function answer(review: "clear" | "conflict") {
+    setSaving(review);
+    setError(null);
+    try {
+      const result = await reviewIntake(inquiry.id, review);
+      if (result.ok) onChanged();
+      else setError(REVIEW_ERROR[result.error]);
+    } catch {
+      setError(REVIEW_ERROR.unavailable);
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <section aria-labelledby="inquiry-heading" className="mb-6 rounded-lg border border-line bg-paper p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="inquiry-heading" className="text-sm font-semibold text-ink">
+          Inquiry from the intake form
+        </h2>
+        <Badge tone={badge.tone}>{badge.label}</Badge>
+      </div>
+      <p className="mt-0.5 text-xs text-muted">
+        Sent {when(inquiry.createdAt, timeZone)} by {inquiry.name}
+        {inquiry.reviewedAt && inquiry.review !== "pending"
+          ? ` · Answered by ${inquiry.reviewedBy ?? "a former member"}, ${when(inquiry.reviewedAt, timeZone)}`
+          : null}
+      </p>
+
+      <p className="mt-3 text-sm leading-6 whitespace-pre-line text-ink">{inquiry.summary}</p>
+
+      {inquiry.booked ? (
+        <p className="mt-3 flex items-center gap-2 text-sm text-ink" data-booked>
+          <CalendarCheck aria-hidden className="size-4 shrink-0 text-icon" />
+          <span>
+            Consultation booked from the form:{" "}
+            <Link href={`/calendar?date=${zonedParts(new Date(inquiry.booked.startsAt), timeZone).date}`} className="font-medium underline-offset-2 hover:underline">
+              {shortDay(zonedParts(new Date(inquiry.booked.startsAt), timeZone).date)}, {timeRange(inquiry.booked.startsAt, inquiry.booked.endsAt, timeZone)}
+            </Link>
+          </span>
+        </p>
+      ) : null}
+
+      {inquiry.matchesClient ? (
+        <Callout tone="warn" className="mt-3" title="This may be an existing client">
+          The name matches a client of the firm. Spector kept this inquiry as a new lead; merge it into the client only once you&apos;re sure
+          they&apos;re the same.
+        </Callout>
+      ) : null}
+
+      <div className="mt-4">
+        <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">Conflict search</h3>
+        {inquiry.searches.map((s) => (
+          <div key={s.query} className="mt-2">
+            <p className="text-sm text-ink">
+              <span className="font-medium">{s.query}</span>
+              <span className="text-muted">
+                {s.query === inquiry.name ? " · the inquirer" : " · named by the inquirer"} ·{" "}
+                {s.hits.length === 0 ? "no matches you can see" : `${s.hits.length} ${s.hits.length === 1 ? "match" : "matches"}`}
+              </span>
+            </p>
+            {s.hits.length > 0 ? (
+              <ul className="mt-1 border-l-2 border-line pl-3">
+                {s.hits.map((h, i) => (
+                  <ConflictHitItem key={`${h.kind}:${h.id}:${h.matter?.number ?? ""}:${i}`} hit={h} />
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ))}
+        {inquiry.hidden > 0 ? (
+          <p className="mt-2 text-sm text-warn">
+            {inquiry.hidden} more {inquiry.hidden === 1 ? "match is" : "matches are"} on matters you can&apos;t see.
+          </p>
+        ) : null}
+      </div>
+
+      {readOnly ? null : (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <Button
+            variant={inquiry.review === "clear" ? "secondary" : "primary"}
+            size="sm"
+            disabled={saving !== null || inquiry.review === "clear" || inquiry.hidden > 0}
+            onClick={() => void answer("clear")}
+          >
+            {saving === "clear" ? "Saving…" : "No conflict"}
+          </Button>
+          <Button size="sm" disabled={saving !== null || inquiry.review === "conflict"} onClick={() => void answer("conflict")}>
+            {saving === "conflict" ? "Saving…" : "Conflict found"}
+          </Button>
+          {inquiry.hidden > 0 ? <span className="text-xs text-muted">Only someone who sees every match can say there&apos;s no conflict.</span> : null}
+          {hitCount === 0 && inquiry.hidden === 0 && inquiry.review === "pending" ? (
+            <span className="text-xs text-muted">Nothing matched. Check the names yourself before you answer.</span>
+          ) : null}
+        </div>
+      )}
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}

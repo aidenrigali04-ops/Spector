@@ -26,6 +26,7 @@ import { Button, FOCUS_RING } from "@/components/ui";
 import { scrollWithin } from "@/lib/scroll-within";
 import { noticeFor, postCheck, sourceFor, type CheckInput } from "@/lib/check-session";
 import { turnsFromMessages, type StoredMessage, type Turn } from "@/lib/chat-turns";
+import { UNFILED, type ChatScope } from "@/lib/chat-scope";
 import type { ChatAsk } from "@/lib/composer-state";
 import {
   HIDE_SUMMARY_COPY,
@@ -49,8 +50,8 @@ export const CHECK_NEEDS_DOCUMENT_COPY =
 /** A chat started from Home, in place: its first question, and what to do once the chat exists. */
 export interface ChatStart {
   ask: ChatAsk;
-  /** The matter the chat is bound to (the question's), with its name for the chip. */
-  matter: { id: string; name: string } | null;
+  /** What the chat is made on (the question's client or matter chip, else unfiled). */
+  scope: ChatScope;
   /** The chat was made: Home moves the address to it. */
   onCreated: (id: string) => void;
 }
@@ -64,8 +65,13 @@ export interface ChatThreadProps {
   messages: StoredMessage[];
   /** The chat's matter, fixed. */
   matter: { id: string; name: string } | null;
-  /** The matter's client, when the member can read it: where "Add to client" adds a note by default. */
+  /**
+   * The matter's client, when the member can read it: where "Add to client" adds a note by default. For a client chat
+   * (`clientChat`), the chat's own client.
+   */
   client?: { id: string; name: string } | null;
+  /** The chat is on its client alone, with no matter (D1): the client shows as its chip, and it isn't filed or shared yet. */
+  clientChat?: boolean;
   /** The chat's stored document (its name only), still attached after a reload until its chip is removed. */
   storedDocument?: { name: string } | null;
   /** Filed checks on the matter this member may read. */
@@ -106,6 +112,7 @@ export function ChatThread({
   messages,
   matter,
   client = null,
+  clientChat = false,
   storedDocument = null,
   filedChecks,
   summary = null,
@@ -130,7 +137,7 @@ export function ChatThread({
     };
   }, []);
   const makeChat = useCallback(() => {
-    making.current ??= startChat(start?.matter?.id ?? null).then((made) => {
+    making.current ??= startChat(start?.scope ?? UNFILED).then((made) => {
       if (!made.ok) {
         making.current = null;
         throw new StartChatError(made.message);
@@ -140,7 +147,7 @@ export function ChatThread({
       return made.id;
     });
     return making.current;
-  }, [start?.matter?.id]);
+  }, [start?.scope]);
   const chat = useChat(givenId ?? makeChat, initial, start?.ask);
   const preview = usePreviewState("sources", null);
   const router = useRouter();
@@ -240,6 +247,7 @@ export function ChatThread({
               id: chatId,
               title: title ?? last?.question ?? NEW_CHAT_TITLE,
               matter,
+              client: clientChat ? client : null,
               ...menu,
             }}
           />
@@ -264,6 +272,7 @@ export function ChatThread({
               chat={{
                 onAsk: ask,
                 matter: matter ? { ...matter, locked: true } : null,
+                client: clientChat && client ? { ...client, locked: true } : null,
                 initialDocument:
                   handed?.document ??
                   (start?.ask.document && "text" in start.ask.document ? start.ask.document : null) ??

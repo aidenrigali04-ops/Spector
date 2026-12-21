@@ -15,16 +15,19 @@ export function editHref(e: { id: string; seriesId: string | null; occurrence: s
   return e.seriesId === e.id && e.occurrence ? `/calendar/event/${e.id}?at=${encodeURIComponent(e.occurrence)}` : `/calendar/event/${e.id}`;
 }
 
+/** A new event copied from this one (Slice 6, as Google's Duplicate): an occurrence of a series by its key. */
+export function duplicateHref(e: { id: string; seriesId: string | null; occurrence: string | null }): string {
+  const at = e.seriesId === e.id && e.occurrence ? `&at=${encodeURIComponent(e.occurrence)}` : "";
+  return `/calendar/event/new?copy=${e.id}${at}`;
+}
+
 /**
  * The calendar on an event's day with its card open, as a deadline's reminder links it: on the view the calendar opens
- * on (`home`), where every event has a block of its own.
+ * on (`home`), where every event has a block of its own. The date is always named: a tab left open overnight has
+ * yesterday's today, and a link without a date would open on the wrong day.
  */
-export function cardHref(
-  e: { id: string; seriesId: string | null; occurrence: string | null },
-  date: string,
-  { today, home }: { today: string; home: CalendarView },
-): string {
-  const href = calendarHref({ view: home, date }, { today, home });
+export function cardHref(e: { id: string; seriesId: string | null; occurrence: string | null }, date: string, { home }: { home: CalendarView }): string {
+  const href = calendarHref({ view: home, date }, { today: "", home });
   const at = e.seriesId === e.id && e.occurrence ? `&at=${encodeURIComponent(e.occurrence)}` : "";
   return `${href}${href.includes("?") ? "&" : "?"}event=${e.id}${at}`;
 }
@@ -35,10 +38,22 @@ export function blockOf(key: string): HTMLElement | null {
 }
 
 /**
+ * Where the keyboard lands on an element picked for it earlier: the element, while it's on screen; for a day's
+ * "N more" line that has gone (the day now has room for everything), that day's number.
+ */
+export function landing(el: HTMLElement | null): HTMLElement | null {
+  if (!el || el.isConnected) return el;
+  const day = el.dataset.more;
+  return day ? document.querySelector<HTMLElement>(`[data-calendar-view] [data-day-number="${CSS.escape(day)}"]`) : null;
+}
+
+/**
  * Where the keyboard goes when an event's block leaves the calendar: the next block that stays (another occurrence of
  * its series included), the one before, or the calendar itself. `from` is the block it left, when it's known.
  */
 export function blockAfter(key: string, stays: (key: string) => boolean, from: HTMLElement | null = blockOf(key)): HTMLElement | null {
+  // Opened from a day's "N more": the keyboard stays on that day (see `landing`).
+  if (from?.dataset.more) return from;
   const blocks = [...document.querySelectorAll<HTMLElement>("[data-calendar-view] [data-event-key]")];
   const at = from ? blocks.indexOf(from) : -1;
   const staying = (list: HTMLElement[]) => list.find((b) => stays(b.dataset.eventKey!));

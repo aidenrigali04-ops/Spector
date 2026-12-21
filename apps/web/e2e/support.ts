@@ -687,7 +687,7 @@ export async function matterRow(id: string) {
     await admin()
       .from("matters")
       .select(
-        "number, name, status, practice_area, jurisdiction, fee_terms, engagement_status, conflicts_status, conflicts_checked_at, conflicts_stale, opened_on, deleted_at, intake:pipeline_stages!matters_intake_stage_fkey(name), work:pipeline_stages!matters_work_stage_fkey(name)",
+        "number, name, status, practice_area, jurisdiction, fee_terms, engagement_status, conflicts_status, conflicts_checked_at, conflicts_stale, conflicts_on_hold, opened_on, deleted_at, intake:pipeline_stages!matters_intake_stage_fkey(name), work:pipeline_stages!matters_work_stage_fkey(name)",
       )
       .eq("id", id),
   );

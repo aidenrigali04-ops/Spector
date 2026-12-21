@@ -9,7 +9,7 @@ import { STYLE_IDS } from "./styles";
  * never disagree. A submenu takes its name from the table where the table names it (Special
  * characters, Headers & footers, Page numbers, Line & paragraph spacing, each paragraph style,
  * Table). Only what works is in a menu: History, Comments, Share,
- * Spelling, Image, Download, the mode menu and the assistant come with their slices.
+ * Download, the mode menu and the assistant come with their slices.
  *
  * A menu opens from the keyboard with Ctrl+⌥+its letter on a Mac and Alt+its letter elsewhere, as
  * Google Docs does (menuForKeys).
@@ -82,8 +82,10 @@ export const MENUS: readonly Menu[] = [
     items: [
       c("link"),
       SEPARATOR,
+      sub(shortcut("image").label, c("image.upload")),
       c("table"),
       c("horizontal_line"),
+      c("footnote"),
       SEPARATOR,
       sub(shortcut("headers_footers").label, c("header"), c("footer")),
       sub(
@@ -96,6 +98,7 @@ export const MENUS: readonly Menu[] = [
         c("page_count"),
       ),
       c("page_break"),
+      sub(shortcut("contents").label, c("contents.page_numbers"), c("contents.links")),
       SEPARATOR,
       c("insert_date"),
       c("smart_chips"),
@@ -201,11 +204,26 @@ export const MENUS: readonly Menu[] = [
         SEPARATOR,
         c("table.header_row"),
       ),
+      sub(shortcut("image").label, c("image.alt_text"), c("image.size"), c("image.original_size")),
       SEPARATOR,
       c("clear_formatting"),
     ],
   },
-  { id: "tools", label: "Tools", letter: "T", items: [c("word_count")] },
+  {
+    id: "tools",
+    label: "Tools",
+    letter: "T",
+    items: [
+      sub(
+        "Spelling and grammar",
+        c("spell_check"),
+        c("show_spelling"),
+        SEPARATOR,
+        c("firm_dictionary"),
+      ),
+      c("word_count"),
+    ],
+  },
   { id: "help", label: "Help", letter: "H", items: [c("shortcuts"), c("menu_search")] },
 ];
 

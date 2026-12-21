@@ -284,3 +284,22 @@ export const firmStyleDefaults = () =>
 
 /** Clears the firm's default paragraph styles: new documents get Spector's again. */
 export const clearFirmStyleDefaults = () => ask({ op: "clearStyleDefaults" }).then(() => undefined);
+
+/* ───────────────────────────── the firm's dictionary ───────────────────────────── */
+
+/** The firm's dictionary as stored, alphabetically. */
+export const firmWords = () => ask<string[]>({ op: "firmWords" });
+
+/** Takes these words out of the firm's dictionary, whatever their case. */
+export const deleteFirmWords = (words: string[]) =>
+  ask({ op: "deleteFirmWords", words }).then(() => undefined);
+
+/* ───────────────────────────── review tables ───────────────────────────── */
+
+/** Records filed on a seeded matter (by number) as Dana, with no bytes behind them: their ids, in order. */
+export const addRecords = (matter: string, names: string[]) =>
+  ask<string[]>({ op: "addRecords", matter, names });
+
+/** Deletes the review tables, and the records, whose names start with `prefix`. */
+export const deleteReviewTables = (prefix: string) =>
+  ask({ op: "deleteReviewTables", prefix }).then(() => undefined);

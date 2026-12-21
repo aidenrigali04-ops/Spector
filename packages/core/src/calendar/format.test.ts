@@ -5,7 +5,7 @@ const NY = "America/New_York";
 
 describe("clockLabel", () => {
   it("names the hours down the gutter", () => {
-    expect([0, 60, 11 * 60, 12 * 60, 13 * 60, 23 * 60].map(clockLabel)).toEqual(["12 AM", "1 AM", "11 AM", "12 PM", "1 PM", "11 PM"]);
+    expect([0, 60, 11 * 60, 12 * 60, 13 * 60, 23 * 60].map((m) => clockLabel(m))).toEqual(["12 AM", "1 AM", "11 AM", "12 PM", "1 PM", "11 PM"]);
   });
 });
 

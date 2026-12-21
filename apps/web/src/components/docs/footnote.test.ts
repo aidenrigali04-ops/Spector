@@ -28,7 +28,7 @@ import { textOf } from "./word-count";
  * goes where its reference goes, through cut, paste and undo, and is hard to delete by accident.
  */
 
-const ui = { headerEditor: () => null } as unknown as DocUi;
+const ui = { nestedEditor: () => null } as unknown as DocUi;
 
 beforeAll(() => {
   // jsdom has neither; ProseMirror makes the first for a paste it's handed and asks the second where the caret is.

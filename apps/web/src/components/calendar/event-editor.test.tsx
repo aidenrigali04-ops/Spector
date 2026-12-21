@@ -356,6 +356,27 @@ describe("a repeating event in the editor", () => {
     expect(actions.updateEvent).not.toHaveBeenCalled();
   });
 
+  it("warns of lost single changes only when the series has some, and says a new series asks its guests again", async () => {
+    // No single changes anywhere: a new rule for all events goes ahead on the first occurrence without asking.
+    mount({ ...occurrence, repeat: "FREQ=WEEKLY;BYDAY=WE", firstOccurrence: true, singleChanges: { before: false, after: false } });
+    await choose("Repeat", "Daily");
+    await click(button("Save"));
+    expect(choices()).toEqual([]);
+    expect(actions.updateEvent).toHaveBeenCalledWith("e1", expect.anything(), { scope: "all", at: AT });
+  });
+
+  it("names only what a choice loses: changes after this one, or before it, and guests asked again", async () => {
+    const guests = [{ id: "5eed0000-0000-4000-8000-000000005a77", name: "Sam Reyes", response: "yes" as const, note: null }];
+    mount({ ...occurrence, guests, singleChanges: { before: true, after: false } });
+    await choose("Repeat", "Daily");
+    await click(button("Save"));
+    const text = document.querySelector('[role="dialog"]')?.textContent ?? "";
+    expect(text).not.toContain("Changes to single events after this one will be lost.");
+    expect(text).toContain("Guests will be asked again.");
+    expect(text).toContain("Changes to single events in the series will be lost.");
+    await click(button("Cancel"));
+  });
+
   it("deletes the occurrence asked for, with Undo, and the first offers no following", async () => {
     actions.deleteEvent.mockResolvedValueOnce({ ok: true, undo: { drop: "x1" } });
     mount({ ...occurrence, firstOccurrence: true });
@@ -391,6 +412,10 @@ describe("a deadline in the editor", () => {
       triggerDate: "2026-11-20",
       countDays: 21,
       done: null,
+      critical: false,
+      jurisdiction: null,
+      triggerSource: null,
+      review: null,
     },
   };
   const hint = () => document.querySelector("[data-count-hint]")?.textContent;
@@ -436,6 +461,25 @@ describe("a deadline in the editor", () => {
       expect.objectContaining({ responsibleId: U1, backupId: U3, rule: "CPLR 3101(d)(1)(i)", triggerEvent: "Motion served", triggerDate: "2026-11-20", countDays: 21 }),
     );
     expect(notify).toHaveBeenCalledWith("Deadline saved");
+  });
+
+  it("is critical while it's counted, ticked by hand when typed, and saves its jurisdiction and trigger source (7a)", async () => {
+    mount(deadline);
+    const critical = () => field<HTMLButtonElement>("Critical");
+    expect(critical().getAttribute("aria-checked")).toBe("true");
+    expect(critical().disabled).toBe(true);
+    type(field("Jurisdiction"), "N.Y. Sup. Ct.");
+    type(field("Trigger source"), "Affidavit of service, Dkt. 12");
+    // A typed date drops the count: then Critical is the person's to tick.
+    type(field("Start date"), "2026-12-15");
+    expect(critical().disabled).toBe(false);
+    expect(critical().getAttribute("aria-checked")).toBe("false");
+    await click(critical());
+    await click(button("Save"));
+    expect(actions.updateEvent).toHaveBeenCalledWith(
+      "d1",
+      expect.objectContaining({ countDays: null, critical: true, jurisdiction: "N.Y. Sup. Ct.", triggerSource: "Affidavit of service, Dkt. 12" }),
+    );
   });
 
   it("leaves the responsible attorney out of the backups, and clears a backup made responsible", async () => {

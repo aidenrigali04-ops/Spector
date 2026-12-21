@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import { PrintedCalendar } from "@/components/calendar/printed-calendar";
+import { calendarPreferences } from "@/server/calendar/preferences";
 import { calendarWeek } from "@/server/calendar/week";
 import { isPhone } from "@/server/phone";
 import { getViewer } from "@/server/viewer";
@@ -19,9 +20,9 @@ export default function PrintCalendarPage({ searchParams }: PageProps<"/calendar
 }
 
 async function Loader({ searchParams }: { searchParams: PageProps<"/calendar/print">["searchParams"] }) {
-  const [params, viewer, request] = await Promise.all([searchParams, getViewer(), headers()]);
+  const [params, viewer, request, prefs] = await Promise.all([searchParams, getViewer(), headers(), calendarPreferences()]);
   // The clock is read after the session, so the page isn't prerendered around it.
-  const today = zonedParts(new Date(), viewer.firm.timezone).date;
+  const today = zonedParts(new Date(), prefs.timeZone).date;
   const asked = parseCalendarQuery(params, today);
   return (
     <PrintedCalendar

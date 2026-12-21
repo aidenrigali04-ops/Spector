@@ -68,6 +68,9 @@ export interface ConversationRow {
   archived: boolean;
   matterId: string | null;
   matterName: string | null;
+  /** A client chat's client (a chat on a client with no matter chosen); null for an unfiled or matter chat. */
+  clientId: string | null;
+  clientName: string | null;
   /** What Spector keeps of the earlier messages (C6), or null when nothing is summarized. */
   summary: string | null;
   /** ISO time: messages at or before it are covered by `summary`. */
@@ -81,6 +84,8 @@ export interface ConversationListRow {
   title: string | null;
   matterId: string | null;
   matterName: string | null;
+  clientId: string | null;
+  clientName: string | null;
   updatedAt: string;
 }
 
@@ -103,25 +108,54 @@ export function conversationTitle(question: string): string | null {
   return Array.from(text).slice(0, TITLE_MAX).join("").trimEnd();
 }
 
-/** Starts a conversation for the member, unfiled or on a matter they can read. */
+/**
+ * What a chat is about: nothing yet, a client with no matter chosen, or a matter. A matter's `clientId` is the client
+ * the person picked it under: checked against the matter's own client, so a mismatched pair is refused. Null only for
+ * an old request that named the matter alone.
+ */
+export type ConversationScope =
+  | { kind: "unfiled" }
+  | { kind: "client"; clientId: string }
+  | { kind: "matter"; matterId: string; clientId: string | null };
+
+/** The scope of an old `{ matterId }` input. */
+const scopeOf = (input: ConversationScope | { matterId: string | null }): ConversationScope =>
+  "kind" in input ? input : input.matterId === null ? { kind: "unfiled" } : { kind: "matter", matterId: input.matterId, clientId: null };
+
+/**
+ * Starts a conversation for the member: unfiled, on a client they can read, or on a matter they can read (whose client
+ * is the one given). Anything else is "not_allowed", the same for an unknown id as for one they can't read.
+ */
 export async function createConversation(
   db: SpectorDb,
   m: Actor,
-  input: { matterId: string | null },
+  input: ConversationScope | { matterId: string | null },
 ): Promise<{ id: string } | { error: "not_allowed" }> {
-  if (input.matterId !== null && !isUuid(input.matterId)) return { error: "not_allowed" };
+  const scope = scopeOf(input);
+  const matterId = scope.kind === "matter" ? scope.matterId : null;
+  const clientId = scope.kind === "client" ? scope.clientId : null;
+  const pairClient = scope.kind === "matter" ? scope.clientId : null;
+  if ([matterId, clientId, pairClient].some((v) => v !== null && !isUuid(v))) return { error: "not_allowed" };
   const id = crypto.randomUUID();
   try {
-    await db.asMember(m.userId, (q) =>
-      q.query("insert into public.conversations (id, workspace_id, matter_id, created_by) values ($1, $2, $3, $4)", [
-        id,
-        m.firmId,
-        input.matterId,
-        m.userId,
-      ]),
-    );
+    const made = await db.asMember(m.userId, async (q) => {
+      if (pairClient !== null) {
+        // The matter's own client, as the member reads it: none (unreadable or unknown) or another client is refused.
+        const own = await q.query<{ clientId: string }>(
+          "select client_id::text as \"clientId\" from public.matters where id = $1 and workspace_id = $2",
+          [matterId, m.firmId],
+        );
+        if (own.rows[0]?.clientId !== pairClient) return false;
+      }
+      await q.query(
+        "insert into public.conversations (id, workspace_id, matter_id, client_id, created_by) values ($1, $2, $3, $4, $5)",
+        [id, m.firmId, matterId, clientId, m.userId],
+      );
+      return true;
+    });
+    if (!made) return { error: "not_allowed" };
   } catch (err) {
-    // Refused by the read rule, or a matter that doesn't exist or is in another firm.
+    // Refused by the read rule, or a matter or client that doesn't exist or is in another firm.
     if (isRlsRefusal(err) || pgCode(err) === "23503") return { error: "not_allowed" };
     throw err;
   }
@@ -130,9 +164,11 @@ export async function createConversation(
 
 const LIST_SELECT = `
   select c.id::text as id, c.title, c.matter_id::text as "matterId", mt.name as "matterName",
+         c.client_id::text as "clientId", cl.name as "clientName",
          to_char(c.updated_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "updatedAt"
   from public.conversations c
-  left join public.matters mt on mt.id = c.matter_id`;
+  left join public.matters mt on mt.id = c.matter_id
+  left join public.clients cl on cl.id = c.client_id`;
 
 /** Whether the member owns the row `c`, who shared it otherwise, and the member's marks (`mk`); `$3` is the member. */
 const OWNED_AND_MARKS = `(c.created_by = $3) as owned,
@@ -147,11 +183,13 @@ export async function getConversation(db: SpectorDb, m: Actor, id: string): Prom
   return db.asMember(m.userId, async (q) => {
     const c = (
       await q.query<Omit<ConversationRow, "messages">>(
-        `select c.id::text as id, c.title, c.matter_id::text as "matterId", mt.name as "matterName", c.summary,
+        `select c.id::text as id, c.title, c.matter_id::text as "matterId", mt.name as "matterName",
+                c.client_id::text as "clientId", cl.name as "clientName", c.summary,
                 to_char(c.summary_through at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "summaryThrough",
                 ${OWNED_AND_MARKS}
          from public.conversations c
          left join public.matters mt on mt.id = c.matter_id
+         left join public.clients cl on cl.id = c.client_id
          left join public.conversation_marks mk on mk.conversation_id = c.id and mk.user_id = $3
          where c.id = $1 and c.workspace_id = $2`,
         [id, m.firmId, m.userId],
@@ -283,6 +321,8 @@ export interface ChatListRow {
   archived: boolean;
   matterId: string | null;
   matterName: string | null;
+  clientId: string | null;
+  clientName: string | null;
 }
 
 /**
@@ -298,10 +338,12 @@ export async function listChats(
   const r = await db.asMember(m.userId, (q) =>
     q.query<ChatListRow>(
       `select c.id::text as id, c.title, c.matter_id::text as "matterId", mt.name as "matterName",
+              c.client_id::text as "clientId", cl.name as "clientName",
               to_char(c.updated_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "updatedAt",
               ${OWNED_AND_MARKS}
        from public.conversations c
        left join public.matters mt on mt.id = c.matter_id
+       left join public.clients cl on cl.id = c.client_id
        left join public.conversation_marks mk on mk.conversation_id = c.id and mk.user_id = $3
        where c.workspace_id = $1 and (mk.archived_at is not null) = $2
        order by (mk.pinned_at is not null) desc, mk.pinned_at desc nulls last, c.updated_at desc, c.id
@@ -325,26 +367,29 @@ export async function renameConversation(db: SpectorDb, m: Actor, id: string, ti
 
 /**
  * Files one of the member's unfiled chats on a matter they can read. The matter's wall then decides who reads it,
- * shares included. A filed chat stays on its matter (the database refuses a move): "filed".
+ * shares included. A filed chat stays on its matter (the database refuses a move): "filed". A client chat isn't filed
+ * yet: "client_chat".
  */
 export async function fileConversation(
   db: SpectorDb,
   m: Actor,
   id: string,
   matterId: string,
-): Promise<"ok" | "not_found" | "not_allowed" | "filed"> {
+): Promise<"ok" | "not_found" | "not_allowed" | "filed" | "client_chat"> {
   if (!isUuid(id)) return "not_found";
   if (!isUuid(matterId)) return "not_allowed";
   try {
     return await db.asMember(m.userId, async (q) => {
       const current = (
-        await q.query<{ matterId: string | null }>(
-          `select matter_id::text as "matterId" from public.conversations
+        await q.query<{ matterId: string | null; clientId: string | null }>(
+          `select matter_id::text as "matterId", client_id::text as "clientId" from public.conversations
            where id = $1 and workspace_id = $2 and private.can_read_conversation(id)`,
           [id, m.firmId],
         )
       ).rows[0];
       if (!current) return "not_found" as const;
+      // A client chat isn't filed until filing knows about clients (D1): refused, never silently moved.
+      if (current.clientId !== null) return "client_chat" as const;
       if (current.matterId === matterId) return "ok" as const;
       if (current.matterId !== null) return "filed" as const;
       const r = await q.query("update public.conversations set matter_id = $3 where id = $1 and workspace_id = $2 returning id", [
@@ -425,18 +470,26 @@ export async function conversationShares(db: SpectorDb, m: Actor, id: string): P
 /**
  * Shares one of the member's own chats with exactly `next`: the whole firm and/or named members of it (never the
  * member themselves, never anyone outside the firm). One transaction; "not_allowed" leaves the shares as they were.
+ * A client chat isn't shared yet: "client_chat".
  */
-export async function setConversationShares(db: SpectorDb, m: Actor, id: string, next: ChatShares): Promise<"ok" | "not_found" | "not_allowed"> {
+export async function setConversationShares(
+  db: SpectorDb,
+  m: Actor,
+  id: string,
+  next: ChatShares,
+): Promise<"ok" | "not_found" | "not_allowed" | "client_chat"> {
   if (!isUuid(id)) return "not_found";
   const members = [...new Set(next.members)];
   if (members.some((u) => !isUuid(u) || u === m.userId)) return "not_allowed";
   try {
     return await db.asMember(m.userId, async (q) => {
-      const own = await q.query("select 1 from public.conversations where id = $1 and workspace_id = $2 and private.can_read_conversation(id)", [
-        id,
-        m.firmId,
-      ]);
+      const own = await q.query<{ client: boolean }>(
+        "select client_id is not null as client from public.conversations where id = $1 and workspace_id = $2 and private.can_read_conversation(id)",
+        [id, m.firmId],
+      );
       if (own.rows.length === 0) return "not_found" as const;
+      // A client chat isn't shared until sharing knows about clients (D1).
+      if (own.rows[0]!.client) return "client_chat" as const;
       // A member the chat was shared with who has since left the firm is dropped, not refused: their share is
       // cleared with the rest. Anyone else outside the firm is still refused.
       const current = await q.query<{ memberId: string; inFirm: boolean }>(

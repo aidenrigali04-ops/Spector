@@ -111,7 +111,7 @@ function SummaryBody({ summary }: { summary: MatterSummary }) {
             <ListTodo aria-hidden />
             Task
           </Button>
-          <Button size="sm" onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name }])}>
+          <Button size="sm" onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name, clientId: client.id }])}>
             <MessageSquarePlus aria-hidden />
             New chat
           </Button>

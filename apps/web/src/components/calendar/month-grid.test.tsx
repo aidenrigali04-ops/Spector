@@ -74,7 +74,7 @@ describe("a month", () => {
     expect(document.querySelector("[data-event-id]")).toBeNull();
     expect(named("Wednesday, December 16").getAttribute("aria-current")).toBe("date");
     // A month's first day names it, so a neighbour's days aren't taken for this one's.
-    expect(named("Friday, January 1").textContent).toBe("Jan 1");
+    expect(named("Friday, Jan 1").textContent).toBe("Jan 1");
   });
 
   it("draws an all-day event across its days, and a timed one under it on its own day, with its start", () => {
@@ -227,6 +227,24 @@ describe("dragging an event to another day", () => {
     expect(cell("2026-12-22").querySelector("[data-moving]")!.textContent).toContain("Strategy call");
     pointer("pointerup", window, "2026-12-22");
     expect(on.onMove).toHaveBeenCalledWith(expect.objectContaining({ id: "e1" }), { startsAt: "2026-12-22T14:30:00.000Z", endsAt: "2026-12-22T15:30:00.000Z" });
+  });
+
+  it("moves nothing when dropped off the month, and opens no card", () => {
+    laidOut();
+    month({ events: [anEvent()] });
+    pointer("pointerdown", block("e1")!, TODAY);
+    pointer("pointermove", window, "2026-12-22");
+    act(() => void window.dispatchEvent(new MouseEvent("pointerup", { clientX: 2000, clientY: 2000, button: 0, buttons: 0 })));
+    act(() => block("e1")!.click());
+    expect([on.onMove.mock.calls.length, on.onOpenEvent.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it("lands a fast drop on the day under the pointer, with no move seen there", () => {
+    laidOut();
+    month({ events: [anEvent()] });
+    pointer("pointerdown", block("e1")!, TODAY);
+    pointer("pointerup", window, "2026-12-23");
+    expect(on.onMove).toHaveBeenCalledWith(expect.objectContaining({ id: "e1" }), { startsAt: "2026-12-23T14:30:00.000Z", endsAt: "2026-12-23T15:30:00.000Z" });
   });
 
   it("opens no card, and Esc leaves the event where it was", async () => {

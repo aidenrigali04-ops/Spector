@@ -142,6 +142,19 @@ describe("the keys", () => {
     expect(lastHref()).toBe("/calendar?date=2026-12-23");
   });
 
+  it("puts the keyboard on the view it opens, by key and from the menu", async () => {
+    await render("week");
+    await press("m");
+    await render("month");
+    expect(document.activeElement?.matches("[data-view-body][aria-label='Month']")).toBe(true);
+    const trigger = labelled("View: Month");
+    trigger.focus();
+    await press("Enter", trigger);
+    await press("Enter", [...document.querySelectorAll("[role='menuitemradio']")].find((i) => i.textContent?.startsWith("Schedule"))!);
+    await render("schedule");
+    expect(document.activeElement?.matches("[data-view-body][aria-label='Schedule']")).toBe(true);
+  });
+
   it("j and k move by what's on screen, and t comes back to today in the same view", async () => {
     await render("4days");
     await press("j");
@@ -238,19 +251,28 @@ describe("coming back from the editor", () => {
     expect(returnHref(sessionStorage.getItem(KEY)!, "2026-12-24")).toBe("/calendar?view=week&date=2026-12-23");
   });
 
+  it("goes from Year to the month on its day for an event, and back to Year for a deadline", () => {
+    expect(returnHref("week:year:2026-12-16", "2027-03-04")).toBe("/calendar?view=month&date=2027-03-04");
+    expect(returnHref("week:year:2026-12-16", "2026-03-04", "deadline")).toBe("/calendar?view=year&date=2026-12-16");
+  });
+
   it("goes to the event's day when nothing is remembered, or it can't be read", () => {
     expect(returnHref("", "2026-12-24")).toBe("/calendar?date=2026-12-24");
     expect(returnHref("week:fortnight:2026-12-24", "2026-12-24")).toBe("/calendar?date=2026-12-24");
   });
 });
 
-it("says when there were more events than it read", async () => {
-  await render("week", { on: { cut: true } });
+it("says when there were more events, tasks or busy times than it read", async () => {
+  await render("week", { on: { cut: "events" } });
   const said = () => document.querySelector("[role='status']")!.textContent;
   expect(said()).toBe("Too many events to show them all. Deadlines come first. Hide a calendar to see the rest.");
   // A year has only deadlines, and hiding their calendar would show none of them.
-  await render("year", { on: { cut: true } });
+  await render("year", { on: { cut: "events" } });
   expect(said()).toBe("Too many deadlines to mark them all. Open a month to see its own.");
+  await render("week", { on: { cut: "tasks" } });
+  expect(said()).toBe("Too many tasks to show them all. Open fewer days to see the rest.");
+  await render("week", { on: { cut: "busy" } });
+  expect(said()).toBe("Too many busy times to show them all. Hide a colleague's calendar to see the rest.");
 });
 
 describe("what's open when the view changes", () => {
@@ -306,6 +328,41 @@ describe("the keyboard after a delete", () => {
   });
 });
 
+describe("the keyboard after a delete from a day's N more", () => {
+  const at = (id: string, hour: number, extra = {}) => anEvent({ id, title: `Call ${id}`, startsAt: `2026-12-16T${hour}:00:00.000Z`, endsAt: `2026-12-16T${hour}:30:00.000Z`, ...extra });
+  const calls = (n: number) => [15, 16, 17, 18, 19].slice(0, n).map((h, i) => at(`c${i}`, h));
+  let finish = () => {};
+  afterEach(() => act(async () => finish()));
+  const removeListed = async (events: ReturnType<typeof anEvent>[], id: string) => {
+    await render("month", { on: { events } });
+    deleteEvent.mockImplementationOnce(() => new Promise((answer) => (finish = () => answer({ ok: true }))));
+    await click(document.querySelector("[data-more='2026-12-16']")!);
+    await click(document.querySelector(`[role='dialog'] [data-event-id='${id}']`)!);
+    await press("Delete", document.querySelector("[role='dialog']")!);
+  };
+
+  it("stays on the line when it still lists some", async () => {
+    await removeListed(calls(5), "c4");
+    expect(deleteEvent).toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute("data-more")).toBe("2026-12-16");
+  });
+
+  it("goes to the day's number when the rest now fit", async () => {
+    await removeListed(calls(4), "c3");
+    expect(document.querySelector("[data-more]")).toBeNull();
+    expect(document.activeElement?.getAttribute("data-day-number")).toBe("2026-12-16");
+  });
+
+  it("goes back to the line on Cancel of a repeating event's question", async () => {
+    const repeating = at("c4", 19, { seriesId: "c4", occurrence: "2026-12-16T19:00:00.000Z", repeat: "FREQ=DAILY" });
+    await removeListed([...calls(4), repeating], "c4");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!);
+    await act(tick);
+    expect(deleteEvent).not.toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute("data-more")).toBe("2026-12-16");
+  });
+});
+
 describe("the same events in every view", () => {
   const on = { events: [anEvent(), aDeadline("2026-12-18", "2026-12-19", "Opposition due")], busy: [aBusyBlock("2026-12-17")] };
   it.each<[View, string[], number]>([
@@ -318,6 +375,20 @@ describe("the same events in every view", () => {
     await render(view, { on });
     expect([...document.querySelectorAll<HTMLElement>("[data-calendar-view] [data-event-id]")].map((e) => e.dataset.eventId).sort()).toEqual(events);
     expect(document.querySelectorAll("[data-calendar-view] [data-busy]")).toHaveLength(busy);
+  });
+
+  it("marks a critical deadline not yet confirmed in the week, the month and the schedule (7a)", async () => {
+    const pending = aDeadline("2026-12-18", "2026-12-19", "Opposition due");
+    const review = { state: "pending" as const, hash: "0".repeat(32), inputs: { triggerEvent: null, triggerDate: null, triggerSource: null, jurisdiction: null, rule: null, countDays: null, due: "2026-12-18" } };
+    pending.deadline = { ...pending.deadline!, critical: true, review: { ...review, preparedBy: null, confirmed: null, disagreed: null, confirmers: 2, mayConfirm: false } };
+    for (const view of ["week", "month", "schedule"] as const) {
+      await render(view, { on: { events: [pending], busy: [] } });
+      const chip = document.querySelector<HTMLElement>("[data-calendar-view] [data-event-id='d-Opposition due']")!;
+      expect(chip.dataset.review).toBe("pending");
+      expect(chip.textContent!.replace(/\s+/g, " ") + (chip.getAttribute("aria-label") ?? "")).toContain("pending verification");
+      if (view === "schedule") expect(chip.querySelector("[data-review-label]")!.textContent).toBe("Pending verification");
+      else expect(chip.querySelector("[data-review-mark]")).not.toBeNull();
+    }
   });
 
   it("opens an event's card from the month and from the schedule", async () => {

@@ -32,12 +32,13 @@ import { Button, Callout, Checkbox, Dialog, Field, IconButton, Input, Select, Ta
 import { cn } from "@/lib/cn";
 import { DeleteDeadline } from "./delete-deadline";
 import { FindATime } from "./find-a-time";
-import { countHint, formOf, inputOf, returnDay, ruleChanged, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
+import { countHint, formOf, inputOf, isCounted, returnDay, ruleChanged, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
 import { GuestsField } from "./guests-field";
 import { KIND } from "./kinds";
 import { returnHref, useLastView } from "./last-view";
+import { useCalendarPrefs } from "./prefs";
 import { MatterField } from "./matter-field";
-import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice } from "./recurring-choice";
+import { scopeWarnings, scopesFor, useRecurringChoice } from "./recurring-choice";
 import { RepeatField } from "./repeat-field";
 import { TriggerReview } from "./trigger-review";
 import { zoneOptions } from "./zones";
@@ -93,6 +94,7 @@ export function EventEditor({
   members?: Person[];
   viewerId?: string;
 }) {
+  const { weekStart } = useCalendarPrefs();
   const router = useRouter();
   const { notify } = useShell();
   const [initial] = useState(() => formOf(event));
@@ -120,7 +122,7 @@ export function EventEditor({
   const dirty = !readOnly && JSON.stringify(form) !== JSON.stringify(pristine);
   // Back to the view it was opened from.
   const [last] = useLastView(viewerId ?? "");
-  const back = returnHref(last, returnDay(event, timeZone));
+  const back = returnHref(last, returnDay(event, timeZone), event.kind === "deadline" ? "deadline" : "event", weekStart);
   const at = problem ? (problem.field ? (AT[problem.field] ?? problem.field) : "form") : null;
   const note = (field: string) => (at === field ? problem!.message : undefined);
   const set = (patch: Partial<EventForm>) => {
@@ -220,10 +222,11 @@ export function EventEditor({
     // A rule the person changed is for the series, from this occurrence or from its start; so is one taken away. One
     // that only followed a new day still lets this occurrence move on its own.
     const newRule = ruleChanged(initial, form);
-    const scoped = await occurrenceScope("Change repeating event", scopesFor(event).filter((s) => !newRule || s !== "this"), {
-      following: DROPS_FOLLOWING,
-      ...(retimed || value.recurrence !== was.recurrence ? { all: DROPS_ALL } : {}),
-    });
+    const scoped = await occurrenceScope(
+      "Change repeating event",
+      scopesFor(event).filter((s) => !newRule || s !== "this"),
+      scopeWarnings(event, { resets: retimed || value.recurrence !== was.recurrence }),
+    );
     if (!scoped) return;
     setSaving(true);
     const what = value.kind === "deadline" ? "deadline" : "event";
@@ -237,7 +240,7 @@ export function EventEditor({
     setReview(null);
     if (!result.ok) return setProblem(result);
     notify(move?.length ? `Deadline saved, and ${move.length} more moved` : value.kind === "deadline" ? "Deadline saved" : "Event saved");
-    router.replace(returnHref(last, returnDay(value, timeZone)));
+    router.replace(returnHref(last, returnDay(value, timeZone), value.kind === "deadline" ? "deadline" : "event", weekStart));
   };
 
   /** A deadline comes with the reason the person gave, which goes to the audit log. */
@@ -662,6 +665,8 @@ function DeadlineFields({
   const responsible = [...keep(form.responsibleId), ...people];
   const backups = [{ value: NO_BACKUP, label: "No backup" }, ...keep(form.backupId), ...people.filter((p) => p.value !== form.responsibleId)];
   // A change to the count or what it counts from moves the date to the counted day.
+  const criticalId = useId();
+  const counted = isCounted(form);
   const recount = (patch: Partial<EventForm>) => {
     setForm((f) => withCount({ ...f, ...patch }));
     set({});
@@ -696,7 +701,17 @@ function DeadlineFields({
           )}
         </Field>
       </div>
-      <TextField label="Rule" placeholder="CPLR 3212(a)" value={form.rule} onChange={(rule) => set({ rule })} error={note("rule")} max={500} />
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <TextField label="Rule" placeholder="CPLR 3212(a)" value={form.rule} onChange={(rule) => set({ rule })} error={note("rule")} max={500} />
+        <TextField
+          label="Jurisdiction"
+          placeholder="N.Y. Sup. Ct."
+          value={form.jurisdiction}
+          onChange={(jurisdiction) => set({ jurisdiction })}
+          error={note("jurisdiction")}
+          max={200}
+        />
+      </div>
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
         <TextField
           label="Counts from"
@@ -742,6 +757,23 @@ function DeadlineFields({
           </div>
         )}
       </Field>
+      <TextField
+        label="Trigger source"
+        placeholder="Affidavit of service, Dkt. 12"
+        value={form.triggerSource}
+        onChange={(triggerSource) => set({ triggerSource })}
+        error={note("triggerSource")}
+        max={300}
+      />
+      <div className="grid gap-1">
+        <label htmlFor={criticalId} className="flex w-fit items-center gap-2 text-sm text-ink">
+          <Checkbox id={criticalId} checked={counted || form.critical} disabled={counted || readOnly} onCheckedChange={(v) => set({ critical: v === true })} />
+          Critical
+        </label>
+        <p className="pl-6 text-xs text-muted">
+          {counted ? "Counted from a trigger, so another attorney confirms the date." : "Another attorney confirms the date before it shows as confirmed."}
+        </p>
+      </div>
     </div>
   );
 }

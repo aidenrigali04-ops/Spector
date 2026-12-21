@@ -27,8 +27,8 @@ afterEach(() => {
 });
 
 const MATTERS: FilingTarget[] = [
-  { id: "m1", name: "Bellhaven contract dispute", clientName: "Bellhaven LLC" },
-  { id: "m2", name: "Estate plan", clientName: "Mike Alex" },
+  { id: "m1", name: "Bellhaven contract dispute", clientId: "k1", clientName: "Bellhaven LLC" },
+  { id: "m2", name: "Estate plan", clientId: "k2", clientName: "Mike Alex" },
 ] as FilingTarget[];
 
 function mount(chat: Partial<ComposerChat> | null = {}, props: Partial<ComposerProps> = {}) {
@@ -128,7 +128,7 @@ describe("the tabs", () => {
         matterId: null,
         focus: { kind: "research", jurisdiction: "California" },
       },
-      null,
+      { kind: "unfiled" },
     );
     expect(tab("Ask").getAttribute("aria-selected")).toBe("true");
   });
@@ -176,7 +176,7 @@ describe("Client", () => {
     await flush();
     expect(onAsk).toHaveBeenCalledWith(
       expect.objectContaining({ text: "What is due next?", matterId: "m1" }),
-      { id: "m1", name: "Bellhaven contract dispute" },
+      { kind: "matter", matter: { id: "m1", name: "Bellhaven contract dispute" }, clientId: "k1" },
     );
   });
 

@@ -3,7 +3,7 @@
  * reminder links to one). A hand-edited URL never breaks the page; anything it can't read falls back to the view
  * the calendar opens on, today, with no card open.
  */
-import { VIEW, type CalendarView } from "./views";
+import { lastDay, VIEW, type CalendarView } from "./views";
 
 export interface CalendarQuery {
   view: CalendarView;
@@ -22,7 +22,8 @@ export function isCalendarDate(text: unknown): text is string {
 /** What the address asks for. `home` is the view the calendar opens on: the week, or a phone's Schedule. */
 export function parseCalendarQuery(params: Record<string, string | string[] | undefined>, today: string, home: CalendarView = "week"): CalendarQuery {
   const view = typeof params.view === "string" && Object.hasOwn(VIEW, params.view) ? (params.view as CalendarView) : home;
-  return { view, date: isCalendarDate(params.date) ? params.date : today };
+  // A date past the last the calendar opens on (December 9999) opens on that last day, not on a broken page.
+  return { view, date: isCalendarDate(params.date) ? lastDay(params.date) : today };
 }
 
 /** The address of a view on a date, naming only what differs from today on the view the calendar opens on. */

@@ -50,7 +50,14 @@ afterEach(() => {
 
 /** A page around the editor that records what was asked of it. */
 function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) {
-  const views = { ruler: true, outline: true, wordCount: false, fullScreen: false, ...shown };
+  const views = {
+    ruler: true,
+    outline: true,
+    wordCount: false,
+    fullScreen: false,
+    spelling: true,
+    ...shown,
+  };
   return {
     openLink: vi.fn(),
     openPageSetup: vi.fn(),
@@ -78,8 +85,17 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     saveFirmStyles: vi.fn(),
     notify: vi.fn(),
     openHeaderFooter: vi.fn(() => true),
-    leaveHeaderFooter: vi.fn(),
-    headerEditor: () => null,
+    leaveNested: vi.fn(),
+    nestedEditor: () => null,
+    nestedOnly: () => false,
+    openNote: vi.fn(() => false),
+    openSpellCheck: vi.fn(),
+    openFirmDictionary: vi.fn(),
+    spelling: () => null,
+    chooseImages: vi.fn(),
+    openImageAlt: vi.fn(),
+    openImageSize: vi.fn(),
+    images: { upload: vi.fn(), resolve: vi.fn(async () => ({})), notify: vi.fn() },
   } satisfies DocUi;
 }
 
@@ -141,6 +157,28 @@ describe("File", () => {
     expect(ui.makeCopy).not.toHaveBeenCalled();
     expect(isEnabled("new_document", e, ui)).toBe(true);
     expect(isEnabled("open", e, ui)).toBe(true);
+  });
+});
+
+describe("Tools > Spelling and grammar", () => {
+  it("opens Spell check, turning the underlines on first, in text that can be edited only", () => {
+    const e = open(doc("Text"));
+    const ui = fakeUi({ spelling: false });
+    expect(runCommand("spell_check", e, ui)).toBe(true);
+    expect(ui.show).toHaveBeenCalledWith("spelling", true);
+    expect(ui.openSpellCheck).toHaveBeenCalledOnce();
+    expect(isEnabled("spell_check", open(doc("Text"), false), fakeUi())).toBe(false);
+  });
+
+  it("shows and hides the underlines, with a check, and opens the firm's dictionary anywhere", () => {
+    const e = open(doc("Text"), false);
+    const ui = fakeUi();
+    expect(isToggle("show_spelling")).toBe(true);
+    expect(isActive("show_spelling", e, ui)).toBe(true);
+    expect(runCommand("show_spelling", e, ui)).toBe(true);
+    expect(isActive("show_spelling", e, ui)).toBe(false);
+    expect(runCommand("firm_dictionary", e, ui)).toBe(true);
+    expect(ui.openFirmDictionary).toHaveBeenCalledOnce();
   });
 });
 

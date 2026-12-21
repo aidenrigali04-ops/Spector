@@ -55,6 +55,19 @@ export function ownDays(view: CalendarView, date: string, days: string[]): strin
 
 /** The date Previous (-1) or Next (1) goes to. A month or a year lands on today when it reaches it, else on its 1st. */
 export function shiftView(view: CalendarView, date: string, by: 1 | -1, today: string): string {
+  return lastDay(shifted(view, date, by, today));
+}
+
+/**
+ * The last day the calendar opens on: every view of it ends inside the year 9999 (December's month grid, and four
+ * weeks of Schedule, would run into a year a date can't be written in).
+ */
+export const LAST_CALENDAR_DATE = "9999-11-30";
+
+/** A day, no later than the last the calendar opens on. */
+export const lastDay = (date: string): string => (date > LAST_CALENDAR_DATE ? LAST_CALENDAR_DATE : date);
+
+function shifted(view: CalendarView, date: string, by: 1 | -1, today: string): string {
   const span = spanOf(view) ?? (view === "week" ? 7 : null);
   if (span) return addDays(date, by * span);
   if (view === "month") {
@@ -62,6 +75,8 @@ export function shiftView(view: CalendarView, date: string, by: 1 | -1, today: s
     return today.startsWith(first.slice(0, 7)) ? today : first;
   }
   const year = String(Number(date.slice(0, 4)) + by).padStart(4, "0");
+  // Past 9999 there's no year to write: "10000-01-01" sorts before the last day, so it's caught here.
+  if (year.length > 4) return LAST_CALENDAR_DATE;
   return today.startsWith(year) ? today : `${year}-01-01`;
 }
 

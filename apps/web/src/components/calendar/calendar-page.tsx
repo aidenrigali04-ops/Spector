@@ -2,7 +2,6 @@
 
 import {
   addDays,
-  CALENDAR_WEEK_START,
   calendarHref,
   MAX_GUESTS,
   ownDays,
@@ -18,13 +17,14 @@ import {
   type CalendarView as View,
   type GuestResponse,
 } from "@spector/core";
-import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Search, Settings, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import {
   addMatterCalendar,
   deleteEvent,
+  confirmDeadline,
   markDeadlineDone,
   respond,
   moveEvent,
@@ -35,6 +35,7 @@ import {
   showOnly,
   undoEventChange,
   type CalendarResult,
+  type ConfirmResult,
   type EventResult,
   type EventUndo,
   type Scope,
@@ -51,16 +52,20 @@ import { CreateButton } from "./create-button";
 import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
 import { lastView, useLastView } from "./last-view";
+import { useCalendarPrefs } from "./prefs";
+import { CalendarSettingsDialog } from "./settings-dialog";
 import { MiniMonth } from "./mini-month";
 import { MonthGrid } from "./month-grid";
-import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
+import { blockAfter, blockOf, duplicateHref, editHref, eventKey } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
-import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
+import { scopeWarnings, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
 import { ScheduleView } from "./schedule-view";
 import { typeAhead } from "./type-ahead";
 import { ViewMenu } from "./view-menu";
 import { WeekGrid } from "./week-grid";
 import { WorkingHoursDialog } from "./working-hours";
+import { downloadCalendar, ImportDialog, importedText } from "./import-dialog";
+import { useLiveCalendar } from "./live";
 import { YearView } from "./year-view";
 
 /*
@@ -121,7 +126,11 @@ export function CalendarView({
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
+  const prefs = useCalendarPrefs();
+  const { weekStart } = prefs;
   const router = useRouter();
+  // Counted, so each opening starts from the settings kept now.
+  const [settings, setSettings] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
   const { notify } = useShell();
   const [moving, startMove] = useTransition();
   const [at, setAt] = useOptimistic({ view, date });
@@ -136,7 +145,7 @@ export function CalendarView({
   const [storedMeeting, storeMeeting] = usePersistentState(`spector:calendar:meeting:${viewerId}`, "", { session: true });
   const meeting = useMemo(() => meetingFrom(storedMeeting), [storedMeeting]);
   const setMeeting = (next: Meeting[]) => storeMeeting(next.length ? JSON.stringify(next) : "");
-  const days = viewDays(at.view, at.date, CALENDAR_WEEK_START);
+  const days = viewDays(at.view, at.date, weekStart);
   const home: View = phone ? "schedule" : "week";
   const [, remember] = useLastView(viewerId);
   useEffect(() => remember(lastView(home, view, date)), [remember, home, view, date]);
@@ -161,10 +170,10 @@ export function CalendarView({
   const { view: shownView, date: shownDate } = at;
   const create = useCallback(
     (kind: "meeting" | "deadline") => {
-      const onToday = ownDays(shownView, shownDate, viewDays(shownView, shownDate, CALENDAR_WEEK_START)).includes(today);
+      const onToday = ownDays(shownView, shownDate, viewDays(shownView, shownDate, weekStart)).includes(today);
       router.push(newEventWith(meeting, kind, onToday ? { today } : { day: shownDate, timeZone }));
     },
-    [meeting, router, shownDate, shownView, timeZone, today],
+    [meeting, router, shownDate, shownView, timeZone, today, weekStart],
   );
 
   // What's typed before the field is on screen goes into it, not to the calendar's keys.
@@ -172,6 +181,24 @@ export function CalendarView({
     typeAhead();
     router.push(SEARCH);
   }, [router]);
+
+  // A view opened by its key or from the menu takes the keyboard once it's drawn, so the arrows and Tab start there,
+  // not on something the last view left behind.
+  // The view it's for: a push that Next drops (another key pressed first) leaves no flag for a later change to use.
+  const landOnView = useRef<View | null>(null);
+  useEffect(() => {
+    if (landOnView.current !== view) return;
+    landOnView.current = null;
+    document.querySelector<HTMLElement>("[data-calendar-view] [data-view-body]")?.focus({ preventScroll: true });
+  }, [view]);
+  const openView = useCallback(
+    (next: View) => {
+      if (next === at.view) return;
+      landOnView.current = next;
+      go({ view: next });
+    },
+    [at.view, go],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -190,15 +217,13 @@ export function CalendarView({
       else if (key === "j" || key === "ArrowRight") step(1);
       else if (key === "k" || key === "ArrowLeft") step(-1);
       else if (key === "c") create("meeting");
-      else if (other) {
-        if (other !== at.view) go({ view: other });
-      }
+      else if (other) openView(other);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [at.view, create, go, openSearch, phone, step, today]);
+  }, [create, go, openSearch, openView, phone, step, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -207,9 +232,20 @@ export function CalendarView({
       if (!result.ok) notify(result.message, { tone: "danger" });
     });
 
+  // An event the address names is drawn even when its calendar is hidden. Hiding a calendar stops naming it, so the
+  // event goes with the rest of its calendar; one on a calendar still shown stays as it is.
+  const unname = () => {
+    if (openEvent) router.replace(calendarHref(at, { today, home }), { scroll: false });
+  };
   const actions: ListActions = {
-    onShown: (id, shown) => change({ id, shown }, () => setCalendarShown(id, shown)),
-    onOnly: (id) => change({ only: id }, () => showOnly(id)),
+    onShown: (id, shown) => {
+      if (!shown) unname();
+      change({ id, shown }, () => setCalendarShown(id, shown));
+    },
+    onOnly: (id) => {
+      unname();
+      change({ only: id }, () => showOnly(id));
+    },
     onColor: (id, color) => change({ id, color }, () => setCalendarColor(id, color)),
     onAddMatter: (matterId) => change({ id: `matter:${matterId}`, shown: true }, () => addMatterCalendar(matterId)),
     onRemoveMatter: (matterId) => change({ id: `matter:${matterId}`, shown: false }, () => removeMatterCalendar(matterId)),
@@ -249,7 +285,7 @@ export function CalendarView({
         date={at.date}
         today={today}
         shown={at.view === "year" ? [] : ownDays(at.view, at.date, days)}
-        weekStart={CALENDAR_WEEK_START}
+        weekStart={weekStart}
         onPick={(d) => {
           setSheet(false);
           go({ date: d });
@@ -282,14 +318,17 @@ export function CalendarView({
           </IconButton>
         </div>
         <h2 className="min-w-0 truncate text-base font-medium text-ink max-md:order-last max-md:basis-full md:text-lg" aria-live="polite">
-          {viewLabel(at.view, at.date, CALENDAR_WEEK_START)}
+          {viewLabel(at.view, at.date, weekStart)}
         </h2>
         {moving ? <Spinner aria-label="Loading" className="size-4 text-muted" /> : null}
         <div className="ml-auto flex items-center gap-1">
           <IconButton label="Search the calendar" shortcut="/" size="sm" onClick={openSearch}>
             <Search />
           </IconButton>
-          <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
+          <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={openView} />
+          <IconButton label="Settings" size="sm" onClick={() => setSettings((x) => ({ n: x.n + 1, open: true }))}>
+            <Settings />
+          </IconButton>
           <div className="md:hidden">
             <Sheet
               open={sheet}
@@ -307,6 +346,18 @@ export function CalendarView({
           </div>
         </div>
       </header>
+      <CalendarSettingsDialog
+        key={settings.n}
+        open={settings.open}
+        onOpenChange={(open) => setSettings((x) => ({ ...x, open }))}
+        prefs={prefs}
+        day={today}
+        onSaved={() => {
+          setSettings((x) => ({ ...x, open: false }));
+          notify("Settings saved");
+          router.refresh();
+        }}
+      />
       <div className="flex min-h-0 flex-1">
         <aside className="scroll-quiet hidden w-64 shrink-0 overflow-y-auto border-r border-line px-3 py-3 md:block">
           <div className="mb-4">
@@ -364,8 +415,9 @@ const EMPTY = { items: null, colorOf: () => "blue" as const, taskColor: "slate" 
 
 /** The view itself. Day, 3 days, 4 days and Week are one grid, which keeps its place in the day as they switch. */
 function OnScreen({ view, date, now, onPickDay, onPickMonth, onNext, ...grid }: Frame & Ways & Omit<Parameters<typeof WeekGrid>[0], "days" | "now">) {
+  const { weekStart } = useCalendarPrefs();
   if (view === "month") return <MonthGrid {...grid} date={date} onPickDay={onPickDay} />;
-  if (view === "year") return <YearView {...grid} date={date} weekStart={CALENDAR_WEEK_START} onPickDay={onPickDay} onPickMonth={onPickMonth} />;
+  if (view === "year") return <YearView {...grid} date={date} weekStart={weekStart} onPickDay={onPickDay} onPickMonth={onPickMonth} />;
   if (view === "schedule") return <ScheduleView {...grid} onPickDay={onPickDay} onNext={onNext} />;
   return <WeekGrid {...grid} now={now} onPickDay={onPickDay} />;
 }
@@ -387,16 +439,40 @@ function ListFrom({ week, patches, actions, meetWith }: { week: Promise<Calendar
   const { notify } = useShell();
   // Counted, so each opening starts from the hours the week has now.
   const [hours, setHours] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
+  // Counted, so each opening starts with no file chosen.
+  const [importing, setImporting] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
   if (!data) return null;
+  const calendars = applied(data.calendars, patches);
   return (
     <>
       <CalendarList
-        calendars={applied(data.calendars, patches)}
-        actions={{ ...actions, onWorkingHours: () => setHours((h) => ({ n: h.n + 1, open: true })) }}
+        calendars={calendars}
+        actions={{
+          ...actions,
+          onWorkingHours: () => setHours((h) => ({ n: h.n + 1, open: true })),
+          onImport: () => setImporting((x) => ({ n: x.n + 1, open: true })),
+          onExport: (id) =>
+            void downloadCalendar(id).then((failed) => {
+              if (failed) notify(failed, { tone: "danger" });
+            }),
+          onOrders: (matterId) => router.push(`/calendar/orders?matter=${matterId}`),
+        }}
         meetWith={meetWith}
       />
+      <ImportDialog
+        key={`import-${importing.n}`}
+        open={importing.open}
+        onOpenChange={(open) => setImporting((x) => ({ ...x, open }))}
+        matters={calendars.filter((c) => c.group === "matters").map((c) => ({ id: c.id.slice(7), name: c.name }))}
+        timeZone={data.prefs.timeZone}
+        onImported={(result) => {
+          setImporting((x) => ({ ...x, open: false }));
+          notify(importedText(result));
+          router.refresh();
+        }}
+      />
       <WorkingHoursDialog
-        key={hours.n}
+        key={`hours-${hours.n}`}
         open={hours.open}
         onOpenChange={(open) => setHours((h) => ({ ...h, open }))}
         hours={data.hours}
@@ -457,8 +533,10 @@ function GridFrom({
     setDraft(null);
   }
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
-  const [, startEdit] = useTransition();
+  const [editing, startEdit] = useTransition();
   const [question, ask] = useRecurringChoice();
+  // Colleagues' changes come in by themselves, but not over a draft or a change being saved.
+  useLiveCalendar(draft !== null || editing);
   // The event the address names opens its card once, when its block is on the week, on a hidden calendar or not. An
   // occurrence is named by its series and its key, and is found changed on its own too.
   const opened = useRef<string | null>(null);
@@ -500,6 +578,7 @@ function GridFrom({
   // The organizer changes an event; a deadline's responsible and backup attorneys change it too.
   const mine = (event: WeekEvent) => canChange(event, viewerId);
   const edit = (event: WeekEvent) => router.push(editHref(event));
+  const duplicate = (event: WeekEvent) => router.push(duplicateHref(event));
   /** Undo for a change: the change's own when it says how (one to a series), else the given one, else none. */
   const undoing = (result: EventResult, own: (() => Promise<boolean>) | null, scoped: boolean) => {
     const undo: EventUndo | undefined = result.ok ? result.undo : undefined;
@@ -519,7 +598,7 @@ function GridFrom({
     setCard(null);
     startEdit(async () => {
       patchEvent({ id: eventKey(event), ...to });
-      const scoped = await scopeOf(event, "Change repeating event", scopesFor(event), { warn: { following: DROPS_FOLLOWING, all: DROPS_ALL } });
+      const scoped = await scopeOf(event, "Change repeating event", scopesFor(event), { warn: scopeWarnings(event, { resets: true }) });
       if (!scoped) return;
       // Offline or mid-deploy the action throws: that's a failed move too, and the event springs back.
       const failed = { ok: false as const, message: "Couldn't move the event. Try again." };
@@ -547,10 +626,12 @@ function GridFrom({
       return { id: key, gone: true, ...(series ? { series } : {}) };
     };
     // The card has closed by the time the question is answered: the keyboard goes to the next event that stays.
+    // An event listed behind a day's "N more" has no block of its own: the keyboard goes back to that line's day.
+    const from = blockOf(key) ?? (open?.type === "event" && eventKey(open.event) === key ? open.from : null);
     const returnTo = (scope: Scope | null) => {
-      if (!scope) return blockOf(key);
+      if (!scope) return from;
       const staying = new Set(patched(items?.events ?? [], [gone(scope)], viewerId).map(eventKey));
-      return blockAfter(key, (k) => staying.has(k));
+      return blockAfter(key, (k) => staying.has(k), from);
     };
     setCard(null);
     startEdit(async () => {
@@ -586,6 +667,20 @@ function GridFrom({
       });
     });
   };
+  // A critical deadline's check (Slice 7a) waits for the database, which decides who may and whether the dates match.
+  // A stale card reloads, so the attorney checks what it rests on now.
+  const confirm = async (event: WeekEvent, check: { date: string; basis: string }) => {
+    const hash = event.deadline?.review?.hash ?? "";
+    const result: ConfirmResult = await confirmDeadline({ id: event.id, hash, date: check.date, basis: check.basis }).catch(() => ({
+      ok: false,
+      message: "Couldn't confirm the date. Try again.",
+    }));
+    if (result.ok) {
+      notify(result.verdict === "confirmed" ? "Date confirmed" : "Dates disagree: the responsible attorneys are told");
+      router.refresh();
+    } else if (result.stale) router.refresh();
+    return result;
+  };
   // An answer draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
   // A note goes with the answer as it stands; Undo puts back the answer and note there were.
   // An answer to an occurrence of a series asks first: this event, or all of them.
@@ -617,7 +712,7 @@ function GridFrom({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div role="status">
         {data.cut && current ? (
-          <p className="border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">{frame.view === "year" ? "Too many deadlines to mark them all. Open a month to see its own." : "Too many events to show them all. Deadlines come first. Hide a calendar to see the rest."}
+          <p className="border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">{cutNotice(data.cut, frame.view)}
           </p>
         ) : null}
         {deadlinesHidden ? (
@@ -664,10 +759,12 @@ function GridFrom({
         onClose={() => setCard(null)}
         canEdit={mine}
         onEdit={edit}
+        onDuplicate={duplicate}
         onDelete={remove}
         today={today}
         viewerId={viewerId}
         onDone={markDone}
+        onConfirm={confirm}
         onRespond={answer}
       />
       {question}
@@ -760,9 +857,17 @@ export function newEventHref(f: QuickFields): string {
   params.set("start", (f.allDay ? f.startDate : f.startsAt)!);
   params.set("end", (f.allDay ? f.endDate : f.endsAt)!);
   if (f.location) params.set("location", f.location);
+  if (f.description) params.set("description", f.description);
   if (f.matterId) params.set("matter", f.matterId);
   for (const id of f.guestIds) params.append("guest", id);
   return `/calendar/event/new?${params}`;
+}
+
+/** What the notice says when the calendar read only part of what's there. */
+function cutNotice(cut: Exclude<CalendarWeek["cut"], false>, view: View): string {
+  if (cut === "tasks") return "Too many tasks to show them all. Open fewer days to see the rest.";
+  if (cut === "busy") return "Too many busy times to show them all. Hide a colleague's calendar to see the rest.";
+  return view === "year" ? "Too many deadlines to mark them all. Open a month to see its own." : "Too many events to show them all. Deadlines come first. Hide a calendar to see the rest.";
 }
 
 /**

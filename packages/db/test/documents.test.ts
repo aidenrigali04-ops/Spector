@@ -837,7 +837,7 @@ describe("documents", () => {
        from unnest(array['public.documents', 'public.document_user_state', 'public.document_templates',
                          'public.document_index', 'public.document_template_uses',
                          'public.document_locks', 'public.document_edit_requests',
-                         'public.document_style_defaults']) n`,
+                         'public.document_style_defaults', 'public.document_images']) n`,
     );
     expect(closed.rows.filter((r) => r.anon)).toEqual([]);
     const fns = await db.query<{ fn: string; member: boolean; anon: boolean; definer: boolean }>(
@@ -851,6 +851,9 @@ describe("documents", () => {
       "document_create(uuid,uuid,uuid,text,uuid)",
       "document_edit_answer(uuid,boolean)",
       "document_edit_request(uuid)",
+      "document_image_add(uuid,text,integer,text,integer,integer)",
+      "document_image_copy(uuid,uuid)",
+      "document_image_discard(uuid)",
       "document_lock_acquire(uuid)",
       "document_lock_release(uuid)",
       "document_lock_renew(uuid)",

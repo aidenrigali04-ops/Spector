@@ -5,7 +5,8 @@ import { ProductLogo } from "@/components/brand/logos";
 import { CalendarTrash, CalendarTrashCrumbs, CalendarTrashLoadError, CalendarTrashSkeleton } from "@/components/calendar/calendar-trash";
 import { RecordIndex } from "@/components/crm/record-index";
 import { deletedEvents, type TrashEvent } from "@/server/calendar/event";
-import { getViewer } from "@/server/viewer";
+import { CalendarPrefsProvider } from "@/components/calendar/prefs";
+import { calendarPreferences } from "@/server/calendar/preferences";
 
 export const metadata: Metadata = { title: "Calendar trash" };
 
@@ -27,14 +28,18 @@ export default function CalendarTrashPage() {
 }
 
 async function TrashLoader() {
-  let loaded: [TrashEvent[], Awaited<ReturnType<typeof getViewer>>];
+  let loaded: [TrashEvent[], Awaited<ReturnType<typeof calendarPreferences>>];
   try {
-    loaded = await Promise.all([deletedEvents(), getViewer()]);
+    loaded = await Promise.all([deletedEvents(), calendarPreferences()]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("[spector] Couldn't load the calendar trash", error);
     return <CalendarTrashLoadError />;
   }
-  const [events, viewer] = loaded;
-  return <CalendarTrash events={events} now={new Date().toISOString()} timeZone={viewer.firm.timezone} />;
+  const [events, prefs] = loaded;
+  return (
+    <CalendarPrefsProvider prefs={prefs}>
+      <CalendarTrash events={events} now={new Date().toISOString()} timeZone={prefs.timeZone} />
+    </CalendarPrefsProvider>
+  );
 }

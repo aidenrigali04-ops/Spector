@@ -7,7 +7,6 @@ export const MODULE_LINES: Record<string, string> = {
   "/documents": "Upload, search and draft documents.",
   "/templates": "Templates with merge fields and approved clauses.",
   "/agents": "Hand off a multi-step job and review each step.",
-  "/review-tables": "Ask the same questions across many documents.",
   "/agreements": "Send documents for signature and track them.",
   "/invoicing": "Time entries, invoices and payments.",
   "/calendar": "Deadlines, court dates and bookings.",
