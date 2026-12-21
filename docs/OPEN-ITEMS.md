@@ -640,3 +640,12 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - It goes only in the body's own text, not in a table, a list or a quote (Google Docs allows a table cell).
 - It lists Heading 1 to 3, as the outline does, without the Title. Docs has no Heading 4 to 6.
 - Copied into another app, it's an empty block: its entries are drawn from the document it's in, never stored.
+
+### From Docs spelling (M4, 2026-12-21)
+
+- Headers, footers and footnote text aren't checked: they're edited in their own views, which don't carry the spelling plugin. The body, tables and lists are.
+- No grammar. Tools > Spelling and grammar checks spelling only; grammar needs a model (Slice 8).
+- Ignore keeps a word for one document in one browser (`localStorage`). Google Docs keeps it with the document for everyone; that needs a table of its own.
+- Suggestions come from `nspell`, which can take a second or two for a long or badly mangled word on a slow machine. The menu says "Looking for suggestions…" until they come.
+- English (US) only. The dictionary is `dictionary-en` 4.0.0 (Hunspell en_US), served from `public/spelling/`; a test checks the copies match the package.
+- The e2e checks the firm's dictionary with Priya opening Sam's document. There's no signed-in state for Sam, so Priya stands in as the second person.

@@ -9,7 +9,7 @@ import { STYLE_IDS } from "./styles";
  * never disagree. A submenu takes its name from the table where the table names it (Special
  * characters, Headers & footers, Page numbers, Line & paragraph spacing, each paragraph style,
  * Table). Only what works is in a menu: History, Comments, Share,
- * Spelling, Image, Download, the mode menu and the assistant come with their slices.
+ * Image, Download, the mode menu and the assistant come with their slices.
  *
  * A menu opens from the keyboard with Ctrl+⌥+its letter on a Mac and Alt+its letter elsewhere, as
  * Google Docs does (menuForKeys).
@@ -207,7 +207,21 @@ export const MENUS: readonly Menu[] = [
       c("clear_formatting"),
     ],
   },
-  { id: "tools", label: "Tools", letter: "T", items: [c("word_count")] },
+  {
+    id: "tools",
+    label: "Tools",
+    letter: "T",
+    items: [
+      sub(
+        "Spelling and grammar",
+        c("spell_check"),
+        c("show_spelling"),
+        SEPARATOR,
+        c("firm_dictionary"),
+      ),
+      c("word_count"),
+    ],
+  },
   { id: "help", label: "Help", letter: "H", items: [c("shortcuts"), c("menu_search")] },
 ];
 

@@ -565,6 +565,15 @@ Tests:
   - axe.
 - The performance spec, with spelling on.
 
+Built (2026-12-21):
+
+- Migration `20261224004140_firm_words.sql`. `firm_word_add` keeps the first spelling a firm gave a word (case-blind); `firm_word_remove` returns whether it removed one. A leaver's words stay, with `added_by` cleared.
+- `spelling.ts`'s tokenizer also skips dotted abbreviations ("e.g."), roman numerals in "(iv)" or "IV." and reporter citations ("410 U.S. 113", "F.3d 1"). `LEGAL_WORDS` (`legal-words.ts`) holds 1,133 entries, each one the en_US dictionary doesn't know; a test checks that.
+- The dictionary files are copied into `public/spelling/` and fetched by the worker on first use, so the editor's bundle doesn't carry them. Words the dictionary knows in one case count in their capitalized and all-caps forms, and in their possessive ("Twombly's").
+- The worker answers in batches. The editor checks the blocks on screen first, then the rest while idle, a few milliseconds at a time. The word at the caret isn't underlined until the caret leaves it.
+- Spell check is a card at the top right of the desk, as Google Docs' spelling card, not a dialog over the page: the text and the tinted word stay in view, and the card moves to the bottom right when the word would sit under it. It has the keyboard as it opens (Change); Escape or × closes it with the word selected.
+- Ignore is per document, in this browser (OPEN-ITEMS). Show spelling suggestions (Tools > Spelling and grammar) is kept per person, like the ruler.
+
 ### Task 19: Images
 
 A new migration, `<version>_document_images.sql`:

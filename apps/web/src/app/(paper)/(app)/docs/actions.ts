@@ -17,7 +17,7 @@ import { call, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
  * What a document does as the signed-in person: start one (blank or from a template), rename, move, copy, remove
- * and restore it, set up its pages, star it, and note that it was opened; and the firm's default paragraph styles. Its text saves through
+ * and restore it, set up its pages, star it, and note that it was opened; the firm's default paragraph styles; and the firm's dictionary. Its text saves through
  * /api/docs/[id]/save (server/docs/save.ts), whose body has no 1 MB cap. The database decides who may, behind the
  * matter walls: a document behind one answers as a missing one does, and filing on a matter or under a client
  * the person can't read fails as filing on a missing one does. None of them reads the page again: the editor on
@@ -245,4 +245,61 @@ export async function saveFirmStyles(
   if (STYLES_MISSING.has(error.code ?? "")) return { error: "unavailable" };
   console.error("[spector] Could not save the firm's default styles", error);
   return { error: "failed" };
+}
+
+/** One word, as table firm_words takes it: 1 to 64 characters, no space. */
+const FirmWord = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine((w) => !/\s/u.test(w));
+
+/** Deploy window: the firm's dictionary's table or functions aren't in this database yet. */
+const FIRM_WORDS_MISSING = new Set(["42P01", "42883"]);
+
+type FirmWordError = "forbidden" | "invalid" | "unavailable" | "failed";
+
+function firmWordError(error: DbError, what: string): { error: FirmWordError } {
+  if (error.code === "42501") return { error: "forbidden" };
+  if (error.code === "23514") return { error: "invalid" };
+  if (FIRM_WORDS_MISSING.has(error.code ?? "")) return { error: "unavailable" };
+  console.error(`[spector] Could not ${what}`, error);
+  return { error: "failed" };
+}
+
+/**
+ * A misspelling's menu > Add to the firm's dictionary: from now on spelling takes the word as right in every
+ * document of the firm. Any member may; the database says the word as it keeps it (the first one added, when
+ * it's there already in another case).
+ */
+export async function addFirmWord(
+  word: string,
+): Promise<{ word: string } | { error: FirmWordError }> {
+  const parsed = FirmWord.safeParse(word);
+  if (!parsed.success) return { error: "invalid" };
+  const { data, error } = await tryAsViewer((q, viewer) =>
+    call<string>(q, "public.firm_word_add(ws => $1, word => $2)", [viewer.firm.id, parsed.data]),
+  );
+  if (error) return firmWordError(error, "add a word to the firm's dictionary");
+  return { word: data };
+}
+
+/**
+ * Tools > Spelling and grammar > Firm dictionary > Remove: spelling checks the word again everywhere. Owners
+ * and admins only: the database refuses anyone else (forbidden). Whether it was there.
+ */
+export async function removeFirmWord(
+  word: string,
+): Promise<{ removed: boolean } | { error: FirmWordError }> {
+  const parsed = FirmWord.safeParse(word);
+  if (!parsed.success) return { error: "invalid" };
+  const { data, error } = await tryAsViewer((q, viewer) =>
+    call<boolean>(q, "public.firm_word_remove(ws => $1, word => $2)", [
+      viewer.firm.id,
+      parsed.data,
+    ]),
+  );
+  if (error) return firmWordError(error, "remove a word from the firm's dictionary");
+  return { removed: data };
 }

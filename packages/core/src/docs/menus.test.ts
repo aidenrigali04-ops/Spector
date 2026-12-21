@@ -211,7 +211,10 @@ describe("the menus", () => {
       "—",
       "clear_formatting",
     ]);
-    expect(outline(menu("tools").items)).toEqual(["word_count"]);
+    expect(outline(menu("tools").items)).toEqual([
+      { "Spelling and grammar": ["spell_check", "show_spelling", "—", "firm_dictionary"] },
+      "word_count",
+    ]);
     expect(outline(menu("help").items)).toEqual(["shortcuts", "menu_search"]);
   });
 

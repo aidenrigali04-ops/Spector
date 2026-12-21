@@ -118,8 +118,14 @@ export const e2eOp = z.discriminatedUnion("op", [
   /** The firm's default paragraph styles as stored (null for none), or clears them: Spector's again. */
   z.object({ op: z.literal("styleDefaults") }),
   z.object({ op: z.literal("clearStyleDefaults") }),
+  z.object({ op: z.literal("firmWords") }),
+  z.object({ op: z.literal("deleteFirmWords"), words: z.array(z.string().max(64)).max(50) }),
   /** Review tables: records filed on a seeded matter (by number), as Dana, with no bytes; ids in order. */
-  z.object({ op: z.literal("addRecords"), matter: z.string(), names: z.array(z.string().min(1)).min(1).max(20) }),
+  z.object({
+    op: z.literal("addRecords"),
+    matter: z.string(),
+    names: z.array(z.string().min(1)).min(1).max(20),
+  }),
   /** Deletes the review tables named with this prefix, and the records named with it. */
   z.object({ op: z.literal("deleteReviewTables"), prefix: z.string().min(3) }),
 ]);
@@ -471,12 +477,32 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
     }
     case "deleteReviewTables": {
       const like = `${op.prefix.replace(/[\\%_]/g, "\\$&")}%`;
-      await q.query("delete from public.review_tables where workspace_id = $1 and name like $2", [firm, like]);
-      await q.query("delete from public.evidence_files where workspace_id = $1 and name like $2", [firm, like]);
+      await q.query("delete from public.review_tables where workspace_id = $1 and name like $2", [
+        firm,
+        like,
+      ]);
+      await q.query("delete from public.evidence_files where workspace_id = $1 and name like $2", [
+        firm,
+        like,
+      ]);
       return null;
     }
     case "clearStyleDefaults":
       await q.query("delete from public.document_style_defaults where workspace_id = $1", [firm]);
+      return null;
+    case "firmWords":
+      return (
+        await rows<{ word: string }>(
+          q,
+          "select word from public.firm_words where workspace_id = $1 order by lower(word)",
+          [firm],
+        )
+      ).map((r) => r.word);
+    case "deleteFirmWords":
+      await q.query(
+        "delete from public.firm_words where workspace_id = $1 and lower(word) = any($2::text[])",
+        [firm, op.words.map((w) => w.toLowerCase())],
+      );
       return null;
   }
 }

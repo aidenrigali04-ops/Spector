@@ -46,6 +46,9 @@ function open(content: DocJSON) {
       editor.view.focus();
     },
     openNote: (pos: number) => desk.open(editor, pos),
+    openSpellCheck: () => {},
+    openFirmDictionary: () => {},
+    spelling: () => null,
     clipboardRefused: () => undefined,
   } as unknown as DocUi;
   desk.configure({ ui, zoom: 1 });
