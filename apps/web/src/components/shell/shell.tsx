@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { usePersistentState } from "@/lib/use-persistent-state";
+import { forgetTab, usePersistentState } from "@/lib/use-persistent-state";
 import { scopeFromRefs, scopeHref } from "@/lib/chat-scope";
 import { TooltipProvider } from "../ui";
 import { CommandPalette } from "./command-palette";
@@ -166,8 +166,9 @@ export function Shell({
     recentKey,
     refreshRecent,
     signOut: () => {
-      // A full page load, so nothing read as this person stays in the tab's memory for the next; and no document
-      // text they kept in this browser stays for the next person at this computer.
+      // A full page load, so nothing read as this person stays in the tab's memory for the next, nor in its
+      // storage; and no document text they kept in this browser stays for the next person at this computer.
+      forgetTab();
       void forgetEverything()
         .then(() => fetch("/auth/sign-out", { method: "POST" }))
         .finally(() => window.location.replace("/sign-in"));
