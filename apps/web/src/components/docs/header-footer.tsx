@@ -37,7 +37,10 @@ import {
   pageNumberStyle,
   type SheetHeaders,
 } from "./doc-page";
-import { headersOf } from "./extensions/header-footer";
+import { footnotesOf } from "./extensions/footnote";
+import { changesOnlyHeaders, headersOf } from "./extensions/header-footer";
+import { changesOnlyNote, NoteDesk } from "./footnote-editor";
+import { FootnoteList, PageFootnotes } from "./footnotes";
 import { pageLayoutKey, pageLayoutOf, setPageGeometry } from "./extensions/page-layout";
 import { normalVariables, stylesOf } from "./extensions/styles";
 import type { HeaderRequest } from "./header-footer-editor";
@@ -60,16 +63,23 @@ const loadEditor = () => import("./header-footer-editor");
 /** The header's editor loads when one is first opened, or in idle time after the text is laid out. */
 const HeaderFooterEditor = dynamic(loadEditor, { ssr: false });
 
-/** What the page around the sheets may ask of the headers and footers. */
+/**
+ * What the page around the sheets may ask of what's edited on them in place: a header or footer, or a footnote. Only
+ * one is open at a time.
+ */
 export interface HeaderFooterControl {
   /** Opens the header or footer of the caret's page to edit; false where there are no pages. */
   open: (kind: HeaderFooterKind) => boolean;
-  /** Back to the text, if a header or footer is being edited. */
+  /** Opens the footnote whose reference is at `pos` to edit, and gives it the keyboard; false where there's none. */
+  openNote: (pos: number) => boolean;
+  /** Closes whatever is being edited in place. */
   close: () => void;
-  /** The header's own editor, while one is being edited. */
+  /** The header's, footer's or footnote's own editor, while one is being edited. */
   editor: () => Editor | null;
-  /** Gives the keyboard to the header being edited; false when none is. */
+  /** Gives the keyboard to what's being edited in place; false when nothing is. */
   focus: () => boolean;
+  /** Whether a change (an undo) touches only what's being edited in place: the headers, or the open note. */
+  nestedOnly: (tr: Transaction) => boolean;
 }
 
 interface Editing extends HeaderRequest {
@@ -163,7 +173,7 @@ export function PagedSheet({
   pageless,
   ui,
   control,
-  onHeaderEditor,
+  onNestedEditor,
   children,
 }: {
   editor: Editor | null;
@@ -175,8 +185,8 @@ export function PagedSheet({
   pageless: boolean;
   ui: DocUi;
   control: React.Ref<HeaderFooterControl>;
-  /** The editor of the header or footer being edited, and null once none is. */
-  onHeaderEditor: (editor: Editor | null) => void;
+  /** The editor of the header, footer or footnote being edited, and null once none is. */
+  onNestedEditor: (editor: Editor | null) => void;
   /** The text. */
   children: React.ReactNode;
 }) {
@@ -222,10 +232,17 @@ export function PagedSheet({
   });
   const requests = useRef(0);
   const headerEditor = useRef<Editor | null>(null);
-  const edit = useCallback((next: Omit<Editing, "id">) => {
-    open.current = true;
-    setEditing({ ...next, id: ++requests.current });
-  }, []);
+  /* A footnote edited in place: made and given the keyboard at once (footnote-editor.ts). */
+  const [desk] = useState(() => new NoteDesk());
+  useLayoutEffect(() => desk.configure({ ui, zoom }), [desk, ui, zoom]);
+  const edit = useCallback(
+    (next: Omit<Editing, "id">) => {
+      desk.close();
+      open.current = true;
+      setEditing({ ...next, id: ++requests.current });
+    },
+    [desk],
+  );
   const close = useCallback(() => {
     open.current = false;
     setEditing(null);
@@ -249,10 +266,65 @@ export function PagedSheet({
   const onReady = useCallback(
     (next: Editor | null) => {
       headerEditor.current = next;
-      onHeaderEditor(next);
+      onNestedEditor(next);
     },
-    [onHeaderEditor],
+    [onNestedEditor],
   );
+  const openNote = useCallback(
+    (pos: number) => {
+      if (!editor || editor.isDestroyed) return false;
+      if (open.current) close();
+      return desk.open(editor, pos);
+    },
+    [editor, desk, close],
+  );
+  /** Where the note with this number has its reference: null for none. */
+  const noteNumbered = useCallback(
+    (number: number) => {
+      if (!editor || editor.isDestroyed) return null;
+      return footnotesOf(editor.state).find((note) => note.number === number)?.pos ?? null;
+    },
+    [editor],
+  );
+  /** A click in a drawn note: it opens to edit. */
+  const openNumbered = useCallback(
+    (number: number) => {
+      const pos = noteNumbered(number);
+      if (pos !== null) openNote(pos);
+    },
+    [noteNumbered, openNote],
+  );
+  /** A note's number: back to just after its reference, brought into view. */
+  const backToReference = useCallback(
+    (number: number) => {
+      const pos = noteNumbered(number);
+      if (!editor || editor.isDestroyed || pos === null) return;
+      desk.close();
+      const node = editor.state.doc.nodeAt(pos);
+      if (!node) return;
+      const { state, view } = editor;
+      const at = Math.min(pos + node.nodeSize, state.doc.content.size);
+      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)).scrollIntoView());
+      view.focus();
+    },
+    [editor, desk, noteNumbered],
+  );
+  const placeNote = useCallback(() => desk.place(), [desk]);
+  // The note's editor to the toolbar and the menus as it opens and closes; a reference clicked opens its note.
+  useEffect(() => {
+    const told = desk.subscribe(() => {
+      if (!open.current) onNestedEditor(desk.editor());
+    });
+    if (!editor) return told;
+    const onOpen = ({ pos }: { pos: number }) => void openNote(pos);
+    editor.on("footnoteOpen", onOpen);
+    return () => {
+      told();
+      editor.off("footnoteOpen", onOpen);
+      desk.close();
+    };
+  }, [editor, desk, openNote, onNestedEditor]);
+  useEffect(() => () => desk.destroy(), [desk]);
   useImperativeHandle(
     control,
     () => ({
@@ -261,16 +333,25 @@ export function PagedSheet({
         edit({ page: caretPage(editor), kind, at: null });
         return true;
       },
-      close,
-      editor: () => (open.current ? headerEditor.current : null),
+      openNote,
+      close: () => {
+        desk.close();
+        close();
+      },
+      editor: () => (open.current ? headerEditor.current : desk.editor()),
       focus: () => {
-        if (!open.current) return false;
+        if (!open.current) return desk.focus();
         // Not drawn yet, it takes the keyboard as it opens.
         headerEditor.current?.view.focus();
         return true;
       },
+      nestedOnly: (tr) => {
+        if (open.current) return changesOnlyHeaders(tr);
+        const note = desk.editing();
+        return note !== null && changesOnlyNote(tr, note);
+      },
     }),
-    [editor, canEdit, edit, close],
+    [editor, canEdit, edit, close, openNote, desk],
   );
 
   // The text taking the keyboard, however it did, is back to the text.
@@ -333,6 +414,23 @@ export function PagedSheet({
       onMouseDownCapture={onMouseDown}
     >
       {children}
+      {paged ? (
+        <PageFootnotes
+          editor={editor}
+          box={box}
+          frame={frame}
+          onOpen={editable ? openNumbered : undefined}
+          onBack={backToReference}
+          onDrawn={placeNote}
+        />
+      ) : null}
+      <FootnoteList
+        editor={editor}
+        shown={!paged}
+        onOpen={editable ? openNumbered : undefined}
+        onBack={backToReference}
+        onDrawn={placeNote}
+      />
       {now && editor ? (
         <HeaderFooterEditor
           main={editor}

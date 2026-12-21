@@ -1,4 +1,4 @@
-import { bullets, heading, para, type DocJSON } from "./build";
+import { bullets, footnote, heading, para, type DocJSON } from "./build";
 
 /*
  * A long agreement for measuring the editor: `longAgreement(pages, seed)` is a master services
@@ -6,8 +6,8 @@ import { bullets, heading, para, type DocJSON } from "./build";
  * numbered articles and sections (heading numbering, `legal`), clauses in legal lists with
  * sub-clauses, the odd bullet list, and every fifth page a schedule table (a header row and four
  * rows) in place of its closing paragraph, about as tall. The same pages and seed always give the
- * same document. Footnotes join it with their extension (Task 17). The parties are made up, on
- * `.example` domains.
+ * same document. Each page's opening paragraph has a footnote (Task 17), one page in seven a note long enough to
+ * run on; `{ footnotes: false }` builds the same text without them. The parties are made up, on `.example` domains.
  */
 
 /**
@@ -132,6 +132,25 @@ function schedule(page: number): DocJSON {
   };
 }
 
+/** Short notes to the agreement's sections, and the longer ones every seventh page, which may run on. */
+const NOTES = [
+  "See Schedule A for the deliverables and their fees.",
+  "As amended by the First Amendment dated March 3, 2026.",
+  "Defined in Section 1.1.",
+  "Notices go to the addresses in Section 14.2.",
+  "Subject to the cap in Section 9.4.",
+];
+const LONG_NOTE = [
+  "The parties agreed this wording after the review meeting of February 12, 2026, and it replaces the draft circulated on January 30.",
+  "Where this section and a statement of work disagree, this section controls unless the statement of work names this section and says otherwise.",
+  "Nothing here limits either party's rights under the confidentiality obligations in Article 7, which survive as that article provides.",
+].join(" ");
+
+/** The footnote for a page's opening paragraph: drawn from the page, not the seed, so the text is the same without. */
+function noteFor(page: number): DocJSON {
+  return footnote(page % 7 === 3 ? LONG_NOTE : NOTES[page % NOTES.length]!);
+}
+
 /** A seeded generator (mulberry32): the same seed always gives the same numbers. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -146,8 +165,15 @@ function mulberry32(seed: number): () => number {
 
 const LEGAL = { scheme: "legal" } as const;
 
-/** A master services agreement about `pages` pages long: the same pages and seed, the same text. */
-export function longAgreement(pages: number, seed = 1): DocJSON {
+/**
+ * A master services agreement about `pages` pages long: the same pages and seed, the same text. Each page's opening
+ * paragraph has a footnote, one in seven a long one, unless `footnotes` is false; the text is the same either way.
+ */
+export function longAgreement(
+  pages: number,
+  seed = 1,
+  { footnotes = true }: { footnotes?: boolean } = {},
+): DocJSON {
   const rand = mulberry32(seed);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)]!;
   const sentences = (n: number) => Array.from({ length: n }, () => pick(SENTENCES)).join(" ");
@@ -178,7 +204,8 @@ export function longAgreement(pages: number, seed = 1): DocJSON {
   for (let page = 0; page < pages; page++) {
     if (page % 4 === 0) blocks.push(heading(1, ARTICLES[(page / 4) % ARTICLES.length]!));
     blocks.push(heading(2, pick(SECTIONS)));
-    blocks.push(para(sentences(5)));
+    const opening = sentences(5);
+    blocks.push(footnotes ? para(opening, noteFor(page)) : para(opening));
     blocks.push({
       type: "orderedList",
       attrs: LEGAL,

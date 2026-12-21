@@ -71,7 +71,7 @@ const HEADER_EXTENSIONS: Extensions = [
  * browser, it would take back its own record of the typing here, past the document's history, and
  * what it did to the header's text would be saved.
  */
-const BrowsersUndo = Extension.create<{ run: (id: ShortcutId) => boolean }>({
+export const BrowsersUndo = Extension.create<{ run: (id: ShortcutId) => boolean }>({
   name: "browsersUndo",
   addOptions() {
     return { run: () => false };

@@ -84,6 +84,7 @@ export const MENUS: readonly Menu[] = [
       SEPARATOR,
       c("table"),
       c("horizontal_line"),
+      c("footnote"),
       SEPARATOR,
       sub(shortcut("headers_footers").label, c("header"), c("footer")),
       sub(
