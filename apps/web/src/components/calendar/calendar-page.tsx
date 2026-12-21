@@ -62,6 +62,7 @@ import { typeAhead } from "./type-ahead";
 import { ViewMenu } from "./view-menu";
 import { WeekGrid } from "./week-grid";
 import { WorkingHoursDialog } from "./working-hours";
+import { downloadCalendar, ImportDialog, importedText } from "./import-dialog";
 import { YearView } from "./year-view";
 
 /*
@@ -169,7 +170,7 @@ export function CalendarView({
       const onToday = ownDays(shownView, shownDate, viewDays(shownView, shownDate, weekStart)).includes(today);
       router.push(newEventWith(meeting, kind, onToday ? { today } : { day: shownDate, timeZone }));
     },
-    [meeting, router, shownDate, shownView, timeZone, today],
+    [meeting, router, shownDate, shownView, timeZone, today, weekStart],
   );
 
   // What's typed before the field is on screen goes into it, not to the calendar's keys.
@@ -435,16 +436,39 @@ function ListFrom({ week, patches, actions, meetWith }: { week: Promise<Calendar
   const { notify } = useShell();
   // Counted, so each opening starts from the hours the week has now.
   const [hours, setHours] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
+  // Counted, so each opening starts with no file chosen.
+  const [importing, setImporting] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
   if (!data) return null;
+  const calendars = applied(data.calendars, patches);
   return (
     <>
       <CalendarList
-        calendars={applied(data.calendars, patches)}
-        actions={{ ...actions, onWorkingHours: () => setHours((h) => ({ n: h.n + 1, open: true })) }}
+        calendars={calendars}
+        actions={{
+          ...actions,
+          onWorkingHours: () => setHours((h) => ({ n: h.n + 1, open: true })),
+          onImport: () => setImporting((x) => ({ n: x.n + 1, open: true })),
+          onExport: (id) =>
+            void downloadCalendar(id).then((failed) => {
+              if (failed) notify(failed, { tone: "danger" });
+            }),
+        }}
         meetWith={meetWith}
       />
+      <ImportDialog
+        key={`import-${importing.n}`}
+        open={importing.open}
+        onOpenChange={(open) => setImporting((x) => ({ ...x, open }))}
+        matters={calendars.filter((c) => c.group === "matters").map((c) => ({ id: c.id.slice(7), name: c.name }))}
+        timeZone={data.prefs.timeZone}
+        onImported={(result) => {
+          setImporting((x) => ({ ...x, open: false }));
+          notify(importedText(result));
+          router.refresh();
+        }}
+      />
       <WorkingHoursDialog
-        key={hours.n}
+        key={`hours-${hours.n}`}
         open={hours.open}
         onOpenChange={(open) => setHours((h) => ({ ...h, open }))}
         hours={data.hours}

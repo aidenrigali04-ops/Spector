@@ -121,23 +121,23 @@ export function guestsAt<G extends { id: string; response: GuestResponse; note: 
 }
 
 /**
- * Whether an occurrence is someone's busy time: the organizer's always (their answer is null), a guest's unless their
- * answer to it, else to the series, is No.
+ * Whether an occurrence is someone's busy time: by `attending`, the occurrences where that differs from the series,
+ * else by `attends`, for the series (always true for its organizer). Busy rows carry nothing more of anyone's answer.
  */
-export function attends(answer: string | null, answers: Record<string, string> | null | undefined, key: string): boolean {
-  return answer === null || (answers?.[key] ?? answer) !== "no";
+export function attends(series: boolean, attending: Record<string, boolean> | null | undefined, key: string): boolean {
+  return attending?.[key] ?? series;
 }
 
 /** The occurrences of a busy row from busy_blocks or member_busy in a range: its own times when it doesn't repeat. */
 export function busyOccurrences(
-  b: { all_day: boolean; starts_at: string | Date | null; ends_at: string | Date | null; start_date: string | null; end_date: string | null; time_zone: string; recurrence: string | null; skips: string[]; answer: string | null; answers: Record<string, string> | null },
+  b: { all_day: boolean; starts_at: string | Date | null; ends_at: string | Date | null; start_date: string | null; end_date: string | null; time_zone: string; recurrence: string | null; skips: string[]; attends: boolean; attending: Record<string, boolean> | null },
   range: { from: string; to: string; timeZone: string },
 ): Omit<Occurrence, "key">[] {
   const shape = { allDay: b.all_day, startsAt: b.starts_at, endsAt: b.ends_at, startDate: b.start_date, endDate: b.end_date, timeZone: b.time_zone, recurrence: b.recurrence };
   if (!b.recurrence) return [{ startsAt: iso(b.starts_at), endsAt: iso(b.ends_at), startDate: b.start_date, endDate: b.end_date }];
   const s = seriesOf(shape);
   if (!s) return [];
-  return occurrences(s, range, new Set(b.skips)).filter((o) => attends(b.answer, b.answers, o.key));
+  return occurrences(s, range, new Set(b.skips)).filter((o) => attends(b.attends, b.attending, o.key));
 }
 
 /** An occurrence's instants: its own when timed, midnight to midnight on the firm's clock when all-day. */

@@ -619,3 +619,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A note that runs on to the next page is edited in the room of its first part, and scrolls there. Google Docs edits it across both pages.
 - Printing lists the notes after the text, as endnotes: the browser makes its own pages, and the notes at each page's foot are the screen's. Slice 7 prints the pages as they're drawn.
 - The doubts in m4-docs-footnotes.md about the layout (a layout that stops early inside a run of all-note pages, `standIn()`, `unchanged()` with a note that runs on) weren't seen in the browser tests, but no test aims at them.
+
+### From M2 Calendar, slice 5d (import and export; 2026-12-21)
+
+- A calendar export isn't in the audit log. The log's export line (`record_export`) is for CRM records; a calendar's goes in when it takes other kinds.
+- Import takes one file of at most 800 KB (a server action's 1 MB limit, with room for its encoding). A larger export has to be split, or the limit raised for this action alone.
+- An imported event that comes again isn't updated: the copy already there is kept as it is. Google updates it from the file.
+- Events on client and matter records wait for M1's answer on issue #131.

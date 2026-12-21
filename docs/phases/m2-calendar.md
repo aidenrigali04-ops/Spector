@@ -1201,12 +1201,48 @@ Slice 5c is done when the done gate passes and the demo shows: the settings save
 
 ---
 
-## Slices 5d and 6 (outlined; each gets its tasks when it starts)
+## Slice 5d: import and export, and 4b's last two
 
-**5d. Import, export and the records:**
-- **ICS:** import an `.ics` file; export a calendar or a matter's dates.
-- **Records:** client and matter records' Upcoming card shows events beside tasks, and a new Events tab lists them all.
-- **From 4b:** a series opens without `?at=` when its first occurrence is in the trash; `busy_blocks` and `member_busy` return only whether a member attends.
+**What it adds:** a calendar file (.ics) imported onto your calendar or a matter's, any of your calendars exported as one, and two leftovers from 4b. The records part (events on client and matter records) changes M1's record pages, so it waits for M1's answer on issue #131 and comes as its own PR.
+
+### Calls made where the blueprint is silent (Slice 5d)
+
+- *Import is Google's Import:* from your own calendar's menu ("Import events"), a dialog takes one file (chosen or dropped), shows what's in it ("12 events, 3 of them repeating") and what won't come, and puts it on My calendar or on a matter in your list. The browser reads the file for the preview; the server reads it again to import.
+- *An imported event is a meeting you organize, with no guests:* nobody is invited or told. Its title, times and zone, place, notes and CLASS:PRIVATE come; attendees, alarms and attachments don't. A time without a zone is on your clock.
+- *Each event goes through the event form's own checks.* One that fails them is named in a note and left out ("Old series: ends before it starts, so not imported."); the rest still come.
+- *A series keeps its deleted dates and its moved ones:* EXDATE becomes an occurrence deleted on its own, RECURRENCE-ID a changed one. A changed occurrence whose series isn't in the file comes as an event of its own. A rule Spector can't repeat keeps its first time, with a note.
+- *The same file twice doesn't double anything.* An imported event keeps its UID (`events.ics_uid`, unique per organizer outside the trash), and one already there is counted, not imported again. Two members who import the same invitation each get their own.
+- *Files are at most 800 KB,* under the 1 MB a server action takes, and 2,000 events.
+- *Export is in the menu of your own calendar, Deadlines and each matter's* (a colleague's shows only busy times, so it has none). It saves `<calendar name>.ics` with what that calendar shows, at any date: its newest 2,000 events and series, each series with its deleted dates and changed occurrences. Times are written on their own zone's clock (TZID), so a weekly 9 AM stays 9 AM across a change of clocks. A Spector event's UID is `<id>@spector`; an imported one keeps the file's.
+- *Export isn't audited yet.* The audit log's export line is for CRM records; a calendar's goes in when the audit log takes other kinds (open item).
+
+### Task 1: The file, pure
+
+**Done.** `@spector/core/calendar/ics.ts`: `parseIcs(text, fallbackZone)` and `toIcs(events, { name, now })`, and `icsExportable(calendar)`. Reading unfolds lines, takes quoted parameters, VALUE=DATE, UTC, TZID (IANA and Windows names), floating times, DURATION and X-WR-TIMEZONE, an end missing (15 minutes), RRULE (UNTIL as a date, WKST dropped), EXDATE lists and RECURRENCE-ID; skips cancelled events and alarms. Writing folds at 75 octets and escapes text. Tests: 8, among them a round trip and the folding.
+
+### Task 2: The database
+
+**Done.** Migration `20261224004022_calendar_ics.sql`: `events.ics_uid` (1 to 255 characters) and its unique index per organizer, outside the trash and leaving out exceptions; `busy_blocks` and `member_busy` return `attends` (the series) and `attending` (the occurrences where that differs) in place of each answer. Tests in `packages/db/test/calendar-ics.test.ts`: the UID once per organizer, a trashed one or an exception not counting, lengths refused; a private series with a maybe, a yes and a no gives only who attends, in both functions.
+
+### Task 3: Import and export on the server
+
+**Done.** `importEvents({ text, matterId })` (an action, through `importCalendarFile` in `server/calendar/ics.ts`) and `GET /api/calendar/export?calendar=` (through `exportCalendar`), each read with the person's own access. Tests in `calendar-ics.test.ts`: a file's one-off, series with a deleted and a moved date, private day and refused series; the same file again finds all three and tells nobody; onto a matter you can open, never one you can't; a file that isn't one; your calendar exported and read back the same; a matter's for someone who can open it, nothing of a walled one, a colleague's or a made-up one.
+
+### Task 4: The dialog and the menus
+
+**Done.** `ImportDialog` and `downloadCalendar` in `components/calendar/import-dialog.tsx`; Import events and Export in the calendar list's menus. A toast says "Imported 12 events. 3 were already there." An export that fails says so in a toast instead of saving an error as a file. Tests: which menus offer which; the preview, its notes, and Import onto your calendar; a file that isn't one, and a refusal kept in the dialog; Export saving the named file, and its failure.
+
+### Task 5: 4b's last two
+
+**Done.**
+- **A series opens without `?at=` when its first occurrence is in the trash:** on its first occurrence that isn't (`firstLiveKey` in `server/calendar/event.ts`), or on the change standing for it.
+- **`busy_blocks` and `member_busy` return only whether someone attends** (Task 2). A colleague shown a private series as Busy learns nothing of how anyone answered it.
+
+Slice 5d is done when the done gate passes and the demo shows: a file previewed and imported, the same file again counted as already there, an import onto a matter, and an export of your calendar and a matter's opened in another calendar.
+
+---
+
+## Slice 6 (outlined; gets its tasks when it starts)
 
 **6. Acceptance:**
 - **Live updates:** colleagues' changes appear without a reload.

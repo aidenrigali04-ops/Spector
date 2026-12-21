@@ -1,6 +1,6 @@
 "use client";
 
-import { CALENDAR_COLORS, type CalendarColor, type CalendarId } from "@spector/core";
+import { CALENDAR_COLORS, icsExportable, type CalendarColor, type CalendarId } from "@spector/core";
 import { Check, MoreHorizontal, Plus } from "lucide-react";
 import { Fragment, useEffect, useId, useState } from "react";
 import { Checkbox, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Popover } from "@/components/ui";
@@ -12,8 +12,8 @@ import { MeetWith } from "./meet-with";
 
 /*
  * The calendars beside the grid, as Google Calendar lists them: yours, Deadlines and Tasks; the firm's people;
- * and the matters you add. A checkbox shows or hides each; its menu offers Display this only, Hide and a colour, and
- * on your own, your working hours.
+ * and the matters you add. A checkbox shows or hides each; its menu offers Display this only, Hide and a colour; on
+ * your own, your working hours and Import events; and on yours, Deadlines and a matter's, Export.
  */
 
 export interface ListActions {
@@ -24,6 +24,10 @@ export interface ListActions {
   onRemoveMatter: (matterId: string) => void;
   /** Your own calendar's menu opens your working hours. */
   onWorkingHours?: () => void;
+  /** Your own calendar's menu imports a calendar file (Slice 5d). */
+  onImport?: () => void;
+  /** Your own, Deadlines' and a matter's menu export it as a file. */
+  onExport?: (id: CalendarId) => void;
 }
 
 /** Who Meet with has picked, and how to pick or clear one; `shown` says whether their calendar was already on. */
@@ -107,6 +111,8 @@ function CalendarRow({ entry, actions }: { entry: CalendarEntry; actions: ListAc
           {entry.shown ? <MenuItem onSelect={() => actions.onShown(entry.id, false)}>Hide</MenuItem> : null}
           {entry.group === "matters" ? <MenuItem onSelect={() => actions.onRemoveMatter(entry.id.slice(7))}>Remove from list</MenuItem> : null}
           {entry.id === "me" && actions.onWorkingHours ? <MenuItem onSelect={actions.onWorkingHours}>Working hours</MenuItem> : null}
+          {entry.id === "me" && actions.onImport ? <MenuItem onSelect={actions.onImport}>Import events</MenuItem> : null}
+          {icsExportable(entry.id) && actions.onExport ? <MenuItem onSelect={() => actions.onExport!(entry.id)}>Export</MenuItem> : null}
           <MenuSeparator />
           <div role="group" aria-label="Colour" className="grid grid-cols-8 gap-1 px-1.5 py-1.5">
             {CALENDAR_COLORS.map((color) => (

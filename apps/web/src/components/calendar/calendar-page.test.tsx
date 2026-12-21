@@ -25,6 +25,8 @@ const markDeadlineDone = vi.fn<(id: string, done: boolean) => Promise<Saved>>(as
 const restoreEvent = vi.fn<(id: string) => Promise<Saved>>(async () => ({ ok: true }));
 const respond = vi.fn<(id: string, response: string, note?: string, options?: unknown) => Promise<Saved>>(async () => ({ ok: true }));
 const saveWorkingHours = vi.fn<(raw: unknown) => Promise<Saved>>(async () => ({ ok: true }));
+type Imported = { ok: true; imported: number; already: number; notes: string[] } | { ok: false; message: string; field?: string };
+const importEvents = vi.fn<(raw: unknown) => Promise<Imported>>(async () => ({ ok: true, imported: 2, already: 0, notes: [] }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useRouter: () => ({ push, replace, refresh }) }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify, openRecord: vi.fn() }) }));
@@ -41,6 +43,7 @@ vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({
   respond,
   saveWorkingHours,
   undoEventChange,
+  importEvents,
 }));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 
@@ -1059,5 +1062,125 @@ describe("a repeating event on the week", () => {
       await toast("Answered Yes")![1]!.undo!.run();
     });
     expect(undoEventChange).toHaveBeenCalledWith({ answer: { id: "s1", response: "needs_action", note: null } });
+  });
+});
+
+describe("import and export", () => {
+  const MATTER = { id: "matter:m1", group: "matters", name: "Bellhaven contract dispute", shown: true, color: "teal" } as const;
+  const LISTED: CalendarWeek = { ...WEEK, calendars: [...WEEK.calendars, MATTER] };
+  const FILE = [
+    "BEGIN:VCALENDAR",
+    "BEGIN:VEVENT",
+    "UID:a@example.com",
+    "DTSTART:20270301T150000Z",
+    "DTEND:20270301T160000Z",
+    "SUMMARY:Expert call",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "UID:b@example.com",
+    "DTSTART;TZID=America/New_York:20270302T090000",
+    "DTEND;TZID=America/New_York:20270302T093000",
+    "RRULE:FREQ=WEEKLY;BYDAY=TU",
+    "SUMMARY:Team stand-up",
+    "END:VEVENT",
+    "BEGIN:VEVENT",
+    "UID:c@example.com",
+    "STATUS:CANCELLED",
+    "DTSTART:20270303T150000Z",
+    "SUMMARY:Lunch",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const menuItems = () => [...document.querySelectorAll("[role=menuitem]")].map((el) => el.textContent);
+  const item = (text: string) => [...document.querySelectorAll("[role=menuitem]")].find((el) => el.textContent === text)!;
+  const dialog = () => document.querySelector("[role=dialog]");
+  const button = (text: string) => [...dialog()!.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+  const choose = (file: File) =>
+    act(async () => {
+      const input = dialog()!.querySelector<HTMLInputElement>('input[type="file"]')!;
+      Object.defineProperty(input, "files", { value: [file], configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      await tick();
+      await tick();
+    });
+
+  it("offers Import events on your own calendar, and Export on yours, Deadlines and a matter's", async () => {
+    await render("2026-12-16", LISTED);
+    const menu = async (name: string) => {
+      await click(byLabel(`Options for ${name}`));
+      const got = menuItems().filter((t) => t === "Import events" || t === "Export");
+      await press("Escape");
+      return got;
+    };
+    expect(await menu("Dana Okafor")).toEqual(["Import events", "Export"]);
+    expect(await menu("Deadlines")).toEqual(["Export"]);
+    expect(await menu("Bellhaven contract dispute")).toEqual(["Export"]);
+    expect(await menu("Tasks")).toEqual([]);
+    expect(await menu("Sam Reyes")).toEqual([]);
+  });
+
+  it("previews a file, says what won't come, and imports it onto your calendar", async () => {
+    await render("2026-12-16", LISTED);
+    await click(byLabel("Options for Dana Okafor"));
+    await click(item("Import events"));
+    expect(button("Import")?.disabled).toBe(true);
+    await choose(new File([FILE], "work.ics", { type: "text/calendar" }));
+    expect(dialog()!.querySelector("[data-testid=import-summary]")?.textContent).toBe("2 events, 1 of them repeating");
+    expect(dialog()!.querySelector("[role=note]")?.textContent).toContain("Lunch: cancelled, so not imported.");
+    await click(button("Import 2 events")!);
+    expect(importEvents).toHaveBeenCalledWith({ text: FILE, matterId: null });
+    expect(notify).toHaveBeenCalledWith("Imported 2 events");
+    expect(refresh).toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+  });
+
+  it("says why a file can't be read, and keeps a refusal in the dialog", async () => {
+    await render("2026-12-16", LISTED);
+    await click(byLabel("Options for Dana Okafor"));
+    await click(item("Import events"));
+    await choose(new File(["hello"], "notes.txt", { type: "text/plain" }));
+    expect(dialog()!.textContent).toContain("This isn't a calendar file (.ics).");
+    expect(button("Import")?.disabled).toBe(true);
+    importEvents.mockResolvedValueOnce({ ok: false, message: "Couldn't import the file. Try again." });
+    await choose(new File([FILE], "work.ics", { type: "text/calendar" }));
+    expect(dialog()!.textContent).not.toContain("This isn't a calendar file");
+    await click(button("Import 2 events")!);
+    expect(dialog()!.textContent).toContain("Couldn't import the file. Try again.");
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("exports a calendar as a file, and says so when it can't", async () => {
+    const saved: string[] = [];
+    const clickAnchor = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    URL.createObjectURL = vi.fn(() => "blob:calendar");
+    URL.revokeObjectURL = vi.fn();
+    const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response("BEGIN:VCALENDAR", { headers: { "Content-Disposition": "attachment; filename=\"Dana Okafor.ics\"; filename*=UTF-8''Dana%20Okafor.ics" } }),
+    );
+    try {
+      await render("2026-12-16", LISTED);
+      await click(byLabel("Options for Dana Okafor"));
+      await click(item("Export"));
+      await act(async () => {
+        await tick();
+        await tick();
+      });
+      expect(fetched).toHaveBeenCalledWith("/api/calendar/export?calendar=me");
+      expect(saved).toEqual(["Dana Okafor.ics"]);
+      fetched.mockResolvedValueOnce(new Response("{}", { status: 500 }));
+      await click(byLabel("Options for Bellhaven contract dispute"));
+      await click(item("Export"));
+      await act(async () => {
+        await tick();
+        await tick();
+      });
+      expect(fetched).toHaveBeenLastCalledWith("/api/calendar/export?calendar=matter%3Am1");
+      expect(notify).toHaveBeenCalledWith("Couldn't export the calendar. Try again.", { tone: "danger" });
+    } finally {
+      clickAnchor.mockRestore();
+      fetched.mockRestore();
+    }
   });
 });
