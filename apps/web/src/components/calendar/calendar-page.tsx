@@ -2,7 +2,6 @@
 
 import {
   addDays,
-  CALENDAR_WEEK_START,
   calendarHref,
   MAX_GUESTS,
   ownDays,
@@ -51,6 +50,7 @@ import { CreateButton } from "./create-button";
 import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
 import { lastView, useLastView } from "./last-view";
+import { useCalendarPrefs } from "./prefs";
 import { MiniMonth } from "./mini-month";
 import { MonthGrid } from "./month-grid";
 import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
@@ -121,6 +121,7 @@ export function CalendarView({
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
+  const { weekStart } = useCalendarPrefs();
   const router = useRouter();
   const { notify } = useShell();
   const [moving, startMove] = useTransition();
@@ -136,7 +137,7 @@ export function CalendarView({
   const [storedMeeting, storeMeeting] = usePersistentState(`spector:calendar:meeting:${viewerId}`, "", { session: true });
   const meeting = useMemo(() => meetingFrom(storedMeeting), [storedMeeting]);
   const setMeeting = (next: Meeting[]) => storeMeeting(next.length ? JSON.stringify(next) : "");
-  const days = viewDays(at.view, at.date, CALENDAR_WEEK_START);
+  const days = viewDays(at.view, at.date, weekStart);
   const home: View = phone ? "schedule" : "week";
   const [, remember] = useLastView(viewerId);
   useEffect(() => remember(lastView(home, view, date)), [remember, home, view, date]);
@@ -161,7 +162,7 @@ export function CalendarView({
   const { view: shownView, date: shownDate } = at;
   const create = useCallback(
     (kind: "meeting" | "deadline") => {
-      const onToday = ownDays(shownView, shownDate, viewDays(shownView, shownDate, CALENDAR_WEEK_START)).includes(today);
+      const onToday = ownDays(shownView, shownDate, viewDays(shownView, shownDate, weekStart)).includes(today);
       router.push(newEventWith(meeting, kind, onToday ? { today } : { day: shownDate, timeZone }));
     },
     [meeting, router, shownDate, shownView, timeZone, today],
@@ -276,7 +277,7 @@ export function CalendarView({
         date={at.date}
         today={today}
         shown={at.view === "year" ? [] : ownDays(at.view, at.date, days)}
-        weekStart={CALENDAR_WEEK_START}
+        weekStart={weekStart}
         onPick={(d) => {
           setSheet(false);
           go({ date: d });
@@ -309,7 +310,7 @@ export function CalendarView({
           </IconButton>
         </div>
         <h2 className="min-w-0 truncate text-base font-medium text-ink max-md:order-last max-md:basis-full md:text-lg" aria-live="polite">
-          {viewLabel(at.view, at.date, CALENDAR_WEEK_START)}
+          {viewLabel(at.view, at.date, weekStart)}
         </h2>
         {moving ? <Spinner aria-label="Loading" className="size-4 text-muted" /> : null}
         <div className="ml-auto flex items-center gap-1">
@@ -391,8 +392,9 @@ const EMPTY = { items: null, colorOf: () => "blue" as const, taskColor: "slate" 
 
 /** The view itself. Day, 3 days, 4 days and Week are one grid, which keeps its place in the day as they switch. */
 function OnScreen({ view, date, now, onPickDay, onPickMonth, onNext, ...grid }: Frame & Ways & Omit<Parameters<typeof WeekGrid>[0], "days" | "now">) {
+  const { weekStart } = useCalendarPrefs();
   if (view === "month") return <MonthGrid {...grid} date={date} onPickDay={onPickDay} />;
-  if (view === "year") return <YearView {...grid} date={date} weekStart={CALENDAR_WEEK_START} onPickDay={onPickDay} onPickMonth={onPickMonth} />;
+  if (view === "year") return <YearView {...grid} date={date} weekStart={weekStart} onPickDay={onPickDay} onPickMonth={onPickMonth} />;
   if (view === "schedule") return <ScheduleView {...grid} onPickDay={onPickDay} onNext={onNext} />;
   return <WeekGrid {...grid} now={now} onPickDay={onPickDay} />;
 }

@@ -2,7 +2,6 @@
 
 import {
   addDays,
-  CALENDAR_WEEK_START,
   describeRepeat,
   isCalendarDate,
   MAX_REPEAT_COUNT,
@@ -20,6 +19,7 @@ import { RadioGroup } from "radix-ui";
 import { useId, useState } from "react";
 import { Button, Dialog, Input, Select } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { useCalendarPrefs } from "./prefs";
 
 /*
  * The editor's Repeat (M2, Slice 4b), as Google Calendar's: "Does not repeat", the menu built from the start day
@@ -30,7 +30,6 @@ import { cn } from "@/lib/cn";
 const NONE = "none";
 const CUSTOM = "custom";
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const ORDER = Array.from({ length: 7 }, (_, i) => (i + CALENDAR_WEEK_START) % 7);
 const UNITS: Record<RepeatFreq, string> = { daily: "day", weekly: "week", monthly: "month", yearly: "year" };
 const NEVER = { never: true } as const;
 
@@ -99,6 +98,7 @@ type Ends = "never" | "until" | "count";
 
 /** Custom…: every N days, weeks, months or years; which weekdays; monthly on a date or a weekday; and when it ends. */
 function CustomRepeat({ rule, startDay, onDone, onCancel }: { rule: Repeat | null; startDay: string; onDone: (rule: Repeat) => void; onCancel: () => void }) {
+  const { weekStart } = useCalendarPrefs();
   const start = withDefaults(rule ?? { freq: "weekly", interval: 1, ends: NEVER }, startDay);
   const [freq, setFreq] = useState<RepeatFreq>(start.freq);
   const [interval, setInterval] = useState(String(start.interval));
@@ -177,7 +177,7 @@ function CustomRepeat({ rule, startDay, onDone, onCancel }: { rule: Repeat | nul
           <div className="grid gap-2" role="group" aria-label="Repeat on">
             <span className="text-ink">Repeat on</span>
             <div className="flex gap-1.5">
-              {ORDER.map((d) => {
+              {Array.from({ length: 7 }, (_, i) => (i + weekStart) % 7).map((d) => {
                 const on = days.includes(d);
                 return (
                   <button
