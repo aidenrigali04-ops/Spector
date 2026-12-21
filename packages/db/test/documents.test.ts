@@ -837,7 +837,8 @@ describe("documents", () => {
        from unnest(array['public.documents', 'public.document_user_state', 'public.document_templates',
                          'public.document_index', 'public.document_template_uses',
                          'public.document_locks', 'public.document_edit_requests',
-                         'public.document_style_defaults', 'public.document_images']) n`,
+                         'public.document_style_defaults', 'public.document_images',
+                         'public.document_comments', 'public.document_comment_reactions']) n`,
     );
     expect(closed.rows.filter((r) => r.anon)).toEqual([]);
     const fns = await db.query<{ fn: string; member: boolean; anon: boolean; definer: boolean }>(
@@ -847,6 +848,13 @@ describe("documents", () => {
        where n.nspname = 'public' and p.proname like 'document\\_%' order by 1`,
     );
     expect(fns.rows.map((r) => r.fn)).toEqual([
+      "document_comment_add(uuid,jsonb,text)",
+      "document_comment_delete(uuid)",
+      "document_comment_edit(uuid,text)",
+      "document_comment_react(uuid,text,boolean)",
+      "document_comment_reply(uuid,text)",
+      "document_comment_resolve(uuid,boolean)",
+      "document_comments_reanchor(uuid,jsonb)",
       "document_copy(uuid)",
       "document_create(uuid,uuid,uuid,text,uuid)",
       "document_edit_answer(uuid,boolean)",

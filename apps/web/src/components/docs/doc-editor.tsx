@@ -46,6 +46,8 @@ import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
 import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } from "./doc-notices";
+import { COMMENT_COLUMN } from "./comment-margin";
+import { useCommentSurface } from "./comment-surface";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
 import {
   DESK_PADDING,
@@ -73,6 +75,7 @@ import { useDocLock } from "./use-doc-lock";
 import { KeptConflictDialog, KeptConflictNotice, saveKeptApart } from "./kept-conflict";
 import { useKeptText } from "./use-kept-text";
 import { useDocView } from "./use-doc-view";
+import { movedAnchors } from "./extensions/comments";
 import type { SpellingHost } from "./extensions/spelling";
 import { FirmDictionaryDialog, SpellCheckCard, SpellMenu, useSpelling } from "./spelling";
 import { WordCountChip, WordCountDialog } from "./word-count";
@@ -277,6 +280,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const [spellCheckRequest, setSpellCheckRequest] = useState(0);
   const [firmWordsOpen, setFirmWordsOpen] = useState(false);
   const spellingHost = useRef<() => SpellingHost | null>(() => null);
+  // Insert > Comment and the comment list, as the commands reach them (filled once the comments are there).
+  const commentUi = useRef<{ add: () => void; open: () => void; can: () => boolean }>({
+    add: () => {},
+    open: () => {},
+    can: () => false,
+  });
   const { shown: viewShown, show } = useDocView(viewer.id);
   const { ruler: showRuler, wordCount: showCount, fullScreen } = viewShown;
   // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
@@ -426,6 +435,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         },
         notify: (message) => notify(message, { tone: "danger" }),
       },
+      addComment: () => {
+        headers.current?.close();
+        commentUi.current.add();
+      },
+      openComments: () => commentUi.current.open(),
+      canComment: () => commentUi.current.can(),
     }),
     [doc.id, openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],
   );
@@ -484,10 +499,39 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     zoom === "fit" || pageless
       ? WHOLE_PAGE_WIDTH
       : Math.max(WHOLE_PAGE_WIDTH, box.widthPx * scale + DESK_PADDING);
+  // Back to the text, or to the header or footer being edited.
+  const focusText = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (!headers.current?.focus()) editor.current?.commands.focus();
+    });
+  }, []);
+
+  // The comments: beside the page where the desk has room for a card beside it, else in a panel. Anyone who can
+  // read the document comments on it, editing or not; not in the trash.
+  const canComment = !(removed || lost);
+  const commentsBeside = paged && areaWidth >= pageSpan + COMMENT_COLUMN;
+  const comments = useCommentSurface({
+    docId: doc.id,
+    editor: liveEditor,
+    beside: commentsBeside,
+    canComment,
+    viewerId: viewer.id,
+    timeZone: firm.timezone,
+    notify,
+    focusText,
+  });
+  useEffect(() => {
+    commentUi.current = {
+      add: comments.addComment,
+      open: comments.openPanel,
+      can: () => canComment,
+    };
+  });
+  const marginWidth = commentsBeside && comments.wantsMargin ? COMMENT_COLUMN : 0;
   const outlineRoom: OutlineRoom =
     areaWidth < WHOLE_PAGE_WIDTH
       ? "none"
-      : areaWidth >= pageSpan + OUTLINE_WIDTH
+      : areaWidth >= pageSpan + OUTLINE_WIDTH + marginWidth
         ? "beside"
         : "icon";
 
@@ -562,13 +606,6 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [saves, notify]);
-
-  // Back to the text, or to the header or footer being edited.
-  const focusText = useCallback(() => {
-    requestAnimationFrame(() => {
-      if (!headers.current?.focus()) editor.current?.commands.focus();
-    });
-  }, []);
 
   // Closing find (the box or the dialog) leaves the current match selected, as Google Docs does.
   const endFinding = useCallback(() => {
@@ -730,6 +767,16 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   // Waiting for the lease's first answer, or handing over: it reads meanwhile.
   const editable = !readOnly && !stopped && !reading && !deciding && !handingOver;
   const holderName = lock.kind === "other" ? (lock.holder ?? "Someone else") : null;
+  // After each save of theirs, the person editing writes back where the threads' text is now, once a revision.
+  const reanchored = useRef(-1);
+  const sendComments = comments.comments.send;
+  useEffect(() => {
+    if (status !== "saved" || !editable || !liveEditor || liveEditor.isDestroyed) return;
+    if (reanchored.current === saves.revision) return;
+    reanchored.current = saves.revision;
+    const moved = movedAnchors(liveEditor.state);
+    if (moved.length) void sendComments({ op: "reanchor", anchors: moved.slice(0, 1000) });
+  }, [status, editable, liveEditor, saves, sendComments]);
   const readOnlyReason = readOnly
     ? "This document is in the trash. Restore it to make changes."
     : status === "gone"
@@ -867,6 +914,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           tooLarge={saves.tooLarge}
           onRetry={() => void saves.flush()}
           lease={lease}
+          comments={{ open: comments.open, onOpen: comments.openPanel }}
         />
         <DocMenubar editor={liveEditor} ui={ui} active={!fullScreen} onReturn={focusText} />
         <DocToolbar
@@ -981,6 +1029,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
               />
             )}
           </DocColumn>
+          {/* Beside the page, reached after the text and the ruler. */}
+          {comments.margin(scale)}
         </DocCanvas>
         {/* Drawn at the left of the page, reached after the text, as the ruler is. */}
         <DocOutline
@@ -1024,6 +1074,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         onCloseAutoFocus={returnToText}
       />
       <SpellMenu editor={liveEditor} spelling={spelling} />
+      {comments.panel}
       <FirmDictionaryDialog
         open={firmWordsOpen}
         onOpenChange={setFirmWordsOpen}
