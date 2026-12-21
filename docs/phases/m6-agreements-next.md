@@ -15,7 +15,7 @@
 
 | Slice | What you can do at the end | Waits on |
 |---|---|---|
-| **24. Signed copy for people copied in** | Everyone copied on an agreement gets their own link to the signed copy when the last person signs. **Built:** branch `agreements/slice24-copied-links`, migration `20261224003600` | Nothing |
+| **24. Signed copy for people copied in** | Everyone copied on an agreement gets their own link to the signed copy when the last person signs. **Built:** branch `agreements/slice24-copied-links`, migration `20261224004024` | Nothing |
 | 25. A chat that stays with its agreement | The AI panel's chat comes back on reload, and the chat page links to its agreement | Phase D Slice 1 (both change `conversations`) |
 | 26. Send and sign, end to end | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
 | 27. Open the file after an engagement is signed | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm | Slice 24 |
