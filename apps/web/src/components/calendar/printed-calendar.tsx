@@ -85,7 +85,7 @@ export function PrintedCalendar({
         {columns ? <Columns days={on} timeZone={timeZone} viewerId={viewer.id} /> : <List days={on} timeZone={timeZone} viewerId={viewer.id} />}
         <footer className="mt-4 grid gap-0.5 border-t border-neutral-400 pt-2 text-[11px] leading-4 text-neutral-600">
           <p>
-            Printed by {viewer.name}, {exactTime(new Date(week.now), timeZone)}. Times are {zoneCity(timeZone)} ({zoneLabel(days[0]!, timeZone)}).
+            Printed by {viewer.name}, {exactTime(new Date(week.now), timeZone)}. Times are {zoneCity(timeZone)} ({[...new Set(days.map((d) => zoneLabel(d, timeZone)))].join(" and ")}).
           </p>
           {shown.length ? <p>Calendars: {shown.join(", ")}</p> : null}
         </footer>

@@ -110,6 +110,9 @@ describe("a week on paper", () => {
     expect(page.textContent).toContain("Marrow & Lisle LLP");
     expect(page.textContent).toContain("Printed by Dana Okafor, Dec 16, 2026, 12:05 PM");
     expect(page.textContent).toContain("Times are New York (EST)");
+    // Days on both sides of a change of clocks name both.
+    act(() => root?.unmount());
+    expect(print("month", {}, "2026-03-16").textContent).toContain("Times are New York (EST and EDT)");
     expect(page.textContent).toContain("Dana Okafor, Deadlines, Tasks");
     expect(page.textContent).not.toContain("Sam Reyes");
   });
