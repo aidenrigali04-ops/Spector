@@ -77,7 +77,7 @@ const STAGE = notice({
 
 /** A deadline's reminder: no one sent it, and it's its deadline's own notice. */
 const reminder = (title: string, daysLeft: number, recordName: string | null): Notice => {
-  const n = notice({ actor: "", kind: "deadline", deadline: { title, daysLeft }, recordName, object: recordName ? "matter" : null, href: "/calendar?date=2026-12-11&event=d1", at: "2026-12-08T12:00:00+00:00" });
+  const n = notice({ actor: "", kind: "deadline", deadline: { title, daysLeft, unconfirmed: false }, recordName, object: recordName ? "matter" : null, href: "/calendar?date=2026-12-11&event=d1", at: "2026-12-08T12:00:00+00:00" });
   return { ...n, actorName: "Former member", key: { kind: "deadline", object: `d-${title}`, actor: null, at: n.at } };
 };
 let reminders: Notice[] = [];

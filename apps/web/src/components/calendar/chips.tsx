@@ -1,7 +1,7 @@
 "use client";
 
-import { addDays, clockLabel, longDay, timeRange, wallMinutes, type CalendarColor, type CalendarId, type Clock } from "@spector/core";
-import { Check, Lock } from "lucide-react";
+import { addDays, clockLabel, longDay, REVIEW_LABEL, timeRange, wallMinutes, type CalendarColor, type CalendarId, type Clock } from "@spector/core";
+import { Check, CircleAlert, Lock, ShieldQuestion } from "lucide-react";
 import type { CSSProperties, PointerEvent } from "react";
 import { Checkbox } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -35,21 +35,32 @@ export function standing(event: WeekEvent) {
   const done = Boolean(event.deadline?.done);
   const declined = event.myResponse === "no";
   const unanswered = event.myResponse === "needs_action";
+  // A critical deadline not yet confirmed (Slice 7a) says so wherever it's drawn.
+  const review = event.deadline?.review;
+  const unverified = review && !done && review.state !== "confirmed" ? review.state : null;
   return {
     done,
     declined,
     unanswered,
+    unverified,
     Icon: done ? Check : KIND[event.kind].icon,
     /** For a screen reader, after the title and the time. */
-    said: `${event.visibility === "private" ? ", private" : ""}${done ? ", done" : ""}${declined ? ", declined" : unanswered ? ", not answered" : ""}`,
+    said: `${event.visibility === "private" ? ", private" : ""}${done ? ", done" : ""}${declined ? ", declined" : unanswered ? ", not answered" : ""}${unverified ? `, ${REVIEW_LABEL[unverified].toLowerCase()}` : ""}`,
     data: {
       "data-event-id": event.id,
       "data-event-key": eventKey(event),
       "data-done": done || undefined,
       "data-declined": declined || undefined,
       "data-unanswered": unanswered || undefined,
+      "data-review": unverified ?? undefined,
     },
   };
+}
+
+/** The mark of a critical deadline not yet confirmed: a question for pending, an alert when dates disagree. */
+export function ReviewMark({ state, filled = false, className }: { state: "pending" | "disagree"; filled?: boolean; className?: string }) {
+  const Mark = state === "disagree" ? CircleAlert : ShieldQuestion;
+  return <Mark aria-hidden data-review-mark className={cn("size-3 shrink-0", !filled && (state === "disagree" ? "text-danger-mark" : "text-warn-mark"), className)} />;
 }
 
 /** When it is, for a screen reader: in a month nothing else says which day a chip is on. */
@@ -105,7 +116,7 @@ export function ItemChip({
     );
   }
   const { event } = entry;
-  const { done, declined, unanswered, Icon, said, data } = standing(event);
+  const { done, declined, unanswered, unverified, Icon, said, data } = standing(event);
   const faded = done || declined;
   const common = {
     type: "button" as const,
@@ -130,6 +141,7 @@ export function ItemChip({
       >
         <Icon aria-hidden className={cn("size-3 shrink-0", (faded || unanswered) && "text-[var(--cal)]", compact && "max-md:hidden")} />
         <span className={cn("truncate", compact && "max-md:text-clip", faded && "line-through")}>{event.title}</span>
+        {unverified ? <ReviewMark state={unverified} filled={!faded && !unanswered} className={cn(compact && "max-md:hidden")} /> : null}
       </button>
     );
   }
@@ -158,6 +170,7 @@ export function ItemChip({
         , {when}
         {said}
       </span>
+      {unverified ? <ReviewMark state={unverified} className={cn(compact && "max-md:hidden")} /> : null}
       {event.visibility === "private" ? <Lock aria-hidden className={cn("size-3 shrink-0 text-muted", compact && "max-md:hidden")} /> : null}
     </button>
   );

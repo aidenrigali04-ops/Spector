@@ -626,3 +626,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Import takes one file of at most 800 KB (a server action's 1 MB limit, with room for its encoding). A larger export has to be split, or the limit raised for this action alone.
 - An imported event that comes again isn't updated: the copy already there is kept as it is. Google updates it from the file.
 - Events on client and matter records wait for M1's answer on issue #131.
+
+### From M2 Calendar, slice 7a (confirmed deadlines; 2026-12-21)
+
+- "No one else here may confirm it" counts the firm's owners, admins and attorneys other than the preparer. It doesn't check whether they can read the deadline's matter: on a walled matter with one attorney on the team, the card shows nothing wrong while no one can confirm it. That needs a who-can-read-this-matter check for another user.
+- Court holidays aren't counted. The card says so, and the attorney checks them. The rules engine (Phase 6) counts them.
+- A confirmation is bound to the trigger, its source, the jurisdiction, the rule, the count and the due day. A change to anything else (title, notes, responsible attorney) keeps the confirmation.
+- The disagreement notice adds `deadline_review` to the notifications checks by reading each check's current list. A later migration that restates one of those lists by hand must include it.

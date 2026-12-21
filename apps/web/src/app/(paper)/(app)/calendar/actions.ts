@@ -57,7 +57,7 @@ import {
 } from "@/server/calendar/series-edit";
 import { listCalendars, memberHours } from "@/server/calendar/week";
 import type { Queryable } from "@spector/db";
-import { type DbError, tryAsViewer } from "@/server/sql";
+import { type DbError, rows, tryAsViewer } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 
 export type { EventUndo, Scope } from "@/server/calendar/series-edit";
@@ -610,6 +610,52 @@ export async function markDeadlineDone(id: string, done: boolean): Promise<Event
     "mark a deadline done",
     { only: "deadline" },
   );
+}
+
+// ───────────────────────────── confirming a deadline (M2, Slice 7a) ─────────────────────────────
+
+export type ConfirmResult =
+  | { ok: true; verdict: "confirmed" | "disagree" }
+  | { ok: false; message: string; field?: "date" | "basis"; stale?: boolean };
+
+const ConfirmBody = z.object({
+  id: z.uuid(),
+  hash: z.string().regex(/^[0-9a-f]{32}$/),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  basis: z.string().max(1000),
+});
+
+/**
+ * An attorney's independent check of a critical deadline: the date they counted and what it rests on, against the
+ * inputs their screen showed (`hash`). The database decides who may and records it; a different date is a
+ * disagreement, which tells the responsible and backup attorneys and the matter's lead.
+ */
+export async function confirmDeadline(raw: unknown): Promise<ConfirmResult> {
+  const body = ConfirmBody.safeParse(raw);
+  if (!body.success) {
+    const field = body.error.issues[0]?.path[0];
+    if (field === "date") return { ok: false, field: "date", message: "Enter the date you counted." };
+    if (field === "basis") return { ok: false, field: "basis", message: "Keep the basis to 1,000 characters." };
+    return { ok: false, message: DEADLINE_NOT_FOUND };
+  }
+  const { id, hash, date, basis } = body.data;
+  if (!basis.trim()) return { ok: false, field: "basis", message: "Say what the date rests on." };
+  const { data, error } = await tryAsViewer((q) =>
+    rows<{ verdict: "confirmed" | "disagree" }>(q, "select public.confirm_deadline($1, $2, $3::date, $4) as verdict", [id, hash, date, basis]),
+  );
+  if (error) return confirmFailed(error);
+  refresh();
+  return { ok: true, verdict: data[0]!.verdict };
+}
+
+function confirmFailed(error: DbError): ConfirmResult {
+  // The database's own sentences say who may confirm and why not.
+  if (error.code === "42501") return { ok: false, message: error.message };
+  if (error.code === "55000") return { ok: false, message: error.message, stale: true };
+  if (error.code === "P0002") return { ok: false, message: DEADLINE_NOT_FOUND };
+  if (error.code === "23514") return { ok: false, message: error.message };
+  console.error("[spector] Couldn't confirm a deadline", error);
+  return { ok: false, message: "Couldn't confirm the date. Try again." };
 }
 
 /**

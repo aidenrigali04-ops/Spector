@@ -1,6 +1,6 @@
 "use client";
 
-import { clockLabel, longDay, wallMinutes } from "@spector/core";
+import { clockLabel, longDay, REVIEW_LABEL, wallMinutes } from "@spector/core";
 import { Lock } from "lucide-react";
 import { Button, Checkbox, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -132,7 +132,7 @@ function Line({ entry, day, timeZone, ...on }: ItemActions & { entry: DayEntry; 
     );
   }
   const { event } = entry;
-  const { done, declined, unanswered, Icon, said, data } = standing(event);
+  const { done, declined, unanswered, unverified, Icon, said, data } = standing(event);
   const { n, of } = dayOf(entry, day);
   const about = aboutOf(event);
   return (
@@ -155,6 +155,11 @@ function Line({ entry, day, timeZone, ...on }: ItemActions & { entry: DayEntry; 
         </span>
         <span className="sr-only">{said}</span>
         {event.visibility === "private" ? <Lock aria-hidden className="ml-1 inline size-3 text-muted" /> : null}
+        {unverified ? (
+          <span aria-hidden data-review-label className={cn("ml-2 text-xs font-medium", unverified === "disagree" ? "text-danger" : "text-warn")}>
+            {REVIEW_LABEL[unverified]}
+          </span>
+        ) : null}
         {about ? <span className="block truncate text-xs text-muted">{about}</span> : null}
       </span>
     </button>

@@ -66,6 +66,10 @@ export const aDeadline = (day: string, next: string, title: string, done = false
       triggerDate: null,
       countDays: null,
       done: done ? { at: "2026-12-15T15:00:00.000Z", by: { id: DANA, name: "Dana Okafor" } } : null,
+      critical: false,
+      jurisdiction: null,
+      triggerSource: null,
+      review: null,
     },
   });
 

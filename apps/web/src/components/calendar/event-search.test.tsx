@@ -44,6 +44,7 @@ const anEvent = (extra: Partial<FoundEvent> = {}): FoundEvent => ({
   repeats: null,
   done: false,
   private: false,
+  review: null,
   ...extra,
 });
 const found = (upcoming: FoundEvent[] = [], past: FoundEvent[] = [], more = { upcoming: false, past: false }): FoundEvents => ({ upcoming, past, more });

@@ -14,7 +14,9 @@ import {
   type CalendarId,
   type CalendarPrefs,
   type CalendarView,
+  type DeadlineInputs,
   type GuestResponse,
+  type ReviewState,
   type WorkingHours,
 } from "@spector/core";
 import type { Queryable } from "@spector/db";
@@ -50,12 +52,51 @@ export interface DeadlineInfo {
   /** Calendar days from the trigger, when it was counted. */
   countDays: number | null;
   done: { at: string; by: Named } | null;
+  /** Slice 7a: counted from a trigger, or ticked; only a critical deadline is confirmed. */
+  critical: boolean;
+  jurisdiction: string | null;
+  /** Where the trigger came from: "Proof of service, Dkt. 4". */
+  triggerSource: string | null;
+  /** A critical deadline's review; null for any other. */
+  review: DeadlineReview | null;
 }
+
+/** A critical deadline's second check (Slice 7a), as public.deadline_review gives it, with names. */
+export interface DeadlineReview {
+  state: ReviewState;
+  /** What confirmDeadline must be given back: the inputs this screen shows. */
+  hash: string;
+  inputs: DeadlineInputs;
+  preparedBy: Named | null;
+  /** The newest review that matched, on any inputs. */
+  confirmed: { date: string; by: Named | null; at: string; basis: string; inputs: DeadlineInputs } | null;
+  /** The newest review, when its date differed. */
+  disagreed: { date: string; by: Named | null; at: string; basis: string } | null;
+  /** How many members may confirm it. */
+  confirmers: number;
+  /** Whether the person looking may: an owner, admin or attorney who didn't prepare it. */
+  mayConfirm: boolean;
+}
+
+interface ReviewColumn {
+  state: ReviewState;
+  hash: string;
+  inputs: DeadlineInputs;
+  preparedBy: string | null;
+  confirmed: { date: string; by: string | null; at: string; basis: string; inputs: DeadlineInputs } | null;
+  disagreed: { date: string; by: string | null; at: string; basis: string } | null;
+  confirmers: number;
+}
+
+/** Who may confirm a deadline someone else prepared. */
+export const CONFIRMING_ROLES: readonly string[] = ["owner", "admin", "attorney"];
 
 /** The columns `deadlineOf` reads, from events `e`. */
 export const DEADLINE_COLUMNS = `e.responsible_id as "responsibleId", e.backup_id as "backupId", e.rule, e.trigger_event as "triggerEvent",
   to_char(e.trigger_date, 'YYYY-MM-DD') as "triggerDate", e.count_days as "countDays",
-  to_char(e.done_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "doneAt", e.done_by as "doneBy"`;
+  to_char(e.done_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "doneAt", e.done_by as "doneBy",
+  e.critical, e.jurisdiction, e.trigger_source as "triggerSource",
+  case when e.kind = 'deadline' and e.critical then public.deadline_review(e) end as review`;
 
 export interface DeadlineColumns {
   responsibleId: string | null;
@@ -66,12 +107,38 @@ export interface DeadlineColumns {
   countDays: number | null;
   doneAt: string | null;
   doneBy: string | null;
+  critical: boolean;
+  jurisdiction: string | null;
+  triggerSource: string | null;
+  review: ReviewColumn | null;
 }
 
-/** A deadline's fields from its columns, with names from `nameOf`; null for every other kind. */
-export function deadlineOf(kind: string, c: DeadlineColumns, nameOf: (id: string) => string): DeadlineInfo | null {
+/** The deadline columns of a row, apart from the rest of it. */
+export function splitDeadline<T extends DeadlineColumns>(r: T): [DeadlineColumns, Omit<T, keyof DeadlineColumns>] {
+  const { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, critical, jurisdiction, triggerSource, review, ...rest } = r;
+  return [{ responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, critical, jurisdiction, triggerSource, review }, rest];
+}
+
+/**
+ * A deadline's fields from its columns, with names from `nameOf`; null for every other kind. `viewer`, when given,
+ * says whether they may confirm it.
+ */
+export function deadlineOf(kind: string, c: DeadlineColumns, nameOf: (id: string) => string, viewer?: { id: string; role: string }): DeadlineInfo | null {
   if (kind !== "deadline" || !c.responsibleId) return null;
   const named = (id: string): Named => ({ id, name: nameOf(id) });
+  const r = c.review;
+  const review: DeadlineReview | null = r
+    ? {
+        state: r.state,
+        hash: r.hash,
+        inputs: r.inputs,
+        preparedBy: r.preparedBy ? named(r.preparedBy) : null,
+        confirmed: r.confirmed ? { ...r.confirmed, by: r.confirmed.by ? named(r.confirmed.by) : null } : null,
+        disagreed: r.disagreed ? { ...r.disagreed, by: r.disagreed.by ? named(r.disagreed.by) : null } : null,
+        confirmers: r.confirmers,
+        mayConfirm: viewer !== undefined && CONFIRMING_ROLES.includes(viewer.role) && r.preparedBy !== viewer.id,
+      }
+    : null;
   return {
     responsible: named(c.responsibleId),
     backup: c.backupId ? named(c.backupId) : null,
@@ -80,6 +147,10 @@ export function deadlineOf(kind: string, c: DeadlineColumns, nameOf: (id: string
     triggerDate: c.triggerDate,
     countDays: c.countDays,
     done: c.doneAt && c.doneBy ? { at: c.doneAt, by: named(c.doneBy) } : null,
+    critical: c.critical,
+    jurisdiction: c.jurisdiction,
+    triggerSource: c.triggerSource,
+    review,
   };
 }
 
@@ -438,7 +509,8 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
       (matterId !== null && shownMatters.includes(matterId)) ||
       invited.some((g) => organizers.includes(g.id) && (g.response !== "no" || g.id === viewer.id));
     const events: WeekEvent[] = eventRows.flatMap((r) => {
-      const { organizerId, matterId, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, recurrence, seriesRule, seriesFirst, ...e } = r;
+      const [columns, { organizerId, matterId, recurrence, seriesRule, seriesFirst, ...e }] = splitDeadline(r);
+      const { responsibleId, backupId } = columns;
       const event = (
         invited: Guest[],
         when: Pick<WeekEvent, "startsAt" | "endsAt" | "startDate" | "endDate">,
@@ -459,7 +531,7 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
           ...(changes ? { singleChanges: changes } : {}),
           calendar: itsNamed && !shown.has(on) ? ownCalendar(e.kind, organizerId, myResponse !== null) : on,
           organizer: { id: organizerId, name: nameOf(organizerId) },
-          deadline: deadlineOf(e.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, nameOf),
+          deadline: deadlineOf(e.kind, columns, nameOf, viewer),
           guests: invited,
           myResponse,
         };

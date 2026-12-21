@@ -1306,7 +1306,7 @@ A new firm's empty week is a server test (`calendar.test.ts`: no events, no busy
 
 Slice 6 is done when the done gate passes and the demo shows: a change in one window appearing in another within 20 seconds, Duplicate, a description from quick create, and the e2e specs passing.
 
-## Slice 7: Confirmed deadlines (outlined; tasks are written when it starts)
+## Slice 7: Confirmed deadlines (7a built; 7b outlined)
 
 **Source:** master reference pages 29 (W08, "Review an amended scheduling order") and 77 (R18, "Require independent deadline confirmation"), and PLAN.md §0: "A calculated deadline is never shown as confirmed until an attorney verifies it." Today a deadline counted from a trigger shows its date as fact. This slice keeps the counting and adds a second person's check.
 
@@ -1330,13 +1330,37 @@ Slice 6 is done when the done gate passes and the demo shows: a change in one wi
 - *An organizer approves the edits as one group:* someone who may change every event in it (its organizer, or a deadline's responsible or backup attorney). It applies in one transaction or not at all. If any listed event changed after the group was prepared, the group stays pending and says which. A rejected group changes nothing, and the old reminders keep running until a group is applied.
 - *History is kept.* Each applied group, its rows and their old dates stay readable on the matter. A moved critical deadline goes back to pending, because its inputs changed.
 
-### 7a tasks (outline)
+### 7a: Pending verification and confirmation (built)
 
-1. **Database** (one migration, version set at the start, after main's newest): `events` gains `critical`, `jurisdiction` (200) and `trigger_source` (300). `deadline_reviews (id, workspace_id, event_id, inputs jsonb, inputs_hash, proposed_date, independent_date, basis, prepared_by, reviewer_id, created_at)` is append-only. RLS: a row is read while its event is, and nothing is inserted except through `confirm_deadline(event_id, inputs_hash, independent_date, basis)` (security definer; refuses a staff role, the preparer, a stale hash, and a deadline that isn't critical). `deadline_status(event)` returns pending, confirmed or disagree. Tests in `packages/db/test/calendar-deadline-reviews.test.ts`.
-2. **Pure** (`@spector/core/calendar/confirmation.ts`): `deadlineInputs`, `inputsHash` (the same canonical form as the database's), `countingAssumptions`, `reviewState(deadline, reviews)`.
-3. **Server:** `confirmDeadline` and `deadlineReviews` actions; `WeekEvent.deadline` gains `critical`, `review` (state, the confirmed date and who, the current date) and the inputs.
-4. **UI:** the card's Pending verification panel and Confirm date form; the chip's mark; the editor's Critical, Jurisdiction and Source fields; paper and search say Pending.
-5. **Notifications:** a disagreement goes to the responsible and backup attorneys and the matter's lead; reminders on a pending date say so.
+**Calls made while building it:**
+- *The database alone computes the inputs' hash.* `private.deadline_inputs(e)` gives what a deadline rests on, as jsonb; the hash is the md5 of its text. The screen gets the hash with the review and sends it back. Because nothing else computes it, there's no second canonical form to keep in step, so the core has no `inputsHash`.
+- *`public.deadline_review(e)`* gives the whole review in one call, for the week, the card, search and notifications: the state, the hash, the inputs now, the newest matching review on any inputs, the newest review when it differed, and how many members may confirm it. It's the plan's `deadline_status` plus what the card needs to show both dates.
+- *The newest review of the current inputs decides the state.* A later matching date confirms a deadline that was disputed, and a later different date disputes one that was confirmed.
+- *The preparer is stamped by a trigger, never taken from the request.* It's whoever creates the deadline, changes an input, or ticks it critical. The seed's deadlines and those written before this migration count their organizer as the preparer. The trigger runs only for rows that are or were deadlines, or that carry a deadline's fields, so a firm's meetings don't pay for it.
+- *A disagreement is a notice of its own kind* (`deadline_review`), from the attorney who entered the date, to the responsible and backup attorneys and the matter's lead. Confirmations and disagreements are both audited (`event.deadline_confirmed`, `event.deadline_disputed`).
+- *The Confirm date form never shows the date it checks against.* The attorney counts it from the trigger and the rule. The card above it shows the date, as it always has, so the check is honest only if the attorney uses the form as asked. That's the most a screen can do.
+
+**Tasks:**
+1. **Database.** Done: `20261224004024_calendar_deadline_reviews.sql`, tested in `packages/db/test/calendar-deadline-reviews.test.ts` (6 tests):
+   - who may confirm: not staff, not the preparer, not someone who can't read the deadline;
+   - a stale hash and a deadline that isn't critical are refused;
+   - matching dates confirm, a different date disputes and notifies;
+   - changed inputs go back to pending and keep what was confirmed;
+   - reviews can't be written or changed directly.
+2. **Pure.** Done: `@spector/core/calendar/confirmation.ts` has `countingAssumptions`, `changedInputs`, `reviewSentence` and `REVIEW_LABEL` (5 tests).
+3. **Server.** Done:
+   - the `confirmDeadline` action;
+   - `DeadlineInfo` gains `critical`, `jurisdiction`, `triggerSource` and `review`, with `mayConfirm` worked out for the person looking;
+   - search results carry the state.
+4. **UI.** Done:
+   - the card's verification panel and Confirm date form (`deadline-review.tsx`), and the card's source and jurisdiction rows;
+   - a mark on chips and week blocks, the words in Schedule, search and paper;
+   - the editor's Critical, Jurisdiction and Trigger source fields.
+5. **Notifications.** Done: the disagreement notice, and a reminder for a pending date ends ", not yet confirmed".
+
+**Tests:**
+- web: card, views, editor, notifications and a server test of `confirmDeadline` against the database;
+- e2e: `e2e/local-calendar-confirm.spec.ts`, where Dana disputes the seeded counted deadline and then confirms it.
 
 ### 7b tasks (outline)
 
