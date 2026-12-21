@@ -18,6 +18,46 @@ alter table public.agreement_outbox drop constraint agreement_outbox_link_path_c
 alter table public.agreement_outbox add constraint agreement_outbox_link_path_check
   check (link_path is null or link_path ~ '^/(sign|copy)/[0-9a-f]{64}$');
 
+-- A member never writes a copy link: 20261224001000's guard, which keeps `token_hash` the database's, keeps
+-- `copy_token_hash` the database's too (cleared on insert, refused on update), so nobody holds a link they chose.
+create or replace function private.agreement_recipient_guard()
+returns trigger language plpgsql set search_path = '' as $$
+declare
+  ag_id uuid := case when tg_op = 'DELETE' then old.agreement_id else new.agreement_id end;
+  st text;
+begin
+  if auth.uid() is null or current_user not in ('anon', 'authenticated') then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  select a.status into st from public.agreements a where a.id = ag_id;
+  if st is distinct from 'draft' then
+    raise exception 'A sent agreement''s recipients can''t be changed. Revert it to a draft first.' using errcode = 'P0001',
+      hint = 'agreement_not_draft';
+  end if;
+  if tg_op = 'INSERT' then
+    new.status := 'pending';
+    new.viewed_at := null;
+    new.completed_at := null;
+    new.decline_reason := null;
+    new.token_hash := null;
+    new.copy_token_hash := null;
+    new.created_at := now();
+  elsif tg_op = 'UPDATE' then
+    if new.agreement_id is distinct from old.agreement_id or new.workspace_id is distinct from old.workspace_id then
+      raise exception 'A recipient stays on their agreement.' using errcode = '42501';
+    end if;
+    if new.status is distinct from old.status or new.viewed_at is distinct from old.viewed_at
+       or new.completed_at is distinct from old.completed_at or new.decline_reason is distinct from old.decline_reason
+       or new.token_hash is distinct from old.token_hash or new.copy_token_hash is distinct from old.copy_token_hash
+       or new.created_at is distinct from old.created_at then
+      raise exception 'A recipient''s signing state changes only as they sign.' using errcode = '42501';
+    end if;
+  end if;
+  perform private.agreement_touch(ag_id);
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+
 -- Gives each outside person copied on a completed agreement a link to the copy for outsiders, if they have none
 -- yet; returns each new link's path by recipient. Someone at the firm reads it in Spector and gets none.
 create or replace function private.agreement_issue_copy_links(ag public.agreements)

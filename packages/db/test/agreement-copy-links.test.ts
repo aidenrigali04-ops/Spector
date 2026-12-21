@@ -202,6 +202,33 @@ describe("a copy link for each outside person copied in", () => {
     expect(issue.ok).toBe(false);
   });
 
+  it("is never a member's to write: cleared on insert, refused on update", async () => {
+    const chosen = "a".repeat(64);
+    const ag = await asUser(SAM, async (tx) => {
+      const ag = await id(
+        `insert into public.agreements (workspace_id, client_id, title, content, variables, signing_order)
+         values ($1, $2, 'Engagement letter', $3::jsonb, '{"Client.Name": "Acme Corp"}'::jsonb, false) returning id`,
+        [firm, acme, JSON.stringify(markupToDoc(BODY))],
+        tx,
+      );
+      await tx.query(
+        `insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, signing_order, copy_token_hash)
+         values ($1, $2, 'Omar Reyes', 'omar@acmecounsel.example', 'cc', 1, encode(sha256(convert_to($3, 'UTF8')), 'hex'))`,
+        [ag, firm, chosen],
+        tx,
+      );
+      return ag;
+    });
+    const omar = await one<{ copy_token_hash: string | null }>("select copy_token_hash from public.agreement_recipients where agreement_id = $1", [ag]);
+    expect(omar.copy_token_hash).toBeNull();
+    const e = await refused(
+      asUser(SAM, (tx) =>
+        tx.query("update public.agreement_recipients set copy_token_hash = encode(sha256(convert_to($2, 'UTF8')), 'hex') where agreement_id = $1", [ag, chosen]),
+      ),
+    );
+    expect(e.code).toBe("42501");
+  });
+
   it("only someone copied in holds one", async () => {
     const ag = await sent();
     const e = await refused(
