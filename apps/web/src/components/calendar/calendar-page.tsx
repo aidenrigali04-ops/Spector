@@ -175,16 +175,17 @@ export function CalendarView({
 
   // A view opened by its key or from the menu takes the keyboard once it's drawn, so the arrows and Tab start there,
   // not on something the last view left behind.
-  const landOnView = useRef(false);
+  // The view it's for: a push that Next drops (another key pressed first) leaves no flag for a later change to use.
+  const landOnView = useRef<View | null>(null);
   useEffect(() => {
-    if (!landOnView.current) return;
-    landOnView.current = false;
+    if (landOnView.current !== view) return;
+    landOnView.current = null;
     document.querySelector<HTMLElement>("[data-calendar-view] [data-view-body]")?.focus({ preventScroll: true });
   }, [view]);
   const openView = useCallback(
     (next: View) => {
       if (next === at.view) return;
-      landOnView.current = true;
+      landOnView.current = next;
       go({ view: next });
     },
     [at.view, go],

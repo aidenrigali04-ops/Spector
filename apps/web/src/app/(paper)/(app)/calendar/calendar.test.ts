@@ -1083,5 +1083,6 @@ describe("the other views", () => {
     expect(busy.busy.length).toBe(2000);
     await actions.setCalendarShown(`member:${sam}`, false);
     await q("delete from public.events where title like 'Busy %' and starts_at = $1", [startsAt]);
-  });
+    // Two bulk inserts and four reads of a full day.
+  }, 60_000);
 });
