@@ -37,7 +37,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on the evening of Dec 21, when the newest migration on `main` was `20261224004022_calendar_ics.sql`. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date late on Dec 21, when the newest migration on `main` was `20261224004240_document_images.sql`. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
@@ -73,17 +73,18 @@ Last brought up to date on the evening of Dec 21, when the newest migration on `
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
 - ⬜ Firm setup Slice 4: shares and access requests
 - ⬜ Firm setup Slice 5: documents and search
+- Waiting on M1: issue #131 asks how Calendar's events show on client and matter records.
 
 ### M2. Calendar
 
 - ✅ Slices 1 to 5b: week grid, editing, deadlines, people, recurrence, views and phone, search and print, with 5b's small fixes (#114)
 - ✅ 5c: preferences: week start, the 24 hour clock, your own zone and a second one (#132)
 - ✅ 5d: import a calendar file, export any of yours, and 4b's last two (#134)
-- 🔒 5d's records part: events on client and matter records. It changes M1's record pages, so it waits on M1's answer in issue #131.
-- 🔄 Slice 6: acceptance: live updates, Duplicate, the shortcut sheet, the review against Google Calendar, and the done-when list as tests (#137, `calendar/slice6-acceptance`, ready for Merge desk)
-- 🌿 Slice 7a: pending verification and confirmation of critical deadlines. Started on the owner's computer (`calendar/slice7a-confirmations`), not pushed yet, and its tasks aren't in the plan yet.
-- ⬜ Slice 7b: an amended scheduling order
-- 🌿 Booking from the website (`intake/slice2-booking`: database and server side, no screens yet)
+- ✅ Slice 6: acceptance: live updates, Duplicate, the shortcut sheet, the review against Google Calendar, and the done-when list as tests (#137)
+- ✅ Slice 7a: a critical deadline waits for a second attorney's confirmation (#140)
+- ✅ Slice 7b: an amended scheduling order moves many dates as one approved group (#141)
+- ✅ Booking from the website: an inquirer books a consultation in the attorney's open time (#142). It finished `intake/slice2-booking`, which is now superseded.
+- 🔒 5d's records part: events on client and matter records. It changes M1's record pages, so it waits on M1's answer in issue #131. This is the only M2 work left.
 
 ### M3. Messages
 
@@ -97,12 +98,10 @@ Last brought up to date on the evening of Dec 21, when the newest migration on `
 ### M4. Docs
 
 - ✅ Slices 1 and 2: home and the editor
-- ✅ From Slice 3: legal numbering, styles, tables, pages, headers and footers
+- ✅ Slice 3: legal numbering, styles, tables, pages, headers and footers, footnotes (#110, #135), the table of contents (#139), spelling with a legal dictionary and the firm's words (#144), and images (#146)
 - ✅ The old-tab guard (#109) and kept text that's never deleted when someone else saves first (#126)
-- ✅ Footnotes, steps 1 to 7: in the text (#110), then drawn at the foot of their pages, edited in place and put in by ⌘⌥F (#135)
-- 🌿 The table of contents. Built on the owner's computer (`docs/table-of-contents`), not pushed yet: ask the owner before starting it.
-- ⬜ Spelling with the firm's words, then images, then the small issues put off ([m4-docs-footnotes.md](m4-docs-footnotes.md))
-- ⬜ Slice 4: comments and Suggesting
+- ⬜ The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off")
+- 🌿 Slice 4: comments and Suggesting. Comments (Task 20) are built on the owner's computer (`docs/comments`), not pushed yet: ask the owner before starting it. Suggesting isn't started.
 - ⬜ Slice 5: versions and sharing
 - ⬜ Slice 6: templates and clauses, built as the one template library M6 uses too ([phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
 - ⬜ Slice 7: Word, PDF and print
@@ -117,7 +116,7 @@ Last brought up to date on the evening of Dec 21, when the newest migration on `
 ### M6. Agreements, and the client portal's accounts
 
 - ✅ Slices 1 to 23 and 26 (the send-and-sign browser test, #121)
-- 🔄 Slice 24: everyone copied in gets their own link to the signed copy (#115, draft, `agreements/slice24-copied-links`; its migration was moved to `…004024`). `agreements/s24-copied-signed-copy` is a second, separate attempt at the same slice; use #115.
+- 🔄 Slice 24: everyone copied in gets their own link to the signed copy (#115, draft, `agreements/slice24-copied-links`). Its migration `…004024` now collides with Calendar 7a's, so rename it after `main`'s newest before it merges (issue #143). `agreements/s24-copied-signed-copy` is a second, separate attempt at the same slice; use #115.
 - ⬜ Slice 25: a chat that stays with its agreement. D1 has merged, so it can start.
 - 🌿 Slice 27: an onboarding checklist when an engagement is signed (`agreements/slice27-engagement-onboarding`: database and server side). Waits on 24.
 - ⬜ Client accounts, one missing item, portal acceptance ([phase-3-client-portal.md](phase-3-client-portal.md) Slices 3 to 5)
@@ -128,7 +127,7 @@ Last brought up to date on the evening of Dec 21, when the newest migration on `
 
 - ✅ Slice 1: meetings and notes (#124)
 - 🌿 Slice 2: people and consent (`meetings/slice2-people-consent`, 1 commit, no pull request yet)
-- 🔒 Slice 3: the Calendar link. Waits until the M2 owner says Calendar is stable.
+- ⬜ Slice 3: the Calendar link. It can start: Calendar is stable on `main` (issue #145 names the files it will use).
 - ⬜ Slice 4: action items to tasks
 - ⬜ Slice 5: acceptance
 
