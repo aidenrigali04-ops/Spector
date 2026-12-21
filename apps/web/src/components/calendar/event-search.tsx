@@ -11,6 +11,7 @@ import {
   zonedParts,
   type CalendarId,
   type CalendarView,
+  type Clock,
   type EventKind,
   type EventSearch as Search,
 } from "@spector/core";
@@ -27,6 +28,7 @@ import { KIND } from "./kinds";
 import { lastHref, useLastView } from "./last-view";
 import { cardHref } from "./occurrence";
 import { takeTypedAhead } from "./type-ahead";
+import { useCalendarPrefs } from "./prefs";
 
 /*
  * Searching the calendar (M2, Slice 5b): results follow typing after a short pause, what's coming up first and then
@@ -369,14 +371,14 @@ function Found({ title, events, more, ...shown }: Shown & { title: string; event
 
 const MONTH_DAY = (day: string) => shortDay(day).split(", ")[1]!;
 
-/** The day it's on in the firm's zone, the year when it isn't this one, and the time. */
-function whenOf(e: FoundEvent, timeZone: string, today: string): { date: string; day: string; time: string } {
+/** The day it's on in the person's zone, the year when it isn't this one, and the time. */
+function whenOf(e: FoundEvent, timeZone: string, today: string, clock: Clock): { date: string; day: string; time: string } {
   const date = e.allDay ? e.startDate! : zonedParts(new Date(e.startsAt!), timeZone).date;
   const year = date.slice(0, 4) === today.slice(0, 4) ? "" : `, ${date.slice(0, 4)}`;
   // An event ending at midnight ends on its own day, and one that only runs past midnight is that night's.
   const long = !e.allDay && Date.parse(e.endsAt!) - Date.parse(e.startsAt!) >= 86_400_000;
   const last = e.allDay ? addDays(e.endDate!, -1) : long ? zonedParts(new Date(Date.parse(e.endsAt!) - 1), timeZone).date : date;
-  const time = e.allDay ? "All day" : timeRange(e.startsAt!, e.endsAt!, timeZone);
+  const time = e.allDay ? "All day" : timeRange(e.startsAt!, e.endsAt!, timeZone, clock);
   if (last > date) {
     const end = last.slice(0, 7) === date.slice(0, 7) ? String(Number(last.slice(8))) : MONTH_DAY(last);
     return { date, day: `${MONTH_DAY(date)} – ${end}${year}`, time };
@@ -385,7 +387,8 @@ function whenOf(e: FoundEvent, timeZone: string, today: string): { date: string;
 }
 
 function Line({ event, today, timeZone, home, viewerId, onOpen }: Shown & { event: FoundEvent }) {
-  const { date, day, time } = whenOf(event, timeZone, today);
+  const { clock } = useCalendarPrefs();
+  const { date, day, time } = whenOf(event, timeZone, today, clock);
   const Icon = event.done ? Check : KIND[event.kind].icon;
   const about = [
     event.matter?.name ?? event.client?.name,

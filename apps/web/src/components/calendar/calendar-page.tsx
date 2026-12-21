@@ -2,7 +2,6 @@
 
 import {
   addDays,
-  CALENDAR_WEEK_START,
   calendarHref,
   MAX_GUESTS,
   ownDays,
@@ -18,7 +17,7 @@ import {
   type CalendarView as View,
   type GuestResponse,
 } from "@spector/core";
-import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Search, Settings, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
@@ -51,11 +50,13 @@ import { CreateButton } from "./create-button";
 import { EventCard, type CardTarget } from "./event-card";
 import { canChange } from "./kinds";
 import { lastView, useLastView } from "./last-view";
+import { useCalendarPrefs } from "./prefs";
+import { CalendarSettingsDialog } from "./settings-dialog";
 import { MiniMonth } from "./mini-month";
 import { MonthGrid } from "./month-grid";
 import { blockAfter, blockOf, editHref, eventKey } from "./occurrence";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
-import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
+import { scopeWarnings, scopesFor, useRecurringChoice, type ScopeQuestion } from "./recurring-choice";
 import { ScheduleView } from "./schedule-view";
 import { typeAhead } from "./type-ahead";
 import { ViewMenu } from "./view-menu";
@@ -121,7 +122,11 @@ export function CalendarView({
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
+  const prefs = useCalendarPrefs();
+  const { weekStart } = prefs;
   const router = useRouter();
+  // Counted, so each opening starts from the settings kept now.
+  const [settings, setSettings] = useState<{ n: number; open: boolean }>({ n: 0, open: false });
   const { notify } = useShell();
   const [moving, startMove] = useTransition();
   const [at, setAt] = useOptimistic({ view, date });
@@ -136,7 +141,7 @@ export function CalendarView({
   const [storedMeeting, storeMeeting] = usePersistentState(`spector:calendar:meeting:${viewerId}`, "", { session: true });
   const meeting = useMemo(() => meetingFrom(storedMeeting), [storedMeeting]);
   const setMeeting = (next: Meeting[]) => storeMeeting(next.length ? JSON.stringify(next) : "");
-  const days = viewDays(at.view, at.date, CALENDAR_WEEK_START);
+  const days = viewDays(at.view, at.date, weekStart);
   const home: View = phone ? "schedule" : "week";
   const [, remember] = useLastView(viewerId);
   useEffect(() => remember(lastView(home, view, date)), [remember, home, view, date]);
@@ -161,7 +166,7 @@ export function CalendarView({
   const { view: shownView, date: shownDate } = at;
   const create = useCallback(
     (kind: "meeting" | "deadline") => {
-      const onToday = ownDays(shownView, shownDate, viewDays(shownView, shownDate, CALENDAR_WEEK_START)).includes(today);
+      const onToday = ownDays(shownView, shownDate, viewDays(shownView, shownDate, weekStart)).includes(today);
       router.push(newEventWith(meeting, kind, onToday ? { today } : { day: shownDate, timeZone }));
     },
     [meeting, router, shownDate, shownView, timeZone, today],
@@ -276,7 +281,7 @@ export function CalendarView({
         date={at.date}
         today={today}
         shown={at.view === "year" ? [] : ownDays(at.view, at.date, days)}
-        weekStart={CALENDAR_WEEK_START}
+        weekStart={weekStart}
         onPick={(d) => {
           setSheet(false);
           go({ date: d });
@@ -309,7 +314,7 @@ export function CalendarView({
           </IconButton>
         </div>
         <h2 className="min-w-0 truncate text-base font-medium text-ink max-md:order-last max-md:basis-full md:text-lg" aria-live="polite">
-          {viewLabel(at.view, at.date, CALENDAR_WEEK_START)}
+          {viewLabel(at.view, at.date, weekStart)}
         </h2>
         {moving ? <Spinner aria-label="Loading" className="size-4 text-muted" /> : null}
         <div className="ml-auto flex items-center gap-1">
@@ -317,6 +322,9 @@ export function CalendarView({
             <Search />
           </IconButton>
           <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={openView} />
+          <IconButton label="Settings" size="sm" onClick={() => setSettings((x) => ({ n: x.n + 1, open: true }))}>
+            <Settings />
+          </IconButton>
           <div className="md:hidden">
             <Sheet
               open={sheet}
@@ -334,6 +342,18 @@ export function CalendarView({
           </div>
         </div>
       </header>
+      <CalendarSettingsDialog
+        key={settings.n}
+        open={settings.open}
+        onOpenChange={(open) => setSettings((x) => ({ ...x, open }))}
+        prefs={prefs}
+        day={today}
+        onSaved={() => {
+          setSettings((x) => ({ ...x, open: false }));
+          notify("Settings saved");
+          router.refresh();
+        }}
+      />
       <div className="flex min-h-0 flex-1">
         <aside className="scroll-quiet hidden w-64 shrink-0 overflow-y-auto border-r border-line px-3 py-3 md:block">
           <div className="mb-4">
@@ -391,8 +411,9 @@ const EMPTY = { items: null, colorOf: () => "blue" as const, taskColor: "slate" 
 
 /** The view itself. Day, 3 days, 4 days and Week are one grid, which keeps its place in the day as they switch. */
 function OnScreen({ view, date, now, onPickDay, onPickMonth, onNext, ...grid }: Frame & Ways & Omit<Parameters<typeof WeekGrid>[0], "days" | "now">) {
+  const { weekStart } = useCalendarPrefs();
   if (view === "month") return <MonthGrid {...grid} date={date} onPickDay={onPickDay} />;
-  if (view === "year") return <YearView {...grid} date={date} weekStart={CALENDAR_WEEK_START} onPickDay={onPickDay} onPickMonth={onPickMonth} />;
+  if (view === "year") return <YearView {...grid} date={date} weekStart={weekStart} onPickDay={onPickDay} onPickMonth={onPickMonth} />;
   if (view === "schedule") return <ScheduleView {...grid} onPickDay={onPickDay} onNext={onNext} />;
   return <WeekGrid {...grid} now={now} onPickDay={onPickDay} />;
 }
@@ -546,7 +567,7 @@ function GridFrom({
     setCard(null);
     startEdit(async () => {
       patchEvent({ id: eventKey(event), ...to });
-      const scoped = await scopeOf(event, "Change repeating event", scopesFor(event), { warn: { following: DROPS_FOLLOWING, all: DROPS_ALL } });
+      const scoped = await scopeOf(event, "Change repeating event", scopesFor(event), { warn: scopeWarnings(event, { resets: true }) });
       if (!scoped) return;
       // Offline or mid-deploy the action throws: that's a failed move too, and the event springs back.
       const failed = { ok: false as const, message: "Couldn't move the event. Try again." };

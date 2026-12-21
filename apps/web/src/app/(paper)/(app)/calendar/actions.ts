@@ -7,6 +7,7 @@ import {
   isCalendarDate,
   isCalendarId,
   MAX_GUEST_NOTE,
+  parseCalendarPrefs,
   parseEventInput,
   parseWorkingHours,
   PRIVATE_DEADLINE,
@@ -19,6 +20,7 @@ import {
   type TriggerMove,
   type CalendarColor,
   type CalendarId,
+  type CalendarPrefsField,
   type EventInput,
   type DayOf,
   type EventInputField,
@@ -27,6 +29,7 @@ import {
 } from "@spector/core";
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { calendarPrefsOn } from "@/server/calendar/preferences";
 import { busyOccurrences, instantsOf } from "@/server/calendar/series";
 import {
   COPIED_COLUMNS,
@@ -171,6 +174,8 @@ export type EventResult = { ok: true; undo?: EventUndo } | EventFailure;
 type EventFailure = { ok: false; message: string; field?: EventInputField };
 
 const EVENT_FAILED = "Couldn't save the event. Try again.";
+/** Someone else changed the same occurrence of a series in the same moment, and theirs landed first. */
+const JUST_CHANGED = "This event just changed. Reload to see it.";
 const NOT_FOUND = "That event can't be found.";
 const EVENT_ID = z.uuid();
 const RESTORE_DAYS = 30;
@@ -403,6 +408,30 @@ export async function saveWorkingHours(raw: unknown): Promise<HoursResult> {
   return { ok: true };
 }
 
+export type PrefsResult = { ok: true } | { ok: false; message: string; field?: CalendarPrefsField };
+
+/** Saves the signed-in person's calendar settings: week start, clock, their own zone and a second one. */
+export async function saveCalendarPrefs(raw: unknown): Promise<PrefsResult> {
+  const parsed = parseCalendarPrefs(raw);
+  if (!parsed.ok) return parsed;
+  const p = parsed.value;
+  const { error } = await tryAsViewer((q, viewer) =>
+    q.query(
+      `insert into public.calendar_preferences (workspace_id, week_start, clock, time_zone, second_time_zone)
+       values ($1, $2, $3, $4, $5)
+       on conflict (workspace_id, user_id) do update
+         set week_start = excluded.week_start, clock = excluded.clock, time_zone = excluded.time_zone, second_time_zone = excluded.second_time_zone`,
+      [viewer.firm.id, p.weekStart, p.clock, p.timeZone, p.secondTimeZone],
+    ),
+  );
+  if (error) {
+    console.error("[spector] Couldn't save calendar settings", error);
+    return { ok: false, message: "Couldn't save your settings. Try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
 /** A person as Find a time lays them out: their hours, and when they're busy that day. Never what they're doing, only whether they're out of office. */
 export interface FindTimePerson extends DayOf {
   id: string;
@@ -447,20 +476,22 @@ export async function findTime(
   const ids = [...new Set(members)];
   if (ids.length > FIND_TIME_MAX) return { ok: false, message: `Find a time for up to ${FIND_TIME_MAX} people at once.` };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
-    const range = rangeFor([day], viewer.firm.timezone);
+    // The day is the person's, on the zone their calendar draws in.
+    const { timeZone } = await calendarPrefsOn(q, viewer);
+    const range = rangeFor([day], timeZone);
     const [hours, busy] = await Promise.all([
       memberHours(q, viewer.firm.id, ids),
       q.query<MemberBusyRow>("select * from public.member_busy($1, $2::uuid[], $3, $4, $5, $6)", [viewer.firm.id, ids, range.from, range.to, except ?? null, exceptAt ?? null]),
     ]);
     // A series comes once; its occurrences on the day are worked out here, by each person's answers.
-    const span = { ...range, timeZone: viewer.firm.timezone };
+    const span = { ...range, timeZone };
     return hours.map(({ id, name, ...h }) => ({
       id,
       name,
       hours: h,
       busy: busy.rows
         .filter((b) => b.member_id === id)
-        .flatMap((b) => busyOccurrences(b, span).map((o) => ({ ...instantsOf(o, viewer.firm.timezone), away: b.away })))
+        .flatMap((b) => busyOccurrences(b, span).map((o) => ({ ...instantsOf(o, timeZone), away: b.away })))
         .filter((b) => b.from < range.to && b.to > range.from)
         .sort((a, b) => a.from.localeCompare(b.from)),
     }));
@@ -923,6 +954,15 @@ async function answerAgain(id: string, response: GuestResponse, note: string, oc
       [id, viewer.firm.id, response, note.trim().slice(0, MAX_GUEST_NOTE), viewer.id],
     );
     if (r.rows.length === 0) return NOT_INVITED;
+    // The organizer is told once: by the answer to the series, or when that goes back to unanswered (which tells no one)
+    // by the first single answer put back. The rest go back quietly.
+    let told = response !== "needs_action";
+    let quiet = false;
+    const hush = async () => {
+      if (!told || quiet) return;
+      await q.query("select set_config('spector.quiet_answers', 'on', true)");
+      quiet = true;
+    };
     for (const o of occurrences.slice(0, 500)) {
       if (!o || typeof o !== "object") continue;
       const { at, response: was, note: wasNote } = o as Record<string, unknown>;
@@ -930,6 +970,7 @@ async function answerAgain(id: string, response: GuestResponse, note: string, oc
       const t = await findOccurrence(q, viewer.firm.id, id, at);
       if (!t || t === "single") continue;
       const text = typeof wasNote === "string" ? wasNote.trim().slice(0, MAX_GUEST_NOTE) || null : null;
+      await hush();
       if (t.exception) {
         await q.query("update public.event_guests set response = $3, note = $4 where event_id = $1 and user_id = $2", [t.exception.id, viewer.id, was, text]);
       } else if (was !== "needs_action") {
@@ -939,6 +980,7 @@ async function answerAgain(id: string, response: GuestResponse, note: string, oc
           [t.series.id, viewer.firm.id, t.key, viewer.id, was, text],
         );
       }
+      if (was !== "needs_action") told = true;
     }
     return null;
   });
@@ -1029,6 +1071,8 @@ function refused(error: DbError, what: string): EventFailure {
       ? { ok: false, field: "clientId", message: "That client can't be found." }
       : { ok: false, field: "matterId", message: "That matter can't be found." };
   }
+  // Two changes to one occurrence at once: the second finds the first's exception already standing for it.
+  if (error.code === "23505" && error.constraint === "events_series_occurrence_key") return { ok: false, message: JUST_CHANGED };
   if (error.code === "23514" && error.constraint === "events_private_deadline") return { ok: false, field: "visibility", message: PRIVATE_DEADLINE };
   if (error.code === "23514" && !error.constraint) return { ok: false, message: error.message };
   console.error(`[spector] Couldn't ${what}`, error);

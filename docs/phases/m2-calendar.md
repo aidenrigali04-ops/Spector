@@ -1149,11 +1149,59 @@ Slice 5b is done when the done gate passes and the demo shows each of these:
 
 ---
 
-## Slices 5c, 5d and 6 (outlined; each gets its tasks when it starts)
+## Slice 5c: preferences, and 4b's questions
 
-**5c. Preferences, and 4b's questions:**
-- **Preferences:** week start, 12 or 24 hour clock, your own time zone and a second one in the gutter.
-- **From 4b:** "This and following" says that guests are asked again; Undo of an answer to all events notifies the organizer once; two changes to one occurrence at once say "This event just changed"; the dialog warns about lost changes only when there are some.
+**What it adds:** each person's week start, 12 or 24 hour clock, their own time zone and a second one down the gutter, as Google Calendar's settings; and four of 4b's leftovers.
+
+### Calls made where the blueprint is silent (Slice 5c)
+
+- *Settings is a dialog,* opened from the gear in Calendar's header. Google gives them a page; four fields don't need one. Save keeps them, Cancel and Esc drop them, and every view redraws at once.
+- *Week start is Sunday or Monday.* Google also offers Saturday; a US firm doesn't need it. It applies to Week, Month, Year, the mini month, search's ranges and paper.
+- *Your time zone is the firm's until you pick one.* Picking one draws every view, the card, search, the trash and paper in it, and new events are set in it. An event keeps the zone it was set in (the card names it when it differs, as now). Deadlines are dates and don't move.
+- *The second zone is a second column in the week grid's gutter,* each headed with its short name ("EST", "PST"), on Day, 3 days, 4 days and Week. It is hidden under 640px, where the gutter has no room. A second zone that is the first is dropped.
+- *The 24 hour clock reads everywhere Calendar writes a time:* the gutter, chips, the card, Schedule, search, Find a time, the trash and paper. The editor's time fields are the browser's own and follow its language, as every other form in Spector does.
+- *A member's preferences are theirs alone* (`calendar_preferences`, one row each, read and written only by them while in the firm). They go when the member leaves.
+
+### Task 1: Preferences in the database
+
+**Done in the first commit.** Migration `20261224004020_calendar_preferences.sql`: `calendar_preferences (workspace_id, user_id, week_start 0|1, clock '12'|'24', time_zone, second_time_zone, updated_at)`, the zones checked as `workspaces.timezone` is, RLS for the member's own row while a member, gone with the membership. Tests in `packages/db/test/calendar-preferences.test.ts`: saves and changes their own, sees no one else's; refuses another firm, someone else's row, values out of range; goes when the member leaves.
+
+### Task 2: Preferences, pure
+
+**Done in the first commit.** `@spector/core/calendar/preferences.ts`: `calendarPrefs(row, firmZone)` (defaults, own zone, a second zone equal to the first dropped) and `secondZoneHour(day, minutes, from, to, clock)`; `clockLabel`, `timeRange`, `eventWhen` take a clock. Tests: the defaults; the member's own zone; a 24 hour clock for hours and spans; the 12 hour clock unchanged; the second zone's gutter on a day the clocks change.
+
+### Task 3: Reading and saving them
+
+**Done.**
+- `calendarPreferences()` (once a request) and `saveCalendarPrefs(form)` (an action: validates the week start, clock and both zones against the list the browser knows, upserts the row, revalidates `/calendar`).
+- Every Calendar read uses the member's zone and week start: the page, `calendarWeek`, search, the trash, the event pages, Find a time and `newEventWith`'s default zone. `CalendarWeek` carries the prefs, so the view draws with what it was read with.
+- Tests: a member with Los Angeles reads a 9 AM New York meeting at 6 AM in the week, search and the trash; Monday starts the week read; a saved second zone equal to the first is dropped; an unknown zone is refused.
+
+### Task 4: The settings dialog, and the views
+
+**Done.** The second zone reads the view's first day's hours: one gutter serves every day shown, so in a week whose clocks change on one side only, the days after the change are an hour off in the second column (Google's gutter does the same).
+- The gear opens "Settings": Week starts on (Sunday, Monday), Time format (1:00 PM, 13:00), Your time zone (the firm's, or one picked), Second time zone (none, or one picked). Save, Cancel. A toast says "Settings saved".
+- The clock goes through every time Calendar writes; the week start through every view; the second zone down the gutter.
+- Tests: the dialog saves and the week redraws on Monday with a 24 hour gutter; Cancel keeps what was there; the second zone's gutter reads Los Angeles beside New York; chips, card, Schedule and search on a 24 hour clock; axe on the dialog.
+
+### Task 5: 4b's questions
+
+**Done.** Calls made where the plan was silent:
+- *A single change is* a live exception or a guest's answer to one occurrence. An occurrence deleted on its own stays deleted through any change, so it isn't one. Each occurrence the person may change carries `singleChanges: { before, after }` (from `singleChangeKeys`); one they can't change carries nothing, and the dialog warns as before.
+- *Undo tells the organizer once:* by the answer to the series it puts back, or, when that goes back to unanswered (which tells no one), by the first single answer. The rest go back with `spector.quiet_answers` set for that transaction (migration `20261224004021_calendar_quiet_restores.sql`); PostgREST can't set it.
+- *"This event just changed"* comes from the unique key on a series' occurrence: the second save's exception finds the first's standing, and the whole save rolls back.
+
+- **"This and following" says that guests are asked again.** The choice dialog adds "Guests will be asked again." when the series has guests.
+- **Undo of an answer to all events notifies the organizer once,** not once for each single answer it puts back.
+- **Two changes to one occurrence at once say "This event just changed".** The second save sees the occurrence changed under it and says so, with Reload, instead of the generic error.
+- **The dialog warns about lost changes only when there are some.** "Changes to single events after this one will be lost" shows only when the series has a changed occurrence after the one chosen.
+- Tests, each failing first: one for each.
+
+Slice 5c is done when the done gate passes and the demo shows: the settings saved and the week on Monday, 24 hour, in Los Angeles with New York down the gutter; the same in Month, Schedule, search and paper; Cancel; and each of 4b's four by hand.
+
+---
+
+## Slices 5d and 6 (outlined; each gets its tasks when it starts)
 
 **5d. Import, export and the records:**
 - **ICS:** import an `.ics` file; export a calendar or a matter's dates.

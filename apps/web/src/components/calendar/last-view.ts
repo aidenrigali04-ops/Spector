@@ -1,6 +1,6 @@
 "use client";
 
-import { calendarHref, CALENDAR_WEEK_START, isCalendarDate, VIEW, viewDays, type CalendarView } from "@spector/core";
+import { calendarHref, isCalendarDate, VIEW, viewDays, type CalendarView, type WeekStart } from "@spector/core";
 import { usePersistentState } from "@/lib/use-persistent-state";
 
 /*
@@ -27,12 +27,12 @@ export function lastHref(last: string, today: string): string {
  * The calendar with `day` on screen, in the last view: on the days it showed when they hold it, else on the day. A
  * year marks deadlines alone, so anything else made or changed from there goes back to the month, on its day.
  */
-export function returnHref(last: string, day: string, kind: "deadline" | "event" = "event"): string {
+export function returnHref(last: string, day: string, kind: "deadline" | "event" = "event", weekStart: WeekStart = 0): string {
   const [home, kept, date] = last.split(":");
   if (!isView(home) || !isView(kept) || !isCalendarDate(date)) return `/calendar?date=${day}`;
   const view: CalendarView = kept === "year" && kind !== "deadline" ? "month" : kept;
   if (view !== kept) return calendarHref({ view, date: day }, { today: "", home });
-  const shown = viewDays(view, date, CALENDAR_WEEK_START).includes(day);
+  const shown = viewDays(view, date, weekStart).includes(day);
   // The date is always named: the editor doesn't know the firm's today.
   return calendarHref({ view, date: shown ? date : day }, { today: "", home });
 }
