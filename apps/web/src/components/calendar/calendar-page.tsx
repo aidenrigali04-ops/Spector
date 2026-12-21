@@ -456,7 +456,7 @@ function ListFrom({ week, patches, actions, meetWith }: { week: Promise<Calendar
         meetWith={meetWith}
       />
       <ImportDialog
-        key={importing.n}
+        key={`import-${importing.n}`}
         open={importing.open}
         onOpenChange={(open) => setImporting((x) => ({ ...x, open }))}
         matters={calendars.filter((c) => c.group === "matters").map((c) => ({ id: c.id.slice(7), name: c.name }))}
@@ -468,7 +468,7 @@ function ListFrom({ week, patches, actions, meetWith }: { week: Promise<Calendar
         }}
       />
       <WorkingHoursDialog
-        key={hours.n}
+        key={`hours-${hours.n}`}
         open={hours.open}
         onOpenChange={(open) => setHours((h) => ({ ...h, open }))}
         hours={data.hours}
