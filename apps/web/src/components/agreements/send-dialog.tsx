@@ -252,7 +252,8 @@ export function PassItOnDialog({ messages, timeZone, onClose }: { messages: Outb
                 </p>
                 <p className="truncate text-xs text-muted">{m.to_email}</p>
                 {copies && !m.link_path ? (
-                  // Only copied in: they never had a link to sign, so there's none to open. The copy to attach is the
+                  // Only copied in, on an agreement completed before copy links (or at the firm's own address): there's
+                  // no link to open. The copy to attach is the
                   // one for people outside the firm, without its trail.
                   <p className="text-xs text-ink-2">
                     No link: attach{" "}

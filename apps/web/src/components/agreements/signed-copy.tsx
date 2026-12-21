@@ -1,7 +1,7 @@
 import { accessText, EVENT_LABELS, fieldsIn, inPersonText, isOwnParty, reassignedText, RECIPIENT_ROLE_LABELS, stampText, STATUS_INFO } from "@spector/core/agreements";
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
-import type { SignedCopy as SignedCopyData } from "@/server/agreements/queries";
+import type { CopyData } from "@/server/agreements/queries";
 import { PrintButton } from "../report/print-button";
 import { AgreementBody, FilledValue, type BodyValue } from "./agreement-body";
 import { roleName } from "./parties";
@@ -11,11 +11,12 @@ import { roleName } from "./parties";
  * in, then the certificate of completion (who, when, from where, and the fingerprints that show the copy is the one
  * that was signed). One page to print or save as PDF; before it's complete, the same page is the audit trail so far.
  * For someone outside the firm (`copy.outside`) it's the agreement and who signed it: no trail, addresses or devices.
+ * Opened by that person from their own link (`recipient`), it has no way into the firm's app.
  */
 
 const paper = "mx-auto max-w-[816px] bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px] print:max-w-none print:p-0 print:shadow-none";
 
-export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone: string }) {
+export function SignedCopy({ copy, timeZone, recipient = false }: { copy: CopyData; timeZone: string; recipient?: boolean }) {
   const { agreement: a, sent, firm, outside } = copy;
   const complete = a.status === "completed";
   const fields = fieldsIn(sent.content);
@@ -27,14 +28,22 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
   return (
     <div className="min-h-dvh bg-desk py-6 print:bg-paper print:py-0">
       <div className="mx-auto mb-4 flex max-w-[816px] items-center gap-3 px-3 print:hidden">
-        <Link href={`/agreements/${a.id}`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
-          <ChevronLeft aria-hidden className="size-4" />
-          {a.title}
-        </Link>
+        {recipient ? (
+          <h1 className="min-w-0 truncate text-sm font-medium text-ink">{a.title}</h1>
+        ) : (
+          <Link href={`/agreements/${a.id}`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
+            <ChevronLeft aria-hidden className="size-4" />
+            {a.title}
+          </Link>
+        )}
         <span className="ml-auto" />
         <PrintButton />
       </div>
-      {outside ? (
+      {recipient ? (
+        <p className="mx-auto mb-4 max-w-[816px] px-3 text-xs text-ink-2 print:hidden">
+          {firm} copied you in. Everyone has signed: this is the agreement and who signed it. Save it as a PDF to keep a copy.
+        </p>
+      ) : outside ? (
         <p className="mx-auto mb-4 max-w-[816px] px-3 text-xs text-ink-2 print:hidden">
           For people outside the firm: the agreement and who signed it, without its trail or who else was copied in. Save it as a PDF to
           attach.
@@ -181,7 +190,7 @@ export function SignedCopy({ copy, timeZone }: { copy: SignedCopyData; timeZone:
  * The trail since the agreement was last sent (a revert and a fresh send start it over; the full trail keeps what
  * came before), and the fingerprint of the text as sent this time.
  */
-export function latestRound(a: Pick<SignedCopyData["agreement"], "events" | "status" | "content_hash">) {
+export function latestRound(a: Pick<CopyData["agreement"], "events" | "status" | "content_hash">) {
   const lastSent = a.events.map((e) => e.kind).lastIndexOf("sent");
   const round = lastSent < 0 ? a.events : a.events.slice(lastSent);
   // Until it completes, the agreement's fingerprint is the sent text's; once complete, the completed step keeps it.

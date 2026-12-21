@@ -33,7 +33,7 @@ const HANDLED: Record<NonNullable<OutboxMessage["handled_how"]>, string> = {
   in_app: "Signs in Spector",
 };
 
-/** The signing link as the recipient opens it: this app's address and the message's path. */
+/** The link as the recipient opens it (to sign, or to a signed copy): this app's address and the message's path. */
 export const signingUrl = (path: string) => `${window.location.origin}${path}`;
 
 /** A mailto: for the member's own mail app, the link at the end of the message. */
