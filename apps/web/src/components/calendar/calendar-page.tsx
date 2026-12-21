@@ -455,6 +455,7 @@ function ListFrom({ week, patches, actions, meetWith }: { week: Promise<Calendar
             void downloadCalendar(id).then((failed) => {
               if (failed) notify(failed, { tone: "danger" });
             }),
+          onOrders: (matterId) => router.push(`/calendar/orders?matter=${matterId}`),
         }}
         meetWith={meetWith}
       />

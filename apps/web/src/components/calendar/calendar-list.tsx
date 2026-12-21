@@ -13,7 +13,8 @@ import { MeetWith } from "./meet-with";
 /*
  * The calendars beside the grid, as Google Calendar lists them: yours, Deadlines and Tasks; the firm's people;
  * and the matters you add. A checkbox shows or hides each; its menu offers Display this only, Hide and a colour; on
- * your own, your working hours and Import events; and on yours, Deadlines and a matter's, Export.
+ * your own, your working hours and Import events; on yours, Deadlines and a matter's, Export; and on a matter's,
+ * its amended orders.
  */
 
 export interface ListActions {
@@ -28,6 +29,8 @@ export interface ListActions {
   onImport?: () => void;
   /** Your own, Deadlines' and a matter's menu export it as a file. */
   onExport?: (id: CalendarId) => void;
+  /** A matter's menu opens its amended orders (Slice 7b). */
+  onOrders?: (matterId: string) => void;
 }
 
 /** Who Meet with has picked, and how to pick or clear one; `shown` says whether their calendar was already on. */
@@ -110,6 +113,7 @@ function CalendarRow({ entry, actions }: { entry: CalendarEntry; actions: ListAc
           <MenuItem onSelect={() => actions.onOnly(entry.id)}>Display this only</MenuItem>
           {entry.shown ? <MenuItem onSelect={() => actions.onShown(entry.id, false)}>Hide</MenuItem> : null}
           {entry.group === "matters" ? <MenuItem onSelect={() => actions.onRemoveMatter(entry.id.slice(7))}>Remove from list</MenuItem> : null}
+          {entry.group === "matters" && actions.onOrders ? <MenuItem onSelect={() => actions.onOrders!(entry.id.slice(7))}>Amended orders</MenuItem> : null}
           {entry.id === "me" && actions.onWorkingHours ? <MenuItem onSelect={actions.onWorkingHours}>Working hours</MenuItem> : null}
           {entry.id === "me" && actions.onImport ? <MenuItem onSelect={actions.onImport}>Import events</MenuItem> : null}
           {icsExportable(entry.id) && actions.onExport ? <MenuItem onSelect={() => actions.onExport!(entry.id)}>Export</MenuItem> : null}
