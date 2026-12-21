@@ -1,7 +1,7 @@
 import "server-only";
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { openLocalDb, seedLocalFirm, type SpectorDb } from "@spector/db";
+import { findMigrationsDir } from "@/deploy/migrations";
 import { isProductionDeployment } from "./checks-server";
 import { hostedDbAsked } from "./env";
 
@@ -22,15 +22,6 @@ export function localDataDir(env: Env, cwd: string = process.cwd()): string {
   return env.SPECTOR_DATA_DIR?.trim() || join(cwd, ".spector-data");
 }
 
-/** `supabase/migrations`, found by walking up from `cwd` (apps/web in dev, the repo root in tests). */
-function migrationsDir(cwd: string): string {
-  for (let dir = cwd; ; dir = dirname(dir)) {
-    const candidate = join(dir, "supabase", "migrations");
-    if (existsSync(candidate)) return candidate;
-    if (dirname(dir) === dir) throw new Error(`supabase/migrations not found above ${cwd}`);
-  }
-}
-
 const CACHE = Symbol.for("spector.localDb");
 type Cache = { [CACHE]?: Promise<SpectorDb> };
 
@@ -42,7 +33,7 @@ export function localDbFromEnv(env: Env, cwd: string = process.cwd()): Promise<S
   if (!localDbOn(env)) return Promise.resolve(null);
   const cache = globalThis as Cache;
   cache[CACHE] ??= (async () => {
-    const db = await openLocalDb(join(localDataDir(env, cwd), "db"), migrationsDir(cwd));
+    const db = await openLocalDb(join(localDataDir(env, cwd), "db"), findMigrationsDir(cwd));
     try {
       await seedLocalFirm(db);
     } catch (err) {

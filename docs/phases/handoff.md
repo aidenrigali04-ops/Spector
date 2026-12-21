@@ -194,7 +194,7 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 - If `main` gains a newer file before yours merges, rename yours after it and leave its contents alone. Merge desk does this when it merges, but check before you mark the pull request ready.
 - Never edit a file that has been merged. Every new table needs row-level security and a test in `packages/db/test/`.
 
-**Going live.** Merging puts the code live but not the migration. Someone has to push the migration straight after the merge. Until then, the new code runs on the old database, so write it to cope with that for a few minutes.
+**Going live.** Merging puts the code live but not the migration. Merge desk pushes a PR's migrations straight after merging it, before merging anything else (2026-12-21: two merged migrations were never pushed, and chat and firm settings broke on the live site). Until then, the new code runs on the old database, so write it to cope with that for a few minutes.
 
 1. Export exactly what's on `main`, so nothing from a branch can slip in:
 
@@ -204,7 +204,8 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 
 2. Connect: `supabase login`, then `supabase link --project-ref <ref> --workdir ../spector-live`.
 3. Preview: `supabase db push --dry-run --linked --workdir ../spector-live`. It must list the new files and nothing else. If it doesn't, stop and ask.
-4. Push: the same command without `--dry-run`. Preview again; it should say the database is up to date. Then open the live site and delete the folder.
+4. Push: the same command without `--dry-run`. Preview again; it should say the database is up to date. Then delete the folder.
+5. Check: once the merge's deploy has finished, `curl -s https://spector-zeta.vercel.app/api/health` must show `"schema":"current"`. `"behind"` means the live database lacks a migration the live code was built with (the check answers 503 until it's pushed); `"unknown"` means it couldn't read the database's record of migrations.
 
 Never use `--include-all`, and never apply a change through Supabase's website or Claude's Supabase connection. Either one leaves the live database's record of migrations out of step with the repo. Only the owner, or someone they give access to, does this.
 
