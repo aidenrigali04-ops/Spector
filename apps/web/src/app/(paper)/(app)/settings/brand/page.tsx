@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BrandKitForm } from "@/components/settings/brand-kit-form";
+import { IntakeLink } from "@/components/settings/intake-link";
 import { Skeleton } from "@/components/ui";
 import { brandKit } from "@/server/brand-kit";
 import { SettingsHeader } from "../settings-ui";
@@ -24,7 +25,9 @@ export default function BrandSettingsPage() {
 async function Brand() {
   const view = await brandKit();
   return (
-    <BrandKitForm
+    <>
+      {view.isFirm && view.published ? <IntakeLink address={view.published.portalAddress} /> : null}
+      <BrandKitForm
       initial={view.draft}
       published={view.published}
       canEdit={view.canEdit}
@@ -33,7 +36,8 @@ async function Brand() {
       timeZone={view.timeZone}
       isFirm={view.isFirm}
       portalDomain={view.portalDomain}
-    />
+      />
+    </>
   );
 }
 
