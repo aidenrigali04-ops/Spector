@@ -33,6 +33,7 @@ const BASE: InquiryView = {
     { query: "Stonecraft Builders", hits: [] },
   ],
   hidden: 0,
+  booked: null,
 };
 
 let root: Root | null = null;
