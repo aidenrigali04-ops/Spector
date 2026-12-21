@@ -634,6 +634,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A confirmation is bound to the trigger, its source, the jurisdiction, the rule, the count and the due day. A change to anything else (title, notes, responsible attorney) keeps the confirmation.
 - The disagreement notice adds `deadline_review` to the notifications checks by reading each check's current list. A later migration that restates one of those lists by hand must include it.
 
+### From M2 Calendar, slice 7b (amended scheduling orders; 2026-12-21)
+
+- Nothing tells anyone an order is waiting: approvers find it on the matter's Amended orders page. A notice to everyone who may approve it (and to the preparer when it's decided) needs a new notification kind.
+- The orders page is reached from a matter calendar's menu only. The matter record (M1, after #131) should link to it too.
+- The source's "missing service trigger" and "holiday with no approved rule" checks aren't here: an order moves dates, and doesn't check them. A moved critical deadline goes back to pending, so the second attorney's check still applies. Holidays wait for the rules engine (Phase 6).
+- The form lists one-off events from 30 days back, up to 500. A matter with more doesn't say that some are missing.
+- An order can't move a repeating event or a single date of a series. That's done on the calendar.
+- Who may approve uses the same rule as changing an event (organizer, or a deadline's responsible or backup). An owner or admin can't approve someone else's events, as on the calendar.
+
 ### From Docs, the table of contents (M4, 2026-12-21)
 
 - Printed, a table of contents shows the screen's page numbers. The browser makes its own pages when printing, so they can differ until Slice 7's print and PDF lay the pages out the same way.
