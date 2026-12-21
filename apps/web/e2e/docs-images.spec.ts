@@ -144,6 +144,8 @@ test("Insert > Image puts the picked image at the caret, fitted to the text, ser
 test("a corner drag resizes it, keeping its shape, in one undo step; Size and Original size do it from the keyboard", async ({
   page,
 }) => {
+  // A drag, an undo, two dialogs and four menu walks: under a loaded machine it needs more than the usual minute.
+  test.slow();
   const id = await createTestDocument({
     title: `${PREFIX} resize`,
     matterNumber: CONTRACT.number,

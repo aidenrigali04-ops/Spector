@@ -8,6 +8,7 @@ import {
   CloudCheck,
   CloudOff,
   CloudUpload,
+  MessageSquareText,
   Star,
 } from "lucide-react";
 import Link from "next/link";
@@ -70,6 +71,7 @@ export function DocTitleBar({
   tooLarge = false,
   onRetry,
   lease = null,
+  comments,
 }: {
   title: string;
   /** Renames it; absent when it can't be renamed (in the trash). */
@@ -89,6 +91,8 @@ export function DocTitleBar({
   onRetry: () => void;
   /** Someone else is editing, or someone asks to edit. */
   lease?: LeaseNote | null;
+  /** How many comment threads are open, and Open comment history. */
+  comments?: { open: number; onOpen: () => void };
 }) {
   return (
     <div className={TITLE_BAR}>
@@ -133,6 +137,29 @@ export function DocTitleBar({
       </div>
       {lease ? <Lease note={lease} /> : null}
       <SaveState status={status} tooLarge={tooLarge} onRetry={onRetry} />
+      {comments ? (
+        <div className={clsx("flex shrink-0 items-center pl-2", !lease && "ml-auto")}>
+          <Tip label="Open comment history">
+            <button
+              type="button"
+              aria-label={
+                comments.open
+                  ? `Open comment history, ${comments.open} open ${comments.open === 1 ? "comment" : "comments"}`
+                  : "Open comment history"
+              }
+              onClick={comments.onOpen}
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-1.5 text-icon transition-colors hover:bg-surface hover:text-ink"
+            >
+              <MessageSquareText aria-hidden className="size-[18px]" />
+              {comments.open ? (
+                <span aria-hidden className="text-xs font-medium tabular-nums text-ink-2">
+                  {comments.open}
+                </span>
+              ) : null}
+            </button>
+          </Tip>
+        </div>
+      ) : null}
     </div>
   );
 }

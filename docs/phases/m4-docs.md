@@ -613,7 +613,30 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
 
 ## Slices 4 to 9 (outlined; each gets its tasks when it starts)
 
-**4. Comments and Suggesting.** Tables `document_comments` (anchored to a text range, with replies, resolved, assignee, reactions) and `document_suggestions` (insertions and deletions with author, as ProseMirror marks plus rows for listing). Comment cards beside their text; @mention notifies and assignment adds a task; the comment list. The mode menu: Editing, Suggesting (every change becomes a suggestion with its author), Viewing. Accept or reject one, or all. The phone layout: read, comment, and accept or reject; editing limited to text.
+**4. Comments and Suggesting.** Started 2026-12-21; it ships in four PRs, as Slice 3 did.
+
+- **Task 20: Comments (4a). Built (2026-12-21).**
+  - Tables `document_comments` (threads and their replies) and `document_comment_reactions`. Readers are whoever can read the document. Nobody writes the tables directly: each change is a function that checks the walls first.
+  - **A call where the blueprint is silent: a thread remembers its text by an anchor, not a mark in the document.** The anchor is the quote, 32 characters either side of it, and where it was (`@spector/core/docs` `comments.ts`). Anyone who can read the document comments, while one person at a time edits it.
+  - The editor that's editing maps each thread's text through every change and writes the anchors back after each save (`document_comments_reanchor`). A reader finds the quote again where its surroundings match best.
+  - In the editor:
+    - Insert > Comment (⌘⌥M) comments on the selection, or on the word at the cursor. The text is highlighted, and the card sits beside it in the margin.
+    - The active card is exactly level with its text, the others pushed up and down around it. The cursor going into a thread's text makes it active.
+    - Each comment has replies, reactions (six emoji), and Edit and Delete for its author.
+    - Resolve hides a thread. Open comment history (⌘⌥⇧A, the title bar's button) lists the open and resolved threads, with Reopen.
+    - In a window with no room for the margin, the comments are that panel.
+    - Others' comments arrive by a 15-second poll.
+  - A document in the trash shows its comments for reading only.
+- **Task 21: @mentions and assignment (4b).**
+  - An @mention in a comment notifies the person.
+  - "Assign to" makes a task, on the document's matter or client, for the one assigned. M1's tasks trigger notifies them.
+  - A mention's notice needs a new kind in M1's `notifications`. It waits on the M1 owner's agreement.
+- **Task 22: Suggesting and Viewing (4c).**
+  - The mode menu: Editing, Suggesting and Viewing.
+  - In Suggesting, insertions and deletions become suggestion marks with their author.
+  - Each suggestion gets a card beside its text, and can be accepted or rejected one at a time or all at once.
+  - Viewing reads the document as it would be with every suggestion accepted, with no comments.
+- **Task 23: The phone layout (4d).** Read, comment, and accept or reject. Editing is limited to text.
 
 **5. Versions and sharing.** Table `document_versions`: a snapshot kept for every editing session (grouped as Google Docs does), named versions, compare any two (a diff in `@spector/core/docs`, `diff.ts`), restore one as a new version. Share: the matter team by default; colleagues added as viewers, commenters or editors (table `document_shares`), enforced in the editor and in RLS for writes.
 

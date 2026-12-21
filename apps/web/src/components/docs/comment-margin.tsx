@@ -1,0 +1,345 @@
+"use client";
+
+import { stackCards, type CardSpot } from "@spector/core/docs";
+import type { Editor } from "@tiptap/core";
+import { clsx } from "clsx";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Segmented, Sheet } from "../ui";
+import { CommentCard, Composer } from "./comment-card";
+import type { DocComments, ThreadView } from "./comments-data";
+import { commentDraft, commentRanges, type CommentRange } from "./extensions/comments";
+
+/*
+ * Where a document's comments are read and written. Beside the page when the desk has room (CommentMargin), as
+ * Google Docs does: each open thread's card level with its text, pushed down so none overlaps, the active one
+ * exactly level with its text and the ones above it pushed up; the card for a new comment too. With less room,
+ * and always for the comment list (Open comment history), a panel from the right (CommentPanel): the open
+ * threads in the order of their text, or the resolved ones, each with the text it's on. Both are reached after
+ * the text, as the outline and the ruler are.
+ */
+
+/** The margin's width: a card and the desk either side of it, in pixels. */
+export const COMMENT_COLUMN = 280;
+const CARD_WIDTH = 256;
+const DRAFT = "draft";
+
+/** The ranges and the draft, read again as the text changes. */
+function useRanges(editor: Editor | null) {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      if (!editor) return () => undefined;
+      editor.on("transaction", onChange);
+      return () => void editor.off("transaction", onChange);
+    },
+    [editor],
+  );
+  const read = () => (editor && !editor.isDestroyed ? commentRanges(editor.state) : EMPTY_RANGES);
+  const readDraft = () => (editor && !editor.isDestroyed ? commentDraft(editor.state) : null);
+  return {
+    ranges: useSyncExternalStore(subscribe, read, read),
+    draft: useSyncExternalStore(subscribe, readDraft, readDraft),
+  };
+}
+
+const EMPTY_RANGES: ReadonlyMap<string, CommentRange | null> = new Map();
+
+/** The open threads in the order of their text, those whose text is gone last. */
+export function inTextOrder(
+  threads: readonly ThreadView[],
+  ranges: ReadonlyMap<string, CommentRange | null>,
+): ThreadView[] {
+  const at = (t: ThreadView) => ranges.get(t.id)?.from ?? Number.POSITIVE_INFINITY;
+  return threads
+    .filter((t) => !t.resolvedAt)
+    .sort((a, b) => at(a) - at(b) || a.createdAt.localeCompare(b.createdAt));
+}
+
+export interface CommentSurfaceProps {
+  editor: Editor | null;
+  comments: DocComments;
+  active: string | null;
+  onActivate: (id: string) => void;
+  /** Writing a new comment: what it'll say goes here. */
+  drafting: boolean;
+  onDraftSubmit: (body: string) => Promise<string | boolean>;
+  onDraftCancel: () => void;
+  viewerId: string;
+  timeZone: string;
+  canComment: boolean;
+  /** Back to the text, with the keyboard. */
+  onReturn: () => void;
+}
+
+/** The comments beside the page. */
+export function CommentMargin({
+  editor,
+  comments,
+  active,
+  onActivate,
+  drafting,
+  onDraftSubmit,
+  onDraftCancel,
+  viewerId,
+  timeZone,
+  canComment,
+  onReturn,
+  zoom,
+}: CommentSurfaceProps & { zoom: number }) {
+  const column = useRef<HTMLDivElement>(null);
+  const cards = useRef(new Map<string, HTMLElement>());
+  const { ranges, draft } = useRanges(editor);
+  const [layout, setLayout] = useState<{ tops: ReadonlyMap<string, number>; bottom: number }>({
+    tops: new Map(),
+    bottom: 0,
+  });
+  const { tops } = layout;
+  const [tick, setTick] = useState(0);
+
+  // The cards on text, in the text's order: a thread whose text is gone has no place beside it.
+  const items = useMemo(() => {
+    const list: { id: string; from: number; thread: ThreadView | null }[] = [];
+    for (const thread of inTextOrder(comments.threads, ranges)) {
+      const range = ranges.get(thread.id);
+      if (range) list.push({ id: thread.id, from: range.from, thread });
+    }
+    if (drafting && draft) list.push({ id: DRAFT, from: draft.from, thread: null });
+    return list.sort((a, b) => a.from - b.from);
+  }, [comments.threads, ranges, drafting, draft]);
+
+  // Laid out again when the page does: its size, the zoom, a card's height.
+  useEffect(() => {
+    const el = column.current;
+    if (!el) return;
+    let frame = 0;
+    const again = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setTick((n) => n + 1));
+    };
+    const observer = new ResizeObserver(again);
+    observer.observe(el);
+    if (el.parentElement) observer.observe(el.parentElement);
+    for (const card of cards.current.values()) observer.observe(card);
+    editor?.on("transaction", again);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      editor?.off("transaction", again);
+    };
+  }, [editor, items]);
+
+  useLayoutEffect(() => {
+    const el = column.current;
+    if (!el || !editor || editor.isDestroyed) return;
+    const top = el.getBoundingClientRect().top;
+    const size = editor.state.doc.content.size;
+    const spots: CardSpot[] = items.map((item) => {
+      let at = 0;
+      try {
+        at = editor.view.coordsAtPos(Math.min(item.from, size)).top - top;
+      } catch {
+        // Laid out on the next pass.
+      }
+      return { top: at, height: cards.current.get(item.id)?.offsetHeight ?? 96 };
+    });
+    const activeId = drafting ? DRAFT : active;
+    const index = items.findIndex((item) => item.id === activeId);
+    const placed = stackCards(spots, index < 0 ? null : index);
+    const next = new Map(items.map((item, i) => [item.id, placed[i]!]));
+    const bottom = Math.max(0, ...items.map((item, i) => placed[i]! + spots[i]!.height));
+    setLayout((before) =>
+      before.bottom === bottom &&
+      before.tops.size === next.size &&
+      [...next].every(([id, value]) => before.tops.get(id) === value)
+        ? before
+        : { tops: next, bottom },
+    );
+  }, [editor, items, active, drafting, tick, zoom]);
+
+  return (
+    <section
+      ref={column}
+      aria-label="Comments"
+      className="relative shrink-0 self-stretch"
+      style={{ width: COMMENT_COLUMN, minHeight: layout.bottom + 24 }}
+    >
+      {items.map((item) => {
+        const placed = tops.get(item.id);
+        return (
+          <div
+            key={item.id}
+            ref={(node) => {
+              if (node) cards.current.set(item.id, node);
+              else cards.current.delete(item.id);
+            }}
+            className={clsx(
+              "absolute transition-[top,translate] duration-150 ease-out motion-reduce:transition-none",
+              (item.id === active || item.id === DRAFT) && "-translate-x-2",
+            )}
+            style={{
+              top: placed ?? 0,
+              left: 16,
+              width: CARD_WIDTH,
+              visibility: placed === undefined ? "hidden" : undefined,
+            }}
+          >
+            {item.thread ? (
+              <CommentCard
+                thread={item.thread}
+                active={item.id === active && !drafting}
+                viewerId={viewerId}
+                timeZone={timeZone}
+                canComment={canComment}
+                send={comments.send}
+                onActivate={() => onActivate(item.id)}
+                onReturn={onReturn}
+              />
+            ) : (
+              // It takes the keyboard once it's placed: a hidden box can't.
+              <DraftCard
+                onSubmit={onDraftSubmit}
+                onCancel={onDraftCancel}
+                ready={placed !== undefined}
+              />
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/** The card a new comment is written in. */
+function DraftCard({
+  onSubmit,
+  onCancel,
+  ready,
+}: {
+  onSubmit: (body: string) => Promise<string | boolean>;
+  onCancel: () => void;
+  ready: boolean;
+}) {
+  return (
+    <div
+      className="rounded-lg border border-line-strong bg-card p-3 shadow-modal"
+      data-thread="draft"
+    >
+      <Composer
+        label="Comment"
+        submit="Comment"
+        autoFocus={ready}
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+      />
+    </div>
+  );
+}
+
+/**
+ * The comments in a panel: the open threads in the order of their text, or the resolved ones; with a new comment
+ * being written, its box at the top. Choosing an open thread whose text is there goes to it.
+ */
+export function CommentPanel({
+  open,
+  onOpenChange,
+  editor,
+  comments,
+  active,
+  onActivate,
+  drafting,
+  onDraftSubmit,
+  onDraftCancel,
+  viewerId,
+  timeZone,
+  canComment,
+  onReturn,
+  onJump,
+}: CommentSurfaceProps & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Goes to a thread's text, the panel closing. */
+  onJump: (id: string) => void;
+}) {
+  const [showing, setShowing] = useState<"open" | "resolved">("open");
+  const { ranges } = useRanges(editor);
+  const quoteOf = (t: ThreadView) => ({
+    text: t.anchor.quote,
+    gone: !t.resolvedAt && ranges.get(t.id) === null,
+  });
+  const list =
+    showing === "open"
+      ? inTextOrder(comments.threads, ranges)
+      : comments.threads
+          .filter((t) => t.resolvedAt)
+          .sort((a, b) => b.resolvedAt!.localeCompare(a.resolvedAt!));
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Comments"
+      width={400}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        onReturn();
+      }}
+    >
+      <div className="flex flex-col gap-3">
+        {drafting ? (
+          <div className="rounded-lg border border-line-strong bg-card p-3" data-thread="draft">
+            <Composer
+              label="Comment"
+              submit="Comment"
+              autoFocus
+              onSubmit={onDraftSubmit}
+              onCancel={onDraftCancel}
+            />
+          </div>
+        ) : null}
+        <Segmented
+          aria-label="Show"
+          size="sm"
+          fill
+          value={showing}
+          onValueChange={setShowing}
+          options={[
+            { value: "open", label: "Open" },
+            { value: "resolved", label: "Resolved" },
+          ]}
+        />
+        {list.length ? (
+          list.map((thread) => (
+            <CommentCard
+              key={thread.id}
+              thread={thread}
+              active={thread.id === active}
+              viewerId={viewerId}
+              timeZone={timeZone}
+              canComment={canComment}
+              send={comments.send}
+              quote={quoteOf(thread)}
+              onJump={
+                !thread.resolvedAt && ranges.get(thread.id) ? () => onJump(thread.id) : undefined
+              }
+              onActivate={() => onActivate(thread.id)}
+            />
+          ))
+        ) : (
+          <p className="py-6 text-center text-sm text-muted">
+            {showing === "open"
+              ? comments.loaded
+                ? "No open comments. Select text and choose Insert > Comment to add one."
+                : "Loading comments…"
+              : "No resolved comments."}
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}
