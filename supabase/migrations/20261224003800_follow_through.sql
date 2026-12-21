@@ -549,6 +549,12 @@ left join lateral (
     select u.delivered_at, 'update', u.id from public.client_updates u
     where u.status = 'delivered' and u.deleted_at is null
       and (u.matter_id = m.id or (u.client_id = m.client_id and u.matter_id is null))
+    union all
+    -- Advice or a message to the client, approved and handed off, that whoever handed it off says arrived
+    -- (20261224003710). A filing goes to a court, not the client.
+    select h.outcome_at, 'release', r.id from public.release_requests r
+    join public.release_handoffs h on h.release_id = r.id and h.workspace_id = r.workspace_id
+    where r.matter_id = m.id and r.kind in ('advice', 'client_message') and h.outcome = 'confirmed'
   ) y order by y.at desc limit 1
 ) contact on true
 where m.deleted_at is null;

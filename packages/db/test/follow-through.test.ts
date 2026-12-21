@@ -174,6 +174,36 @@ describe("last verified client contact", () => {
       await tx.query("update public.activities set deleted_at = now() where id = $1", [clientWide]);
       expect((await status(tx, acmeLease)).last_contact_ref).toBe(sent);
     });
+
+    // A release handed off to the client counts once someone confirms it arrived; a filing never does.
+    const doc = await id(
+      "insert into public.documents (workspace_id, client_id, matter_id, title, owner_id, created_by, updated_by) values ($1, $2, $3, 'Renewal advice', $4, $4, $4) returning id",
+      [firm, acme, acmeLease, RACHEL],
+    );
+    const release = (kind: string) =>
+      id(
+        "insert into public.release_requests (workspace_id, client_id, matter_id, kind, title, purpose, document_id, status, created_by) values ($1, $2, $3, $4, 'Renewal terms', 'Advise on the renewal', $5, 'handed_off', $6) returning id",
+        [firm, acme, acmeLease, kind, doc, RACHEL],
+      );
+    const handOff = (r: string, outcome: string | null) =>
+      db.query(
+        `insert into public.release_handoffs (release_id, workspace_id, round, fingerprint, how, outcome, outcome_at) values ($1, $2, 1, repeat('a', 64), 'copied', $3, case when $3::text is null then null else now() + interval '5 minutes' end)`,
+        [r, firm, outcome],
+      );
+    const filing = await release("filing");
+    await handOff(filing, "confirmed");
+    const pending = await release("advice");
+    await handOff(pending, null);
+    const lost = await release("client_message");
+    await handOff(lost, "failed");
+    // (asUser rolls back, so the calls and updates above are gone.)
+    await asUser(db, SAM, async (tx) => expect((await status(tx, acmeLease)).last_contact_at).toBeNull());
+    const advice = await release("advice");
+    await handOff(advice, "confirmed");
+    await asUser(db, SAM, async (tx) => {
+      expect((await status(tx, acmeLease)).last_contact_ref).toBe(advice);
+      expect((await status(tx, acmeLease)).last_contact_kind).toBe("release");
+    });
   });
 });
 

@@ -25,7 +25,7 @@ export interface MatterStatus {
   reviewUpdates: number;
   nextTask: { id: string; title: string; dueAt: string | null; assigneeId: string } | null;
   /** A connected call or a delivered update, on the matter or the whole client. Null reads "Unknown". */
-  lastContact: { at: string; kind: "call" | "update"; ref: string } | null;
+  lastContact: { at: string; kind: "call" | "update" | "release"; ref: string } | null;
 }
 
 export interface WaitingPart {
@@ -107,7 +107,7 @@ type StatusRow = {
   next_task_due_at: string | null;
   next_task_assignee: string | null;
   last_contact_at: string | null;
-  last_contact_kind: "call" | "update" | null;
+  last_contact_kind: "call" | "update" | "release" | null;
   last_contact_ref: string | null;
 };
 
