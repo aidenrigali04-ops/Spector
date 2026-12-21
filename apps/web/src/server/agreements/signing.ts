@@ -13,6 +13,7 @@ import type {
 import type { Queryable } from "@spector/db";
 import { firmDbFromEnv } from "@/lib/db";
 import { call, pgCode } from "../sql";
+import type { CopyData } from "./queries";
 
 /*
  * The signing page's side of the database. A signer has no account: their link's token is who they are, so these
@@ -123,6 +124,39 @@ export async function signingView(token: string, key: string | null = null): Pro
     if (hintOf(err) === "signing_locked") return null;
     throw err;
   }
+}
+
+/** What public.agreement_copy returns for a copy link. */
+interface RawCopy {
+  agreement: Pick<CopyData["agreement"], "id" | "title" | "status" | "client_name" | "sent_at" | "completed_at" | "content_hash" | "recipients" | "values"> & {
+    sent_hash: string | null;
+  };
+  sent: CopyData["sent"];
+  firm: { name: string; timezone: string };
+}
+
+/**
+ * The signed copy a copy link opens (someone outside the firm, only copied in): the copy for outsiders, as the firm's
+ * `?for=outside` draws it, or null when the link isn't one, or its agreement was moved to the trash. Its trail is
+ * only the completion, for the fingerprint of the text as sent.
+ */
+export async function copyView(token: string): Promise<{ copy: CopyData; timeZone: string } | null> {
+  if (!isSigningToken(token)) return null;
+  const raw = await asServer((q) => call<RawCopy | null>(q, "public.agreement_copy($1)", [token]));
+  if (!raw) return null;
+  const { sent_hash, ...a } = raw.agreement;
+  const completed = sent_hash && a.completed_at
+    ? [{ id: 0, kind: "completed", at: a.completed_at, actor_label: null, recipient_id: null, ip: null, user_agent: null, details: { sent_hash } }]
+    : [];
+  return {
+    timeZone: raw.firm.timezone,
+    copy: {
+      firm: raw.firm.name,
+      outside: true,
+      sent: raw.sent,
+      agreement: { ...a, matter_number: null, matter_title: null, voided_at: null, voided_by_name: null, events: completed },
+    },
+  };
 }
 
 /** What the access-code page may show before the code is entered; null for a link without a code. */

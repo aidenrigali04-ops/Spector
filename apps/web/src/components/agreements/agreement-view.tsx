@@ -522,8 +522,8 @@ export function AgreementView({
       ) : null}
       {passing ? (
         <PassItOnDialog
-          // Out for signature, every request (and whatever else waits); signed, every copy, with a link or (for
-          // whoever was only copied in) without; otherwise only what still waits: a voided agreement's requests are
+          // Out for signature, every request (and whatever else waits); signed, every copy, a signer's with their
+          // own link and a copied person's with a copy link of their own; otherwise only what still waits: a voided agreement's requests are
           // dead links, its notices aren't.
           messages={
             saved.status === "completed"

@@ -537,5 +537,24 @@ describe("after sending", () => {
     const page = renderToStaticMarkup(createElement(SignedCopy, { copy, timeZone: "America/New_York" }));
     expect(page).toContain("Marcus Hale");
     for (const inside of ["insolvent", "Lena", people.dana.email, "marcus.hale@example.com", "203.0.113.5", "Trail", "Sent again"]) expect(page).not.toContain(inside);
+
+    // Lena, only copied in, has a link of her own in the Outbox: it opens the same copy, from her side, and nothing else.
+    const lena = (await detail(id)).outbox.find((m) => m.kind === "completed" && m.to_name === "Lena Ortiz")!;
+    expect(lena.link_path).toMatch(/^\/copy\/[0-9a-f]{64}$/);
+    const token = lena.link_path!.replace("/copy/", "");
+    expect(await signingView(token)).toBeNull();
+    expect(await finishSigning(token, {}, true)).toMatchObject({ ok: false });
+    const { copyView } = await import("./signing");
+    expect(await copyView("f".repeat(64))).toBeNull();
+    const theirs = (await copyView(token))!;
+    expect(theirs.copy.outside).toBe(true);
+    expect(theirs.copy.agreement.recipients.map((r) => r.name).sort()).toEqual(["Marcus Hale", "Rosa Counsel", "Sam Reyes"]);
+    expect(latestRound(theirs.copy.agreement).sentHash).toBe(latestRound(copy.agreement).sentHash);
+    expect(theirs.copy.agreement.content_hash).toBe(copy.agreement.content_hash);
+    const own = renderToStaticMarkup(createElement(SignedCopy, { copy: theirs.copy, timeZone: theirs.timeZone, recipient: true }));
+    expect(own).toContain("Marcus Hale");
+    expect(own).toContain("copied you in");
+    expect(own).not.toContain(`/agreements/${id}`);
+    for (const inside of ["insolvent", "Lena", people.dana.email, "marcus.hale@example.com", "203.0.113.5", "Trail", "Sent again"]) expect(own).not.toContain(inside);
   });
 });

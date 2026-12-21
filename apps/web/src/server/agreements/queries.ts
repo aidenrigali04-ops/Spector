@@ -1204,13 +1204,41 @@ export async function duplicateAgreementOn(q: Queryable, reader: AgreementReader
   return copy.id;
 }
 
-export interface SignedCopy {
-  agreement: AgreementDetail;
+/** What the signed copy draws of an agreement: enough for the copy made from a link, which has no member to read as. */
+export interface CopyAgreement
+  extends Pick<
+    AgreementDetail,
+    | "id"
+    | "title"
+    | "status"
+    | "client_name"
+    | "matter_number"
+    | "matter_title"
+    | "sent_at"
+    | "completed_at"
+    | "voided_at"
+    | "voided_by_name"
+    | "content_hash"
+    | "values"
+    | "events"
+  > {
+  recipients: (Pick<
+    AgreementDetail["recipients"][number],
+    "id" | "name" | "role" | "role_key" | "status" | "color" | "viewed_at" | "completed_at" | "decline_reason"
+  > & { email?: string })[];
+}
+
+export interface CopyData {
+  agreement: CopyAgreement;
   /** The text and values as they were sent: what was signed, whatever the agreement holds now. */
   sent: { content: PMDoc; variables: VariableValues };
   firm: string;
   /** For someone outside the firm: who signed and when, without how the firm handled it. */
   outside: boolean;
+}
+
+export interface SignedCopy extends CopyData {
+  agreement: AgreementDetail;
 }
 
 /** An agreement as it went out, with everything its certificate shows; null when it hasn't been sent or can't be seen. */
