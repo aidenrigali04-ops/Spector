@@ -63,6 +63,7 @@ import { ViewMenu } from "./view-menu";
 import { WeekGrid } from "./week-grid";
 import { WorkingHoursDialog } from "./working-hours";
 import { downloadCalendar, ImportDialog, importedText } from "./import-dialog";
+import { useLiveCalendar } from "./live";
 import { YearView } from "./year-view";
 
 /*
@@ -529,8 +530,10 @@ function GridFrom({
     setDraft(null);
   }
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
-  const [, startEdit] = useTransition();
+  const [editing, startEdit] = useTransition();
   const [question, ask] = useRecurringChoice();
+  // Colleagues' changes come in by themselves, but not over a draft or a change being saved.
+  useLiveCalendar(draft !== null || editing);
   // The event the address names opens its card once, when its block is on the week, on a hidden calendar or not. An
   // occurrence is named by its series and its key, and is found changed on its own too.
   const opened = useRef<string | null>(null);
