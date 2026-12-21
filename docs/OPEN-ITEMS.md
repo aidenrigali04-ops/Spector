@@ -582,3 +582,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - `POST /api/chats` still adds about 1 s before the first word of a new chat's answer.
   - Quick's quality on the mid model has no live conversation eval (the conversation gates run on fixtures only). Check it in production: ai_work_log time and cost, and a few answers read by a person.
 
+
+- **Approval before anything leaves (ops/o1-release-approval, O slice 1, 2026-12-20), follow-ups:**
+  - The approver isn't told in Spector when asked, and the requester isn't told the answer. Agreements' `approval` notification needs a release target first. Until then the matter's Outbox shows "asked you to approve it".
+  - No firm-wide view of packages waiting for my approval: the outbox is per matter, linked from the matter record's header.
+  - No Playwright spec for the outbox flow. The DB test and the web server test cover it end to end below the page.
+  - A pending request can only be taken back by editing the package (which voids it). Agreements' withdraw (which restores the prior decision) wasn't carried over.
