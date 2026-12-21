@@ -575,7 +575,8 @@ function EventBlock({
         </span>
       )}
       {height >= 60 && place ? (
-        <span aria-hidden className={cn("truncate text-muted", narrow && "max-md:hidden")}>
+        // Ink-2, not muted: on the block's tint muted text falls short of AA contrast (axe, in e2e).
+        <span aria-hidden className={cn("truncate text-ink-2", narrow && "max-md:hidden")}>
           {place}
         </span>
       ) : null}
