@@ -447,7 +447,7 @@ export function SigningPage({ token, view, back = null }: { token: string; view:
             />
           </article>
 
-          <footer className="mx-auto mt-4 flex max-w-[816px] flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-faint">
+          <footer className="mx-auto mt-4 flex max-w-[816px] flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck aria-hidden className="size-3.5" />
               Sent by {view.sender ?? firm.name} through Spector{a.sent_at ? ` · ${stampText(a.sent_at, tz)}` : ""}
