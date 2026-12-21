@@ -33,6 +33,7 @@ const BASE: InquiryView = {
     { query: "Stonecraft Builders", hits: [] },
   ],
   hidden: 0,
+  booked: null,
 };
 
 let root: Root | null = null;
@@ -95,5 +96,16 @@ describe("the inquiry on a lead's record", () => {
     expect(host.textContent).toContain("Conflict found");
     expect(host.textContent).toContain("Answered by Dana Okafor, Dec 20, 2026, 11:30 AM");
     expect(button("Conflict found").disabled).toBe(true);
+  });
+
+  it("shows the consultation the inquirer booked, linked to its day on Calendar (Slice 2)", () => {
+    render({ ...BASE, booked: { startsAt: "2026-12-22T14:30:00.000Z", endsAt: "2026-12-22T15:00:00.000Z", timeZone: "America/New_York" } });
+    const line = host.querySelector("[data-booked]")!;
+    expect(line.textContent).toContain("Consultation booked from the form: Tue, Dec 22, 9:30 – 10 AM");
+    expect(line.querySelector("a")?.getAttribute("href")).toBe("/calendar?date=2026-12-22");
+    act(() => root?.unmount());
+    host.remove();
+    render(BASE);
+    expect(host.querySelector("[data-booked]")).toBeNull();
   });
 });

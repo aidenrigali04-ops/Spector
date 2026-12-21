@@ -6,13 +6,15 @@ import { clsx } from "clsx";
 import { CircleAlert, CircleCheck, Loader2 } from "lucide-react";
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { sendInquiry } from "@/app/(paper)/(intake)/intake/[address]/actions";
+import { BookingStep } from "./booking-step";
 import { BRAND_FONT_VARIABLES } from "@/lib/brand-fonts";
 import type { IntakeForm } from "@/server/intake";
 
 /*
  * The public intake form (Phase 3, Slice 1), in the firm's published brand. Styled through brandTheme()'s variables
  * and fixed light colours, as the brand previews are: a firm's page looks the same whatever the visitor's device
- * theme. Sending it says thank you and nothing else, whatever the firm's records hold.
+ * theme. Sending it says thank you and nothing else, whatever the firm's records hold, then offers the open times
+ * for a consultation (Slice 2).
  */
 
 const INK = "text-[#161a24]";
@@ -72,14 +74,17 @@ export function IntakeFormView({ address, form }: { address: string; form: Intak
       <main className="mx-auto w-full max-w-xl flex-1 px-5 py-10 sm:py-14">
         <FirmMark form={form} />
         {sent ? (
-          <section aria-live="polite" className="mt-8 rounded-lg border border-[#e3e6ec] bg-white p-6 shadow-[0_1px_2px_rgb(14_20_34/0.06)]">
-            <CircleCheck aria-hidden className="size-6 text-[var(--brand)]" />
-            <h1 className="mt-3 text-xl font-semibold">Thank you. {form.firm} has your message.</h1>
-            <p className={clsx("mt-2 text-sm leading-6", MUTED)}>
-              Someone from the firm will be in touch using the details you gave. Sending this doesn&apos;t make you a client of the firm yet, and
-              nothing you&apos;ve shared is confidential advice until they confirm they can take your matter.
-            </p>
-          </section>
+          <>
+            <section aria-live="polite" className="mt-8 rounded-lg border border-[#e3e6ec] bg-white p-6 shadow-[0_1px_2px_rgb(14_20_34/0.06)]">
+              <CircleCheck aria-hidden className="size-6 text-[var(--brand)]" />
+              <h1 className="mt-3 text-xl font-semibold">Thank you. {form.firm} has your message.</h1>
+              <p className={clsx("mt-2 text-sm leading-6", MUTED)}>
+                Someone from the firm will be in touch using the details you gave. Sending this doesn&apos;t make you a client of the firm yet, and
+                nothing you&apos;ve shared is confidential advice until they confirm they can take your matter.
+              </p>
+            </section>
+            <BookingStep address={address} />
+          </>
         ) : (
           <form
             ref={formRef}

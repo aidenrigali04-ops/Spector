@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseInquiry, splitParties } from "./intake";
+import { openSlots, parseInquiry, splitParties } from "./intake";
 
 const ID = "6b1f0c1e-3c1a-4c8e-9a51-0f2a8f1d2b3c";
 const ok = { id: ID, kind: "person", name: " Theo Barnes ", email: "theo@example.com", phone: "", summary: "My deposit.", otherParties: "" };
@@ -41,5 +41,23 @@ describe("parseInquiry", () => {
 describe("splitParties", () => {
   it("drops blanks, one-letter lines and repeats", () => {
     expect(splitParties("A\n Bea Long \r\nbea long\n\n")).toEqual(["Bea Long"]);
+  });
+});
+
+describe("openSlots", () => {
+  const hours = { timeZone: "UTC", days: [1, 2, 3, 4, 5], start: "09:00", end: "11:00" };
+  // Monday 2027-01-04, 06:00 UTC.
+  const now = new Date("2027-01-04T06:00:00.000Z");
+
+  it("offers back-to-back times inside the hours, after the notice, skipping busy ones and days off", () => {
+    const days = openSlots({ now, hours, minutes: 30, days: 7, busy: [{ from: "2027-01-05T09:30:00.000Z", to: "2027-01-05T10:15:00.000Z" }] });
+    expect(days[0]).toEqual({ day: "2027-01-04", slots: ["2027-01-04T10:00:00.000Z", "2027-01-04T10:30:00.000Z"] });
+    expect(days[1]).toEqual({ day: "2027-01-05", slots: ["2027-01-05T09:00:00.000Z", "2027-01-05T10:15:00.000Z"] });
+    // Saturday and Sunday are off.
+    expect(days.map((d) => d.day)).toEqual(["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"]);
+  });
+
+  it("offers nothing when the attorney keeps no days", () => {
+    expect(openSlots({ now, hours: { ...hours, days: [] }, minutes: 30, busy: [] })).toEqual([]);
   });
 });
