@@ -26,6 +26,26 @@ export {
 } from "./repo/team";
 export { createClient, getClient, isUuid, listClients, type ClientKind, type ClientRow } from "./repo/clients";
 export {
+  COVER_ACTIONS,
+  coverableMatters,
+  coverRefusal,
+  decideCoverMove,
+  endCover,
+  grantCover,
+  listCovers,
+  movableTasks,
+  requestCoverMove,
+  reviewCoverFlag,
+  type Cover,
+  type CoverAction,
+  type CoverMatter,
+  type CoverMove,
+  type CoverOnEnd,
+  type CoverState,
+  type GrantCoverInput,
+  type MovableTask,
+} from "./repo/cover";
+export {
   addToTeam,
   createMatter,
   getMatter,

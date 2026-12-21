@@ -1,7 +1,46 @@
-import { moduleMetadata, ModulePage } from "@/components/shell/module-page";
+import type { Metadata } from "next";
+import { notFound, unstable_rethrow } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { ReviewTablesError, ReviewTablesHome } from "@/components/review-tables/review-tables-home";
+import { PageFrame } from "@/components/shell/page-frame";
+import { WithMember } from "@/components/shell/signed-in";
+import { navFeatures } from "@/lib/checks-server";
+import { foundationOn } from "@/lib/member";
+import { listReviewTablesOn, mattersForTablesOn } from "@/server/review-tables/queries";
+import { asViewer } from "@/server/sql";
 
-export const metadata = moduleMetadata("/review-tables");
+export const metadata: Metadata = { title: "Review tables" };
 
-export default function Page() {
-  return <ModulePage href="/review-tables" />;
+/** Review tables: the firm's tables the reader can see, and a way to make one on a matter. */
+export default function ReviewTablesPage() {
+  return (
+    <Suspense fallback={null}>
+      <Loader />
+    </Suspense>
+  );
+}
+
+async function Loader() {
+  await connection();
+  if (!foundationOn(process.env)) notFound();
+  const nav = navFeatures(process.env);
+  let loaded;
+  try {
+    loaded = await asViewer(async (q, v) => {
+      const [tables, matters] = await Promise.all([listReviewTablesOn(q, v.firm.id), mattersForTablesOn(q, v.firm.id)]);
+      return { tables, matters, timeZone: v.firm.timezone };
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("Couldn't load review tables:", err);
+    loaded = null;
+  }
+  return (
+    <WithMember>
+      <PageFrame title="Review tables" nav={nav}>
+        {loaded ? <ReviewTablesHome {...loaded} /> : <ReviewTablesError />}
+      </PageFrame>
+    </WithMember>
+  );
 }

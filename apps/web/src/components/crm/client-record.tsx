@@ -9,6 +9,7 @@ import type { ClientDetail, ClientRecord, LogChoices, MatterSummary, PersonSumma
 import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
 import type { RecordCustom } from "@/server/crm/record-custom";
+import type { InquiryView } from "@/server/intake";
 import { tabTitle } from "@/lib/title";
 import { RecordAgreements } from "../agreements/record-agreements";
 import { RecordDocuments } from "../docs/record-documents";
@@ -19,6 +20,7 @@ import { useShell } from "../shell/shell-context";
 import { Avatar, Badge, Button, EmptyState, IconButton, Monogram, TBody, TD, TH, THead, Table, TabPanel, Tabs } from "../ui";
 import { DateCell, EmptyCell, StatusCell, TimeCell } from "./cells";
 import { ConflictHitItem } from "./conflict-hits";
+import { InquiryPanel } from "./inquiry-panel";
 import { TextEditor, useInlineSave } from "./inline-edit";
 import { useClientListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
@@ -53,6 +55,7 @@ type RecordTab = "overview" | "activities" | "matters";
 export function ClientRecordView({
   record,
   custom,
+  inquiry = null,
   members,
   choices,
   logChoices,
@@ -60,6 +63,8 @@ export function ClientRecordView({
   timeZone,
 }: {
   record: ClientRecord;
+  /** The intake form's inquiry that made this lead, with its conflict check; null for a client added another way. */
+  inquiry?: InquiryView | null;
   /** The firm's own properties of clients, and this client's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -144,6 +149,7 @@ export function ClientRecordView({
         ]}
       >
         <TabPanel value="overview" className="pt-5">
+          {inquiry ? <InquiryPanel inquiry={inquiry} timeZone={timeZone} readOnly={readOnly} onChanged={reread} /> : null}
           <Overview record={record} now={now} timeZone={timeZone} taskContext={taskContext} onAllActivity={() => setTab("activities")} />
         </TabPanel>
         <TabPanel value="activities" className="pt-5">

@@ -21,6 +21,8 @@ const Save = z.object({
   revision: z.number().int().min(0),
   /** Names this save, so an editor that never heard back can tell its own save from someone else's. */
   attempt: z.uuid(),
+  /** Who typed it, as the tab knew them: a save sent once someone else signed in to this browser is refused. */
+  person: z.string().optional(),
   content: z.looseObject({
     type: z.literal("doc"),
     content: z.array(z.looseObject({ type: z.string() })).optional(),
@@ -54,6 +56,8 @@ export type SaveResult =
   | { removed: true }
   /** Refused: it comes from a tab on an older build, which would leave out what that build doesn't know. */
   | { outdated: true }
+  /** Refused: the tab's text was typed by someone other than who is signed in now. */
+  | { otherPerson: true }
   | { error: "missing" | "invalid" | "too_large" | "failed" };
 
 /** A refusal's detail line: JSON, as the database sends it, or null. */
@@ -100,6 +104,8 @@ export async function saveDocumentText(
   const parsed = Save.safeParse(input);
   if (!UUID.safeParse(id).success || !parsed.success) return { error: "invalid" };
   const { revision, attempt } = parsed.data;
+  if (parsed.data.person !== undefined && parsed.data.person !== member.userId)
+    return { otherPerson: true };
   const outdated = parsed.data.schema < DOC_SCHEMA;
   const content = outdated ? { type: "doc" } : (parsed.data.content as DocJSON);
   const json = JSON.stringify(content);

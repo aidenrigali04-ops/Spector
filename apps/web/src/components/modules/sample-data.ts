@@ -138,61 +138,6 @@ export const AGENT_RUN = {
   },
 };
 
-// ── Review tables ────────────────────────────────────────────────────────────
-
-export const REVIEW_TABLE = {
-  name: "Vendor contracts: termination risk",
-  matter: MATTERS.brightwater.name,
-  questions: ["Governing law?", "Assignment clause?", "Notice period?", "Termination for convenience?"],
-  rows: [
-    {
-      document: "Brightwater / Coldline Logistics",
-      cells: [
-        { answer: "New York", source: "p. 14", low: false },
-        { answer: "Needs consent", source: "p. 9", low: false },
-        { answer: "90 days", source: "p. 11", low: false },
-        { answer: "Yes, after year one", source: "p. 11", low: false },
-      ],
-    },
-    {
-      document: "Brightwater / Tamsin Packaging",
-      cells: [
-        { answer: "Delaware", source: "p. 22", low: false },
-        { answer: "Free to assign", source: "p. 17", low: false },
-        { answer: "30 days", source: "p. 18", low: false },
-        { answer: "No", source: "p. 18", low: false },
-      ],
-    },
-    {
-      document: "Brightwater / Orchard Row Farms",
-      cells: [
-        { answer: "California", source: "p. 6", low: false },
-        { answer: "Unclear: two clauses conflict", source: "p. 4", low: true },
-        { answer: "60 days", source: "p. 5", low: false },
-        { answer: "Yes, with a fee", source: "p. 5", low: false },
-      ],
-    },
-    {
-      document: "Brightwater / Kestrel Cold Storage",
-      cells: [
-        { answer: "New York", source: "p. 3", low: false },
-        { answer: "Needs consent", source: "p. 3", low: false },
-        { answer: "Not stated", source: "p. 2", low: true },
-        { answer: "No", source: "p. 4", low: false },
-      ],
-    },
-    {
-      document: "Brightwater / Linden Bakery Supply",
-      cells: [
-        { answer: "New Jersey", source: "p. 12", low: false },
-        { answer: "Needs consent", source: "p. 8", low: false },
-        { answer: "45 days", source: "p. 9", low: false },
-        { answer: "Yes", source: "p. 9", low: false },
-      ],
-    },
-  ],
-};
-
 // ── Invoicing ────────────────────────────────────────────────────────────────
 
 export const TIME_ENTRIES = [

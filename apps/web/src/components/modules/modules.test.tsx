@@ -10,7 +10,6 @@ const SLUGS = [
   "documents",
   "templates",
   "agents",
-  "review-tables",
   "invoicing",
   "email",
   "messages",
@@ -147,15 +146,6 @@ describe("shown module screens", () => {
     const gallery = render("templates").querySelector('section[aria-label="Template gallery"]')!;
     expect(gallery.querySelectorAll("[aria-current]")).toHaveLength(0);
     expect(gallery.querySelector("li.border-cta")).toBeNull();
-  });
-
-  it("review tables keep the document column in view and say the table scrolls", () => {
-    const root = render("review-tables");
-    expect(root.querySelector("[data-scroll-hint]")?.textContent).toBe(
-      "Scroll sideways to see every column.",
-    );
-    for (const row of root.querySelectorAll("tr"))
-      expect(row.firstElementChild!.className).toContain("first:sticky");
   });
 
   it("meetings carries the consent line", () => {

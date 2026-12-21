@@ -8,7 +8,6 @@ import { withMember } from "./signed-in";
 const MODULE_TITLES: Record<string, string> = {
   "/templates": "Templates",
   "/agents": "Agents",
-  "/review-tables": "Review tables",
 };
 
 function placementFor(href: string) {

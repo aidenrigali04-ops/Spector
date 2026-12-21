@@ -356,6 +356,7 @@ describe("a document, as the editor opens it", () => {
       title: "Exhibit 10",
       content: { type: "doc", content: [paragraph("Exhibit ten, signed 100% by both.")] },
       revision: 0,
+      saveId: null,
       pageSetup: {
         size: "letter",
         orientation: "portrait",

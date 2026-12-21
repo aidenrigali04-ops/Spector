@@ -7,7 +7,7 @@ This is for whoever picks up the document editor next. It covers the unfinished 
 ## Where Docs stands
 
 - **On main:** Slices 1 and 2, and from Slice 3 legal numbering, paragraph styles, tables, real pages, headers, footers and page numbers.
-- **Draft PR #109:** the guard that stops a tab on an older build from saving over formatting it doesn't know. It isn't ready: its description lists what to fix. Finish and merge it first. This branch is built on top of it, so rebase this one afterwards.
+- **PR #109** (merged): the guard that stops a tab on an older build from saving over formatting it doesn't know. Its fix list is done in the `docs/keptcopy-conflict` PR.
 - **This branch:** footnotes, steps 1 to 3 of 7 done and step 4 half done.
 - **Not started:** the table of contents, spelling with the firm's words, images, the small issues below, then Slices 4 to 9.
 
