@@ -3,7 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ANSWER_TYPES } from "@/lib/review-tables";
-import { addableRecordsOn, type AddableRecord, type ReviewCell } from "@/server/review-tables/queries";
+import {
+  addableRecordsOn,
+  reviewCellOn,
+  sourcePagesOn,
+  type AddableRecord,
+  type ReviewCell,
+  type SourcePage,
+} from "@/server/review-tables/queries";
 import { row, rows, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
@@ -146,23 +153,15 @@ export async function saveReviewCell(rowId: string, columnId: string, answer: st
   }
   if (text.length > 5000) return { ok: false, message: "An answer is up to 5000 characters." };
   const { data, error } = await tryAsViewer(async (q, v) => {
-    // Top level, not inside rows(): Postgres takes a data-modifying WITH only there.
-    const r = await q.query<{ j: ReviewCell }>(
-      `with c as (
-         insert into public.review_cells (row_id, column_id, table_id, workspace_id, matter_id, answer, answered_by)
-         select r.id, $2, r.table_id, r.workspace_id, r.matter_id, $3, $4
-         from public.review_rows r where r.id = $1 and r.workspace_id = $5
-         on conflict (row_id, column_id) do update set answer = excluded.answer, answered_by = excluded.answered_by
-         returning row_id, column_id, answer, answered_by, answered_at
-       )
-       select json_build_object(
-         'rowId', row_id, 'columnId', column_id, 'answer', answer,
-         'answeredByName', coalesce(nullif((select p.display_name from public.profiles p where p.id = answered_by), ''), 'Former member'),
-         'answeredAt', answered_at) as j
-       from c`,
+    const saved = await q.query(
+      `insert into public.review_cells (row_id, column_id, table_id, workspace_id, matter_id, answer, answered_by)
+       select r.id, $2, r.table_id, r.workspace_id, r.matter_id, $3, $4
+       from public.review_rows r where r.id = $1 and r.workspace_id = $5
+       on conflict (row_id, column_id) do update set answer = excluded.answer
+       returning id`,
       [rowId, columnId, text, v.id, v.firm.id],
     );
-    return r.rows[0]?.j ?? null;
+    return saved.rows.length ? reviewCellOn(q, v.firm.id, rowId, columnId) : null;
   });
   if (error) return refusal(error, "save an answer");
   if (!data) return { ok: false, message: GONE };
@@ -176,5 +175,91 @@ export async function clearReviewCell(rowId: string, columnId: string): Promise<
     rows(q, "delete from public.review_cells where row_id = $1 and column_id = $2 and workspace_id = $3 returning id", [rowId, columnId, v.firm.id]),
   );
   if (error) return refusal(error, "clear an answer");
+  return { ok: true };
+}
+
+/** The pages of a row's record that have text, to link a passage from. */
+export async function listSourcePages(rowId: string): Promise<Done<{ pages: SourcePage[] }>> {
+  if (!Id.safeParse(rowId).success) return { ok: false, message: GONE };
+  const { data, error } = await tryAsViewer((q, v) => sourcePagesOn(q, v.firm.id, rowId));
+  if (error) return refusal(error, "list a record's pages");
+  return { ok: true, pages: data };
+}
+
+const Span = z.object({ pageId: z.uuid(), start: z.number().int().min(0), end: z.number().int().min(1) });
+
+/**
+ * Links a cell's answer to a passage: a span of one page of the row's record, as the Records viewer counts it. The
+ * database copies the passage, so a later change to the page shows the source as stale. A null span unlinks it.
+ */
+export async function linkReviewSource(
+  rowId: string,
+  columnId: string,
+  span: { pageId: string; start: number; end: number } | null,
+): Promise<Done<{ cell: ReviewCell }>> {
+  if (!Id.safeParse(rowId).success || !Id.safeParse(columnId).success) return { ok: false, message: GONE };
+  const parsed = span === null ? null : Span.safeParse(span);
+  if (parsed && (!parsed.success || parsed.data.end <= parsed.data.start)) return { ok: false, message: "Select the passage on the page." };
+  const s = parsed?.success ? parsed.data : null;
+  const { data, error } = await tryAsViewer(async (q, v) => {
+    const r = await q.query(
+      `update public.review_cells set source_page_id = $3, source_start = $4, source_end = $5
+       where row_id = $1 and column_id = $2 and workspace_id = $6 returning id`,
+      [rowId, columnId, s?.pageId ?? null, s?.start ?? null, s?.end ?? null, v.firm.id],
+    );
+    return r.rows.length ? reviewCellOn(q, v.firm.id, rowId, columnId) : null;
+  });
+  if (error) {
+    if (error.code === "23503") return { ok: false, message: "That page isn't on this document any more, or the table is no longer yours to see." };
+    return refusal(error, "link a source", "Select a passage with words in it, up to 5000 characters.");
+  }
+  if (!data) return { ok: false, message: "Answer the cell before linking its source." };
+  return { ok: true, cell: data };
+}
+
+/** Records a review decision on a cell: reviewed, or needs review (with an optional note). Decisions are never edited. */
+export async function decideReviewCell(
+  rowId: string,
+  columnId: string,
+  decision: "reviewed" | "needs_review",
+  note: string | null = null,
+): Promise<Done<{ cell: ReviewCell }>> {
+  if (!Id.safeParse(rowId).success || !Id.safeParse(columnId).success) return { ok: false, message: GONE };
+  if (decision !== "reviewed" && decision !== "needs_review") return { ok: false, message: FAILED };
+  const reason = note?.trim() ? note.trim().slice(0, 1000) : null;
+  const { data, error } = await tryAsViewer(async (q, v) => {
+    // Only an answered cell is reviewed.
+    const r = await q.query(
+      `insert into public.review_decisions (row_id, column_id, table_id, workspace_id, matter_id, decision, reason, decided_by)
+       select r.id, $2, r.table_id, r.workspace_id, r.matter_id, $3, $4, $5 from public.review_rows r
+       where r.id = $1 and r.workspace_id = $6
+         and exists (select 1 from public.review_cells c where c.row_id = $1 and c.column_id = $2)
+       returning id`,
+      [rowId, columnId, decision, reason, v.id, v.firm.id],
+    );
+    return r.rows.length ? reviewCellOn(q, v.firm.id, rowId, columnId) : null;
+  });
+  if (error) return refusal(error, "record a review decision");
+  if (!data) return { ok: false, message: "This cell has no answer to review, or the table is no longer yours to see." };
+  return { ok: true, cell: data };
+}
+
+/** Leaves a document out of the table, with why; or brings it back (reason null). Both are kept in the record. */
+export async function excludeReviewRow(rowId: string, reason: string | null): Promise<Done> {
+  if (!Id.safeParse(rowId).success) return { ok: false, message: GONE };
+  const why = reason?.trim() ?? "";
+  if (reason !== null && (why.length === 0 || why.length > 1000)) return { ok: false, message: "Say why the document is left out, in up to 1000 characters." };
+  const { data, error } = await tryAsViewer((q, v) =>
+    rows<{ table_id: string }>(
+      q,
+      `insert into public.review_decisions (row_id, column_id, table_id, workspace_id, matter_id, decision, reason, decided_by)
+       select r.id, null, r.table_id, r.workspace_id, r.matter_id, $2, $3, $4 from public.review_rows r where r.id = $1 and r.workspace_id = $5
+       returning table_id`,
+      [rowId, reason === null ? "restored" : "excluded", reason === null ? null : why, v.id, v.firm.id],
+    ),
+  );
+  if (error) return refusal(error, reason === null ? "restore a row" : "exclude a row");
+  if (data.length === 0) return { ok: false, message: GONE };
+  revalidatePath(`/review-tables/${data[0]!.table_id}`);
   return { ok: true };
 }

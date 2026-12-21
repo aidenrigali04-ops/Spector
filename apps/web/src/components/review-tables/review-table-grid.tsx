@@ -1,13 +1,17 @@
 "use client";
 
-import { FilePlus2, FileText, ListPlus, Pencil } from "lucide-react";
+import { FilePlus2, FileText, ListPlus, MoreHorizontal, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
 import {
   addReviewDocuments,
   addReviewQuestion,
+  decideReviewCell,
+  excludeReviewRow,
+  linkReviewSource,
   listAddableRecords,
+  listSourcePages,
   renameReviewTable,
   saveReviewCell,
 } from "@/app/(paper)/(app)/review-tables/actions";
@@ -20,8 +24,28 @@ import {
   formatMoment,
   type AnswerType,
 } from "@/lib/review-tables";
-import type { AddableRecord, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable } from "@/server/review-tables/queries";
-import { Badge, Button, Callout, Checkbox, Dialog, EmptyState, Field, FOCUS_RING, fieldClass, Input, Select, Spinner, Textarea } from "../ui";
+import type { AddableRecord, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable, SourcePage } from "@/server/review-tables/queries";
+import {
+  Badge,
+  Button,
+  Callout,
+  Checkbox,
+  Dialog,
+  EmptyState,
+  Field,
+  FOCUS_RING,
+  fieldClass,
+  IconButton,
+  Input,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  Select,
+  Spinner,
+  Textarea,
+} from "../ui";
 
 const cellKey = (rowId: string, columnId: string) => `${rowId}:${columnId}`;
 
@@ -104,48 +128,65 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
               </tr>
             </thead>
             <tbody>
-              {table.documents.map((d) => (
-                <tr key={d.id}>
-                  <th scope="row" className="sticky left-0 z-[1] border-r border-b border-line bg-paper px-3 py-2 text-left align-top font-medium text-ink">
-                    <span className="flex items-start gap-2">
-                      <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-icon" />
-                      <span className="min-w-0">
-                        <span className="block break-words">{d.name}</span>
-                        {d.removed ? <Badge tone="neutral">Removed from the matter</Badge> : null}
+              {table.documents.map((d) => {
+                const rowReadOnly = readOnly || d.excluded !== null;
+                return (
+                  <tr key={d.id} className={d.excluded ? "bg-surface/60" : undefined}>
+                    <th scope="row" className="sticky left-0 z-[1] border-r border-b border-line bg-paper px-3 py-2 text-left align-top font-medium text-ink">
+                      <span className="flex items-start gap-2">
+                        <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-icon" />
+                        <span className="min-w-0 flex-1">
+                          <Link
+                            href={`/matters/${table.matterId}/records/${d.fileId}`}
+                            className={`block rounded-sm break-words hover:underline ${FOCUS_RING}`}
+                          >
+                            {d.name}
+                          </Link>
+                          {d.removed ? <Badge tone="neutral">Removed from the matter</Badge> : null}
+                          {d.excluded ? (
+                            <span className="mt-1 block text-xs font-normal text-muted">
+                              <Badge tone="warn">Excluded</Badge> {d.excluded.reason}{" "}
+                              <span className="block">{`${d.excluded.byName}, ${formatMoment(d.excluded.at, timeZone)}`}</span>
+                            </span>
+                          ) : null}
+                        </span>
+                        {readOnly ? null : <RowActions document={d} />}
                       </span>
-                    </span>
-                  </th>
-                  {table.questions.map((q) => {
-                    const k = cellKey(d.id, q.id);
-                    return (
-                      <td key={q.id} className="border-b border-line p-0 align-top">
-                        {editing === k ? (
-                          <CellEditor
-                            question={q}
-                            document={d}
-                            initial={cellAt(k)?.answer ?? ""}
-                            onDone={(cell) => {
-                              if (cell !== undefined) setSaved((m) => new Map(m).set(k, cell));
-                              setEditing(null);
-                              focusCell(k);
-                            }}
-                          />
-                        ) : (
-                          <CellView
-                            cellId={k}
-                            question={q}
-                            document={d}
-                            cell={cellAt(k)}
-                            timeZone={timeZone}
-                            readOnly={readOnly}
-                            onEdit={() => setEditing(k)}
-                          />
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                    </th>
+                    {table.questions.map((q) => {
+                      const k = cellKey(d.id, q.id);
+                      return (
+                        <td key={q.id} className="border-b border-line p-0 align-top">
+                          {editing === k ? (
+                            <CellEditor
+                              question={q}
+                              document={d}
+                              initial={cellAt(k)?.answer ?? ""}
+                              onDone={(cell) => {
+                                if (cell !== undefined) setSaved((m) => new Map(m).set(k, cell));
+                                setEditing(null);
+                                focusCell(k);
+                              }}
+                            />
+                          ) : (
+                            <CellView
+                              cellId={k}
+                              matterId={table.matterId}
+                              question={q}
+                              document={d}
+                              cell={cellAt(k)}
+                              timeZone={timeZone}
+                              readOnly={rowReadOnly}
+                              onEdit={() => setEditing(k)}
+                              onChange={(cell) => setSaved((m) => new Map(m).set(k, cell))}
+                            />
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -156,20 +197,24 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
 
 function CellView({
   cellId,
+  matterId,
   question,
   document,
   cell,
   timeZone,
   readOnly,
   onEdit,
+  onChange,
 }: {
   cellId: string;
+  matterId: string;
   question: ReviewQuestion;
   document: ReviewDocument;
   cell: ReviewCell | null;
   timeZone: string;
   readOnly: boolean;
   onEdit: () => void;
+  onChange: (cell: ReviewCell) => void;
 }) {
   const shown = cell ? formatAnswer(question.answerType, cell.answer) : null;
   const by = cell ? `Answered by ${cell.answeredByName}, ${formatMoment(cell.answeredAt, timeZone)}` : null;
@@ -177,20 +222,303 @@ function CellView({
     <>
       {/* Where the cell is, for a screen reader; the name then reads on with what's shown. */}
       <span className="sr-only">{`${question.question}, ${document.name}: `}</span>
-      <span className={cn("block whitespace-pre-wrap break-words", !shown && "text-muted")}>{shown ?? (readOnly ? "No answer" : "Add answer")}</span>
+      <span className={cn("block whitespace-pre-wrap break-words", !shown && "text-muted")}>
+        {shown ?? (readOnly ? "No answer" : "Add answer")}
+      </span>
       {by ? <span className="mt-0.5 block text-xs text-muted">{by}</span> : null}
     </>
   );
-  if (readOnly) return <div className="px-3 py-2">{content}</div>;
+  const source = cell?.source ?? null;
+  const review = cell?.review ?? null;
   return (
-    <button
-      type="button"
-      data-cell={cellId}
-      onClick={onEdit}
-      className={`block min-h-14 w-full px-3 py-2 text-left hover:bg-surface/70 ${FOCUS_RING} focus-visible:relative`}
-    >
-      {content}
-    </button>
+    <div className="flex min-h-14 flex-col">
+      {readOnly ? (
+        <div className="px-3 py-2">{content}</div>
+      ) : (
+        <button
+          type="button"
+          data-cell={cellId}
+          onClick={onEdit}
+          className={`block w-full flex-1 px-3 py-2 text-left hover:bg-surface/70 ${FOCUS_RING} focus-visible:relative`}
+        >
+          {content}
+        </button>
+      )}
+      {cell ? (
+        <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 text-xs">
+          {source ? (
+            <Link
+              href={`/matters/${matterId}/records/${document.fileId}?p=${source.pageNo}&s=${source.start}-${source.end}`}
+              title={`“${source.quote}” · linked by ${source.linkedByName}, ${formatMoment(source.linkedAt, timeZone)}`}
+              className={`rounded-sm text-cta-ink underline underline-offset-2 ${FOCUS_RING}`}
+            >
+              Source p. {source.pageNo}
+            </Link>
+          ) : null}
+          {source?.stale ? <Badge tone="warn">Source changed</Badge> : null}
+          {review ? (
+            <span title={`${review.byName}, ${formatMoment(review.at, timeZone)}${review.reason ? ` · ${review.reason}` : ""}`}>
+              {review.outdated ? (
+                <Badge tone="warn">Changed since review</Badge>
+              ) : review.decision === "reviewed" ? (
+                <Badge tone="ok">Reviewed</Badge>
+              ) : (
+                <Badge tone="warn">Needs review</Badge>
+              )}
+            </span>
+          ) : null}
+          {readOnly ? null : <CellActions question={question} document={document} cell={cell} onChange={onChange} />}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A cell's menu: link or unlink its source, and record a review decision. */
+function CellActions({
+  question,
+  document,
+  cell,
+  onChange,
+}: {
+  question: ReviewQuestion;
+  document: ReviewDocument;
+  cell: ReviewCell;
+  onChange: (cell: ReviewCell) => void;
+}) {
+  const [picking, setPicking] = useState(false);
+  // The record's pages, loaded when the picker opens: null while loading, or why they couldn't be.
+  const [pages, setPages] = useState<SourcePage[] | string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [, start] = useTransition();
+  const openPicker = () => {
+    setPicking(true);
+    setPages(null);
+    start(async () => {
+      const r = await listSourcePages(cell.rowId);
+      setPages(r.ok ? r.pages : r.message);
+    });
+  };
+  const where = `${question.question}, ${document.name}`;
+  const act = (run: () => Promise<{ ok: true; cell: ReviewCell } | { ok: false; message: string }>) =>
+    start(async () => {
+      setError(null);
+      const r = await run();
+      if (!r.ok) return setError(r.message);
+      onChange(r.cell);
+    });
+  return (
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <IconButton label={`Actions for ${where}`} size="sm" className="ml-auto">
+            <MoreHorizontal />
+          </IconButton>
+        </MenuTrigger>
+        <MenuContent align="end">
+          <MenuItem onSelect={openPicker}>{cell.source ? "Change source…" : "Link a source…"}</MenuItem>
+          {cell.source ? <MenuItem onSelect={() => act(() => linkReviewSource(cell.rowId, cell.columnId, null))}>Unlink source</MenuItem> : null}
+          <MenuSeparator />
+          <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "reviewed"))}>Mark reviewed</MenuItem>
+          <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "needs_review"))}>Mark needs review</MenuItem>
+        </MenuContent>
+      </Menu>
+      {error ? (
+        <span role="alert" className="basis-full text-danger">
+          {error}
+        </span>
+      ) : null}
+      {picking ? (
+        <SourcePicker
+          where={where}
+          cell={cell}
+          loaded={pages}
+          onClose={() => setPicking(false)}
+          onLinked={(c) => {
+            setPicking(false);
+            onChange(c);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Links a passage: choose a page of the row's record, select the passage in its text (mouse, or Shift and the arrow
+ * keys), and link it. The span is counted as the Records viewer counts it, so the link opens on the passage.
+ */
+function SourcePicker({
+  where,
+  cell,
+  loaded,
+  onClose,
+  onLinked,
+}: {
+  where: string;
+  cell: ReviewCell;
+  loaded: SourcePage[] | string | null;
+  onClose: () => void;
+  onLinked: (cell: ReviewCell) => void;
+}) {
+  const pages = Array.isArray(loaded) ? loaded : null;
+  // The page chosen; until one is, the source's own page, else the first.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [span, setSpan] = useState<{ start: number; end: number } | null>(null);
+  const [failure, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const error = failure ?? (typeof loaded === "string" ? loaded : null);
+  const pageId = chosen ?? (pages?.find((p) => p.pageNo === cell.source?.pageNo) ?? pages?.[0])?.id ?? "";
+  const page = pages?.find((p) => p.id === pageId) ?? null;
+  const selected = page && span ? page.text.slice(span.start, span.end) : "";
+  const pick = (el: HTMLTextAreaElement) => {
+    const { selectionStart: a, selectionEnd: b } = el;
+    setSpan(b > a ? { start: a, end: b } : null);
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()} title="Link a source" description={where} width={640}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!page || !span) return setError("Select the passage on the page.");
+          start(async () => {
+            const r = await linkReviewSource(cell.rowId, cell.columnId, { pageId: page.id, ...span });
+            if (!r.ok) return setError(r.message);
+            onLinked(r.cell);
+          });
+        }}
+      >
+        {pages === null && !error ? (
+          <p className="flex items-center gap-2 text-sm text-muted" role="status">
+            <Spinner /> Loading the record&apos;s pages
+          </p>
+        ) : pages && pages.length === 0 ? (
+          <p className="text-sm text-ink-2">This record has no pages with text yet. Its pages are read after it is added.</p>
+        ) : pages ? (
+          <>
+            <Field label="Page">
+              {({ id, describedBy }) => (
+                <Select
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={pageId}
+                  onValueChange={(v) => {
+                    setChosen(v);
+                    setSpan(null);
+                  }}
+                  options={pages.map((p) => ({ value: p.id, label: `Page ${p.pageNo}` }))}
+                />
+              )}
+            </Field>
+            <Field label="Passage" hint="Select the words that support the answer.">
+              {({ id, describedBy }) => (
+                <Textarea
+                  id={id}
+                  aria-describedby={describedBy}
+                  readOnly
+                  rows={10}
+                  value={page?.text ?? ""}
+                  onSelect={(e) => pick(e.currentTarget)}
+                  onKeyUp={(e) => pick(e.currentTarget)}
+                  onMouseUp={(e) => pick(e.currentTarget)}
+                />
+              )}
+            </Field>
+            <p className="text-sm text-ink-2" aria-live="polite">
+              {selected ? `Selected: “${selected.length > 200 ? `${selected.slice(0, 200)}…` : selected}”` : "Nothing selected yet."}
+            </p>
+          </>
+        ) : null}
+        {error ? <Callout tone="danger">{error}</Callout> : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={pending || !span}>
+            Link passage
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** A document's menu: leave it out of the table with a reason, or bring it back. */
+function RowActions({ document }: { document: ReviewDocument }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const restore = () =>
+    start(async () => {
+      const r = await excludeReviewRow(document.id, null);
+      if (r.ok) router.refresh();
+      else setError(r.message);
+    });
+  return (
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <IconButton label={`Actions for ${document.name}`} size="sm">
+            <MoreHorizontal />
+          </IconButton>
+        </MenuTrigger>
+        <MenuContent align="end">
+          {document.excluded ? (
+            <MenuItem onSelect={restore}>Bring back into review</MenuItem>
+          ) : (
+            <MenuItem onSelect={() => setOpen(true)}>Exclude from review…</MenuItem>
+          )}
+        </MenuContent>
+      </Menu>
+      {error && !open ? (
+        <span role="alert" className="text-xs font-normal text-danger">
+          {error}
+        </span>
+      ) : null}
+      <Dialog
+        open={open}
+        onOpenChange={(o) => {
+          setOpen(o);
+          if (!o) {
+            setReason("");
+            setError(null);
+          }
+        }}
+        title="Exclude from review"
+        description={`${document.name} stays in the table, marked excluded with your reason. You can bring it back.`}
+      >
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            start(async () => {
+              const r = await excludeReviewRow(document.id, reason);
+              if (!r.ok) return setError(r.message);
+              setOpen(false);
+              setReason("");
+              router.refresh();
+            });
+          }}
+        >
+          <Field label="Reason" error={error}>
+            {({ id, describedBy, invalid }) => (
+              <Textarea id={id} aria-describedby={describedBy} invalid={invalid} rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
+            )}
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={pending || !reason.trim()}>
+              Exclude
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </>
   );
 }
 
