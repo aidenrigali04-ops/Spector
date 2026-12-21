@@ -5,7 +5,6 @@ import { EmailScreen } from "./email-screen";
 import { InvoicingScreen } from "./invoicing-screen";
 import { MeetingsScreen } from "./meetings-screen";
 import { MessagesScreen } from "./messages-screen";
-import { ReviewTablesScreen } from "./review-tables-screen";
 import { TemplatesScreen } from "./templates-screen";
 
 /**
@@ -17,7 +16,6 @@ export const MODULE_SCREENS: Record<string, ComponentType> = {
   documents: DocumentsScreen,
   templates: TemplatesScreen,
   agents: AgentsScreen,
-  "review-tables": ReviewTablesScreen,
   invoicing: InvoicingScreen,
   email: EmailScreen,
   messages: MessagesScreen,
