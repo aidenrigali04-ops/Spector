@@ -69,6 +69,7 @@ function grid({
   onEdit = vi.fn(),
   onCreate = undefined as ((draft: Draft) => void) | undefined,
   events = [event],
+  now = null as string | null,
 } = {}) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -80,7 +81,7 @@ function grid({
           days={DAYS}
           today={DAY}
           timeZone={NY}
-          now={null}
+          now={now}
           items={{ events, busy: [], tasks: [] }}
           colorOf={() => "blue"}
           taskColor="slate"
@@ -125,6 +126,17 @@ function columns() {
     return real.call(this);
   });
 }
+
+describe("the time now", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("is the browser's when a view opens later than the page, not the time the page was read", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-16T20:00:00.000Z"));
+    grid({ now: "2026-12-16T15:00:00.000Z" });
+    expect(document.querySelector<HTMLElement>("[data-now-line]")!.style.top).toBe(`${15 * HOUR}px`);
+  });
+});
 
 describe("moving on the week", () => {
   beforeEach(columns);

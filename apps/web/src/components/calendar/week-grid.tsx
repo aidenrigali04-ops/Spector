@@ -142,10 +142,11 @@ export function WeekGrid({
     return { day: fallback, top: cols.find((c) => c.dataset.day === fallback)?.getBoundingClientRect().top ?? 0 };
   };
   const minutesAt = (y: number, top: number) => ((y - top) / HOUR) * 60;
-  /** Whether a point is over the hours, as the scroller shows them now. */
+  /** Whether a point is over the hours, as the scroller shows them now; true when the hours have no size to tell by. */
   const onGrid = (x: number, y: number) => {
     const r = scroller.current?.getBoundingClientRect();
-    return Boolean(r?.width) && x >= r!.left && x < r!.right && y >= r!.top && y < r!.bottom;
+    if (!r?.width) return true;
+    return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
   };
   /** Where a drag puts its event with the pointer at a point; null while it's still a press, not yet a drag. */
   const targetAt = (e: PointerEvent | MouseEvent, g: Gesture): Gesture["to"] | null => {
@@ -686,12 +687,16 @@ function AllDayRow({
   );
 }
 
-/** The time now: the server's at first (so the page hydrates as it rendered), then the browser's, on each minute. */
+/**
+ * The time now: the server's at first (so the page hydrates as it rendered), then the browser's, at once and on each
+ * minute. A view opened long after the page was read starts from the browser's clock, not the page's.
+ */
 function useNow(initial: string | null): string | null {
   const [now, setNow] = useState(initial);
   useEffect(() => {
     let every = 0;
     const tick = () => setNow(new Date().toISOString());
+    tick();
     const first = window.setTimeout(() => {
       tick();
       every = window.setInterval(tick, 60_000);
