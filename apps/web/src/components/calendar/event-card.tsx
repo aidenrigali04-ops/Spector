@@ -28,6 +28,7 @@ import {
   Check,
   CircleCheck,
   Copy,
+  FileText,
   Lock,
   MapPin,
   Pencil,
@@ -46,8 +47,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useShell, type ContextRef } from "@/components/shell/shell-context";
 import { Button, buttonClass, floating, FOCUS_RING, IconButton, Input, PILL_BASE } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import type { ConfirmResult } from "@/app/(paper)/(app)/calendar/actions";
 import type { BusyBlock, Guest, WeekEvent } from "@/server/calendar/week";
 import { AnswerMark } from "./answer-mark";
+import { type ConfirmCheck, DeadlineReviewPanel } from "./deadline-review";
 import { DeleteDeadline } from "./delete-deadline";
 import { calendarColor, deadlineDue, KIND } from "./kinds";
 import { useCalendarPrefs } from "./prefs";
@@ -94,6 +97,7 @@ export function EventCard({
   today,
   viewerId,
   onDone,
+  onConfirm,
   onRespond,
 }: {
   /** The event or busy block whose card is open, and the block it opens beside; null when none is. */
@@ -115,6 +119,8 @@ export function EventCard({
   viewerId?: string;
   /** Mark done, and Mark not done. */
   onDone?: (event: WeekEvent, done: boolean) => void;
+  /** A critical deadline's independent check (Slice 7a): the date the attorney counted and its basis. */
+  onConfirm?: (event: WeekEvent, check: ConfirmCheck) => Promise<ConfirmResult>;
   /** A guest's answer, and the note with it when they wrote one ("" clears it). */
   onRespond?: (event: WeekEvent, response: GuestResponse, note?: string) => void;
 }) {
@@ -237,6 +243,9 @@ export function EventCard({
             ) : (
               <BusyBody busy={card.busy} titleId={titleId} />
             )}
+            {card.type === "event" && card.event.deadline?.review ? (
+              <DeadlineReviewPanel key={`${card.event.id}:${card.event.deadline.review.hash}`} event={card.event} viewerId={viewerId} onConfirm={onConfirm} />
+            ) : null}
             {card.type === "event" && card.event.myResponse !== null && onRespond ? (
               <Going key={card.event.id} event={card.event} note={card.event.guests.find((g) => g.id === viewerId)?.note ?? null} onRespond={onRespond} />
             ) : null}
@@ -580,9 +589,14 @@ function DeadlineRows({ deadline }: { deadline: NonNullable<WeekEvent["deadline"
           </span>
         </Row>
       ) : null}
-      {deadline.rule ? (
+      {deadline.triggerSource ? (
+        <Row icon={FileText}>
+          <span className="[overflow-wrap:anywhere]">From {deadline.triggerSource}</span>
+        </Row>
+      ) : null}
+      {deadline.rule || deadline.jurisdiction ? (
         <Row icon={BookOpen}>
-          <span className="[overflow-wrap:anywhere]">{deadline.rule}</span>
+          <span className="[overflow-wrap:anywhere]">{[deadline.rule, deadline.jurisdiction].filter(Boolean).join(", ")}</span>
         </Row>
       ) : null}
       <Row icon={UsersRound}>

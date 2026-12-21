@@ -437,6 +437,27 @@ describe("deadlines", () => {
     expect(await actions.createEvent(due("Same person twice", "2027-03-26", { backupId: dana }))).toEqual({ ok: false, field: "backupId", message: "Choose a different backup" });
   });
 
+  it("a counted deadline waits for another attorney: Dana can't confirm her own, a stale card can't, a different date disagrees (7a)", async () => {
+    const id = await created("Reply due", "2027-03-26", { backupId: sam, rule: "CPLR 2214(b)", triggerEvent: "Opposition served", triggerDate: "2027-03-12", countDays: 14, jurisdiction: "N.Y. Sup. Ct." });
+    const review = (await eventForEdit(id))!.deadline!.review!;
+    expect(review).toMatchObject({ state: "pending", preparedBy: { id: dana, name: "Dana Okafor" }, inputs: { due: "2027-03-26", jurisdiction: "N.Y. Sup. Ct." } });
+    const check = (date: string, hash = review.hash) => ({ id, hash, date, basis: "14 days from the opposition's service; a Friday." });
+
+    expect(await actions.confirmDeadline(check("2027-03-26"))).toEqual({ ok: false, message: "Whoever prepared a deadline doesn't confirm it: another attorney checks it." });
+    expect(await as(sam, () => actions.confirmDeadline(check("2027-03-26", "f".repeat(32))))).toEqual({
+      ok: false,
+      message: "The deadline changed since it was opened. Look at it again.",
+      stale: true,
+    });
+    expect(await as(sam, () => actions.confirmDeadline({ ...check("2027-03-26"), basis: "  " }))).toEqual({ ok: false, field: "basis", message: "Say what the date rests on." });
+    expect(await as(sam, () => actions.confirmDeadline(check("March 26")))).toEqual({ ok: false, field: "date", message: "Enter the date you counted." });
+
+    expect(await as(sam, () => actions.confirmDeadline(check("2027-03-29")))).toEqual({ ok: true, verdict: "disagree" });
+    expect((await eventForEdit(id))!.deadline!.review).toMatchObject({ state: "disagree", disagreed: { date: "2027-03-29", by: { id: sam, name: "Sam Reyes" } } });
+    expect(await as(sam, () => actions.confirmDeadline(check("2027-03-26")))).toEqual({ ok: true, verdict: "confirmed" });
+    expect((await eventForEdit(id))!.deadline!.review).toMatchObject({ state: "confirmed", confirmed: { date: "2027-03-26", by: { id: sam, name: "Sam Reyes" } } });
+  });
+
   it("a private deadline is Dana's alone: one that names Sam, as responsible or backup, can't be private", async () => {
     const PRIVATE = { ok: false, field: "visibility", message: "A deadline that names someone else can't be private" };
     expect(await actions.createEvent(due("Private research due", "2027-03-26", { visibility: "private" }))).toMatchObject({ ok: true });

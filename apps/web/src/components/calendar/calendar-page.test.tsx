@@ -568,6 +568,10 @@ describe("deadlines on the week", () => {
       triggerDate: "2026-11-27",
       countDays: 21,
       done: null,
+      critical: false,
+      jurisdiction: null,
+      triggerSource: null,
+      review: null,
     },
   };
   const DONE = { ...OPEN, id: "d2", title: "Initial disclosures served", deadline: { ...OPEN.deadline!, done: { at: "2026-12-14T17:00:00.000Z", by: { id: DANA, name: "Dana Okafor" } } } };

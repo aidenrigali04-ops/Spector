@@ -32,7 +32,7 @@ import { Button, Callout, Checkbox, Dialog, Field, IconButton, Input, Select, Ta
 import { cn } from "@/lib/cn";
 import { DeleteDeadline } from "./delete-deadline";
 import { FindATime } from "./find-a-time";
-import { countHint, formOf, inputOf, returnDay, ruleChanged, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
+import { countHint, formOf, inputOf, isCounted, returnDay, ruleChanged, withCount, withStart, type EditorEvent, type EventForm } from "./event-form";
 import { GuestsField } from "./guests-field";
 import { KIND } from "./kinds";
 import { returnHref, useLastView } from "./last-view";
@@ -665,6 +665,8 @@ function DeadlineFields({
   const responsible = [...keep(form.responsibleId), ...people];
   const backups = [{ value: NO_BACKUP, label: "No backup" }, ...keep(form.backupId), ...people.filter((p) => p.value !== form.responsibleId)];
   // A change to the count or what it counts from moves the date to the counted day.
+  const criticalId = useId();
+  const counted = isCounted(form);
   const recount = (patch: Partial<EventForm>) => {
     setForm((f) => withCount({ ...f, ...patch }));
     set({});
@@ -699,7 +701,17 @@ function DeadlineFields({
           )}
         </Field>
       </div>
-      <TextField label="Rule" placeholder="CPLR 3212(a)" value={form.rule} onChange={(rule) => set({ rule })} error={note("rule")} max={500} />
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <TextField label="Rule" placeholder="CPLR 3212(a)" value={form.rule} onChange={(rule) => set({ rule })} error={note("rule")} max={500} />
+        <TextField
+          label="Jurisdiction"
+          placeholder="N.Y. Sup. Ct."
+          value={form.jurisdiction}
+          onChange={(jurisdiction) => set({ jurisdiction })}
+          error={note("jurisdiction")}
+          max={200}
+        />
+      </div>
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
         <TextField
           label="Counts from"
@@ -745,6 +757,23 @@ function DeadlineFields({
           </div>
         )}
       </Field>
+      <TextField
+        label="Trigger source"
+        placeholder="Affidavit of service, Dkt. 12"
+        value={form.triggerSource}
+        onChange={(triggerSource) => set({ triggerSource })}
+        error={note("triggerSource")}
+        max={300}
+      />
+      <div className="grid gap-1">
+        <label htmlFor={criticalId} className="flex w-fit items-center gap-2 text-sm text-ink">
+          <Checkbox id={criticalId} checked={counted || form.critical} disabled={counted || readOnly} onCheckedChange={(v) => set({ critical: v === true })} />
+          Critical
+        </label>
+        <p className="pl-6 text-xs text-muted">
+          {counted ? "Counted from a trigger, so another attorney confirms the date." : "Another attorney confirms the date before it shows as confirmed."}
+        </p>
+      </div>
     </div>
   );
 }

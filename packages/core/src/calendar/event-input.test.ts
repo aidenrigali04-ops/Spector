@@ -45,6 +45,9 @@ describe("parseEventInput", () => {
         triggerEvent: null,
         triggerDate: null,
         countDays: null,
+        critical: false,
+        jurisdiction: null,
+        triggerSource: null,
         guestIds: [],
         declineInvites: null,
         declineNote: null,
@@ -101,6 +104,18 @@ describe("parseEventInput", () => {
         ok: true,
         value: { responsibleId: SAM, backupId: DEV, rule: "Fed. R. Civ. P. 12(a)", triggerEvent: "Motion served", triggerDate: "2026-11-20", countDays: 21 },
       });
+    });
+
+    it("is critical when counted or ticked, and keeps its jurisdiction and trigger source (7a)", () => {
+      expect(parseEventInput({ ...due, ...trigger, critical: false, jurisdiction: " S.D.N.Y. ", triggerSource: " Proof of service, Dkt. 4 " })).toMatchObject({
+        ok: true,
+        value: { critical: true, jurisdiction: "S.D.N.Y.", triggerSource: "Proof of service, Dkt. 4" },
+      });
+      expect(parseEventInput({ ...due, critical: true })).toMatchObject({ ok: true, value: { critical: true } });
+      expect(parseEventInput(due)).toMatchObject({ ok: true, value: { critical: false } });
+      expect(parseEventInput({ ...timed, critical: true, jurisdiction: "S.D.N.Y." })).toMatchObject({ ok: true, value: { critical: false, jurisdiction: null } });
+      expect(parseEventInput({ ...due, triggerSource: "Dkt. 4" })).toEqual({ ok: false, field: "triggerEvent", message: "Name what it counts from" });
+      expect(parseEventInput({ ...due, jurisdiction: "x".repeat(201) })).toEqual({ ok: false, field: "jurisdiction", message: "Keep the jurisdiction to 200 characters" });
     });
 
     it("leaves the responsible attorney to the server when none is chosen", () => {

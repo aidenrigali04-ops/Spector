@@ -57,6 +57,10 @@ export interface EventForm {
   /** The count as typed, in days; `countBefore` counts back from the trigger. */
   countDays: string;
   countBefore: boolean;
+  /** Slice 7a: critical waits for a second attorney's check; a count makes it critical. */
+  critical: boolean;
+  jurisdiction: string;
+  triggerSource: string;
   /** The guests (Slice 4a), with the answers they've given; a new one is awaiting until it's saved. */
   guests: Guest[];
   /** An out of office's: whether it declines invitations, and what it says. */
@@ -113,6 +117,9 @@ export function formOf(e: EditorEvent): EventForm {
     triggerDate: e.deadline?.triggerDate ?? "",
     countDays: e.deadline?.countDays ? String(Math.abs(e.deadline.countDays)) : "",
     countBefore: (e.deadline?.countDays ?? 0) < 0,
+    critical: e.deadline?.critical ?? false,
+    jurisdiction: e.deadline?.jurisdiction ?? "",
+    triggerSource: e.deadline?.triggerSource ?? "",
     guests: e.guests,
     declineInvites: e.declineInvites ?? true,
     declineNote: e.declineNote ?? DEFAULT_DECLINE_NOTE,
@@ -121,6 +128,11 @@ export function formOf(e: EditorEvent): EventForm {
 }
 
 /** The count as the form has it, signed, or null when there's none. Whatever doesn't read goes to the parser as it is. */
+/** Whether the form counts the date from a trigger: then the deadline is critical. */
+export function isCounted(f: EventForm): boolean {
+  return signedCount(f) !== null;
+}
+
 function signedCount(f: EventForm): number | null {
   const typed = f.countDays.trim();
   if (!typed) return null;
@@ -196,6 +208,9 @@ export function inputOf(f: EventForm): RawEventInput {
     triggerEvent: blank(f.triggerEvent),
     triggerDate: f.triggerDate || null,
     countDays: signedCount(f),
+    critical: f.critical || signedCount(f) !== null,
+    jurisdiction: blank(f.jurisdiction),
+    triggerSource: blank(f.triggerSource),
     // The parser keeps guests for an event that takes them, and the declining for an out of office.
     guestIds: f.guests.map((g) => g.id),
     declineInvites: f.declineInvites,
@@ -332,7 +347,9 @@ export function copyOf(e: EditableEvent, organizer: Named): EditorEvent | null {
   const asked = (g: { id: string; name: string }) => ({ id: g.id, name: g.name, response: "needs_action" as const, note: null });
   const guests = e.guests.filter((g) => g.id !== organizer.id).map(asked);
   if (e.organizer.id !== organizer.id && !guests.some((g) => g.id === e.organizer.id)) guests.unshift(asked(e.organizer));
-  const { singleChanges: _changes, ...fields } = e;
+  // A copy has no single changes of its own.
+  const fields: EditableEvent = { ...e };
+  delete fields.singleChanges;
   return {
     ...fields,
     id: null,

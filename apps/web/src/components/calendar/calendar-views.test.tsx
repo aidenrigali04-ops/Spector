@@ -377,6 +377,20 @@ describe("the same events in every view", () => {
     expect(document.querySelectorAll("[data-calendar-view] [data-busy]")).toHaveLength(busy);
   });
 
+  it("marks a critical deadline not yet confirmed in the week, the month and the schedule (7a)", async () => {
+    const pending = aDeadline("2026-12-18", "2026-12-19", "Opposition due");
+    const review = { state: "pending" as const, hash: "0".repeat(32), inputs: { triggerEvent: null, triggerDate: null, triggerSource: null, jurisdiction: null, rule: null, countDays: null, due: "2026-12-18" } };
+    pending.deadline = { ...pending.deadline!, critical: true, review: { ...review, preparedBy: null, confirmed: null, disagreed: null, confirmers: 2, mayConfirm: false } };
+    for (const view of ["week", "month", "schedule"] as const) {
+      await render(view, { on: { events: [pending], busy: [] } });
+      const chip = document.querySelector<HTMLElement>("[data-calendar-view] [data-event-id='d-Opposition due']")!;
+      expect(chip.dataset.review).toBe("pending");
+      expect(chip.textContent!.replace(/\s+/g, " ") + (chip.getAttribute("aria-label") ?? "")).toContain("pending verification");
+      if (view === "schedule") expect(chip.querySelector("[data-review-label]")!.textContent).toBe("Pending verification");
+      else expect(chip.querySelector("[data-review-mark]")).not.toBeNull();
+    }
+  });
+
   it("opens an event's card from the month and from the schedule", async () => {
     for (const view of ["month", "schedule"] as const) {
       await render(view, { on });

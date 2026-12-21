@@ -412,6 +412,10 @@ describe("a deadline in the editor", () => {
       triggerDate: "2026-11-20",
       countDays: 21,
       done: null,
+      critical: false,
+      jurisdiction: null,
+      triggerSource: null,
+      review: null,
     },
   };
   const hint = () => document.querySelector("[data-count-hint]")?.textContent;
@@ -457,6 +461,25 @@ describe("a deadline in the editor", () => {
       expect.objectContaining({ responsibleId: U1, backupId: U3, rule: "CPLR 3101(d)(1)(i)", triggerEvent: "Motion served", triggerDate: "2026-11-20", countDays: 21 }),
     );
     expect(notify).toHaveBeenCalledWith("Deadline saved");
+  });
+
+  it("is critical while it's counted, ticked by hand when typed, and saves its jurisdiction and trigger source (7a)", async () => {
+    mount(deadline);
+    const critical = () => field<HTMLButtonElement>("Critical");
+    expect(critical().getAttribute("aria-checked")).toBe("true");
+    expect(critical().disabled).toBe(true);
+    type(field("Jurisdiction"), "N.Y. Sup. Ct.");
+    type(field("Trigger source"), "Affidavit of service, Dkt. 12");
+    // A typed date drops the count: then Critical is the person's to tick.
+    type(field("Start date"), "2026-12-15");
+    expect(critical().disabled).toBe(false);
+    expect(critical().getAttribute("aria-checked")).toBe("false");
+    await click(critical());
+    await click(button("Save"));
+    expect(actions.updateEvent).toHaveBeenCalledWith(
+      "d1",
+      expect.objectContaining({ countDays: null, critical: true, jurisdiction: "N.Y. Sup. Ct.", triggerSource: "Affidavit of service, Dkt. 12" }),
+    );
   });
 
   it("leaves the responsible attorney out of the backups, and clears a backup made responsible", async () => {
