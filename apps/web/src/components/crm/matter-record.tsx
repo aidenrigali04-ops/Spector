@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import type { LogChoices } from "@/server/crm/client-record";
+import type { MatterFollowThrough } from "@/server/crm/follow-through";
 import type { MatterDetail, MatterParty, MatterRecord } from "@/server/crm/matter-record";
 import type { Member } from "@/server/crm/members";
 import type { RecordCustom } from "@/server/crm/record-custom";
@@ -19,6 +20,7 @@ import { RecordDocuments } from "../docs/record-documents";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
+import { MatterFollowThroughView, type FollowThroughContext } from "./follow-through";
 import { ConflictsPanel } from "./conflicts-panel";
 import { useListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
@@ -56,11 +58,16 @@ export function MatterRecordView({
   members,
   choices,
   logChoices,
+  followThrough,
+  viewer,
   now,
   timeZone,
   events,
 }: {
   record: MatterRecord;
+  /** The status pane and what the matter is following through on (Slice 8). */
+  followThrough: MatterFollowThrough | null;
+  viewer: { id: string; canReview: boolean };
   /** The firm's own properties of matters, and this matter's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -162,6 +169,26 @@ export function MatterRecordView({
           ]}
         >
           <TabPanel value="overview" className="pt-5">
+            {followThrough ? (
+              <div className="mb-8">
+                <MatterFollowThroughView
+                  data={followThrough}
+                  context={
+                    {
+                      matter: { id: matter.id, name: matter.name, clientId: client.id },
+                      members: members.map((m) => ({ id: m.id, name: m.name })),
+                      people: record.people.map((p) => ({ id: p.id, name: p.name })),
+                      viewerId: viewer.id,
+                      canReview: viewer.canReview,
+                      timeZone,
+                      now,
+                    } satisfies FollowThroughContext
+                  }
+                  readOnly={readOnly}
+                  onActivities={() => setTab("activities")}
+                />
+              </div>
+            ) : null}
             <Overview
               record={record}
               now={now}
@@ -410,7 +437,7 @@ function Overview({
         </Highlight>
       </dl>
 
-      <section aria-labelledby={upcomingId}>
+      <section aria-labelledby={upcomingId} id="upcoming">
         <SubHeading id={upcomingId}>Upcoming</SubHeading>
         <UpcomingTasks tasks={upcoming} now={at} timeZone={timeZone} context={taskContext} empty={<Quiet>No open tasks on this matter.</Quiet>} />
         {events === undefined ? null : <UpcomingEvents events={events} own={record.matter.id} onAll={onAllEvents} />}
