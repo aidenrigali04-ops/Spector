@@ -15,7 +15,7 @@
 
 | Slice | What you can do at the end | Waits on |
 |---|---|---|
-| **24. Signed copy for people copied in** | Everyone copied on an agreement gets their own link to the signed copy when the last person signs | Nothing |
+| **24. Signed copy for people copied in** (built) | Everyone copied on an agreement gets their own link to the signed copy when the last person signs | Nothing |
 | 25. A chat that stays with its agreement | The AI panel's chat comes back on reload, and the chat page links to its agreement | Phase D Slice 1 (both change `conversations`) |
 | 26. Send and sign, end to end (built) | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
 | 27. Open the file after an engagement is signed | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm | Slice 24 |
@@ -30,6 +30,10 @@
 - Decide, and write the decisions in the PR: how long a link lasts, and whether agreements already signed get links.
 
 **Done when:** a copied person's link opens the signed copy only; it can't sign or see the trail; it shows in the Outbox; and a walled colleague sees none of it.
+
+**Built (2026-12-20):** migration `20261224003700_agreement_copied_links.sql`, tested in `packages/db/test/agreement-copied-links.test.ts`. When the last person signs, each person outside the firm who was copied gets a link of their own, in the Outbox with the other completed copies. It opens the copy for outsiders and nothing else: it can't sign (`signing_copy_only`), decline or mark the agreement viewed, and the page lists only who signed, with no addresses, no trail, and nobody else who was copied. A colleague who was copied keeps a notice without a link, as before, and opens the agreement in Spector. Decisions:
+- **How long a link lasts:** as long as a signer's link does, for as long as the agreement is kept. Deleting the agreement closes it. A completed agreement can't be reverted, so nothing else changes it.
+- **Agreements already signed:** they don't get links. Their copied people were told to attach the copy, and minting links for old agreements would put new links in the Outbox that nobody asked for.
 
 ## Slice 25: A chat that stays with its agreement
 
