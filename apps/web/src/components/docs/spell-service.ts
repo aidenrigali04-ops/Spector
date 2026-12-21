@@ -92,19 +92,19 @@ export function spellWorker(
   const pending: string[][] = [];
   return async (request) => {
     if (request.type === "init") {
-      service ??= load(request.url).then(
-        ({ aff, dic }) => {
+      // A dictionary that can't be fetched, or can't be read, is the same failure.
+      service ??= load(request.url)
+        .then(({ aff, dic }) => {
           const s = spellService(aff, dic);
           s.add(request.words);
           for (const words of pending.splice(0)) s.addFirm(words);
           post({ type: "ready" });
           return s;
-        },
-        () => {
+        })
+        .catch(() => {
           post({ type: "failed" });
           return null;
-        },
-      );
+        });
       return;
     }
     if (!service) {

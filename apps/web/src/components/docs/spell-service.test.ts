@@ -83,4 +83,16 @@ describe("the worker", () => {
       { type: "suggested", id: 5, suggestions: [] },
     ]);
   });
+  it("says it failed, too, when the dictionary comes but can't be read", async () => {
+    const unreadable = {
+      get aff(): string {
+        throw new Error("not a dictionary");
+      },
+      dic: "",
+    };
+    const { replies, answer } = start(vi.fn(async () => unreadable));
+    await answer({ type: "init", url: "/spelling/en-US", words: [] });
+    await answer({ type: "check", id: 6, words: ["teh"] });
+    expect(replies).toEqual([{ type: "failed" }, { type: "checked", id: 6, wrong: [] }]);
+  });
 });

@@ -12,6 +12,7 @@ import { Speller, type SpellPort, type SpellerChange } from "./speller";
 class FakePort implements SpellPort {
   readonly sent: SpellRequest[] = [];
   onmessage: ((event: MessageEvent<SpellReply>) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
   postMessage(request: SpellRequest) {
     this.sent.push(request);
   }
@@ -111,5 +112,37 @@ describe("the speller", () => {
     expect(speller.isWrong("teh")).toBe(false);
     expect(changes).toContainEqual({ checked: true });
     await expect(speller.suggest("teh")).resolves.toEqual([]);
+  });
+  it("asks again about words checked before the firm's words came, so a firm word isn't left underlined", async () => {
+    const { port, speller, changes } = start();
+    // The first paragraph is asked about while the firm's words are still on their way…
+    speller.ask(["Okafor", "teh"]);
+    await tick();
+    // …they arrive before the worker answers, and the worker answers the check it read first.
+    speller.setFirm({ words: ["Okafor"], removable: false });
+    port.answer(["Okafor", "teh"]);
+    expect(speller.isWrong("Okafor")).toBeUndefined();
+    expect(speller.isWrong("teh")).toBeUndefined();
+    expect(changes.at(-1)).toEqual({ checked: true });
+    // Asked again, after the firm's words in the worker's queue: now it's right.
+    speller.ask(["Okafor", "teh"]);
+    await tick();
+    const sent = port.sent.map((r) => r.type);
+    expect(sent.slice(sent.indexOf("add"))).toEqual(["add", "check"]);
+    port.answer(["teh"]);
+    expect(speller.isWrong("Okafor")).toBe(false);
+    expect(speller.isWrong("teh")).toBe(true);
+  });
+
+  it("gives up when the worker itself fails: nothing underlined, questions answered with nothing", async () => {
+    const { port, speller, changes } = start();
+    speller.ask(["teh"]);
+    await tick();
+    const suggestions = speller.suggest("teh");
+    port.onerror?.(new Event("error"));
+    expect(speller.status).toBe("failed");
+    expect(speller.isWrong("teh")).toBe(false);
+    await expect(suggestions).resolves.toEqual([]);
+    expect(changes.at(-1)).toEqual({ checked: true });
   });
 });

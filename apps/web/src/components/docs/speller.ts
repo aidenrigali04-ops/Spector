@@ -29,6 +29,8 @@ export type SpellerStatus = "loading" | "ready" | "failed";
 export interface SpellPort {
   postMessage(request: SpellRequest): void;
   onmessage: ((event: MessageEvent<SpellReply>) => void) | null;
+  /** The worker's script couldn't load or threw (an old tab after a deploy, say). */
+  onerror?: ((event: Event) => void) | null;
   terminate(): void;
 }
 
@@ -44,10 +46,16 @@ export class Speller {
   private readonly answers = new Map<number, (reply: SpellReply) => void>();
   private readonly listeners = new Set<(change: SpellerChange) => void>();
   private readonly firmListeners = new Set<() => void>();
+  /**
+   * Counts changes to the firm's words sent to the worker. An answer to a check sent before the latest one
+   * may be wrong about a firm word (the worker read it first), so it's thrown away and its words asked again.
+   */
+  private firmChanges = 0;
 
   constructor(port: SpellPort, dictionaryUrl: string) {
     this.port = port;
     port.onmessage = (event) => this.hear(event.data);
+    port.onerror = () => this.hear({ type: "failed" });
     port.postMessage({ type: "init", url: dictionaryUrl, words: LEGAL_WORDS });
   }
 
@@ -85,6 +93,7 @@ export class Speller {
     const added = firm.words.filter((w) => !had.has(spellKey(w)));
     this.firm = { words: sortWords(firm.words), removable: firm.removable };
     if (added.length > 0) {
+      this.firmChanges++;
       this.port.postMessage({ type: "add", words: added });
       for (const word of added) this.forget(word);
     }
@@ -95,6 +104,7 @@ export class Speller {
   addFirmWord(word: string): void {
     if (this.firm.words.some((w) => spellKey(w) === spellKey(word))) return;
     this.firm = { ...this.firm, words: sortWords([...this.firm.words, word]) };
+    this.firmChanges++;
     this.port.postMessage({ type: "add", words: [word] });
     this.forget(word);
     this.firmChanged();
@@ -104,6 +114,7 @@ export class Speller {
   removeFirmWord(word: string): void {
     const key = spellKey(word);
     this.firm = { ...this.firm, words: this.firm.words.filter((w) => spellKey(w) !== key) };
+    this.firmChanges++;
     this.port.postMessage({ type: "remove", words: [word] });
     for (const w of [...this.verdicts.keys()])
       if (spellKey(w) === key || spellKey(w) === `${key}'s`) this.verdicts.delete(w);
@@ -126,12 +137,15 @@ export class Speller {
     const words = this.batch;
     this.batch = [];
     const id = this.nextId++;
+    const firmChanges = this.firmChanges;
     this.answers.set(id, (reply) => {
+      const stale = firmChanges !== this.firmChanges && this.status !== "failed";
       const wrong = new Set(reply.type === "checked" ? reply.wrong : []);
       for (const w of words) {
         this.asked.delete(w);
-        this.verdicts.set(w, wrong.has(w));
+        if (!stale) this.verdicts.set(w, wrong.has(w));
       }
+      // Stale: the paragraphs waiting on these words ask again, after the firm's change.
       this.emit({ checked: true });
     });
     this.port.postMessage({ type: "check", id, words });
@@ -143,8 +157,13 @@ export class Speller {
       return;
     }
     if (reply.type === "failed") {
-      // No dictionary: nothing is underlined, and paragraphs waiting on an answer are done.
+      // No dictionary, or no worker: nothing is underlined, paragraphs waiting on an answer are done, and
+      // questions not yet answered get nothing.
+      if (this.status === "failed") return;
       this.status = "failed";
+      const waiting = [...this.answers.values()];
+      this.answers.clear();
+      for (const answer of waiting) answer(reply);
       this.emit({ checked: true });
       return;
     }
