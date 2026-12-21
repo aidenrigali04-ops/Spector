@@ -111,7 +111,7 @@ const caret = (e: Editor, text: string, offset = 0) =>
 
 describe("the labels", () => {
   it("are the core's, for the editor's own document", () => {
-    const content = longAgreement(12);
+    const content = longAgreement(12, 1, { footnotes: false });
     const e = open(content);
     const labels = numberDocument(content).map((b) => b.label);
     expect(labelsOf(e.state.doc).map((l) => l.label)).toEqual(labels);
@@ -120,7 +120,7 @@ describe("the labels", () => {
   });
 
   it("aren't rebuilt by typing inside a paragraph, a numbered one or not", () => {
-    const e = open(longAgreement(6));
+    const e = open(longAgreement(6, 1, { footnotes: false }));
     const before = state(e);
     const specs = new Set(before.decorations.find().map((d) => d.spec));
     const labels = drawn(e);
@@ -409,7 +409,7 @@ describe("the commands", () => {
   });
 
   it("opens and replaces text with its settings", () => {
-    const content = longAgreement(2);
+    const content = longAgreement(2, 1, { footnotes: false });
     const e = open(content);
     expect(currentHeadingNumbering(e)).toBe("legal");
     replaceDocument(e, { type: "doc", content: [{ type: "paragraph" }] }, { emitUpdate: false });

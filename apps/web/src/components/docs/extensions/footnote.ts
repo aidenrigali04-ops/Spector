@@ -458,8 +458,15 @@ export const NotesLeftOut = Extension.create({
 
 /* ───────────────────────────── the node ───────────────────────────── */
 
+declare module "@tiptap/core" {
+  interface EditorEvents {
+    /** A reference was clicked, or Enter pressed on one: its note is to be opened (footnotes.tsx). */
+    footnoteOpen: { pos: number };
+  }
+}
+
 export interface FootnoteOptions {
-  /** Goes to the note whose reference is at `pos`. */
+  /** Goes to the note whose reference is at `pos`: by default, says so to whoever draws the notes. */
   open: (pos: number, editor: Editor) => void;
 }
 
@@ -491,7 +498,7 @@ export const Footnote = Node.create<FootnoteOptions>({
   marks: "bold italic underline link",
 
   addOptions() {
-    return { open: () => undefined };
+    return { open: (pos: number, editor: Editor) => void editor.emit("footnoteOpen", { pos }) };
   },
 
   parseHTML() {
@@ -646,9 +653,13 @@ export const Footnote = Node.create<FootnoteOptions>({
 function referenceAt(view: EditorView, target: EventTarget | null): number | null {
   const ref = target instanceof Element ? target.closest<HTMLElement>(REFERENCE) : null;
   if (!ref || !view.dom.contains(ref) || ref.closest("[data-page-clone]")) return null;
-  const pos = view.posAtDOM(ref, 0);
-  const node = view.state.doc.nodeAt(pos);
-  return node && isFootnote(node) ? pos : null;
+  // The reference's own element counts as inside the note (it has content): its start is a place before that.
+  const inside = view.posAtDOM(ref, 0);
+  for (const pos of [inside - 1, inside]) {
+    const node = pos >= 0 ? view.state.doc.nodeAt(pos) : null;
+    if (node && isFootnote(node)) return pos;
+  }
+  return null;
 }
 
 /* ───────────────────────────── commands ───────────────────────────── */

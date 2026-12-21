@@ -613,6 +613,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Aliases are edited from a party's menu on the matter. The person and client records don't have an alias editor yet.
 - The reviewer's notice goes out whatever the member's notification settings are. It has no switch of its own.
 
+### From Docs footnotes, steps 4 to 7 (M4, 2026-12-21)
+
+- **Speed with a footnote on every page.** `docs-performance.spec.ts` on the dev server, the same afternoon, on a loaded machine (numbers move a lot with load): main, without footnotes, typed at a 40 ms 95th percentile, Enter and Backspace 296 ms, and laid out 306 pages in 11.5 s. This branch, with 300 footnotes, typed at 72 ms, Enter and Backspace 360 ms, and laid out 322 pages in 43.7 s. The 16 ms budgets fail on both. `SPECTOR_PERF_FOOTNOTES=0` measures this branch on the same agreement without footnotes; that run didn't finish before the machine's load passed 300. Look first at the idle-time layout of pages with notes.
+- A note that runs on to the next page is edited in the room of its first part, and scrolls there. Google Docs edits it across both pages.
+- Printing lists the notes after the text, as endnotes: the browser makes its own pages, and the notes at each page's foot are the screen's. Slice 7 prints the pages as they're drawn.
+- The doubts in m4-docs-footnotes.md about the layout (a layout that stops early inside a run of all-note pages, `standIn()`, `unchanged()` with a note that runs on) weren't seen in the browser tests, but no test aims at them.
+
 ### From M2 Calendar, slice 5d (import and export; 2026-12-21)
 
 - A calendar export isn't in the audit log. The log's export line (`record_export`) is for CRM records; a calendar's goes in when it takes other kinds.

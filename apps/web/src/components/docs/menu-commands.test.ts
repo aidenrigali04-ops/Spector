@@ -78,8 +78,10 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     saveFirmStyles: vi.fn(),
     notify: vi.fn(),
     openHeaderFooter: vi.fn(() => true),
-    leaveHeaderFooter: vi.fn(),
-    headerEditor: () => null,
+    leaveNested: vi.fn(),
+    nestedEditor: () => null,
+    nestedOnly: () => false,
+    openNote: vi.fn(() => false),
   } satisfies DocUi;
 }
 

@@ -21,6 +21,7 @@ import {
 } from "./commands";
 import { DocumentAttributes, keepTextOnSettings, setDocAttribute } from "./extensions/document";
 import {
+  changesOnlyHeaders,
   FROM_DOCUMENT,
   headersOf,
   placePageNumbersIn,
@@ -102,13 +103,14 @@ const textOf = (content: DocJSON | null) =>
 
 function uiWith(header: () => Editor | null) {
   return {
-    headerEditor: header,
+    nestedEditor: header,
+    nestedOnly: changesOnlyHeaders,
     openHeaderFooter: vi.fn(() => true),
-    leaveHeaderFooter: vi.fn(),
+    leaveNested: vi.fn(),
     clipboardRefused: vi.fn(),
     openLink: vi.fn(),
   } as unknown as DocUi &
-    Record<"openHeaderFooter" | "leaveHeaderFooter" | "clipboardRefused", ReturnType<typeof vi.fn>>;
+    Record<"openHeaderFooter" | "leaveNested" | "clipboardRefused", ReturnType<typeof vi.fn>>;
 }
 
 describe("the document's settings", () => {
@@ -246,7 +248,7 @@ describe("undo and redo in a header", () => {
     main.view.dispatch(main.state.tr.insertText("A sentence. ", 1));
     let editing: Editor | null = null;
     const ui = uiWith(() => editing);
-    ui.leaveHeaderFooter.mockImplementation(() => (editing = null));
+    ui.leaveNested.mockImplementation(() => (editing = null));
     const header = openHeader(main, "header", ui);
     editing = header;
     type(header, "Head");
@@ -260,22 +262,22 @@ describe("undo and redo in a header", () => {
       header: null,
       differentFirstPage: false,
     });
-    expect(ui.leaveHeaderFooter).not.toHaveBeenCalled();
+    expect(ui.leaveNested).not.toHaveBeenCalled();
     expect(scrolls).toEqual([false, false]);
 
     expect(runFromHeaderKeys("undo", main, ui)).toBe(true);
-    expect(ui.leaveHeaderFooter).toHaveBeenCalledTimes(1);
+    expect(ui.leaveNested).toHaveBeenCalledTimes(1);
     expect(main.state.doc.textContent).toBe("Body");
     expect(scrolls).toEqual([false, false, true]);
 
     // Redo, from a header opened again.
     editing = header;
     expect(runFromHeaderKeys("redo", main, ui)).toBe(true);
-    expect(ui.leaveHeaderFooter).toHaveBeenCalledTimes(2);
+    expect(ui.leaveNested).toHaveBeenCalledTimes(2);
     expect(main.state.doc.textContent).toBe("A sentence. Body");
     editing = header;
     expect(runFromHeaderKeys("redo", main, ui)).toBe(true);
-    expect(ui.leaveHeaderFooter).toHaveBeenCalledTimes(2);
+    expect(ui.leaveNested).toHaveBeenCalledTimes(2);
     expect(header.state.doc.textContent).toBe("Head");
   });
 });
