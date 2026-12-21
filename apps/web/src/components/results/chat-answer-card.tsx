@@ -6,6 +6,12 @@ import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
 import {
+  ABSENCE_UNCHECKED_COPY,
+  absenceVerdict,
+  absenceWithheldCopy,
+  isAbsenceClaim,
+  recordScopeLine,
+  type RecordScope,
   GENERAL_ANSWER_LABEL,
   GENERAL_STOPPED_COPY,
   isGeneralAnswer,
@@ -129,6 +135,7 @@ export function ChatAnswerCard({
   textUnchecked = false,
   interrupted = false,
   onOpenQuote,
+  recordScope = null,
 }: {
   answer: ChatAnswer;
   /** Each checked source's result, keyed `sourceKey(item, index)`; absent until its event arrives. */
@@ -141,6 +148,8 @@ export function ChatAnswerCard({
   interrupted?: boolean;
   /** Opens the Document tab at a quoted passage. Without it, the tab opens. */
   onOpenQuote?: (quote: string) => void;
+  /** Which of the matter's record pages the answer could quote (phase D, slice 5); null outside a matter with records. */
+  recordScope?: RecordScope | null;
 }) {
   if (isGeneralAnswer(answer)) {
     return (
@@ -150,6 +159,7 @@ export function ChatAnswerCard({
         mentions={mentions}
         textUnchecked={textUnchecked}
         interrupted={interrupted}
+        recordScope={recordScope}
       />
     );
   }
@@ -164,12 +174,25 @@ export function ChatAnswerCard({
     mentions.length > 0 || Object.values(sources).some((s) => s.citation !== null);
   // Streaming or being checked: the mark turns until `final` (an error sets it too) or the answer is cut off.
   const working = !final && !interrupted;
-  const mark = (field: AnswerField, index: number | null, text: string) =>
-    marked(
+  // A claim that something is absent from the records is held back unless a full review covers every page, and is
+  // never more than unchecked (phase D, slice 5).
+  const mark = (field: AnswerField, index: number | null, text: string): ReactNode => {
+    const absence = recordScope && isAbsenceClaim(text) ? absenceVerdict(recordScope) : null;
+    if (absence === "withheld" && recordScope) return <AbsenceWithheld scope={recordScope} />;
+    const body = marked(
       text,
       mentions.filter((m) => m.field === field && m.index === index),
       final,
     );
+    return absence === "unchecked" ? (
+      <>
+        {body}
+        <AbsenceUnchecked />
+      </>
+    ) : (
+      body
+    );
+  };
 
   return (
     <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
@@ -229,8 +252,9 @@ export function ChatAnswerCard({
         </div>
       ) : null}
 
-      {working || items.length > 0 || textUnchecked || caseChecked ? (
+      {working || items.length > 0 || textUnchecked || caseChecked || recordScope ? (
         <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-xs text-muted">
+          {recordScope ? <p data-testid="record-scope">{recordScopeLine(recordScope)}</p> : null}
           {working ? (
             <WorkingLine>
               {items.length > 0 ? `Checking ${plural(items.length, "source", "sources")}` : ANSWERING_COPY}
@@ -255,14 +279,17 @@ function GeneralAnswerText({
   mentions,
   textUnchecked,
   interrupted,
+  recordScope,
 }: {
   answer: GeneralAnswer;
   final: boolean;
   mentions: Mention[];
   textUnchecked: boolean;
   interrupted: boolean;
+  recordScope: RecordScope | null;
 }) {
   const citations = answer.citations.length;
+  const shown = recordScope ? withAbsenceHeld(answer.text, recordScope) : { text: answer.text, unchecked: false };
   const working = !final && !interrupted;
   return (
     <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
@@ -272,10 +299,11 @@ function GeneralAnswerText({
       </p>
       <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-md">
         {marked(
-          answer.text,
+          shown.text,
           mentions.filter((m) => m.field === "text"),
           final,
         )}
+        {shown.unchecked ? <AbsenceUnchecked /> : null}
         {/* While the text is still being written: a caret at its end (still under reduced motion). */}
         {working && answer.text ? <span aria-hidden data-testid="stream-caret" className="stream-caret" /> : null}
       </div>
@@ -289,8 +317,9 @@ function GeneralAnswerText({
           <span>{GENERAL_STOPPED_COPY}</span>
         </div>
       ) : null}
-      {!interrupted && (working || citations > 0 || textUnchecked) ? (
+      {!interrupted && (working || citations > 0 || textUnchecked || recordScope) ? (
         <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-xs text-muted">
+          {recordScope ? <p data-testid="record-scope">{recordScopeLine(recordScope)}</p> : null}
           {working ? (
             <WorkingLine>
               {citations > 0 ? `Checking ${plural(citations, "citation", "citations")}` : ANSWERING_COPY}
@@ -493,6 +522,40 @@ function SourceLine({
 }
 
 /** The text with each mentioned citation marked where it appears (its first unmarked occurrence). */
+function AbsenceWithheld({ scope }: { scope: RecordScope }) {
+  return (
+    <span data-testid="absence-withheld" className="text-muted italic">
+      {absenceWithheldCopy(scope)}
+    </span>
+  );
+}
+
+function AbsenceUnchecked() {
+  return (
+    <span data-testid="absence-unchecked" className="block pt-1 text-xs text-muted">
+      {ABSENCE_UNCHECKED_COPY}
+    </span>
+  );
+}
+
+/**
+ * A general answer's text with each sentence that claims something is absent from the records held back (replaced
+ * by the note), or, under a full review, kept and marked unchecked.
+ */
+export function withAbsenceHeld(text: string, scope: RecordScope): { text: string; unchecked: boolean } {
+  const verdict = absenceVerdict(scope);
+  let unchecked = false;
+  const out = text.replace(/[^.!?\n]+[.!?]*[ \t]*/g, (sentence) => {
+    if (!isAbsenceClaim(sentence)) return sentence;
+    if (verdict === "unchecked") {
+      unchecked = true;
+      return sentence;
+    }
+    return `[${absenceWithheldCopy(scope)}] `;
+  });
+  return { text: out, unchecked };
+}
+
 function marked(written: string, mentions: Mention[], final: boolean): ReactNode {
   // Plain lines: no bullet dashes, heading hashes or bold markers (see plainAnswerText).
   const text = plainAnswerText(written);

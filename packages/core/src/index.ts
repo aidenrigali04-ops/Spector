@@ -18,3 +18,4 @@ export * from "./export";
 export * from "./treatment";
 export * from "./firm";
 export * from "./calendar";
+export * from "./record-review";
