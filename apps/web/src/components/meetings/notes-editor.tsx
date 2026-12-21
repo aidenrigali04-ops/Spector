@@ -32,8 +32,6 @@ export function NotesEditor({
   const timer = useRef<number | undefined>(undefined);
   const dirty = useRef(false);
 
-  latest.current = { body, visibility };
-
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
     // One save at a time, in order: a later one waits for the first note id.
