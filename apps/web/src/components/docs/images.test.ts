@@ -3,7 +3,7 @@ import { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DOC_EXTENSIONS } from "./doc-body";
-import { selectedImage } from "./extensions/image";
+import { onlyPicture, selectedImage } from "./extensions/image";
 import { prepareImage, uploadImage, type PreparedImage } from "./image-upload";
 
 /*
@@ -59,6 +59,18 @@ describe("the image node", () => {
     expect(e.commands.setImageAlt("  Corporate\nseal ")).toBe(true);
     expect(imagesIn(e)[0]).toMatchObject({ alt: "Corporate seal" });
     expect(selectedImage(e.state)?.pos).toBe(pos);
+  });
+});
+
+describe("a pasted picture", () => {
+  it("is the file beside the HTML only when the HTML is just a picture", () => {
+    expect(onlyPicture("")).toBe(true);
+    expect(onlyPicture('<meta charset="utf-8"><img src="https://example.com/seal.png">')).toBe(true);
+    // Excel and Word put a picture of the range beside its HTML: the HTML is what was copied.
+    expect(onlyPicture("<table><tr><td></td></tr></table>")).toBe(false);
+    expect(onlyPicture("<p>Exhibit A</p><img src=x>")).toBe(false);
+    // One of our own images comes in through the HTML, and is made this document's.
+    expect(onlyPicture(`<img data-image-id="${ID}">`)).toBe(false);
   });
 });
 

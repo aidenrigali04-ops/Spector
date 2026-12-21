@@ -38,6 +38,7 @@ const dir = mkdtempSync(join(tmpdir(), "spector-docs-images-"));
 process.env.SPECTOR_DATA_DIR = dir;
 
 const actions = await import("@/app/(paper)/(app)/docs/image-actions");
+const docActions = await import("@/app/(paper)/(app)/docs/actions");
 const { GET: READ } = await import("@/app/api/docs/images/[id]/route");
 const STORAGE = await import("@/app/api/docs/images/storage/[...path]/route");
 const { localImageFile } = await import("./image-store");
@@ -248,5 +249,40 @@ describe("another document's images", () => {
     as("priya");
     expect(await actions.resolveImages(open, [hidden])).toEqual({ ids: { [hidden]: "missing" } });
     expect(await actions.resolveImages(open, ["nope"])).toEqual({ error: "invalid" });
+  });
+});
+
+describe("File > Make a copy", () => {
+  it("gives the copy its own images, file and all", async () => {
+    as("dana");
+    const image = await uploaded(other);
+    const content = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Seal: " },
+            { type: "image", attrs: { imageId: image, alt: "Seal", width: 1, height: 1 } },
+          ],
+        },
+      ],
+    };
+    await server("update public.documents set content = $2::jsonb where id = $1", [other, JSON.stringify(content)]);
+    as("sam");
+    const made = await docActions.copyDocument(other);
+    if (!("id" in made)) throw new Error(made.error);
+    const [copied] = await server<{ content: typeof content }>("select content from public.documents where id = $1", [
+      made.id,
+    ]);
+    const node = copied!.content.content[0]!.content[1] as { attrs: { imageId: string; alt: string } };
+    expect(node.attrs.alt).toBe("Seal");
+    expect(node.attrs.imageId).not.toBe(image);
+    const [row] = await server<{ document_id: string; copied_from: string; ready: boolean }>(
+      "select document_id, copied_from, ready_at is not null as ready from public.document_images where id = $1",
+      [node.attrs.imageId],
+    );
+    expect(row).toEqual({ document_id: made.id, copied_from: image, ready: true });
+    expect((await read(node.attrs.imageId)).status).toBe(302);
   });
 });

@@ -3,6 +3,7 @@ import {
   AUTH_STATE,
   CONTRACT,
   createTestDocument,
+  deleteDocuments,
   deleteDocumentsTitledLike,
   documentContent,
   expectAccessible,
@@ -117,8 +118,8 @@ test("Insert > Image puts the picked image at the caret, fitted to the text, ser
   await openDocument(page, id);
   await expect.poll(() => sizeOf(page)).toEqual({ width: 320, height: 160, loaded: true });
 
-  // Read through the matter's wall: Dana's link answers with a signed read; Priya, off the walled matter's team,
-  // gets nothing for it when the document is filed there.
+  // Read through the matter's wall: on the open matter, Dana's link and Priya's answer with a signed read; on the
+  // walled one, Priya, off its team, gets nothing.
   const url = `/api/docs/images/${stored!.imageId}`;
   expect((await page.request.get(url, { maxRedirects: 0 })).status()).toBe(302);
   const priyas = await browser.newContext({ storageState: AUTH_STATE.priya });
@@ -127,17 +128,14 @@ test("Insert > Image puts the picked image at the caret, fitted to the text, ser
     const walled = await createTestDocument({
       title: `${PREFIX} walled`,
       matterNumber: "2026-0003",
-      content: doc({
-        type: "paragraph",
-        content: [{ type: "image", attrs: { ...stored } } as TestDocContent],
-      }),
+      content: doc(para("Ridgeway's seal.")),
     });
     await openDocument(page, walled);
+    await upload(page);
     await expect.poll(() => sizeOf(page)).toMatchObject({ loaded: true });
-    const own = await idOf(page);
-    expect(own).not.toBe(stored!.imageId);
-    expect((await page.request.get(`/api/docs/images/${own}`, { maxRedirects: 0 })).status()).toBe(302);
-    expect((await priyas.request.get(`/api/docs/images/${own}`, { maxRedirects: 0 })).status()).toBe(404);
+    const hidden = await idOf(page);
+    expect((await page.request.get(`/api/docs/images/${hidden}`, { maxRedirects: 0 })).status()).toBe(302);
+    expect((await priyas.request.get(`/api/docs/images/${hidden}`, { maxRedirects: 0 })).status()).toBe(404);
   } finally {
     await priyas.close();
   }
@@ -218,6 +216,30 @@ test("⌘⌥Y gives it alt text, which the page reads out; the page passes axe w
   await expectAccessible(page);
 });
 
+test("File > Make a copy gives the copy its own images", async ({ page }) => {
+  const id = await createTestDocument({
+    title: `${PREFIX} original`,
+    matterNumber: CONTRACT.number,
+    content: doc(para("Original.")),
+  });
+  await openDocument(page, id);
+  await upload(page);
+  await expect.poll(() => sizeOf(page)).toMatchObject({ loaded: true });
+  const original = await idOf(page);
+  await saved(page);
+  await expect.poll(async () => (await savedImages(id)).length).toBe(1);
+  await menu(page, "File", "Make a copy");
+  await expect(page).not.toHaveURL(new RegExp(id));
+  await expect(body(page)).toBeVisible();
+  await expect.poll(() => sizeOf(page)).toEqual({ width: 320, height: 160, loaded: true });
+  const copy = await idOf(page);
+  expect(copy).toMatch(/^[0-9a-f-]{36}$/);
+  expect(copy).not.toBe(original);
+  // The copy is called "Copy of …", which the prefix doesn't catch.
+  const copyId = new URL(page.url()).pathname.split("/").pop()!;
+  await deleteDocuments([copyId]);
+});
+
 test("a picture pasted or dropped in uploads; one pasted from another document becomes this one's own", async ({
   page,
 }) => {
@@ -249,6 +271,18 @@ test("a picture pasted or dropped in uploads; one pasted from another document b
   await expect(images(page)).toHaveCount(1);
   await expect.poll(() => idOf(page)).not.toBe(sourceId);
   await expect.poll(() => sizeOf(page)).toEqual({ width: 320, height: 160, loaded: true });
+
+  // A table copied from Excel comes with a picture of it beside its HTML: it pastes as the table.
+  await body(page).evaluate((el, base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.setData("text/html", "<table><tr><td>Rent</td><td>4,200</td></tr></table>");
+    data.items.add(new File([bytes], "image.png", { type: "image/png" }));
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, RED_BASE64);
+  await expect(body(page).locator("table")).toContainText("Rent");
+  await expect(images(page)).toHaveCount(1);
+  await page.keyboard.press(`${MOD}+ArrowDown`);
 
   // A picture on the clipboard as a file (a screenshot), then one dropped from the desktop.
   await body(page).evaluate((el, base64) => {

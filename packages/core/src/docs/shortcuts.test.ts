@@ -263,7 +263,6 @@ describe("the shortcut table", () => {
       "text_color",
       "highlight_color",
       "link",
-      "insert_image",
       "align",
       "line_spacing",
       "list.checklist",

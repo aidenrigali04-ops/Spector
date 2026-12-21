@@ -6,7 +6,7 @@ import {
   imageWidthOf,
   MIN_IMAGE_WIDTH,
 } from "@spector/core/docs";
-import { Extension, Node, type Editor } from "@tiptap/core";
+import { Extension, Node } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
   NodeSelection,
@@ -27,8 +27,8 @@ import { IMAGE_MESSAGES, prepareImage, type ImageProblem, type PreparedImage } f
  * Format > Image > Size does the same from the keyboard (image-dialogs.tsx).
  *
  * ImageUploads, each editor's own: files pasted, dropped or picked under Insert > Image go up through the page's
- * host, a placeholder standing where each will go; images that came from another document (pasted from one, or
- * there since File > Make a copy) are made this document's own, or taken out when they can't be.
+ * host, a placeholder standing where each will go; images pasted from another document are made this document's
+ * own, or taken out when the person can't have them. (File > Make a copy copies the original's on the server.)
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -406,8 +406,8 @@ export interface ImageHost {
   /** Puts a checked image into this document: its id, or why not. */
   upload: (image: PreparedImage) => Promise<{ id: string } | { problem: ImageProblem }>;
   /**
-   * Images that may be another document's: for each id, this document's own id for it, "missing" to take it out,
-   * or "failed" to leave it be. Null when the call failed as a whole.
+   * Images pasted in that may be another document's (at most MAX_RESOLVE at a time): for each id, this document's
+   * own id for it, "missing" when the person can't have it, or "failed" to leave it be. Null when the call failed.
    */
   resolve: (ids: string[]) => Promise<Record<string, string> | null>;
   /** Says what went wrong, in the page's toast. */
@@ -416,9 +416,21 @@ export interface ImageHost {
 
 export const imageUploadsKey = new PluginKey<DecorationSet>("imageUploads");
 
-type UploadMeta = { add: { id: number; pos: number } } | { remove: number };
+/**
+ * A placeholder put in, or taken out; when an image took its place, the placeholders of files picked after it at
+ * that place move after the image, so several files keep the order they were picked in.
+ */
+type UploadMeta =
+  | { add: { id: number; pos: number } }
+  | { remove: number; after?: { ids: number[]; pos: number } };
+
+/** The most ids one resolve call asks about. */
+const MAX_RESOLVE = 200;
 
 let nextUpload = 1;
+
+const placeholderAt = (pos: number, uploadId: number) =>
+  Decoration.widget(pos, placeholder, { uploadId, side: -1 });
 
 function placeholder(): HTMLElement {
   const el = document.createElement("span");
@@ -464,12 +476,21 @@ function startUploads(view: EditorView, files: readonly File[], at: number, host
 }
 
 async function upload(view: EditorView, file: File, id: number, host: ImageHost): Promise<void> {
-  const done = (insert?: (tr: Transaction, pos: number) => void) => {
+  const done = (insert?: (tr: Transaction, pos: number) => number | null) => {
     if (view.isDestroyed) return;
     const pos = findUpload(view.state, id);
-    const tr = view.state.tr.setMeta(imageUploadsKey, { remove: id } satisfies UploadMeta);
-    if (pos !== null && insert) insert(tr, pos);
-    else tr.setMeta("addToHistory", false);
+    const tr = view.state.tr;
+    const placed = pos !== null && insert ? insert(tr, pos) : null;
+    if (placed === null) {
+      tr.setMeta("addToHistory", false);
+      tr.setMeta(imageUploadsKey, { remove: id } satisfies UploadMeta);
+    } else {
+      // Files picked after this one, waiting at the same place, go after its image.
+      const later = (imageUploadsKey.getState(view.state)?.find(pos!, pos!) ?? [])
+        .map((d) => (d.spec as { uploadId: number }).uploadId)
+        .filter((other) => other > id);
+      tr.setMeta(imageUploadsKey, { remove: id, after: { ids: later, pos: placed + 1 } } satisfies UploadMeta);
+    }
     view.dispatch(tr);
   };
   const prepared = await prepareImage(file);
@@ -487,19 +508,32 @@ async function upload(view: EditorView, file: File, id: number, host: ImageHost)
   done((tr, pos) => {
     const type = tr.doc.type.schema.nodes[IMAGE];
     const place = placeFor(view.state, pos);
-    if (!type || place === null) return;
+    if (!type || place === null) return null;
     const box = { width: roomAt(view, place), height: pageTextHeight(view) * 0.9 };
     const size = fitImage(prepared, box);
     const caretHere = tr.selection.empty && tr.selection.from === place;
     tr.insert(place, type.create({ imageId: sent.id, alt: "", ...size }));
     if (caretHere) tr.setSelection(TextSelection.create(tr.doc, place + 1));
+    return place;
   });
 }
 
 const imageFiles = (list: FileList | null | undefined): File[] =>
   Array.from(list ?? []).filter((f) => f.type.startsWith("image/") || f.type === "");
 
-/** Image ids in what a transaction put in (a paste, a drop). */
+/**
+ * Whether a paste's HTML is only a picture (a picture copied from a web page), so the file beside it is what was
+ * meant. Not when it holds text or a table (Excel and Word put a picture of a range beside its HTML), or one of our
+ * own images, which comes in through the HTML.
+ */
+export function onlyPicture(html: string): boolean {
+  if (!html.trim()) return true;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  if (doc.querySelector("img[data-image-id], table")) return false;
+  return (doc.body.textContent ?? "").trim() === "";
+}
+
+/** Image ids in what a transaction put in (a paste, a drop, an undo). */
 function idsPutIn(tr: Transaction): string[] {
   const ids = new Set<string>();
   tr.mapping.maps.forEach((map, i) => {
@@ -516,17 +550,16 @@ function idsPutIn(tr: Transaction): string[] {
   return [...ids];
 }
 
-/** Every image id in a document. */
-function idsIn(doc: ProseMirrorNode): string[] {
-  const ids = new Set<string>();
-  doc.descendants((node) => {
-    if (node.type.name === IMAGE && typeof node.attrs.imageId === "string") ids.add(node.attrs.imageId);
-  });
-  return [...ids];
-}
-
-/** Puts this document's own ids in place of others', and takes out the ones it can't have. Not an undo step. */
-function applyResolved(view: EditorView, ids: Record<string, string>, host: ImageHost): void {
+/**
+ * Puts this document's own ids in place of others', and, for a paste (`leaveOut`), takes out the ones the person
+ * can't have. Not an undo step.
+ */
+function applyResolved(
+  view: EditorView,
+  ids: Record<string, string>,
+  host: ImageHost,
+  leaveOut: boolean,
+): void {
   if (view.isDestroyed) return;
   const { tr } = view.state;
   let removed = 0;
@@ -539,6 +572,7 @@ function applyResolved(view: EditorView, ids: Record<string, string>, host: Imag
     const to = ids[String(node.attrs.imageId)];
     if (!to || to === "failed" || to === node.attrs.imageId) continue;
     if (to === "missing") {
+      if (!leaveOut) continue;
       tr.delete(pos, pos + node.nodeSize);
       removed++;
     } else if (UUID.test(to)) tr.setNodeMarkup(pos, undefined, { ...node.attrs, imageId: to });
@@ -574,26 +608,28 @@ export const ImageUploads = Extension.create<{ host: ImageHost | null }>({
 
   addProseMirrorPlugins() {
     const host = this.options.host;
-    const editor: Editor = this.editor;
     if (!host) return [];
     // Ids being made this document's own, so one paste's image is asked about once.
     const asking = new Set<string>();
     let view: EditorView | null = null;
 
-    const ask = (ids: string[]) => {
+    const ask = (ids: string[], leaveOut: boolean) => {
       const fresh = ids.filter((id) => UUID.test(id) && !asking.has(id));
       if (!fresh.length || !view) return;
-      for (const id of fresh) asking.add(id);
       const on = view;
-      void host
-        .resolve(fresh)
-        .then((resolved) => {
-          if (resolved) applyResolved(on, resolved, host);
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          for (const id of fresh) asking.delete(id);
-        });
+      for (let i = 0; i < fresh.length; i += MAX_RESOLVE) {
+        const batch = fresh.slice(i, i + MAX_RESOLVE);
+        for (const id of batch) asking.add(id);
+        void host
+          .resolve(batch)
+          .then((resolved) => {
+            if (resolved) applyResolved(on, resolved, host, leaveOut);
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            for (const id of batch) asking.delete(id);
+          });
+      }
     };
 
     return [
@@ -605,13 +641,17 @@ export const ImageUploads = Extension.create<{ host: ImageHost | null }>({
             let next = set.map(tr.mapping, tr.doc);
             const meta = tr.getMeta(imageUploadsKey) as UploadMeta | undefined;
             if (meta && "add" in meta) {
-              const widget = Decoration.widget(meta.add.pos, placeholder, {
-                uploadId: meta.add.id,
-                side: -1,
-              });
-              next = next.add(tr.doc, [widget]);
+              next = next.add(tr.doc, [placeholderAt(meta.add.pos, meta.add.id)]);
             } else if (meta && "remove" in meta) {
-              next = next.remove(next.find(undefined, undefined, (spec) => spec.uploadId === meta.remove));
+              const moving = new Set(meta.after?.ids ?? []);
+              next = next.remove(
+                next.find(undefined, undefined, (spec) => spec.uploadId === meta.remove || moving.has(spec.uploadId)),
+              );
+              if (meta.after && moving.size)
+                next = next.add(
+                  tr.doc,
+                  [...moving].sort((a, b) => a - b).map((id) => placeholderAt(meta.after!.pos, id)),
+                );
             }
             return next;
           },
@@ -621,7 +661,9 @@ export const ImageUploads = Extension.create<{ host: ImageHost | null }>({
           handlePaste(view, event) {
             const files = imageFiles(event.clipboardData?.files);
             if (!files.length || !view.editable) return false;
-            // A picture copied from a web page comes with its HTML as well: the file is the picture.
+            // A picture copied from a web page comes with its HTML as well: the file is the picture. Anything more in
+            // the HTML (a table from Excel or Word, with a picture of it beside) pastes as its HTML.
+            if (!onlyPicture(event.clipboardData?.getData("text/html") ?? "")) return false;
             event.preventDefault();
             return startUploads(view, files, view.state.selection.from, host);
           },
@@ -635,26 +677,20 @@ export const ImageUploads = Extension.create<{ host: ImageHost | null }>({
           },
         },
         appendTransaction(trs) {
-          // Pasted or dropped in: images that may be another document's.
-          const ids = trs
+          // Pasted or dropped in: images that may be another document's; one the person can't have is left out.
+          const pasted = trs
             .filter((tr) => tr.docChanged && ["paste", "drop"].includes(String(tr.getMeta("uiEvent"))))
             .flatMap(idsPutIn);
-          if (ids.length) queueMicrotask(() => ask(ids));
+          // Brought back by undo or redo: a pasted image's first id, from before it was made this document's.
+          // Made this document's again when it can be; never taken out.
+          const undone = trs.filter((tr) => tr.docChanged && tr.getMeta("history$")).flatMap(idsPutIn);
+          if (pasted.length) queueMicrotask(() => ask(pasted, true));
+          if (undone.length) queueMicrotask(() => ask(undone, false));
           return null;
         },
         view(editorView) {
           view = editorView;
-          // Once it can be edited (on opening, or when the lease comes): images there since File > Make a copy
-          // are made this document's own.
-          let checked = false;
-          const check = () => {
-            if (checked || !editor.isEditable) return;
-            checked = true;
-            queueMicrotask(() => ask(idsIn(editorView.state.doc)));
-          };
-          check();
           return {
-            update: check,
             destroy: () => {
               view = null;
             },

@@ -607,7 +607,7 @@ Built (2026-12-21): migration `20261224004240_document_images.sql`; nobody write
 
 Pasted images are handled in one call, `resolveImages`. It makes each image this document's own: an image already in this document keeps its id, and one from another document is copied, file and all. The editor runs it on paste and drop, and once a document can be edited, for images that came with File > Make a copy. An image the person can't read is taken out, with a toast.
 
-The Insert image button is on the toolbar beside Link. A new image fits the text's width and 90% of a page's height. A corner drag is one undo step, and Escape cancels it. Size takes a width in inches, and the height follows.
+A new image fits the text's width and 90% of a page's height. A corner drag is one undo step, and Escape cancels it. Size takes a width in inches, and the height follows.
 
 ---
 

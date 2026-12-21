@@ -114,7 +114,6 @@ const TABLE = [
   { id: "footnote", label: "Footnote", keys: k("⌘⌥F", "Ctrl+Alt+F"), group: "Common actions" },
   // Insert > Image, and Format > Image for the selected one.
   { id: "image", label: "Image", keys: null, group: "Common actions" },
-  { id: "insert_image", label: "Insert image", keys: null, group: "Common actions" },
   { id: "image.upload", label: "Upload from computer", keys: null, group: "Common actions" },
   { id: "image.alt_text", label: "Alt text", keys: k("⌘⌥Y", "Ctrl+Alt+Y"), group: "Common actions" },
   { id: "image.size", label: "Size", keys: null, group: "Common actions" },

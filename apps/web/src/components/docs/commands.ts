@@ -428,7 +428,7 @@ const table = (
   whyDisabled: (editor) => (inTable(editor) ? reason(editor) : NOT_IN_TABLE),
 });
 
-/** Insert > Image > Upload from computer, and the toolbar's Insert image: anywhere but code. */
+/** Insert > Image > Upload from computer: anywhere but code. */
 const insertImage: DocCommand = {
   run: (_editor, ui) => {
     ui.chooseImages();
@@ -893,7 +893,6 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   },
   "contents.page_numbers": contents("page_numbers"),
   "contents.links": contents("links"),
-  insert_image: insertImage,
   "image.upload": insertImage,
   "image.alt_text": imageCommand((_editor, ui) => {
     ui.openImageAlt();

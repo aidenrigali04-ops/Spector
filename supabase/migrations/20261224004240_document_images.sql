@@ -8,12 +8,13 @@
 -- 3. An image is read through its document's wall: a row shows to exactly those who can read its document.
 -- 4. Uploading takes three steps. document_image_add makes the row for the document being edited and gives its
 --    path, which the server signs an upload for. The browser puts the bytes there. The server then reads them
---    back, checks their size, hash and kind, and calls document_image_ready; until then the image isn't served.
---    Bytes that don't match are thrown away with document_image_discard.
+--    back, checks their size, hash and kind, and calls private.document_image_ready, which only the server may
+--    call; until then the image isn't served. Bytes that don't match are thrown away with document_image_discard.
 -- 5. An image pasted into another document is copied (document_image_copy): a new row for that document, and the
 --    server copies the file. Pasted back into its own document, it's the same image.
 -- 6. Nobody writes the table directly. Following main's Postgres 17 rule, members and anonymous callers may call
---    the functions, and each refuses inside on its first statements.
+--    the public functions, and each refuses inside on its first statements. Marking an image ready is the
+--    server's alone: a member calling it straight through the Data API would skip the check of the bytes.
 
 create table public.document_images (
   id uuid primary key default gen_random_uuid(),
@@ -98,23 +99,19 @@ begin
 end;
 $$;
 
--- Ends an upload or a copy: its bytes are checked, and the image is served from now on. Only by the one who
--- started it; true when this call made it ready.
-create or replace function public.document_image_ready(image uuid)
+-- Ends an upload or a copy, once the server has checked its bytes (or copied its file): the image is served from
+-- now on. The server calls it for `by`, the person who started it, after reading the row as them; true when this
+-- call made it ready.
+create or replace function private.document_image_ready(image uuid, by uuid)
 returns boolean language plpgsql security definer set search_path = '' as $$
 begin
-  if (select auth.uid()) is null then
-    raise exception 'not signed in' using errcode = '42501';
-  end if;
   update public.document_images i set ready_at = now()
-  where i.id = image and i.uploaded_by = (select auth.uid()) and i.ready_at is null
-    and exists (
-      select 1 from public.documents d
-      where d.id = i.document_id and private.can_see_linked(d.workspace_id, d.client_id, d.matter_id)
-    );
+  where i.id = image and i.uploaded_by = by and i.ready_at is null;
   return found;
 end;
 $$;
+revoke all on function private.document_image_ready(uuid, uuid) from public, anon, authenticated;
+grant execute on function private.document_image_ready(uuid, uuid) to service_role;
 
 -- Throws away an upload whose bytes didn't check out, or never came: only its starter's, only before it was
 -- ready. The path it had, for the server to remove the file; null when there was nothing to throw away.
@@ -167,11 +164,9 @@ end;
 $$;
 
 revoke all on function public.document_image_add(uuid, text, integer, text, integer, integer) from public, anon;
-revoke all on function public.document_image_ready(uuid) from public, anon;
 revoke all on function public.document_image_discard(uuid) from public, anon;
 revoke all on function public.document_image_copy(uuid, uuid) from public, anon;
 grant execute on function public.document_image_add(uuid, text, integer, text, integer, integer) to anon, authenticated, service_role;
-grant execute on function public.document_image_ready(uuid) to anon, authenticated, service_role;
 grant execute on function public.document_image_discard(uuid) to anon, authenticated, service_role;
 grant execute on function public.document_image_copy(uuid, uuid) to anon, authenticated, service_role;
 

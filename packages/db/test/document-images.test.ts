@@ -157,34 +157,24 @@ describe("document images", () => {
     expect(await asAnon(pg, (tx) => outcome(visible(tx, all)))).toBe("42501");
   });
 
-  it("is ready only when its starter says so, once", async () => {
-    await asUser(pg, sam, async (tx) => {
-      const started = await add(tx, open);
-      expect((await one<{ r: boolean }>("select public.document_image_ready($1) r", [started.id], tx)).r).toBe(true);
-      expect((await one<{ r: boolean }>("select public.document_image_ready($1) r", [started.id], tx)).r).toBe(false);
-    });
-    // Not someone else's upload, nor one already ready.
-    const others = await asUser(pg, dana, (tx) =>
-      one<{ r: boolean }>("select public.document_image_ready($1) r", [pending], tx),
-    );
-    expect(others.r).toBe(false);
-    expect(
-      (await asUser(pg, dana, (tx) => one<{ r: boolean }>("select public.document_image_ready($1) r", [openImage], tx))).r,
-    ).toBe(false);
-  });
-
-  it("is ready only while its starter can still read the document", async () => {
-    // Started by someone since walled off the document: as if the wall moved between the two steps.
+  it("is marked ready by the server alone, for its starter's unfinished upload, once", async () => {
     const started = (
       await one<{ id: string }>(
         `insert into public.document_images (workspace_id, document_id, content_type, bytes, sha256, width, height, uploaded_by)
          values ($1, $2, 'image/png', 10, $3, 1, 1, $4) returning id`,
-        [firm, secret, HASH, priya],
+        [firm, open, HASH, sam],
       )
     ).id;
-    expect(
-      (await asUser(pg, priya, (tx) => one<{ r: boolean }>("select public.document_image_ready($1) r", [started], tx))).r,
-    ).toBe(false);
+    const ready = (image: string, by: string) =>
+      one<{ r: boolean }>("select private.document_image_ready($1, $2) r", [image, by]).then((x) => x.r);
+    // Not its starter straight through the Data API, nor anyone signed out: the server checks the bytes first.
+    const sql = "select private.document_image_ready($1, $2)";
+    expect(await outcome(asUser(pg, sam, (tx) => tx.query(sql, [started, sam])))).toBe("42501");
+    expect(await asAnon(pg, (tx) => outcome(tx.query(sql, [started, sam])))).toBe("42501");
+    expect(await ready(started, dana)).toBe(false); // not hers
+    expect(await ready(started, sam)).toBe(true);
+    expect(await ready(started, sam)).toBe(false); // once
+    expect(await ready(openImage, dana)).toBe(false); // ready already
     await pg.query("delete from public.document_images where id = $1", [started]);
   });
 
@@ -269,7 +259,6 @@ describe("document images", () => {
     }
     const calls = [
       ["select * from public.document_image_add($1, 'image/png', 1, $2, 1, 1)", [open, HASH]],
-      ["select public.document_image_ready($1)", [pending]],
       ["select public.document_image_discard($1)", [pending]],
       ["select * from public.document_image_copy($1, $2)", [openImage, other]],
     ] as const;

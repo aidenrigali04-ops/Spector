@@ -678,4 +678,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Images taken out of a document stay stored. Undo can bring one back, so nothing deletes the row or the file. Nothing yet cleans up images no document uses any more, or uploads that were started but never finished.
 - An image sits in its line, with text around it (Google Docs' "In line"). Wrap text, Break text, Behind text and In front of text aren't there yet, nor crop, rotate or the image options pane.
 - Copied into another app (an email), an image's link points at Spector and doesn't show there.
+- There's no Insert image button on the toolbar. Insert > Image, paste and drop do it. At 1280px, one more button would push the list controls under More; it comes when the toolbar is laid out again (Comment, the mode menu).
+- An upload whose placeholder was deleted while it went up (the text around it cut) is dropped without a word.
 - On a hosted deployment, the upload goes straight to Supabase Storage from the browser. The bucket's own size and type limits apply there, and the server checks the bytes again before the image is served.

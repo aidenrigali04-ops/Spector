@@ -13,6 +13,7 @@ import {
   type PageSetup,
 } from "@spector/core/docs";
 import { z } from "zod";
+import { copyDocumentImages } from "@/server/docs/images";
 import { call, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
@@ -84,13 +85,19 @@ export async function moveDocument(
   return error ? docError(error, "move a document") : { ok: true };
 }
 
-/** Makes a copy, "Copy of …", filed where the document is, owned by whoever copied it. */
+/**
+ * Makes a copy, "Copy of …", filed where the document is, owned by whoever copied it; its images are copies of the
+ * original's, the copy's own.
+ */
 export async function copyDocument(id: string): Promise<{ id: string } | { error: DocError }> {
   if (!Id.safeParse(id).success) return { error: "invalid" };
-  const { data, error } = await tryAsViewer((q) =>
-    call<string>(q, "public.document_copy(doc => $1)", [id]),
-  );
-  return error ? docError(error, "copy a document") : { id: data };
+  const { data, error } = await tryAsViewer(async (q, viewer) => ({
+    id: await call<string>(q, "public.document_copy(doc => $1)", [id]),
+    userId: viewer.id,
+  }));
+  if (error) return docError(error, "copy a document");
+  await copyDocumentImages({ userId: data.userId }, data.id);
+  return { id: data.id };
 }
 
 /** Puts a document in the trash, where it can be restored for 30 days. */

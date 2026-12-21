@@ -8,6 +8,7 @@ import {
   type ImageType,
 } from "@spector/core/docs";
 import { z } from "zod";
+import { firmDbFromEnv } from "@/lib/db";
 import type { Member } from "@/lib/member";
 import { row, rows, tryAsMember, type DbError } from "@/server/sql";
 import { imageStore, isImagePath, type ImageStore } from "./image-store";
@@ -16,8 +17,9 @@ import { imageStore, isImagePath, type ImageStore } from "./image-store";
  * Images in documents (Task 19), as the signed-in person; the database decides who may, behind the matter walls
  * (supabase/migrations/20261224004240_document_images.sql). An upload takes three steps: start (the row, and a
  * signed URL the browser PUTs the bytes to), the PUT, and finish (the server reads the bytes back and checks
- * their size, hash and kind before the image is served). An image that came from another document (pasted, or
- * there since File > Make a copy) is copied, file and all, so each document's images go with it.
+ * their size, hash and kind before the image is served; only the server marks an image ready). An image pasted
+ * from another document is copied, file and all, and File > Make a copy copies the original's, so each document's
+ * images go with it.
  */
 
 export type ImageError = "missing" | "invalid" | "failed";
@@ -40,6 +42,24 @@ function imageError(error: DbError, what: string): { error: ImageError } {
   if (["23514", "23503", "23502", "22P02", "42501"].includes(error.code ?? "")) return { error: "invalid" };
   console.error(`[spector] Could not ${what}`, error);
   return { error: "failed" };
+}
+
+/**
+ * Marks an image ready once its bytes were checked (or its file copied), as the server: the database lets nobody
+ * else, so no member can skip the check. Only the image `member` started, still unfinished.
+ */
+async function markReady(member: Pick<Member, "userId">, id: string): Promise<boolean | "failed"> {
+  try {
+    const db = await firmDbFromEnv();
+    if (!db) throw new Error("There is no firm database.");
+    const r = await db.asServer((q) =>
+      q.query<{ ready: boolean }>("select private.document_image_ready($1, $2) as ready", [id, member.userId]),
+    );
+    return r.rows[0]?.ready === true;
+  } catch (err) {
+    console.error("[spector] Could not mark an image ready", err);
+    return "failed";
+  }
 }
 
 function storeOrFail(): ImageStore | null {
@@ -95,7 +115,7 @@ const readRow = (member: Member, id: string) =>
   );
 
 /** Throws an unfinished upload away, row and file. Quiet: there's nothing more to do when it fails. */
-async function discard(member: Member, id: string, store: ImageStore): Promise<void> {
+async function discard(member: Pick<Member, "userId">, id: string, store: ImageStore): Promise<void> {
   const { data, error } = await tryAsMember(member.userId, (q) =>
     row<{ path: string | null }>(q, "select public.document_image_discard($1) as path", [id]),
   );
@@ -130,21 +150,18 @@ export async function finishImageUpload(
     await discard(member, id.data, store);
     return { error: "invalid" };
   }
-  const ready = await tryAsMember(member.userId, (q) =>
-    row<{ ready: boolean }>(q, "select public.document_image_ready($1) as ready", [id.data]),
-  );
-  if (ready.error) return imageError(ready.error, "finish an image upload");
-  return ready.data?.ready ? { ok: true } : { error: "missing" };
+  const ready = await markReady(member, id.data);
+  if (ready === "failed") return { error: "failed" };
+  return ready ? { ok: true } : { error: "missing" };
 }
 
 /** The most images one call resolves: more than any one paste holds. */
 export const MAX_RESOLVE = 200;
 
 /**
- * Images found in document `docId` that may be another document's: pasted from one, or there since File > Make a
- * copy. For each id, the id of this document's own image for it: the same id when it already is one, else a copy
- * made now, file and all. "missing" when the person can't read it, or it's another firm's (the editor takes it
- * out); "failed" when copying it failed (the editor leaves it, to try again later).
+ * Images pasted into document `docId` that may be another document's. For each id, the id of this document's own
+ * image for it: the same id when it already is one, else a copy made now, file and all. "missing" when the person
+ * can't read it, or it's another firm's (the editor takes a pasted one out); "failed" when copying it failed.
  */
 export async function resolveImages(
   member: Member,
@@ -180,7 +197,7 @@ export async function resolveImages(
 }
 
 async function copyOne(
-  member: Member,
+  member: Pick<Member, "userId">,
   imageId: string,
   docId: string,
   store: ImageStore,
@@ -202,11 +219,9 @@ async function copyOne(
     await discard(member, data.id, store);
     return { error: "failed" };
   }
-  const ready = await tryAsMember(member.userId, (q) =>
-    row<{ ready: boolean }>(q, "select public.document_image_ready($1) as ready", [data.id]),
-  );
-  if (ready.error) return imageError(ready.error, "finish an image copy");
-  return ready.data?.ready ? { id: data.id } : { error: "missing" };
+  const ready = await markReady(member, data.id);
+  if (ready === "failed") return { error: "failed" };
+  return ready ? { id: data.id } : { error: "missing" };
 }
 
 /** Where the page reads an image from, for a short while: null when there's no such image for this person, or it isn't ready. */
@@ -226,5 +241,64 @@ export async function imageReadUrl(
   } catch (err) {
     console.error("[spector] Could not sign an image read", err);
     return { error: "failed" };
+  }
+}
+
+interface DocNode {
+  type?: string;
+  attrs?: Record<string, unknown>;
+  content?: DocNode[];
+}
+
+function imageIdsIn(node: DocNode, into = new Set<string>()): Set<string> {
+  if (node.type === "image" && typeof node.attrs?.imageId === "string") into.add(node.attrs.imageId);
+  for (const child of node.content ?? []) imageIdsIn(child, into);
+  return into;
+}
+
+function withImageIds(node: DocNode, ids: Record<string, string>): DocNode {
+  const id = node.type === "image" ? node.attrs?.imageId : undefined;
+  const to = typeof id === "string" ? ids[id] : undefined;
+  return {
+    ...node,
+    ...(to && Id.safeParse(to).success && to !== id ? { attrs: { ...node.attrs, imageId: to } } : {}),
+    ...(node.content ? { content: node.content.map((c) => withImageIds(c, ids)) } : {}),
+  };
+}
+
+/**
+ * File > Make a copy, after the database copied the text: the original's images become the copy's own, file and
+ * all, as the person who copied it (who could read the original). An image that can't be copied keeps its id, and
+ * shows to those who can read the original. Quiet: the copy is made either way.
+ */
+export async function copyDocumentImages(member: Pick<Member, "userId">, docId: string): Promise<void> {
+  const read = await tryAsMember(member.userId, (q) =>
+    row<{ content: DocNode }>(q, "select content from public.documents where id = $1", [docId]),
+  );
+  if (read.error || !read.data) return;
+  const content = read.data.content;
+  const found = [...imageIdsIn(content)];
+  if (found.length === 0) return;
+  const store = storeOrFail();
+  if (!store) return;
+  const ids: Record<string, string> = {};
+  for (const id of found) {
+    if (!Id.safeParse(id).success) continue;
+    const copied = await copyOne(member, id, docId, store);
+    if ("id" in copied) ids[id] = copied.id;
+  }
+  if (Object.keys(ids).length === 0) return;
+  try {
+    const db = await firmDbFromEnv();
+    if (!db) return;
+    // The copy was made a moment ago and isn't open anywhere yet: its text is put back with the copies' ids.
+    await db.asServer((q) =>
+      q.query("update public.documents set content = $2::jsonb where id = $1", [
+        docId,
+        JSON.stringify(withImageIds(content, ids)),
+      ]),
+    );
+  } catch (err) {
+    console.error("[spector] Could not give a copied document its own images", err);
   }
 }
