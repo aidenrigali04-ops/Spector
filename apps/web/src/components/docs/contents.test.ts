@@ -71,7 +71,7 @@ describe("the table of contents' entries", () => {
   it("are drawn indented by level, and follow a new heading and a renamed one a frame later", async () => {
     const e = open(withContents("page_numbers", heading(1, "Definitions"), para("Text")));
     expect(entries(e)).toEqual(["Definitions"]);
-    expect(contents(e).querySelector("[data-toc-entry]")!.dataset.level).toBe("1");
+    expect(contents(e).querySelector<HTMLElement>("[data-toc-entry]")!.dataset.level).toBe("1");
     // Renamed: "Definitions" to "Definitions and terms".
     const at = e.state.doc.child(1).nodeSize + e.state.doc.child(0).nodeSize - 1;
     e.view.dispatch(e.state.tr.insertText(" and terms", at));

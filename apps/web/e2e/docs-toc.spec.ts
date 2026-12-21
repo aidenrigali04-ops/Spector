@@ -55,8 +55,9 @@ const saved = (page: Page) =>
 
 /** A click beside the first entry's link: the table of contents is selected. */
 async function selectContents(page: Page) {
-  const box = (await toc(page).locator("[data-toc-line]").first().boundingBox())!;
-  await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
+  const line = toc(page).locator("[data-toc-line]").first();
+  const box = (await line.boundingBox())!;
+  await line.click({ position: { x: box.width - 3, y: box.height / 2 } });
   await expect(toc(page)).toHaveClass(/ProseMirror-selectednode/);
 }
 
@@ -238,7 +239,7 @@ test.describe("the table of contents, as Dana Okafor", () => {
   test("Pageless shows no page numbers", async ({ page }) => {
     const id = await make("pageless", doc([contents("page_numbers"), heading(1, "Definitions")]));
     await openDocument(page, id);
-    await expect(toc(page).locator("[data-toc-page]")).toHaveText(["1"]);
+    await expect.poll(() => shownPages(page)).toEqual([1]);
     await page.evaluate(() =>
       window.dispatchEvent(new CustomEvent("spector:docs-command", { detail: { id: "page_setup" } })),
     );

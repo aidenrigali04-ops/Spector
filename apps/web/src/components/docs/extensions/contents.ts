@@ -157,6 +157,7 @@ class ContentsView implements NodeView {
     this.list = element("div", { role: "list" });
     this.empty = element("p", { "data-toc-empty": "" }, "Headings you add will show here.");
     this.dom.append(this.list, this.empty);
+    this.dom.addEventListener("mousedown", this.onPress);
     this.dom.addEventListener("click", this.onClick);
     this.dom.addEventListener("keydown", this.onKey);
     this.gaps = entryGapsOf(decorations);
@@ -171,6 +172,8 @@ class ContentsView implements NodeView {
     const style = contentsStyleOf(this.node.attrs.style);
     const numbers = style === "page_numbers";
     this.dom.dataset.toc = style;
+    // Styled by this, not by the style's name: Tailwind reads `_` in a selector as a space.
+    this.dom.toggleAttribute("data-toc-numbers", numbers);
     entries.forEach((entry, i) => {
       const key = rowKey(entry, numbers);
       let row = this.rows[i];
@@ -229,6 +232,18 @@ class ContentsView implements NodeView {
     const entry = contentsOf(this.view.state)[index];
     if (entry) jumpTo(this.view, entry.pos);
   }
+
+  /** A press beside the entries' links selects the table of contents, as a click on a page break does. */
+  private readonly onPress = (event: MouseEvent) => {
+    if (event.button !== 0) return;
+    if ((event.target as Element | null)?.closest?.("[data-toc-link]")) return;
+    event.preventDefault();
+    const pos = this.getPos();
+    if (pos === undefined || this.view.isDestroyed) return;
+    const { state } = this.view;
+    this.view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, pos)));
+    this.view.focus();
+  };
 
   private readonly onClick = (event: MouseEvent) => {
     const link = (event.target as Element | null)?.closest?.<HTMLElement>("[data-toc-link]");
@@ -289,11 +304,12 @@ class ContentsView implements NodeView {
     return true;
   }
 
-  /** Its entries' own events: a click on one, and keys while one has the keyboard. */
+  /** Its own events: presses and clicks in it, and keys while an entry has the keyboard. */
   stopEvent(event: Event): boolean {
     const target = event.target as Element | null;
     if (!target?.closest) return false;
     if (event.type.startsWith("key")) return target !== this.dom && this.dom.contains(target);
+    if (event.type === "mousedown" || event.type === "click") return true;
     return Boolean(target.closest("[data-toc-link]"));
   }
 
@@ -303,6 +319,7 @@ class ContentsView implements NodeView {
 
   destroy(): void {
     drawn.get(this.view)?.delete(this);
+    this.dom.removeEventListener("mousedown", this.onPress);
     this.dom.removeEventListener("click", this.onClick);
     this.dom.removeEventListener("keydown", this.onKey);
   }
@@ -324,10 +341,13 @@ function fill(row: HTMLElement, entry: ContentsEntry, index: number, numbers: bo
   );
   const line = element("div", { "data-toc-line": "" }, link);
   if (numbers) {
+    // No leader to nowhere: in Pageless, or before the layout reaches the heading, there's no page to lead to.
     const page = element("span", { "data-toc-page": "" });
-    if (entry.page !== undefined)
+    if (entry.page !== undefined) {
       page.append(element("span", { class: "sr-only" }, ", page "), String(entry.page));
-    line.append(element("span", { "data-toc-leader": "", "aria-hidden": "true" }), page);
+      line.append(element("span", { "data-toc-leader": "", "aria-hidden": "true" }));
+    }
+    line.append(page);
   }
   const gap = row.firstElementChild?.hasAttribute(GAP) ? row.firstElementChild : null;
   row.replaceChildren(...(gap ? [gap] : []), line);
