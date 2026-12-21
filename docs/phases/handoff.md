@@ -18,7 +18,7 @@ Everything pushed to `main` is live within minutes. On December 15 the newest mi
 | **Docs** (Google Docs) | **Unfinished code is live.** PRs #109 and #110 merged on December 15 before they were ready. Fix this first. | [m4-docs.md](m4-docs.md), [m4-docs-footnotes.md](m4-docs-footnotes.md) |
 | **Calendar** (Google Calendar) | Live through search and print (PR #108). Small fixes, then Slices 5c, 5d and 6 are left. | [m2-calendar.md](m2-calendar.md) |
 | **Chat composer** | Tabs, quick actions and an Integrations screen are live (PR #111). The integrations themselves aren't started. | The PR's description |
-| **Clients and matters** (HubSpot) | Live. Slice 6 (AI) and two checks by hand are left. | [m1-clients-and-matters.md](m1-clients-and-matters.md) |
+| **Clients and matters** (HubSpot) | Live, and the checks by hand are done. Slice 8 (status and follow-through) is planned. Slice 6 (AI) is left. | [m1-clients-and-matters.md](m1-clients-and-matters.md) |
 | **Firm setup** (Phase 1) | Slices 1 to 3 are live. Slices 4 (shares and access requests) and 5 (documents and search) aren't started. | [phase-1-firm-setup.md](phase-1-firm-setup.md) |
 | **Messages** (Slack), **Invoicing** (Stripe) | Plans only, no code. Ask the owner who is building them before you start. | [m3-messages.md](m3-messages.md), [m5-invoicing.md](m5-invoicing.md) |
 | **Case Review** | A proposal, waiting for the owner's approval. | [cr-case-review.md](cr-case-review.md) |

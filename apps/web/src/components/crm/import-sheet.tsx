@@ -240,7 +240,8 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
               void read(e.dataTransfer.files[0]);
             }}
             className={clsx(
-              "flex cursor-pointer flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-10 text-center transition-colors",
+              // The input is visually hidden, so the box shows where keyboard focus is.
+              "flex cursor-pointer flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-10 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-cta",
               dragging ? "border-cta bg-cta-soft/60" : "border-line-strong hover:bg-surface/60",
             )}
           >

@@ -1305,9 +1305,9 @@ HubSpot's data quality tools, for a firm's clients and people: what's badly writ
 - [x] Importing a 200-row CSV flags the 2 duplicates, creates the rest, and shows the run in import history.
 - [x] From the index, Acme Corp is previewed, a call is logged from rough notes and a task is created, without leaving the list. (The notes are logged as typed: turning rough notes into a clean note is Slice 6's Log from notes, which needs the live model.)
 - [x] Dragging a matter to Open is refused, with the reason, until its engagement is signed and its conflicts search is marked clear.
-- [x] Someone from another firm sees nothing. (After Phase 1, a walled colleague sees nothing of the walled matter.)
+- [x] Someone from another firm sees nothing, and a colleague off a walled matter's team sees nothing of it (Phase 1's walls, checked by hand and by a browser test).
 - [ ] A side-by-side review against HubSpot's index, record and board finds nothing missing from the Small list.
-- [ ] axe reports no violations, and every flow above works by keyboard alone. (axe passes on every screen the tests visit. The keyboard opens the preview and the matter's record and moves the card to Open; the rest of each flow is still clicked.)
+- [x] axe reports no violations, and every flow above works by keyboard alone. (The browser tests run each flow by Tab, Enter, Space, arrows and typing. The drag stays a drag; its keyboard half, Move to Open, is refused the same way.)
 
 ### The acceptance list as browser tests (Slice 7, fourth pull request; Task 48)
 
@@ -1319,7 +1319,7 @@ HubSpot's data quality tools, for a firm's clients and people: what's badly writ
 - **What the tests found and this pull request fixes:**
   - A loading button had no name: its label was `invisible` (visibility: hidden), which takes it out of the accessibility tree. It's see-through now (`opacity-0`), so a screen reader still hears "Review" while the dry run checks the file.
   - Review said a duplicate row was "Already in Spector" without saying which record. It names it now ("Already in Spector: Acme Corp"), read as the importer may see it, so a walled record stays unnamed. Import history already did.
-- **Not automated:** the side-by-side review against HubSpot is a person's job; the walled colleague waits for Phase 1; and a keyboard-only pass over every flow is still to do, as the list says.
+- **Not automated:** the side-by-side review against HubSpot is a person's job.
 
 ## Slice 7, first pull request: notifications (Tasks 40 to 43)
 
@@ -1420,3 +1420,19 @@ A lawyer between hearings opens Clients on a phone: a list they can search, with
 - server: `customOrderSql(q, viewer, object, sort)` gives each live custom key in the sort its order expression, by type. Clients, people and matters order by it.
 - custom-index: a live custom column's header sorts (`first: desc` for number, money and date).
 - **Tests:** core, a custom sort token kept by its shape, a bad one dropped, two keys at most. Server on PGlite, sorted by each type with empty values last, plus a choice in option order, a person by name, and an archived property's sort dropped. jsdom, a custom header sorts and Shift-click adds it second.
+
+## Slice 7, fifth pull request: the checks by hand, keyboard only, and the wall (Task 49)
+
+The two checks the acceptance list left open, done by hand as Dana, Sam and Priya on Marrow & Lisle, then kept as browser tests at Hale & Ortiz. Slice 6's AI lines stay out.
+
+### What the checks found
+
+- **The wall holds everywhere.** As Priya, nothing of the Ridgeway acquisition shows on any Clients or Matters page, search, preview, timeline, history, export (the whole list or picked rows), Docs' matter picker or notification. Its record and its client's record read "not found", like a missing one. Ridgeway Holdings has no other matter, so Priya can't see the client either. Dana and Sam see it, and only Dana sees the team-only Bellhaven lease renewal (she's on its team). Nothing to fix.
+- **Every flow works by keyboard alone.** One fix: the import sheet's file input is visually hidden in its drop box, so Tab reached it with nothing to show where focus was. The box now shows the focus ring while the input has keyboard focus.
+- Two things that looked like bugs and aren't: ArrowDown on a dropdown's last option stays there (ArrowUp goes back), and Space on a focused radio checks it.
+
+### Task 49: The acceptance list by keyboard, and the wall
+
+- `e2e/acceptance-support.ts`: `tabTo(page, target)` presses Tab until the target has focus; `arrowTo(page, target)` presses arrows in an open menu, list or radio group, turning back at the end of the list.
+- `e2e/acceptance-list.spec.ts`: each flow runs by keyboard. Saving and sharing a view, the preview, Log call and Create task, the board's Move (refused, then allowed), the record's Mark cleared and Engagement, and the import with its dry run, file chooser and undo. A new test: Rachel walls Smith v. Jones from its file page by keyboard, and Marcus, off its team, finds nothing of it on the matter, the list, the board or Smith Dental's record. The test opens it to the firm again for the tests after it.
+- The tests get 3 minutes each, because tabbing takes longer than clicking.
