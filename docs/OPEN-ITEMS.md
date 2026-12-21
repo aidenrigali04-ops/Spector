@@ -633,3 +633,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Court holidays aren't counted. The card says so, and the attorney checks them. The rules engine (Phase 6) counts them.
 - A confirmation is bound to the trigger, its source, the jurisdiction, the rule, the count and the due day. A change to anything else (title, notes, responsible attorney) keeps the confirmation.
 - The disagreement notice adds `deadline_review` to the notifications checks by reading each check's current list. A later migration that restates one of those lists by hand must include it.
+
+### From Docs, the table of contents (M4, 2026-12-21)
+
+- Printed, a table of contents shows the screen's page numbers. The browser makes its own pages when printing, so they can differ until Slice 7's print and PDF lay the pages out the same way.
+- It goes only in the body's own text, not in a table, a list or a quote (Google Docs allows a table cell).
+- It lists Heading 1 to 3, as the outline does, without the Title. Docs has no Heading 4 to 6.
+- Copied into another app, it's an empty block: its entries are drawn from the document it's in, never stored.
