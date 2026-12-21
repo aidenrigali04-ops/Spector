@@ -4,7 +4,7 @@ import { ACQUISITION, addRecords, AUTH_STATE, deleteReviewTables, expectAccessib
 /*
  * Review tables, filled in by hand (phase 5, slice 1), on local mode's seeded firm. Dana makes a table on the
  * walled Ridgeway acquisition review (2026-0003), adds two questions and two of its records, answers four cells
- * and reloads: the answers are still there. Priya, outside the wall, finds the table missing.
+ * and reloads: the answers are still there. Priya, outside the wall, sees what a missing table shows.
  */
 
 const PREFIX = "RT spec:";
@@ -116,8 +116,15 @@ test.describe("a review table filled in by hand", () => {
       await page.goto("/review-tables");
       await expectHydrated(page.getByRole("button", { name: "New table" }));
       await expect(page.getByRole("link", { name: TABLE })).toHaveCount(0);
-      const res = await page.goto(tableUrl);
-      expect(res?.status()).toBe(404);
+      // The page streams, so the status is set before the wall is read: what it shows is compared instead.
+      const shown = async (path: string) => {
+        await page.goto(path);
+        await expect(page.getByText("This page doesn't exist.")).toBeVisible();
+        return page.getByRole("main").innerText();
+      };
+      const behindWall = await shown(tableUrl);
+      expect(behindWall).not.toContain(TABLE);
+      expect(behindWall).toBe(await shown("/review-tables/00000000-0000-4000-8000-000000000000"));
     });
   });
 });

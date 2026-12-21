@@ -50,7 +50,7 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
     <div className="flex w-full flex-col gap-4 px-4 py-6 md:px-6">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="mr-auto text-sm text-muted">
-          <Link href={`/matters/${table.matterId}`} className={`rounded-sm text-ink-2 hover:underline ${FOCUS_RING}`}>
+          <Link href={`/matters/${table.matterId}`} className={`rounded-sm text-ink-2 underline underline-offset-2 ${FOCUS_RING}`}>
             {table.matterLabel}
           </Link>
           {` · ${table.documents.length} ${table.documents.length === 1 ? "document" : "documents"} · ${table.questions.length} ${
@@ -175,7 +175,9 @@ function CellView({
   const by = cell ? `Answered by ${cell.answeredByName}, ${formatMoment(cell.answeredAt, timeZone)}` : null;
   const content = (
     <>
-      <span className={cn("block whitespace-pre-wrap break-words", !shown && "text-faint")}>{shown ?? (readOnly ? "No answer" : "Add answer")}</span>
+      {/* Where the cell is, for a screen reader; the name then reads on with what's shown. */}
+      <span className="sr-only">{`${question.question}, ${document.name}: `}</span>
+      <span className={cn("block whitespace-pre-wrap break-words", !shown && "text-muted")}>{shown ?? (readOnly ? "No answer" : "Add answer")}</span>
       {by ? <span className="mt-0.5 block text-xs text-muted">{by}</span> : null}
     </>
   );
@@ -185,7 +187,6 @@ function CellView({
       type="button"
       data-cell={cellId}
       onClick={onEdit}
-      aria-label={`${question.question}, ${document.name}: ${shown ?? "no answer"}. Edit`}
       className={`block min-h-14 w-full px-3 py-2 text-left hover:bg-surface/70 ${FOCUS_RING} focus-visible:relative`}
     >
       {content}

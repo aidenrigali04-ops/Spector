@@ -21,7 +21,7 @@ let recordA: string;
 let recordB: string;
 let leaseRecord: string;
 let tableId: string;
-const cols: Record<string, string> = {};
+const cols = { text: "", yesNo: "", date: "", number: "", choice: "" };
 let rowA: string;
 
 /** Runs as `who` and commits (asUser rolls back: it is for reads and refusals). */
