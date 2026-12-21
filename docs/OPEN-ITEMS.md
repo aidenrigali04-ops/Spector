@@ -604,3 +604,11 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - No firm-wide view of packages waiting for my approval: the outbox is per matter, linked from the matter record's header.
   - No Playwright spec for the outbox flow. The DB test and the web server test cover it end to end below the page.
   - A pending request can only be taken back by editing the package (which voids it). Agreements' withdraw (which restores the prior decision) wasn't carried over.
+
+### From O Firm operations, slice 6 (conflicts when parties change; 2026-12-20)
+
+- The board's conflicts badge doesn't show a hold: a held matter is still Cleared, and the badge only shows before clearing. Showing it means recreating `matter_index` with `conflicts_on_hold`. The record's Conflicts card shows the hold, and moving a held matter to Open lists conflicts as its blocker.
+- Aliases feed the recheck's comparison only. `conflict_search` still matches names alone; aliases join it with the conflicts engine (Phase 3).
+- Adding an alias to a party already on a cleared matter doesn't ask the reviewer. Only a party joining the search does.
+- Aliases are edited from a party's menu on the matter. The person and client records don't have an alias editor yet.
+- The reviewer's notice goes out whatever the member's notification settings are. It has no switch of its own.

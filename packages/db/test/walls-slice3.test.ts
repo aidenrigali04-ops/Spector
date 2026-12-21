@@ -129,7 +129,7 @@ async function readable(tx: TestTx): Promise<string> {
 }
 
 describe("a party behind another matter's wall", () => {
-  it("stays out of the audit line for the search it reopens", async () => {
+  it("stays out of the audit line for the hold it puts on a cleared matter", async () => {
     const got = await asUser(db, TEAM, async (tx) => {
       // Someone on both teams adds the walled matter's client as the adverse party on the open matter.
       const added = await one<{ a: { added: boolean } }>("select public.add_matter_party($1, 'adverse_party', null, $2, null) as a", [harbor, quiet], tx);
@@ -141,7 +141,7 @@ describe("a party behind another matter's wall", () => {
         await as(tx, user);
         seen[who] = (
           await tx.query<{ line: string }>(
-            "select summary || ' ' || detail::text as line from public.audit_events where matter_id = $1 and action = 'matter.conflicts_reopened'",
+            "select summary || ' ' || detail::text as line from public.audit_events where matter_id = $1 and action = 'matter.conflicts_held'",
             [harbor],
           )
         ).rows.map((r) => r.line);
@@ -149,7 +149,7 @@ describe("a party behind another matter's wall", () => {
       return { added: added.a, seen };
     });
     expect(got.added).toMatchObject({ added: true });
-    // They see that the search was sent back, and not who joined it.
+    // They see that conflicts are held for the reviewer, and not who joined.
     for (const lines of Object.values(got.seen)) {
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain("a party was added as adverse party");
@@ -165,7 +165,6 @@ describe("a party behind another matter's wall", () => {
       await as(tx, OTHER);
       const partial = (await one<{ a: unknown }>("select public.check_matter_conflicts($1) as a", [harbor], tx)).a;
       const afterPartial = await searchOf(tx);
-      const clearing = (await refused(tx, () => clearHarbor(tx))).code;
       // Someone who can see every party runs it: now it covers them, and they clear it.
       await as(tx, TEAM);
       const full = (await one<{ a: Record<string, unknown> }>("select public.check_matter_conflicts($1) as a", [harbor], tx)).a;
@@ -175,12 +174,12 @@ describe("a party behind another matter's wall", () => {
       // A second search from outside the wall doesn't undo it.
       await as(tx, OTHER);
       const again = (await one<{ a: unknown }>("select public.check_matter_conflicts($1) as a", [harbor], tx)).a;
-      return { reopened, partial, afterPartial, clearing, full, afterFull, cleared, afterClear, again, afterAgain: await searchOf(tx) };
+      return { reopened, partial, afterPartial, full, afterFull, cleared, afterClear, again, afterAgain: await searchOf(tx) };
     });
-    expect(got.reopened).toMatchObject({ stale: true, status: "in_review" });
+    // Held for the reviewer: still cleared, and the next search is due.
+    expect(got.reopened).toMatchObject({ stale: true, status: "cleared" });
     expect(got.partial).toEqual({ checked: false, reason: "partial" });
     expect(got.afterPartial).toEqual(got.reopened);
-    expect(got.clearing).toBe("23514");
     expect(got.full).toMatchObject({ checked: true });
     expect(got.afterFull).toMatchObject({ stale: false, status: "in_review" });
     expect(got.afterFull.checked_at).not.toBe(got.reopened.checked_at);
