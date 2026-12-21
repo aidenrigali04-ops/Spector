@@ -63,6 +63,7 @@ import { PageSetupDialog } from "./page-setup-dialog";
 import { setSaveNavigator } from "./save-alerts";
 import { useAutosave } from "./use-autosave";
 import { useDocLock } from "./use-doc-lock";
+import { KeptConflictDialog, KeptConflictNotice, saveKeptApart } from "./kept-conflict";
 import { useKeptText } from "./use-kept-text";
 import { useDocView } from "./use-doc-view";
 import { WordCountChip, WordCountDialog } from "./word-count";
@@ -113,7 +114,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const [liveEditor, setLiveEditor] = useState<Editor | null>(null);
   // This document's saves in this tab (the page keys the editor by document); unsaved text kept in
   // the browser is this person's.
-  const [saves] = useState(() => savesFor({ ...doc, person: viewer.id }));
+  const [saves] = useState(() => savesFor({ ...doc, person: viewer.id, firm: firm.id }));
   // The text as the server has it, with the first editor's indents in inches.
   const [opened] = useState(() => upgradeLegacyIndents(doc.content));
   const base = useRef(opened);
@@ -691,31 +692,76 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
 
   // Opening it: text this browser kept from a visit that never saved is offered back, once it can be
   // edited, only while it was typed on the revision the document is at (use-kept-text.ts).
-  const kept = useKeptText(saves, editable && liveEditor !== null);
+  const kept = useKeptText(saves, liveEditor !== null, editable);
+  const [comparing, setComparing] = useState(false);
   useEffect(() => {
     withdrawKept.current = kept.withdraw;
   }, [kept.withdraw]);
   // Kept by a build from before something this document has (its footnotes): the offer says Restore takes it out.
   const keptWithout = useMemo(
     () =>
-      kept.offer && liveEditor && !liveEditor.isDestroyed && (kept.offer.schema ?? 0) < DOC_SCHEMA
-        ? addedSince(kept.offer.schema, liveEditor.getJSON() as DocJSON)
+      kept.offer &&
+      liveEditor &&
+      !liveEditor.isDestroyed &&
+      (kept.offer.text.schema ?? 0) < DOC_SCHEMA
+        ? addedSince(kept.offer.text.schema, liveEditor.getJSON() as DocJSON)
         : [],
     [kept.offer, liveEditor],
   );
   const restoreKept = useCallback(async () => {
     const found = await kept.restore();
     const live = editor.current && !editor.current.isDestroyed ? editor.current : null;
-    if (!found || !live || found.revision !== saves.revision) {
-      notify("This document changed since, so the text this browser kept can't be put back.", {
+    if (!found || !live || found.text.revision !== saves.revision) {
+      notify(
+        "This document changed since. Compare your changes to copy them or keep them as a separate draft.",
+        {
+          tone: "danger",
+        },
+      );
+      return;
+    }
+    // Through the editor, so it saves as typing does; the browser's copy goes once that save is confirmed.
+    saves.adoptKept(found.key);
+    replaceDocument(live, upgradeLegacyIndents(found.text.content as DocJSON), {
+      emitUpdate: true,
+    });
+    focusText();
+  }, [kept, notify, saves, focusText]);
+  const copyKept = useCallback(
+    async (text: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        notify("Copied your changes");
+      } catch {
+        notify("Couldn't copy. Select the text in the comparison and copy it instead.", {
+          tone: "danger",
+        });
+      }
+    },
+    [notify],
+  );
+  const saveKeptAsDraft = useCallback(async () => {
+    const conflict = kept.conflict;
+    if (!conflict) return;
+    const id = await saveKeptApart(doc.id, conflict.text.content);
+    if (!id) {
+      notify("Couldn't save a separate draft. Your changes are still kept here. Try again.", {
         tone: "danger",
       });
       return;
     }
-    // Through the editor, so it saves as typing does.
-    replaceDocument(live, upgradeLegacyIndents(found.content as DocJSON), { emitUpdate: true });
-    focusText();
-  }, [kept, notify, saves, focusText]);
+    setComparing(false);
+    await kept.settle(conflict.key);
+    notify("Saved your changes as a separate draft");
+    router.push(`/docs/${id}`);
+  }, [kept, doc.id, notify, router]);
+  const discardKept = useCallback(async () => {
+    const conflict = kept.conflict;
+    if (!conflict) return;
+    setComparing(false);
+    await kept.settle(conflict.key);
+    notify("Discarded your unsaved changes");
+  }, [kept, notify]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -784,11 +830,30 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         <GoneNotice because={saves.goneBecause} />
       ) : kept.offer ? (
         <KeptNotice
-          at={kept.offer.at}
+          at={kept.offer.text.at}
           timeZone={firm.timezone}
           without={keptWithout}
           onRestore={() => void restoreKept()}
-          onDiscard={kept.discard}
+          onDiscard={() => void kept.settle(kept.offer!.key)}
+        />
+      ) : kept.conflict ? (
+        <KeptConflictNotice
+          at={kept.conflict.text.at}
+          timeZone={firm.timezone}
+          onCompare={() => setComparing(true)}
+        />
+      ) : null}
+      {/* Read when opened: the document as it is then, not on every keystroke. */}
+      {comparing && kept.conflict && liveEditor && !liveEditor.isDestroyed ? (
+        <KeptConflictDialog
+          open
+          onOpenChange={setComparing}
+          kept={kept.conflict.text}
+          current={liveEditor.getJSON() as DocJSON}
+          timeZone={firm.timezone}
+          onCopy={copyKept}
+          onSaveApart={saveKeptAsDraft}
+          onDiscard={discardKept}
         />
       ) : null}
       <div ref={area} className="relative flex min-h-0 flex-1">

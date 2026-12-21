@@ -20,8 +20,13 @@ export interface KeptText {
   person?: string;
   firm?: string;
   doc?: string;
-  /** Saves of it whose answer never came: if one of them made the document's revision, that was this text saving. */
+  /**
+   * Saves from the tab that kept it whose answer never came, since the revision it was typed on: if one of them
+   * made the document's revision, that was this tab saving, not someone else.
+   */
   attempts?: string[];
+  /** Those of `attempts` that sent exactly this text: if one made the document's revision, this text is saved. */
+  sentAs?: string[];
 }
 
 /** A kept text and where it's kept. */
@@ -37,6 +42,8 @@ export interface TextKeeper {
   /** Every entry kept under `prefix` (keptPrefix): one per tab that kept text, and the one entry builds before had. */
   readAll(prefix: string): Promise<KeptEntry[]>;
   forget(key: string): Promise<void>;
+  /** Every entry, every person's and every document's. */
+  forgetAll(): Promise<void>;
 }
 
 /** Where one person's unsaved text of one document is kept, by every tab: its tabs' keys begin with it. */
@@ -62,6 +69,9 @@ export function memoryKeeper(): TextKeeper {
       [...held].filter(([key]) => under(key, prefix)).map(([key, text]) => ({ key, text })),
     forget: async (key) => {
       held.delete(key);
+    },
+    forgetAll: async () => {
+      held.clear();
     },
   };
 }
@@ -155,7 +165,8 @@ export function browserKeeper(
       const found: KeptEntry[] = [];
       keys.value.forEach((key, i) => {
         const text = values.value[i];
-        if (typeof key === "string" && under(key, prefix) && isKept(text)) found.push({ key, text });
+        if (typeof key === "string" && under(key, prefix) && isKept(text))
+          found.push({ key, text });
       });
       // What this page kept itself, the browser having refused it, and the browser doesn't have.
       for (const entry of page) if (!found.some((f) => f.key === entry.key)) found.push(entry);
@@ -164,6 +175,10 @@ export function browserKeeper(
     forget: async (key) => {
       await run("readwrite", (s) => s.delete(key));
       await fallback.forget(key);
+    },
+    forgetAll: async () => {
+      await run("readwrite", (s) => s.clear());
+      await fallback.forgetAll();
     },
   };
 }
@@ -181,6 +196,14 @@ function isKept(value: unknown): value is KeptText {
 }
 
 let keeper: TextKeeper | null = null;
+
+/**
+ * Lets go of every document's text kept in this browser, for everyone: on signing out, so the next person at this
+ * computer never finds it. Never throws.
+ */
+export function forgetEverything(): Promise<void> {
+  return textKeeper().forgetAll();
+}
 
 /** The page's keeper: IndexedDB where there is one. */
 export function textKeeper(): TextKeeper {

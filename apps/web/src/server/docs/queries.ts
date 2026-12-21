@@ -43,6 +43,8 @@ export interface EditorDoc {
   content: DocJSON;
   /** How many times it has been saved: a save names the revision it read. */
   revision: number;
+  /** The attempt that saved that revision: an editor whose save of it never heard back knows it as its own. */
+  saveId?: string | null;
   matter: { id: string; number: string; title: string } | null;
   client: { id: string; name: string };
   /** The signed-in person's own star. */
@@ -81,13 +83,14 @@ export async function getDocumentOn(
     deleted_at: string | null;
     content: DocJSON;
     revision: number;
+    save_id: string | null;
     page_setup: unknown;
     firm_styles_ready: boolean;
     firm_styles_editable: boolean;
   }>(
     q,
     `select i.id, i.title, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title, i.starred, i.deleted_at,
-            d.content, d.revision, d.page_setup,
+            d.content, d.revision, d.save_id, d.page_setup,
             to_regclass('public.document_style_defaults') is not null as firm_styles_ready,
             private.is_workspace_admin(i.workspace_id) as firm_styles_editable
      from public.document_index i
@@ -102,6 +105,7 @@ export async function getDocumentOn(
     title: r.title,
     content: r.content,
     revision: r.revision,
+    saveId: r.save_id,
     pageSetup: parsePageSetup(r.page_setup),
     client: { id: r.client_id, name: r.client_name },
     matter: r.matter_id

@@ -43,6 +43,9 @@ const editing = (page: Page) => page.getByRole("status", { name: "Editing" });
 const star = (page: Page) => page.getByRole("button", { name: "Star", exact: true });
 const bold = (page: Page) =>
   page.getByRole("toolbar", { name: "Formatting" }).getByRole("button", { name: /^Bold/ });
+/** The band offering text kept on a revision someone has since saved over. */
+const conflictNotice = (page: Page) =>
+  page.getByRole("region", { name: "Changes that weren't saved" });
 const staleNotice = (page: Page) =>
   page
     .getByRole("alert")
@@ -398,7 +401,7 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     await expect.poll(() => keptCopies(page, id)).toBe(0);
   });
 
-  test("kept text offered, then the document opened again after Sam saved: the offer goes, and typing saves on Sam's text", async ({
+  test("kept text offered, then the document opened again after Sam saved: offered to compare instead, kept until discarded, and typing saves on Sam's text", async ({
     page,
     context,
   }) => {
@@ -425,7 +428,8 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     await expect.poll(async () => (await leaseOf(id)).holder).toBeNull();
     await saveAs(id, "sam", text("Opening text. Sam's newer text."));
 
-    // She opens it again from the Docs home: Sam's text, and nothing offered to put on top of it.
+    // She opens it again from the Docs home: Sam's text, nothing offered to put on top of it, and what she kept
+    // offered to compare instead. It's still in the browser.
     await again.getByRole("link", { name: "Docs", exact: true }).first().click();
     await again.getByRole("main").getByRole("link", { name: title, exact: true }).first().click();
     await expect(again).toHaveURL(`/docs/${id}`);
@@ -433,6 +437,27 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     await expectLeaseSettled(again);
     await expect(body(again)).toHaveAttribute("contenteditable", "true");
     await expect(offer).toHaveCount(0);
+    const conflict = conflictNotice(again);
+    await expect(conflict).toBeVisible();
+    await expect.poll(() => keptCopies(again, id)).toBe(1);
+
+    // Compare: both, side by side, read-only. Discard asks first; Back keeps it.
+    await conflict.getByRole("button", { name: "Compare" }).click();
+    const dialog = again.getByRole("dialog", { name: "Compare your unsaved changes" });
+    await expect(dialog.getByRole("region", { name: /^Your changes, kept at/ })).toContainText(
+      "Opening text. Kept in this browser.",
+    );
+    await expect(dialog.getByRole("region", { name: "The document now" })).toContainText(
+      "Opening text. Sam's newer text.",
+    );
+    await expectAccessible(again);
+    await dialog.getByRole("button", { name: "Discard…" }).click();
+    const confirm = again.getByRole("dialog", { name: "Discard your unsaved changes?" });
+    await confirm.getByRole("button", { name: "Back" }).click();
+    await dialog.getByRole("button", { name: "Discard…" }).click();
+    await confirm.getByRole("button", { name: "Discard" }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(conflict).toHaveCount(0);
     await expect.poll(() => keptCopies(again, id)).toBe(0);
 
     // What she types next goes on Sam's text, never on what she first read.
@@ -443,7 +468,7 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     expect((await documentRow(id)).body_text).toBe("Opening text. Sam's newer text. Dana's reply.");
   });
 
-  test("kept text, while Sam edits and then hands over: no offer, and Sam's text stays", async ({
+  test("kept text, while Sam edits and then hands over: no offer to restore, a conflict to compare, and Sam's text stays", async ({
     page,
     context,
   }) => {
@@ -475,11 +500,12 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     await expect(body(again)).toHaveAttribute("contenteditable", "true", NEXT_POLL);
     await expect(body(again)).toHaveText("Opening text. Sam's newer text.");
     await expect(offer).toHaveCount(0);
-    await expect.poll(() => keptCopies(again, id)).toBe(0);
+    await expect(conflictNotice(again)).toBeVisible();
+    await expect.poll(() => keptCopies(again, id)).toBe(1);
     expect((await documentRow(id)).body_text).toBe("Opening text. Sam's newer text.");
   });
 
-  test("offline while someone else saved: the stale notice, the text kept to copy, and Reload never sends it", async ({
+  test("offline while someone else saved: the stale notice, the text kept, Reload offers it to compare and never sends it, and it saves as a separate draft", async ({
     page,
     context,
   }) => {
@@ -505,15 +531,55 @@ test.describe("one editor at a time, offline, and why saving stopped, as Dana Ok
     await expect(body(page)).toHaveText("Opening text. Typed offline.");
     await expect(body(page)).toHaveAttribute("contenteditable", "false");
     expect((await documentRow(id)).body_text).toBe("Opening text. Sam's newer text.");
-    // Text typed on an older revision is never offered back.
-    await expect.poll(() => keptCopies(page, id)).toBe(0);
+    // Kept in the browser, to compare after the reload.
+    await expect.poll(() => keptCopies(page, id)).toBe(1);
 
     const sent = savesSent(page, id);
     await notice.getByRole("button", { name: "Reload" }).click();
     await expect(body(page)).toHaveText("Opening text. Sam's newer text.");
     await expect(status(page)).toHaveText("Saved");
+    await expect(conflictNotice(page)).toBeVisible();
     expect(sent.filter((save) => save.includes("Typed offline"))).toEqual([]);
     expect((await documentRow(id)).body_text).toBe("Opening text. Sam's newer text.");
+
+    // Saved as a separate draft: a new document with her text, opened; this one keeps Sam's.
+    await conflictNotice(page).getByRole("button", { name: "Compare" }).click();
+    await page.getByRole("button", { name: "Save as a separate draft" }).click();
+    await expect(page).not.toHaveURL(`/docs/${id}`);
+    await expect(page).toHaveURL(/\/docs\/[0-9a-f-]{36}$/);
+    const draft = page.url().split("/").at(-1)!;
+    await expect(body(page)).toHaveText("Opening text. Typed offline.");
+    expect((await documentRow(draft)).body_text).toBe("Opening text. Typed offline.");
+    expect((await documentRow(id)).body_text).toBe("Opening text. Sam's newer text.");
+    await expect.poll(() => keptCopies(page, id)).toBe(0);
+    await deleteDocuments([draft]);
+  });
+
+  test("a save whose answer was lost, then the tab closed: reopened, it's saved, and nothing is offered", async ({
+    page,
+    context,
+  }) => {
+    const id = await make("lost answer", text("Opening text."));
+    await openDocument(page, id);
+    await expect(status(page)).toHaveText("Saved");
+    // Every save reaches the server, and its answer never comes back.
+    await page.route(`**/api/docs/${id}/save`, async (route) => {
+      await route.fetch().catch(() => undefined);
+      await route.abort("connectionreset");
+    });
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Landed.");
+    await expect.poll(async () => (await documentRow(id)).body_text).toBe("Opening text. Landed.");
+    await expect.poll(() => keptCopies(page, id)).toBe(1);
+    await page.close();
+
+    const again = await context.newPage();
+    await openDocument(again, id);
+    await expect(body(again)).toHaveText("Opening text. Landed.");
+    await expectLeaseSettled(again);
+    await expect(again.getByRole("region", { name: "Unsaved changes" })).toHaveCount(0);
+    await expect(conflictNotice(again)).toHaveCount(0);
+    await expect.poll(() => keptCopies(again, id)).toBe(0);
   });
 
   test("signed out: saving stops and says so, Sign in again opens a tab, and back here it saves", async ({

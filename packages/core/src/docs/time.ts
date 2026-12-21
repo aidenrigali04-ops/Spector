@@ -26,6 +26,9 @@ export function keptTime(at: Date, timeZone: string, now: Date = new Date()): st
   const today = day(now);
   const time = clockTime(at, timeZone);
   if (then.year === today.year && then.month === today.month && then.day === today.day) return time;
-  const date = then.year === today.year ? `${then.month} ${then.day}` : `${then.month} ${then.day}, ${then.year}`;
+  const date =
+    then.year === today.year
+      ? `${then.month} ${then.day}`
+      : `${then.month} ${then.day}, ${then.year}`;
   return `${date}, ${time}`;
 }

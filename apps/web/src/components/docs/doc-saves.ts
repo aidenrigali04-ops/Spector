@@ -1,5 +1,5 @@
 import { DOC_SCHEMA } from "@spector/core/docs";
-import { keptKey, textKeeper, type KeptText } from "./doc-keep";
+import { keptKey, keptPrefix, textKeeper, type KeptText } from "./doc-keep";
 import { hideSaveAlert, showSaveAlert, type SaveAlert } from "./save-alerts";
 
 /*
@@ -16,17 +16,21 @@ import { hideSaveAlert, showSaveAlert, type SaveAlert } from "./save-alerts";
  *   offline it says Offline. A refusal that sending the same text again would get again (malformed,
  *   too large) doesn't try again by itself: only the next change, the connection coming back, or
  *   Retry do. Signed out says so, and tries again when the tab is shown again (signed in elsewhere).
- * - What can't be saved yet (offline, the server down, signed out) is kept in the browser too
- *   (doc-keep.ts), so a tab closed before it saves loses nothing: an editor opened later offers it
- *   back while its revision is still the document's. Saved, it's let go.
+ * - What can't be saved yet (offline, the server down, signed out, refused) is kept in the browser
+ *   too (doc-keep.ts), bound to the person, their firm, the document and the revision it was typed
+ *   on, so a tab closed before it saves loses nothing. An editor opened later offers it back to
+ *   restore while its revision is still the document's; once someone has saved over it, as a
+ *   conflict to compare, copy, save as a separate draft or discard (keptCopy). It's let go only once
+ *   saved, or discarded.
  * - While anything isn't saved, the browser asks before the tab closes or reloads.
  * - If a document's save fails while its editor isn't on screen, a notice says so wherever the person
  *   is, with Open, which goes back to the document and its unsaved text.
  * - A save refused because someone saved since ("stale"), because someone else is editing ("locked"),
  *   because the document went to the trash ("removed"), or because it's gone for this person (deleted,
  *   or their access removed: "gone") stops saving and keeps the text for the person to copy, or to
- *   save after Restore. A gone document's text is let go once its editor leaves the screen: there's
- *   no document to go back to.
+ *   save after Restore. Reloading keeps it in the browser, where the reloaded editor offers it as a
+ *   conflict. A gone document's text is let go once its editor leaves the screen: there's no
+ *   document to go back to.
  * - Every save says the document schema this build knows (DOC_SCHEMA). Refused because the server's is newer
  *   ("outdated": the tab was left open on an older build), it stops too, with the text kept in the browser: the
  *   person is told to reload for the new version, leaving doesn't ask, and the text is offered back.
@@ -48,6 +52,8 @@ export type SaveStatus =
   | "outdated"
   | "gone";
 
+/** Refused, with the text kept in the browser for the editor a reload opens: to compare, or after Restore to save. */
+const KEPT_ON_RELOAD = new Set<SaveStatus>(["stale", "locked", "removed"]);
 /** Not saved, and not saving by itself until something changes: the connection, a sign-in, Retry. */
 const WAITING_FOR_CHANCE = new Set<SaveStatus>(["error", "offline", "signed_out"]);
 /** Saving stopped for good: the text stays to copy (or, in the trash, to save after Restore). */
@@ -78,6 +84,15 @@ export interface Newer {
 
 /** Why a document is gone for this person: it isn't there for them (deleted, or behind a wall), or access was refused. */
 export type GoneBecause = "missing" | "forbidden";
+
+/**
+ * Text kept in this browser that an opening editor offers: to restore, typed on the revision the document is at (or
+ * on an older one that this person's own lost save brought up to it); or a conflict, typed on a revision someone has
+ * since saved over, to compare, copy, save apart or discard, never to put back.
+ */
+export type KeptFind =
+  | { kind: "restore"; key: string; text: KeptText }
+  | { kind: "conflict"; key: string; text: KeptText };
 
 type Answer =
   | { saved: true }
@@ -137,14 +152,33 @@ export class DocSaves {
   private listeners = new Set<() => void>();
   /** The save on its way, to call off on Reload. */
   private inflight: AbortController | null = null;
-  /** Where this person's unsaved text of it is kept in the browser. */
+  /** Where this tab keeps this person's unsaved text of it in the browser. */
   private readonly keptAt: string;
+  /** Where every tab of this person keeps theirs. */
+  private readonly keptUnder: string;
+  private readonly person: string;
+  private readonly firm: string;
+  /** The attempt that made the revision the page read: a lost save of this person's own, if it's one of theirs. */
+  private readonly readSaveId: string | null;
+  /** Kept entries of other tabs restored here: let go once this tab's text saves. */
+  private adopted = new Set<string>();
 
-  constructor(doc: { id: string; revision: number; title: string; person?: string }) {
+  constructor(doc: {
+    id: string;
+    revision: number;
+    title: string;
+    person?: string;
+    firm?: string;
+    saveId?: string | null;
+  }) {
     this.id = doc.id;
     this.revision = doc.revision;
     this.title = doc.title;
-    this.keptAt = keptKey(doc.person ?? "", doc.id);
+    this.person = doc.person ?? "";
+    this.firm = doc.firm ?? "";
+    this.readSaveId = doc.saveId ?? null;
+    this.keptUnder = keptPrefix(this.person, doc.id);
+    this.keptAt = keptKey(this.person, doc.id, newAttempt());
   }
 
   subscribe = (listener: () => void) => {
@@ -238,42 +272,90 @@ export class DocSaves {
    * already on its way comes to nothing here, whatever it's answered.
    */
   discard = () => {
+    // Refused for someone else's newer text, or the trash: the browser's copy stays for the next editor to offer.
+    const offerAgain = this.kept !== null && KEPT_ON_RELOAD.has(this.status);
     this.clearTimer();
     this.clearRetry();
     this.waiting = null;
     this.kept = null;
     this.stopped = true;
     this.inflight?.abort();
-    void this.forgetKept();
+    if (!offerAgain) void this.forgetKept();
     entries.delete(this.id);
     changed(this);
   };
 
   /**
-   * The text kept in this browser that an editor opening now may offer back: only while it was typed on the
-   * revision the document is at, and nothing here is waiting to save. Kept text of an older revision would land on
-   * newer text, so it's let go.
+   * The text kept in this browser that an editor opening now offers, the newest first: to restore, while nothing
+   * here is waiting to save; else a conflict. Never this tab's own (it has it already), never another person's,
+   * firm's or document's, and never deleted for being older: text a lost save of this person's put in the document
+   * is let go as saved, and anything else typed on an older revision is a conflict.
    */
-  keptCopy = async (): Promise<KeptText | null> => {
-    const kept = await textKeeper().read(this.keptAt);
-    if (!kept) return null;
-    if (kept.revision !== this.revision) {
-      if (kept.revision < this.revision) await this.forgetKept();
-      return null;
+  keptCopy = async (): Promise<KeptFind | null> => {
+    const all = await textKeeper().readAll(this.keptUnder);
+    const restore: KeptFind[] = [];
+    const conflict: KeptFind[] = [];
+    for (const { key, text } of all) {
+      if (key === this.keptAt || !this.bound(text)) continue;
+      const own = this.readSaveId !== null;
+      if (own && text.sentAs?.includes(this.readSaveId!)) {
+        // Its own lost save made this revision: it's saved.
+        await textKeeper().forget(key);
+        continue;
+      }
+      // Kept by a newer build than this one: it may hold what this one can't show, so it's never put back here.
+      const newer = (text.schema ?? 0) > DOC_SCHEMA;
+      const current =
+        text.revision === this.revision ||
+        (own && text.revision < this.revision && text.attempts?.includes(this.readSaveId!));
+      if (current && !newer)
+        restore.push({ kind: "restore", key, text: { ...text, revision: this.revision } });
+      else if (text.revision <= this.revision) conflict.push({ kind: "conflict", key, text });
     }
-    return this.dirty() ? null : kept;
+    const newest = (a: KeptFind, b: KeptFind) => b.text.at - a.text.at;
+    if (restore.length && !this.dirty()) return restore.sort(newest)[0]!;
+    return conflict.sort(newest)[0] ?? null;
   };
 
-  /** Lets go of the text kept in this browser (saved, discarded, or nowhere to save it). */
-  forgetKept = () => textKeeper().forget(this.keptAt);
+  /** Whether kept text is this person's, of this firm and this document (builds before these were kept: by its key). */
+  private bound(text: KeptText) {
+    const doc = (text.content as { type?: unknown } | null)?.type === "doc";
+    return (
+      doc &&
+      (text.person === undefined || text.person === this.person) &&
+      (text.firm === undefined || text.firm === this.firm) &&
+      (text.doc === undefined || text.doc === this.id)
+    );
+  }
+
+  /** Kept text of another tab, restored here: it's let go once this tab's text saves, not before. */
+  adoptKept = (key: string) => {
+    if (key !== this.keptAt) this.adopted.add(key);
+  };
+
+  /** Lets go of one kept text: discarded, or saved apart as its own draft. */
+  forgetKeptAt = (key: string) => textKeeper().forget(key);
+
+  /** Lets go of this tab's text kept in this browser, and what it restored (saved, discarded, or nowhere to save it). */
+  forgetKept = async () => {
+    const adopted = [...this.adopted];
+    this.adopted.clear();
+    await Promise.all([this.keptAt, ...adopted].map((key) => textKeeper().forget(key)));
+  };
 
   /** Keeps the text in this browser; whether it outlives the page. */
   private keepInBrowser(snapshot: Snapshot): Promise<boolean> {
+    const lost = [...this.lost];
     return textKeeper().keep(this.keptAt, {
       revision: this.revision,
       schema: DOC_SCHEMA,
       content: snapshot.toJSON(),
       at: Date.now(),
+      person: this.person,
+      firm: this.firm,
+      doc: this.id,
+      attempts: lost.map(([attempt]) => attempt),
+      sentAs: lost.filter(([, sent]) => sent === snapshot).map(([attempt]) => attempt),
     });
   }
 
@@ -286,6 +368,17 @@ export class DocSaves {
     this.clearTimer();
     this.clearRetry();
     this.stopped = true;
+    // The text on its way too: its answer comes to nothing now, so it's kept with what's waiting.
+    const text = this.waiting ?? this.sending;
+    if (text) {
+      this.kept = text;
+      this.waiting = null;
+      void this.keepInBrowser(text).then((lasts) => {
+        if (this.kept !== text) return;
+        this.keptForReload = lasts;
+        changed(this);
+      });
+    }
     this.set("outdated");
   };
 
@@ -372,8 +465,10 @@ export class DocSaves {
               ? { by: answer.locked, at: null }
               : null;
         this.goneBecause = "gone" in answer ? answer.gone : null;
-        // An older revision's text, or a document that's gone, can never be offered back.
-        if (!("removed" in answer)) void this.forgetKept();
+        // Kept in the browser, where a reload offers it to compare (or, after Restore, to put back); a document
+        // that's gone has nowhere to go back to.
+        if ("gone" in answer) void this.forgetKept();
+        else void this.keepInBrowser(this.kept);
         this.set(
           "stale" in answer
             ? "stale"
@@ -441,6 +536,8 @@ export class DocSaves {
       schema: DOC_SCHEMA,
       revision: this.revision,
       attempt,
+      // Who typed it: once someone else signs in to this browser, it isn't saved as theirs.
+      ...(this.person ? { person: this.person } : {}),
       content: snapshot.toJSON(),
     });
     const inflight = new AbortController();
@@ -544,8 +641,11 @@ export function savesFor(doc: {
   id: string;
   revision: number;
   title: string;
-  /** Who is signed in: what they type and don't save is kept in the browser as theirs. */
+  /** Who is signed in, and their firm: what they type and don't save is kept in the browser as theirs. */
   person?: string;
+  firm?: string;
+  /** The attempt that made the revision read. */
+  saveId?: string | null;
 }): DocSaves {
   if (typeof window === "undefined") return new DocSaves(doc);
   let saves = entries.get(doc.id);

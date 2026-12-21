@@ -36,8 +36,12 @@ describe("keptTime", () => {
   });
   it("goes by the firm's day, not the computer's", () => {
     // 3:00 AM on Dec 8 in UTC is still Dec 7 in New York.
-    expect(keptTime(new Date("2026-12-08T03:00:00Z"), "America/New_York", new Date("2026-12-08T04:00:00Z"))).toBe(
-      "10:00 PM",
-    );
+    expect(
+      keptTime(
+        new Date("2026-12-08T03:00:00Z"),
+        "America/New_York",
+        new Date("2026-12-08T04:00:00Z"),
+      ),
+    ).toBe("10:00 PM");
   });
 });
