@@ -71,7 +71,13 @@ export function PrintedCalendar({
           <p className="text-sm">{firm}</p>
         </header>
         {week.cut ? (
-          <p className="mt-3 border border-black px-2 py-1 text-sm font-medium">Some events are missing: there were too many to print. Deadlines come first. Print fewer days to see them all.</p>
+          <p className="mt-3 border border-black px-2 py-1 text-sm font-medium">
+            {week.cut === "tasks"
+              ? "Some tasks are missing: there were too many to print. Print fewer days to see them all."
+              : week.cut === "busy"
+                ? "Some busy times are missing: there were too many to print. Print fewer days to see them all."
+                : "Some events are missing: there were too many to print. Deadlines come first. Print fewer days to see them all."}
+          </p>
         ) : null}
         {deadlinesHidden ? (
           <p className="mt-3 border border-black px-2 py-1 text-sm font-medium">Deadlines aren&apos;t on this page: the Deadlines calendar is hidden. Show it and print again to have them all.</p>
@@ -79,7 +85,7 @@ export function PrintedCalendar({
         {columns ? <Columns days={on} timeZone={timeZone} viewerId={viewer.id} /> : <List days={on} timeZone={timeZone} viewerId={viewer.id} />}
         <footer className="mt-4 grid gap-0.5 border-t border-neutral-400 pt-2 text-[11px] leading-4 text-neutral-600">
           <p>
-            Printed by {viewer.name}, {exactTime(new Date(week.now), timeZone)}. Times are {zoneCity(timeZone)} ({zoneLabel(days[0]!, timeZone)}).
+            Printed by {viewer.name}, {exactTime(new Date(week.now), timeZone)}. Times are {zoneCity(timeZone)} ({[...new Set(days.map((d) => zoneLabel(d, timeZone)))].join(" and ")}).
           </p>
           {shown.length ? <p>Calendars: {shown.join(", ")}</p> : null}
         </footer>

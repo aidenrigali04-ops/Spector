@@ -173,6 +173,24 @@ export function CalendarView({
     router.push(SEARCH);
   }, [router]);
 
+  // A view opened by its key or from the menu takes the keyboard once it's drawn, so the arrows and Tab start there,
+  // not on something the last view left behind.
+  // The view it's for: a push that Next drops (another key pressed first) leaves no flag for a later change to use.
+  const landOnView = useRef<View | null>(null);
+  useEffect(() => {
+    if (landOnView.current !== view) return;
+    landOnView.current = null;
+    document.querySelector<HTMLElement>("[data-calendar-view] [data-view-body]")?.focus({ preventScroll: true });
+  }, [view]);
+  const openView = useCallback(
+    (next: View) => {
+      if (next === at.view) return;
+      landOnView.current = next;
+      go({ view: next });
+    },
+    [at.view, go],
+  );
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -190,15 +208,13 @@ export function CalendarView({
       else if (key === "j" || key === "ArrowRight") step(1);
       else if (key === "k" || key === "ArrowLeft") step(-1);
       else if (key === "c") create("meeting");
-      else if (other) {
-        if (other !== at.view) go({ view: other });
-      }
+      else if (other) openView(other);
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [at.view, create, go, openSearch, phone, step, today]);
+  }, [create, go, openSearch, openView, phone, step, today]);
 
   const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
     startChange(async () => {
@@ -207,9 +223,20 @@ export function CalendarView({
       if (!result.ok) notify(result.message, { tone: "danger" });
     });
 
+  // An event the address names is drawn even when its calendar is hidden. Hiding a calendar stops naming it, so the
+  // event goes with the rest of its calendar; one on a calendar still shown stays as it is.
+  const unname = () => {
+    if (openEvent) router.replace(calendarHref(at, { today, home }), { scroll: false });
+  };
   const actions: ListActions = {
-    onShown: (id, shown) => change({ id, shown }, () => setCalendarShown(id, shown)),
-    onOnly: (id) => change({ only: id }, () => showOnly(id)),
+    onShown: (id, shown) => {
+      if (!shown) unname();
+      change({ id, shown }, () => setCalendarShown(id, shown));
+    },
+    onOnly: (id) => {
+      unname();
+      change({ only: id }, () => showOnly(id));
+    },
     onColor: (id, color) => change({ id, color }, () => setCalendarColor(id, color)),
     onAddMatter: (matterId) => change({ id: `matter:${matterId}`, shown: true }, () => addMatterCalendar(matterId)),
     onRemoveMatter: (matterId) => change({ id: `matter:${matterId}`, shown: false }, () => removeMatterCalendar(matterId)),
@@ -289,7 +316,7 @@ export function CalendarView({
           <IconButton label="Search the calendar" shortcut="/" size="sm" onClick={openSearch}>
             <Search />
           </IconButton>
-          <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={(next) => (next === at.view ? undefined : go({ view: next }))} />
+          <ViewMenu view={at.view} phone={phone} printHref={printHref(at)} onView={openView} />
           <div className="md:hidden">
             <Sheet
               open={sheet}
@@ -547,10 +574,12 @@ function GridFrom({
       return { id: key, gone: true, ...(series ? { series } : {}) };
     };
     // The card has closed by the time the question is answered: the keyboard goes to the next event that stays.
+    // An event listed behind a day's "N more" has no block of its own: the keyboard goes back to that line's day.
+    const from = blockOf(key) ?? (open?.type === "event" && eventKey(open.event) === key ? open.from : null);
     const returnTo = (scope: Scope | null) => {
-      if (!scope) return blockOf(key);
+      if (!scope) return from;
       const staying = new Set(patched(items?.events ?? [], [gone(scope)], viewerId).map(eventKey));
-      return blockAfter(key, (k) => staying.has(k));
+      return blockAfter(key, (k) => staying.has(k), from);
     };
     setCard(null);
     startEdit(async () => {
@@ -617,7 +646,7 @@ function GridFrom({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div role="status">
         {data.cut && current ? (
-          <p className="border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">{frame.view === "year" ? "Too many deadlines to mark them all. Open a month to see its own." : "Too many events to show them all. Deadlines come first. Hide a calendar to see the rest."}
+          <p className="border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">{cutNotice(data.cut, frame.view)}
           </p>
         ) : null}
         {deadlinesHidden ? (
@@ -763,6 +792,13 @@ export function newEventHref(f: QuickFields): string {
   if (f.matterId) params.set("matter", f.matterId);
   for (const id of f.guestIds) params.append("guest", id);
   return `/calendar/event/new?${params}`;
+}
+
+/** What the notice says when the calendar read only part of what's there. */
+function cutNotice(cut: Exclude<CalendarWeek["cut"], false>, view: View): string {
+  if (cut === "tasks") return "Too many tasks to show them all. Open fewer days to see the rest.";
+  if (cut === "busy") return "Too many busy times to show them all. Hide a colleague's calendar to see the rest.";
+  return view === "year" ? "Too many deadlines to mark them all. Open a month to see its own." : "Too many events to show them all. Deadlines come first. Hide a calendar to see the rest.";
 }
 
 /**

@@ -43,6 +43,7 @@
 | 4. People (4a), Recurrence (4b) | Guests and RSVP, Meet with, private events and walled matters as Busy on the overlay, working hours and out of office, Find a time, and recurrence (this event, this and following, all) |
 | 5. More views and the records | Day, 4 days, Month, Year and Schedule; search; preferences (week start, 12 or 24 hour clock, your own and a second time zone); print; ICS import and export; the Upcoming card and Events tab on client and matter records; the phone layout |
 | 6. Acceptance | Live updates, the shortcut sheet's Calendar section, a side-by-side review against Google Calendar, axe, and the done-when list as Playwright tests |
+| 7. Confirmed deadlines (7a, 7b) | A critical calculated deadline is "Pending verification" until an attorney who didn't prepare it confirms it against the exact inputs; changed inputs undo the confirmation and show both dates; an amended scheduling order is entered as old date against new, and an organizer approves the calendar edits as one group |
 
 ### Calls made where the blueprint is silent
 
@@ -1094,7 +1095,20 @@ Deferred minors (Slice 5b, unless noted):
 
 ### Task 4: 5a's small fixes
 
-**Not started.** Tasks 1 to 3 went out on their own on 2026-12-15; this is the next calendar work, before Slice 5c.
+**Done** (2026-12-20), on its own branch after Tasks 1 to 3 (#108). Each fix below has a test that failed first. What the review left is fixed too:
+- From after To swaps the fields as well as the search, so what's shown is what's searched.
+- A result's link always names its date, so a tab left open overnight opens the right day.
+- Paper names both zones when its days cross a change of clocks ("EST and EDT").
+- Signing out forgets what the tab kept (`forgetTab`): a search's words, the last view, Meet with.
+- A series' next time is looked for as far as its longest gap (every 99 years), so it's never under Past while it still has one.
+- Hiding a calendar, or Only, stops naming an event in the address, so a named event on that calendar goes with it.
+
+Calls made where the plan was silent:
+- *Deleting from "N more" keeps the keyboard on that line;* when the rest of the day now fits and the line goes, on the day's number. Cancel on a repeating event's question goes back to the line too.
+- *A view opened by its key or from the menu takes the keyboard* (its `data-view-body`), so the arrows and Tab start there.
+- *A drop is worked out where the button goes up,* not where the last move was seen. Off the grid a move moves nothing; a resize may still reach past the hours on screen.
+- *Too many tasks or busy times says which:* `cut` is `"events"`, `"tasks"` or `"busy"`. `busy_blocks` stops at 2,000 rows, so a full answer counts as cut.
+- *A date late in 9999 opens on November 30, 9999,* the last day whose every view (December's month grid, four weeks of Schedule) stays in a year a date can be written in. Next stops there too.
 
 **Tests, each failing first:**
 - deleting from "N more", and Cancel there, keep the keyboard in that day; opening another view by keyboard lands on the view;
@@ -1151,6 +1165,49 @@ Slice 5b is done when the done gate passes and the demo shows each of these:
 - **Shortcuts:** the shortcut sheet gets a Calendar section.
 - **Review:** a side-by-side review against Google Calendar's week view, event card and quick create.
 - **Tests:** axe, and the done-when list below as Playwright tests.
+
+## Slice 7: Confirmed deadlines (outlined; tasks are written when it starts)
+
+**Source:** master reference pages 29 (W08, "Review an amended scheduling order") and 77 (R18, "Require independent deadline confirmation"), and PLAN.md §0: "A calculated deadline is never shown as confirmed until an attorney verifies it." Today a deadline counted from a trigger shows its date as fact. This slice keeps the counting and adds a second person's check.
+
+**Not in this slice:** AI extraction of dates from an order (the gateway's), Google Calendar sync and Zoom (go-live), court holidays and court days (the rules engine, Phase 6), and linking the order's passage (Track D's records store; until then the order is named in words).
+
+**What it adds:**
+- **7a. Pending verification and confirmation.** Critical calculated dates, a confirmation bound to the exact inputs, and what happens when they change.
+- **7b. An amended scheduling order.** Old date against new, by hand, approved as one group, with history kept.
+
+### Calls made where the blueprint is silent (Slice 7)
+
+- *A deadline is critical when it is counted from a trigger,* and when someone ticks Critical in the editor (a typed date can be critical too). A counted one can't be unticked. Only critical deadlines need confirming.
+- *A critical deadline starts as "Pending verification"* (amber, the Defense standard's Needs review colour), on the card, the chip, Schedule, search results and paper. The card shows what it rests on: the trigger and where it came from, the jurisdiction, the rule, the count, the counting assumptions ("Calendar days. A last day on a weekend moves to the next weekday. Court holidays aren't counted in: check them."), and who is responsible.
+- *The inputs* are the trigger's name, date and source, the jurisdiction, the rule, the count and the due date. Their canonical form and its hash (`inputs_hash`) are what a confirmation is bound to.
+- *Who confirms:* a member whose role is owner, admin or attorney, who can read the deadline, and who isn't its preparer. The preparer is whoever last changed an input (or created it). The database refuses anyone else, so a staff member's direct call fails as well as the button.
+- *Confirming means entering the date independently, with its basis,* not ticking a box. A matching date confirms it. A different date records a disagreement: the deadline stays pending, says "Dates disagree", and notifies the responsible and backup attorneys and the matter's lead.
+- *A confirmation names the inputs it saw.* `confirm_deadline` takes the hash the screen showed and refuses one that no longer matches. A stale card, or an acknowledged reminder, can't confirm a changed date.
+- *Changed inputs undo the confirmation.* The deadline goes back to pending and shows both dates: "Confirmed Dec 11 by R. Lee. Now Dec 14 (trigger moved): not yet confirmed." The old review row stays.
+- *Reminders stay on while a date is pending,* at the same stages, and say "not yet confirmed". A deadline with no one who may confirm it stays visibly pending and says why.
+- *An amended scheduling order is entered by hand* from the matter's deadlines: the order's name and date, the order it amends, and for each event or deadline on the matter its old date and a new one (or "unchanged"), plus any new rows. A superseding order and an additional one are told apart.
+- *An organizer approves the edits as one group:* someone who may change every event in it (its organizer, or a deadline's responsible or backup attorney). It applies in one transaction or not at all. If any listed event changed after the group was prepared, the group stays pending and says which. A rejected group changes nothing, and the old reminders keep running until a group is applied.
+- *History is kept.* Each applied group, its rows and their old dates stay readable on the matter. A moved critical deadline goes back to pending, because its inputs changed.
+
+### 7a tasks (outline)
+
+1. **Database** (one migration, version set at the start, after main's newest): `events` gains `critical`, `jurisdiction` (200) and `trigger_source` (300). `deadline_reviews (id, workspace_id, event_id, inputs jsonb, inputs_hash, proposed_date, independent_date, basis, prepared_by, reviewer_id, created_at)` is append-only. RLS: a row is read while its event is, and nothing is inserted except through `confirm_deadline(event_id, inputs_hash, independent_date, basis)` (security definer; refuses a staff role, the preparer, a stale hash, and a deadline that isn't critical). `deadline_status(event)` returns pending, confirmed or disagree. Tests in `packages/db/test/calendar-deadline-reviews.test.ts`.
+2. **Pure** (`@spector/core/calendar/confirmation.ts`): `deadlineInputs`, `inputsHash` (the same canonical form as the database's), `countingAssumptions`, `reviewState(deadline, reviews)`.
+3. **Server:** `confirmDeadline` and `deadlineReviews` actions; `WeekEvent.deadline` gains `critical`, `review` (state, the confirmed date and who, the current date) and the inputs.
+4. **UI:** the card's Pending verification panel and Confirm date form; the chip's mark; the editor's Critical, Jurisdiction and Source fields; paper and search say Pending.
+5. **Notifications:** a disagreement goes to the responsible and backup attorneys and the matter's lead; reminders on a pending date say so.
+
+### 7b tasks (outline)
+
+1. **Database:** `schedule_changes (id, workspace_id, matter_id, order_title, order_date, amends, kind: supersedes | adds, prepared_by, state: pending | applied | rejected, decided_by, decided_at)` and `schedule_change_rows (change_id, event_id null for a new one, title, old_date, new_date, seen_updated_at)`. `apply_schedule_change(id)` applies every row or none, and refuses someone who may not change every event. RLS and tests.
+2. **Server and UI:** "Enter an amended order" on the matter's deadlines, old date against new, then "Approve N changes" or Reject. History on the matter.
+
+**Acceptance (from the source):**
+- Move one hearing and the preparation deadline that depends on it, and keep a second hearing unchanged. After the approvals, each dated task appears once and the old dates are in history.
+- A missing service trigger, a holiday with no approved rule, and an organizer's edit at the same time each stay pending with a reason. A rejected update leaves the old reminders running.
+- Change a trigger across a weekend next to a holiday that isn't counted in: the assumptions are shown and a new check is required. A staff member's direct call fails. An acknowledged reminder can't confirm a changed date.
+- Release gate: an attorney independently confirms each critical date; the organizer approves the edits; a disagreement makes a review item for the lead and the backup; the task list shows each confirmed date once.
 
 ## Done when (from the blueprint)
 

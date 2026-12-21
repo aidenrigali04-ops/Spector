@@ -62,6 +62,21 @@ export function usePersistentState(
   return [value, set];
 }
 
+/**
+ * Forgets everything this tab kept for the person signed in to it (a calendar search's words, the last view, Meet
+ * with): what's kept for the tab, in memory and in sessionStorage. Called on signing out, so the next person to sign
+ * in to the tab doesn't find it. What's kept in localStorage (drafts, panel widths) isn't touched.
+ */
+export function forgetTab(): void {
+  for (const at of [...memory.keys()]) if (at.startsWith("session:")) memory.delete(at);
+  try {
+    window.sessionStorage.clear();
+  } catch {
+    // Storage is blocked: nothing was kept there.
+  }
+  window.dispatchEvent(new Event(EVENT));
+}
+
 /** Tests only: forget the in-memory copies, so one test's stored values don't leak into the next. */
 export function forgetPersistentStateForTests(): void {
   memory.clear();

@@ -1,6 +1,6 @@
 # Cite-check gate report
 
-Generated 2026-12-09T07:11:22.213Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
+Generated 2026-12-21T04:17:22.108Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
 
 Cases: 813 (695 count toward gates, 100 provisional, 18 not counted).
 Fabricated citations shown green: **0**.
@@ -13,7 +13,7 @@ Positive control (treatment responses recorded, so green is reachable): **8 of 1
 | Fabricated citations shown green | = 0 | 0 | 0 / 218 | 0 | Passed |
 | Fabricated citations caught (red) | ≥ 99.5% | 99.5% | 217 / 218 | 99.5% | Passed |
 | Real citations wrongly shown red | ≤ 2% | 0.0% | 0 / 239 | 0.0% | Passed |
-| Misquotes caught with a correct diff | ≥ 99% | 100.0% | 100 / 100 | 100.0% | Passed |
+| Misquotes caught with a correct diff | ≥ 99% | 99.0% | 99 / 100 | 100.0% | Passed |
 | Unsupported propositions caught | ≥ 90% | 98.0% | 98 / 100 | 100.0% | Awaiting live run |
 | Overruled decisions flagged by the treatment check | reported, not gated | 100.0% | 51 / 51 | 100.0% | Reported |
 | Wrong year or court flagged by the metadata check | reported, not gated | 100.0% | 87 / 87 | 100.0% | Reported |
@@ -27,9 +27,9 @@ All cases, including unreviewed seed cases that count toward nothing.
 | Category | Verified | Needs review | Unverified | Unchecked | Citation not found in brief | Error |
 |---|---|---|---|---|---|---|
 | fabricated | 0 | 3 | 222 | 0 | 0 | 0 |
-| misquote | 0 | 1 | 100 | 0 | 0 | 0 |
+| misquote | 0 | 2 | 99 | 0 | 0 | 0 |
 | negative_treatment | 0 | 55 | 0 | 0 | 0 | 0 |
-| real | 9 | 19 | 0 | 216 | 0 | 0 |
+| real | 9 | 20 | 0 | 215 | 0 | 0 |
 | unsupported_proposition | 0 | 3 | 98 | 0 | 0 | 0 |
 | wrong_metadata | 0 | 0 | 87 | 0 | 0 | 0 |
 
@@ -52,15 +52,15 @@ Datasets built 2026-12-05. Network requests made by the build: CAP static 411, C
 - 163 constructed fake candidate(s) were dropped because CourtListener did not answer 404 for them (it resolves a page inside a case's range to that case).
 
 Requests with no recording, answered as "unavailable" (never as "not found"): 184, by kind. CourtListener cluster, docket and opinion requests are treatment searches, court lookups and opinion text for cases only CourtListener has; most are deliberately not recorded, to stay within CourtListener's request limits, so those checks read "couldn't be checked" in fixture runs; the later-opinion texts the gated cases need are recorded with "pnpm --filter @spector/evals record:cl". CAP misses belong to unreviewed seed cases.
-- `GET https://www.courtlistener.com/api/rest/vN/opinions/?…`: 41
 - `GET https://www.courtlistener.com/api/rest/vN/dockets/N/?…`: 8
+- `GET https://www.courtlistener.com/api/rest/vN/opinions/?…`: 41
 - `GET https://www.courtlistener.com/api/rest/vN/clusters/N/?…`: 125
-- `GET https://static.case.law/ny/N/CasesMetadata.json`: 2 (`GET https://static.case.law/ny/284/CasesMetadata.json`, `GET https://static.case.law/ny/248/CasesMetadata.json`)
 - `GET https://static.case.law/us/N/CasesMetadata.json`: 8
+- `GET https://static.case.law/ny/N/CasesMetadata.json`: 2 (`GET https://static.case.law/ny/284/CasesMetadata.json`, `GET https://static.case.law/ny/248/CasesMetadata.json`)
 
 ## Real citations, treatment aside
 
-227 of 239 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
+226 of 239 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
 
 ## Cases that differ from the expected badge
 
@@ -69,13 +69,15 @@ Grouped by category and the first non-passing check. Expected badges are what a 
 | Category → badge: first reason | Cases | Examples |
 |---|---|---|
 | real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 83 | real-us-309-157, real-us-309-590, real-us-252-286 |
-| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 22 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
+| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 21 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
 | real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 12 | real-pa-459-201, real-wash-2d-112-19, regress-lead-in-the-court-in-f2d-474-887 |
 | real → caution: existence: uncertain: The Caselaw Access Project could not be read. | 5 | real-palsgraf, real-miranda, real-intl-shoe |
 | fabricated → caution: existence: uncertain: The Caselaw Access Project could not be read. | 2 | fab-mutation-palsgraf-volume, fab-mutation-brown-page |
 | unsupported_proposition → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 2 | unsupported-pa-459-201, unsupported-wash-2d-112-19 |
 | fabricated → caution: existence: uncertain: More than one case matches this citation. | 1 | fab-mata-10-hyatt |
+| misquote → caution: quote_fidelity: uncertain: The quote check is unavailable right now. Try again later | 1 | misquote-mass-311-567 |
 | real → caution: treatment: uncertain: Treatment couldn't be confirmed: 6 later opinions that cite this case couldn't be read in full. Read them in CourtList | 1 | real-us-517-559 |
+| real → caution: quote_fidelity: uncertain: The quote check is unavailable right now. Try again later | 1 | real-f3d-68-227 |
 | real → caution: treatment: uncertain: Treatment couldn't be confirmed: 3 later opinions that cite this case couldn't be read in full. Read them in CourtList | 1 | real-f3d-869-813 |
 | misquote → caution: existence: uncertain: The Caselaw Access Project could not be read. | 1 | misquote-palsgraf |
 | unsupported_proposition → caution: existence: uncertain: The Caselaw Access Project could not be read. | 1 | unsupported-palsgraf-strict-liability |
