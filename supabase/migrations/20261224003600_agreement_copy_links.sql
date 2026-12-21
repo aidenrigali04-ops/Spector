@@ -83,7 +83,9 @@ begin
   return links;
 end;
 $$;
-revoke all on function private.agreement_issue_copy_links(public.agreements) from public, anon, authenticated;
+-- Granted and refused inside, like every function members can reach (rls.test.ts "function grants").
+revoke all on function private.agreement_issue_copy_links(public.agreements) from public, anon;
+grant execute on function private.agreement_issue_copy_links(public.agreements) to authenticated, service_role;
 
 -- A signer signs (or an approver approves): with consent to sign electronically, and every required field of
 -- theirs filled. Dates, names and emails are the database's, not the page's. The last one completes it.

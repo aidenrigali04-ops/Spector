@@ -196,10 +196,12 @@ describe("a copy link for each outside person copied in", () => {
     expect(e.code).toBe("42501");
     const anon = await one<{ ok: boolean }>("select has_function_privilege('anon', 'public.agreement_copy(text)', 'execute') as ok");
     expect(anon.ok).toBe(false);
-    const issue = await one<{ ok: boolean }>(
-      "select has_function_privilege('authenticated', 'private.agreement_issue_copy_links(public.agreements)', 'execute') as ok",
+    const issue = await refused(
+      asUser(SAM, (tx) =>
+        tx.query("select private.agreement_issue_copy_links(a) from public.agreements a where a.id = $1", [ag]),
+      ),
     );
-    expect(issue.ok).toBe(false);
+    expect(issue.code).toBe("42501");
   });
 
   it("is never a member's to write: cleared on insert, refused on update", async () => {
