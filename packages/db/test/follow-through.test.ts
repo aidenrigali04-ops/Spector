@@ -224,6 +224,34 @@ describe("waiting items", () => {
       expect(await refused(tx, () => tx.query("update public.waiting_items set backup_id = owner_id where id = $1", [w]))).toBe("23514");
     });
   });
+
+  it("name an owner and a backup at the firm, and outlast their leaving it", async () => {
+    const LEAVER = "00000000-0000-4000-8000-0000000008a5";
+    await createUser(db, LEAVER, "lee.brant@haleortiz.example");
+    await db.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firm, LEAVER]);
+    await asUser(db, PRIYA, async (tx) => {
+      const w = await item(tx, acmeMatter, ["Records"]);
+      expect(await refused(tx, () => tx.query("update public.waiting_items set owner_id = $2 where id = $1", [w, OLU]))).toBe("23503");
+      expect(await refused(tx, () => tx.query("update public.waiting_items set backup_id = $2 where id = $1", [w, OLU]))).toBe("23503");
+      expect(
+        await refused(tx, () =>
+          tx.query("insert into public.client_promises (workspace_id, client_id, words, due_on, owner_id) values ($1, $2, 'A call back', current_date, $3)", [firm, acme, OLU]),
+        ),
+      ).toBe("23503");
+    });
+    const w = await id(
+      `insert into public.waiting_items (workspace_id, matter_id, expected_result, counterparty, proof_required, review_on, owner_id, backup_id, created_by)
+       values ($1, $2, 'Signed estoppel', 'Landlord', 'The signed page', current_date + 5, $3, $4, $3) returning id`,
+      [firm, acmeLease, SAM, LEAVER],
+    );
+    const p = await id(
+      "insert into public.client_promises (workspace_id, client_id, words, due_on, owner_id, created_by) values ($1, $2, 'The draft by Friday', current_date + 2, $3, $3) returning id",
+      [firm, acme, LEAVER],
+    );
+    await db.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, LEAVER]);
+    expect(await one("select backup_id from public.waiting_items where id = $1", [w])).toEqual({ backup_id: LEAVER });
+    expect(await one("select owner_id from public.client_promises where id = $1", [p])).toEqual({ owner_id: LEAVER });
+  });
 });
 
 describe("promises", () => {

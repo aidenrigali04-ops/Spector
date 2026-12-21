@@ -186,8 +186,10 @@ create table public.waiting_items (
   unique (id, workspace_id),
   foreign key (matter_id, workspace_id) references public.matters (id, workspace_id),
   foreign key (task_id, workspace_id) references public.tasks (id, workspace_id),
-  foreign key (workspace_id, owner_id) references public.workspace_members (workspace_id, user_id),
-  foreign key (workspace_id, backup_id) references public.workspace_members (workspace_id, user_id)
+  -- People, as tasks name theirs (20261210000000): the account, and a trigger that they are at the firm. A removal
+  -- never cascades into the firm's records.
+  constraint waiting_items_owner_account foreign key (owner_id) references auth.users (id),
+  constraint waiting_items_backup_account foreign key (backup_id) references auth.users (id) on delete set null
 );
 
 -- The task an item follows is on the same matter. Finishing that task never closes the item.
@@ -353,7 +355,7 @@ create table public.client_promises (
   foreign key (matter_id, workspace_id) references public.matters (id, workspace_id),
   foreign key (audience_id, workspace_id) references public.people (id, workspace_id),
   foreign key (kept_update_id, workspace_id) references public.client_updates (id, workspace_id),
-  foreign key (workspace_id, owner_id) references public.workspace_members (workspace_id, user_id)
+  constraint client_promises_owner_account foreign key (owner_id) references auth.users (id)
 );
 
 create trigger client_promises_client_from_matter
@@ -406,8 +408,15 @@ create index client_updates_client on public.client_updates (client_id, workspac
 create index client_updates_matter on public.client_updates (matter_id, workspace_id);
 create index client_updates_approved_by on public.client_updates (approved_by);
 create index client_updates_created_by on public.client_updates (created_by);
-create index waiting_items_owner on public.waiting_items (workspace_id, owner_id);
-create index waiting_items_backup on public.waiting_items (workspace_id, backup_id);
+-- The firm-wide list reads in review-date order, and promises by when they're due.
+create index waiting_items_firm_review on public.waiting_items (workspace_id, review_on);
+create index waiting_items_owner on public.waiting_items (owner_id);
+create index waiting_items_backup on public.waiting_items (backup_id);
+-- "zz_" so they run after every other BEFORE trigger, as 20261210000000's do.
+create trigger zz_waiting_items_owner before insert or update of owner_id, workspace_id on public.waiting_items
+  for each row execute function private.require_firm_member('owner_id', 'waiting_items_owner_account');
+create trigger zz_waiting_items_backup before insert or update of backup_id, workspace_id on public.waiting_items
+  for each row execute function private.require_firm_member('backup_id', 'waiting_items_backup_account');
 create index waiting_items_matter on public.waiting_items (matter_id, workspace_id);
 create index waiting_items_task on public.waiting_items (task_id, workspace_id);
 create index waiting_items_cancelled_by on public.waiting_items (cancelled_by);
@@ -417,7 +426,10 @@ create index waiting_item_parts_item on public.waiting_item_parts (item_id, work
 create index waiting_item_parts_received_by on public.waiting_item_parts (received_by);
 create index waiting_item_parts_reviewed_by on public.waiting_item_parts (reviewed_by);
 create index waiting_item_parts_created_by on public.waiting_item_parts (created_by);
-create index client_promises_owner on public.client_promises (workspace_id, owner_id);
+create index client_promises_firm_due on public.client_promises (workspace_id, due_on);
+create index client_promises_owner on public.client_promises (owner_id);
+create trigger zz_client_promises_owner before insert or update of owner_id, workspace_id on public.client_promises
+  for each row execute function private.require_firm_member('owner_id', 'client_promises_owner_account');
 create index client_promises_client on public.client_promises (client_id, workspace_id);
 create index client_promises_matter on public.client_promises (matter_id, workspace_id);
 create index client_promises_audience on public.client_promises (audience_id, workspace_id);
@@ -577,7 +589,8 @@ language sql stable security invoker set search_path = '' as $$
              when 'call' then jsonb_build_object('direction', a.direction, 'outcome', a.outcome, 'duration_minutes', a.duration_minutes)
              when 'meeting' then jsonb_build_object('duration_minutes', a.duration_minutes)
              else '{}'::jsonb
-           end || jsonb_build_object('mentions', to_jsonb(coalesce(a.mentions, '{}')), 'marked', a.marked) as data
+           end || jsonb_build_object('mentions', to_jsonb(coalesce(a.mentions, '{}')))
+             || case when a.marked is null then '{}'::jsonb else jsonb_build_object('marked', a.marked) end as data
     from public.activities a
     where a.deleted_at is null
       -- A note marked offer, medical or strategy shows on its own matter only (Slice 8).
