@@ -49,6 +49,9 @@ function open(content: DocJSON) {
     openSpellCheck: () => {},
     openFirmDictionary: () => {},
     spelling: () => null,
+    addComment: () => {},
+    openComments: () => {},
+    canComment: () => true,
     clipboardRefused: () => undefined,
   } as unknown as DocUi;
   desk.configure({ ui, zoom: 1 });

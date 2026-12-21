@@ -681,3 +681,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - There's no Insert image button on the toolbar. Insert > Image, paste and drop do it. At 1280px, one more button would push the list controls under More; it comes when the toolbar is laid out again (Comment, the mode menu).
 - An upload whose placeholder was deleted while it went up (the text around it cut) is dropped without a word.
 - On a hosted deployment, the upload goes straight to Supabase Storage from the browser. The bucket's own size and type limits apply there, and the server checks the bytes again before the image is served.
+
+### From Docs comments (M4, 2026-12-21)
+
+- Comments go only on the body's text, not on a header, a footer, a footnote or an image.
+- Make a copy doesn't copy the comments. Google Docs asks whether to.
+- No chord keys for the next and previous comment (Google Docs' Ctrl+Alt+N C and Ctrl+Alt+P C).
+- Others' comments arrive by a 15-second poll, not live.
+- Text restored from a version (Slice 5), or kept text restored by someone who isn't editing, isn't written back as anchors until the next save of the person editing. A thread whose quote is gone in between shows in the comment list as "The text this was on was deleted".
+- A 1280-wide window with the sidebar open has no room for the margin, so the comments are the panel there. Google Docs overlaps the cards on the desk instead.
+- When the cards above the active one don't fit above it near the top of the page, it sits a little below its text.
+- Watch: the footnotes e2e "deleting a reference takes its note, and one undo puts both back" failed 3 runs in 23 on the comments branch, every time with the machine at load 13 or more (the note is back in the list after the text, but not at the page's foot for 15 s). It passed 16 of 16 at normal load, and main passed 12 of 12. It looks like a timing race between the page layout and the notes at the page's foot that load exposes: look at it if it shows up again.

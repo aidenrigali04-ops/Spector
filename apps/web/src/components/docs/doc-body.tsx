@@ -32,6 +32,7 @@ import { isPainting, PaintFormat } from "./extensions/paint-format";
 import { PastePlain } from "./extensions/paste-plain";
 import { DocShortcuts } from "./extensions/shortcuts";
 import { Spelling } from "./extensions/spelling";
+import { Comments } from "./extensions/comments";
 import { styleVariables, stylesOf } from "./extensions/styles";
 import { Tables } from "./extensions/table";
 import { detectPlatform } from "./platform";
@@ -148,6 +149,9 @@ const TEXT = clsx(
   // descenders; the one the Spell check card is on also tinted.
   "[&_[data-spell]]:underline [&_[data-spell]]:decoration-danger [&_[data-spell]]:decoration-wavy [&_[data-spell]]:[text-decoration-skip-ink:none] [&_[data-spell]]:underline-offset-[3px]",
   "[&_[data-spell-current]]:rounded-[2px] [&_[data-spell-current]]:bg-danger-soft",
+  // The text comments are on, as Google Docs tints it: pale yellow with a line under it, the active thread's
+  // (and a new comment's) amber.
+  "[&_[data-comment=open]]:bg-[#fff3c4] [&_[data-comment=open]]:shadow-[inset_0_-2px_0_#f4c430] [&_[data-comment=active]]:bg-[#fcd663]",
   // A page break: a dashed rule in Pageless (or a window too narrow for the whole page); on the
   // paged view nothing, the page ending there (extensions/page-layout.ts). Printed, the page breaks there.
   "[&_[data-page-break]]:my-6 [&_[data-page-break]]:h-0 [&_[data-page-break]]:border-t [&_[data-page-break]]:border-dashed [&_[data-page-break]]:border-line-ink",
@@ -242,6 +246,8 @@ function DocBody({
     }),
     // Misspellings underlined while Show spelling suggestions is on (extensions/spelling.ts).
     Spelling.configure({ host: () => ui.spelling() }),
+    // The text comments are on, highlighted (extensions/comments.ts).
+    Comments,
     // Escape the editor had no use for leaves full screen.
     LastEscape.configure({
       run: () => {
