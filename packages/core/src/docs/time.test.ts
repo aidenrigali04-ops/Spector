@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockTime } from "./time";
+import { clockTime, keptTime } from "./time";
 
 describe("clockTime", () => {
   it("tells the time of day in the firm's zone, whatever the computer's", () => {
@@ -18,5 +18,26 @@ describe("clockTime", () => {
     // 2:30 PM in New York both days: EDT on Oct 31, EST on Nov 2.
     expect(clockTime(new Date("2026-10-31T18:30:00Z"), "America/New_York")).toBe("2:30 PM");
     expect(clockTime(new Date("2026-11-02T19:30:00Z"), "America/New_York")).toBe("2:30 PM");
+  });
+});
+
+describe("keptTime", () => {
+  const now = new Date("2026-12-07T20:00:00Z");
+  it("is the time of day when it's today in the firm's zone", () => {
+    expect(keptTime(new Date("2026-12-07T16:42:00Z"), "America/New_York", now)).toBe("11:42 AM");
+  });
+  it("has the date on another day, and the year in another year", () => {
+    expect(keptTime(new Date("2026-12-03T16:42:00Z"), "America/New_York", now)).toBe(
+      "Dec 3, 11:42 AM",
+    );
+    expect(keptTime(new Date("2025-12-03T16:42:00Z"), "America/New_York", now)).toBe(
+      "Dec 3, 2025, 11:42 AM",
+    );
+  });
+  it("goes by the firm's day, not the computer's", () => {
+    // 3:00 AM on Dec 8 in UTC is still Dec 7 in New York.
+    expect(keptTime(new Date("2026-12-08T03:00:00Z"), "America/New_York", new Date("2026-12-08T04:00:00Z"))).toBe(
+      "10:00 PM",
+    );
   });
 });
