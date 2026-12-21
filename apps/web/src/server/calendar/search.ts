@@ -10,6 +10,7 @@ import {
   type EventSearch,
 } from "@spector/core";
 import { asViewer, rows } from "@/server/sql";
+import { calendarPrefsOn } from "./preferences";
 import { exceptionKeys, seriesOf } from "./series";
 import type { Named } from "./week";
 
@@ -84,7 +85,8 @@ export async function searchEvents(search: EventSearch): Promise<FoundEvents> {
   return asViewer(async (q, viewer) => {
     if (!isSearching(search)) return { upcoming: [], past: [], more: { upcoming: false, past: false } };
     const now = new Date();
-    const timeZone = viewer.firm.timezone;
+    // Days are the person's, on their own zone (the firm's until they pick one).
+    const { timeZone } = await calendarPrefsOn(q, viewer);
     const today = zonedParts(now, timeZone).date;
     const from = search.from && rangeFor([search.from], timeZone).from;
     const to = search.to && rangeFor([search.to], timeZone).to;

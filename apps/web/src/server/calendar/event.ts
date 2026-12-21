@@ -2,7 +2,7 @@ import "server-only";
 import { occurrenceAt, type EventKind, type EventVisibility, type GuestResponse } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
-import { exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf } from "./series";
+import { changesAround, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf, singleChangeKeys, type SingleChanges } from "./series";
 import { DEADLINE_COLUMNS, type DeadlineColumns, type DeadlineInfo, deadlineOf, type Guest, guestsOf, mayChange, type Named } from "./week";
 
 /*
@@ -51,6 +51,8 @@ export interface EditableEvent {
   repeat: string | null;
   /** Whether it's the series' first occurrence, where "this and following" is every one. */
   firstOccurrence: boolean;
+  /** For an occurrence the person may change: whether others in its series were changed on their own, before it and after. */
+  singleChanges?: SingleChanges;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -125,16 +127,20 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
     guests = guestsAt(guests, (await occurrenceAnswers(q, [id])).get(id), key);
     series = { seriesId: id, occurrence: key, repeat: recurrence, firstOccurrence: key === first };
   }
+  const canEdit = mayChange(viewerId, { kind: event.kind, organizerId, responsibleId, backupId });
+  const changes =
+    canEdit && series.seriesId && series.occurrence ? changesAround((await singleChangeKeys(q, firmId, [series.seriesId])).get(series.seriesId), series.occurrence) : null;
   return {
     ...event,
     ...series,
+    ...(changes ? { singleChanges: changes } : {}),
     client: clientId ? { id: clientId, name: clientName ?? "Client" } : null,
     matter: matterId ? { id: matterId, name: matterName ?? "Matter" } : null,
     organizer: { id: organizerId, name: organizerName },
     deadline: deadlineOf(event.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, (id) => deadlineNames[id] ?? "Former member"),
     guests,
     myResponse: guests.find((g) => g.id === viewerId)?.response ?? null,
-    canEdit: mayChange(viewerId, { kind: event.kind, organizerId, responsibleId, backupId }),
+    canEdit,
   };
 }
 

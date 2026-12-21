@@ -11,6 +11,7 @@ import { cn } from "@/lib/cn";
 import type { Guest, Named } from "@/server/calendar/week";
 import { GuestsField } from "./guests-field";
 import { MatterField, type FoundMatter } from "./matter-field";
+import { useCalendarPrefs } from "./prefs";
 
 /*
  * Quick create (M2, Slice 2), as Google Calendar's: beside the draft a click or drag made on the week, a title and
@@ -68,6 +69,7 @@ export function QuickCreate({
   initialGuests?: Named[];
 }) {
   const titleId = useId();
+  const { clock } = useCalendarPrefs();
   const [kind, setKind] = useState<"meeting" | "deadline">("meeting");
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState("");
@@ -106,7 +108,7 @@ export function QuickCreate({
     onSaved(result.id, kind);
   };
 
-  const when = eventWhen(fields(), timeZone);
+  const when = eventWhen(fields(), timeZone, clock);
   const titleError = error && (error.field === "title" || !error.field || error.field === "when") ? error.message : null;
 
   return (

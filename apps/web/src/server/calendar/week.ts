@@ -1,6 +1,5 @@
 import "server-only";
 import {
-  CALENDAR_WEEK_START,
   calendarGroup,
   defaultCalendarColor,
   defaultHours,
@@ -13,6 +12,7 @@ import {
   type CalendarColor,
   type CalendarGroup,
   type CalendarId,
+  type CalendarPrefs,
   type CalendarView,
   type GuestResponse,
   type WorkingHours,
@@ -20,7 +20,8 @@ import {
 import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
-import { busyOccurrences, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf } from "./series";
+import { calendarPrefsOn } from "./preferences";
+import { busyOccurrences, changesAround, exceptionKeys, firstKey, guestsAt, occurrenceAnswers, SERIES_FIRST, seriesOf, singleChangeKeys, type SingleChanges } from "./series";
 
 /*
  * The days on screen as the calendar page shows them (a week, or any other view's), read as the signed-in person: row-level security decides which events
@@ -170,6 +171,8 @@ export interface WeekEvent {
   repeat: string | null;
   /** Whether it's the series' first occurrence, where "this and following" is every one. */
   firstOccurrence: boolean;
+  /** For an occurrence the person may change: whether others in its series were changed on their own, before it and after. */
+  singleChanges?: SingleChanges;
   /** The event the address names: on screen even when its calendar is hidden. */
   named?: true;
 }
@@ -206,12 +209,15 @@ export interface CalendarWeek {
   /** The day asked for. */
   date: string;
   days: string[];
-  /** The instants the days cover in the firm's zone. */
+  /** The instants the days cover in the person's zone. */
   range: { from: string; to: string };
+  /** The person's zone (their own, or the firm's): the days were read on it. */
   timeZone: string;
   now: string;
-  /** The firm's today. */
+  /** The person's today. */
   today: string;
+  /** What the days were read with (week start, zone) and the clock and second zone they're drawn with. */
+  prefs: CalendarPrefs;
   events: WeekEvent[];
   busy: BusyBlock[];
   tasks: WeekTask[];
@@ -319,8 +325,9 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
   return asViewer(async (q, viewer) => {
     // The clock is read after the session: a page that reads it first can't be prerendered around it.
     const now = new Date();
-    const timeZone = viewer.firm.timezone;
-    const days = viewDays(view, date, CALENDAR_WEEK_START);
+    const prefs = await calendarPrefsOn(q, viewer);
+    const { timeZone } = prefs;
+    const days = viewDays(view, date, prefs.weekStart);
     const whole = view !== "year";
     const range = rangeFor(days, timeZone);
     const calendars = await listCalendars(q, viewer);
@@ -403,10 +410,11 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
     ]);
     const eventRows = readRows.slice(0, MAX_EVENTS);
     const seriesIds = eventRows.filter((e) => e.recurrence !== null).map((e) => e.id);
-    const [guests, skipsOf, answersOf] = await Promise.all([
+    const [guests, skipsOf, answersOf, changedOf] = await Promise.all([
       guestsOf(q, eventRows.map((e) => e.id)),
       exceptionKeys(q, viewer.firm.id, seriesIds),
       occurrenceAnswers(q, seriesIds),
+      singleChangeKeys(q, viewer.firm.id, [...new Set([...seriesIds, ...eventRows.flatMap((e) => (e.seriesId ? [e.seriesId] : []))])]),
     ]);
 
     const calendarOf = (kind: EventKind, organizerId: string, matterId: string | null, invited: Guest[], mine: boolean): CalendarId => {
@@ -439,11 +447,16 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
         const myResponse = invited.find((g) => g.id === viewer.id)?.response ?? null;
         const on = calendarOf(e.kind, organizerId, matterId, invited, myResponse !== null);
         const itsNamed = isNamed(e.id, series.seriesId, series.occurrence);
+        const changes =
+          series.seriesId && series.occurrence && mayChange(viewer.id, { kind: e.kind, organizerId, responsibleId, backupId })
+            ? changesAround(changedOf.get(series.seriesId), series.occurrence)
+            : null;
         return {
           ...e,
           ...when,
           ...series,
           ...(itsNamed ? { named: true } : {}),
+          ...(changes ? { singleChanges: changes } : {}),
           calendar: itsNamed && !shown.has(on) ? ownCalendar(e.kind, organizerId, myResponse !== null) : on,
           organizer: { id: organizerId, name: nameOf(organizerId) },
           deadline: deadlineOf(e.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, nameOf),
@@ -480,7 +493,7 @@ export async function calendarWeek(date: string, view: CalendarView = "week", na
     const cut: Cut = readRows.length > MAX_EVENTS ? "events" : taskRows.length > MAX_TASKS ? "tasks" : busyRows.length >= BUSY_ROWS || allBusy.length > MAX_BUSY ? "busy" : false;
     const own = hours ?? defaultHours(timeZone);
     const mine: WorkingHours = { timeZone: own.timeZone, days: own.days, start: own.start, end: own.end };
-    return { date, days, range, timeZone, now: now.toISOString(), today: zonedParts(now, timeZone).date, events, busy, tasks, cut, calendars, hours: mine };
+    return { date, days, range, timeZone, now: now.toISOString(), today: zonedParts(now, timeZone).date, events, busy, tasks, cut, calendars, hours: mine, prefs };
   });
 }
 

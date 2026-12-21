@@ -1,5 +1,4 @@
 import {
-  CALENDAR_WEEK_START,
   clockLabel,
   exactTime,
   longDay,
@@ -9,6 +8,7 @@ import {
   zoneCity,
   zoneLabel,
   type CalendarView,
+  type Clock,
 } from "@spector/core";
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
@@ -42,11 +42,12 @@ export function PrintedCalendar({
   viewer: Named;
 }) {
   const { timeZone } = week;
+  const hours = week.prefs.clock;
   const days = ownDays(view, week.date, week.days);
   const columns = days.length <= 7;
   const entries = dayEntries(week, timeZone);
   const on = days.map((day) => ({ day, entries: entriesOn(entries, day) }));
-  const title = viewLabel(view, week.date, CALENDAR_WEEK_START);
+  const title = viewLabel(view, week.date, week.prefs.weekStart);
   const shown = week.calendars.filter((c) => c.shown).map((c) => c.name);
   // As on screen: a deadline that isn't here must never read as none due.
   const deadlinesHidden = week.calendars.some((c) => c.id === "deadlines" && !c.shown);
@@ -82,7 +83,7 @@ export function PrintedCalendar({
         {deadlinesHidden ? (
           <p className="mt-3 border border-black px-2 py-1 text-sm font-medium">Deadlines aren&apos;t on this page: the Deadlines calendar is hidden. Show it and print again to have them all.</p>
         ) : null}
-        {columns ? <Columns days={on} timeZone={timeZone} viewerId={viewer.id} /> : <List days={on} timeZone={timeZone} viewerId={viewer.id} />}
+        {columns ? <Columns days={on} timeZone={timeZone} hours={hours} viewerId={viewer.id} /> : <List days={on} timeZone={timeZone} hours={hours} viewerId={viewer.id} />}
         <footer className="mt-4 grid gap-0.5 border-t border-neutral-400 pt-2 text-[11px] leading-4 text-neutral-600">
           <p>
             Printed by {viewer.name}, {exactTime(new Date(week.now), timeZone)}. Times are {zoneCity(timeZone)} ({[...new Set(days.map((d) => zoneLabel(d, timeZone)))].join(" and ")}).
@@ -101,11 +102,12 @@ interface Day {
 interface Drawn {
   days: Day[];
   timeZone: string;
+  hours: Clock;
   viewerId: string;
 }
 
 /** Up to a week: a table, so the days' names are at the top of every page it runs to. */
-function Columns({ days, timeZone, viewerId }: Drawn) {
+function Columns({ days, timeZone, hours, viewerId }: Drawn) {
   return (
     <table className="mt-3 w-full table-fixed border-collapse text-xs leading-4">
       <thead>
@@ -127,7 +129,7 @@ function Columns({ days, timeZone, viewerId }: Drawn) {
                     const { label, title, note, struck } = saidOn(entry, day, viewerId);
                     return (
                       <li key={entry.id} data-printed-item className="break-inside-avoid">
-                        <span className="block font-medium tabular-nums">{whenOn(entry, day, timeZone)} </span>
+                        <span className="block font-medium tabular-nums">{whenOn(entry, day, timeZone, hours)} </span>
                         {label ? <span className="block font-semibold">{label} </span> : null}
                         <span className={`block text-[13px] leading-[17px] ${struck ? "line-through" : ""}`}>{title} </span>
                         {note ? <span className="block text-neutral-600">{note}</span> : null}
@@ -147,7 +149,7 @@ function Columns({ days, timeZone, viewerId }: Drawn) {
 }
 
 /** A longer view: the days that have something, each a table, so a day that runs on to another page says its date there too. */
-function List({ days, timeZone, viewerId }: Drawn) {
+function List({ days, timeZone, hours, viewerId }: Drawn) {
   const listed = days.filter((d) => d.entries.length > 0);
   if (listed.length === 0) return <p className="py-10 text-center text-sm">Nothing on these days.</p>;
   return listed.map(({ day, entries }) => (
@@ -164,7 +166,7 @@ function List({ days, timeZone, viewerId }: Drawn) {
           const { label, title, note, struck } = saidOn(entry, day, viewerId);
           return (
             <tr key={entry.id} data-printed-item className="break-inside-avoid align-top">
-              <td className="w-40 pr-4 pb-2 tabular-nums">{whenOn(entry, day, timeZone)} </td>
+              <td className="w-40 pr-4 pb-2 tabular-nums">{whenOn(entry, day, timeZone, hours)} </td>
               <td className="pb-2">
                 {label ? <span className="font-semibold">{label}: </span> : null}
                 <span className={struck ? "line-through" : undefined}>{title} </span>
@@ -179,8 +181,8 @@ function List({ days, timeZone, viewerId }: Drawn) {
 }
 
 /** A task is due at a time; everything else is on for one. */
-function whenOn(entry: DayEntry, day: string, timeZone: string): string {
-  return entry.type === "task" ? `Due ${clockLabel(wallMinutes(new Date(entry.task.dueAt), timeZone))}` : timeOn(entry, day, timeZone);
+function whenOn(entry: DayEntry, day: string, timeZone: string, hours: Clock): string {
+  return entry.type === "task" ? `Due ${clockLabel(wallMinutes(new Date(entry.task.dueAt), timeZone), hours)}` : timeOn(entry, day, timeZone, hours);
 }
 
 /** What an entry says on paper: what the screen's colours, icons and stripes say, in words. */

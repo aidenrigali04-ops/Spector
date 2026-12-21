@@ -11,6 +11,7 @@ import {
   packAllDay,
   placeTimed,
   resizeTimed,
+  secondZoneHour,
   slotAt,
   SNAP,
   timedAt,
@@ -20,6 +21,7 @@ import {
   zonedParts,
   type CalendarColor,
   type CalendarId,
+  type Clock,
   type Placed,
   type WorkingHours,
 } from "@spector/core";
@@ -28,6 +30,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { cn } from "@/lib/cn";
 import type { BusyBlock, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { ItemChip, standing, type ItemActions } from "./chips";
+import { useCalendarPrefs } from "./prefs";
 import { dayEntries, type WeekItems } from "./entries";
 import { calendarColor } from "./kinds";
 import { eventKey } from "./occurrence";
@@ -43,7 +46,9 @@ import type { Draft } from "./quick-create";
 export const HOUR = 48;
 const ALL_DAY_ROWS = 3;
 /** The gutter, then a column for each day on screen (`--days`). */
-const COLUMNS = "grid grid-cols-[3rem_repeat(var(--days),minmax(0,1fr))] md:grid-cols-[3.5rem_repeat(var(--days),minmax(0,1fr))]";
+const COLUMNS = "grid grid-cols-[var(--gutter)_repeat(var(--days),minmax(0,1fr))]";
+/** The hours' gutter: wider on a 24 hour clock, and twice as wide where a second zone runs beside the first. */
+const GUTTER = { one: "[--gutter:3rem] md:[--gutter:3.5rem]", two: "[--gutter:3rem] sm:[--gutter:6.5rem] md:[--gutter:7rem]" };
 const SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** A drag on one of your events: moving it by its body, or its end by the bottom edge. */
@@ -117,6 +122,7 @@ export function WeekGrid({
   /** The person's working hours: the time outside them is shaded, as Google Calendar's is. */
   hours?: WorkingHours | null;
 }) {
+  const { clock: format, secondTimeZone } = useCalendarPrefs();
   const scroller = useRef<HTMLDivElement>(null);
   const clock = useNow(now);
   const [expanded, setExpanded] = useState(false);
@@ -278,12 +284,20 @@ export function WeekGrid({
   }, []);
 
   const line = clock ? nowLine(new Date(clock), days, timeZone) : null;
+  // The second zone reads the first's hour lines on the view's first day, as one gutter serves every day shown.
+  const second = secondTimeZone && secondTimeZone !== timeZone ? secondTimeZone : null;
+  const gutterDay = days[0]!;
   const timed = items ? timedItems(items) : [];
   // A week's days are narrow on a phone, so its blocks say less there; three or fewer have room for it all.
   const narrow = days.length > 3;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-week-grid data-calendar-view style={{ "--days": days.length } as React.CSSProperties}>
+    <div
+      className={cn("flex min-h-0 min-w-0 flex-1 flex-col", second ? GUTTER.two : GUTTER.one)}
+      data-week-grid
+      data-calendar-view
+      style={{ "--days": days.length } as React.CSSProperties}
+    >
       <div className="shrink-0 overflow-y-hidden border-b border-line [scrollbar-gutter:stable]">
         <div className={COLUMNS}>
           <div />
@@ -302,6 +316,7 @@ export function WeekGrid({
         <AllDayRow
           days={days}
           timeZone={timeZone}
+          second={second}
           items={items}
           colorOf={colorOf}
           taskColor={taskColor}
@@ -332,9 +347,22 @@ export function WeekGrid({
           <div className="relative" aria-hidden>
             {Array.from({ length: 23 }, (_, h) => (
               <span key={h} className="absolute right-2 -translate-y-1/2 text-[10px] whitespace-nowrap text-muted tabular-nums" style={{ top: (h + 1) * HOUR }}>
-                {clockLabel((h + 1) * 60)}
+                {clockLabel((h + 1) * 60, format)}
               </span>
             ))}
+            {/* As Google Calendar draws it, the second zone runs on the outside, the first beside the days. Hidden where the gutter has no room. */}
+            {second
+              ? Array.from({ length: 23 }, (_, h) => (
+                  <span
+                    key={`second-${h}`}
+                    data-second-zone
+                    className="absolute right-[calc(50%+0.25rem)] hidden -translate-y-1/2 text-[10px] whitespace-nowrap text-muted tabular-nums sm:block"
+                    style={{ top: (h + 1) * HOUR }}
+                  >
+                    {secondZoneHour(gutterDay, (h + 1) * 60, timeZone, second, format)}
+                  </span>
+                ))
+              : null}
           </div>
           {days.map((day, i) => {
             const made = shownDraft(day);
@@ -403,7 +431,7 @@ export function WeekGrid({
                 >
                   <span className="font-medium">(No title)</span>
                   <span className="tabular-nums">
-                    {clockLabel(made.start)} – {clockLabel(made.end % (24 * 60))}
+                    {clockLabel(made.start, format)} – {clockLabel(made.end % (24 * 60), format)}
                   </span>
                 </div>
               ) : null}
@@ -475,6 +503,7 @@ function position(placed: Placed) {
 /** Where a dragged event lands if dropped now, with its new times. */
 function MovingBlock({ gesture, color, timeZone }: { gesture: Gesture; color: CalendarColor; timeZone: string }) {
   const { to, event } = gesture;
+  const { clock: hours } = useCalendarPrefs();
   const at = timedAt(to.day, to.start, to.end, timeZone);
   return (
     <div
@@ -484,7 +513,7 @@ function MovingBlock({ gesture, color, timeZone }: { gesture: Gesture; color: Ca
       style={{ ...calendarColor(color), top: px(to.start), height: Math.max(px(to.end - to.start) - 1, 14) }}
     >
       <span className="truncate font-medium">{event.title}</span>
-      <span className="tabular-nums text-ink-2">{timeRange(at.startsAt, at.endsAt, timeZone)}</span>
+      <span className="tabular-nums text-ink-2">{timeRange(at.startsAt, at.endsAt, timeZone, hours)}</span>
     </div>
   );
 }
@@ -516,7 +545,8 @@ function EventBlock({
   onEdit?: (event: WeekEvent) => void;
 }) {
   const { done, declined, unanswered, Icon, data } = standing(event);
-  const when = timeRange(event.startsAt!, event.endsAt!, timeZone);
+  const { clock: hours } = useCalendarPrefs();
+  const when = timeRange(event.startsAt!, event.endsAt!, timeZone, hours);
   const day = zonedParts(new Date(event.startsAt!), timeZone).date;
   const height = px(placed.height);
   const compact = height < 36;
@@ -598,7 +628,8 @@ function BusyBlockView({
   timeZone: string;
   onOpen?: (busy: BusyBlock, from: HTMLElement) => void;
 }) {
-  const when = timeRange(busy.startsAt!, busy.endsAt!, timeZone);
+  const { clock: hours } = useCalendarPrefs();
+  const when = timeRange(busy.startsAt!, busy.endsAt!, timeZone, hours);
   const day = zonedParts(new Date(busy.startsAt!), timeZone).date;
   return (
     <button
@@ -617,6 +648,7 @@ function BusyBlockView({
 function AllDayRow({
   days,
   timeZone,
+  second,
   items,
   expanded,
   onExpand,
@@ -627,6 +659,8 @@ function AllDayRow({
 }: ItemActions & {
   days: string[];
   timeZone: string;
+  /** The second zone down the gutter, named here beside the first. */
+  second: string | null;
   items: WeekItems | null;
   expanded: boolean;
   onExpand: () => void;
@@ -640,7 +674,14 @@ function AllDayRow({
   const hidden = Object.keys(more).length > 0;
   return (
     <div className={COLUMNS}>
-      <div className="flex items-end justify-end pr-2 pb-1 text-[10px] text-muted">{zoneLabel(days[0]!, timeZone)}</div>
+      <div className="flex items-end justify-end pb-1 text-[10px] text-muted">
+        {second ? (
+          <span data-second-zone className="hidden w-1/2 pr-1 text-right sm:block">
+            {zoneLabel(days[0]!, second)}
+          </span>
+        ) : null}
+        <span className={cn("pr-2 text-right", second && "sm:w-1/2")}>{zoneLabel(days[0]!, timeZone)}</span>
+      </div>
       <div className="relative col-[2/-1] grid min-h-7 auto-rows-[22px] grid-cols-[repeat(var(--days),minmax(0,1fr))] gap-y-0.5 [&>:not([data-all-day-slots])]:relative [&>:not([data-all-day-slots])]:z-[1] bg-[linear-gradient(to_right,var(--line)_1px,transparent_1px)] bg-[length:calc(100%/var(--days))_100%] py-1">
         {onCreate ? (
           // Behind the chips: a click on a day's empty part of the row makes an all-day draft. The c key does it by keyboard.

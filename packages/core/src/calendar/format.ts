@@ -7,17 +7,22 @@ import { addDays, weekDays, type WeekStart } from "./week";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-function clock(minutes: number): { text: string; meridiem: "AM" | "PM" } {
+/** How a member reads times: "12" is "1:30 PM", "24" is "13:30". */
+export type Clock = "12" | "24";
+
+function clock(minutes: number, hours: Clock = "12"): { text: string; meridiem: "AM" | "PM" | "" } {
   const hour = Math.floor(minutes / 60) % 24;
   const minute = minutes % 60;
+  if (hours === "24") return { text: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`, meridiem: "" };
   const h12 = hour % 12 === 0 ? 12 : hour % 12;
   return { text: minute ? `${h12}:${String(minute).padStart(2, "0")}` : String(h12), meridiem: hour < 12 ? "AM" : "PM" };
 }
 
-/** An hour down the gutter, from minutes after midnight: "12 AM", "1 PM". */
-export function clockLabel(minutes: number): string {
-  const c = clock(minutes);
-  return `${c.text} ${c.meridiem}`;
+const joined = (c: { text: string; meridiem: string }) => (c.meridiem ? `${c.text} ${c.meridiem}` : c.text);
+
+/** An hour down the gutter, from minutes after midnight: "12 AM", "1 PM"; on a 24 hour clock "00:00", "13:00". */
+export function clockLabel(minutes: number, hours: Clock = "12"): string {
+  return joined(clock(minutes, hours));
 }
 
 const wall = (at: string, timeZone: string) => {
@@ -25,10 +30,11 @@ const wall = (at: string, timeZone: string) => {
   return h * 60 + m;
 };
 
-/** An event's span on the given zone's clocks, as short as it reads: "9:30 – 10 AM", "11 AM – 12:30 PM". */
-export function timeRange(startsAt: string, endsAt: string, timeZone: string): string {
-  const a = clock(wall(startsAt, timeZone));
-  const b = clock(wall(endsAt, timeZone));
+/** An event's span on the given zone's clocks, as short as it reads: "9:30 – 10 AM", "11 AM – 12:30 PM", "09:30 – 10:00". */
+export function timeRange(startsAt: string, endsAt: string, timeZone: string, hours: Clock = "12"): string {
+  const a = clock(wall(startsAt, timeZone), hours);
+  const b = clock(wall(endsAt, timeZone), hours);
+  if (hours === "24") return `${a.text} – ${b.text}`;
   return a.meridiem === b.meridiem ? `${a.text} – ${b.text} ${b.meridiem}` : `${a.text} ${a.meridiem} – ${b.text} ${b.meridiem}`;
 }
 
@@ -81,6 +87,7 @@ export function fullDate(date: string): string {
 export function eventWhen(
   event: { allDay: boolean; startsAt: string | null; endsAt: string | null; startDate: string | null; endDate: string | null },
   timeZone: string,
+  hours: Clock = "12",
 ): string {
   if (event.allDay) {
     const last = addDays(event.endDate!, -1);
@@ -91,8 +98,8 @@ export function eventWhen(
   const first = zonedParts(new Date(startsAt), timeZone).date;
   // An event ending at midnight ends on its own day.
   const last = zonedParts(new Date(Date.parse(endsAt) - 1), timeZone).date;
-  if (first === last) return `${longDay(first)} · ${timeRange(startsAt, endsAt, timeZone)}`;
-  const at = (iso: string) => clockLabel(wall(iso, timeZone));
+  if (first === last) return `${longDay(first)} · ${timeRange(startsAt, endsAt, timeZone, hours)}`;
+  const at = (iso: string) => clockLabel(wall(iso, timeZone), hours);
   return `${longDay(first)}, ${at(startsAt)} – ${longDay(zonedParts(new Date(endsAt), timeZone).date)}, ${at(endsAt)}`;
 }
 

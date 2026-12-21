@@ -32,6 +32,22 @@ vi.mock("@/server/viewer", () => ({
   }),
 }));
 
+// A change that lands on an occurrence while another is saved to it: the other's exception goes in first.
+const raced = vi.hoisted(() => ({ on: false }));
+vi.mock("@/server/calendar/series-edit", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/server/calendar/series-edit")>();
+  return {
+    ...real,
+    insertException: async (...args: Parameters<typeof real.insertException>) => {
+      if (raced.on) {
+        raced.on = false;
+        await real.insertException(...args);
+      }
+      return real.insertException(...args);
+    },
+  };
+});
+
 const { calendarWeek } = await import("@/server/calendar/week");
 const actions = await import("./actions");
 const { deletedEvents, eventForEdit, matterLink } = await import("@/server/calendar/event");
@@ -655,6 +671,25 @@ describe("repeating events", () => {
     expect(await named("Client update", 18)).toMatchObject([{ id, occurrence: tenAM(18).startsAt }]);
   });
 
+  it("each occurrence the organizer may change says whether others were changed on their own, before and after it", async () => {
+    const id = await series("Filing check-in", 6, { guests: [sam] });
+    await exception(id, 20, timedAt(addDays(today, 20), 15 * 60, 16 * 60, NY), "Filing check-in");
+    const deleted = await exception(id, 13, tenAM(13), "Filing check-in");
+    await q("update public.events set deleted_at = now() where id = $1", [deleted]);
+    expect((await named("Filing check-in", 6))[0]?.singleChanges).toEqual({ before: false, after: true });
+    expect((await named("Filing check-in", 27))[0]?.singleChanges).toEqual({ before: true, after: false });
+    // A deleted occurrence stays deleted through any change, so it loses nothing; nor does the moved one count itself.
+    expect((await named("Filing check-in", 20))[0]?.singleChanges).toEqual({ before: false, after: false });
+    expect((await eventForEdit(id, tenAM(6).startsAt))?.singleChanges).toEqual({ before: false, after: true });
+    // Sam's own answer to one week is a single change too.
+    await as(sam, () => actions.respond(id, "no", undefined, { at: tenAM(27).startsAt }));
+    who = dana;
+    expect((await named("Filing check-in", 20))[0]?.singleChanges).toEqual({ before: false, after: true });
+    // Sam, a guest, can't change it: his reads carry nothing.
+    expect((await as(sam, () => named("Filing check-in", 6)))[0]?.singleChanges).toBeUndefined();
+    who = dana;
+  });
+
   it("a deleted occurrence is gone from the week and listed in Trash; a deleted series is listed once", async () => {
     const id = await series("Team lunch", 5);
     const gone = await exception(id, 12, tenAM(12), "Team lunch");
@@ -863,6 +898,38 @@ describe("changing a repeating event", () => {
     expect(await as(sam, () => actions.undoEventChange(all.undo!))).toEqual({ ok: true });
     expect(await card(15)).toMatchObject({ response: "no", note: "Out" });
     expect(await card(22)).toMatchObject({ response: "needs_action" });
+  });
+
+  it("Undo of an answer to all events tells the organizer once, however many single answers it puts back", async () => {
+    const id = await weekly("Case team sync", 3, { guestIds: [sam] });
+    const notices = async () => (await q<{ n: number }>("select count(*)::int as n from public.notifications where user_id = $1 and actor_id = $2 and event_id = $3 and kind = 'rsvp'", [dana, sam, id]))[0]!.n;
+    await as(sam, () => actions.respond(id, "no", undefined, { scope: "this", at: tenAM(10).startsAt }));
+    await as(sam, () => actions.respond(id, "maybe", undefined, { scope: "this", at: tenAM(17).startsAt }));
+    await as(sam, () => actions.respond(id, "yes", undefined, { scope: "this", at: tenAM(24).startsAt }));
+    expect(await notices()).toBe(3);
+    // Unanswered for the series, then Yes to all: one notice; its Undo, one more, though it puts back three answers.
+    const all = await as(sam, () => actions.respond(id, "yes", undefined, { scope: "all" }));
+    expect(await notices()).toBe(4);
+    if (!all.ok || !all.undo) throw new Error("no undo");
+    expect(await as(sam, () => actions.undoEventChange(all.undo!))).toEqual({ ok: true });
+    expect(await notices()).toBe(5);
+    who = dana;
+    const answers = await q<{ response: string }>("select response from public.event_occurrence_answers where event_id = $1 order by occurrence", [id]);
+    expect(answers.map((a) => a.response)).toEqual(["no", "maybe", "yes"]);
+    // A quiet restore is that transaction's alone: Sam's next answer tells Dana as before.
+    await as(sam, () => actions.respond(id, "no", undefined, { scope: "this", at: tenAM(31).startsAt }));
+    expect(await notices()).toBe(6);
+    who = dana;
+  });
+
+  it("two changes to one occurrence at once: the second says the event just changed, and saves nothing", async () => {
+    const id = await weekly("Docket review", 4);
+    raced.on = true;
+    expect(await actions.moveEvent(id, at(11, 13, 14), { scope: "this", at: tenAM(11).startsAt })).toEqual({ ok: false, message: "This event just changed. Reload to see it." });
+    expect(await seen("Docket review", 11)).toEqual([{ title: "Docket review", startsAt: tenAM(11).startsAt }]);
+    // Tried again, it saves.
+    expect(await actions.moveEvent(id, at(11, 13, 14), { scope: "this", at: tenAM(11).startsAt })).toMatchObject({ ok: true });
+    expect(await seen("Docket review", 11)).toEqual([{ title: "Docket review", startsAt: at(11, 13, 14).startsAt }]);
   });
 
   /** A weekly rule as the Repeat menu writes it, on the weekday of `days` after today. */
@@ -1085,4 +1152,45 @@ describe("the other views", () => {
     await q("delete from public.events where title like 'Busy %' and starts_at = $1", [startsAt]);
     // Two bulk inserts and four reads of a full day.
   }, 60_000);
+});
+
+describe("calendar settings", () => {
+  const LA = "America/Los_Angeles";
+  afterAll(() => q("delete from public.calendar_preferences"));
+
+  it("a member's own zone and week start decide the days read; a colleague keeps the firm's", async () => {
+    expect(await actions.saveCalendarPrefs({ weekStart: 1, clock: "24", timeZone: LA, secondTimeZone: "America/New_York" })).toEqual({ ok: true });
+    const week = await calendarWeek("2026-12-16");
+    expect(week.timeZone).toBe(LA);
+    expect(week.days).toEqual(weekDays("2026-12-16", 1));
+    expect(week.range.from).toBe("2026-12-14T08:00:00.000Z");
+    expect(week.prefs).toEqual({ weekStart: 1, clock: "24", timeZone: LA, ownTimeZone: LA, firmTimeZone: "America/New_York", secondTimeZone: "America/New_York" });
+    const sams = await as(sam, () => calendarWeek("2026-12-16"));
+    expect([sams.timeZone, sams.days[0], sams.prefs.clock]).toEqual(["America/New_York", "2026-12-13", "12"]);
+  });
+
+  it("drops a second zone that is the first, and follows the firm again when the own zone is cleared", async () => {
+    expect(await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: LA, secondTimeZone: LA })).toEqual({ ok: true });
+    expect((await calendarWeek("2026-12-16")).prefs.secondTimeZone).toBeNull();
+    expect(await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: null, secondTimeZone: LA })).toEqual({ ok: true });
+    const week = await calendarWeek("2026-12-16");
+    expect([week.timeZone, week.prefs.ownTimeZone, week.prefs.secondTimeZone]).toEqual(["America/New_York", null, LA]);
+  });
+
+  it("refuses a zone nobody knows, naming the field, and saves nothing", async () => {
+    await q("delete from public.calendar_preferences");
+    expect(await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: "Mars/Olympus" })).toEqual({ ok: false, field: "timeZone", message: "Choose a time zone" });
+    expect(await q("select 1 from public.calendar_preferences")).toEqual([]);
+  });
+
+  it("Find a time reads the day on the member's zone", async () => {
+    await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: "Asia/Tokyo", secondTimeZone: null });
+    const tokyo = await actions.findTime("2026-12-16", [sam]);
+    await actions.saveCalendarPrefs({ weekStart: 0, clock: "12", timeZone: null, secondTimeZone: null });
+    const ny = await actions.findTime("2026-12-16", [sam]);
+    expect(tokyo.ok && ny.ok).toBe(true);
+    // Sam's 9 to 5 in New York is the evening of Dec 16 to the morning of Dec 17 in Tokyo: only its start is on Tokyo's Dec 16.
+    expect(tokyo.ok && tokyo.people[0]!.hours.timeZone).toBe("America/New_York");
+    expect(JSON.stringify(tokyo)).not.toEqual(JSON.stringify(ny));
+  });
 });

@@ -40,3 +40,38 @@ test("Priya finds nothing of the walled matter by its name", async ({ browser })
   await expect(page.getByRole("link", { name: /Ridgeway diligence review/ })).toHaveCount(0);
   await context.close();
 });
+
+test("settings: Monday, a 24 hour clock and Los Angeles down the gutter, saved and drawn; then put back", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: AUTH_STATE.dana, viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  await page.goto("/calendar?view=week&date=2026-12-16");
+  const settings = page.getByRole("button", { name: "Settings" });
+  await expectHydrated(settings);
+  await settings.click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog).toBeVisible();
+  await expectAccessible(page);
+  const choose = async (field: string, option: string) => {
+    await dialog.getByLabel(field).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  };
+  await choose("Week starts on", "Monday");
+  await choose("Time format", "13:00");
+  await choose("Second time zone", "Los Angeles (PST)");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Settings saved")).toBeVisible();
+  await expect(page.locator("[data-day-head]").first()).toHaveAttribute("data-day-head", "2026-12-14");
+  await expect(page.locator("[data-week-hours]").getByText("13:00", { exact: true }).first()).toBeVisible();
+  await expect(page.locator("[data-week-hours] [data-second-zone]").nth(8)).toHaveText("06:00");
+  await expect(page.locator("[data-week-grid] [data-second-zone]").filter({ hasText: "PST" })).toBeVisible();
+  await expectAccessible(page);
+
+  // Put back as the seed had them, for the other specs.
+  await settings.click();
+  await choose("Week starts on", "Sunday");
+  await choose("Time format", "1:00 PM");
+  await choose("Second time zone", "None");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("[data-day-head]").first()).toHaveAttribute("data-day-head", "2026-12-13");
+  await context.close();
+});

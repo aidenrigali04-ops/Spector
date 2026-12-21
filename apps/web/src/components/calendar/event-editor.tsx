@@ -36,8 +36,9 @@ import { countHint, formOf, inputOf, returnDay, ruleChanged, withCount, withStar
 import { GuestsField } from "./guests-field";
 import { KIND } from "./kinds";
 import { returnHref, useLastView } from "./last-view";
+import { useCalendarPrefs } from "./prefs";
 import { MatterField } from "./matter-field";
-import { DROPS_ALL, DROPS_FOLLOWING, scopesFor, useRecurringChoice } from "./recurring-choice";
+import { scopeWarnings, scopesFor, useRecurringChoice } from "./recurring-choice";
 import { RepeatField } from "./repeat-field";
 import { TriggerReview } from "./trigger-review";
 import { zoneOptions } from "./zones";
@@ -93,6 +94,7 @@ export function EventEditor({
   members?: Person[];
   viewerId?: string;
 }) {
+  const { weekStart } = useCalendarPrefs();
   const router = useRouter();
   const { notify } = useShell();
   const [initial] = useState(() => formOf(event));
@@ -120,7 +122,7 @@ export function EventEditor({
   const dirty = !readOnly && JSON.stringify(form) !== JSON.stringify(pristine);
   // Back to the view it was opened from.
   const [last] = useLastView(viewerId ?? "");
-  const back = returnHref(last, returnDay(event, timeZone), event.kind === "deadline" ? "deadline" : "event");
+  const back = returnHref(last, returnDay(event, timeZone), event.kind === "deadline" ? "deadline" : "event", weekStart);
   const at = problem ? (problem.field ? (AT[problem.field] ?? problem.field) : "form") : null;
   const note = (field: string) => (at === field ? problem!.message : undefined);
   const set = (patch: Partial<EventForm>) => {
@@ -220,10 +222,11 @@ export function EventEditor({
     // A rule the person changed is for the series, from this occurrence or from its start; so is one taken away. One
     // that only followed a new day still lets this occurrence move on its own.
     const newRule = ruleChanged(initial, form);
-    const scoped = await occurrenceScope("Change repeating event", scopesFor(event).filter((s) => !newRule || s !== "this"), {
-      following: DROPS_FOLLOWING,
-      ...(retimed || value.recurrence !== was.recurrence ? { all: DROPS_ALL } : {}),
-    });
+    const scoped = await occurrenceScope(
+      "Change repeating event",
+      scopesFor(event).filter((s) => !newRule || s !== "this"),
+      scopeWarnings(event, { resets: retimed || value.recurrence !== was.recurrence }),
+    );
     if (!scoped) return;
     setSaving(true);
     const what = value.kind === "deadline" ? "deadline" : "event";
@@ -237,7 +240,7 @@ export function EventEditor({
     setReview(null);
     if (!result.ok) return setProblem(result);
     notify(move?.length ? `Deadline saved, and ${move.length} more moved` : value.kind === "deadline" ? "Deadline saved" : "Event saved");
-    router.replace(returnHref(last, returnDay(value, timeZone), value.kind === "deadline" ? "deadline" : "event"));
+    router.replace(returnHref(last, returnDay(value, timeZone), value.kind === "deadline" ? "deadline" : "event", weekStart));
   };
 
   /** A deadline comes with the reason the person gave, which goes to the audit log. */
