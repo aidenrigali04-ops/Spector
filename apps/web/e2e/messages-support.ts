@@ -1,5 +1,7 @@
 import { expect, type Browser, type Page } from "@playwright/test";
 
+import { expectHydrated } from "./docs-support";
+
 export { expectAccessible, signInAs } from "./docs-support";
 
 /*
@@ -33,10 +35,18 @@ export const sidebar = (page: Page) => page.getByRole("complementary", { name: "
 export const composer = (page: Page) => page.getByRole("textbox", { name: /^Message / });
 export const log = (page: Page) => page.getByRole("log");
 
+/** Waits until the open conversation has hydrated: its composer and the sidebar answer keys and clicks. */
+export async function ready(page: Page): Promise<void> {
+  await expect(composer(page)).toBeVisible();
+  await expectHydrated(composer(page));
+  await expectHydrated(sidebar(page).getByRole("link").first());
+}
+
 /** Opens a channel from the sidebar by its name. */
 export async function openChannel(page: Page, name: string): Promise<void> {
   await sidebar(page).getByRole("link", { name: new RegExp(`^${name} channel`) }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await ready(page);
 }
 
 /** Sends a message from the composer and waits for it to be stored (its row loses the pending style). */

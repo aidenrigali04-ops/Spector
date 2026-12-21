@@ -1,20 +1,29 @@
 import { expect, test } from "@playwright/test";
-import { CHANNELS, composer, log, MESSAGES_AUTH, openChannel, sidebar } from "./messages-support";
+import { CHANNELS, composer, log, MESSAGES_AUTH, openChannel, pageAs, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
 test.describe("the message list", () => {
-  test("the New line sits above the first unread message, and reading clears the channel's bold", async ({ page }) => {
+  test("the New line sits above the first unread message, and reading clears the channel's bold", async ({ page, browser }) => {
+    // Sam writes two messages in the client channel while Dana is elsewhere.
+    const sam = await pageAs(browser, "sam");
+    await sam.goto("/messages", { waitUntil: "commit" });
+    await openChannel(sam, CHANNELS.client);
+    const stamp = Date.now();
+    await send(sam, `unread one ${stamp}`);
+    await send(sam, `unread two ${stamp}`);
+    await sam.context().close();
+
     await page.goto("/messages", { waitUntil: "commit" });
-    await openChannel(page, CHANNELS.dispute);
+    await expect(sidebar(page).getByRole("link", { name: `${CHANNELS.client} channel, unread` })).toBeVisible();
+    await openChannel(page, CHANNELS.client);
     const newLine = log(page).getByRole("separator", { name: "New messages" });
     await expect(newLine).toBeVisible();
-    // The first unread message is Sam's, right below the line.
     const first = page.locator('[role="separator"][aria-label="New messages"] + [role="article"]');
-    await expect(first).toContainText("I'm fine on 2.3.");
+    await expect(first).toContainText(`unread one ${stamp}`);
+    // Settled at the bottom, the channel is read; the New line stays until you leave.
+    await expect(sidebar(page).getByRole("link", { name: `${CHANNELS.client} channel` })).not.toHaveAttribute("data-unread", "true");
     await page.keyboard.press("Escape");
-    await expect(sidebar(page).getByRole("link", { name: `${CHANNELS.dispute} channel` })).not.toHaveAttribute("data-unread", "true");
-    // The New line stays until you leave.
     await expect(newLine).toBeVisible();
   });
 

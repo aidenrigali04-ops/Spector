@@ -120,7 +120,7 @@ test.describe("live delivery", () => {
     await priya.reload();
     expect(streamed.join("")).not.toContain(secret);
     await expect(priya.getByText(secret)).toHaveCount(0);
-    await expect(sidebar(priya).getByRole("link", { name: /^Sam Reyes$/ })).toHaveCount(0);
+    await expect(sidebar(priya).getByRole("link", { name: /^Sam Reyes(, (active|away))?$/ })).toHaveCount(0);
     for (const p of [dana, sam, priya]) await p.context().close();
   });
 });

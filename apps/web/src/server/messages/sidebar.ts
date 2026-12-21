@@ -35,7 +35,7 @@ export async function messagesSidebar(): Promise<Sidebar> {
       q,
       `select s.channel_id as id, s.kind, s.name, s.is_private as "isPrivate", s.unread_count as unread,
               s.mention_count as mentions, s.last_message_at as "lastMessageAt",
-              (select array_agg(coalesce(nullif(p.display_name, ''), p.email, 'Former member') order by 1)
+              (select array_agg(coalesce(nullif(p.display_name, ''), p.email, 'Former member') order by coalesce(nullif(p.display_name, ''), p.email, 'Former member'))
                from unnest(s.dm_members) u(id) left join public.profiles p on p.id = u.id) as names,
               case when s.kind = 'dm' then s.dm_members[1] end as "peerId"
        from public.channel_sidebar s
