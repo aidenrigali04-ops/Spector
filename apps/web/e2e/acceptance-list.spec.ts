@@ -318,9 +318,12 @@ test.describe("at Hale & Ortiz LLP, behind a wall", () => {
     await expect(marcus.getByRole("link", { name: "Smith v. Jones" })).toHaveCount(0);
     await marcus.goto("/matters?layout=board&q=1030.003");
     await expect(marcus.getByRole("link", { name: "Smith v. Jones" })).toHaveCount(0);
+    // Its client has no other matter, so the wall hides the client too (as Ridgeway is hidden from Priya).
     await marcus.goto(`/clients/${smith}`);
-    await expect(marcus.getByRole("heading", { name: "Smith Dental Group PLLC" })).toBeVisible();
+    await expect(marcus.getByRole("heading", { name: "Client not found" })).toBeVisible();
     await expect(marcus.getByText("Smith v. Jones")).toHaveCount(0);
+    await marcus.goto("/clients?q=Smith%20Dental");
+    await expect(marcus.getByRole("link", { name: "Smith Dental Group PLLC" })).toHaveCount(0);
     await expectAccessible(marcus);
     await marcus.context().close();
 
