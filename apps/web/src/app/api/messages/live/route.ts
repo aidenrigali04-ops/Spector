@@ -1,0 +1,129 @@
+import type { MessageRow } from "@spector/core/messages";
+import { connection } from "next/server";
+import { rows, tryAsMember } from "@/server/sql";
+import { getViewerOrNull } from "@/server/viewer";
+
+/*
+ * Messages' live stream, as server-sent events. One per tab. Every tick it reads, as the viewer (row-level security
+ * through private.can_read_channel), what changed since its cursor:
+ *
+ * - `message`: a full row for the open channel, posted, edited or deleted, with its author's name;
+ * - `activity`: the id of another conversation the viewer is in that has a new message (the sidebar reloads);
+ * - `typing`: who is typing in the open channel (the viewer aside), when that changes;
+ * - `presence`: who in the firm is active, when that changes.
+ *
+ * Each event's `id` is the cursor (the newest change sent), so a reconnect resumes with Last-Event-ID and misses
+ * nothing. Reads overlap by a few seconds, because a change stamped before an earlier commit can land after it, and
+ * a row already sent isn't sent twice. The stream ends after four and a half minutes; EventSource reconnects.
+ */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TICK_MS = 700;
+const LIFETIME_MS = 270_000;
+const OVERLAP_MS = 5_000;
+const TYPING_FRESH_S = 6;
+const PRESENCE_FRESH_S = 90;
+
+type Change = MessageRow & { changedAt: string; authorName: string | null; member: boolean };
+
+export async function GET(request: Request) {
+  await connection();
+  const viewer = await getViewerOrNull();
+  if (!viewer) return new Response(null, { status: 401 });
+  const url = new URL(request.url);
+  const open = url.searchParams.get("channel");
+  const channel = open && UUID.test(open) ? open : null;
+  const resume = request.headers.get("last-event-id") ?? url.searchParams.get("since");
+  let cursor = resume && !Number.isNaN(Date.parse(resume)) ? new Date(resume).toISOString() : new Date().toISOString();
+
+  const encoder = new TextEncoder();
+  const sent = new Map<string, number>();
+  let typingKey = "";
+  let presenceKey = "";
+  const started = Date.now();
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const emit = (event: string, data: unknown, id?: string) =>
+        controller.enqueue(encoder.encode(`${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      emit("ready", { cursor }, cursor);
+      while (!request.signal.aborted && Date.now() - started < LIFETIME_MS) {
+        const since = new Date(Date.parse(cursor) - OVERLAP_MS).toISOString();
+        const r = await tryAsMember(viewer.id, async (q) => {
+          const changes = await rows<Change>(
+            q,
+            `select m.id, m.channel_id as "channelId", m.author_id as "authorId", m.author_kind as "authorKind", m.kind,
+                    case when m.channel_id = $3::uuid then m.body end as body,
+                    case when m.channel_id = $3::uuid then m.body_text else '' end as "bodyText",
+                    m.client_msg_id as "clientMsgId", m.created_at as "createdAt", m.edited_at as "editedAt",
+                    m.deleted_at as "deletedAt", m.changed_at as "changedAt",
+                    coalesce(nullif(p.display_name, ''), p.email) as "authorName",
+                    exists (select 1 from public.channel_members cm where cm.channel_id = m.channel_id and cm.user_id = $4) as member
+             from public.channel_messages m left join public.profiles p on p.id = m.author_id
+             where m.workspace_id = $1 and m.changed_at > $2::timestamptz
+             order by m.changed_at, m.id
+             limit 500`,
+            [viewer.firm.id, since, channel, viewer.id],
+          );
+          const typing = channel
+            ? await rows<{ id: string; name: string }>(
+                q,
+                `select t.user_id as id, coalesce(nullif(p.display_name, ''), p.email) as name
+                 from public.channel_typing t left join public.profiles p on p.id = t.user_id
+                 where t.channel_id = $1 and t.user_id <> $2 and t.at > now() - make_interval(secs => $3)
+                 order by t.at`,
+                [channel, viewer.id, TYPING_FRESH_S],
+              )
+            : [];
+          const presence = await rows<{ id: string; state: "active" | "away" }>(
+            q,
+            `select user_id as id, case when state = 'active' and seen_at > now() - make_interval(secs => $2) then 'active' else 'away' end as state
+             from public.member_presence where workspace_id = $1 order by user_id`,
+            [viewer.firm.id, PRESENCE_FRESH_S],
+          );
+          return { changes, typing, presence };
+        });
+        if (request.signal.aborted) break;
+        if (!r.error) {
+          const activity = new Set<string>();
+          for (const c of r.data.changes) {
+            const key = `${c.id}@${c.changedAt}`;
+            if (Date.parse(c.changedAt) > Date.parse(cursor)) cursor = new Date(c.changedAt).toISOString();
+            if (sent.has(key)) continue;
+            sent.set(key, Date.now());
+            const { member, authorName, ...rest } = c;
+            const message: MessageRow = { ...rest };
+            delete (message as Partial<Change>).changedAt;
+            if (c.channelId === channel) emit("message", { message, authorName }, cursor);
+            else if (member && c.authorId !== viewer.id && !c.editedAt && !c.deletedAt) activity.add(c.channelId);
+          }
+          if (activity.size) emit("activity", { channels: [...activity] }, cursor);
+          const tk = JSON.stringify(r.data.typing);
+          if (tk !== typingKey) {
+            typingKey = tk;
+            emit("typing", { people: r.data.typing });
+          }
+          const pk = JSON.stringify(r.data.presence);
+          if (pk !== presenceKey) {
+            presenceKey = pk;
+            emit("presence", { people: r.data.presence });
+          }
+          // Forget rows past the overlap.
+          for (const [k, at] of sent) if (Date.now() - at > OVERLAP_MS * 3) sent.delete(k);
+        }
+        controller.enqueue(encoder.encode(": tick\n\n"));
+        await new Promise((resolve) => setTimeout(resolve, TICK_MS));
+      }
+      controller.close();
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      connection: "keep-alive",
+      "x-accel-buffering": "no",
+    },
+  });
+}

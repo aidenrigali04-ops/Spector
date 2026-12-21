@@ -153,6 +153,13 @@ From the master reference, pages 35 and 36 (F07 "Link reviewed meeting work to M
 - **Addresses use the channel's id,** `/messages/<channel id>`, because record channels rename with their records. The last channel you opened is kept in a cookie, so `/messages` lands there without a flash.
 - **Sidebar order:** channels A to Z, direct messages by latest message, Spector last. Archived channels leave the sidebar; Slice 4's browser finds them.
 - **History loads 50 messages at a time.**
+- **Calls made while building (2026-12-20):**
+  - **Live delivery is read, not pushed.** The app reaches Postgres through Supabase's transaction pooler (PGlite locally), which has no LISTEN/NOTIFY and no per-user Realtime, since the browser holds no Supabase session. So each tab holds one server-sent-events stream (`/api/messages/live`) that reads, as the viewer, everything changed since its cursor about every 0.7 s: `channel_messages.changed_at` (moved by every post, edit and delete), `channel_typing` and `member_presence` (migration `messages_live`). RLS through `private.can_read_channel` decides every row, so removal stops delivery at once. The stream resumes from Last-Event-ID after a reconnect and reads with a 5-second overlap, deduplicated, so nothing committed late is missed. Other conversations send only their ids (the sidebar reloads), never their text.
+  - **The Slice 1 composer is a plain textarea** (Enter sends, Shift+Enter breaks, ↑ edits). Slice 2 brings Tiptap with formatting; messages are stored as the same ProseMirror JSON either way.
+  - **The list is a `column-reverse` scroller, not `react-virtuoso`.** It opens at the newest message and holds its place while older pages load above, with no measuring. Virtualize if the 10,000-message timing test shows a need.
+  - **Open channel lives in a record's Actions menu** (clients and matters alike). The client header's six quick actions already fill its row. `/messages/for/<client|matter>/<id>` finds the channel and goes there.
+  - **The Messages rail has Home only in Slice 1.** DMs, Activity and Later join it with their views, never shown before they work.
+  - **Presence shows on direct-message rows** in the sidebar: a filled dot when active, a hollow one when away.
 
 ### Task 1: Channels, members and messages in the database
 

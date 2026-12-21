@@ -468,12 +468,13 @@ describe("roles and removal", () => {
       "select conrelid::regclass::text as tbl from pg_constraint where contype = 'f' and confrelid = 'public.workspace_members'::regclass order by 1",
     );
     // Only what's the member's own goes with them: their calendar list and working hours, their seats in channels
-    // (their messages stay), follows, notices and notification choices.
+    // (their messages stay), follows, whether they're active, notices and notification choices.
     expect(left.rows.map((r) => r.tbl)).toEqual([
       "calendar_list",
       "calendar_settings",
       "channel_members",
       "follows",
+      "member_presence",
       "notification_preferences",
       "notifications",
     ]);
