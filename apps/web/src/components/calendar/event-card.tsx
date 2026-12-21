@@ -15,6 +15,7 @@ import {
   zoneCity,
   type CalendarColor,
   type CalendarId,
+  type Clock,
   type GuestResponse,
 } from "@spector/core";
 import {
@@ -48,6 +49,7 @@ import type { BusyBlock, Guest, WeekEvent } from "@/server/calendar/week";
 import { AnswerMark } from "./answer-mark";
 import { DeleteDeadline } from "./delete-deadline";
 import { calendarColor, deadlineDue, KIND } from "./kinds";
+import { useCalendarPrefs } from "./prefs";
 import { blockAfter, eventKey, landing } from "./occurrence";
 
 /*
@@ -284,7 +286,8 @@ function EventBody({
 }) {
   const { openRecord } = useShell();
   const kind = KIND[event.kind];
-  const ownZone = otherZoneTimes(event, timeZone);
+  const { clock } = useCalendarPrefs();
+  const ownZone = otherZoneTimes(event, timeZone, clock);
   const repeats = repeatLine(event);
   const details = DETAILS.filter((d) => event[d.key]);
   const records: ContextRef[] = [
@@ -299,7 +302,7 @@ function EventBody({
         <h2 id={titleId} className="mt-0.5 text-lg leading-snug font-semibold [overflow-wrap:anywhere]">
           {event.title}
         </h2>
-        <p className="mt-1 text-ink-2 tabular-nums">{eventWhen(event, timeZone)}</p>
+        <p className="mt-1 text-ink-2 tabular-nums">{eventWhen(event, timeZone, clock)}</p>
         {ownZone ? (
           <p className="text-muted tabular-nums" data-other-zone>
             {ownZone}
@@ -617,11 +620,11 @@ function Row({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }
   );
 }
 
-/** The event's times on its own zone's clocks, when they read differently from the firm's: "8:30 – 9:30 AM Chicago". */
-function otherZoneTimes(event: WeekEvent, timeZone: string): string | null {
+/** The event's times on its own zone's clocks, when they read differently from the person's: "8:30 – 9:30 AM Chicago". */
+function otherZoneTimes(event: WeekEvent, timeZone: string, clock: Clock): string | null {
   if (event.allDay || !event.startsAt || !event.endsAt || event.timeZone === timeZone) return null;
-  const theirs = timeRange(event.startsAt, event.endsAt, event.timeZone);
-  return theirs === timeRange(event.startsAt, event.endsAt, timeZone) ? null : `${theirs} ${zoneCity(event.timeZone)}`;
+  const theirs = timeRange(event.startsAt, event.endsAt, event.timeZone, clock);
+  return theirs === timeRange(event.startsAt, event.endsAt, timeZone, clock) ? null : `${theirs} ${zoneCity(event.timeZone)}`;
 }
 
 /** How a repeating event repeats ("Weekly on Tuesday"), read from the day its occurrence was due; null for one that doesn't. */

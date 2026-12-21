@@ -11,6 +11,7 @@ import { TopBarCrumbs } from "@/components/shell/top-bar-crumbs";
 import { Button, EmptyState, Skeleton, TBody, TD, TH, THead, Table } from "@/components/ui";
 import type { TrashEvent } from "@/server/calendar/event";
 import { KIND } from "./kinds";
+import { useCalendarPrefs } from "./prefs";
 
 /*
  * Calendar's trash (M2, Slice 2), as Docs' is: your events deleted in the last 30 days, when each was, when it was
@@ -44,6 +45,7 @@ export function CalendarCrumbs({ here }: { here: string }) {
 }
 
 export function CalendarTrash({ events, now, timeZone }: { events: TrashEvent[]; now: string; timeZone: string }) {
+  const { clock } = useCalendarPrefs();
   const router = useRouter();
   const { notify } = useShell();
   const table = useRef<HTMLDivElement>(null);
@@ -113,7 +115,7 @@ export function CalendarTrash({ events, now, timeZone }: { events: TrashEvent[];
                     <span className="min-w-0 break-words text-ink">{e.title}</span>
                   </span>
                 </TD>
-                <TD className="hidden py-2 text-ink-2 tabular-nums @[640px]/trash:table-cell">{eventWhen(e, timeZone)}</TD>
+                <TD className="hidden py-2 text-ink-2 tabular-nums @[640px]/trash:table-cell">{eventWhen(e, timeZone, clock)}</TD>
                 <TD className="hidden whitespace-nowrap text-ink-2 tabular-nums @[520px]/trash:table-cell">{day(deleted)}</TD>
                 <TD className="whitespace-nowrap text-ink-2 tabular-nums">{day(new Date(deleted.getTime() + KEEP_DAYS * 24 * 60 * 60_000))}</TD>
                 <TD align="right" className="py-1.5">
