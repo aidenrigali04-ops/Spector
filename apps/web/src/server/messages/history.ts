@@ -2,6 +2,7 @@ import "server-only";
 import type { MessageRow } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
+import { MESSAGE_COLUMNS as COLUMNS, peopleOf } from "./rows";
 
 /*
  * A channel's messages, read as the signed-in member: row-level security (private.can_read_channel) decides. Pages
@@ -22,12 +23,8 @@ export interface HistoryPage {
   hasOlder: boolean;
 }
 
-const COLUMNS = `m.id, m.channel_id as "channelId", m.author_id as "authorId", m.author_kind as "authorKind", m.kind,
-  m.body, m.body_text as "bodyText", m.client_msg_id as "clientMsgId", m.created_at as "createdAt",
-  m.edited_at as "editedAt", m.deleted_at as "deletedAt"`;
-
-async function authorsOf(q: Queryable, messages: MessageRow[]): Promise<Author[]> {
-  const ids = [...new Set(messages.map((m) => m.authorId).filter((x): x is string => Boolean(x)))];
+export async function authorsOf(q: Queryable, messages: MessageRow[]): Promise<Author[]> {
+  const ids = peopleOf(messages);
   if (!ids.length) return [];
   return rows<Author>(
     q,

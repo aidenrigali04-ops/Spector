@@ -20,3 +20,15 @@ describe("splitLinks", () => {
     expect(splitLinks("<script>alert(1)</script>")).toEqual([{ type: "text", text: "<script>alert(1)</script>" }]);
   });
 });
+
+describe("recordLink", () => {
+  it("reads client and matter links on any host, and nothing else", async () => {
+    const { recordLink } = await import("./links");
+    const id = "5eed3000-0000-4000-8000-000000000001";
+    expect(recordLink(`https://spector.example/matters/${id}`)).toEqual({ href: `https://spector.example/matters/${id}`, kind: "matter", id });
+    expect(recordLink(`/clients/${id}?tab=notes`)?.kind).toBe("client");
+    expect(recordLink(`https://spector.example/documents/${id}`)).toBeNull();
+    expect(recordLink(`https://spector.example/matters/not-an-id`)).toBeNull();
+    expect(recordLink("javascript:alert(1)")).toBeNull();
+  });
+});

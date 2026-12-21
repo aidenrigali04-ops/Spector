@@ -32,3 +32,13 @@ export function splitLinks(text: string): TextPart[] {
   if (last < text.length) parts.push({ type: "text", text: text.slice(last) });
   return parts;
 }
+
+/**
+ * A link to a Spector client or matter (`/clients/<id>` or `/matters/<id>`, on any host, as copied from the address
+ * bar), or null. Only these unfold into a preview; outside links stay plain.
+ */
+export function recordLink(href: string): { href: string; kind: "client" | "matter"; id: string } | null {
+  const m = /^(?:https?:\/\/[^/\s]+)?\/(clients|matters)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[/?#][^\s]*)?$/i.exec(href);
+  if (!m) return null;
+  return { href, kind: m[1]!.toLowerCase() === "clients" ? "client" : "matter", id: m[2]!.toLowerCase() };
+}

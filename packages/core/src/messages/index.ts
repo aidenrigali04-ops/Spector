@@ -6,3 +6,5 @@ export * from "./group";
 export * from "./unread";
 export * from "./merge";
 export * from "./links";
+export * from "./markup";
+export * from "./emoji";
