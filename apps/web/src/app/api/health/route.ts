@@ -1,6 +1,9 @@
 import { connection } from "next/server";
 import { AUDITOR_ENV_KEYS } from "@spector/brain";
+import { builtMigrations } from "@/deploy/migrations";
+import { firmDbFromEnv } from "@/lib/db";
 import { missingProductionEnv, serverEnv } from "@/lib/env";
+import { schemaReport } from "@/server/schema-state";
 
 type ServiceState = "ok" | "unreachable" | "not_configured";
 
@@ -19,22 +22,29 @@ async function verifyService(url: string | undefined): Promise<ServiceState> {
 
 /**
  * Liveness + configuration check. Reports which pieces are configured, never secret values and
- * never provider names. In production it reports only overall status.
+ * never provider names. In production it reports only overall status and whether the database has every migration
+ * this build expects (`schema`: after a merge, "current" once its migrations are pushed).
  */
 export async function GET() {
   await connection();
   const env = serverEnv();
-  const verify = await verifyService(env.SPECTOR_VERIFY_URL);
+  const [verify, schema] = await Promise.all([
+    verifyService(env.SPECTOR_VERIFY_URL),
+    schemaReport(firmDbFromEnv(), builtMigrations()),
+  ]);
   const missing = missingProductionEnv(env);
-  const status = missing.length === 0 && verify !== "unreachable" ? "ok" : "degraded";
+  const schemaOk = schema.state === "current" || schema.state === "not_configured";
+  const status = missing.length === 0 && verify !== "unreachable" && schemaOk ? "ok" : "degraded";
 
   if (env.SPECTOR_ENV === "production") {
-    return Response.json({ status }, { status: status === "ok" ? 200 : 503 });
+    return Response.json({ status, schema: schema.state }, { status: status === "ok" ? 200 : 503 });
   }
 
   return Response.json({
     status,
     environment: env.SPECTOR_ENV,
+    schema: schema.state,
+    pendingMigrations: schema.pending,
     services: { verify },
     configured: {
       database: Boolean(env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
