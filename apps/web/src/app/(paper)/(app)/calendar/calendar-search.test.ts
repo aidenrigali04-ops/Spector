@@ -32,7 +32,7 @@ vi.mock("@/server/viewer", () => ({
   }),
 }));
 
-const { searchEvents } = await import("@/server/calendar/search");
+const { recordEvents, searchEvents } = await import("@/server/calendar/search");
 const actions = await import("./actions");
 const { POST } = await import("@/app/api/calendar/search/route");
 
@@ -231,6 +231,72 @@ describe("searchEvents", () => {
   it("finds nothing for an empty search, rather than everything", async () => {
     expect(await find({})).toMatchObject({ upcoming: [], past: [] });
     expect(await find({ q: "   " })).toMatchObject({ upcoming: [], past: [] });
+  });
+});
+
+describe("recordEvents (a client's or a matter's record)", () => {
+  const { bellhaven, ridgeway } = SEED.clients;
+  const { contractDispute, leaseRenewal, ridgewayAcquisition } = SEED.matters;
+  const listed = async (object: "client" | "matter", id: string) => {
+    const found = await recordEvents(object, id);
+    return [...found.upcoming, ...found.past].map((e) => e.title);
+  };
+
+  it("lists a matter's events, and none of another matter's or of the client's alone", async () => {
+    const titles = await listed("matter", contractDispute);
+    expect(titles).toEqual(expect.arrayContaining(["Hearing: motion to compel", "Kickoff: Bellhaven contract dispute", "Settlement conference"]));
+    expect(titles).not.toContain("Harbor Point: first draft of the lease amendment");
+    expect(titles).not.toContain("Lunch with Bellhaven's general counsel");
+    expect(titles).not.toContain("Ridgeway diligence review");
+  });
+
+  it("lists a client's own events and those of each of its matters, and no other client's", async () => {
+    const titles = await listed("client", bellhaven);
+    expect(titles).toEqual(
+      expect.arrayContaining([
+        "Lunch with Bellhaven's general counsel",
+        "Bellhaven: insurance coverage",
+        "Hearing: motion to compel",
+        "Harbor Point: first draft of the lease amendment",
+      ]),
+    );
+    expect(titles).not.toContain("Ridgeway diligence review");
+    expect(await listed("client", ridgeway)).toContain("Ridgeway diligence review");
+  });
+
+  it("keeps out what the person can't open: a walled matter's, a team-only matter's, and someone's private one", async () => {
+    expect(await as(priya, () => listed("matter", ridgewayAcquisition))).toEqual([]);
+    expect(await as(priya, () => listed("client", ridgeway))).toEqual([]);
+    // Sam isn't on the lease renewal's team.
+    const sams = await as(sam, () => listed("client", bellhaven));
+    expect(sams).not.toContain("Harbor Point: first draft of the lease amendment");
+    expect(await as(sam, () => listed("matter", leaseRenewal))).toEqual([]);
+    // Sam's private event is his own, not Dana's.
+    expect(sams).toContain("Bellhaven: settlement authority");
+    expect(await as(dana, () => listed("matter", contractDispute))).not.toContain("Bellhaven: settlement authority");
+  });
+
+  it("puts what's coming up first, soonest first, then what's over, latest first; a deleted event is gone", async () => {
+    const { upcoming, past } = await recordEvents("matter", contractDispute);
+    const start = (e: (typeof upcoming)[number]) => e.startsAt ?? timedAt(e.startDate!, 0, 60, NY).startsAt;
+    expect(upcoming.length).toBeGreaterThan(0);
+    expect(past.length).toBeGreaterThan(0);
+    expect(upcoming.map(start)).toEqual(upcoming.map(start).sort());
+    expect(past.map(start)).toEqual(past.map(start).sort().reverse());
+
+    const gone = await made("Quillon strategy call", at(43, 9, 10), { matterId: contractDispute });
+    expect(await listed("matter", contractDispute)).toContain("Quillon strategy call");
+    await actions.deleteEvent(gone);
+    expect(await listed("matter", contractDispute)).not.toContain("Quillon strategy call");
+  });
+
+  it("says whose days and clock they're drawn on", async () => {
+    expect(await recordEvents("matter", contractDispute)).toMatchObject({ viewerId: dana, today, timeZone: NY, clock: "12" });
+  });
+
+  it("lists nothing for an address that isn't a record", async () => {
+    expect(await recordEvents("client", "not-a-uuid")).toMatchObject({ upcoming: [], past: [], more: { upcoming: false, past: false } });
+    expect(await recordEvents("matter", "5eed0000-0000-4000-8000-0000000000ff")).toMatchObject({ upcoming: [], past: [] });
   });
 });
 

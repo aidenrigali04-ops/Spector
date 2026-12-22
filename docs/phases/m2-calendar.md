@@ -1203,7 +1203,7 @@ Slice 5c is done when the done gate passes and the demo shows: the settings save
 
 ## Slice 5d: import and export, and 4b's last two
 
-**What it adds:** a calendar file (.ics) imported onto your calendar or a matter's, any of your calendars exported as one, and two leftovers from 4b. The records part (events on client and matter records) changes M1's record pages, so it waits for M1's answer on issue #131 and comes as its own PR.
+**What it adds:** a calendar file (.ics) imported onto your calendar or a matter's, any of your calendars exported as one, and two leftovers from 4b. The records part (events on client and matter records) is its own PR: the repo owner asked M2 to build it, M1's record pages included, while no M1 owner was running (issue #131).
 
 ### Calls made where the blueprint is silent (Slice 5d)
 
@@ -1241,6 +1241,15 @@ Slice 5c is done when the done gate passes and the demo shows: the settings save
 Slice 5d is done when the done gate passes and the demo shows: a file previewed and imported, the same file again counted as already there, an import onto a matter, and an export of your calendar and a matter's opened in another calendar.
 
 ---
+
+### The records part (built)
+
+- *A record's events are Calendar's search, kept to the record:* `recordEvents(object, id)` in `server/calendar/search.ts` reads what search reads, through row-level security, so a walled matter's event, a team-only matter's for someone off its team, and a colleague's private one never show. A matter's are its own; a client's are its own and each of its matters'. A repeating event is one row at its next time, with how it repeats, as in search.
+- *Upcoming lists the next five events under the open tasks* ("On the calendar"), and "All events" opens the Events tab when there are more.
+- *The Events tab lists every one, coming up (soonest first) then past (latest first), 50 of each,* in Calendar's own rows (`components/calendar/event-rows.tsx`, shared with search), with the time under the day for the record's narrow column. A row leaves out the record's own name and keeps a matter's name on a client's record. Each opens its card on the calendar, on its day.
+- *A matter's tab offers Add event* (`/calendar/event/new?matter=`, which fills in the matter); a client's doesn't, since an event is on a matter or on the client's calendar entry. A deleted matter's record offers nothing.
+- *Events that can't be read don't stop the record:* `eventsForRecord` logs and gives null, and the record says "Couldn't load this record's events."
+- *M1's files changed only where #131 said:* one read on each record page, an optional `events` prop, the tab, and the list under `UpcomingTasks`.
 
 ## Slice 6: acceptance
 

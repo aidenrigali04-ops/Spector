@@ -1,35 +1,27 @@
 "use client";
 
 import {
-  addDays,
   EVENT_KINDS,
   isSearching,
   NO_SEARCH,
   parseEventSearch,
-  REVIEW_LABEL,
-  shortDay,
-  timeRange,
-  zonedParts,
   type CalendarId,
   type CalendarView,
-  type Clock,
   type EventKind,
   type EventSearch as Search,
 } from "@spector/core";
-import { ArrowLeft, Check, Lock, Repeat, Search as SearchIcon, X } from "lucide-react";
-import Link from "next/link";
+import { ArrowLeft, Search as SearchIcon, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button, Callout, EmptyState, IconButton, Input, Select, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { usePersistentState } from "@/lib/use-persistent-state";
-import type { FoundEvent, FoundEvents } from "@/server/calendar/search";
+import type { FoundEvents } from "@/server/calendar/search";
 import type { Named } from "@/server/calendar/week";
 import { KIND } from "./kinds";
 import { lastHref, useLastView } from "./last-view";
-import { cardHref } from "./occurrence";
+import { EventRows } from "./event-rows";
 import { takeTypedAhead } from "./type-ahead";
-import { useCalendarPrefs } from "./prefs";
 
 /*
  * Searching the calendar (M2, Slice 5b): results follow typing after a short pause, what's coming up first and then
@@ -43,6 +35,8 @@ const SEARCH_DELAY = 250;
 const EARLIEST = "1900";
 
 const ANY = "any";
+/** Under a list cut short. */
+const MORE = (shown: number) => `Showing the first ${shown}. Add a word or a date to narrow them.`;
 const KINDS = [{ value: ANY, label: "Any kind" }, ...EVENT_KINDS.map((k) => ({ value: k as string, label: KIND[k].label }))];
 
 /** The search as this tab kept it; anything that isn't one reads as none. */
@@ -335,105 +329,12 @@ export function EventSearch({
           </EmptyState>
         ) : (
           <div className={cn("max-w-5xl px-2 pb-8 transition-opacity duration-[var(--dur-fast)] md:px-4", !answered && "opacity-60")}>
-            <Found title="Coming up" events={found.upcoming} more={found.more.upcoming} {...{ today, timeZone, home, viewerId }} onOpen={setOpened} />
-            <Found title="Past" events={found.past} more={found.more.past} {...{ today, timeZone, home, viewerId }} onOpen={setOpened} />
+            <EventRows title="Coming up" events={found.upcoming} more={found.more.upcoming && MORE} {...{ today, timeZone, home, viewerId }} onOpen={setOpened} />
+            <EventRows title="Past" events={found.past} more={found.more.past && MORE} {...{ today, timeZone, home, viewerId }} onOpen={setOpened} />
           </div>
         )}
       </div>
     </div>
-  );
-}
-
-interface Shown {
-  today: string;
-  timeZone: string;
-  /** The view the calendar opens on, which has every event's block to open its card beside. */
-  home: CalendarView;
-  viewerId: string;
-  onOpen: (id: string) => void;
-}
-
-function Found({ title, events, more, ...shown }: Shown & { title: string; events: FoundEvent[]; more: boolean }) {
-  if (events.length === 0) return null;
-  return (
-    <section aria-label={title}>
-      <h2 className="px-2 pt-5 pb-1.5 text-sm font-semibold text-ink">{title}</h2>
-      <ul>
-        {events.map((event) => (
-          <li key={event.id} className="border-b border-line last:border-b-0">
-            <Line event={event} {...shown} />
-          </li>
-        ))}
-      </ul>
-      {more ? <p className="px-2 pt-2 text-sm text-muted">Showing the first {events.length}. Add a word or a date to narrow them.</p> : null}
-    </section>
-  );
-}
-
-const MONTH_DAY = (day: string) => shortDay(day).split(", ")[1]!;
-
-/** The day it's on in the person's zone, the year when it isn't this one, and the time. */
-function whenOf(e: FoundEvent, timeZone: string, today: string, clock: Clock): { date: string; day: string; time: string } {
-  const date = e.allDay ? e.startDate! : zonedParts(new Date(e.startsAt!), timeZone).date;
-  const year = date.slice(0, 4) === today.slice(0, 4) ? "" : `, ${date.slice(0, 4)}`;
-  // An event ending at midnight ends on its own day, and one that only runs past midnight is that night's.
-  const long = !e.allDay && Date.parse(e.endsAt!) - Date.parse(e.startsAt!) >= 86_400_000;
-  const last = e.allDay ? addDays(e.endDate!, -1) : long ? zonedParts(new Date(Date.parse(e.endsAt!) - 1), timeZone).date : date;
-  const time = e.allDay ? "All day" : timeRange(e.startsAt!, e.endsAt!, timeZone, clock);
-  if (last > date) {
-    const end = last.slice(0, 7) === date.slice(0, 7) ? String(Number(last.slice(8))) : MONTH_DAY(last);
-    return { date, day: `${MONTH_DAY(date)} – ${end}${year}`, time };
-  }
-  return { date, day: `${shortDay(date)}${year}`, time };
-}
-
-function Line({ event, today, timeZone, home, viewerId, onOpen }: Shown & { event: FoundEvent }) {
-  const { clock } = useCalendarPrefs();
-  const { date, day, time } = whenOf(event, timeZone, today, clock);
-  const Icon = event.done ? Check : KIND[event.kind].icon;
-  const about = [
-    event.matter?.name ?? event.client?.name,
-    event.location,
-    event.organizer.id === viewerId ? null : event.organizer.name,
-  ].filter(Boolean);
-  return (
-    <Link
-      href={cardHref(event, date, { home })}
-      prefetch={false}
-      data-result={event.id}
-      onClick={() => onOpen(event.id)}
-      className="grid grid-cols-[1rem_minmax(0,1fr)] items-baseline gap-x-3 rounded-sm px-2 py-2.5 text-sm outline-none transition-colors duration-[var(--dur-fast)] hover:bg-surface focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-cta md:grid-cols-[8.5rem_8.5rem_1rem_minmax(0,1fr)]"
-    >
-      <span className="text-ink tabular-nums max-md:col-start-2 max-md:text-xs">
-        {day}
-        <span className="text-ink-2 md:hidden">, {time}</span>
-      </span>
-      <span className="text-ink-2 tabular-nums max-md:hidden">{time}</span>
-      <Icon aria-hidden className="col-start-1 size-4 self-start text-icon max-md:row-start-2 md:col-start-3 md:mt-0.5" />
-      <span className="min-w-0 max-md:row-start-2">
-        <span className="sr-only">{KIND[event.kind].label}: </span>
-        <span className={cn("font-medium text-ink", event.done && "text-ink-2 line-through")}>{event.title}</span>
-        {event.done ? <span className="ml-2 text-xs font-medium text-ok">Done</span> : null}
-        {event.review ? (
-          <span data-review-label className={cn("ml-2 text-xs font-medium", event.review === "disagree" ? "text-danger" : "text-warn")}>
-            {REVIEW_LABEL[event.review]}
-          </span>
-        ) : null}
-        {event.private ? (
-          <>
-            <Lock aria-hidden className="ml-1.5 inline size-3 text-muted" />
-            <span className="sr-only">, private</span>
-          </>
-        ) : null}
-        {about.length ? <span className="block truncate text-xs text-muted">{about.join(", ")}</span> : null}
-        {event.repeats ? (
-          <span className="flex items-center gap-1 text-xs text-muted">
-            <Repeat aria-hidden className="size-3 shrink-0" />
-            <span className="truncate">{event.repeats}</span>
-          </span>
-        ) : null}
-      </span>
-    </Link>
   );
 }
 
