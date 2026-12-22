@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { readingNow, type CheckResult } from "@spector/core";
+import { decideEvidence, factStanding, readingNow, type CheckResult } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import { recordCitationText, recordSupportStatus } from "@/components/results/chat-answer-card";
 import { buildDefenseReport, defenseReportText, reportCitationsCsv, type DefenseFact } from "./defense-report";
@@ -58,9 +58,15 @@ describe("1. A corrected fact", () => {
     // The value shown is the one the answer read, never the corrected one under the old answer's words.
     expect(row.source?.quote).toBe("March 12");
     expect(JSON.stringify(row)).not.toContain("March 5");
+    // The bottom line restates March 12: it is no better than the fact it stands on, and nothing exported says Verified.
+    expect(report.statements[0]!.status).not.toBe("Verified");
     const text = defenseReportText(report);
     expect(text).not.toMatch(/March 5/);
-    expect(text).not.toMatch(/The first treatment was on March 12\.\n\s+Status: Verified/);
+    expect(text).not.toContain("Status: Verified");
+    // The rule chat's badge uses for the same source: the version the answer read is no longer the fact's newest.
+    const standing = factStanding({ versionId: "v1" }, { versionId: "v3", retired: false, createdAt: fact.createdAt, updatedAt: fact.updatedAt, versionIds: ["v1", "v2", "v3"] }, base.askedAt);
+    expect(standing).toBe("changed");
+    expect(decideEvidence({ kind: "fact", version: standing, label: "verified" }).status).not.toBe("verified");
   });
 });
 

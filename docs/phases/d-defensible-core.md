@@ -239,17 +239,19 @@
 
 | Review-focus case | Release test |
 |---|---|
-| 1. A corrected fact never shows Verified beside the new date | `apps/web/src/lib/d-acceptance.test.ts` |
+| 1. A corrected fact never shows Verified beside the new date (the report's row, bottom line and export, and the rule chat's badge uses) | `apps/web/src/lib/d-acceptance.test.ts` |
 | 2. A doubtful scan is Needs review in chat, the report and the export alike | `apps/web/src/lib/d-acceptance.test.ts` |
 | 3. Page 7 of 8: a full review accounts for it; a focused search says it is one | `packages/db/test/d-acceptance.test.ts` |
 | 4. Walls: nothing from a copied link, a search, a count, a review or a fact, in the functions and in the tables | `packages/db/test/d-acceptance.test.ts`, `apps/web/e2e/local-d-acceptance.spec.ts` |
-| 5. Two editors at once: one correction wins, the other gets a conflict (a fact) or is told the page changed (a page's text) | `packages/db/test/d-acceptance.test.ts` |
+| 5. Two editors at once: two corrections sent together from the same version; exactly one is saved, the other gets a conflict (a fact) or is told the page changed (a page's text). The test database has one connection, so they are taken one after the other | `packages/db/test/d-acceptance.test.ts` |
 
 **The walk** (`apps/web/e2e/local-d-acceptance.spec.ts`, local mode, synthetic firm, the walled Ridgeway acquisition review):
 
 - **Dana (owner, inside the wall)** adds an eight-page chart, reviews all records and sees every page accounted for, page 7 included. She corrects a date on the fact sheet from March 12 to March 5 with a reason; both values stay in its history and it reads Client-reported, never Verified. ![Dana's review](d-acceptance/d8-1-dana-review.png) ![Dana's fact](d-acceptance/d8-2-dana-fact.png)
 - **Sam (attorney, inside the wall)** sees the same review and the corrected fact with its history, opens page 7 from a citation's link with the passage highlighted, and records that the text matches the image; his name is kept with it. ![Sam on page 7](d-acceptance/d8-4-sam-page7.png)
-- **Priya (paralegal, outside the wall)** gets "This matter wasn't found" or "This matter isn't available" from the matter, its fact sheet, the record and a copied citation link, with no record name, fact or matter name on the page or in its title. Her list of matters holds two, not three. ![Priya's link](d-acceptance/d8-5-priya-link.png) ![Priya's matters](d-acceptance/d8-6-priya-matters.png)
+- **Priya (paralegal, outside the wall)** gets "This matter wasn't found" or "This matter isn't available" from the matter, its fact sheet, the record and a copied citation link, with no record name, fact or matter name on the page or in its title. Her list of matters doesn't hold it; Dana's does. ![Priya's link](d-acceptance/d8-5-priya-link.png) ![Priya's matters](d-acceptance/d8-6-priya-matters.png)
+
+Dana then removes the chart, so the tests that share the matter find it as it was seeded. Without the verify service the walk is skipped, and says so.
 
 **Not walked:** what a chat answer says of these records. It needs a live model; its rules are the release tests above.
 

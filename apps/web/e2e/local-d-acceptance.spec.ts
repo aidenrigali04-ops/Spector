@@ -7,7 +7,7 @@ import { ACQUISITION, AUTH_STATE, expectAccessible, expectHydrated, matterIdByNu
  * symptoms before the collision, reviews every page, and corrects a date on the fact sheet. Sam (attorney, inside
  * the wall) sees the same review and the corrected fact with its history, opens page 7 and compares it with its
  * image. Priya (paralegal, outside the wall) gets nothing: not the matter, not the record from a copied link, not
- * its name. Pages are read by the verify service (`pnpm verify:dev`); without it the walk stops after the upload.
+ * its name. Pages are read by the verify service (`pnpm verify:dev`); without it the whole walk is skipped, and says so.
  * What a chat answer says of these records needs a model, so it is not walked here.
  */
 
@@ -72,6 +72,7 @@ test.describe.serial("track D, walked as Dana, Sam and Priya", () => {
 
   test("Dana adds a chart, reviews every page, and corrects a date", async ({ browser }) => {
     test.setTimeout(240_000);
+    test.skip(!(await verifyRunning()), "The verify service isn't running, so no page is read: the walk proves nothing without it.");
     matterId = await matterIdByNumber(ACQUISITION.number);
     const page = await as(browser, "dana");
     await openRecords(page, matterId);
@@ -81,7 +82,7 @@ test.describe.serial("track D, walked as Dana, Sam and Priya", () => {
     record = (await row.getByRole("link", { name: NAME }).getAttribute("href")) ?? "";
     expect(record).toContain(`/matters/${matterId}/records/`);
 
-    if (await verifyRunning()) {
+    {
       await expect(row.getByText("Ready")).toBeVisible({ timeout: 90_000 });
       // Page 7 of 8: a full review accounts for it, with every other page.
       const review = page.getByRole("region", { name: "Review all records" });
@@ -115,8 +116,8 @@ test.describe.serial("track D, walked as Dana, Sam and Priya", () => {
     await edit.getByLabel("Reason for the change").fill("The chart's first visit is March 5");
     await edit.getByRole("button", { name: "Save" }).click();
     await expect(fact).toContainText("March 5, 2026");
-    // Never Verified beside the new date: a typed-in, corrected fact is what the client reported, no more.
-    await expect(fact).not.toContainText("Verified");
+    // The new date carries the basis it was given, what the client reported: a correction never makes it more.
+    await expect(fact).toContainText("Key date · Client-reported");
     await fact.getByText(/^History \(2\)$/).click();
     await expect(fact).toContainText("March 12, 2026");
     await shot(page, "d8-2-dana-fact");
@@ -136,7 +137,7 @@ test.describe.serial("track D, walked as Dana, Sam and Priya", () => {
 
     await openRecords(page, matterId);
     await expect(page.getByRole("link", { name: NAME })).toBeVisible();
-    test.skip(!pagesRead, "The verify service isn't running, so no page was read.");
+    expect(pagesRead).toBe(true);
     await expect(page.getByRole("region", { name: "Review all records" }).getByTestId("review-status")).toContainText("Every page accounted for");
 
     // A citation's link to page 7, as it would be copied: the passage opens highlighted.
@@ -148,7 +149,7 @@ test.describe.serial("track D, walked as Dana, Sam and Priya", () => {
     await expectHydrated(panel.getByRole("button", { name: "It matches" }));
     await panel.getByRole("button", { name: "It matches" }).click();
     await expect(panel.getByRole("status")).toHaveText("Saved: the text matches the image.");
-    await expect(panel.getByRole("list", { name: "Comparisons with the image" }).getByRole("listitem")).toContainText("Sam");
+    await expect(panel.getByRole("list", { name: "Comparisons with the image" }).getByRole("listitem").first()).toContainText("Sam");
     await expectAccessible(page);
     await shot(page, "d8-4-sam-page7");
     await page.context().close();
@@ -171,7 +172,25 @@ test.describe.serial("track D, walked as Dana, Sam and Priya", () => {
     await page.goto("/matters");
     await expect(page.getByRole("heading", { level: 1, name: /^Matters/ })).toBeVisible();
     await expect(page.getByText(ACQUISITION.name)).toHaveCount(0);
+    await expect(page.getByText(ACQUISITION.number)).toHaveCount(0);
+    // Dana's own list does hold it, so the check above is about the wall.
+    const dana = await as(browser, "dana");
+    await dana.goto("/matters");
+    await expect(dana.getByText(ACQUISITION.name).first()).toBeVisible();
+    await dana.context().close();
     await shot(page, "d8-6-priya-matters");
+    await page.context().close();
+  });
+
+  test("Dana removes the chart, so the tests that follow find the matter as it was seeded", async ({ browser }) => {
+    test.skip(!record, "needs the record from the first test");
+    const page = await as(browser, "dana");
+    await openRecords(page, matterId);
+    const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: NAME }) });
+    await expectHydrated(row.getByRole("button", { name: `Remove ${NAME}` }));
+    await row.getByRole("button", { name: `Remove ${NAME}` }).click();
+    await expect(page.getByRole("status").filter({ hasText: `${NAME} removed.` })).toHaveCount(1);
+    await expect(page.getByRole("row").filter({ has: page.getByRole("link", { name: NAME }) })).toHaveCount(0);
     await page.context().close();
   });
 });

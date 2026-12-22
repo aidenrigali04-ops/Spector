@@ -734,6 +734,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ### From D, Slice 8 (acceptance; 2026-12-22)
 
 - A matter's own pages say "This matter wasn't found" and a record's page says "This matter isn't available". Each says the same for a walled and a missing matter, but the two wordings differ from each other.
+- No release test opens the Defense Report or downloads its citations as Priya. The report is built only from a chat she can open, and the database test shows she can read none of what it draws on, but the route itself isn't called.
+- The two-editors test sends both corrections together, but the test database takes them one at a time, so the row locks are not raced against each other.
+- `e2e/local-records.spec.ts` leaves a record on the walled matter, and `e2e/local-review-tables.spec.ts` then finds three documents where it expects two. Run together in that order, the second fails; each passes alone. It predates this slice. The walk removes its own record when it ends.
+- No workflow runs the browser tests, so the walk protects the track only when someone runs it. Without the verify service it is skipped, and says so.
 - The walk doesn't include a chat answer: that needs a live model. The chat card and the Defense Report are covered by unit tests on stored answers only.
 - In local mode the sidebar shows "Couldn't load your checks." for every person. It predates track D.
 - The dev server logged a hydration mismatch (a `margin-left` style) while the walk ran. It wasn't traced.
