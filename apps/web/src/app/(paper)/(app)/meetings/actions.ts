@@ -282,3 +282,102 @@ export async function recordConsent(raw: unknown): Promise<PeopleResult> {
   refresh();
   return { ok: true };
 }
+
+/** A task as a meeting's action items list it (slice 4). */
+export interface ActionItem {
+  id: string;
+  title: string;
+  owner: string;
+  dueAt: string | null;
+  done: boolean;
+  /** Whose it is to do: the firm's, or a promise the client made. */
+  commitment: "firm" | "client";
+}
+
+export type ActionItemResult =
+  | { ok: true; id: string }
+  | { ok: false; message: string; field?: "title" | "dueAt"; existing?: ActionItem; similar?: ActionItem };
+
+const ActionInput = z.object({
+  meetingId: z.uuid(),
+  noteId: z.uuid().nullable(),
+  text: z.string().trim().min(1, "Select the words the task comes from.").max(1000, "Select fewer words: a line or two."),
+  title: z.string().trim().min(1, "Give the task a title.").max(300, "Keep the title under 300 characters."),
+  assigneeId: z.uuid(),
+  dueAt: z.iso.datetime({ offset: true }),
+  commitment: z.enum(["firm", "client"]),
+  /** Link this existing task to the words instead of making one. */
+  linkTo: z.uuid().optional(),
+  /** Make a new task even though one like it is on the matter. */
+  anyway: z.boolean().optional(),
+});
+
+const ACTION_ITEM = `t.id, t.title, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as owner, t.due_at as "dueAt",
+  t.completed_at is not null as done, t.commitment`;
+
+/**
+ * Turns words from a meeting's notes into a task with an owner and a due date, on the meeting's client and matter and
+ * so on the owner's calendar (slice 4). The same words of the same meeting give back the task already made; a task
+ * like it already on the matter is offered to link instead; and an existing task can be linked to the words.
+ */
+export async function makeTaskFromNote(raw: unknown): Promise<ActionItemResult> {
+  const parsed = ActionInput.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    const field = String(issue.path[0]);
+    return field === "title" || field === "dueAt" ? { ok: false, field, message: field === "dueAt" ? "Choose when it's due." : issue.message } : { ok: false, message: issue.message };
+  }
+  const v = parsed.data;
+  const { data, error } = await tryAsViewer(async (q, viewer): Promise<ActionItemResult> => {
+    const [meeting] = (
+      await q.query<{ client_id: string | null; matter_id: string | null }>("select client_id, matter_id from public.meeting_sessions where id = $1 and workspace_id = $2", [
+        v.meetingId,
+        viewer.firm.id,
+      ])
+    ).rows;
+    if (!meeting) return { ok: false, message: "That meeting can't be found." };
+    const item = async (where: string, params: unknown[]) =>
+      (await q.query<ActionItem>(`select ${ACTION_ITEM} from public.tasks t left join public.profiles p on p.id = t.assignee_id where ${where} limit 1`, params)).rows[0];
+
+    if (v.linkTo) {
+      const linked = await q.query(
+        `update public.tasks set meeting_id = $3, meeting_note_id = $4, from_text = $5
+         where id = $1 and workspace_id = $2 and meeting_id is null and deleted_at is null`,
+        [v.linkTo, viewer.firm.id, v.meetingId, v.noteId, v.text],
+      );
+      return linked.affectedRows ? { ok: true, id: v.linkTo } : { ok: false, message: "That task is already linked to a meeting, or was deleted." };
+    }
+    const same = await item("t.meeting_id = $1 and t.source_key = private.meeting_line_key($2) and t.deleted_at is null", [v.meetingId, v.text]);
+    if (same) return { ok: false, message: "These words are already a task.", existing: same };
+    if (!v.anyway && (meeting.matter_id || meeting.client_id)) {
+      const like = await item(
+        `t.workspace_id = $1 and t.deleted_at is null and t.completed_at is null and t.meeting_id is null
+         and (case when $2::uuid is not null then t.matter_id = $2::uuid else t.client_id = $3::uuid and t.matter_id is null end)
+         and lower(btrim(t.title)) = lower(btrim($4))`,
+        [viewer.firm.id, meeting.matter_id, meeting.client_id, v.title],
+      );
+      if (like) return { ok: false, message: "A task like this is already on the matter.", similar: like };
+    }
+    const made = await q.query<{ id: string }>(
+      `insert into public.tasks (workspace_id, title, due_at, assignee_id, client_id, matter_id, meeting_id, meeting_note_id, from_text, commitment)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       on conflict (meeting_id, source_key) where meeting_id is not null and deleted_at is null do nothing
+       returning id`,
+      [viewer.firm.id, v.title, v.dueAt, v.assigneeId, meeting.client_id, meeting.matter_id, v.meetingId, v.noteId, v.text, v.commitment],
+    );
+    if (made.rows[0]) return { ok: true, id: made.rows[0].id };
+    // Someone made it a moment ago.
+    const raced = await item("t.meeting_id = $1 and t.source_key = private.meeting_line_key($2) and t.deleted_at is null", [v.meetingId, v.text]);
+    return raced ? { ok: false, message: "These words are already a task.", existing: raced } : { ok: false, message: "Couldn't make the task. Try again." };
+  });
+  if (error) {
+    if (error.code === "23503") return { ok: false, message: "The owner, the meeting or the note was removed. Check it and try again." };
+    if (error.code === "42501") return { ok: false, message: "You can't add a task to this meeting's matter." };
+    if (error.code === "23505") return { ok: false, message: "These words are already a task." };
+    if (error.code === "23514") return { ok: false, message: "That task is on another matter. Link a task on the meeting's matter, or make a new one." };
+    console.error("[spector] Couldn't make a task from a note", error);
+    return { ok: false, message: "Couldn't make the task. Try again." };
+  }
+  if (data.ok) refresh();
+  return data;
+}

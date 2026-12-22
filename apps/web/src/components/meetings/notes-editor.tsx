@@ -4,6 +4,7 @@ import { MAX_NOTE, NOTE_VISIBILITY, type NoteVisibility } from "@spector/core/me
 import { useCallback, useEffect, useRef, useState } from "react";
 import { saveNote } from "@/app/(paper)/(app)/meetings/actions";
 import { Button, Segmented } from "@/components/ui";
+import { MakeTask } from "./make-task";
 
 /** How long typing rests before the notes save. */
 const SAVE_DELAY = 800;
@@ -18,10 +19,22 @@ type Status = "saved" | "unsaved" | "saving" | "failed";
 export function NotesEditor({
   meetingId,
   note,
+  members = [],
+  viewerId = "",
+  timeZone = "UTC",
+  onTaskMade,
 }: {
   meetingId: string;
   note: { id: string; body: string; visibility: NoteVisibility } | null;
+  /** Who a task made from the notes can be for (slice 4); none, and the notes offer no task. */
+  members?: { id: string; name: string }[];
+  viewerId?: string;
+  timeZone?: string;
+  onTaskMade?: (message: string) => void;
 }) {
+  // The words selected in the notes, kept when focus moves on to "Make a task" (slice 4).
+  const [selected, setSelected] = useState("");
+  const [making, setMaking] = useState<{ text: string; noteId: string | null } | null>(null);
   const [body, setBody] = useState(note?.body ?? "");
   const [visibility, setVisibility] = useState<NoteVisibility>(note?.visibility ?? "private");
   const [status, setStatus] = useState<Status>("saved");
@@ -115,8 +128,41 @@ export function NotesEditor({
         placeholder="Write notes as the meeting goes…"
         value={body}
         onChange={(e) => change({ body: e.target.value })}
+        onSelect={(e) => {
+          const t = e.currentTarget;
+          setSelected(t.value.slice(t.selectionStart, t.selectionEnd).trim());
+        }}
         onBlur={() => void flush()}
       />
+      {members.length ? (
+        <div className="mt-2 flex items-center justify-end gap-3">
+          <p className="text-xs text-muted">{selected ? null : "Select words in your notes to make them a task."}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!selected}
+            onClick={async () => {
+              // The note is saved first, so the task can link back to it.
+              await flush();
+              setMaking({ text: selected, noteId: noteId.current });
+            }}
+          >
+            Make a task
+          </Button>
+        </div>
+      ) : null}
+      {making ? (
+        <MakeTask
+          meetingId={meetingId}
+          noteId={making.noteId}
+          text={making.text}
+          members={members}
+          viewerId={viewerId}
+          timeZone={timeZone}
+          onClose={() => setMaking(null)}
+          onMade={(message) => onTaskMade?.(message)}
+        />
+      ) : null}
       {message || tooLong ? (
         <p id="notes-error" role="alert" className="mt-1 text-xs text-danger">
           {tooLong ? "These notes are too long to save. Move some into a document." : message}

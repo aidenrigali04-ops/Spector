@@ -5,7 +5,9 @@ import { eventWhen, exactTime, zonedParts } from "@spector/core";
 import { ArrowLeft, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { setMeetingState, updateMeeting } from "@/app/(paper)/(app)/meetings/actions";
+import { useShell } from "@/components/shell/shell-context";
 import { cardHref } from "@/components/calendar/occurrence";
 import { Badge, Button, Callout, Dialog } from "@/components/ui";
 import type { MeetingDetail } from "@/server/meetings/queries";
@@ -30,6 +32,7 @@ export function MeetingPage({
   members: { id: string; name: string }[];
 }) {
   const [editing, setEditing] = useState(false);
+  const { notify } = useShell();
   // A move to another client or matter waits on this question's answer (slice 3).
   const [asking, setAsking] = useState<((yes: boolean) => void) | null>(null);
   const confirmMove = () => new Promise<boolean>((resolve) => setAsking(() => resolve));
@@ -156,7 +159,9 @@ export function MeetingPage({
           members={members}
         />
 
-        <NotesEditor meetingId={m.id} note={mine} />
+        <NotesEditor meetingId={m.id} note={mine} members={members} viewerId={viewerId} timeZone={m.timeZone} onTaskMade={notify} />
+
+        <ActionItems tasks={m.tasks} timeZone={m.timeZone} />
 
         {shared.length ? (
           <section aria-labelledby="shared-notes" className="mt-10">
@@ -257,5 +262,51 @@ function StateBar({ meeting: m, view }: { meeting: MeetingDetail; view: ReturnTy
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** Tasks made from the notes (slice 4): each with its owner, due day and the words it came from; checked off here too. */
+function ActionItems({ tasks, timeZone }: { tasks: MeetingDetail["tasks"]; timeZone: string }) {
+  const [pending, start] = useTransition();
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!tasks.length) return null;
+  return (
+    <section aria-labelledby="action-items" className="mt-10" aria-busy={pending || undefined}>
+      <h2 id="action-items" className="text-sm font-semibold text-ink">
+        Action items
+      </h2>
+      <ul className="mt-3 divide-y divide-line rounded-lg border border-line bg-card">
+        {tasks.map((t) => (
+          <li key={t.id} className="flex items-start gap-3 px-4 py-3">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-[var(--color-cta)]"
+              checked={t.done}
+              aria-label={`${t.done ? "Mark not done" : "Mark done"}: ${t.title}`}
+              onChange={(e) =>
+                start(async () => {
+                  const r = await setTaskDone(t.id, e.target.checked);
+                  setFailed(r.ok ? null : r.message);
+                })
+              }
+            />
+            <div className="min-w-0 flex-1">
+              <p className={t.done ? "text-sm text-muted line-through" : "text-sm text-ink"}>{t.title}</p>
+              <p className="mt-0.5 text-xs text-muted">
+                {t.owner}
+                {t.dueAt ? `, due ${exactTime(new Date(t.dueAt), timeZone)}` : ""}
+              </p>
+              <p className="mt-1 truncate text-xs text-ink-2">“{t.fromText}”</p>
+            </div>
+            {t.commitment === "client" ? <Badge tone="blue">Client&apos;s promise</Badge> : null}
+          </li>
+        ))}
+      </ul>
+      {failed ? (
+        <p role="alert" className="mt-1 text-xs text-danger">
+          {failed}
+        </p>
+      ) : null}
+    </section>
   );
 }
