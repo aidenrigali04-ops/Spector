@@ -173,6 +173,8 @@ export interface DocUi {
   reviewSuggestions: () => void;
   /** Who's editing, as a suggestion they make is signed. Read once. */
   author: () => SuggestionAuthor | null;
+  /** Whether the window is a phone's, where editing is text only. */
+  phone: () => boolean;
 }
 
 /**
