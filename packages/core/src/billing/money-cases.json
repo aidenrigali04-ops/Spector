@@ -1,0 +1,1101 @@
+[
+ {
+  "name": "0.1 hour at $333.33",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 6,
+    "rateCents": 33333
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    3333
+   ],
+   "subtotalCents": 3333,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 3333
+  }
+ },
+ {
+  "name": "7 minutes bill as 0.2 hours",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 7,
+    "rateCents": 65000
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    13000
+   ],
+   "subtotalCents": 13000,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 13000
+  }
+ },
+ {
+  "name": "1 minute bills as 0.1 hour",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 1,
+    "rateCents": 65000
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    6500
+   ],
+   "subtotalCents": 6500,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 6500
+  }
+ },
+ {
+  "name": "exactly an hour",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 60,
+    "rateCents": 65000
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    65000
+   ],
+   "subtotalCents": 65000,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 65000
+  }
+ },
+ {
+  "name": "61 minutes bill as 1.1 hours",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 61,
+    "rateCents": 37500
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    41250
+   ],
+   "subtotalCents": 41250,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 41250
+  }
+ },
+ {
+  "name": "zero minutes bill nothing",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 0,
+    "rateCents": 65000
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    0
+   ],
+   "subtotalCents": 0,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 0
+  }
+ },
+ {
+  "name": "a rate of zero (no charge)",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 90,
+    "rateCents": 0
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    0
+   ],
+   "subtotalCents": 0,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 0
+  }
+ },
+ {
+  "name": "half a cent rounds away from zero",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 6,
+    "rateCents": 33335
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    3334
+   ],
+   "subtotalCents": 3334,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 3334
+  }
+ },
+ {
+  "name": "just under half a cent rounds down",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 6,
+    "rateCents": 33334
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    3333
+   ],
+   "subtotalCents": 3333,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 3333
+  }
+ },
+ {
+  "name": "three lines that each round",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 6,
+    "rateCents": 33333
+   },
+   {
+    "kind": "time",
+    "minutes": 6,
+    "rateCents": 33333
+   },
+   {
+    "kind": "time",
+    "minutes": 6,
+    "rateCents": 33333
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    3333,
+    3333,
+    3333
+   ],
+   "subtotalCents": 9999,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 9999
+  }
+ },
+ {
+  "name": "a one-third discount rounds once",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 60,
+    "rateCents": 10000
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 3333
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    10000
+   ],
+   "subtotalCents": 10000,
+   "discountCents": 3333,
+   "taxCents": 0,
+   "totalCents": 6667
+  }
+ },
+ {
+  "name": "a one-third discount on three rounded lines",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 6,
+    "rateCents": 33333
+   },
+   {
+    "kind": "time",
+    "minutes": 6,
+    "rateCents": 33333
+   },
+   {
+    "kind": "time",
+    "minutes": 6,
+    "rateCents": 33333
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 3333
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    3333,
+    3333,
+    3333
+   ],
+   "subtotalCents": 9999,
+   "discountCents": 3333,
+   "taxCents": 0,
+   "totalCents": 6666
+  }
+ },
+ {
+  "name": "a 100% discount",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 120,
+    "rateCents": 65000
+   },
+   {
+    "kind": "expense",
+    "quantity": 1,
+    "rateCents": 4500
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 10000
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    130000,
+    4500
+   ],
+   "subtotalCents": 134500,
+   "discountCents": 134500,
+   "taxCents": 0,
+   "totalCents": 0
+  }
+ },
+ {
+  "name": "a discount of more than the subtotal is capped",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 50000
+   }
+  ],
+  "discount": {
+   "kind": "amount",
+   "cents": 75000
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    50000
+   ],
+   "subtotalCents": 50000,
+   "discountCents": 50000,
+   "taxCents": 0,
+   "totalCents": 0
+  }
+ },
+ {
+  "name": "an amount discount",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 250000
+   }
+  ],
+  "discount": {
+   "kind": "amount",
+   "cents": 25000
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    250000
+   ],
+   "subtotalCents": 250000,
+   "discountCents": 25000,
+   "taxCents": 0,
+   "totalCents": 225000
+  }
+ },
+ {
+  "name": "a zero-dollar invoice",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 0
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    0
+   ],
+   "subtotalCents": 0,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 0
+  }
+ },
+ {
+  "name": "no lines",
+  "lines": [],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [],
+   "subtotalCents": 0,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 0
+  }
+ },
+ {
+  "name": "the largest amount",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 9999999999
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    9999999999
+   ],
+   "subtotalCents": 9999999999,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 9999999999
+  }
+ },
+ {
+  "name": "the largest amount with a 100% discount",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 9999999999
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 10000
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    9999999999
+   ],
+   "subtotalCents": 9999999999,
+   "discountCents": 9999999999,
+   "taxCents": 0,
+   "totalCents": 0
+  }
+ },
+ {
+  "name": "the largest amount with a one basis point discount",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 9999999999
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 1
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    9999999999
+   ],
+   "subtotalCents": 9999999999,
+   "discountCents": 1000000,
+   "taxCents": 0,
+   "totalCents": 9998999999
+  }
+ },
+ {
+  "name": "a flat fee times a quantity",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 3,
+    "rateCents": 125000
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    375000
+   ],
+   "subtotalCents": 375000,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 375000
+  }
+ },
+ {
+  "name": "expenses",
+  "lines": [
+   {
+    "kind": "expense",
+    "quantity": 1,
+    "rateCents": 4500
+   },
+   {
+    "kind": "expense",
+    "quantity": 2,
+    "rateCents": 1250
+   },
+   {
+    "kind": "expense",
+    "quantity": 12,
+    "rateCents": 25
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    4500,
+    2500,
+    300
+   ],
+   "subtotalCents": 7300,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 7300
+  }
+ },
+ {
+  "name": "a negative adjustment",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 120,
+    "rateCents": 65000
+   },
+   {
+    "kind": "adjustment",
+    "quantity": 1,
+    "rateCents": -10000
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    130000,
+    -10000
+   ],
+   "subtotalCents": 120000,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 120000
+  }
+ },
+ {
+  "name": "adjustments that leave nothing owed take no discount",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 10000
+   },
+   {
+    "kind": "adjustment",
+    "quantity": 1,
+    "rateCents": -10000
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 5000
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    10000,
+    -10000
+   ],
+   "subtotalCents": 0,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 0
+  }
+ },
+ {
+  "name": "adjustments below zero take no discount",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 10000
+   },
+   {
+    "kind": "adjustment",
+    "quantity": 1,
+    "rateCents": -15000
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 5000
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    10000,
+    -15000
+   ],
+   "subtotalCents": -5000,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": -5000
+  }
+ },
+ {
+  "name": "a quarter-hour increment",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 16,
+    "rateCents": 40000
+   }
+  ],
+  "discount": null,
+  "increment": 15,
+  "expected": {
+   "lineAmounts": [
+    20000
+   ],
+   "subtotalCents": 20000,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 20000
+  }
+ },
+ {
+  "name": "a one-minute increment",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 7,
+    "rateCents": 65000
+   }
+  ],
+  "discount": null,
+  "increment": 1,
+  "expected": {
+   "lineAmounts": [
+    7583
+   ],
+   "subtotalCents": 7583,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 7583
+  }
+ },
+ {
+  "name": "a ten-minute increment at an odd rate",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 25,
+    "rateCents": 17777
+   }
+  ],
+  "discount": null,
+  "increment": 10,
+  "expected": {
+   "lineAmounts": [
+    8889
+   ],
+   "subtotalCents": 8889,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 8889
+  }
+ },
+ {
+  "name": "a percent discount that lands on half a cent",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 1001
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 5000
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    1001
+   ],
+   "subtotalCents": 1001,
+   "discountCents": 501,
+   "taxCents": 0,
+   "totalCents": 500
+  }
+ },
+ {
+  "name": "a small percent discount that rounds to nothing",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 49
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 100
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    49
+   ],
+   "subtotalCents": 49,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 49
+  }
+ },
+ {
+  "name": "a small percent discount that rounds up to a cent",
+  "lines": [
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 50
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 100
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    50
+   ],
+   "subtotalCents": 50,
+   "discountCents": 1,
+   "taxCents": 0,
+   "totalCents": 49
+  }
+ },
+ {
+  "name": "the wireframe draft: four lines",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 90,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 48,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 54,
+    "rateCents": 37500
+   },
+   {
+    "kind": "expense",
+    "quantity": 1,
+    "rateCents": 4500
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    97500,
+    52000,
+    33750,
+    4500
+   ],
+   "subtotalCents": 187750,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 187750
+  }
+ },
+ {
+  "name": "a 40-line invoice",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 6,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 13,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 20,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 27,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 34,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 36,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 43,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 50,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 57,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 10,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 12,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 19,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 26,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 33,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 40,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 42,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 49,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 56,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 9,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 16,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 18,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 25,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 32,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 39,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 46,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 48,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 55,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 8,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 15,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 22,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 24,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 31,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 38,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 45,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 52,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 54,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 7,
+    "rateCents": 65000
+   },
+   {
+    "kind": "time",
+    "minutes": 14,
+    "rateCents": 37500
+   },
+   {
+    "kind": "time",
+    "minutes": 21,
+    "rateCents": 17500
+   },
+   {
+    "kind": "time",
+    "minutes": 28,
+    "rateCents": 65000
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 1250
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    6500,
+    11250,
+    7000,
+    32500,
+    22500,
+    10500,
+    52000,
+    33750,
+    17500,
+    13000,
+    7500,
+    7000,
+    32500,
+    22500,
+    12250,
+    45500,
+    33750,
+    17500,
+    13000,
+    11250,
+    5250,
+    32500,
+    22500,
+    12250,
+    52000,
+    30000,
+    17500,
+    13000,
+    11250,
+    7000,
+    26000,
+    22500,
+    12250,
+    52000,
+    33750,
+    15750,
+    13000,
+    11250,
+    7000,
+    32500
+   ],
+   "subtotalCents": 838500,
+   "discountCents": 104813,
+   "taxCents": 0,
+   "totalCents": 733687
+  }
+ },
+ {
+  "name": "mixed kinds with a discount",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 133,
+    "rateCents": 65000
+   },
+   {
+    "kind": "flat_fee",
+    "quantity": 1,
+    "rateCents": 150000
+   },
+   {
+    "kind": "expense",
+    "quantity": 3,
+    "rateCents": 1899
+   },
+   {
+    "kind": "adjustment",
+    "quantity": 1,
+    "rateCents": -2500
+   }
+  ],
+  "discount": {
+   "kind": "percent",
+   "basisPoints": 750
+  },
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    149500,
+    150000,
+    5697,
+    -2500
+   ],
+   "subtotalCents": 302697,
+   "discountCents": 22702,
+   "taxCents": 0,
+   "totalCents": 279995
+  }
+ },
+ {
+  "name": "a long day at a high rate",
+  "lines": [
+   {
+    "kind": "time",
+    "minutes": 1440,
+    "rateCents": 250000
+   }
+  ],
+  "discount": null,
+  "increment": 6,
+  "expected": {
+   "lineAmounts": [
+    6000000
+   ],
+   "subtotalCents": 6000000,
+   "discountCents": 0,
+   "taxCents": 0,
+   "totalCents": 6000000
+  }
+ }
+]

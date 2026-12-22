@@ -3,6 +3,7 @@ export * from "./comments";
 export * from "./suggestions";
 export * from "./compare";
 export * from "./contents";
+export * from "./export";
 export * from "./find";
 export * from "./fonts";
 export * from "./footnotes";

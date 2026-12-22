@@ -704,6 +704,21 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A suggestion has no replies. Google Docs lets people discuss one in its card.
 - The mode isn't remembered between visits, and Viewing keeps the editing lease: someone who only wants to read should open the document while someone else holds it.
 
+### From Docs Word, PDF and print (M4 Slice 7, 2026-12-21)
+
+- **Suggestions as Word tracked changes (Phase 4).** A download (Word or PDF) and a print go out as if every suggestion were rejected. Google Docs can write suggestions as Word's tracked changes. A Word file's own tracked changes are read the same way when it's uploaded (insertions left out, deletions kept), and the notice says so. Bringing them in as suggestions is Phase 4 too.
+- Upload leaves out a Word file's pictures, equations, comments, text boxes and drawings, and says which after it opens. Pictures would need the upload to store each one as the document's image (Task 19's flow, run on the server).
+- Upload maps Word's styles onto Docs' named styles: Heading 1 to 3 (Word's 4 to 9 become Heading 3), Title and Subtitle. Word's own style definitions, and a firm style built on Normal, aren't kept as styles, though their bold, sizes and colors stay on the text. Paragraph spacing before and after isn't kept; Docs has no setting for it. Small caps, all caps, character spacing, borders and shading on paragraphs, columns, text direction and section breaks (only the last section's paper and headers are read) aren't kept.
+- Upload keeps only the fonts Docs has (Arial, Courier New, Georgia, Times New Roman, Verdana). Text in any other font (Calibri, Aptos, Cambria…) takes the page's font.
+- In Word, the page's font (Source Serif 4) is Times New Roman and Instrument Sans is Arial. In the PDF, the standard fonts stand in: Times, Helvetica and Courier, with Georgia as Times and Verdana as Helvetica. A character outside Windows-1252 (Greek, Cyrillic, CJK, most symbols) prints as "?" in the PDF; it needs an embedded font (a TrueType file and `@pdf-lib/fontkit`).
+- Numbering edge cases in Word: a nested list's own restart number, and the restart of a list in the headings' scheme under numbered headings, aren't kept (Word continues from the list it's in). Docs' labels and Word's agree everywhere else; a test checks them on the sample agreement.
+- WebP images aren't in the Word file or the PDF (neither format takes them); they show as their alt text in brackets. GIFs are in the Word file but not the PDF (a grey box with the alt text).
+- The PDF takes about 14 seconds for 30 pages on a loaded machine. A 300-page agreement may pass the route's 60 seconds; making it in the background and emailing a link would be the fix.
+- Printing prints the pages as drawn only where the window is wide enough for whole pages. Pageless, or in a narrow window, the browser makes its own pages: no headers or footers, and the footnotes listed after the text.
+- Printed while a header, footer or footnote is being edited, that page shows its editor where the screen has it, which can be off by the desk between pages.
+- Print hides suggestions by their `ins[data-suggestion]` and `del[data-suggestion]` elements (Slice 4c). Leaving the inserted text out moves the lines, so a page with suggestions on it can print a little off its sheet; Viewing first, or accepting or rejecting them, avoids it.
+- Download goes through `fetch` and a blob, so the PDF's "Making the PDF…" notice stays until it's done but there's no progress or cancel. A very large document's download holds the whole file in the tab's memory once.
+
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 
 - The register's forms spread `Field`'s `ids` onto inputs (`{...ids}` in `components/discovery/matter-discovery.tsx`), so `describedBy` reaches the DOM as an unknown prop (a React warning in the console) and a field's hint, such as "Version 1 stays on the record.", isn't linked by `aria-describedby`. Pass `id`, `aria-describedby={ids.describedBy}` and `invalid` instead. `crm/bulk-bar.tsx` and `crm/segments.tsx` on main do the same.
@@ -804,3 +819,17 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The yes-or-no and choice answers in the walk are picked with the mouse; only typed answers are filled by keyboard alone.
 - The browser walks run on a developer's computer in local mode, not in CI (as for D8).
 - Review tables are not in search yet. When they are, add the wall check for Priya to the walk.
+
+### From M5, Slice 1 (invoicing: list, editor, invoice page; 2026-12-22)
+
+- The firm's address, phone and logo are not on the invoice: the firm has no such settings yet. The PDF shows the firm's name only.
+- There is no screen for billing settings (prefix, starting number, default terms, memo, payment instructions, time increment, approval). They are database defaults until one is built.
+- The PDF uses the built-in Helvetica, so a name in a script outside Western European letters won't draw. A bundled font fixes it.
+- A void invoice's stored PDF doesn't say VOID.
+- The editor's preview can't be seen in the headless browser tests: they check the frame is there, and the stored PDF's bytes.
+- The matter record has no Create invoice button (M1's file). Open an issue `[M5 → M1]` before adding it.
+- The list has no column chooser and no export (Slice 5).
+- A matter with no lead attorney can be finalized only by an admin or the owner.
+- Paid invoices in the seed have no payment rows (Slice 3), and the seeded firm's matter contacts aren't billing contacts, so new drafts start with nobody under Bill to.
+- Ten drafts finalized at the same moment are not tested in the browser: the local database has one connection. The counter's row lock is what orders them on hosted Postgres.
+- The browser walk runs on a developer's computer in local mode, not in CI.

@@ -646,7 +646,48 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
 
 **6. Templates and clauses.** The template gallery (Firm and Spector, by category). Merge fields (`{{client.name}}`, `{{matter.number}}`, `{{responsible_attorney.name}}`, today's date…) as inline nodes that fill from the client and matter when a document is made, and flag any they can't fill. Save as template with fields marked; a firm template is approved by an admin before others can use it. Table `clauses`: the clause library, searched and inserted with numbering intact.
 
-**7. Word, PDF and print.** .docx import with headings, numbering, tables, footnotes and headers (through the Python service's document parser, or `mammoth` if it keeps numbering), .docx export (`docx`), print with a print stylesheet that matches the page, and Download as PDF. Tracked changes in Word stay for Phase 4.
+**7. Word, PDF and print.** .docx import with headings, numbering, tables, footnotes and headers (through the Python service's document parser, or `mammoth` if it keeps numbering), .docx export (`docx`), print with a print stylesheet that matches the page, and Download as PDF. Tracked changes in Word stay for Phase 4. Started 2026-12-21; one PR.
+
+- **A call where the blueprint is silent: suggestions go out as if every one were rejected.** Word, PDF and print leave out text and nodes marked as insertions, write text marked as a deletion as plain text, and ignore suggested format changes (`asRejected` in `@spector/core/docs` `export.ts`). Only agreed text leaves Docs. A Word file's own tracked changes are read the same way. Suggestions as Word's tracked changes are Phase 4.
+- **A call where the blueprint is silent: Word files are read in TypeScript, not by the verify service or `mammoth`.** The verify service's parser (python-docx) keeps only the text. `mammoth` loses headers and footers and each list's scheme. The server reads the file's XML itself (`server/docs/word/read-docx.ts`, with `fflate` and a small XML reader that refuses document types).
+- **Task 30: Download as Word. Built (2026-12-21).**
+  - File > Download > Microsoft Word (.docx). `GET /api/docs/[id]/download?format=docx` reads the saved document as the signed-in member, so the walls apply. A document behind a wall reads as missing, and so does one gone from the trash. The answer is `private, no-store`. The file is named after the title, with the characters no computer allows taken out (`downloadName`), and an RFC 6266 header keeps a dash or an accent in the name.
+  - The editor saves first. If the latest changes can't save, the download waits and says why, so it never leaves them out.
+  - `server/docs/word/model.ts` turns the saved JSON into a model that both writers use. `write-docx.ts` writes it with `docx` 9.16.2 (pinned). The file has:
+    - Title, Subtitle and Heading 1 to 3 as Word's styles. Bold, italic, underline, strikethrough, super- and subscript, colors, highlights, sizes, fonts and links.
+    - Alignment, indents and line spacing. Page breaks. The paper, margins and orientation.
+    - Bulleted and numbered lists as Word's own lists, legal numbering included. Restarts and continued lists keep their numbers; a test checks Word's labels against the editor's.
+    - Checklists as Word's checkboxes. Tables with header rows, merged cells and column widths.
+    - Footnotes as Word's footnotes. Headers and footers with page numbers and page counts, and Different first page.
+    - The table of contents as Word's TOC field, its page numbers filled in.
+    - Images from the document's own images, read with the person's rights. One that can't be read becomes its alt text in brackets.
+    - Chips as their text. Marks the converter doesn't know are skipped.
+  - **A call where the blueprint is silent: the page's font (Source Serif 4) is Times New Roman in Word, and Instrument Sans is Arial.** Word doesn't have Docs' web fonts.
+- **Task 31: Download as PDF. Built (2026-12-21).**
+  - File > Download > PDF document (.pdf), through the same route (`format=pdf`). No browser runs on the server.
+  - `server/docs/pdf/write-pdf.ts` lays the Word model out with `docx/layout` (Word's own line breaking and pagination rules, so the PDF and the .docx break pages alike). It draws the pages with `pdf-lib` in the standard PDF fonts: Times, Helvetica and Courier.
+  - Each page has its header, footer and page numbers, and its footnotes at its foot under a rule. Numbered lists keep their labels. Tables have their borders, shaded header rows and merged cells. The table of contents has dot leaders, page numbers and links to its headings. Links stay links.
+  - A 30-page agreement makes a 34-page PDF in about 14 seconds on a loaded machine (the test's limit is 60). The route allows 60 seconds.
+- **Task 32: Open a Word file. Built (2026-12-21).**
+  - Upload on the Docs home, and Upload a Word file in File > Open. The person picks a .docx, then where to file it, and it opens as a new document named after the file.
+  - A .doc, another kind of file, an empty file or one over 20 MB is refused before anything is sent, with the reason (`wordUploadProblem`).
+  - **A call where the blueprint is silent: the browser takes the pictures out before sending.** A hosted function takes at most 4.5 MB per request, and Docs doesn't bring pictures in. The browser sends only the file's XML (`word-file.ts`), at most 4 MB.
+  - `POST /api/docs/import` makes the document, saves the text read from the file as its first revision, and sets its page setup, all in one transaction. The database decides where the person may file it, as it does for File > New.
+  - The reader keeps:
+    - Headings (by style, the styles they're based on, or outline level; Word's levels 4 to 9 become Heading 3), Title and Subtitle.
+    - Alignment, indents and line spacing.
+    - Bold (also through character styles such as Strong), italic, underline, strikethrough, colors, highlights, sizes, the fonts Docs has, links (web, mail and phone only) and super- and subscript.
+    - Lists, with each list's scheme read from Word's levels, restarts and continued lists. Numbered headings set the document's heading numbering.
+    - Checklists. Tables with header rows, merged cells down and across, and column widths.
+    - Footnotes, and endnotes as footnotes. Page breaks.
+    - Headers and footers with their page numbers, and Different first page. The paper, orientation and margins.
+    - A table of contents becomes Docs' own.
+  - Pictures, equations and comments are left out, and so are a file's tracked changes (read as if rejected). A notice after the upload says which.
+- **Task 33: Print. Built (2026-12-21).**
+  - File > Print, the toolbar's printer and ⌘P (Ctrl+P) anywhere on the page print the document. The page's ⌘P replaces the browser's.
+  - The print stylesheet (`doc-print.tsx`) prints the pages as drawn, on the document's paper with no browser margin: one sheet of paper per page. Each page keeps its header, footer, page number and footnotes, and the text stays where the layout put it. The menus, toolbar, ruler, outline, comment margin, comment and spelling highlights, and suggestions are left off, and the colors are always light.
+  - The page's gaps lose the 12px of desk between pages, so every page lines up with its sheet of paper. A test prints the document to PDF in the browser and checks it has one sheet per page.
+  - Pageless, or in a window too narrow for whole pages, the browser makes its own pages on the document's paper and margins, with the footnotes after the text.
 
 **8. AI in Docs.** New gateway features with structured outputs, versioned prompts, recordings for replay and an eval set each: Ask about the document (links to paragraphs; reads only this document unless asked to use the matter's files), Summarize (each point linked), Defined terms (findings only), List dates (each with Add to calendar once Calendar exists), Compare versions (each change linked), Translate (a new document). The selection menu (rewrite more protective, plainer, shorter or more formal; explain; tighten; expand; insert a clause; ask). Help me write on an empty line. Smart fill. Draft with AI: the dialog, an editable outline, sections arriving one at a time, each AI paragraph marked until edited or accepted, citations marked unchecked until Phase 2, any section redrafted, the draft discarded.
 

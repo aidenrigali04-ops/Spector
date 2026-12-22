@@ -58,8 +58,8 @@ describe("the shortcut table", () => {
     for (const s of SHORTCUTS) {
       expect(s.label.trim()).toBe(s.label);
       expect(s.label.length).toBeGreaterThan(0);
-      // Sentence case: only the first letter is a capital (numbers, "&" and a quoted style's name aside).
-      expect(s.label.replace(/"[^"]*"/g, '""').slice(1)).not.toMatch(/\b[A-Z][a-z]/);
+      // Sentence case: only the first letter is a capital (numbers, "&", a quoted style's name and a product's name aside).
+      expect(s.label.replace(/"[^"]*"/g, '""').replace("Microsoft Word", "Microsoft").slice(1)).not.toMatch(/\b[A-Z][a-z]/);
       expect(s.group.length).toBeGreaterThan(0);
     }
   });

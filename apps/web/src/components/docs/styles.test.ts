@@ -49,6 +49,7 @@ function testUi(firm: DocStyles | null = null, admin = true) {
   return {
     openLink: vi.fn(),
     openPageSetup: vi.fn(),
+    download: vi.fn(),
     openFind: vi.fn(),
     openReplace: vi.fn(),
     openWordCount: vi.fn(),

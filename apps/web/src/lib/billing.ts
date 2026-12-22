@@ -1,0 +1,182 @@
+import type { Discount, DisplayStatus, InvoiceStatus, LineKind } from "@spector/core";
+
+/*
+ * Invoices as the screens and the PDF read them (M5, slice 1). Browser-safe: types and small formatters only.
+ */
+
+export interface InvoiceLine {
+  kind: LineKind;
+  /** The day the work was done (time lines), YYYY-MM-DD. */
+  entryDate: string | null;
+  timekeeperId: string | null;
+  timekeeperName: string | null;
+  description: string;
+  /** Time lines: minutes worked, before rounding up to the firm's increment. */
+  minutes: number | null;
+  /** Other lines: how many. */
+  quantity: number | null;
+  /** Time lines: cents an hour. Other lines: cents each. */
+  rateCents: number;
+  amountCents: number;
+}
+
+export interface InvoiceRecipient {
+  kind: "to" | "cc";
+  name: string;
+  email: string;
+}
+
+export type InvoiceEventType = "created" | "edited" | "finalized" | "voided" | "marked_uncollectible" | "pdf_stored";
+
+export interface InvoiceEvent {
+  type: InvoiceEventType;
+  actorName: string | null;
+  at: string;
+  details: Record<string, unknown>;
+}
+
+export interface InvoiceDetail {
+  id: string;
+  /** Null on a draft. */
+  number: string | null;
+  status: InvoiceStatus;
+  displayStatus: DisplayStatus;
+  daysPastDue: number;
+  approval: "not_required" | "waiting" | "approved";
+  /** A draft's version: a save names the one it read. */
+  version: number;
+  clientId: string;
+  clientName: string;
+  clientAddress: string | null;
+  matterId: string;
+  matterName: string;
+  matterNumber: string | null;
+  /** The matter's lead attorney, who approves its invoices. */
+  leadName: string | null;
+  /** "on_receipt", "net_30" or "date:YYYY-MM-DD" (core's termsToText). */
+  terms: string;
+  issuedOn: string | null;
+  dueOn: string | null;
+  memo: string | null;
+  footer: string | null;
+  discount: Discount | null;
+  subtotalCents: number;
+  discountCents: number;
+  taxCents: number;
+  totalCents: number;
+  amountPaidCents: number;
+  amountDueCents: number;
+  hasPdf: boolean;
+  voidReason: string | null;
+  createdAt: string;
+  createdByName: string | null;
+  duplicateOfNumber: string | null;
+  lines: InvoiceLine[];
+  recipients: InvoiceRecipient[];
+  events: InvoiceEvent[];
+  /** Whether the reader may finalize it: the lead attorney, an admin or the owner, or anyone where approval is off. */
+  canFinalize: boolean;
+  firm: InvoiceFirm;
+}
+
+export interface InvoiceFirm {
+  name: string;
+  timeZone: string;
+  /** Time is billed in steps of this many minutes, rounded up. */
+  timeIncrementMinutes: number;
+  paymentInstructions: string | null;
+}
+
+/** What the PDF is drawn from: the same for the editor's preview and the stored file. */
+export interface InvoiceDocData {
+  draft: boolean;
+  /** Void invoices keep their PDF; the page says VOID across it only when rendered after voiding. */
+  number: string | null;
+  issuedOn: string | null;
+  dueOn: string | null;
+  terms: string;
+  clientName: string;
+  clientAddress: string | null;
+  recipients: InvoiceRecipient[];
+  matterName: string;
+  matterNumber: string | null;
+  lines: InvoiceLine[];
+  discount: Discount | null;
+  subtotalCents: number;
+  discountCents: number;
+  taxCents: number;
+  totalCents: number;
+  memo: string | null;
+  footer: string | null;
+  firm: InvoiceFirm;
+}
+
+export function docDataOf(inv: InvoiceDetail): InvoiceDocData {
+  return {
+    draft: inv.status === "draft",
+    number: inv.number,
+    issuedOn: inv.issuedOn,
+    dueOn: inv.dueOn,
+    terms: inv.terms,
+    clientName: inv.clientName,
+    clientAddress: inv.clientAddress,
+    recipients: inv.recipients,
+    matterName: inv.matterName,
+    matterNumber: inv.matterNumber,
+    lines: inv.lines,
+    discount: inv.discount,
+    subtotalCents: inv.subtotalCents,
+    discountCents: inv.discountCents,
+    taxCents: inv.taxCents,
+    totalCents: inv.totalCents,
+    memo: inv.memo,
+    footer: inv.footer,
+    firm: inv.firm,
+  };
+}
+
+/** The pill's colour for each status. The word is always shown with it. */
+export const STATUS_TONES: Record<DisplayStatus, "neutral" | "blue" | "ok" | "warn" | "danger"> = {
+  draft: "neutral",
+  open: "blue",
+  past_due: "danger",
+  partially_paid: "warn",
+  paid: "ok",
+  void: "neutral",
+  uncollectible: "neutral",
+};
+
+const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** A calendar day (YYYY-MM-DD) as "Mar 25, 2026". */
+export function formatDay(day: string): string {
+  return DAY.format(new Date(`${day}T00:00:00Z`));
+}
+
+/** An instant as its day in the firm's time zone: "Mar 25, 2026". */
+export function formatInstantDay(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone }).format(new Date(iso));
+}
+
+/** An instant as day and time in the firm's time zone: "Mar 25, 2026, 3:04 PM". */
+export function formatInstant(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone }).format(new Date(iso));
+}
+
+/** What a draft's save sends: the fields and the lines, as typed. */
+export interface DraftInput {
+  terms: string;
+  memo: string;
+  footer: string;
+  discount: Discount | null;
+  recipients: InvoiceRecipient[];
+  lines: {
+    kind: LineKind;
+    entryDate: string | null;
+    timekeeperId: string | null;
+    description: string;
+    minutes: number | null;
+    quantity: number | null;
+    rateCents: number;
+  }[];
+}
