@@ -38,7 +38,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on the morning of Dec 22, when the newest migration on `main` was `20261224005180_review_question_versions.sql` (M8 Slice 3, #166). The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 22, after #160 merged, when the newest migration on `main` was `20261224005350_invoices_core.sql` (M5 Slice 1, #170). The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
@@ -87,7 +87,9 @@ Last brought up to date on the morning of Dec 22, when the newest migration on `
 
 ### M3. Messages
 
-- 🌿 Slice 1: the frame and live channels (`messages/slice1-frame-live`, 11 commits). Built, but its browser test wasn't green yet.
+An owner took M3 back on Dec 22. Slice 1 comes first, then Slice 2 is rebased on it.
+
+- 🌿 Slice 1: the frame and live channels (`messages/slice1-frame-live`, 11 commits). Built, but its browser test wasn't green yet. The branch was cut on Dec 20 and is far behind main. Its two migrations (`003700_messages_core`, `003800_messages_live`) sort before main's newest, so the rebase gives them new versions ending in `30` and `31`.
 - 🌿 Slice 2: the composer (`messages/slice2-composer`: core markup, emoji, migration and db test). It started from an earlier copy of Slice 1 and lacks Slice 1's last fix, so rebase it on Slice 1.
 - ⬜ Slice 3: threads, direct messages and Activity
 - ⬜ Slice 4: channels and the sidebar
@@ -102,16 +104,16 @@ Last brought up to date on the morning of Dec 22, when the newest migration on `
 - ⬜ The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off")
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
 - 🌿 Slice 4, @mentions and Assign to (4b). Built on the owner's computer (`docs/mentions`), not pushed yet: ask the owner before starting it.
-- 🔄 Slice 4, Suggesting and Viewing modes (4c) (#165, `docs/suggesting`, ready for Merge desk)
+- ✅ Slice 4, Suggesting and Viewing modes (4c) (#165, no migration). Its open items are in OPEN-ITEMS under "From Docs Suggesting and Viewing".
 - ⬜ Slice 5: versions and sharing
 - ⬜ Slice 6: templates and clauses, built as the one template library M6 uses too ([phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
-- 🔄 Slice 7: Word, PDF and print (#160, draft, `docs/export`)
+- ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ⬜ Slice 9: acceptance
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
 
-- 🌿 Slice 1: the list, the editor, the invoice page and its PDF (`invoicing/slice1-list-editor`, migration `20261224005350_invoices_core.sql`). What was built and what differs from the plan is in [m5-invoicing.md](m5-invoicing.md), "Slice 1: built".
+- ✅ Slice 1: the list, the editor, the invoice page and its PDF (#170, migration `20261224005350_invoices_core.sql`). What was built and what differs from the plan is in [m5-invoicing.md](m5-invoicing.md), "Slice 1: built". Its open items are in OPEN-ITEMS under "From M5, Slice 1".
 - ⬜ Slices 2 to 5 and 7: time, expenses and rates; sending and getting paid; corrections; billing runs; acceptance.
 - ⬜ Slice 6 (AI) waits for the owner's yes.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
@@ -131,8 +133,8 @@ Last brought up to date on the morning of Dec 22, when the newest migration on `
 - ✅ Slice 1: meetings and notes (#124)
 - ✅ Slice 2: people and consent (#159, migration `20261224004870_meeting_people.sql`)
 - ✅ Slice 3: the Calendar link and the matter (#162, migration `20261224005070_meeting_events.sql`)
-- 🔄 Slice 4: action items to tasks (#163, `meetings/slice4-action-items`, ready for Merge desk)
-- 🔄 Slice 5: acceptance (#164, draft, `meetings/slice5-acceptance`)
+- ✅ Slice 4: action items to tasks (#163, migration `20261224005270_meeting_tasks.sql`)
+- ✅ Slice 5: acceptance (#164, no migration). Every M7 slice has merged. Transcripts, recording and the AI summary are under "Later" in [m7-meetings.md](m7-meetings.md): they need integrations and live AI, so they wait for the owner.
 
 ### M8. Review Tables
 
@@ -146,10 +148,14 @@ Last brought up to date on the morning of Dec 22, when the newest migration on `
 New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed until the owner says "Go live"**; then each slice goes to the Merge desk as its own pull request. The plan, decisions and slices are in [s-site-and-directory.md](s-site-and-directory.md).
 
 - **What's coming:**
-  - a landing page at `/` for visitors (signed-in people still get their workspace there)
+  - a landing page at `/`, and the workspace home moved to `/dashboard` (see "Decided Dec 22" below)
   - a public directory of lawyers, with profiles and firm pages
   - self-serve sign-up and an onboarding that sets up Spector for each person
-- **The two ways in:** Landing page → Sign up → Onboarding → Dashboard, and Claim profile → Sign up → Onboarding (claim mode) → Dashboard.
+- **The two ways in:** Landing page → Open dashboard (`/try`, no account) → Sign up → Onboarding → `/dashboard`, and Claim profile → Sign up → Onboarding (claim mode) → `/dashboard`.
+- **Decided Dec 22 (owner):** these land with S1, S2 and a new slice, S8, before anything goes live.
+  - `/` is only the landing page. The workspace home moves to `/dashboard`, and a signed-in person who opens `/` is sent there. Only the home page moves: `/docs`, `/clients` and the other products keep their addresses.
+  - S8 adds `/try`, a demo dashboard for visitors without an account: the AI with a fictional demo document, no uploads, and the products locked. It stores nothing and never touches firm data.
+  - The sign-in and sign-up screens get a new look in S2: the form on one side, a motion visual on the other. The steps don't change.
 - **Status** (the S1 to S3 branches are only on the owner's computer until "Go live"):
   - 🌿 S1: the landing page, `/claim` and "Talk to us" (`site/landing`)
   - 🌿 S2: sign-up and onboarding (`site/signup-onboarding`, on top of S1)
@@ -158,9 +164,10 @@ New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed
   - ⬜ S5: claim your profile
   - ⬜ S6: consults and stats
   - ⬜ S7: ad-rule checks and sharing
+  - ⬜ S8: try without an account (`/try`)
 - **Design:** the owner chose the "Open Matter" direction on Dec 22. Read "Site design" in the plan before touching a public page.
-- **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, or new-account onboarding.
-- **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The full list is in its plan.
+- **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, new-account onboarding, a guest or trial mode, or a new look for the sign-in screens.
+- **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The same goes for adding a link or redirect to the workspace home: today that's `/`, and S1 changes the existing ones (the rail, the page frame, guided setup and sign-in) to `/dashboard`. The full list is in its plan.
 - **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.
 
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.
@@ -234,7 +241,7 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 2. Connect: `supabase login`, then `supabase link --project-ref <ref> --workdir ../spector-live`.
 3. Preview: `supabase db push --dry-run --linked --workdir ../spector-live`. It must list the new files and nothing else. If it doesn't, stop and ask.
 4. Push: the same command without `--dry-run`. Preview again; it should say the database is up to date. Then delete the folder.
-5. Check: once the merge's deploy has finished, `curl -s https://spector-zeta.vercel.app/api/health` must show `"schema":"current"`. `"behind"` means the live database lacks a migration the live code was built with (the check answers 503 until it's pushed); `"unknown"` means it couldn't read the database's record of migrations.
+5. Check: once the merge's deploy has finished, `curl -s https://spector-zeta.vercel.app/api/health` must show `"schema":"current"`. `"behind"` means the live database lacks a migration the live code was built with (the check answers 503 until it's pushed); `"unknown"` means it couldn't read the database's record of migrations. Production runs with `SPECTOR_ENV=production` (owner, Dec 22), so there `/api/health` shows only `status` and `schema` and no longer lists `pendingMigrations`. To see which files are missing, run the dry run in step 3.
 
 Never use `--include-all`, and never apply a change through Supabase's website or Claude's Supabase connection. Either one leaves the live database's record of migrations out of step with the repo. Only the owner, or someone they give access to, does this.
 
