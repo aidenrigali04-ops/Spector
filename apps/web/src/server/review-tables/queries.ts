@@ -50,6 +50,8 @@ export interface ReviewSource {
   quote: string;
   linkedByName: string;
   linkedAt: string;
+  /** Which reading of the page's text the page is on now (the Records viewer's `r`); null when the page is gone. */
+  revision: number | null;
   /** The passage no longer reads so: its record was removed, or its page is gone or reads differently now. */
   stale: boolean;
 }
@@ -118,7 +120,7 @@ const CELLS = `select c.row_id as "rowId", c.column_id as "columnId", c.answer, 
               c.answered_at as "answeredAt",
               case when c.source_start is not null then json_build_object(
                 'pageNo', c.source_page_no, 'start', c.source_start, 'end', c.source_end, 'quote', c.source_quote,
-                'linkedByName', ${PERSON("c.source_linked_by")}, 'linkedAt', c.source_linked_at,
+                'linkedByName', ${PERSON("c.source_linked_by")}, 'linkedAt', c.source_linked_at, 'revision', p.text_revision,
                 'stale', f.removed_at is not null or p.id is null
                          or substr(p.text, c.source_start + 1, c.source_end - c.source_start) is distinct from c.source_quote
               ) end as source,

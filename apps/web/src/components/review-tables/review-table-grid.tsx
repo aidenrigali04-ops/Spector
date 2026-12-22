@@ -248,7 +248,9 @@ function CellView({
         <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 text-xs">
           {source ? (
             <Link
-              href={`/matters/${matterId}/records/${document.fileId}?p=${source.pageNo}&s=${source.start}-${source.end}`}
+              // The reading is named while the passage still reads as linked, so the viewer marks it on a corrected page too;
+              // a changed source names none past the first, and the viewer says the text changed, marking nothing wrong.
+              href={`/matters/${matterId}/records/${document.fileId}?p=${source.pageNo}&s=${source.start}-${source.end}${source.revision && !source.stale ? `&r=${source.revision}` : ""}#passage`}
               title={`“${source.quote}” · linked by ${source.linkedByName}, ${formatMoment(source.linkedAt, timeZone)}`}
               className={`rounded-sm text-cta-ink underline underline-offset-2 ${FOCUS_RING}`}
             >
@@ -260,6 +262,9 @@ function CellView({
             <span title={`${review.byName}, ${formatMoment(review.at, timeZone)}${review.reason ? ` · ${review.reason}` : ""}`}>
               {review.outdated ? (
                 <Badge tone="warn">Changed since review</Badge>
+              ) : review.decision === "reviewed" && source?.stale ? (
+                // The review was of a passage that no longer reads so: never a green "Reviewed" beside it.
+                <Badge tone="warn">Review again</Badge>
               ) : review.decision === "reviewed" ? (
                 <Badge tone="ok">Reviewed</Badge>
               ) : (

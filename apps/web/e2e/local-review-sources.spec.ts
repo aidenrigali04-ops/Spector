@@ -50,6 +50,8 @@ async function makeTable(page: Page) {
 
 test.describe.configure({ mode: "serial" });
 
+const SHOTS = process.env.SPECTOR_E2E_SHOTS;
+
 test.describe("sources and review, as Dana", () => {
   test.use({ storageState: AUTH_STATE.dana });
   let tableUrl = "";
@@ -103,13 +105,16 @@ test.describe("sources and review, as Dana", () => {
     await expect(page.getByText("Excluded", { exact: true })).toBeVisible();
     await expect(page.getByText("Reviewed", { exact: true })).toBeVisible();
     await expectAccessible(page);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/review-sources-excluded.png`, fullPage: true });
     await page.getByRole("button", { name: `Actions for ${DOC}` }).click();
     await page.getByRole("menuitem", { name: "Bring back into review" }).click();
     await expect(page.getByText("A draft, not the signed copy")).toBeHidden();
 
     // The link opens the record on its page, with the passage marked.
+    // The row's menu left its tooltip over the link: Escape puts it away, as a person's next move would.
+    await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "Source p. 1" }).click();
-    await expect(page).toHaveURL(new RegExp(`/records/[0-9a-f-]{36}\\?p=1&s=${start}-${start + PASSAGE.length}$`));
+    await expect(page).toHaveURL(new RegExp(`/records/[0-9a-f-]{36}\\?p=1&s=${start}-${start + PASSAGE.length}&r=1#passage$`));
     await expect(page.locator("mark#passage")).toHaveText(PASSAGE);
   });
 
@@ -122,6 +127,17 @@ test.describe("sources and review, as Dana", () => {
     await page.reload();
     await expectHydrated(page.getByRole("button", { name: "Add documents" }));
     await expect(page.getByText("Source changed")).toBeVisible();
+    // The review was of the earlier passage: it no longer reads as reviewed.
+    await expect(page.getByText("Review again", { exact: true })).toBeVisible();
+    await expect(page.getByText("Reviewed", { exact: true })).toHaveCount(0);
+    // The link names no later reading, so the viewer marks nothing.
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "Source p. 1" }).click();
+    await expect(page.getByRole("heading", { name: "Page 1 of 1" })).toBeVisible();
+    await expect(page.locator("mark#passage")).toHaveCount(0);
+    await page.goBack();
+    await expectHydrated(page.getByRole("button", { name: "Add documents" }));
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/review-sources-changed.png`, fullPage: true });
     await expectAccessible(page);
   });
 });

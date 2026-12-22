@@ -40,6 +40,21 @@
 
 **Done when:** a linked cell opens its passage, and a changed source marks it stale.
 
+### Slice 2: built (2026-12-22)
+
+| Task | Where | Test |
+|---|---|---|
+| 1. A cell links to a page and passage of its row's record; the database copies the passage when it is linked | `supabase/migrations/20261224004980_review_sources.sql` | `packages/db/test/review-sources.test.ts` |
+| 2. Review decisions are append-only: reviewed, needs review, excluded with a reason, brought back; the latest stands | the same migration (`review_decisions`) | `review-sources.test.ts` |
+| 3. The grid: "Link a source…" picks the passage on the page's text, the link opens it in the Records viewer, a row shows why it was excluded and by whom | `components/review-tables/review-table-grid.tsx`, `review-tables/actions.ts`, `server/review-tables/queries.ts` | `server/review-tables/review-tables.test.ts`, `e2e/local-review-sources.spec.ts` |
+| 4. A source whose record was removed, or whose page is gone or reads differently, shows "Source changed" | `queries.ts` | `review-sources.test.ts`, `e2e/local-review-sources.spec.ts` |
+
+**Calls made:**
+- A reviewed cell whose source has changed reads "Review again", never a green "Reviewed" beside "Source changed": the review was of the earlier passage.
+- The link names the page's current reading while the passage still reads as linked, so the viewer marks it on a corrected page too. A changed source's link marks nothing, and the viewer says the text changed.
+- An answer changed after its latest decision reads "Changed since review".
+- Anyone who can read the matter may link or unlink a source on a cell someone else answered; who answered and when changes only when the answer does.
+
 ## Slice 3: Versions and export
 
 - Editing a question keeps the old column version and its answers.
