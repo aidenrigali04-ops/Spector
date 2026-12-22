@@ -4,9 +4,11 @@ import {
   CONSENT_DECISIONS,
   CONSENT_NOTICE_VERSION,
   CONSENT_PURPOSES,
+  isQuickNoteKind,
   MAX_NOTE,
   NOTE_VISIBILITIES,
   parseMeetingInput,
+  QUICK_NOTES,
   parseParticipantInput,
   type MeetingInputField,
   type NoteVisibility,
@@ -51,6 +53,26 @@ export async function createMeeting(raw: unknown): Promise<{ ok: true; id: strin
     return r.rows[0]!.id;
   });
   if (error) return said(error);
+  refresh();
+  return { ok: true, id: data };
+}
+
+/**
+ * Quick note (redesign R1): starts a meeting the person runs, now, for half an hour, and opens it. A phone call
+ * or an in-person meeting keeps how it happens; plain notes say nothing. It's filed later, from the meeting.
+ */
+export async function startQuickNote(kind: unknown): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+  const quick = QUICK_NOTES[isQuickNoteKind(kind) ? kind : "note"];
+  const start = Math.floor(Date.now() / 60_000) * 60_000;
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query<{ id: string }>(
+      `insert into public.meeting_sessions (workspace_id, title, starts_at, ends_at, time_zone, medium)
+       values ($1, $2, $3, $4, $5, $6) returning id`,
+      [viewer.firm.id, quick.title, new Date(start).toISOString(), new Date(start + 30 * 60_000).toISOString(), viewer.firm.timezone, quick.medium],
+    );
+    return r.rows[0]!.id;
+  });
+  if (error) return said(error, "Couldn't start the note. Try again.");
   refresh();
   return { ok: true, id: data };
 }

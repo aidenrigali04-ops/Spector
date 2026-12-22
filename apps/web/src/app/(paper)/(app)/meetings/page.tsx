@@ -1,13 +1,15 @@
-import { parseMeetingView } from "@spector/core/meetings";
+import { parseMeetingsAddress } from "@spector/core/meetings";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { MeetingsHome } from "@/components/meetings/meetings-home";
-import { listMeetings } from "@/server/meetings/queries";
-import { getViewer } from "@/server/viewer";
+import { meetingsHome } from "@/server/meetings/home";
 
 export const metadata: Metadata = { title: "Meetings" };
 
-/** Meetings (M7, slice 1): Upcoming, Needs review and Completed. The view is `?view=`. */
+/**
+ * Meetings home (redesign R1): Coming up from the calendar, then past meetings by day, with the Meetings sidebar.
+ * A folder is `?in=shared|mine|unfiled` or `?matter=<id>`; a search is `?q=`.
+ */
 export default function MeetingsPage({ searchParams }: PageProps<"/meetings">) {
   return (
     <Suspense fallback={<MeetingsFallback />}>
@@ -17,17 +19,19 @@ export default function MeetingsPage({ searchParams }: PageProps<"/meetings">) {
 }
 
 async function Meetings({ searchParams }: Pick<PageProps<"/meetings">, "searchParams">) {
-  const [query, viewer] = await Promise.all([searchParams, getViewer()]);
-  const view = parseMeetingView(query.view);
-  const { meetings, counts } = await listMeetings(view);
-  return <MeetingsHome view={view} counts={counts} meetings={meetings} timeZone={viewer.firm.timezone} />;
+  const { folder, q } = parseMeetingsAddress(await searchParams);
+  const data = await meetingsHome(folder, q);
+  return <MeetingsHome data={data} folder={folder} q={q} />;
 }
 
 function MeetingsFallback() {
   return (
-    <div className="mx-auto w-full max-w-[860px] px-4 pt-4 md:px-8" aria-busy>
-      <div className="h-8 w-40 animate-pulse rounded bg-surface-strong" />
-      <div className="mt-6 h-64 animate-pulse rounded-lg bg-surface" />
+    <div className="flex min-h-0 flex-1" aria-busy>
+      <div className="hidden w-60 shrink-0 border-r border-line md:block" />
+      <div className="mx-auto w-full max-w-[780px] px-4 pt-7 md:px-10">
+        <div className="h-8 w-40 animate-pulse rounded bg-surface-strong" />
+        <div className="mt-5 h-48 animate-pulse rounded-xl bg-surface" />
+      </div>
     </div>
   );
 }
