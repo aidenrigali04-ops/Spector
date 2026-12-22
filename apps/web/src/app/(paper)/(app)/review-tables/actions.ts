@@ -5,10 +5,12 @@ import { z } from "zod";
 import { ANSWER_TYPES } from "@/lib/review-tables";
 import {
   addableRecordsOn,
+  keptAnswersOn,
   reviewCellOn,
   SEEN,
   sourcePagesOn,
   type AddableRecord,
+  type KeptAnswer,
   type ReviewCell,
   type SourcePage,
 } from "@/server/review-tables/queries";
@@ -149,6 +151,14 @@ export async function editReviewQuestion(
   return { ok: true, id: data.id };
 }
 
+/** The answers kept under a question's earlier versions, read when its history is opened. */
+export async function listKeptAnswers(columnId: string): Promise<Done<{ kept: KeptAnswer[] }>> {
+  if (!Id.safeParse(columnId).success) return { ok: false, message: GONE };
+  const { data, error } = await tryAsViewer((q, v) => keptAnswersOn(q, v.firm.id, columnId));
+  if (error) return refusal(error, "read a question's earlier answers");
+  return { ok: true, kept: data };
+}
+
 /** The matter's records that could be added as documents. */
 export async function listAddableRecords(tableId: string): Promise<Done<{ records: AddableRecord[] }>> {
   if (!Id.safeParse(tableId).success) return { ok: false, message: GONE };
@@ -217,10 +227,15 @@ export async function saveReviewCell(rowId: string, columnId: string, answer: st
 /** Clears a cell's answer. */
 export async function clearReviewCell(rowId: string, columnId: string): Promise<Done> {
   if (!Id.safeParse(rowId).success || !Id.safeParse(columnId).success) return { ok: false, message: GONE };
-  const { error } = await tryAsViewer((q, v) =>
-    rows(q, "delete from public.review_cells where row_id = $1 and column_id = $2 and workspace_id = $3 returning id", [rowId, columnId, v.firm.id]),
-  );
+  const { data, error } = await tryAsViewer(async (q, v) => {
+    const gone = await rows(q, "delete from public.review_cells where row_id = $1 and column_id = $2 and workspace_id = $3 returning id", [rowId, columnId, v.firm.id]);
+    if (gone.length > 0) return "cleared" as const;
+    // Nothing went: either there was no answer, or the question has a newer version and its answers are kept.
+    const still = await rows(q, "select 1 from public.review_cells where row_id = $1 and column_id = $2 and workspace_id = $3", [rowId, columnId, v.firm.id]);
+    return still.length > 0 ? ("kept" as const) : ("cleared" as const);
+  });
   if (error) return closed(error) ?? refusal(error, "clear an answer");
+  if (data === "kept") return { ok: false, message: REPLACED };
   return { ok: true };
 }
 

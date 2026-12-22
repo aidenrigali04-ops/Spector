@@ -3,7 +3,7 @@
 import { Download, FilePlus2, FileText, ListPlus, MoreHorizontal, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   addReviewDocuments,
   addReviewQuestion,
@@ -12,6 +12,7 @@ import {
   excludeReviewRow,
   linkReviewSource,
   listAddableRecords,
+  listKeptAnswers,
   listSourcePages,
   renameReviewTable,
   saveReviewCell,
@@ -28,7 +29,7 @@ import {
   sourceHref,
   type AnswerType,
 } from "@/lib/review-tables";
-import type { AddableRecord, EarlierAnswer, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable, SourcePage } from "@/server/review-tables/queries";
+import type { AddableRecord, EarlierAnswer, KeptAnswer, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable, SourcePage } from "@/server/review-tables/queries";
 import {
   Badge,
   Button,
@@ -765,47 +766,73 @@ function QuestionActions({ question, timeZone, readOnly }: { question: ReviewQue
         </MenuContent>
       </Menu>
       {open === "edit" ? <EditQuestion question={question} onClose={() => setOpen(null)} /> : null}
-      {open === "history" ? (
-        <Dialog
-          open
-          onOpenChange={(o) => !o && setOpen(null)}
-          title="Earlier versions"
-          description="Each earlier wording is kept as it was, with the answers given under it."
-          width={560}
-        >
-          <ol className="flex flex-col gap-3 text-sm">
-            {[{ ...question, answers: null, kept: [] }, ...question.history].map((v) => (
-              <li key={v.id} className="rounded-md border border-line px-3 py-2">
-                <span className="block text-xs text-muted">
-                  {`Version ${v.version}${v.id === question.id ? " (asked now)" : ""} · ${v.writtenByName}, ${formatMoment(v.writtenAt, timeZone)}`}
-                </span>
-                <span className="block text-ink">{v.question}</span>
-                <span className="block text-xs text-muted">
-                  {ANSWER_TYPE_LABELS[v.answerType]}
-                  {v.choices ? `: ${v.choices.join(", ")}` : ""}
-                  {v.answers === null ? "" : ` · ${v.answers} ${v.answers === 1 ? "answer" : "answers"} kept`}
-                </span>
-                {v.kept.length > 0 ? (
-                  <ul className="mt-2 flex flex-col gap-1.5 border-t border-line pt-2">
-                    {v.kept.map((k) => (
-                      <li key={k.document}>
+      {open === "history" ? <QuestionHistory question={question} timeZone={timeZone} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}
+
+/** A question's versions, newest first, each earlier one with the answers kept under it. */
+function QuestionHistory({ question, timeZone, onClose }: { question: ReviewQuestion; timeZone: string; onClose: () => void }) {
+  // The kept answers are read when the history opens: a table doesn't carry them on every load.
+  const [kept, setKept] = useState<KeptAnswer[] | string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void listKeptAnswers(question.id).then((r) => live && setKept(r.ok ? r.kept : r.message));
+    return () => {
+      live = false;
+    };
+  }, [question.id]);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Earlier versions"
+      description="Each earlier wording is kept as it was, with the answers given under it."
+      width={560}
+    >
+      <ol className="flex flex-col gap-3 text-sm">
+        {[{ ...question, answers: null }, ...question.history].map((v) => {
+          const answers = Array.isArray(kept) ? kept.filter((k) => k.versionId === v.id) : [];
+          return (
+            <li key={v.id} className="rounded-md border border-line px-3 py-2">
+              <span className="block text-xs text-muted">
+                {`Version ${v.version}${v.id === question.id ? " (asked now)" : ""} · ${v.writtenByName}, ${formatMoment(v.writtenAt, timeZone)}`}
+              </span>
+              <span className="block text-ink">{v.question}</span>
+              <span className="block text-xs text-muted">
+                {ANSWER_TYPE_LABELS[v.answerType]}
+                {v.choices ? `: ${v.choices.join(", ")}` : ""}
+                {v.answers === null ? "" : ` · ${v.answers} ${v.answers === 1 ? "answer" : "answers"} kept`}
+              </span>
+              {answers.length > 0 ? (
+                <ul className="mt-2 flex flex-col gap-1.5 border-t border-line pt-2">
+                  {answers.map((k) => {
+                    const status = reviewStatus({ review: k.review, source: null });
+                    return (
+                      <li key={k.rowId}>
                         <span className="block text-xs text-muted">{k.document}</span>
                         <span className="block whitespace-pre-wrap break-words text-ink">{formatAnswer(v.answerType, k.answer)}</span>
                         <span className="block text-xs text-muted">
-                          {`Answered by ${k.answeredByName}, ${formatMoment(k.answeredAt, timeZone)}`}
-                          {k.review === "reviewed" ? " · Reviewed" : k.review === "needs_review" ? " · Needs review" : " · Not reviewed"}
+                          {`Answered by ${k.answeredByName}, ${formatMoment(k.answeredAt, timeZone)} · ${status ? REVIEW_STATUS_LABELS[status] : "Not reviewed"}`}
                           {k.sourcePageNo ? ` · Source p. ${k.sourcePageNo}` : ""}
                         </span>
                       </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-        </Dialog>
+                    );
+                  })}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      {kept === null ? (
+        <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted">
+          <Spinner /> Loading the earlier answers
+        </p>
+      ) : typeof kept === "string" ? (
+        <Callout tone="danger">{kept}</Callout>
       ) : null}
-    </>
+    </Dialog>
   );
 }
 

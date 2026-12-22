@@ -9,7 +9,8 @@
 -- 1. A version replaces a column of the same table, once: a column already replaced can't be replaced again (the
 --    unique index settles two people editing at once), and a version that changes nothing is refused.
 -- 2. A replaced column is closed: its cells take no new answer, changed answer, source or decision, and a member
---    can't clear them. The server may still drop a cell's page link when the page itself goes.
+--    can't clear them. A cell's page link still drops when the page itself is gone, and only then. A write and a
+--    new version made at the same moment are put in order by a lock on the column, so neither slips past the other.
 -- 3. The 50-question limit counts the questions a table asks now, not their earlier versions.
 --
 -- Postgres 17 rule (20261207500000): this migration adds no function a member calls, only triggers.
@@ -62,7 +63,8 @@ begin
   else
     select c.table_id, c.position, c.version, c.question, c.answer_type, c.choices
     into old_table, old_position, old_version, old_question, old_type, old_choices
-    from public.review_columns c where c.id = new.replaces;
+    from public.review_columns c where c.id = new.replaces
+    for update;
     if old_table is null or old_table <> new.table_id then
       raise exception 'question not found on this table' using errcode = 'foreign_key_violation';
     end if;
@@ -84,11 +86,13 @@ end;
 $$;
 revoke all on function private.check_review_column() from public;
 
--- A replaced column is closed. On a cell, an update that changes neither the answer nor the span passes: that is
--- the server dropping the page link when the page goes (on delete set null), and the copy stays as it was.
+-- A replaced column is closed. On a cell, an update that changes neither the answer nor the span passes when the
+-- page link is unchanged, or is dropped for a page that is gone (on delete set null): the copy stays as it was.
+-- The lock waits for a new version being made at this moment, so the check below sees it.
 create or replace function private.refuse_replaced_review_cell()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  perform 1 from public.review_columns c where c.id = new.column_id for share;
   if not exists (select 1 from public.review_columns n where n.replaces = new.column_id) then
     return new;
   end if;
@@ -96,7 +100,10 @@ begin
     and new.answer is not distinct from old.answer
     and new.source_start is not distinct from old.source_start
     and new.source_end is not distinct from old.source_end
-    and (new.source_page_id is not distinct from old.source_page_id or new.source_page_id is null)
+    and (
+      new.source_page_id is not distinct from old.source_page_id
+      or (new.source_page_id is null and not exists (select 1 from public.evidence_pages p where p.id = old.source_page_id))
+    )
   then
     return new;
   end if;
@@ -108,7 +115,11 @@ revoke all on function private.refuse_replaced_review_cell() from public;
 create or replace function private.refuse_replaced_review_decision()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if new.column_id is not null and exists (select 1 from public.review_columns n where n.replaces = new.column_id) then
+  if new.column_id is null then
+    return new;
+  end if;
+  perform 1 from public.review_columns c where c.id = new.column_id for share;
+  if exists (select 1 from public.review_columns n where n.replaces = new.column_id) then
     raise exception 'this question has a newer version' using errcode = 'check_violation';
   end if;
   return new;

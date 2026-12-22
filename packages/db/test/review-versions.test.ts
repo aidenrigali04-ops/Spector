@@ -103,6 +103,10 @@ describe("a new version of a question", () => {
     expect(await codeOf(run(sam, `update public.review_cells set answer = 'New York' ${cell}`, [rowId, v1]))).toBe("23514");
     expect(await codeOf(run(sam, `update public.review_cells set source_page_id = null, source_start = null, source_end = null ${cell}`, [rowId, v1]))).toBe("23514");
     expect(await codeOf(run(sam, "insert into public.review_decisions (row_id, column_id, decision, reason) values ($1, $2, 'needs_review', 'look')", [rowId, v1]))).toBe("23514");
+    // Dropping only the page link, while the page is still there, is a change too.
+    expect(await codeOf(run(sam, `update public.review_cells set source_page_id = null ${cell}`, [rowId, v1]))).toBe("23514");
+    // An update that changes nothing passes, so the refusals above are about the change.
+    expect(await codeOf(run(sam, `update public.review_cells set answer = answer ${cell}`, [rowId, v1]))).toBe("ok");
     expect((await run(sam, `delete from public.review_cells ${cell}`, [rowId, v1])).affectedRows ?? 0).toBe(0);
     expect((await run(dana, `select 1 from public.review_cells ${cell}`, [rowId, v1])).rows).toHaveLength(1);
     // The control: the same writes land on the version the table asks now.

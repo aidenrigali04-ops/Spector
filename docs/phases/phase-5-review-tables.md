@@ -79,6 +79,9 @@
 **Calls made:**
 - A new version starts with no answers. An answer to the earlier wording is not an answer to the new one, so it is shown under the empty cell as "Version 1 answer", and the editor opens on it when it still fits. It is saved only when the person presses Enter; leaving the cell saves nothing.
 - A version that changes nothing is refused, and so is a second change to a version someone else already changed.
+- An answer saved at the same moment a question is reworded either lands before the new version (and is kept under the earlier one) or is refused; a lock on the question puts the two in order.
+- The answers kept under earlier versions are read when "Earlier versions…" is opened, not with every load of the table. Each says how it was reviewed, in the grid's words.
+- Clearing an answer under an earlier version is refused with a message; it never reads as cleared.
 - An excluded document stays in the export, saying it was excluded, why and by whom. A removed record says so too.
 - The export says the review state in the grid's words (one function writes both), with who decided and when. A changed source is exported as changed, with the passage as it was linked.
 - In CSV, text that a spreadsheet could read as a formula gets a leading apostrophe. In Excel, text is stored as text and can't run. Numbers and dates are real numbers and dates in Excel.

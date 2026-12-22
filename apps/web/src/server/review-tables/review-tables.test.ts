@@ -314,10 +314,16 @@ describe("versions and export (slice 3)", () => {
     ]);
     expect(t.questions[0]!.history).toMatchObject([{ id: v1, version: 1, question: "What law governs?", answerType: "text", writtenByName: "Dana Okafor", answers: 2 }]);
     // The earlier answers stay readable, with who gave them and how they were reviewed.
-    expect(t.questions[0]!.history[0]!.kept).toMatchObject([
-      { document: "Purchase agreement.pdf", answer: "Delaware", answeredByName: "Dana Okafor", review: "reviewed", sourcePageNo: null },
-      { document: "Disclosure schedule.pdf", answer: '=HYPERLINK("https://example.test")', answeredByName: "Dana Okafor", review: null },
+    const kept = await actions.listKeptAnswers(v2);
+    expect(kept.ok && kept.kept).toMatchObject([
+      { rowId: rowA, versionId: v1, document: "Purchase agreement.pdf", answer: "Delaware", answeredByName: "Dana Okafor", review: { decision: "reviewed", outdated: false }, sourcePageNo: null },
+      { rowId: rowB, versionId: v1, document: "Disclosure schedule.pdf", answer: '=HYPERLINK("https://example.test")', answeredByName: "Dana Okafor", review: null },
     ]);
+    // Asked of the earlier version itself, or by Priya behind the wall, there is nothing to read.
+    expect(await actions.listKeptAnswers(v1)).toEqual({ ok: true, kept: [] });
+    as("priya");
+    expect(await actions.listKeptAnswers(v2)).toEqual({ ok: true, kept: [] });
+    as("sam");
     // The answers to the earlier wording aren't answers to this one: they show as earlier answers.
     expect(t.cells.map((c) => c.columnId)).toEqual([other]);
     expect(t.earlier.map((e) => [e.rowId, e.columnId, e.answer, e.version]).sort()).toEqual(
@@ -341,6 +347,10 @@ describe("versions and export (slice 3)", () => {
     const seen = await db.asServer((q) => q.query<{ seen: string }>("select md5(concat_ws('|', c.answer, c.source_page_no, c.source_start, c.source_end, c.source_quote)) as seen from public.review_cells c where c.row_id = $1 and c.column_id = $2", [rowA, v1]));
     expect(await actions.decideReviewCell(rowA, v1, "needs_review", seen.rows[0]!.seen, "late")).toMatchObject(replaced);
     expect(await actions.editReviewQuestion(v1, { question: "Governing law?", answerType: "text", choices: null })).toMatchObject(replaced);
+    // Clearing a kept answer says so; it doesn't read as cleared.
+    expect(await actions.clearReviewCell(rowA, v1)).toMatchObject(replaced);
+    expect(await actions.saveReviewCell(rowA, v1, "  ")).toMatchObject(replaced);
+    expect(await actions.clearReviewCell(rowB, other)).toEqual({ ok: true });
     expect(await actions.editReviewQuestion(v2, { question: "Which state's law governs?", answerType: "choice", choices: ["Delaware", "New York"] })).toEqual({
       ok: false,
       message: "Change the question, its answer type or its choices first.",

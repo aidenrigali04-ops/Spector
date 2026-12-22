@@ -34,18 +34,19 @@ export interface QuestionVersion {
   writtenAt: string;
   /** How many documents were answered under this version. */
   answers: number;
-  /** Those answers, in the table's document order, as they stood when the version was closed. */
-  kept: KeptAnswer[];
 }
 
-/** An answer given under an earlier version of a question. */
+/** An answer given under an earlier version of a question, as it stood when the version was closed. */
 export interface KeptAnswer {
+  rowId: string;
+  /** The earlier version it was given under. */
+  versionId: string;
   document: string;
   answer: string;
   answeredByName: string;
   answeredAt: string;
-  /** Its latest review decision, if it had one. */
-  review: ReviewDecision | null;
+  /** Its latest review decision, if it had one, and whether the answer or its source changed after it. */
+  review: { decision: ReviewDecision; outdated: boolean } | null;
   /** The page of the record its source was on, if it had one. */
   sourcePageNo: number | null;
 }
@@ -242,20 +243,10 @@ export async function getReviewTableOn(q: Queryable, firmId: string, id: string)
                 select json_agg(json_build_object(
                   'id', e.id, 'version', e.version, 'question', e.question, 'answerType', e.answer_type, 'choices', e.choices,
                   'writtenByName', ${PERSON("e.created_by")}, 'writtenAt', e.created_at,
-                  'answers', (select count(*)::int from public.review_cells x where x.column_id = e.id),
-                  'kept', coalesce((
-                    select json_agg(json_build_object(
-                      'document', f.name, 'answer', x.answer, 'answeredByName', ${PERSON("x.answered_by")},
-                      'answeredAt', x.answered_at, 'sourcePageNo', x.source_page_no,
-                      'review', (select d.decision from public.review_decisions d
-                                 where d.row_id = x.row_id and d.column_id = x.column_id
-                                 order by d.decided_at desc, d.id desc limit 1)
-                    ) order by r.position, r.created_at)
-                    from public.review_cells x
-                    join public.review_rows r on r.id = x.row_id
-                    join public.evidence_files f on f.id = r.file_id
-                    where x.column_id = e.id
-                  ), '[]'::json)
+                  'answers', (select count(*)::int from public.review_cells x
+                              join public.review_rows r on r.id = x.row_id
+                              join public.evidence_files f on f.id = r.file_id
+                              where x.column_id = e.id)
                 ) order by e.version desc)
                 from chain e where e.head = h.id and e.id <> h.id
               ), '[]'::json) as history
@@ -296,6 +287,40 @@ export async function getReviewTableOn(q: Queryable, firmId: string, id: string)
     ),
   ]);
   return { ...head, questions, documents, cells, earlier };
+}
+
+/**
+ * The answers kept under the earlier versions of a question the table asks now, in the table's document order.
+ * Read when someone opens the question's history, not with the table. Empty when the question is missing, behind
+ * a wall, or not the version asked now.
+ */
+export function keptAnswersOn(q: Queryable, firmId: string, columnId: string): Promise<KeptAnswer[]> {
+  return rows<KeptAnswer>(
+    q,
+    `with recursive chain as (
+       select c.replaces as id from public.review_columns c
+       where c.id = $1 and c.workspace_id = $2 and c.replaces is not null and ${CURRENT("c")}
+       union all
+       select o.replaces from chain ch join public.review_columns o on o.id = ch.id where o.replaces is not null
+     )
+     select x.row_id as "rowId", x.column_id as "versionId", f.name as document, x.answer,
+            ${PERSON("x.answered_by")} as "answeredByName", x.answered_at as "answeredAt", x.source_page_no as "sourcePageNo",
+            case when d.decision is not null then json_build_object(
+              'decision', d.decision,
+              'outdated', x.answered_at > d.decided_at or coalesce(x.source_changed_at > d.decided_at, false)
+            ) end as review
+     from chain ch
+     join public.review_cells x on x.column_id = ch.id
+     join public.review_rows r on r.id = x.row_id
+     join public.evidence_files f on f.id = r.file_id
+     left join lateral (
+       select y.decision, y.decided_at from public.review_decisions y
+       where y.row_id = x.row_id and y.column_id = x.column_id and y.decision in ('reviewed', 'needs_review')
+       order by y.decided_at desc, y.id desc limit 1
+     ) d on true
+     order by r.position, r.created_at`,
+    [columnId, firmId],
+  );
 }
 
 /** The live records on the table's matter that aren't rows yet, newest first. */
