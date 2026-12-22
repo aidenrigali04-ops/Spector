@@ -15,6 +15,7 @@ const STATUS: Record<Extract<CommentsResult, { error: string }>["error"], number
   removed: 410,
   locked: 409,
   too_many: 409,
+  read_only: 403,
   invalid: 400,
   off: 503,
   failed: 500,
@@ -34,7 +35,8 @@ function reply(result: CommentsResult): Response {
  * - POST { op, … }: does it, then 200 { threads, made? } (made: the id of a new thread or reply).
  * - 404 { error: "not_found" }: no such document or comment for this person (missing, or behind a wall), or
  *   nobody signed in. 410 removed: the document is in the trash. 409 locked: someone else is editing (anchors
- *   only); 409 too_many: the thread has all the replies it takes. 503 off: comments aren't in this database yet.
+ *   only); 409 too_many: the thread has all the replies it takes. 403 read_only: shared with this person as a
+ *   viewer. 503 off: comments aren't in this database yet.
  * - 400, 403 (another site), 413, 415: refused as sent. 500: failed, worth trying again.
  */
 export async function GET(request: Request, ctx: RouteContext<"/api/docs/[id]/comments">) {

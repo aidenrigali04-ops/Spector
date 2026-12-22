@@ -58,7 +58,8 @@ export type SaveResult =
   | { outdated: true }
   /** Refused: the tab's text was typed by someone other than who is signed in now. */
   | { otherPerson: true }
-  | { error: "missing" | "invalid" | "too_large" | "failed" };
+  /** read_only: this person may read the document but not edit it (shared as a viewer or commenter). */
+  | { error: "missing" | "invalid" | "too_large" | "read_only" | "failed" };
 
 /** A refusal's detail line: JSON, as the database sends it, or null. */
 function detailJson(detail: string | undefined): unknown {
@@ -125,6 +126,7 @@ export async function saveDocumentText(
   if (error.code === "P0001" && error.message === "locked")
     return { locked: lockedDetail(error.detail) };
   if (error.code === "P0001" && error.message === "removed") return { removed: true };
+  if (error.code === "P0001" && error.message === "read_only") return { error: "read_only" };
   if (error.code === "P0002") return { error: "missing" };
   if (error.code === "22P02" || error.code === "23514") return { error: "invalid" };
   console.error("[spector] Could not save a document", error);

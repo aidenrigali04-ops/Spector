@@ -524,13 +524,15 @@ test.describe("the toolbar, as Dana Okafor", () => {
     await expect(tool(page, "Undo")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(body(page)).toBeFocused();
-    // One tab stop: from the matter chip in the title bar, Tab passes the version and comment history buttons at
-    // the title bar's end and lands on the menus (docs-menus.spec.ts), then on the toolbar, then on the text.
+    // One tab stop: from the matter chip in the title bar, Tab passes the version and comment history buttons and
+    // Share at the title bar's end and lands on the menus (docs-menus.spec.ts), then on the toolbar, then on the text.
     await page.getByRole("button", { name: CONTRACT.label }).focus();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "See version history" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: /^Open comment history/ })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Share", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("menubar").getByRole("menuitem", { name: "File" })).toBeFocused();
     // The mode switch ends the menus' row.
