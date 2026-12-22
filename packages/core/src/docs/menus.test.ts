@@ -51,6 +51,8 @@ describe("the menus", () => {
       "open",
       "make_copy",
       "—",
+      { Download: ["download.docx", "download.pdf"] },
+      "—",
       "rename",
       "move",
       "trash",

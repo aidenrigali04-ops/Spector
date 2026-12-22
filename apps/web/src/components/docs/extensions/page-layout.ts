@@ -488,7 +488,8 @@ function gapRow(height: number, columns: number): HTMLElement {
   row.style.cssText = "pointer-events:none;user-select:none";
   const cell = row.appendChild(document.createElement("td"));
   cell.colSpan = Math.max(1, columns);
-  cell.style.cssText = `height:${height}px;padding:0;border:0;background:none`;
+  // Its height as a variable too, for printing, where the pages have no desk between them (doc-print.tsx).
+  cell.style.cssText = `height:${height}px;--page-gap-h:${height}px;padding:0;border:0;background:none`;
   return row;
 }
 

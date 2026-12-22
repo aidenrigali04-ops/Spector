@@ -1,0 +1,155 @@
+/*
+ * Just enough XML for the parts of a Word file (read-docx.ts): elements, attributes, text and the five named
+ * entities plus character references. A document type (and so any entity it declares) is refused, so a file can't
+ * expand itself or reach for anything outside it. Names keep their prefix ("w:p"); `local` drops it.
+ */
+
+export interface XmlElement {
+  /** The name as written, with its prefix: "w:p". */
+  name: string;
+  attrs: Record<string, string>;
+  children: XmlNode[];
+}
+export type XmlNode = XmlElement | string;
+
+export class XmlError extends Error {}
+
+/** No part of a Word file Docs reads holds more elements than this. */
+const MAX_ELEMENTS = 3_000_000;
+
+const NAMED: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
+
+function decode(text: string): string {
+  if (!text.includes("&")) return text;
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, ref: string) => {
+    if (ref[0] === "#") {
+      const code = ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+    }
+    return NAMED[ref] ?? whole;
+  });
+}
+
+const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+/** The document's root element. Throws XmlError on what isn't XML, or on a document type. */
+export function parseXml(text: string): XmlElement {
+  const root: XmlElement = { name: "#root", attrs: {}, children: [] };
+  const stack: XmlElement[] = [root];
+  let at = 0;
+  let count = 0;
+  const n = text.length;
+  while (at < n) {
+    const lt = text.indexOf("<", at);
+    if (lt < 0) {
+      pushText(stack[stack.length - 1]!, text.slice(at));
+      break;
+    }
+    if (lt > at) pushText(stack[stack.length - 1]!, text.slice(at, lt));
+    if (text.startsWith("<!--", lt)) {
+      const end = text.indexOf("-->", lt + 4);
+      if (end < 0) throw new XmlError("An unclosed comment.");
+      at = end + 3;
+    } else if (text.startsWith("<![CDATA[", lt)) {
+      const end = text.indexOf("]]>", lt + 9);
+      if (end < 0) throw new XmlError("An unclosed CDATA section.");
+      stack[stack.length - 1]!.children.push(text.slice(lt + 9, end));
+      at = end + 3;
+    } else if (text.startsWith("<?", lt)) {
+      const end = text.indexOf("?>", lt + 2);
+      if (end < 0) throw new XmlError("An unclosed processing instruction.");
+      at = end + 2;
+    } else if (text.startsWith("<!", lt)) {
+      throw new XmlError("A document type or declaration, which Word files don't have.");
+    } else if (text[lt + 1] === "/") {
+      const end = text.indexOf(">", lt + 2);
+      if (end < 0) throw new XmlError("An unclosed end tag.");
+      const name = text.slice(lt + 2, end).trim();
+      const open = stack.pop();
+      if (!open || open === root || open.name !== name) throw new XmlError(`An end tag that doesn't match: ${name}.`);
+      at = end + 1;
+    } else {
+      const end = tagEnd(text, lt + 1);
+      if (end < 0) throw new XmlError("An unclosed tag.");
+      const selfClosing = text[end - 1] === "/";
+      const inner = text.slice(lt + 1, selfClosing ? end - 1 : end);
+      const space = inner.search(/[\s/]/);
+      const name = space < 0 ? inner : inner.slice(0, space);
+      if (!name) throw new XmlError("A tag without a name.");
+      const attrs: Record<string, string> = {};
+      if (space >= 0) {
+        for (const m of inner.slice(space).matchAll(ATTR)) attrs[m[1]!] = decode(m[2] ?? m[3] ?? "");
+      }
+      const el: XmlElement = { name, attrs, children: [] };
+      if (++count > MAX_ELEMENTS) throw new XmlError("Too many elements.");
+      stack[stack.length - 1]!.children.push(el);
+      if (!selfClosing) stack.push(el);
+      at = end + 1;
+    }
+  }
+  if (stack.length !== 1) throw new XmlError("Elements left open at the end.");
+  const top = root.children.find((c): c is XmlElement => typeof c !== "string");
+  if (!top) throw new XmlError("No element.");
+  return top;
+}
+
+/** Where a start tag ends: its ">", past any ">" inside a quoted attribute. */
+function tagEnd(text: string, from: number): number {
+  let quote: string | null = null;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i]!;
+    if (quote) {
+      if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === ">") return i;
+  }
+  return -1;
+}
+
+function pushText(parent: XmlElement, raw: string) {
+  if (parent.name === "#root") return;
+  parent.children.push(decode(raw));
+}
+
+/** A name without its prefix: "p" for "w:p". */
+export const local = (name: string) => name.slice(name.indexOf(":") + 1);
+
+/** The element's child elements, all of them or those of one local name. */
+export function kids(el: XmlElement | undefined, name?: string): XmlElement[] {
+  if (!el) return [];
+  const out: XmlElement[] = [];
+  for (const c of el.children) if (typeof c !== "string" && (!name || local(c.name) === name)) out.push(c);
+  return out;
+}
+
+/** The first child element of that local name. */
+export function kid(el: XmlElement | undefined, name: string): XmlElement | undefined {
+  if (!el) return undefined;
+  for (const c of el.children) if (typeof c !== "string" && local(c.name) === name) return c;
+  return undefined;
+}
+
+/** An attribute by its local name ("val" finds "w:val"). */
+export function attr(el: XmlElement | undefined, name: string): string | undefined {
+  if (!el) return undefined;
+  if (name in el.attrs) return el.attrs[name];
+  for (const [key, value] of Object.entries(el.attrs)) if (local(key) === name) return value;
+  return undefined;
+}
+
+/** The element's text, all of it, in order. */
+export function textOf(el: XmlElement): string {
+  let out = "";
+  for (const c of el.children) out += typeof c === "string" ? c : textOf(c);
+  return out;
+}
+
+/** Every element of that local name under `el`, in document order. */
+export function findAll(el: XmlElement, name: string, into: XmlElement[] = []): XmlElement[] {
+  for (const c of el.children) {
+    if (typeof c === "string") continue;
+    if (local(c.name) === name) into.push(c);
+    findAll(c, name, into);
+  }
+  return into;
+}

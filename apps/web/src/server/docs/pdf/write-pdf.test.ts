@@ -1,0 +1,47 @@
+import { writeFileSync } from "node:fs";
+import { asRejected, DEFAULT_PAGE_SETUP, longAgreement, type DocJSON } from "@spector/core/docs";
+import { PDFDocument } from "pdf-lib";
+import { describe, expect, it } from "vitest";
+import { exportModel } from "../word/model";
+import { SAMPLE } from "../word/sample";
+import { PDF_FONTS, writePdf } from "./write-pdf";
+
+const decoder = new TextDecoder("latin1");
+
+async function pdfOf(content: DocJSON, setup = DEFAULT_PAGE_SETUP) {
+  const model = exportModel({ title: "Sample", content: asRejected(content), pageSetup: setup, fonts: PDF_FONTS });
+  const bytes = await writePdf(model, () => undefined);
+  if (process.env.SPECTOR_PDF_OUT) writeFileSync(process.env.SPECTOR_PDF_OUT, bytes);
+  return { bytes, raw: decoder.decode(bytes) };
+}
+
+/** Each page's size, in points. */
+const sizes = async (bytes: Uint8Array) =>
+  (await PDFDocument.load(bytes)).getPages().map((page) => {
+    const { width, height } = page.getSize();
+    return [Math.round(width), Math.round(height)];
+  });
+
+describe("a document as a PDF", () => {
+  it("is a PDF on the document's paper, a page for each page", async () => {
+    const { bytes } = await pdfOf(SAMPLE);
+    expect(decoder.decode(bytes.slice(0, 5))).toBe("%PDF-");
+    expect(await sizes(bytes)).toEqual([
+      [612, 792],
+      [612, 792],
+    ]);
+    expect((await PDFDocument.load(bytes)).getTitle()).toBe("Sample");
+  });
+
+  it("turns the paper on its side for landscape", async () => {
+    const { bytes } = await pdfOf(SAMPLE, { ...DEFAULT_PAGE_SETUP, size: "legal", orientation: "landscape" });
+    for (const size of await sizes(bytes)) expect(size).toEqual([1008, 612]);
+  });
+
+  it("lays out a long agreement", async () => {
+    const started = Date.now();
+    const { bytes } = await pdfOf(longAgreement(30, 7));
+    expect((await sizes(bytes)).length).toBeGreaterThan(20);
+    expect(Date.now() - started).toBeLessThan(60_000);
+  }, 120_000);
+});

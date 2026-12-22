@@ -81,6 +81,8 @@ import { useDocView } from "./use-doc-view";
 import { movedAnchors } from "./extensions/comments";
 import type { SpellingHost } from "./extensions/spelling";
 import { FirmDictionaryDialog, SpellCheckCard, SpellMenu, useSpelling } from "./spelling";
+import { downloadDocument } from "./doc-download";
+import { DocPrint } from "./doc-print";
 import { WordCountChip, WordCountDialog } from "./word-count";
 import { useZoom } from "./zoom";
 
@@ -367,6 +369,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       newDocument: () => dialogs.current?.open("new"),
       openDocument: () => dialogs.current?.open("open"),
       makeCopy: () => void makeCopy(),
+      download: (format) =>
+        void downloadDocument(doc.id, format, {
+          flush: () => saves.flush(),
+          saved: () => saves.getStatus() === "saved" || now.current.inTrash,
+          notify,
+        }),
       rename: () => {
         show("fullScreen", false);
         setRenameRequest((n) => n + 1);
@@ -468,6 +476,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       notify,
       viewer.id,
       viewer.name,
+      saves,
     ],
   );
 
@@ -1145,6 +1154,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         onShowWhileTyping={(on) => show("wordCount", on)}
         onCloseAutoFocus={returnToText}
       />
+      <DocPrint setup={pageSetup} />
       <DocDialogs
         ref={dialogs}
         title={title}
