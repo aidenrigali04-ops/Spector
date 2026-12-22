@@ -32,15 +32,15 @@ test("slice 1: a note saved and reopened is one record, and a private note is Sa
   const words = `Sam's read: settle under the reserve (${Date.now().toString(36)})`;
   const sam = await as(browser, "sam");
   const meeting = await openMeeting(sam.page, "Preliminary conference");
-  const notes = sam.page.getByRole("textbox", { name: /notes/i }).first();
-  await expectHydrated(notes);
-  await expect(sam.page.getByRole("radio", { name: "Private" })).toBeChecked();
+  // The private block (redesign R2): the Docs editor renders once the page has hydrated.
+  const notes = sam.page.getByRole("textbox", { name: "Private notes" });
+  await expect(notes).toBeVisible();
   const saved = sam.page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === meeting);
   await notes.fill(words);
   await saved;
-  await expect(sam.page.getByRole("region", { name: "My notes" }).getByRole("status")).toHaveText("Saved");
+  await expect(sam.page.getByRole("region", { name: "Private notes · only you" }).getByRole("status")).toHaveText("Saved");
   await sam.page.reload();
-  await expect(sam.page.getByRole("textbox", { name: /notes/i }).first()).toHaveValue(words);
+  await expect(sam.page.getByRole("textbox", { name: "Private notes" })).toHaveText(words);
   await expectAccessible(sam.page);
   await sam.context.close();
 
@@ -49,7 +49,8 @@ test("slice 1: a note saved and reopened is one record, and a private note is Sa
     await other.page.goto(meeting);
     await expect(other.page.getByRole("heading", { level: 1, name: "Preliminary conference" })).toBeVisible();
     await expect(other.page.getByText(words)).toHaveCount(0);
-    await expect(other.page.getByRole("textbox", { name: /notes/i }).first()).not.toHaveValue(words);
+    await expect(other.page.getByRole("textbox", { name: "Notes", exact: true })).toBeVisible();
+    await expect(other.page.getByRole("textbox", { name: "Private notes" })).not.toContainText(words);
     await expectAccessible(other.page);
     await other.context.close();
   }
@@ -112,8 +113,8 @@ test("the phone layout: a meeting reads and works at 390 wide, for Sam and Priya
     const { page } = phone;
     await page.goto(meeting);
     await expect(page.getByRole("heading", { level: 1, name: "Kickoff: Bellhaven contract dispute" })).toBeVisible();
-    const notes = page.getByRole("textbox", { name: /notes/i }).first();
-    await expectHydrated(notes);
+    const notes = page.getByRole("textbox", { name: "Notes", exact: true });
+    await expect(notes).toBeVisible();
     await expect(page.getByRole("button", { name: "Make a task" })).toBeVisible();
     // Nothing runs off the side.
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);

@@ -139,7 +139,7 @@ An owner took M3 back on Dec 22. Slice 1 comes first, then Slice 2 is rebased on
 - ✅ Slice 5: acceptance (#164, no migration). Every M7 slice has merged. Transcripts, recording and the AI summary are under "Later" in [m7-meetings.md](m7-meetings.md): they need integrations and live AI, so they wait for the owner.
 - Redesign, Spector's take on Granola (owner, 2026-12-22): the "M7 owner" session builds the parts that need no AI first, R1 to R5 under "Redesign" in [m7-meetings.md](m7-meetings.md). Transcription, live AI and Zoom wait for the owner.
   - 🔄 R1: Home and the shell: the Meetings sidebar, Coming up from Calendar with Take notes, past meetings by day, Quick note, and the Ask bar that opens Chat (`meetings/r1-home-shell`, migration `20261224005570_meeting_medium.sql`)
-  - ⬜ R2: the notepad on the Docs editor. Message "M4 owner" before changing Docs files.
+  - 🔄 R2: the notepad on the Docs editor: chips, a private block, templates, attendee roles, Team notes (`meetings/r2-notepad`, migration `20261224005670_meeting_notepad.sql`). Adds `components/docs/notes-body.tsx` (M4 reviews).
   - ⬜ R3: the right panel (file, Open in Docs, schedule the follow-up). Post to the channel waits on M3, Log time on M5's time entries.
   - ⬜ R4: the client portal's meeting view. Check with whoever holds the portal (phase-3 portal, M6's portal Slices 3–5).
   - ⬜ R5: across products: the meeting preview from Chat, the client record, and ⌘K search.
