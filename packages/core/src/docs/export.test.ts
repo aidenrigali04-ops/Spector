@@ -101,6 +101,16 @@ describe("asRejected", () => {
 });
 
 describe("downloadName", () => {
+  it("cuts a long title by characters, so an emoji at the cut is kept whole, and the header can be written", () => {
+    const name = downloadName(`${"a".repeat(119)}😀 and more`, "docx");
+    expect(name).toBe(`${"a".repeat(119)}😀.docx`);
+    expect(() => attachmentHeader(name)).not.toThrow();
+  });
+
+  it("names the ASCII fallback 'document' when the title has no ASCII at all", () => {
+    expect(attachmentHeader("契約書.docx")).toContain('filename="document.docx"');
+  });
+
   it("is the title with the extension", () => {
     expect(downloadName("Smith v. Jones — draft (2)", "docx")).toBe("Smith v. Jones — draft (2).docx");
     expect(downloadName("Engagement letter", "pdf")).toBe("Engagement letter.pdf");

@@ -12,8 +12,9 @@ import {
   type PageSetup,
   type PaperSize,
 } from "@spector/core/docs";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8 } from "fflate";
 import { attr, findAll, kid, kids, local, parseXml, textOf, type XmlElement } from "./xml";
+import { readZip, ZipError } from "./zip";
 
 /*
  * Open > Upload (Slice 7): a Word file (.docx) as a new document. Read here rather than by the verify service, whose
@@ -46,6 +47,10 @@ export interface ReadWord {
 /** No part of a Word file is read past this, unzipped; nor all of them together past MAX_TOTAL. */
 const MAX_PART = 30 * 1024 * 1024;
 const MAX_TOTAL = 60 * 1024 * 1024;
+/** Most entries a Word file's zip may list; one with pictures has a few hundred. */
+const MAX_ENTRIES = 5000;
+/** Most table cells in one document, the ones filled out for short rows included. */
+const MAX_CELLS = 100_000;
 /** A document's text past this many characters (as stored) is more than one document holds (save.ts). */
 export const MAX_IMPORT_CONTENT = 5_000_000;
 
@@ -226,26 +231,13 @@ export function readDocx(data: Uint8Array): ReadWord {
 }
 
 function unzip(data: Uint8Array): Map<string, Uint8Array> {
-  let total = 0;
-  let files: Record<string, Uint8Array>;
+  const wanted = (name: string) =>
+    (name.endsWith(".xml") || name.endsWith(".rels")) && !name.startsWith("word/media/") && !name.startsWith("customXml/");
   try {
-    files = unzipSync(data, {
-      filter: (file) => {
-        const wanted =
-          (file.name.endsWith(".xml") || file.name.endsWith(".rels")) &&
-          !file.name.startsWith("word/media/") &&
-          !file.name.startsWith("customXml/");
-        if (!wanted) return false;
-        total += file.originalSize;
-        if (file.originalSize > MAX_PART || total > MAX_TOTAL) throw new WordReadError("too_large");
-        return true;
-      },
-    });
+    return readZip(data, wanted, { maxEntries: MAX_ENTRIES, maxPart: MAX_PART, maxTotal: MAX_TOTAL });
   } catch (err) {
-    if (err instanceof WordReadError) throw err;
-    throw new WordReadError("unreadable");
+    throw new WordReadError(err instanceof ZipError && err.tooLarge ? "too_large" : "unreadable");
   }
-  return new Map(Object.entries(files));
 }
 
 /** The document's main part, as the package's relationships name it (nearly always word/document.xml). */
@@ -458,6 +450,10 @@ interface Inline {
 class Reader {
   readonly notes = new Map<string, XmlElement>();
   readonly left = new Set<LeftOut>();
+  /** True while a footnote's own text is read: a note referring to another note is never expanded. */
+  private inNote = false;
+  /** Table cells so far, across the document. */
+  private cells = 0;
   headingScheme: NumberingScheme | null = null;
   /** The numbered headings' list, and the level of the last of them. */
   private headingNum: { numId: string; level: number } | null = null;
@@ -787,7 +783,7 @@ class Reader {
           }
           case "footnoteReference":
           case "endnoteReference": {
-            if (header) break;
+            if (header || this.inNote) break;
             const kind = name === "footnoteReference" ? "footnote" : "endnote";
             const note = this.notes.get(`${kind}:${attr(el, "id")}`);
             current.push(note ? this.footnote(note) : { type: "footnote" });
@@ -872,16 +868,21 @@ class Reader {
   /** A footnote: its text, with what a footnote keeps (bold, italic, underline, links), paragraphs as line breaks. */
   private footnote(note: XmlElement): DocJSON {
     const content: DocJSON[] = [];
-    kids(note, "p").forEach((p, i) => {
-      if (i > 0) content.push({ type: "hardBreak" });
-      for (const piece of this.inline(p).pieces.flat()) {
-        if (piece.type === "hardBreak") content.push(piece);
-        else if (piece.type === "text") {
-          const marks = (piece.marks ?? []).filter((m) => ["bold", "italic", "underline", "link"].includes(m.type));
-          pushText(content, piece.text!.replace(/\t/g, " "), marks);
+    this.inNote = true;
+    try {
+      kids(note, "p").forEach((p, i) => {
+        if (i > 0) content.push({ type: "hardBreak" });
+        for (const piece of this.inline(p).pieces.flat()) {
+          if (piece.type === "hardBreak") content.push(piece);
+          else if (piece.type === "text") {
+            const marks = (piece.marks ?? []).filter((m) => ["bold", "italic", "underline", "link"].includes(m.type));
+            pushText(content, piece.text!.replace(/\t/g, " "), marks);
+          }
         }
-      }
-    });
+      });
+    } finally {
+      this.inNote = false;
+    }
     // Word starts a note's text with a space after its number.
     const first = content[0];
     if (first?.type === "text") {
@@ -933,13 +934,16 @@ class Reader {
       }
       rows.push({ header, cells });
     }
-    const width = Math.max(grid.length, ...rows.map((r) => r.cells.reduce((n, c) => Math.max(n, c.column + c.span), 0)), 1);
+    const width = rows.reduce((w, r) => r.cells.reduce((n, c) => Math.max(n, c.column + c.span), w), Math.max(grid.length, 1));
+    this.cells += width * rows.length;
+    if (this.cells > MAX_CELLS) throw new WordReadError("too_large");
+    const covered = coveredColumns(rows);
     const content = rows
-      .filter((r) => r.cells.length > 0)
-      .map((r) => {
+      .map((r, i) => ({ r, covered: covered[i]! }))
+      .filter(({ r }) => r.cells.length > 0)
+      .map(({ r, covered }) => {
         const cells = r.cells.map((c) => c.node);
         // A row shorter than the table (cells merged from above, or Word's gridAfter) is filled out, as the editor's tables are.
-        const covered = coveredColumns(rows, r);
         const missing = width - covered;
         for (let i = 0; i < missing; i++)
           cells.push({ type: r.header ? "tableHeader" : "tableCell", attrs: { colspan: 1, rowspan: 1, colwidth: null }, content: [{ type: "paragraph" }] });
@@ -983,17 +987,24 @@ function rowCells(tr: XmlElement): XmlElement[] {
   return out;
 }
 
-/** How many of the table's columns row `row` covers: its own cells, and the cells merged down into it from above. */
-function coveredColumns(rows: readonly { cells: { node: DocJSON; column: number; span: number }[] }[], row: (typeof rows)[number]): number {
-  let covered = row.cells.reduce((n, c) => n + c.span, 0);
-  const at = rows.indexOf(row);
-  for (let i = 0; i < at; i++) {
-    for (const c of rows[i]!.cells) {
-      const span = Number(c.node.attrs?.rowspan ?? 1);
-      if (i + span - 1 >= at) covered += c.span;
+/** How many of the table's columns each row covers: its own cells, and the cells merged down into it from above. One pass. */
+function coveredColumns(rows: readonly { cells: { node: DocJSON; column: number; span: number }[] }[]): number[] {
+  // change[i]: how many more (or fewer) columns cells merged down from above cover at row i than at row i - 1.
+  const change = new Array<number>(rows.length + 1).fill(0);
+  rows.forEach((row, i) => {
+    for (const c of row.cells) {
+      const rowspan = Number(c.node.attrs?.rowspan ?? 1);
+      if (rowspan > 1) {
+        change[i + 1]! += c.span;
+        change[Math.min(i + rowspan, rows.length)]! -= c.span;
+      }
     }
-  }
-  return covered;
+  });
+  let fromAbove = 0;
+  return rows.map((row, i) => {
+    fromAbove += change[i]!;
+    return fromAbove + row.cells.reduce((n, c) => n + c.span, 0);
+  });
 }
 
 /** A header's page field, from a field's instruction. */

@@ -318,6 +318,32 @@ describe("a Word file read as a document", () => {
     expect(() => readDocx(withDoctype)).toThrow();
   });
 
+  it("reads a note that refers to other notes without expanding them, and quickly", () => {
+    const notes = Array.from({ length: 30 }, (_, i) => {
+      const next = `<w:r><w:footnoteReference w:id="${i + 2}"/></w:r>`;
+      return `<w:footnote w:id="${i + 1}"><w:p>${r(` Note ${i + 1}.`)}${next}${next}</w:p></w:footnote>`;
+    }).join("");
+    const started = performance.now();
+    const read = readDocx(
+      docx(p(r("Text") + '<w:r><w:footnoteReference w:id="1"/></w:r>'), { "word/footnotes.xml": `<?xml version="1.0"?><w:footnotes ${W}>${notes}</w:footnotes>` }, [
+        `<Relationship Id="rN" Type="${REL}/footnotes" Target="footnotes.xml"/>`,
+      ]),
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(all(read.content, "footnote").map(textOf)).toEqual(["Note 1."]);
+  });
+
+  it("reads a table of many rows in time that grows with the rows, and refuses one too big to keep", () => {
+    const rows = (n: number) => `<w:tbl>${"<w:tr><w:tc/></w:tr>".repeat(n)}</w:tbl>`;
+    const started = performance.now();
+    const read = readDocx(docx(rows(20_000)));
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(all(read.content, "tableRow")).toHaveLength(20_000);
+
+    const wide = `<w:tbl><w:tblGrid>${'<w:gridCol w:w="100"/>'.repeat(1000)}</w:tblGrid>${"<w:tr><w:tc/></w:tr>".repeat(200)}</w:tbl>`;
+    expect(() => readDocx(docx(wide))).toThrow(expect.objectContaining({ reason: "too_large" }));
+  });
+
   it("matches Word's list levels to the nearest scheme", () => {
     const lvl = (format: string, text: string, legal = false) => ({ format, text, start: 1, legal });
     expect(schemeOf([lvl("decimal", "%1."), lvl("decimal", "%1.%2"), lvl("lowerLetter", "(%3)")])).toBe("legal");

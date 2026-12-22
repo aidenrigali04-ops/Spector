@@ -73,7 +73,7 @@ export const MAX_FILE_NAME = 120;
  * characters) taken out, spaces tidied, cut at MAX_FILE_NAME, and "Untitled document" when nothing is left.
  */
 export function downloadName(title: string, extension: "docx" | "pdf"): string {
-  const name =
+  const tidied =
     title
       .normalize("NFC")
       // Control characters, and what Windows, macOS or a browser refuse in a file's name.
@@ -82,9 +82,9 @@ export function downloadName(title: string, extension: "docx" | "pdf"): string {
       .replace(/\s+/g, " ")
       .trim()
       // A name can't end in a dot or a space on Windows, nor start with a dot (a hidden file).
-      .replace(/^[.\s]+|[.\s]+$/g, "")
-      .slice(0, MAX_FILE_NAME)
-      .trim() || "Untitled document";
+      .replace(/^[.\s]+|[.\s]+$/g, "");
+  // Cut by characters, not UTF-16 units, so an emoji at the cut isn't split in half.
+  const name = Array.from(tidied).slice(0, MAX_FILE_NAME).join("").trim() || "Untitled document";
   return `${name}.${extension}`;
 }
 
@@ -93,7 +93,9 @@ export function downloadName(title: string, extension: "docx" | "pdf"): string {
  * (RFC 6266 and 5987), so "Smith v. Jones — draft (2).docx" keeps its dash.
  */
 export function attachmentHeader(fileName: string): string {
-  const ascii = fileName.normalize("NFKD").replace(/[^\x20-\x7e]/g, "").replace(/["\\]/g, "") || "document";
+  const kept = fileName.normalize("NFKD").replace(/[^\x20-\x7e]/g, "").replace(/["\\]/g, "");
+  // A title with no ASCII at all keeps only its extension: name it "document" then.
+  const ascii = /^(\.[a-z0-9]+)?$/.test(kept) ? `document${kept}` : kept;
   const encoded = encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }

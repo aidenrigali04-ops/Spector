@@ -30,8 +30,6 @@ function decode(text: string): string {
   });
 }
 
-const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-
 /** The document's root element. Throws XmlError on what isn't XML, or on a document type. */
 export function parseXml(text: string): XmlElement {
   const root: XmlElement = { name: "#root", attrs: {}, children: [] };
@@ -77,9 +75,7 @@ export function parseXml(text: string): XmlElement {
       const name = space < 0 ? inner : inner.slice(0, space);
       if (!name) throw new XmlError("A tag without a name.");
       const attrs: Record<string, string> = {};
-      if (space >= 0) {
-        for (const m of inner.slice(space).matchAll(ATTR)) attrs[m[1]!] = decode(m[2] ?? m[3] ?? "");
-      }
+      if (space >= 0) readAttributes(inner, space, attrs);
       const el: XmlElement = { name, attrs, children: [] };
       if (++count > MAX_ELEMENTS) throw new XmlError("Too many elements.");
       stack[stack.length - 1]!.children.push(el);
@@ -91,6 +87,46 @@ export function parseXml(text: string): XmlElement {
   const top = root.children.find((c): c is XmlElement => typeof c !== "string");
   if (!top) throw new XmlError("No element.");
   return top;
+}
+
+const SPACE = /\s/;
+
+/**
+ * A start tag's attributes, `name="value"` or `name='value'`, from `from` on. Anything else is skipped.
+ * One pass, never going back: a tag that is one long word costs no more than its length.
+ */
+function readAttributes(inner: string, from: number, attrs: Record<string, string>): void {
+  const n = inner.length;
+  const skipSpace = (i: number) => {
+    while (i < n && SPACE.test(inner[i]!)) i++;
+    return i;
+  };
+  let i = from;
+  while (i < n) {
+    const c = inner[i]!;
+    if (SPACE.test(c) || c === "/" || c === "=" || c === ">") {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < n && !SPACE.test(inner[j]!) && inner[j] !== "=" && inner[j] !== "/" && inner[j] !== ">") j++;
+    const name = inner.slice(i, j);
+    let k = skipSpace(j);
+    if (inner[k] !== "=") {
+      i = j;
+      continue;
+    }
+    k = skipSpace(k + 1);
+    const quote = inner[k];
+    if (quote !== '"' && quote !== "'") {
+      i = k;
+      continue;
+    }
+    const close = inner.indexOf(quote, k + 1);
+    if (close < 0) return;
+    attrs[name] = decode(inner.slice(k + 1, close));
+    i = close + 1;
+  }
 }
 
 /** Where a start tag ends: its ">", past any ">" inside a quoted attribute. */

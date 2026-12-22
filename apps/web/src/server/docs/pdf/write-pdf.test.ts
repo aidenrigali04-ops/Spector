@@ -1,10 +1,10 @@
 import { writeFileSync } from "node:fs";
 import { asRejected, DEFAULT_PAGE_SETUP, longAgreement, type DocJSON } from "@spector/core/docs";
-import { PDFDocument } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { exportModel } from "../word/model";
 import { SAMPLE } from "../word/sample";
-import { PDF_FONTS, writePdf } from "./write-pdf";
+import { PDF_FONTS, uriString, writePdf } from "./write-pdf";
 
 const decoder = new TextDecoder("latin1");
 
@@ -58,6 +58,25 @@ describe("a document as a PDF", () => {
     expect(model.blocks).toHaveLength(1);
     const { bytes } = await pdfOf(content);
     expect(await sizes(bytes)).toEqual([[612, 792]]);
+  });
+
+  it("writes a link's address so nothing in it can become PDF syntax", async () => {
+    const href = "https://example.com/x) /S /JavaScript /JS (app.alert(1)";
+    const { bytes } = await pdfOf({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Click", marks: [{ type: "link", attrs: { href } }] }] }],
+    });
+    // Read back as a PDF reader would: one URI action, its address whole, no script.
+    const doc = await PDFDocument.load(bytes);
+    const annots = doc.getPage(0).node.lookup(PDFName.of("Annots"), PDFArray);
+    const action = annots.lookup(0, PDFDict).lookup(PDFName.of("A"), PDFDict);
+    expect(action.get(PDFName.of("S"))).toBe(PDFName.of("URI"));
+    expect(action.get(PDFName.of("JS"))).toBeUndefined();
+    expect(action.lookup(PDFName.of("URI"), PDFHexString).decodeText()).toBe(
+      "https://example.com/x)%20/S%20/JavaScript%20/JS%20(app.alert(1)",
+    );
+    expect(uriString(href).decodeText()).toBe("https://example.com/x)%20/S%20/JavaScript%20/JS%20(app.alert(1)");
+    expect(uriString("https://example.com/é\\").decodeText()).toBe("https://example.com/%C3%A9\\");
   });
 
   it("lays out a long agreement", async () => {

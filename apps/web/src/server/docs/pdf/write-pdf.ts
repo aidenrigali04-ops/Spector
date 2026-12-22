@@ -4,7 +4,7 @@ import {
   PDFDocument,
   PDFName,
   PDFNumber,
-  PDFString,
+  PDFHexString,
   rgb,
   StandardFonts,
   type PDFFont,
@@ -632,6 +632,20 @@ function headingPlaces(layout: DocumentLayout, drawables: readonly Drawable[]) {
 }
 
 /** The PDF's bytes, from a model made with PDF_FONTS. */
+/**
+ * A link's address as a PDF string. Written in hex, so no character in it can end the string and
+ * start PDF syntax of its own; anything but printable ASCII is percent-encoded, as a URI must be.
+ */
+export function uriString(uri: string): PDFHexString {
+  let hex = "";
+  const byte = (b: number) => (hex += b.toString(16).padStart(2, "0"));
+  for (const b of new TextEncoder().encode(uri)) {
+    if (b > 0x20 && b < 0x7f) byte(b);
+    else for (const c of `%${b.toString(16).toUpperCase().padStart(2, "0")}`) byte(c.charCodeAt(0));
+  }
+  return PDFHexString.of(hex);
+}
+
 export async function writePdf(model: ExportModel, images: ImageSource): Promise<Uint8Array> {
   const contents = model.blocks.some((b) => b.kind === "contents");
   let { layout, drawables } = laidOut(model, images, model.headings.map(() => "0"));
@@ -722,7 +736,7 @@ export async function writePdf(model: ExportModel, images: ImageSource): Promise
     const annots = PDFArray.withContext(doc.context);
     for (const link of links) {
       const action = link.uri
-        ? doc.context.obj({ Type: "Action", S: "URI", URI: PDFString.of(link.uri) })
+        ? doc.context.obj({ Type: "Action", S: "URI", URI: uriString(link.uri) })
         : null;
       const target = link.dest ? pageRefs[link.dest.page] : undefined;
       const destHeight = link.dest ? doc.getPage(link.dest.page).getHeight() - ptOfPx(link.dest.y) + 4 : 0;
