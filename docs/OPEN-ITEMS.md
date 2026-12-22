@@ -719,6 +719,17 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Print hides suggestions by their `ins[data-suggestion]` and `del[data-suggestion]` elements (Slice 4c). Leaving the inserted text out moves the lines, so a page with suggestions on it can print a little off its sheet; Viewing first, or accepting or rejecting them, avoids it.
 - Download goes through `fetch` and a blob, so the PDF's "Making the PDF…" notice stays until it's done but there's no progress or cancel. A very large document's download holds the whole file in the tab's memory once.
 
+### From Docs @mentions and Assign to (M4, 2026-12-22)
+
+- The @ list offers every member of the firm. Someone walled off the document's matter is told nothing they can read (the notice is hidden from them), and the author isn't warned. Google Docs asks whether to share the document with them.
+- Completing the task in My tasks doesn't resolve the thread; only resolving the thread completes the task.
+- A thread can't be reassigned, or assigned after it's made: Google Docs assigns from a reply too.
+- Mentions are read from the text against members' names as they are now, so a member renamed later is no longer found in older comments' highlighting (the kept `mentions` still name them).
+- Assigning: a deep link to a resolved thread opens the comment list on Open, where the thread isn't. Editing the first comment doesn't retitle its task. Reopening a thread reopens its task even when the assignee completed it in My tasks.
+- A substitute covering a matter without the tasks action can't resolve an assigned thread there (the task's cover check refuses it), and sees "Couldn't save".
+- Mention notices about a document in the trash stay readable until it's deleted for good.
+- Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers count, as they do for reading; a walled matter's never do.
+
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 
 - The register's forms spread `Field`'s `ids` onto inputs (`{...ids}` in `components/discovery/matter-discovery.tsx`), so `describedBy` reaches the DOM as an unknown prop (a React warning in the console) and a field's hint, such as "Version 1 stays on the record.", isn't linked by `aria-describedby`. Pass `id`, `aria-describedby={ids.describedBy}` and `invalid` instead. `crm/bulk-bar.tsx` and `crm/segments.tsx` on main do the same.

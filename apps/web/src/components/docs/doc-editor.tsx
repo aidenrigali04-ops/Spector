@@ -19,7 +19,7 @@ import { clsx } from "clsx";
 import { Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   markDocumentOpened,
@@ -562,6 +562,26 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     notify,
     focusText,
   });
+  // Opened from a notice (/docs/<id>?comment=<thread>): that thread, once the comments and the text are in. A notice
+  // clicked with the document already open changes only the address, so it's the address that's watched.
+  const threadAsked = useSearchParams().get("comment");
+  const threadOpened = useRef<string | null>(null);
+  const { loaded: commentsLoaded, threads: threadList, refresh: refreshComments } = comments.comments;
+  const openThread = comments.openThread;
+  // A thread newer than the last poll: ask for the comments now rather than at the next poll.
+  useEffect(() => {
+    if (threadAsked && commentsLoaded) refreshComments();
+  }, [threadAsked, commentsLoaded, refreshComments]);
+  useEffect(() => {
+    if (!threadAsked) {
+      threadOpened.current = null;
+      return;
+    }
+    if (threadOpened.current === threadAsked || !commentsLoaded || !liveEditor) return;
+    if (!threadList.some((t) => t.id === threadAsked)) return;
+    threadOpened.current = threadAsked;
+    requestAnimationFrame(() => openThread(threadAsked));
+  }, [threadAsked, commentsLoaded, threadList, liveEditor, openThread]);
   useEffect(() => {
     commentUi.current = {
       add: comments.addComment,

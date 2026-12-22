@@ -848,11 +848,11 @@ describe("documents", () => {
        where n.nspname = 'public' and p.proname like 'document\\_%' order by 1`,
     );
     expect(fns.rows.map((r) => r.fn)).toEqual([
-      "document_comment_add(uuid,jsonb,text)",
+      "document_comment_add(uuid,jsonb,text,uuid[],uuid)",
       "document_comment_delete(uuid)",
-      "document_comment_edit(uuid,text)",
+      "document_comment_edit(uuid,text,uuid[])",
       "document_comment_react(uuid,text,boolean)",
-      "document_comment_reply(uuid,text)",
+      "document_comment_reply(uuid,text,uuid[])",
       "document_comment_resolve(uuid,boolean)",
       "document_comments_reanchor(uuid,jsonb)",
       "document_copy(uuid)",

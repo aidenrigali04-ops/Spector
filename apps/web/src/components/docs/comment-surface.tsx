@@ -39,6 +39,8 @@ export interface CommentSurface {
   /** Whether the margin has something to show: an open thread, or a new comment. */
   wantsMargin: boolean;
   addComment: () => void;
+  /** A thread active, at its text or in the comment list (a notice's link). */
+  openThread: (id: string) => void;
   openPanel: () => void;
   /** The margin beside the page, at a zoom; null when the comments aren't beside it. */
   margin: (zoom: number) => React.ReactNode;
@@ -145,9 +147,14 @@ export function useCommentSurface({
   }, [editor, canComment, beside, notify]);
 
   const submitDraft = useCallback(
-    async (body: string) => {
+    async (body: string, assignee?: string) => {
       if (!draft) return false;
-      const made = await comments.send({ op: "add", anchor: draft.anchor, body });
+      const made = await comments.send({
+        op: "add",
+        anchor: draft.anchor,
+        body,
+        ...(assignee ? { assignee } : {}),
+      });
       if (typeof made !== "string") return false;
       endDraft();
       setActive(made);
@@ -222,6 +229,17 @@ export function useCommentSurface({
     [editor, notify, focusText],
   );
 
+  // A notice's link (/docs/<id>?comment=<thread>): the thread active, at its text when its text is there, else in
+  // the comment list.
+  const openThread = useCallback(
+    (id: string) => {
+      if (editor && !editor.isDestroyed && commentRanges(editor.state).get(id)) return jump(id);
+      setActive(id);
+      setPanelOpen(true);
+    },
+    [editor, jump],
+  );
+
   const shared = {
     editor,
     comments,
@@ -245,6 +263,7 @@ export function useCommentSurface({
     open,
     wantsMargin,
     addComment,
+    openThread,
     openPanel: () => setPanelOpen(true),
     suggestions,
     goToSuggestion,
