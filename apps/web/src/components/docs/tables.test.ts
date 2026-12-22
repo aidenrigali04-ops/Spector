@@ -93,6 +93,8 @@ function testUi(): DocUi {
     reviewSuggestions: () => undefined,
     phone: () => false,
     author: () => null,
+    openVersions: vi.fn(),
+    nameVersion: vi.fn(),
   };
 }
 

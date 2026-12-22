@@ -105,6 +105,8 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     reviewSuggestions: () => undefined,
     phone: () => false,
     author: () => null,
+    openVersions: vi.fn(),
+    nameVersion: vi.fn(),
   } satisfies DocUi;
 }
 

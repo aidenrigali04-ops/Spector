@@ -8,6 +8,7 @@ import {
   CloudCheck,
   CloudOff,
   CloudUpload,
+  History,
   MessageSquareText,
   Star,
 } from "lucide-react";
@@ -15,7 +16,9 @@ import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ProductLogo } from "../brand/logos";
 import { Button, Tip } from "../ui";
+import { keysFor } from "@spector/core/docs";
 import { TITLE_BAR } from "./doc-page";
+import { detectPlatform } from "./platform";
 import type { SaveStatus } from "./use-autosave";
 
 /** Where a document is filed, as its chip says it: "2026-0001 · Bellhaven contract dispute", or the client's name. */
@@ -55,8 +58,8 @@ export type LeaseNote =
 /**
  * Google Docs' title bar, on one line: the Docs icon (back to the home), the title (click it, or
  * Enter on it, to rename in place), the star, where the document is filed (it opens in the preview),
- * who else is editing, and whether it's saved. The menus are beneath it (doc-menubar.tsx); History,
- * Comments and Share come with their slices.
+ * who else is editing, whether it's saved, version history and the comments. The menus are beneath it
+ * (doc-menubar.tsx); Share comes with its slice.
  */
 export function DocTitleBar({
   title,
@@ -73,6 +76,7 @@ export function DocTitleBar({
   lease = null,
   comments,
   phoneEnd,
+  onHistory,
 }: {
   title: string;
   /** Renames it; absent when it can't be renamed (in the trash). */
@@ -96,7 +100,11 @@ export function DocTitleBar({
   comments?: { open: number; onOpen: () => void };
   /** A phone's own controls, after the rest (the mode and the phone's menu): shown on a phone only. */
   phoneEnd?: React.ReactNode;
+  /** See version history (File > Version history): the clock, as Google Docs' title bar has it. */
+  onHistory?: () => void;
 }) {
+  const [platform] = useState(detectPlatform);
+  const historyKeys = keysFor("version_history", platform) ?? undefined;
   return (
     <div className={TITLE_BAR}>
       <Tip label="Docs home">
@@ -140,27 +148,41 @@ export function DocTitleBar({
       </div>
       {lease ? <Lease note={lease} /> : null}
       <SaveState status={status} tooLarge={tooLarge} onRetry={onRetry} />
-      {comments ? (
-        <div className={clsx("flex shrink-0 items-center pl-2", !lease && "ml-auto")}>
-          <Tip label="Open comment history">
-            <button
-              type="button"
-              aria-label={
-                comments.open
-                  ? `Open comment history, ${comments.open} open ${comments.open === 1 ? "comment" : "comments"}`
-                  : "Open comment history"
-              }
-              onClick={comments.onOpen}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-1.5 text-icon transition-colors hover:bg-surface hover:text-ink"
-            >
-              <MessageSquareText aria-hidden className="size-[18px]" />
-              {comments.open ? (
-                <span aria-hidden className="text-xs font-medium tabular-nums text-ink-2">
-                  {comments.open}
-                </span>
-              ) : null}
-            </button>
-          </Tip>
+      {comments || onHistory ? (
+        <div className={clsx("flex shrink-0 items-center gap-0.5 pl-2", !lease && "ml-auto")}>
+          {onHistory ? (
+            <Tip label="See version history" shortcut={historyKeys}>
+              <button
+                type="button"
+                aria-label="See version history"
+                onClick={onHistory}
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-icon transition-colors hover:bg-surface hover:text-ink"
+              >
+                <History aria-hidden className="size-[18px]" />
+              </button>
+            </Tip>
+          ) : null}
+          {comments ? (
+            <Tip label="Open comment history">
+              <button
+                type="button"
+                aria-label={
+                  comments.open
+                    ? `Open comment history, ${comments.open} open ${comments.open === 1 ? "comment" : "comments"}`
+                    : "Open comment history"
+                }
+                onClick={comments.onOpen}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-1.5 text-icon transition-colors hover:bg-surface hover:text-ink"
+              >
+                <MessageSquareText aria-hidden className="size-[18px]" />
+                {comments.open ? (
+                  <span aria-hidden className="text-xs font-medium tabular-nums text-ink-2">
+                    {comments.open}
+                  </span>
+                ) : null}
+              </button>
+            </Tip>
+          ) : null}
         </div>
       ) : null}
       {phoneEnd ? (

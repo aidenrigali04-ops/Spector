@@ -166,6 +166,10 @@ export interface DocUi {
   openComments: () => void;
   /** Whether this person may comment here now (not on a document in the trash). */
   canComment: () => boolean;
+  /** File > Version history > See version history (⌘⌥⇧H). */
+  openVersions: () => void;
+  /** File > Version history > Name current version. */
+  nameVersion: () => void;
   /** View > Mode: Editing, Suggesting or Viewing, this person's, as Google Docs has it. */
   mode: () => DocMode;
   setMode: (mode: DocMode) => void;
@@ -936,6 +940,9 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       return true;
     },
   },
+  // File > Version history: anyone who can read the document; naming, not while it's in the trash.
+  version_history: fileAction((ui) => ui.openVersions(), true),
+  name_version: fileAction((ui) => ui.nameVersion()),
   "mode.editing": mode("editing"),
   "mode.suggesting": mode("suggesting"),
   "mode.viewing": mode("viewing"),

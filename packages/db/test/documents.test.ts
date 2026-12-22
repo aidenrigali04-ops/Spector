@@ -838,7 +838,8 @@ describe("documents", () => {
                          'public.document_index', 'public.document_template_uses',
                          'public.document_locks', 'public.document_edit_requests',
                          'public.document_style_defaults', 'public.document_images',
-                         'public.document_comments', 'public.document_comment_reactions']) n`,
+                         'public.document_comments', 'public.document_comment_reactions',
+                         'public.document_versions']) n`,
     );
     expect(closed.rows.filter((r) => r.anon)).toEqual([]);
     const fns = await db.query<{ fn: string; member: boolean; anon: boolean; definer: boolean }>(
@@ -875,6 +876,9 @@ describe("documents", () => {
       "document_star(uuid,boolean)",
       "document_style_defaults_clear(uuid)",
       "document_style_defaults_save(uuid,jsonb)",
+      "document_version_name(uuid,text)",
+      "document_version_name_current(uuid,text)",
+      "document_version_seal(uuid)",
     ]);
     // Members and anonymous callers may call every one (a missing grant crashed the Postgres 17 image), and each
     // refuses inside, as main's are: an anonymous caller reaches no table, and the lease's functions answer it

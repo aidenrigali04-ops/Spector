@@ -740,6 +740,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The text-only paste goes around ProseMirror's own paste handler, which leaves a paste during input-method composition to the browser (but on Android). On iOS mid-composition (Japanese, Chinese) the paste goes in anyway; untested.
 - A footnote's or header's own editor keeps a paste's formatting on a phone: only the body's paste is text only.
 - The menus' keys (Ctrl+⌥+F on a Mac, Alt+F elsewhere) still open a menu below 640px, where the menu bar is hidden, so it opens at the top left. Only a hardware keyboard reaches it.
+### From Docs version history (M4 Slice 5a, 2026-12-22)
+
+- Show changes compares plain text, so a formatting change (bold, a style, a heading) isn't a change there and the comparison reads without the document's formatting. Google Docs tints the changes on the formatted page.
+- A version on its sheet is pageless: no pages, headers, footers or footnote text (a footnote shows as its number). Show changes does include the notes' text.
+- A restored version isn't labelled "Restored from <date>" in the list, as Google Docs labels it, and a version can't be copied to a new document ("Make a copy").
+- Versions are listed up to the newest 500, with no paging past them.
+- Restoring isn't offered in Suggesting or Viewing. Google Docs restores in any mode the person can edit in.
+- Each version is one person's: two people editing in turns make a version each time the editing lease changes hands. Google Docs groups everyone's edits in a session into one version with all their names.
 
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 
