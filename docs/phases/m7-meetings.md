@@ -48,7 +48,7 @@ Recording, transcripts and AI summaries come later and plug into the same record
 
 **Done when:** a withdrawn consent shows as withdrawn with its time, and an invited person who didn't attend isn't counted as attended.
 
-**Built** (migration `20261224004570_meeting_people.sql`; browser test `e2e/local-meetings-people.spec.ts`): attendance starts unknown and records who marked it, how and when; consent is append-only, and a withdrawal needs consent that stands. Only the organizer changes the list; a member marks and consents for themself.
+**Built** (migration `20261224004870_meeting_people.sql`; browser test `e2e/local-meetings-people.spec.ts`): attendance starts unknown and records who marked it, how and when; consent is append-only, and a withdrawal needs consent that stands. Only the organizer changes the list; a member marks and consents for themself.
 
 ## Slice 3: Calendar and the matter
 
