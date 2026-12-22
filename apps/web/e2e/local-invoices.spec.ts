@@ -36,8 +36,8 @@ test.describe("as Dana", () => {
     await expect(tabCard(page, "All")).toContainText("12");
     await expect(tabCard(page, "Draft")).toContainText("$3,875.00");
     await expect(tabCard(page, "Outstanding")).toContainText("4");
-    await expect(tabCard(page, "Outstanding")).toContainText("$61,417.60");
-    await expect(tabCard(page, "Past due")).toContainText("$15,655.10");
+    await expect(tabCard(page, "Outstanding")).toContainText("$56,417.60");
+    await expect(tabCard(page, "Past due")).toContainText("$10,655.10");
     await expect(tabCard(page, "Paid")).toContainText("$13,298.50");
     await expect(rows(page)).toHaveCount(12);
     await expectAccessible(page);

@@ -95,8 +95,8 @@ describe("the list", () => {
     expect(all.tabs).toEqual([
       { tab: "all", count: 12, cents: null },
       { tab: "draft", count: 2, cents: 387500 },
-      { tab: "outstanding", count: 4, cents: 6141760 },
-      { tab: "past_due", count: 2, cents: 1565510 },
+      { tab: "outstanding", count: 4, cents: 5641760 },
+      { tab: "past_due", count: 2, cents: 1065510 },
       { tab: "paid", count: 4, cents: 1329850 },
     ]);
     for (const t of ["draft", "outstanding", "past_due", "paid"] as const) {
@@ -187,7 +187,7 @@ describe("one invoice", () => {
     expect(inv.lines).toHaveLength(5);
     expect(inv.lines[0]).toMatchObject({ kind: "time", timekeeperName: "Sam Reyes", minutes: 150, rateCents: 47500, amountCents: 118750 });
     expect(inv.recipients).toEqual([{ kind: "to", name: "Marcus Hale", email: "marcus.hale@example.com" }]);
-    expect(inv.events.map((e) => e.type)).toEqual(["created", "edited", "finalized"]);
+    expect(inv.events.map((e) => e.type)).toEqual(["created", "edited", "finalized", "payment_recorded"]);
     expect(inv.events[2]).toMatchObject({ actorName: "Sam Reyes" });
     expect(inv.firm).toMatchObject({ name: "Marrow & Lisle LLP", timeIncrementMinutes: 6 });
   });
