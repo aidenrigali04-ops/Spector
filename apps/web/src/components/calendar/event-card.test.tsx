@@ -289,6 +289,26 @@ describe("EventCard, Duplicate", () => {
   });
 });
 
+describe("EventCard, Meeting notes (M7, slice 3)", () => {
+  const notesButton = (dialog: HTMLElement) => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Meeting notes");
+
+  it("opens a meeting's, hearing's, deposition's or consultation's notes, never a deadline's", async () => {
+    const onMeeting = vi.fn();
+    const { card } = await openCard(event(HEARING), { onMeeting });
+    await act(async () => notesButton(card()!)!.click());
+    expect(onMeeting).toHaveBeenCalledWith(HEARING);
+    act(() => root?.unmount());
+    host.remove();
+    const again = await openCard(event(DEADLINE), { onMeeting, today: "2026-12-14" });
+    expect(notesButton(again.card()!)).toBeUndefined();
+  });
+
+  it("offers nothing when the calendar doesn't open meetings", async () => {
+    const { card } = await openCard(event(HEARING));
+    expect(notesButton(card()!)).toBeUndefined();
+  });
+});
+
 describe("EventCard, for a deadline", () => {
   const text = (el: Element) => el.textContent!.replace(/\s+/g, " ");
   const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);

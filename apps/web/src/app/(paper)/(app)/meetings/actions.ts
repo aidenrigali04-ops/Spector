@@ -21,7 +21,7 @@ import { tryAsViewer, type DbError } from "@/server/sql";
  * can open; a refusal comes back in the person's words.
  */
 
-export type MeetingResult = { ok: true } | { ok: false; message: string; field?: MeetingInputField };
+export type MeetingResult = { ok: true } | { ok: false; message: string; field?: MeetingInputField; confirmMove?: true };
 
 const ID = z.uuid();
 const FAILED = "Couldn't save the meeting. Try again.";
@@ -55,13 +55,30 @@ export async function createMeeting(raw: unknown): Promise<{ ok: true; id: strin
   return { ok: true, id: data };
 }
 
-/** Changes a meeting's title, time, client and matter. */
-export async function updateMeeting(id: string, raw: unknown): Promise<MeetingResult> {
+/** Asked before a meeting moves to another client or matter (slice 3): its notes shared with the matter go with it. */
+const MOVE_ASK = "Moving the meeting changes who can open it. Confirm the move.";
+
+/**
+ * Changes a meeting's title, time, client and matter. Moving a filed meeting to another client or matter takes a
+ * fresh yes (`moveConfirmed`): the first try answers `confirmMove`, and the database checks the new matter either way.
+ */
+export async function updateMeeting(id: string, raw: unknown, { moveConfirmed = false }: { moveConfirmed?: boolean } = {}): Promise<MeetingResult> {
   if (!ID.safeParse(id).success) return { ok: false, message: NOT_YOURS };
   const parsed = parseMeetingInput(raw);
   if (!parsed.ok) return parsed;
   const v = parsed.value;
   const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const [now] = (
+      await q.query<{ client_id: string | null; matter_id: string | null }>(
+        "select client_id, matter_id from public.meeting_sessions where id = $1 and workspace_id = $2",
+        [id, viewer.firm.id],
+      )
+    ).rows;
+    if (!now) return 0;
+    const filed = now.client_id !== null || now.matter_id !== null;
+    // A matter's client is filled in from the matter, so a move is a change of matter, or of client with none.
+    const moves = v.matterId ? v.matterId !== now.matter_id : now.matter_id !== null || v.clientId !== now.client_id;
+    if (filed && moves && !moveConfirmed) return "ask" as const;
     const r = await q.query(
       `update public.meeting_sessions set title = $3, starts_at = $4, ends_at = $5, time_zone = $6, client_id = $7, matter_id = $8
        where id = $1 and workspace_id = $2`,
@@ -70,9 +87,29 @@ export async function updateMeeting(id: string, raw: unknown): Promise<MeetingRe
     return r.affectedRows ?? 0;
   });
   if (error) return said(error);
+  if (data === "ask") return { ok: false, message: MOVE_ASK, confirmMove: true };
   if (!data) return { ok: false, message: NOT_YOURS };
   refresh();
   return { ok: true };
+}
+
+const NO_EVENT = "That event can't be found, or you can't open it.";
+
+/**
+ * The meeting for one time of a calendar event, found or made (slice 3): the same meeting from the calendar, the
+ * matter and Meetings. Only someone who can open the event gets it. `occurrence` is a repeating event's time, its key.
+ */
+export async function openMeetingForEvent(eventId: string, occurrence: unknown): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+  if (!ID.safeParse(eventId).success) return { ok: false, message: NO_EVENT };
+  const at = typeof occurrence === "string" && occurrence.length <= 40 ? occurrence : null;
+  const { data, error } = await tryAsViewer(async (q) => (await q.query<{ id: string }>("select public.meeting_for_event($1, $2) as id", [eventId, at])).rows[0]!.id);
+  if (error) {
+    if (error.code === "P0002") return { ok: false, message: NO_EVENT };
+    if (error.code === "23514") return { ok: false, message: error.message };
+    console.error("[spector] Couldn't open an event's meeting", error);
+    return { ok: false, message: "Couldn't open the meeting. Try again." };
+  }
+  return { ok: true, id: data };
 }
 
 const STATE = z.enum(["scheduled", "completed", "canceled"]);

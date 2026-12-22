@@ -41,6 +41,7 @@ import {
   type Scope,
 } from "@/app/(paper)/(app)/calendar/actions";
 import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
+import { openMeetingForEvent } from "@/app/(paper)/(app)/meetings/actions";
 import { ProductLogo } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
@@ -654,6 +655,12 @@ function GridFrom({
   };
 
   // Mark done draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
+  /** The event's meeting in Meetings, found or made: the same one however it's opened (M7, slice 3). */
+  const openMeeting = async (event: WeekEvent) => {
+    const result = await openMeetingForEvent(event.id, event.occurrence);
+    if (result.ok) router.push(`/meetings/${result.id}`);
+    else notify(result.message, { tone: "danger" });
+  };
   const markDone = (event: WeekEvent, done: boolean) => {
     startEdit(async () => {
       patchEvent({ id: eventKey(event), done: done ? { at: new Date().toISOString(), by: { id: viewerId, name: "you" } } : null });
@@ -766,6 +773,7 @@ function GridFrom({
         onDone={markDone}
         onConfirm={confirm}
         onRespond={answer}
+        onMeeting={openMeeting}
       />
       {question}
       <QuickCreate

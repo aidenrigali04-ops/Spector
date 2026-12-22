@@ -1,12 +1,13 @@
 "use client";
 
 import { meetingFields, meetingView, type MeetingState } from "@spector/core/meetings";
-import { eventWhen, exactTime } from "@spector/core";
+import { eventWhen, exactTime, zonedParts } from "@spector/core";
 import { ArrowLeft, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { setMeetingState, updateMeeting } from "@/app/(paper)/(app)/meetings/actions";
-import { Badge, Button, Callout } from "@/components/ui";
+import { cardHref } from "@/components/calendar/occurrence";
+import { Badge, Button, Callout, Dialog } from "@/components/ui";
 import type { MeetingDetail } from "@/server/meetings/queries";
 import { MeetingForm } from "./meeting-form";
 import { NotesEditor } from "./notes-editor";
@@ -29,6 +30,13 @@ export function MeetingPage({
   members: { id: string; name: string }[];
 }) {
   const [editing, setEditing] = useState(false);
+  // A move to another client or matter waits on this question's answer (slice 3).
+  const [asking, setAsking] = useState<((yes: boolean) => void) | null>(null);
+  const confirmMove = () => new Promise<boolean>((resolve) => setAsking(() => resolve));
+  const answer = (yes: boolean) => {
+    asking?.(yes);
+    setAsking(null);
+  };
   const view = meetingView(m, new Date(now));
   const mine = m.notes.find((n) => n.author.id === viewerId) ?? null;
   const shared = m.notes.filter((n) => n.author.id !== viewerId);
@@ -55,7 +63,11 @@ export function MeetingPage({
               }}
               onCancel={() => setEditing(false)}
               onSave={async (input) => {
-                const r = await updateMeeting(m.id, input);
+                let r = await updateMeeting(m.id, input);
+                if (!r.ok && r.confirmMove) {
+                  if (!(await confirmMove())) return { ok: false, field: "link", message: "Not moved. Confirm the move, or choose where it was filed." };
+                  r = await updateMeeting(m.id, input, { moveConfirmed: true });
+                }
                 if (r.ok) setEditing(false);
                 return r;
               }}
@@ -93,11 +105,46 @@ export function MeetingPage({
               </dd>
               <dt className="text-muted">Organizer</dt>
               <dd className="text-ink">{m.organizer.name}</dd>
+              {m.event ? (
+                <>
+                  <dt className="text-muted">Calendar</dt>
+                  <dd>
+                    <Link
+                      className="text-cta-ink hover:underline"
+                      prefetch={false}
+                      href={cardHref(
+                        { id: m.event.id, seriesId: m.event.occurrence ? m.event.id : null, occurrence: m.event.occurrence },
+                        zonedParts(new Date(m.startsAt), m.timeZone).date,
+                        { home: "week" },
+                      )}
+                    >
+                      Open the event
+                    </Link>
+                  </dd>
+                </>
+              ) : null}
             </dl>
           </header>
         )}
 
         <StateBar meeting={m} view={view} />
+
+        <Dialog
+          open={asking !== null}
+          onOpenChange={(open) => (open ? null : answer(false))}
+          title="Move this meeting?"
+          description="Its notes shared with the matter go with it. People who can't open the new client or matter lose this meeting; people who can, gain it."
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => answer(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" onClick={() => answer(true)}>
+                Move meeting
+              </Button>
+            </>
+          }
+        />
 
         <PeopleSection
           meetingId={m.id}
