@@ -1503,4 +1503,4 @@ Practice-neutral: nothing here assumes injury, litigation or any other practice.
 - **Left for later:** a Promises and Updates card on the client record, for client-wide ones made from a matter. They count toward each of the client's matters' last contact now.
 - **Tests (jsdom):** the cards, the status menu shows only the allowed moves, Mark as hides for a client-wide note.
 - **Browser test:** `e2e/local-follow-through.spec.ts` on local mode's seeded firm: a waiting item in two parts, one received and accepted (Partly satisfied, counted in the pane), and a client update confirmed delivered that becomes the last verified client contact. The same story runs in the server test (`server/crm/follow-through.test.ts`).
-- **Migration** renamed `20261224005410_follow_through.sql` when it was rebased on main (Dec 22). Its `public.timeline` is now built on M7's (`20261224005070_meeting_events.sql`), so meetings stay on the timeline.
+- **Migration** renamed `20261224005510_follow_through.sql` when it was rebased on main (Dec 22). Its `public.timeline` is now built on M7's (`20261224005070_meeting_events.sql`), so meetings stay on the timeline.
