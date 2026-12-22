@@ -258,6 +258,7 @@ function DocBody({
     PastePlain.configure({
       platform: detectPlatform(),
       refused: () => ui.clipboardRefused("paste_plain", "keys"),
+      textOnly: () => ui.phone(),
     }),
     // Misspellings underlined while Show spelling suggestions is on (extensions/spelling.ts).
     Spelling.configure({ host: () => ui.spelling() }),
