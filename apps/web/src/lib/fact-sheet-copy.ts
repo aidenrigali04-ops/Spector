@@ -41,7 +41,8 @@ export const FACT_CAUSE_WORDS = {
 export const FACT_REASON_REQUIRED = "Say why, in a few words.";
 export const FACT_REASON_TOO_LONG = "Use 300 characters or fewer.";
 export const FACT_CONFLICT_COPY =
-  "Someone else changed this fact while you had it open, so nothing was saved. It now shows their version. Make your change again if it still applies.";
+  "Someone else changed this fact while you had it open, so nothing was saved. Cancel to see their version, then make your change again if it still applies.";
+export const FACT_UNCHANGED_COPY = "Nothing was saved: that is what the fact already says.";
 export const FACT_NEEDS_ATTORNEY_COPY = "Only an attorney, an admin or the owner can mark a fact verified.";
 export const FACT_NEEDS_SOURCE_COPY =
   "Only a fact that came with its source can be marked verified. This one was typed in or copied from a chat answer. To verify it, add it again from the document it comes from.";

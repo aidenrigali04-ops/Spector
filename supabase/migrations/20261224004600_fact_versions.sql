@@ -232,8 +232,8 @@ $$;
 revoke all on function private.lock_fact(uuid) from public, anon;
 grant execute on function private.lock_fact(uuid) to authenticated, service_role;
 
--- Corrects a fact's kind, label or value. A changed value drops the source that backed the old one, and a
--- 'verified' fact goes back to 'unresolved': the verification was of the old value.
+-- Corrects a fact's kind, label or value. A changed value drops the source that backed the old one, and any
+-- correction sends a 'verified' fact back to 'unresolved': the attorney verified it as it read then.
 -- Returns 'saved', 'conflict', 'invalid' or 'not_found'.
 create or replace function public.fact_correct(
   p_fact uuid,
@@ -266,7 +266,7 @@ begin
   end if;
   perform set_config('spector.fact_change', f.id::text, true);
   perform private.append_fact_version(f, p_kind, p_label, p_value,
-    case when p_value <> f.value and f.classification = 'verified' then 'unresolved' else f.classification end,
+    case when f.classification = 'verified' then 'unresolved' else f.classification end,
     'corrected', why, false);
   return 'saved';
 end;
@@ -439,6 +439,9 @@ begin
   end if;
 end;
 $$;
+
+-- The backfill's pointers are checked now: a table with a deferred check still waiting can't be altered.
+set constraints public.matter_facts_current_version_fkey immediate;
 
 -- From here on every fact has a version.
 alter table public.matter_facts alter column current_version_id set not null;

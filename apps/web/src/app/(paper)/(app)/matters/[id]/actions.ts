@@ -32,6 +32,7 @@ import {
   FACT_NOT_FOUND_COPY,
   FACT_REASON_REQUIRED,
   FACT_REASON_TOO_LONG,
+  FACT_UNCHANGED_COPY,
   FACT_VALUE_REQUIRED,
   FACT_VALUE_TOO_LONG,
   fromLabel,
@@ -110,6 +111,8 @@ export async function addFactAction(_prev: FormState, data: FormData): Promise<F
 /** What a refused change says. A conflict saved nothing: the page is refreshed so the member sees the newer version. */
 const REFUSED: Partial<Record<FactVersionResult, string>> = {
   conflict: FACT_CONFLICT_COPY,
+  // The fields were checked before the database was asked, so what it refuses here is a change that changes nothing.
+  invalid: FACT_UNCHANGED_COPY,
   needs_attorney: FACT_NEEDS_ATTORNEY_COPY,
   needs_source: FACT_NEEDS_SOURCE_COPY,
 };

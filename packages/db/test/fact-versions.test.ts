@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { addFact, classifyFact, correctFact, listFacts, listFactVersions, SEED, setFactRetired, type Actor, type FactRow, type SpectorDb } from "../src";
-import { createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
+import { createTestDb, createTestDbBefore, ON_REAL_POSTGRES, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * Track D, slice 4: a fact is a line of versions. A correction appends one and keeps every earlier one; of two
@@ -119,11 +119,45 @@ describe("what kind of statement a fact is", () => {
     const f = await fact(contract, "ER note");
     expect(await correctFact(db, priyaM, f.id, { expectedVersion: f.versionId, kind: f.kind, label: f.label, value: "Cervical strain", reason: "Misread" })).toBe("saved");
     expect(await fact(contract, "ER note")).toMatchObject({ value: "Cervical strain", classification: "unresolved", sourceQuote: null });
-    // Relabelling alone keeps both.
+    // Relabelling a fact that isn't verified keeps its basis and its source.
     const g = await fact(contract, "From a chat");
     expect(await correctFact(db, danaM, g.id, { expectedVersion: g.versionId, kind: g.kind, label: "Timeliness", value: g.value, reason: "Clearer label" })).toBe("saved");
     expect(await fact(contract, "Timeliness")).toMatchObject({ classification: "attorney_interpretation", source: { kind: "chat" } });
   });
+});
+
+describe("a verified fact whose name or type is corrected", () => {
+  it("is unresolved again: the attorney verified it as it read then", async () => {
+    expect(await addFact(db, samM, contract, { kind: "party", label: "Plaintiff", value: "Acme Corp.", sourceQuote: "Acme Corp., plaintiff" })).toBe("ok");
+    const f = await fact(contract, "Plaintiff");
+    expect(await classifyFact(db, samM, f.id, { expectedVersion: f.versionId, classification: "verified", reason: "Read from the caption" })).toBe("saved");
+    const v = await fact(contract, "Plaintiff");
+    expect(await correctFact(db, priyaM, v.id, { expectedVersion: v.versionId, kind: v.kind, label: "Defendant", value: v.value, reason: "Wrong side" })).toBe("saved");
+    expect(await fact(contract, "Defendant")).toMatchObject({ classification: "unresolved", value: "Acme Corp.", sourceQuote: "Acme Corp., plaintiff" });
+  });
+});
+
+describe.skipIf(ON_REAL_POSTGRES)("the migration on a database that already has facts", () => {
+  it("applies, and gives each fact one baseline version", async () => {
+    const { db: old, applyRest } = await createTestDbBefore("20261224004600_fact_versions.sql");
+    await seedTestFirm(old);
+    await old.query("alter table public.matter_facts disable trigger user");
+    await old.query(
+      "insert into public.matter_facts (matter_id, workspace_id, kind, label, value, approved_by) values ($1, $3, 'court', 'Court', 'N.D. Cal.', $2), ($1, $3, 'party', 'Buyer', 'Acme', $2)",
+      [ridgeway, dana, SEED.firmId],
+    );
+    await old.query("alter table public.matter_facts enable trigger user");
+    await applyRest();
+    const rows = await old.query<{ label: string; cause: string; actor: string | null; classification: string }>(
+      `select f.label, v.cause, v.actor_id::text as actor, f.classification
+       from public.matter_facts f join public.fact_versions v on v.id = f.current_version_id order by f.label`,
+    );
+    expect(rows.rows).toEqual([
+      { label: "Buyer", cause: "baseline", actor: null, classification: "unresolved" },
+      { label: "Court", cause: "baseline", actor: null, classification: "unresolved" },
+    ]);
+    await old.close();
+  }, 180_000);
 });
 
 describe("retiring a fact", () => {
@@ -142,7 +176,7 @@ describe("retiring a fact", () => {
 
   it("leaves an audit line for a decision, a retirement and a return, with the fact's label only", async () => {
     const rows = await pg.query<{ action: string }>("select action from public.audit_events where matter_id = $1 and action like 'fact.%' order by id", [contract]);
-    expect(rows.rows.map((r) => r.action)).toEqual(["fact.classified", "fact.classified", "fact.retired", "fact.restored"]);
+    expect(rows.rows.map((r) => r.action)).toEqual(["fact.classified", "fact.classified", "fact.classified", "fact.retired", "fact.restored"]);
   });
 });
 

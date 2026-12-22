@@ -80,7 +80,7 @@ const {
   retireFactAction,
 } = await import("@/app/(paper)/(app)/matters/[id]/actions");
 const { readChatStream } = await import("./chat-stream-client");
-const { FACT_CONFLICT_COPY, FACT_LABEL_REQUIRED, FACT_NEEDS_SOURCE_COPY, FACT_NOT_FOUND_COPY, FACT_REASON_REQUIRED, SELECTION_TOO_LONG } =
+const { FACT_CONFLICT_COPY, FACT_LABEL_REQUIRED, FACT_NEEDS_SOURCE_COPY, FACT_NOT_FOUND_COPY, FACT_REASON_REQUIRED, FACT_UNCHANGED_COPY, SELECTION_TOO_LONG } =
   await import("./fact-sheet-copy");
 const { isGeneralAnswer } = await import("@spector/core");
 
@@ -215,6 +215,10 @@ describe("the fact sheet's actions", () => {
       await correctFactAction(undefined, form({ ...change(court), kind: "court", label: "Court", value: "D.N.J." })),
     ).toEqual({ error: FACT_CONFLICT_COPY });
     const edited = (await listFacts(db, sam, dispute)).find((f) => f.id === court.id)!;
+    // Saving what the fact already says is said as that, not as "not found".
+    expect(
+      await correctFactAction(undefined, form({ ...change(edited), kind: "court", label: "Court", value: "E.D.N.Y." })),
+    ).toEqual({ error: FACT_UNCHANGED_COPY });
     // Typed in, with no source: it can be labelled, but never verified.
     expect(await classifyFactAction(undefined, form({ ...change(edited), classification: "verified" }))).toEqual({ error: FACT_NEEDS_SOURCE_COPY });
     expect(await classifyFactAction(undefined, form({ ...change(edited), classification: "client_reported" }))).toBeUndefined();

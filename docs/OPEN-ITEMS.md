@@ -715,3 +715,5 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - An answer that read a version shows Needs review after any later change, even one that left the value alone (a new basis, or retire then restore).
 - The Defense Report's dates are UTC days; the fact sheet's history uses the firm's time zone.
 - The fact sheet's history loads every version of every fact on the matter with the page; there is no paging.
+- A client release package can't be offered a retired fact any more, but the database's check on a package's facts still only asks that the fact exists.
+- The Defense Report reads a matter's facts and their versions in two steps. A change landing between them shows that fact as "nothing shows which version" until the report is opened again.

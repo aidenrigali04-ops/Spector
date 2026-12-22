@@ -3,6 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  FACT_CONFLICT_COPY,
   FACT_FAILED_COPY,
   FACT_LABEL_HELP,
   FACT_NEEDS_SOURCE_COPY,
@@ -197,6 +198,25 @@ describe("the fact sheet", () => {
       retired: "true",
       reason: "Wrong court",
     });
+  });
+
+  it("after a conflict the open form still names the version it was opened on, so saving again can't overwrite the other change", async () => {
+    correctFactAction.mockResolvedValue({ error: FACT_CONFLICT_COPY });
+    mount(<FactSheet matterId={MATTER} facts={[COURT]} />);
+    act(() => button("Edit", document.querySelector("ul > li")!)!.click());
+    const form = () => document.querySelector<HTMLFormElement>('form[aria-label="Edit Court"]')!;
+    type(labelled("Reason for the change", form()), "Transferred");
+    await submit(form());
+    // The page refreshes with the other person's version.
+    act(() => root!.render(<FactSheet matterId={MATTER} facts={[{ ...COURT, value: "D.N.J.", versionId: "v-2" }]} />));
+    await submit(form());
+    expect(correctFactAction.mock.calls.map((c) => (c[1] as FormData).get("expectedVersion"))).toEqual(["v-1", "v-1"]);
+    expect(form().querySelector('[role="alert"]') ?? document.querySelector('ul > li [role="alert"]')).not.toBeNull();
+    // Cancel, and the row shows their version; opening it again starts from there.
+    act(() => button("Cancel", document.querySelector("ul > li")!)!.click());
+    expect(document.querySelector("ul > li")!.textContent).toContain("D.N.J.");
+    act(() => button("Edit", document.querySelector("ul > li")!)!.click());
+    expect(form().querySelector<HTMLInputElement>('input[name="expectedVersion"]')!.value).toBe("v-2");
   });
 
   it("Change basis offers the four labels with what each means, and shows why a fact can't be verified", async () => {

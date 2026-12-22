@@ -134,12 +134,13 @@
 
 **Calls made:**
 - On screen the kind of statement is called "Basis", because "Label" is already the fact's name.
-- Only an owner, admin or attorney can mark a fact verified, and only a fact that came with a source that isn't a chat answer. A typed-in note can be given any other basis. Correcting a verified fact's value makes it unresolved again.
+- Only an owner, admin or attorney can mark a fact verified, and only a fact that came with a source that isn't a chat answer. A typed-in note can be given any other basis. Any correction of a verified fact (value, name or type) makes it unresolved again.
 - A new fact is never verified. A fact added from a proposal or a selection starts unresolved.
 - Facts from before this slice got one baseline version with no person named, and are unresolved. An older answer's reference (no version named) still uses the time rule from Slice 1.
 - An answer that read an older version shows that version's value and who recorded it. Any later change (a correction, a new basis, retire or restore) makes it Needs review.
 - A retired fact is off the fact sheet and out of chat, and stays readable to answers that used it. Nothing deletes a fact.
 - The activity line for a change never holds the reason; the fact's history does.
+- An open form keeps the version it was opened on. After a conflict, saving again conflicts again until the member closes the form and sees the other change.
 
 ## Slice 5: Every page accounted for
 

@@ -159,12 +159,15 @@ function ChangeFields({
   state: FormState;
   idPrefix: string;
 }) {
+  // The version the form was opened on, not the newest: after a conflict the page shows someone else's version, and
+  // saving again must conflict again until the member has closed the form and seen it.
+  const [opened] = useState(fact.versionId);
   const error = state?.field === "reason" ? state.error : undefined;
   return (
     <div className="flex flex-col gap-2">
       <input type="hidden" name="factId" value={fact.id} />
       <input type="hidden" name="matterId" value={matterId} />
-      <input type="hidden" name="expectedVersion" value={fact.versionId} />
+      <input type="hidden" name="expectedVersion" value={opened} />
       <label htmlFor={`${idPrefix}-reason`} className={LABEL}>
         {FACT_REASON_FIELD}
       </label>
