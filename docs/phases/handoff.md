@@ -61,7 +61,7 @@ Last brought up to date on Dec 22, after #169 merged, when the newest migration 
 
 - ✅ Slices 1 to 5: index, record, matters and pipelines, views and bulk work, import
 - ✅ Slice 7: notifications, shortcuts, phone layout, merge and data quality, and its last checks: by hand, every acceptance flow by keyboard, and the wall (#127)
-- 🌿 Slice 8: follow-through (`clients/slice8-follow-through`, 3 commits)
+- 🔄 Slice 8: status and follow-through (#181, migration `20261224005510_follow_through.sql`): the status pane, the waiting list, promises, client updates and marked notes. F1 waits on it.
 - ✅ O1: approval before anything leaves the firm (#123)
 - ✅ O2: temporary coverage (#119)
 - 🌿 O3: offers and client instructions (`o/slice3-offers`, work in progress)

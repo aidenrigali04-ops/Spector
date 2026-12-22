@@ -6,6 +6,7 @@ import { MatterRecordView } from "@/components/crm/matter-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { eventsForRecord, type RecordEvents } from "@/server/calendar/search";
 import { clientFacets } from "@/server/crm/clients";
+import { matterFollowThrough, type MatterFollowThrough } from "@/server/crm/follow-through";
 import { getMatterRecord, type MatterRecord } from "@/server/crm/matter-record";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
@@ -46,6 +47,7 @@ async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "
     RecordCustom,
     PracticeAreaId[],
     RecordEvents | null,
+    MatterFollowThrough | null,
   ];
   try {
     loaded = await Promise.all([
@@ -56,13 +58,14 @@ async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "
       recordCustom("matter", id),
       profileAreas(),
       eventsForRecord("matter", id),
+      matterFollowThrough(id),
     ]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a matter's record:", error);
     return <RecordLoadError what="matter" />;
   }
-  const [record, viewer, members, facets, custom, areas, events] = loaded;
+  const [record, viewer, members, facets, custom, areas, events, followThrough] = loaded;
   if (!record) notFound();
   // The practice areas the firm uses, those with a pipeline of their own, and the firm profile's.
   const practices = practiceChoices([...facets.practices, ...record.practiceAreas], areas);
@@ -78,6 +81,8 @@ async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "
         members: members.map((m) => ({ id: m.id, name: m.name })),
         viewerId: viewer.id,
       }}
+      followThrough={followThrough}
+      viewer={{ id: viewer.id, canReview: viewer.role === "owner" || viewer.role === "admin" || viewer.role === "attorney" }}
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
       events={events}

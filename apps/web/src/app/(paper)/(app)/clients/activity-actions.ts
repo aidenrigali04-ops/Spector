@@ -30,6 +30,11 @@ export interface ActivityInput {
   direction?: "inbound" | "outbound";
   outcome?: CallOutcome | null;
   durationMinutes?: number | null;
+  /**
+   * An offer, a medical detail or strategy (Slice 8): it must be about a matter, stays on that matter's
+   * timeline only, and keeps its mark. Left out, an edit keeps it.
+   */
+  marked?: "offer" | "medical" | "strategy" | null;
 }
 
 export type ActivityField = "body" | "title" | "occurredAt" | "durationMinutes";
@@ -49,6 +54,7 @@ const Input = z.object({
   direction: z.enum(["inbound", "outbound"]).optional(),
   outcome: z.enum(["connected", "left_voicemail", "no_answer", "busy", "wrong_number"]).nullable().optional(),
   durationMinutes: z.number().int("Enter whole minutes.").min(0, "Enter minutes from 0 to 1440.").max(1440, "Enter minutes from 0 to 1440.").nullable().optional(),
+  marked: z.enum(["offer", "medical", "strategy"]).nullable().optional(),
 });
 
 const FIELDS = new Set<string>(["body", "title", "occurredAt", "durationMinutes"]);
@@ -96,6 +102,9 @@ function written(v: z.output<typeof Input>) {
 function refusal(error: { code?: string; message?: string }, kind: ActivityKind): string {
   if (error.code === "23503") return "A matter, person or colleague on this was removed. Check it and try again.";
   if (error.code === "42501") return `Only the colleague who logged this ${NOUN[kind]} can change it.`;
+  // A marked note's own rules (it's about a matter, stays there and keeps its mark), in the database's words.
+  if (error.code === "23514" && error.message?.startsWith("A marked note")) return error.message;
+  if (error.code === "23514" && error.message?.includes("activities_marked_on_matter")) return "A note marked offer, medical or strategy is about a matter. Choose one.";
   console.error("[spector] Could not save an activity", error);
   return FAILED[kind];
 }
@@ -110,8 +119,8 @@ export async function logActivity(input: ActivityInput): Promise<ActivityResult>
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     const r = await q.query<{ id: string }>(
       `insert into public.activities
-         (workspace_id, kind, client_id, person_id, matter_id, occurred_at, title, body, direction, outcome, duration_minutes, mentions)
-       values ($1, $2::public.activity_kind, $3, $4, $5, coalesce($6::timestamptz, now()), $7, $8, $9, $10, $11, $12::uuid[])
+         (workspace_id, kind, client_id, person_id, matter_id, occurred_at, title, body, direction, outcome, duration_minutes, mentions, marked)
+       values ($1, $2::public.activity_kind, $3, $4, $5, coalesce($6::timestamptz, now()), $7, $8, $9, $10, $11, $12::uuid[], $13)
        returning id`,
       [
         viewer.firm.id,
@@ -126,6 +135,7 @@ export async function logActivity(input: ActivityInput): Promise<ActivityResult>
         f.outcome,
         f.duration_minutes,
         mentionsIn(f.body, members),
+        v.marked ?? null,
       ],
     );
     return r.rows[0]!.id;
@@ -177,6 +187,7 @@ export async function editActivity(id: string, input: ActivityInput): Promise<Ac
     // What's logged on a matter stays on it.
     if (v.matterId !== undefined && v.target.object !== "matter") set("matter_id", v.matterId);
     if (v.personId !== undefined && v.target.object !== "person") set("person_id", v.personId);
+    if (v.marked !== undefined) set("marked", v.marked);
     const r = await q.query(`update public.activities set ${sets.join(", ")} where id = $1 and deleted_at is null`, params);
     return r.affectedRows ? "saved" : "gone";
   });
