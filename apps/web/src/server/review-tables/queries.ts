@@ -37,6 +37,35 @@ export interface ReviewDocument {
   name: string;
   /** The record was removed from the matter after it was added here. */
   removed: boolean;
+  /** The row's latest decision is to leave it out, with why. */
+  excluded: { reason: string; byName: string; at: string } | null;
+}
+
+/** Where an answer came from: a passage of the row's record, by the Records viewer's page and span. */
+export interface ReviewSource {
+  pageNo: number;
+  start: number;
+  end: number;
+  /** The passage as it read when it was linked. */
+  quote: string;
+  linkedByName: string;
+  linkedAt: string;
+  /** Which reading of the page's text the page is on now (the Records viewer's `r`); null when the page is gone. */
+  revision: number | null;
+  /** The passage no longer reads so: its record was removed, or its page is gone or reads differently now. */
+  stale: boolean;
+}
+
+export type ReviewDecision = "reviewed" | "needs_review";
+
+/** A cell's latest review decision. */
+export interface ReviewState {
+  decision: ReviewDecision;
+  reason: string | null;
+  byName: string;
+  at: string;
+  /** The answer changed after this decision. */
+  outdated: boolean;
 }
 
 export interface ReviewCell {
@@ -45,6 +74,17 @@ export interface ReviewCell {
   answer: string;
   answeredByName: string;
   answeredAt: string;
+  source: ReviewSource | null;
+  review: ReviewState | null;
+  /** A mark of the answer and source as read here: a decision names it, so it is on what the reviewer saw. */
+  seen: string;
+}
+
+/** A page of a row's record, to link a passage from. */
+export interface SourcePage {
+  id: string;
+  pageNo: number;
+  text: string;
 }
 
 export interface ReviewTable {
@@ -76,6 +116,37 @@ export interface MatterChoice {
 
 const MATTER_LABEL = "concat_ws(' · ', nullif(m.number, ''), m.name)";
 const PERSON = (col: string) => `coalesce(nullif((select p.display_name from public.profiles p where p.id = ${col}), ''), 'Former member')`;
+
+/** What a reviewer saw of a cell: its answer and its source as stored. Changes whenever either does. */
+export const SEEN = "md5(concat_ws('|', c.answer, c.source_page_no, c.source_start, c.source_end, c.source_quote))";
+
+/** A cell with its source (and whether it is stale) and its latest review decision. */
+const CELLS = `select c.row_id as "rowId", c.column_id as "columnId", c.answer, ${PERSON("c.answered_by")} as "answeredByName",
+              c.answered_at as "answeredAt",
+              case when c.source_start is not null then json_build_object(
+                'pageNo', c.source_page_no, 'start', c.source_start, 'end', c.source_end, 'quote', c.source_quote,
+                'linkedByName', ${PERSON("c.source_linked_by")}, 'linkedAt', c.source_linked_at, 'revision', p.text_revision,
+                'stale', f.removed_at is not null or p.id is null
+                         or substr(p.text, c.source_start + 1, c.source_end - c.source_start) is distinct from c.source_quote
+              ) end as source,
+              case when d.decision is not null then json_build_object(
+                'decision', d.decision, 'reason', d.reason, 'byName', ${PERSON("d.decided_by")}, 'at', d.decided_at,
+                'outdated', c.answered_at > d.decided_at or coalesce(c.source_changed_at > d.decided_at, false)
+              ) end as review,
+              ${SEEN} as seen
+       from public.review_cells c
+       join public.review_rows r on r.id = c.row_id
+       join public.evidence_files f on f.id = r.file_id
+       left join public.evidence_pages p on p.id = c.source_page_id
+       left join lateral (
+         select x.decision, x.reason, x.decided_by, x.decided_at from public.review_decisions x
+         where x.row_id = c.row_id and x.column_id = c.column_id order by x.decided_at desc, x.id desc limit 1
+       ) d on true`;
+
+/** One cell as it reads now, or null. */
+export async function reviewCellOn(q: Queryable, firmId: string, rowId: string, columnId: string): Promise<ReviewCell | null> {
+  return row<ReviewCell>(q, `${CELLS} where c.row_id = $1 and c.column_id = $2 and c.workspace_id = $3`, [rowId, columnId, firmId]);
+}
 
 /** The firm's tables the member can read, newest first. */
 export function listReviewTablesOn(q: Queryable, firmId: string): Promise<ReviewTableSummary[]> {
@@ -116,16 +187,19 @@ export async function getReviewTableOn(q: Queryable, firmId: string, id: string)
     ),
     rows<ReviewDocument>(
       q,
-      `select r.id, r.file_id as "fileId", f.name, f.removed_at is not null as removed
-       from public.review_rows r join public.evidence_files f on f.id = r.file_id
+      `select r.id, r.file_id as "fileId", f.name, f.removed_at is not null as removed,
+              case when d.decision = 'excluded' then json_build_object(
+                'reason', d.reason, 'byName', ${PERSON("d.decided_by")}, 'at', d.decided_at) end as excluded
+       from public.review_rows r
+       join public.evidence_files f on f.id = r.file_id
+       left join lateral (
+         select x.decision, x.reason, x.decided_by, x.decided_at from public.review_decisions x
+         where x.row_id = r.id and x.column_id is null order by x.decided_at desc, x.id desc limit 1
+       ) d on true
        where r.table_id = $1 order by r.position, r.created_at`,
       [id],
     ),
-    rows<ReviewCell>(
-      q,
-      `select row_id as "rowId", column_id as "columnId", answer, ${PERSON("answered_by")} as "answeredByName",
-              answered_at as "answeredAt"
-       from public.review_cells where table_id = $1`,
+    rows<ReviewCell>(q, `${CELLS} where c.table_id = $1`,
       [id],
     ),
   ]);
@@ -143,6 +217,24 @@ export function addableRecordsOn(q: Queryable, firmId: string, tableId: string):
        and not exists (select 1 from public.review_rows r where r.table_id = t.id and r.file_id = f.id)
      order by f.created_at desc, f.id`,
     [tableId, firmId],
+  );
+}
+
+/** The most pages the source picker loads at once. */
+export const SOURCE_PAGES_MAX = 300;
+
+/** The pages of a row's record that have text, in order (a removed record has none to link). Empty when the row is missing or behind a wall. */
+export function sourcePagesOn(q: Queryable, firmId: string, rowId: string): Promise<SourcePage[]> {
+  return rows<SourcePage>(
+    q,
+    `select p.id, p.page_no as "pageNo", p.text
+     from public.review_rows r
+     join public.evidence_files f on f.id = r.file_id and f.removed_at is null
+     join public.evidence_pages p on p.file_id = r.file_id
+     where r.id = $1 and r.workspace_id = $2 and length(btrim(p.text)) > 0
+     order by p.page_no
+     limit ${SOURCE_PAGES_MAX}`,
+    [rowId, firmId],
   );
 }
 
