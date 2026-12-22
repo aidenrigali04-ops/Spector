@@ -11,6 +11,9 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
  * browser's own key, so the browser pastes; where it doesn't (Safari, which has ⌥⇧⌘V), the text is
  * read from the clipboard instead, and a browser that won't allow that says which keys do
  * (`refused`, as Edit's item does).
+ *
+ * On a phone, where editing is text only (`textOnly`), every paste is this: the clipboard's text, never its
+ * formatting, tables or pictures.
  */
 
 /** The same content with no marks on any of it. */
@@ -29,13 +32,15 @@ export interface PastePlainOptions {
   platform: Platform;
   /** ⌘⇧V, and the browser refused the clipboard to the page. */
   refused: () => void;
+  /** Whether every paste is only the text, now (on a phone). */
+  textOnly: () => boolean;
 }
 
 export const PastePlain = Extension.create<PastePlainOptions>({
   name: "pastePlain",
 
   addOptions() {
-    return { platform: "other", refused: () => {} };
+    return { platform: "other", refused: () => {}, textOnly: () => false };
   },
 
   addProseMirrorPlugins() {
@@ -47,9 +52,14 @@ export const PastePlain = Extension.create<PastePlainOptions>({
         props: {
           transformPasted: (slice, _view, plain) => (plain ? withoutMarks(slice) : slice),
           handleDOMEvents: {
-            paste: () => {
+            paste: (view, event) => {
               waiting = false;
-              return false;
+              if (!this.options.textOnly()) return false;
+              // Before any other paste handling (pictures, HTML): only the text goes in, as ⌘⇧V puts it.
+              event.preventDefault();
+              const text = event.clipboardData?.getData("text/plain");
+              if (text && view.editable) view.pasteText(text);
+              return true;
             },
           },
           handleKeyDown: (view, event) => {

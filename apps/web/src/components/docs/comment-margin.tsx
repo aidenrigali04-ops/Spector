@@ -412,7 +412,13 @@ export function CommentPanel({
           <p className="py-6 text-center text-sm text-muted">
             {showing === "open"
               ? comments.loaded
-                ? "No open comments or suggestions. Select text and choose Insert > Comment to add one."
+                ? (
+                    <>
+                      No open comments or suggestions.{" "}
+                      <span className="max-sm:hidden">Select text and choose Insert &gt; Comment to add one.</span>
+                      <span className="sm:hidden">Select text and press Add comment to add one.</span>
+                    </>
+                  )
                 : "Loading comments…"
               : "No resolved comments."}
           </p>
