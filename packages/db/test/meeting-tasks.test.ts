@@ -115,7 +115,7 @@ describe("a line becomes one task", () => {
       expect(row.source_key).toBe(await one<{ k: string }>("select private.meeting_line_key($1) as k", ["priya to send the supply agreement by monday."], tx).then((r) => r.k));
       // Priya sees it as hers, as with any task.
       await actAs(tx, PRIYA);
-      expect((await tx.query("select 1 from public.tasks where id = $1 and assignee_id = $2", [t, PRIYA])).rowCount).toBe(1);
+      expect((await tx.query("select 1 from public.tasks where id = $1 and assignee_id = $2", [t, PRIYA])).rows).toHaveLength(1);
     });
   });
 
