@@ -12,6 +12,7 @@ import { ConflictHitItem } from "./conflict-hits";
 import { ConflictRechecks, ConflictsHold } from "./conflict-rechecks";
 import { PropertyHistory, propertyDef, useAnnounce, type PropertyChoices } from "./properties";
 import { PARTY_ROLE } from "./record-parts";
+import { AskFromConflicts } from "../access/access-ui";
 
 /*
  * A matter's conflict search, as its review: where it stands, when the search last ran, what it
@@ -153,7 +154,7 @@ export function ConflictsPanel({
         </p>
       ) : null}
       {searched ? (
-        <Results hits={matter.conflictsHits} hidden={matter.conflictsHidden} clearedBySomeoneElse={!walled} />
+        <Results matterId={matter.id} hits={matter.conflictsHits} hidden={matter.conflictsHidden} clearedBySomeoneElse={!walled} />
       ) : (
         <p className="text-xs text-muted">Searches the client&apos;s name and each party&apos;s across the firm&apos;s records.</p>
       )}
@@ -192,7 +193,17 @@ export function ConflictsPanel({
  * `hidden`: how many more the search found that this reader can't read. They count, so the number
  * matches the board's; `clearedBySomeoneElse` says who clears when that keeps this reader from it.
  */
-function Results({ hits, hidden, clearedBySomeoneElse }: { hits: MatterConflictHit[]; hidden: number; clearedBySomeoneElse: boolean }) {
+function Results({
+  matterId,
+  hits,
+  hidden,
+  clearedBySomeoneElse,
+}: {
+  matterId: string;
+  hits: MatterConflictHit[];
+  hidden: number;
+  clearedBySomeoneElse: boolean;
+}) {
   const total = hits.length + hidden;
   if (!total) {
     return (
@@ -230,7 +241,8 @@ function Results({ hits, hidden, clearedBySomeoneElse }: { hits: MatterConflictH
         <p className="flex items-start gap-1.5 text-xs text-muted">
           <Lock aria-hidden className="mt-px size-3.5 shrink-0" />
           {hits.length ? `${hidden} more ${hidden === 1 ? "is" : "are"}` : hidden === 1 ? "It's" : "They're"} on records behind a wall you&apos;re not on.
-          {clearedBySomeoneElse ? " Someone who can see them searches again and clears conflicts." : null}
+          {clearedBySomeoneElse ? " Someone who can see them searches again and clears conflicts." : null}{" "}
+          <AskFromConflicts matterId={matterId} />
         </p>
       ) : null}
     </div>

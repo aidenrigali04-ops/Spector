@@ -343,11 +343,23 @@ function BackToMatters() {
 }
 
 /** A record that isn't there for this reader: each reason reads the same, so it never confirms one exists. */
-export function RecordNotFound({ title, back = "clients", children }: { title: string; back?: "clients" | "matters"; children: React.ReactNode }) {
+export function RecordNotFound({
+  title,
+  back = "clients",
+  action,
+  children,
+}: {
+  title: string;
+  back?: "clients" | "matters";
+  /** Something to do about it, such as asking for access. */
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
       <h1 className="text-lg font-semibold text-ink">{title}</h1>
       <p className="mt-1.5 max-w-sm text-sm text-muted">{children}</p>
+      {action ? <div className="mt-5 flex w-full justify-center">{action}</div> : null}
       <div className="mt-5">{back === "clients" ? <BackToClients /> : <BackToMatters />}</div>
     </div>
   );
