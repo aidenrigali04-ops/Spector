@@ -173,7 +173,7 @@ function NewSetForm({ matterId, act, onClose }: { matterId: string; act: Act; on
         ]}
       />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Title">{(ids) => <Input {...ids} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} required />}</Field>
+        <Field label="Title">{(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} required />}</Field>
         <Field label="Kind">
           {({ id }) => (
             <Select
@@ -185,13 +185,13 @@ function NewSetForm({ matterId, act, onClose }: { matterId: string; act: Act; on
           )}
         </Field>
         <Field label={direction === "received" ? "Served by" : "Served on"} optional>
-          {(ids) => <Input {...ids} value={party} maxLength={200} onChange={(e) => setParty(e.target.value)} />}
+          {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={party} maxLength={200} onChange={(e) => setParty(e.target.value)} />}
         </Field>
         <Field label="Served" optional>
-          {(ids) => <Input {...ids} type="date" value={served} onChange={(e) => setServed(e.target.value)} />}
+          {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} type="date" value={served} onChange={(e) => setServed(e.target.value)} />}
         </Field>
         <Field label="Responses due" optional>
-          {(ids) => <Input {...ids} type="date" value={due} onChange={(e) => setDue(e.target.value)} />}
+          {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} type="date" value={due} onChange={(e) => setDue(e.target.value)} />}
         </Field>
       </div>
       <div className="flex gap-2">
@@ -494,10 +494,10 @@ function ItemForm({ setId, parentId, number, act, onClose }: { setId: string; pa
       }
     >
       {parentId ? null : (
-        <Field label="Number">{(ids) => <Input {...ids} type="number" min={1} max={9999} value={n} onChange={(e) => setN(e.target.value)} className="w-24" />}</Field>
+        <Field label="Number">{(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} type="number" min={1} max={9999} value={n} onChange={(e) => setN(e.target.value)} className="w-24" />}</Field>
       )}
       <Field label={parentId ? "Subpart text" : "Request text"}>
-        {(ids) => <Textarea {...ids} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} required />}
+        {(ids) => <Textarea id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} required />}
       </Field>
       <Actions busy={busy} label={parentId ? "Save subpart" : "Save request"} disabled={!body.trim()} onClose={onClose} />
     </form>
@@ -515,10 +515,10 @@ function ResponseForm({ itemId, replacing, act, onClose }: { itemId: string; rep
       onSubmit={(e) => submit(e, () => act(() => recordResponse(itemId, { body, servedOn: served }), replacing ? `Version ${replacing + 1} recorded; version ${replacing} is kept.` : "Response recorded."))}
     >
       <Field label="Response" hint={replacing ? `Version ${replacing} stays on the record.` : undefined}>
-        {(ids) => <Textarea {...ids} value={body} maxLength={50000} onChange={(e) => setBody(e.target.value)} required />}
+        {(ids) => <Textarea id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={body} maxLength={50000} onChange={(e) => setBody(e.target.value)} required />}
       </Field>
       <Field label="Served" optional>
-        {(ids) => <Input {...ids} type="date" value={served} onChange={(e) => setServed(e.target.value)} className="w-44" />}
+        {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} type="date" value={served} onChange={(e) => setServed(e.target.value)} className="w-44" />}
       </Field>
       <Actions busy={busy} label="Save response" disabled={!body.trim()} onClose={onClose} />
     </form>
@@ -531,7 +531,7 @@ function ObjectionForm({ itemId, act, onClose }: { itemId: string; act: Act; onC
   const { busy, submit } = useSubmit(onClose);
   return (
     <form aria-label="Objection" className="flex flex-col gap-2" onSubmit={(e) => submit(e, () => act(() => raiseObjection(itemId, { ground, substantive }), "Objection recorded."))}>
-      <Field label="Ground">{(ids) => <Input {...ids} value={ground} maxLength={2000} onChange={(e) => setGround(e.target.value)} required />}</Field>
+      <Field label="Ground">{(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={ground} maxLength={2000} onChange={(e) => setGround(e.target.value)} required />}</Field>
       <label className="flex items-center gap-2 text-ink-2">
         <Checkbox checked={substantive} onCheckedChange={(v) => setSubstantive(v === true)} />
         Substantive (privilege, relevance, burden): an attorney resolves it
@@ -576,9 +576,9 @@ function ExtendForm({ setId, itemId, act, onClose }: { setId: string; itemId: st
   const { busy, submit } = useSubmit(onClose);
   return (
     <form aria-label="Extension" className="flex flex-wrap items-end gap-2" onSubmit={(e) => submit(e, () => act(() => extendDeadline(setId, { itemId, dueOn: due, reason }), "Deadline extended."))}>
-      <Field label="New deadline">{(ids) => <Input {...ids} type="date" value={due} onChange={(e) => setDue(e.target.value)} required className="w-44" />}</Field>
+      <Field label="New deadline">{(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} type="date" value={due} onChange={(e) => setDue(e.target.value)} required className="w-44" />}</Field>
       <Field label="Why" className="min-w-56 flex-1">
-        {(ids) => <Input {...ids} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} placeholder="Stipulated by letter" required />}
+        {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} placeholder="Stipulated by letter" required />}
       </Field>
       <Actions busy={busy} label="Save extension" disabled={!due || !reason.trim()} onClose={onClose} />
     </form>
@@ -595,7 +595,7 @@ function LinkForm({ itemId, records, act, onClose }: { itemId: string; records: 
         {({ id }) => <Select id={id} value={file} onValueChange={setFile} options={records.map((r) => ({ value: r.id, label: r.name }))} />}
       </Field>
       <Field label="Bates range" optional>
-        {(ids) => <Input {...ids} value={bates} maxLength={100} onChange={(e) => setBates(e.target.value)} placeholder="ABC000001–ABC000240" />}
+        {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={bates} maxLength={100} onChange={(e) => setBates(e.target.value)} placeholder="ABC000001–ABC000240" />}
       </Field>
       <Actions busy={busy} label="Link" disabled={!file} onClose={onClose} />
     </form>

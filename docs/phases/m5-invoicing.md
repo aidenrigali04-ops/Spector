@@ -376,6 +376,32 @@ The lawyer's read, and what it changed: a new time line now starts as the work o
 
 The independent review found five defects, all fixed: numbers past 9999 were cut short; finalize issued whatever was stored, not what was reviewed; a save dropped a departed timekeeper from their lines; leaving the editor by a sidebar link within 0.8 s lost the last edit; a storage read error could lead to a stored PDF being drawn again.
 
+## Slice 2: time, expenses and rates
+
+Split in two PRs, as Calendar's Slice 5 was: **2a** (this one) is the work itself and getting it onto invoices; **2b** is pre-bill review (write down, no charge, move, split, reprice) and the approval request.
+
+### Calls made for Slice 2a
+
+- **A line remembers the work it bills.** `invoice_lines` gains `time_entry_id` and `expense_id`. Whether work is unbilled, on a draft or billed is worked out from its line's invoice, never stored: removing the line or voiding the invoice frees the work again, with nothing to keep in step. One piece of work is on at most one invoice that isn't void.
+- **Billed work is locked.** An entry or expense on a finalized invoice (open, paid or uncollectible) can't be changed or deleted. On a draft, it can't be changed either: remove it from the draft first. The line's own hours and rate can still be edited on the draft; the entry keeps what was worked (that gap is realization, Slice 5).
+- **Rates.** A timekeeper's default rate, with client and matter overrides, each from a date. An entry takes the rate in force on its date when it is made (matter, then client, then default), and keeps it. Admins and the owner set rates; billing staff and attorneys read them.
+- **Who writes time.** Everyone who works on matters (owner, admin, attorney, paralegal, billing) records their own time on matters they can open. Admins and the owner can record and edit anyone's. Staff can't. A paralegal sees only their own time and no money but their own entries' amounts.
+- **The timer** is one per person, kept in the database, so it survives a reload and shows in every tab. Stopping it makes an entry for the minutes run (at least one). Switching matters stops the running timer (saving its entry) and starts a new one.
+- **Quick entry** (`parseQuickEntry` in core) reads "1.5 contract draft reply to motion" or "1h30m …" or "90m …" as the time, then the matter (the words that best match a matter's number, name or client), then the narrative.
+- **Expense types** are a fixed list in core for now (filing fee, court reporter, courier, copies, travel, expert, other). The firm's own list is Slice 5's settings page.
+- **UTBMS codes** wait for 2b; the columns exist on lines.
+- **The seed** adds unbilled work only (entries and expenses on the open matters, and a running timer for nobody). The entries behind already-finalized seeded lines aren't added: finalized lines don't change, for any role.
+- **Ported from the parallel Slice 1 build:** the QuickBooks money bar on the list (overdue, not due yet, paid in the last 30 days) and Create invoice on the matter record.
+
+### Slice 2a tasks
+
+- [x] **Core:** `parseDuration`, `parseQuickEntry`, `EXPENSE_TYPES`, `formatElapsed`, `timerMinutes` (the week reuses calendar's `weekDays`). 28 tests.
+- [x] **Database** (`20261224005450_time_entries.sql`): `billing_rates`, `time_entries`, `expenses`, `timers`; lines' `time_entry_id`/`expense_id`; `write_invoice_lines` keeps them; `private.rate_for`; functions `billing_set_rate`, `billing_delete_rate`, `time_entry_save`, `time_entry_delete`, `expense_save`, `expense_delete`, `timer_start`, `timer_pause`, `timer_resume`, `timer_stop`, `timer_discard`; the view `work_items` (each entry and expense with its billing state); `receipts` bucket. RLS on every table; tests in `packages/db/test/time-entries.test.ts` first.
+- [x] **Seed:** rates for the local firm's people, unbilled entries and expenses (`seed-time.ts`, 4 tests).
+- [x] **Web:** Time (week grid and list, quick entry, entry sheet), Expenses (list, sheet with receipt), Rates; the timer in the top bar; "Add unbilled work" on the draft; the money bar; Create invoice on the matter record; paralegals open on Time.
+- [x] **E2E:** `local-invoices-time.spec.ts` on port 3700 (6 tests); `local-invoices.spec.ts` updated: Priya's Invoices opens on Time, and the list test waits for a tab before searching.
+- [x] Hand-off and OPEN-ITEMS.
+
 ## Slices 2 to 7, outlined
 
 **2. Time, expenses and rates.** Rates: a timekeeper's default with client and matter overrides from a date, on a Rates page under billing settings. The timer sits in the top bar (a few lines in the shell): start, pause and stop, switch matters, one running timer per person, and the elapsed time in the tab's title. The Time tab has a week grid and a list, both by matter. Quick entry, "1.5 smith v jones draft reply to motion", is parsed in core by `parseQuickEntry` into hours, matter and narrative. Each entry has a billable kind (billable, no charge, non-billable), UTBMS task and activity codes on litigation matters, and a status: submitted, then approved by the matter's attorney. The Expenses tab takes receipts by drag or paste into the `receipts` bucket, with expense types. A matter's unbilled work (`matter_wip`) shows on the draft as "+ Add unbilled work (6)"; added entries become linked lines, are billed and locked when the invoice is finalized, and are released if the line is removed or the invoice voided. Pre-bill review on the draft: write down by amount or percent, no charge, move to another matter with a note, split, and Reprice at today's rates. Approval: a billing coordinator asks, the lead attorney sees it under Needs attention and approves or sends it back with a note, and Finalize needs approval when the firm requires it. For paralegals and staff, the module opens on their Time. The seed adds the entries behind every seeded time line and the six unbilled entries on Office lease renewal.

@@ -31,6 +31,8 @@ const Line = z.object({
   minutes: z.number().int().min(0).max(100000).nullable(),
   quantity: z.number().int().min(0).max(100000).nullable(),
   rateCents: z.number().int().min(-MAX_CENTS).max(MAX_CENTS),
+  timeEntryId: Id.nullable().optional(),
+  expenseId: Id.nullable().optional(),
 });
 const Draft = z.object({
   terms: z.string().refine((t) => parseTerms(t) !== null),
@@ -105,6 +107,9 @@ export async function saveInvoiceDraft(
     minutes: l.kind === "time" ? (l.minutes ?? 0) : null,
     quantity: l.kind === "time" ? null : (l.quantity ?? 1),
     rate_cents: l.rateCents,
+    // The work a line bills: the database checks it is this matter's, unbilled and not on another invoice.
+    time_entry_id: l.kind === "time" ? (l.timeEntryId ?? null) : null,
+    expense_id: l.kind === "expense" ? (l.expenseId ?? null) : null,
   }));
   const { data, error } = await tryAsViewer(async (q) => {
     const saved = await row<{ version: number; subtotalCents: number; discountCents: number; totalCents: number }>(

@@ -255,6 +255,8 @@ interface Values {
   date: string;
   time: string;
   duration: string;
+  /** NONE, or offer, medical or strategy (Slice 8). */
+  marked: string;
 }
 
 function startingValues(kind: ActivityKind, item: Logged | undefined, timeZone: string, draft: { body: string; title: string } | undefined): Values {
@@ -269,6 +271,7 @@ function startingValues(kind: ActivityKind, item: Logged | undefined, timeZone: 
     date: when.date,
     time: when.time,
     duration: item && item.kind !== "note" && item.durationMinutes !== null ? String(item.durationMinutes) : "",
+    marked: item?.marked ?? NONE,
   };
 }
 
@@ -343,6 +346,9 @@ function LogForm({
   };
 
   const onPerson = target.object === "person";
+  // Offers, medical details and strategy stay on one matter: only something about a matter can be marked.
+  const onMatter = target.object === "matter" || values.about !== CLIENT;
+  const wasMarked = Boolean(item?.marked);
   const people = choices.people;
   const person = people.find((p) => p.id === values.person);
   const dial = person?.phone ?? subject.phone;
@@ -364,6 +370,7 @@ function LogForm({
       target,
       matterId: values.about === CLIENT ? null : values.about,
       body: values.body,
+      marked: onMatter && values.marked !== NONE ? (values.marked as "offer" | "medical" | "strategy") : null,
       ...(kind === "note"
         ? {}
         : {
@@ -422,6 +429,7 @@ function LogForm({
             id={ids.id}
             value={values.about}
             onValueChange={(v) => set("about", v)}
+            disabled={wasMarked}
             options={[
               { value: CLIENT, label: subject.name },
               ...choices.matters.map((m) => ({
@@ -437,6 +445,25 @@ function LogForm({
         )}
       </Field>
     ) : null;
+
+  const mark = onMatter ? (
+    <Field label="Mark as" hint={wasMarked ? "It stays on this matter, marked." : "An offer, a medical detail or strategy stays on this matter only, and keeps its mark."}>
+      {(ids) => (
+        <Select
+          id={ids.id}
+          aria-describedby={ids.describedBy}
+          value={values.marked}
+          onValueChange={(v) => set("marked", v)}
+          options={[
+            { value: NONE, label: "Not marked", disabled: wasMarked },
+            { value: "offer", label: "Offer" },
+            { value: "medical", label: "Medical" },
+            { value: "strategy", label: "Strategy" },
+          ]}
+        />
+      )}
+    </Field>
+  ) : null;
 
   const when = (
     <fieldset aria-describedby={errors.occurredAt ? `${id}-when` : undefined}>
@@ -508,6 +535,7 @@ function LogForm({
         <>
           {noteField("Note", false, true)}
           {about}
+          {mark}
         </>
       ) : kind === "call" ? (
         <>
@@ -555,6 +583,7 @@ function LogForm({
           {duration}
           {noteField("Notes", true, false)}
           {about}
+          {mark}
         </>
       ) : (
         <>
@@ -582,6 +611,7 @@ function LogForm({
           )}
           {noteField("Notes", true, false)}
           {about}
+          {mark}
         </>
       )}
       {failed ? <Callout tone="danger">{failed}</Callout> : null}

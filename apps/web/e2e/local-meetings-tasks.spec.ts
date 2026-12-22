@@ -27,8 +27,9 @@ test("a line of the notes becomes one task, on its owner's calendar", async ({ b
   await expect(page).toHaveURL(/\/meetings\/[0-9a-f-]{36}$/);
 
   // Select a line of the notes and make it a task.
-  const notes = page.getByRole("textbox", { name: /notes/i }).first();
-  await expectHydrated(notes);
+  // The notepad (redesign R2) is the Docs editor, which renders once the page has hydrated.
+  const notes = page.getByRole("textbox", { name: "Notes", exact: true });
+  await expect(notes).toBeVisible();
   await notes.fill(words);
   const make = page.getByRole("button", { name: "Make a task" });
   await expect(make).toBeDisabled();
