@@ -177,8 +177,11 @@ export async function addReviewDocuments(tableId: string, fileIds: string[]): Pr
     for (const fileId of ids.data) {
       const r = await row<{ id: string }>(
         q,
-        `insert into public.review_rows (table_id, workspace_id, matter_id, file_id, file_sha256, added_by)
-         select t.id, t.workspace_id, t.matter_id, $3, repeat('0', 64), $4 from public.review_tables t
+        // Each row goes after the table's last, so rows added together keep the order given (they share a created_at).
+        `insert into public.review_rows (table_id, workspace_id, matter_id, file_id, file_sha256, added_by, position)
+         select t.id, t.workspace_id, t.matter_id, $3, repeat('0', 64), $4,
+                coalesce((select max(r.position) + 1 from public.review_rows r where r.table_id = t.id), 0)
+         from public.review_tables t
          where t.id = $1 and t.workspace_id = $2
          on conflict (table_id, file_id) do nothing
          returning id`,
