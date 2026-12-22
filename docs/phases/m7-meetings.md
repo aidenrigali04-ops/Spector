@@ -78,6 +78,14 @@ Recording, transcripts and AI summaries come later and plug into the same record
 
 Run the done-when lists as Playwright tests, as Dana, Sam and Priya, with axe clean, plus the phone layout.
 
+**Built** (`e2e/local-meetings-acceptance.spec.ts`, beside each slice's own spec: `local-meetings-people`, `local-meetings-calendar`, `local-meetings-tasks`):
+- Slice 1: Sam's private note saved and reopened is his one note, and neither Dana nor Priya sees it.
+- Slice 3: Priya, who sees the Ridgeway review only as Busy, gets "Page not found" from its meeting link. When Priya moves the event she organized, she and Dana both open the same meeting.
+- Phone layout: Sam and Priya get a 390-wide meeting page and task dialog with nothing running off the side.
+- Axe is clean on every page these walk, for Dana, Sam and Priya.
+
+The seven Meetings tests pass together (10/10 with sign-ins).
+
 ### Later
 
 Zoom transcripts, recording consent capture, the AI summary, proposed tasks and follow-up drafts (edition 3, I07 and W19). These need integrations and live AI.
