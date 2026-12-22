@@ -15,7 +15,10 @@ export type AuditAction =
   | "check_unfiled"
   | "matter_fact_added"
   | "matter_fact_changed"
-  | "matter_fact_removed";
+  | "matter_fact_removed"
+  | "fact.classified"
+  | "fact.retired"
+  | "fact.restored";
 
 export interface ActivityRow {
   id: string;

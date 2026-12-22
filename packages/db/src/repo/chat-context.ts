@@ -14,7 +14,8 @@ export interface ConversationContext {
   documents: { name: string; text: string }[];
   /** The conversation's matter, or null for an unfiled chat. */
   matterId: string | null;
-  facts: { id: string; label: string; value: string }[];
+  /** The facts on the fact sheet (retired ones left out), each with the version read, which the answer's reference keeps. */
+  facts: { id: string; label: string; value: string; versionId: string }[];
   checks: { runRef: string; documentName: string; line: string }[];
   jurisdiction: string | null;
   /** The firm's time zone (`workspaces.timezone`), for today's date; null when the member can't read it. */
@@ -71,7 +72,7 @@ export async function buildChatContext(
     return {
       documents: documents.map((d) => ({ name: d.name, text: d.text })),
       matterId: conv.matterId,
-      facts: facts.map(({ id, label, value }) => ({ id, label, value })),
+      facts: facts.map(({ id, label, value, versionId }) => ({ id, label, value, versionId })),
       checks: await filedChecks(q, conv.matterId),
       jurisdiction: jurisdictionOf(facts) ?? prefs.defaultJurisdiction,
       timezone: conv.timezone,
@@ -98,11 +99,12 @@ async function filedChecks(q: Queryable, matterId: string | null): Promise<Conve
   return r.rows;
 }
 
-/** The matter's fact sheet the member can read (RLS on matter_facts), oldest first. */
-async function matterFacts(q: Queryable, matterId: string | null): Promise<{ id: string; kind: string; label: string; value: string }[]> {
+/** The matter's fact sheet the member can read (RLS on matter_facts), oldest first. A retired fact isn't on it. */
+async function matterFacts(q: Queryable, matterId: string | null): Promise<{ id: string; kind: string; label: string; value: string; versionId: string }[]> {
   if (matterId === null) return [];
-  const r = await q.query<{ id: string; kind: string; label: string; value: string }>(
-    `select id::text as id, kind, label, value from public.matter_facts where matter_id = $1 order by created_at, id`,
+  const r = await q.query<{ id: string; kind: string; label: string; value: string; versionId: string }>(
+    `select id::text as id, kind, label, value, current_version_id::text as "versionId"
+     from public.matter_facts where matter_id = $1 and retired_at is null order by created_at, id`,
     [matterId],
   );
   return r.rows;

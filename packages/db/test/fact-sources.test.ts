@@ -6,7 +6,7 @@ import {
   listActivity,
   listFacts,
   SEED,
-  updateFact,
+  correctFact,
   type SpectorDb,
 } from "../src";
 import { asUser, createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
@@ -137,14 +137,12 @@ describe("a fact's provenance", () => {
     );
 
   it("can't be rewritten after insert: not the source, not the quote", async () => {
-    expect(await tryUpdate("source_ref = 'https://example.com/forged'")).toBe("23514");
-    expect(await tryUpdate("source_title = 'Roe v. Wade'")).toBe("23514");
-    expect(await tryUpdate("source_kind = 'chat'")).toBe("23514");
-    expect(await tryUpdate("source_quote = 'words never said'")).toBe("23514");
-    expect(await tryUpdate("source_quote = null")).toBe("23514");
-    expect(await tryUpdate("source_kind = null, source_ref = null, source_title = null")).toBe(
-      "23514",
-    );
+    expect(await tryUpdate("source_ref = 'https://example.com/forged'")).toBe("42501");
+    expect(await tryUpdate("source_title = 'Roe v. Wade'")).toBe("42501");
+    expect(await tryUpdate("source_kind = 'chat'")).toBe("42501");
+    expect(await tryUpdate("source_quote = 'words never said'")).toBe("42501");
+    expect(await tryUpdate("source_quote = null")).toBe("42501");
+    expect(await tryUpdate("source_kind = null, source_ref = null, source_title = null")).toBe("42501");
     expect((await listFacts(db, danaM, dispute)).find((f) => f.id === id)).toMatchObject({
       sourceQuote: QUOTE,
       source: SOURCE,
@@ -152,14 +150,16 @@ describe("a fact's provenance", () => {
   });
 
   it("may be cleared, only to nothing, when the value itself is edited, and that edit is on the trail", async () => {
-    expect(await tryUpdate("value = 'edited', source_quote = 'edited'")).toBe("23514");
+    expect(await tryUpdate("value = 'edited', source_quote = 'edited'")).toBe("42501");
     expect(
-      await updateFact(db, danaM, id, {
+      await correctFact(db, danaM, id, {
+        expectedVersion: (await listFacts(db, danaM, dispute)).find((f) => f.id === id)!.versionId,
         kind: "other",
         label: "From Lawrence (provenance)",
         value: "edited",
+        reason: "Paraphrased",
       }),
-    ).toBe("ok");
+    ).toBe("saved");
     expect((await listFacts(db, danaM, dispute)).find((f) => f.id === id)).toMatchObject({
       value: "edited",
       sourceQuote: null,
