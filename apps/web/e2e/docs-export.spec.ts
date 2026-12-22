@@ -121,6 +121,8 @@ async function fileUnderContract(page: Page, dialogName: string, confirm: string
 
 test.describe("Word, PDF and print", () => {
   test.use({ storageState: AUTH_STATE.dana });
+  // Each test is the first to reach a route of its own (the download, the upload, the print stylesheet's page).
+  test.describe.configure({ timeout: 120_000 });
 
   test.afterAll(async () => {
     await deleteDocumentsTitledLike(PREFIX);
@@ -130,7 +132,8 @@ test.describe("Word, PDF and print", () => {
     const id = await createTestDocument({ title: `${PREFIX} Word`, matterNumber: CONTRACT.number, content: AGREEMENT });
     await openDocument(page, id);
     const file = await download(page, "Microsoft Word (.docx)");
-    expect(file.name).toBe(`${PREFIX} Word.docx`);
+    // A colon can't be in a file name on Windows: the name leaves it out.
+    expect(file.name).toBe("Export spec Word.docx");
     const parts = unzipSync(file.bytes);
     const xml = strFromU8(parts["word/document.xml"]!);
     expect(xml).toContain("Services means the work in Schedule A.");
@@ -145,7 +148,7 @@ test.describe("Word, PDF and print", () => {
     const id = await createTestDocument({ title: `${PREFIX} PDF`, matterNumber: CONTRACT.number, content: AGREEMENT });
     await openDocument(page, id);
     const file = await download(page, "PDF document (.pdf)");
-    expect(file.name).toBe(`${PREFIX} PDF.pdf`);
+    expect(file.name).toBe("Export spec PDF.pdf");
     const pdf = await PDFDocument.load(file.bytes);
     expect(pdf.getPageCount()).toBe(2);
     expect(pdf.getPage(0).getSize()).toEqual({ width: 612, height: 792 });

@@ -38,6 +38,28 @@ describe("a document as a PDF", () => {
     for (const size of await sizes(bytes)) expect(size).toEqual([1008, 612]);
   });
 
+  it("goes out with suggestions rejected, and marks it doesn't know skipped", async () => {
+    const by = { id: "s1", by: null, name: "Dana" };
+    const content: DocJSON = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Kept ", marks: [{ type: "sparkle" }] },
+            { type: "text", text: "inserted ", marks: [{ type: "insertion", attrs: by }] },
+            { type: "text", text: "deleted", marks: [{ type: "deletion", attrs: by }] },
+          ],
+        },
+        { type: "paragraph", marks: [{ type: "insertion", attrs: by }], content: [{ type: "text", text: "New." }] },
+      ],
+    };
+    const model = exportModel({ title: "S", content: asRejected(content), pageSetup: DEFAULT_PAGE_SETUP, fonts: PDF_FONTS });
+    expect(model.blocks).toHaveLength(1);
+    const { bytes } = await pdfOf(content);
+    expect(await sizes(bytes)).toEqual([[612, 792]]);
+  });
+
   it("lays out a long agreement", async () => {
     const started = Date.now();
     const { bytes } = await pdfOf(longAgreement(30, 7));
