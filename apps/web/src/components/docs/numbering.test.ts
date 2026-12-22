@@ -24,6 +24,7 @@ import {
   setListScheme,
   touchesNumbering,
 } from "./extensions/numbering";
+import { SuggestionMarks } from "./extensions/suggestions";
 
 /*
  * Legal numbering on a real editor: the labels are the core's rules, drawn as decorations that typing
@@ -49,6 +50,7 @@ function open(content: JSONContent | DocJSON): Editor {
       NamedStyle,
       // The long agreement has schedule tables, as the editor's documents may.
       ...Tables,
+      ...SuggestionMarks,
     ],
     content: content as JSONContent,
   });

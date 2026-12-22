@@ -37,7 +37,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on the night of Dec 21, when the newest migration on `main` was `20261224004800_evidence_spans.sql` (D6, #155). Nothing is waiting in an open pull request. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on the morning of Dec 22, when the newest migration on `main` was `20261224005180_review_question_versions.sql` (M8 Slice 3, #166). The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
@@ -72,7 +72,6 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
 - ⬜ Firm setup Slice 4: shares and access requests
 - ⬜ Firm setup Slice 5: documents and search
-- Waiting on M1: issue #131 asks how Calendar's events show on client and matter records.
 
 ### M2. Calendar
 
@@ -83,7 +82,7 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ Slice 7a: a critical deadline waits for a second attorney's confirmation (#140)
 - ✅ Slice 7b: an amended scheduling order moves many dates as one approved group (#141)
 - ✅ Booking from the website: an inquirer books a consultation in the attorney's open time (#142). It finished `intake/slice2-booking`, which is now superseded.
-- 🔒 5d's records part: events on client and matter records. It changes M1's record pages, so it waits on M1's answer in issue #131. This is the only M2 work left.
+- ✅ 5d's records part: events on client and matter records (#152), which settled issue #131. Every M2 slice has merged.
 
 ### M3. Messages
 
@@ -101,10 +100,11 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ The old-tab guard (#109) and kept text that's never deleted when someone else saves first (#126)
 - ⬜ The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off")
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
-- ⬜ Slice 4, Suggesting
+- 🌿 Slice 4, @mentions and Assign to (4b). Built on the owner's computer (`docs/mentions`), not pushed yet: ask the owner before starting it.
+- 🔄 Slice 4, Suggesting and Viewing modes (4c) (#165, `docs/suggesting`, ready for Merge desk)
 - ⬜ Slice 5: versions and sharing
 - ⬜ Slice 6: templates and clauses, built as the one template library M6 uses too ([phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
-- ⬜ Slice 7: Word, PDF and print
+- 🔄 Slice 7: Word, PDF and print (#160, draft, `docs/export`)
 - ⬜ Slice 9: acceptance
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
@@ -126,17 +126,17 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 ### M7. Meetings
 
 - ✅ Slice 1: meetings and notes (#124)
-- 🌿 Slice 2: people and consent (`meetings/slice2-people-consent`, 1 commit, no pull request yet)
-- ⬜ Slice 3: the Calendar link. It can start: Calendar is stable on `main` (issue #145 names the files it will use).
-- ⬜ Slice 4: action items to tasks
-- ⬜ Slice 5: acceptance
+- ✅ Slice 2: people and consent (#159, migration `20261224004870_meeting_people.sql`)
+- ✅ Slice 3: the Calendar link and the matter (#162, migration `20261224005070_meeting_events.sql`)
+- 🔄 Slice 4: action items to tasks (#163, `meetings/slice4-action-items`, ready for Merge desk)
+- 🔄 Slice 5: acceptance (#164, draft, `meetings/slice5-acceptance`)
 
 ### M8. Review Tables
 
 - ✅ Slice 1: tables and cells filled in by hand (#120)
 - ✅ Slice 2: sources and review (#161, migration `20261224004980_review_sources.sql`; the older `review-tables/slice2-sources-review` was carried into it). Its open items are in OPEN-ITEMS under "From M8, Slice 2".
-- 🌿 Slice 3: versions and export (`review-tables/s3-versions-export`, migration `20261224005180_review_question_versions.sql`). Its open items are in OPEN-ITEMS under "From M8, Slice 3".
-- ⬜ Slice 4: acceptance
+- ✅ Slice 3: versions and export (#166, migration `20261224005180_review_question_versions.sql`). Its open items are in OPEN-ITEMS under "From M8, Slice 3".
+- ✅ Slice 4: acceptance (#168, no migration). Its open items are in OPEN-ITEMS under "From M8, Slice 4". The walk is `apps/web/e2e/local-review-acceptance.spec.ts`.
 
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.
 
