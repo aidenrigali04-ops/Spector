@@ -6,6 +6,7 @@ import { ANSWER_TYPES } from "@/lib/review-tables";
 import {
   addableRecordsOn,
   reviewCellOn,
+  SEEN,
   sourcePagesOn,
   type AddableRecord,
   type ReviewCell,
@@ -163,7 +164,7 @@ export async function saveReviewCell(rowId: string, columnId: string, answer: st
     );
     return saved.rows.length ? reviewCellOn(q, v.firm.id, rowId, columnId) : null;
   });
-  if (error) return refusal(error, "save an answer");
+  if (error) return excluded(error) ? { ok: false, message: EXCLUDED } : refusal(error, "save an answer");
   if (!data) return { ok: false, message: GONE };
   return { ok: true, cell: data };
 }
@@ -186,7 +187,9 @@ export async function listSourcePages(rowId: string): Promise<Done<{ pages: Sour
   return { ok: true, pages: data };
 }
 
-const Span = z.object({ pageId: z.uuid(), start: z.number().int().min(0), end: z.number().int().min(1) });
+const Span = z.object({ pageId: z.uuid(), start: z.number().int().min(0), end: z.number().int().min(1), quote: z.string().min(1).max(5000) });
+const EXCLUDED = "This document is excluded from review. Bring it back into review first.";
+const excluded = (error: { code?: string; message?: string }) => error.code === "23514" && /excluded from review/.test(error.message ?? "");
 
 /**
  * Links a cell's answer to a passage: a span of one page of the row's record, as the Records viewer counts it. The
@@ -195,13 +198,28 @@ const Span = z.object({ pageId: z.uuid(), start: z.number().int().min(0), end: z
 export async function linkReviewSource(
   rowId: string,
   columnId: string,
-  span: { pageId: string; start: number; end: number } | null,
+  span: { pageId: string; start: number; end: number; quote: string } | null,
 ): Promise<Done<{ cell: ReviewCell }>> {
   if (!Id.safeParse(rowId).success || !Id.safeParse(columnId).success) return { ok: false, message: GONE };
   const parsed = span === null ? null : Span.safeParse(span);
   if (parsed && (!parsed.success || parsed.data.end <= parsed.data.start)) return { ok: false, message: "Select the passage on the page." };
   const s = parsed?.success ? parsed.data : null;
   const { data, error } = await tryAsViewer(async (q, v) => {
+    if (s) {
+      // The words the person selected must be the words the database will copy from those offsets: the browser
+      // and the database count some characters differently, and a passage that doesn't agree is never linked.
+      const same = await q.query<{ same: boolean }>(
+        `select substr(p.text, $2::int + 1, $3::int - $2::int) = $4 as same from public.evidence_pages p where p.id = $1 and p.workspace_id = $5`,
+        [s.pageId, s.start, s.end, s.quote, v.firm.id],
+      );
+      if (same.rows[0] && !same.rows[0].same) return "mismatch" as const;
+      // Unlinked first, so linking the same span again copies the passage as it reads now.
+      await q.query(
+        `update public.review_cells set source_page_id = null, source_start = null, source_end = null
+         where row_id = $1 and column_id = $2 and workspace_id = $3 and source_start is not null`,
+        [rowId, columnId, v.firm.id],
+      );
+    }
     const r = await q.query(
       `update public.review_cells set source_page_id = $3, source_start = $4, source_end = $5
        where row_id = $1 and column_id = $2 and workspace_id = $6 returning id`,
@@ -209,7 +227,9 @@ export async function linkReviewSource(
     );
     return r.rows.length ? reviewCellOn(q, v.firm.id, rowId, columnId) : null;
   });
+  if (data === "mismatch") return { ok: false, message: "That passage couldn't be matched to the page's text. Select it again, or a shorter one." };
   if (error) {
+    if (excluded(error)) return { ok: false, message: EXCLUDED };
     if (error.code === "23503") return { ok: false, message: "That page isn't on this document any more, or the table is no longer yours to see." };
     return refusal(error, "link a source", "Select a passage with words in it, up to 5000 characters.");
   }
@@ -222,6 +242,8 @@ export async function decideReviewCell(
   rowId: string,
   columnId: string,
   decision: "reviewed" | "needs_review",
+  /** The cell's `seen` mark as the reviewer's screen had it: the decision is on that answer and source, or refused. */
+  seen: string,
   note: string | null = null,
 ): Promise<Done<{ cell: ReviewCell }>> {
   if (!Id.safeParse(rowId).success || !Id.safeParse(columnId).success) return { ok: false, message: GONE };
@@ -233,14 +255,14 @@ export async function decideReviewCell(
       `insert into public.review_decisions (row_id, column_id, table_id, workspace_id, matter_id, decision, reason, decided_by)
        select r.id, $2, r.table_id, r.workspace_id, r.matter_id, $3, $4, $5 from public.review_rows r
        where r.id = $1 and r.workspace_id = $6
-         and exists (select 1 from public.review_cells c where c.row_id = $1 and c.column_id = $2)
+         and exists (select 1 from public.review_cells c where c.row_id = $1 and c.column_id = $2 and ${SEEN} = $7)
        returning id`,
-      [rowId, columnId, decision, reason, v.id, v.firm.id],
+      [rowId, columnId, decision, reason, v.id, v.firm.id, seen],
     );
     return r.rows.length ? reviewCellOn(q, v.firm.id, rowId, columnId) : null;
   });
-  if (error) return refusal(error, "record a review decision");
-  if (!data) return { ok: false, message: "This cell has no answer to review, or the table is no longer yours to see." };
+  if (error) return excluded(error) ? { ok: false, message: EXCLUDED } : refusal(error, "record a review decision");
+  if (!data) return { ok: false, message: "This cell changed after you opened it, or the table is no longer yours to see. Reload and look again." };
   return { ok: true, cell: data };
 }
 

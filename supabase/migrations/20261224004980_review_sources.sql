@@ -7,7 +7,10 @@
 -- 2. Review decisions are append-only: a cell is marked reviewed or needing review; a row is excluded with a reason,
 --    or brought back. Nobody updates or deletes a decision; the latest one stands. A cell answered after its latest
 --    decision reads as changed since review.
--- 3. Who answered and when changes only when the answer does: linking a source records who linked it and when.
+-- 3. Who answered and when changes only when the answer does: linking a source records who linked it and when,
+--    and `source_changed_at` moves on every link and unlink, so a decision made before it reads as out of date.
+-- 4. A document excluded from review takes no answers, sources or cell decisions until it is brought back, and a
+--    removed record's pages can't be linked. Both are refused here, not only left off the screen.
 --
 -- Walls as in slice 1: every part follows the table's matter, and a walled one fails as a missing one (23503).
 -- Postgres 17 rule (20261207500000): no function a member calls, only triggers.
@@ -21,6 +24,8 @@ alter table public.review_cells
   add column source_quote text check (source_quote is null or length(source_quote) between 1 and 5000),
   add column source_linked_by uuid references auth.users (id),
   add column source_linked_at timestamptz,
+  -- When the source was last linked, changed or unlinked; null while it never has been.
+  add column source_changed_at timestamptz,
   -- A source is all of it or none of it (the page may later be gone: its number and passage stay).
   add constraint review_cells_source check (
     (source_page_no is null) = (source_start is null)
@@ -44,6 +49,7 @@ declare
   p_file uuid;
   p_no integer;
   p_text text;
+  f_removed timestamptz;
 begin
   if tg_op = 'UPDATE' and (new.row_id is distinct from old.row_id or new.column_id is distinct from old.column_id) then
     raise exception 'a cell never moves' using errcode = 'check_violation';
@@ -58,6 +64,13 @@ begin
   from public.review_tables t where t.id = row_table;
   new.table_id := row_table;
   perform private.refuse_unreadable_matter(new.matter_id);
+  if coalesce((
+    select d.decision = 'excluded' from public.review_decisions d
+    where d.row_id = new.row_id and d.column_id is null
+    order by d.decided_at desc, d.id desc limit 1
+  ), false) then
+    raise exception 'this document is excluded from review' using errcode = 'check_violation';
+  end if;
 
   -- The answer fits its question.
   a := btrim(new.answer);
@@ -99,6 +112,10 @@ begin
   -- The source: a page of the row's own record, a span inside its text, copied as it is now.
   if new.source_page_id is null and new.source_start is null then
     -- Unlinked, or never linked.
+    new.source_changed_at := case
+      when tg_op = 'UPDATE' and old.source_start is not null then now()
+      when tg_op = 'UPDATE' then old.source_changed_at
+    end;
     new.source_page_no := null;
     new.source_end := null;
     new.source_quote := null;
@@ -113,10 +130,13 @@ begin
     new.source_quote := old.source_quote;
     new.source_linked_by := old.source_linked_by;
     new.source_linked_at := old.source_linked_at;
+    new.source_changed_at := old.source_changed_at;
   else
-    select p.file_id, p.page_no, p.text into p_file, p_no, p_text
-    from public.evidence_pages p where p.id = new.source_page_id;
-    if p_file is null or p_file <> row_file then
+    select p.file_id, p.page_no, p.text, f.removed_at into p_file, p_no, p_text, f_removed
+    from public.evidence_pages p join public.evidence_files f on f.id = p.file_id
+    where p.id = new.source_page_id;
+    -- A removed record's page is not there to link, as its viewer says.
+    if p_file is null or p_file <> row_file or f_removed is not null then
       raise exception 'page not found on this document' using errcode = 'foreign_key_violation';
     end if;
     if new.source_start is null or new.source_end is null or new.source_start < 0
@@ -130,6 +150,7 @@ begin
       raise exception 'the passage has words in it' using errcode = 'check_violation';
     end if;
     new.source_linked_at := now();
+    new.source_changed_at := now();
     new.source_linked_by := coalesce((select auth.uid()), new.source_linked_by);
   end if;
   return new;
@@ -185,13 +206,23 @@ begin
   end if;
   if new.column_id is not null then
     select c.table_id into col_table from public.review_columns c where c.id = new.column_id;
-    if col_table is null or col_table <> row_table then
+    if col_table is null or col_table <> row_table
+      or not exists (select 1 from public.review_cells c where c.row_id = new.row_id and c.column_id = new.column_id)
+    then
+      -- A decision is on an answer: a cell nobody answered has nothing to review.
       raise exception 'review cell not found' using errcode = 'foreign_key_violation';
     end if;
   end if;
   select t.workspace_id, t.matter_id into new.workspace_id, new.matter_id from public.review_tables t where t.id = row_table;
   new.table_id := row_table;
   perform private.refuse_unreadable_matter(new.matter_id);
+  if new.decision <> 'restored' and coalesce((
+    select d.decision = 'excluded' from public.review_decisions d
+    where d.row_id = new.row_id and d.column_id is null
+    order by d.decided_at desc, d.id desc limit 1
+  ), false) then
+    raise exception 'this document is excluded from review' using errcode = 'check_violation';
+  end if;
   new.reason := nullif(btrim(new.reason), '');
   if new.decision <> 'excluded' and new.decision <> 'needs_review' then
     new.reason := null;

@@ -160,6 +160,24 @@ describe("a cell's source", () => {
     expect(await cell(rowB)).toMatchObject({ source_page_no: null, source_quote: null, source_linked_by: null });
   });
 
+  it("records when its source last changed, on a link and an unlink, and no member sets that time", async () => {
+    const changedAt = async () =>
+      (await one<{ t: Date | null }>(dana, "select source_changed_at as t from public.review_cells where row_id = $1 and column_id = $2", [rowB, question])).t;
+    const unlinked = await changedAt();
+    expect(unlinked).not.toBeNull();
+    const fresh = await pageId(fileB, 1);
+    await link(sam, rowB, fresh, 0, 8);
+    const linked = await changedAt();
+    expect(new Date(linked!).getTime()).toBeGreaterThan(new Date(unlinked!).getTime());
+    // An answer alone, or a member's own value, leaves it.
+    await run(sam, "update public.review_cells set answer = 'Bluefin', source_changed_at = '2000-01-01' where row_id = $1 and column_id = $2", [rowB, question]);
+    expect(new Date((await changedAt())!).getTime()).toBe(new Date(linked!).getTime());
+    await link(sam, rowB, null, null, null);
+    expect(new Date((await changedAt())!).getTime()).toBeGreaterThan(new Date(linked!).getTime());
+    await run(sam, "update public.review_cells set source_changed_at = '2000-01-01' where row_id = $1 and column_id = $2", [rowB, question]);
+    expect(new Date((await changedAt())!).getFullYear()).toBeGreaterThan(2000);
+  });
+
   it("is out of Priya's reach behind the wall", async () => {
     const r = await run(priya, "update public.review_cells set source_page_id = $2, source_start = 0, source_end = 4 where row_id = $1", [rowA, pageA1]);
     expect(r.affectedRows ?? 0).toBe(0);
@@ -188,8 +206,25 @@ describe("review decisions", () => {
     expect(await codeOf(decide(dana, rowB, null, "excluded", "   "))).toBe("23514");
     expect(await codeOf(decide(dana, rowB, question, "excluded", "dup"))).toBe("23514");
     expect(await codeOf(decide(dana, rowB, null, "reviewed"))).toBe("23514");
+    // Before it is excluded, its cell takes a decision (the control for the refusals below).
+    expect(await decide(sam, rowB, question, "reviewed")).toBeTruthy();
     expect(await decide(dana, rowB, null, "excluded", "A duplicate of the purchase agreement")).toBeTruthy();
+    // Excluded: no answer, no source, no cell decision, by the database and not only the screen.
+    expect(await codeOf(run(sam, "update public.review_cells set answer = 'x' where row_id = $1 and column_id = $2", [rowB, question]))).toBe("23514");
+    expect(await codeOf(link(sam, rowB, await pageId(fileB, 1), 0, 8))).toBe("23514");
+    expect(await codeOf(decide(sam, rowB, question, "reviewed"))).toBe("23514");
+    expect(await codeOf(decide(sam, rowB, null, "needs_review", "look"))).toBe("23514");
     expect(await decide(sam, rowB, null, "restored")).toBeTruthy();
+    expect(await codeOf(run(sam, "update public.review_cells set answer = 'Bluefin Corp' where row_id = $1 and column_id = $2", [rowB, question]))).toBe("ok");
+    expect(await codeOf(decide(sam, rowB, question, "reviewed"))).toBe("ok");
+  });
+
+  it("need an answer: a cell nobody answered takes no decision", async () => {
+    const q = await one<{ id: string }>(dana, "insert into public.review_columns (table_id, question, answer_type) values ($1, 'Unanswered?', 'text') returning id::text as id", [
+      tableId,
+    ]);
+    expect(await codeOf(decide(dana, rowA, q.id, "reviewed"))).toBe("23503");
+    expect(await codeOf(decide(dana, rowA, question, "reviewed"))).toBe("ok");
   });
 
   it("refuse a question from another table", async () => {
@@ -222,5 +257,32 @@ describe("a removed record", () => {
     expect(await removeRecord(db, { userId: dana, firmId }, fileA)).toBe("ok");
     const r = await pg.query<{ removed_at: Date | null }>("select removed_at from public.evidence_files where id = $1", [fileA]);
     expect(r.rows[0]!.removed_at).not.toBeNull();
+  });
+
+  it("takes no new source link: its pages are not there to point at", async () => {
+    const fileC = await file("Side letter.pdf", "c", ["A side letter between the parties."]);
+    const pageC = await pageId(fileC, 1);
+    const t = await one<{ id: string }>(dana, "insert into public.review_tables (matter_id, workspace_id, name) values ($1, $2, 'Removed') returning id::text as id", [ridgeway, firmId]);
+    const q = await one<{ id: string }>(dana, "insert into public.review_columns (table_id, question, answer_type) values ($1, 'Q', 'text') returning id::text as id", [t.id]);
+    const r = await one<{ id: string }>(
+      dana,
+      "insert into public.review_rows (table_id, file_id, workspace_id, matter_id, file_sha256) values ($1, $2, $3, $4, $5) returning id::text as id",
+      [t.id, fileC, firmId, ridgeway, "0".repeat(64)],
+    );
+    await run(dana, "insert into public.review_cells (row_id, column_id, table_id, workspace_id, matter_id, answer) values ($1, $2, $3, $4, $5, 'A')", [r.id, q.id, t.id, firmId, ridgeway]);
+    const linkC = (start: number | null, end: number | null) =>
+      run(dana, "update public.review_cells set source_page_id = $3, source_start = $4, source_end = $5 where row_id = $1 and column_id = $2 returning id", [
+        r.id,
+        q.id,
+        start === null ? null : pageC,
+        start,
+        end,
+      ]);
+    // The control: while the record is there, the link is taken.
+    expect((await linkC(2, 13)).rows).toHaveLength(1);
+    expect(await removeRecord(db, { userId: dana, firmId }, fileC)).toBe("ok");
+    expect(await codeOf(linkC(0, 6))).toBe("23503");
+    // Unlinking still works.
+    expect((await linkC(null, null)).rows).toHaveLength(1);
   });
 });

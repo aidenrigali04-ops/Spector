@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileRecord, memberOf, openLocalDb, SEED, seedLocalFirm, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
+import { correctRecordPageText, fileRecord, memberOf, openLocalDb, SEED, seedLocalFirm, writeRecordPages, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
@@ -167,6 +167,8 @@ describe("sources and review (slice 2)", () => {
     member = null;
   });
 
+  const seen = async () => (await (as("dana"), read(tableId)))!.cells[0]!.seen;
+
   it("links a cell to a passage on its record's page, and the link opens there", async () => {
     as("sam");
     const pages = await actions.listSourcePages(rowId);
@@ -175,7 +177,12 @@ describe("sources and review (slice 2)", () => {
     const text = pages.pages[0]!.text;
     const start = text.indexOf("Ridgeway");
     const end = text.indexOf(" Corp.") + " Corp".length;
-    const linked = await actions.linkReviewSource(rowId, question, { pageId: pages.pages[0]!.id, start, end });
+    const linked = await actions.linkReviewSource(rowId, question, { pageId: pages.pages[0]!.id, start, end, quote: text.slice(start, end) });
+    // Words that aren't at those offsets are never linked: the browser and the database count some characters differently.
+    expect(await actions.linkReviewSource(rowId, question, { pageId: pages.pages[0]!.id, start: start + 1, end, quote: text.slice(start, end) })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/couldn't be matched/),
+    });
     expect(linked.ok && linked.cell.source).toMatchObject({
       pageNo: 1,
       start,
@@ -200,13 +207,42 @@ describe("sources and review (slice 2)", () => {
 
   it("keeps review decisions, and an answer changed after one reads as changed since review", async () => {
     as("dana");
-    const reviewed = await actions.decideReviewCell(rowId, question, "reviewed");
+    const reviewed = await actions.decideReviewCell(rowId, question, "reviewed", await seen());
     expect(reviewed.ok && reviewed.cell.review).toMatchObject({ decision: "reviewed", byName: "Dana Okafor", outdated: false });
-    const flagged = await actions.decideReviewCell(rowId, question, "needs_review", " Check the schedule ");
+    const flagged = await actions.decideReviewCell(rowId, question, "needs_review", await seen(), " Check the schedule ");
     expect(flagged.ok && flagged.cell.review).toMatchObject({ decision: "needs_review", reason: "Check the schedule", outdated: false });
     const changed = await actions.saveReviewCell(rowId, question, "Ridgeway Holdings LLC");
     expect(changed.ok && changed.cell?.review).toMatchObject({ decision: "needs_review", outdated: true });
     expect(changed.ok && changed.cell?.source?.quote).toBe("Ridgeway Holdings LLC and Bluefin Corp");
+  });
+
+  it("refuses a decision on a cell that changed after the reviewer's screen loaded", async () => {
+    as("dana");
+    const old = await seen();
+    await actions.saveReviewCell(rowId, question, "Ridgeway Holdings LLC and Bluefin Corp.");
+    expect(await actions.decideReviewCell(rowId, question, "reviewed", old)).toMatchObject({ ok: false, message: expect.stringMatching(/changed after you opened it/) });
+    const now = await actions.decideReviewCell(rowId, question, "reviewed", await seen());
+    expect(now.ok && now.cell.review).toMatchObject({ decision: "reviewed", outdated: false });
+  });
+
+  it("reads a reviewed cell as changed once its source is relinked or unlinked", async () => {
+    as("sam");
+    const pages = await actions.listSourcePages(rowId);
+    if (!pages.ok) throw new Error(pages.message);
+    const page = pages.pages[0]!;
+    const relinked = await actions.linkReviewSource(rowId, question, { pageId: page.id, start: 0, end: 6, quote: page.text.slice(0, 6) });
+    expect(relinked.ok && relinked.cell).toMatchObject({ source: { quote: "A page", stale: false }, review: { decision: "reviewed", outdated: true } });
+    as("dana");
+    const again = await actions.decideReviewCell(rowId, question, "reviewed", await seen());
+    expect(again.ok && again.cell.review).toMatchObject({ outdated: false });
+    const unlinked = await actions.linkReviewSource(rowId, question, null);
+    expect(unlinked.ok && unlinked.cell).toMatchObject({ source: null, review: { decision: "reviewed", outdated: true } });
+    // Linking the same span after the page's text is corrected in place copies the passage as it reads now.
+    await actions.linkReviewSource(rowId, question, { pageId: page.id, start: 0, end: 6, quote: "A page" });
+    await correctRecordPageText(db, { userId: SEED.people.dana, firmId: SEED.firmId }, { pageId: page.id, revision: 1, text: "B page read again.", reason: "The scan misread the first letter" });
+    expect((await read(tableId))!.cells[0]!.source).toMatchObject({ quote: "A page", stale: true });
+    const fresh = await actions.linkReviewSource(rowId, question, { pageId: page.id, start: 0, end: 6, quote: "B page" });
+    expect(fresh.ok && fresh.cell.source).toMatchObject({ quote: "B page", stale: false });
   });
 
   it("excludes a row with a reason, and brings it back", async () => {
@@ -214,6 +250,11 @@ describe("sources and review (slice 2)", () => {
     expect(await actions.excludeReviewRow(rowId, "  ")).toMatchObject({ ok: false });
     expect(await actions.excludeReviewRow(rowId, "A duplicate of the signed copy")).toEqual({ ok: true });
     expect((await read(tableId))!.documents[0]!.excluded).toMatchObject({ reason: "A duplicate of the signed copy", byName: "Dana Okafor" });
+    // An excluded document takes no answer, source or decision until it is brought back.
+    const refused = { ok: false, message: expect.stringMatching(/excluded from review/) };
+    expect(await actions.saveReviewCell(rowId, question, "Someone else")).toMatchObject(refused);
+    expect(await actions.decideReviewCell(rowId, question, "reviewed", await seen())).toMatchObject(refused);
+    expect(await actions.linkReviewSource(rowId, question, null)).toMatchObject(refused);
     as("sam");
     expect(await actions.excludeReviewRow(rowId, null)).toEqual({ ok: true });
     expect((await read(tableId))!.documents[0]!.excluded).toBeNull();
@@ -222,7 +263,7 @@ describe("sources and review (slice 2)", () => {
   it("does nothing for Priya, outside the wall", async () => {
     as("priya");
     expect(await actions.listSourcePages(rowId)).toEqual({ ok: true, pages: [] });
-    expect(await actions.decideReviewCell(rowId, question, "reviewed")).toMatchObject({ ok: false });
+    expect(await actions.decideReviewCell(rowId, question, "reviewed", "0")).toMatchObject({ ok: false });
     expect(await actions.excludeReviewRow(rowId, "mine")).toMatchObject({ ok: false });
     expect(await actions.linkReviewSource(rowId, question, null)).toMatchObject({ ok: false });
   });

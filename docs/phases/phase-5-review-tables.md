@@ -54,6 +54,10 @@
 - The link names the page's current reading while the passage still reads as linked, so the viewer marks it on a corrected page too. A changed source's link marks nothing, and the viewer says the text changed.
 - An answer changed after its latest decision reads "Changed since review".
 - Anyone who can read the matter may link or unlink a source on a cell someone else answered; who answered and when changes only when the answer does.
+- A source linked, changed or unlinked after the latest decision reads "Changed since review", as a changed answer does.
+- A decision names the answer and source the reviewer's screen showed. If either changed since the screen loaded, the decision is refused and the reviewer is asked to reload.
+- A passage is linked only when the words selected are the words at those offsets in the stored page text. Where the browser and the database count characters differently, the link is refused, never copied wrong.
+- A document excluded from review takes no answer, source or cell decision until it is brought back; the database refuses them. A removed record's pages take no new link. A cell with no answer takes no decision.
 
 ## Slice 3: Versions and export
 

@@ -76,6 +76,8 @@ export interface ReviewCell {
   answeredAt: string;
   source: ReviewSource | null;
   review: ReviewState | null;
+  /** A mark of the answer and source as read here: a decision names it, so it is on what the reviewer saw. */
+  seen: string;
 }
 
 /** A page of a row's record, to link a passage from. */
@@ -115,6 +117,9 @@ export interface MatterChoice {
 const MATTER_LABEL = "concat_ws(' · ', nullif(m.number, ''), m.name)";
 const PERSON = (col: string) => `coalesce(nullif((select p.display_name from public.profiles p where p.id = ${col}), ''), 'Former member')`;
 
+/** What a reviewer saw of a cell: its answer and its source as stored. Changes whenever either does. */
+export const SEEN = "md5(concat_ws('|', c.answer, c.source_page_no, c.source_start, c.source_end, c.source_quote))";
+
 /** A cell with its source (and whether it is stale) and its latest review decision. */
 const CELLS = `select c.row_id as "rowId", c.column_id as "columnId", c.answer, ${PERSON("c.answered_by")} as "answeredByName",
               c.answered_at as "answeredAt",
@@ -126,8 +131,9 @@ const CELLS = `select c.row_id as "rowId", c.column_id as "columnId", c.answer, 
               ) end as source,
               case when d.decision is not null then json_build_object(
                 'decision', d.decision, 'reason', d.reason, 'byName', ${PERSON("d.decided_by")}, 'at', d.decided_at,
-                'outdated', c.answered_at > d.decided_at
-              ) end as review
+                'outdated', c.answered_at > d.decided_at or coalesce(c.source_changed_at > d.decided_at, false)
+              ) end as review,
+              ${SEEN} as seen
        from public.review_cells c
        join public.review_rows r on r.id = c.row_id
        join public.evidence_files f on f.id = r.file_id
@@ -214,14 +220,20 @@ export function addableRecordsOn(q: Queryable, firmId: string, tableId: string):
   );
 }
 
-/** The pages of a row's record that have text, in order. Empty when the row is missing or behind a wall. */
+/** The most pages the source picker loads at once. */
+export const SOURCE_PAGES_MAX = 300;
+
+/** The pages of a row's record that have text, in order (a removed record has none to link). Empty when the row is missing or behind a wall. */
 export function sourcePagesOn(q: Queryable, firmId: string, rowId: string): Promise<SourcePage[]> {
   return rows<SourcePage>(
     q,
     `select p.id, p.page_no as "pageNo", p.text
-     from public.review_rows r join public.evidence_pages p on p.file_id = r.file_id
+     from public.review_rows r
+     join public.evidence_files f on f.id = r.file_id and f.removed_at is null
+     join public.evidence_pages p on p.file_id = r.file_id
      where r.id = $1 and r.workspace_id = $2 and length(btrim(p.text)) > 0
-     order by p.page_no`,
+     order by p.page_no
+     limit ${SOURCE_PAGES_MAX}`,
     [rowId, firmId],
   );
 }

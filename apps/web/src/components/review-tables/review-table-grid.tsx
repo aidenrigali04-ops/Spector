@@ -324,8 +324,8 @@ function CellActions({
           <MenuItem onSelect={openPicker}>{cell.source ? "Change source…" : "Link a source…"}</MenuItem>
           {cell.source ? <MenuItem onSelect={() => act(() => linkReviewSource(cell.rowId, cell.columnId, null))}>Unlink source</MenuItem> : null}
           <MenuSeparator />
-          <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "reviewed"))}>Mark reviewed</MenuItem>
-          <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "needs_review"))}>Mark needs review</MenuItem>
+          <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "reviewed", cell.seen))}>Mark reviewed</MenuItem>
+          <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "needs_review", cell.seen))}>Mark needs review</MenuItem>
         </MenuContent>
       </Menu>
       {error ? (
@@ -388,7 +388,7 @@ function SourcePicker({
           e.preventDefault();
           if (!page || !span) return setError("Select the passage on the page.");
           start(async () => {
-            const r = await linkReviewSource(cell.rowId, cell.columnId, { pageId: page.id, ...span });
+            const r = await linkReviewSource(cell.rowId, cell.columnId, { pageId: page.id, ...span, quote: selected });
             if (!r.ok) return setError(r.message);
             onLinked(r.cell);
           });
