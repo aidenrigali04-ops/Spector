@@ -279,8 +279,8 @@ function PageView({
           </p>
           {page.quality === "ok" || page.quality === "low_confidence" ? (
             <PageReading
-              // A new reading or another page starts the panel afresh: no draft is carried over.
-              key={`${page.id}:${page.textRevision}`}
+              // Another page starts the panel afresh; a correction keeps it, so its "Saved" line stays to be read.
+              key={page.id}
               pageId={page.id}
               pageNo={page.pageNo}
               revision={page.textRevision}

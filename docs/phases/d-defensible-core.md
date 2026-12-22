@@ -102,7 +102,7 @@
 
 **Calls made:**
 - Any member who can read the matter may compare or correct a page; each is kept with their name and audited. The audit line never holds the record's text or the correction's reason.
-- A comparison counts only for the reading it was made of and only when it covers the whole quote. The newest one decides.
+- A comparison counts only for the reading it was made of: a "matches" when it covers the whole quote, a "differs" when it touches any part of it. The newest one decides.
 - An older answer whose span names no reading is proven only while its page has never been corrected (a page's quality never changes). On a corrected page it reads as changed.
 - A passage link names its reading (`&r=`). On a page corrected since, nothing is highlighted and the page says why.
 - A removed record's page makes the quote Unverified; a failed read does too, and is never taken as "unchanged".

@@ -167,7 +167,7 @@ export interface PageNow {
  * A span stored before readings were numbered names no revision. A page still on its first reading has never
  * changed, and a page's quality never changes, so both are proven for that span; on a corrected page nothing proves
  * which text the span was taken from, and it reads as changed. A comparison counts only when it is of the current
- * reading and covers the whole quote; the newest such one decides.
+ * reading: a "matches" when it covers the whole quote, a "differs" when it touches any part of it. The newest decides.
  */
 export function readingNow(
   span: { start: number; end: number; quality?: "ok" | "low_confidence" | undefined; revision?: number | undefined },
@@ -182,8 +182,11 @@ export function readingNow(
   const revision = span.revision ?? (page.revision === 1 ? 1 : null);
   if (revision !== page.revision) return { ...stored, changed: true };
   const quality = stored.quality ?? (page.quality === "ok" || page.quality === "low_confidence" ? page.quality : null);
-  const covering = page.comparisons.find((c) => c.start <= span.start && c.end >= span.end);
-  return { quality, compared: covering?.outcome ?? null };
+  // Newest first: a "matches" must cover the whole quote to count; a "differs" counts when it touches any of it.
+  const deciding = page.comparisons.find((c) =>
+    c.outcome === "matches" ? c.start <= span.start && c.end >= span.end : c.start < span.end && c.end > span.start,
+  );
+  return { quality, compared: deciding?.outcome ?? null };
 }
 
 /** The key a page is looked up by, for a span on it. */

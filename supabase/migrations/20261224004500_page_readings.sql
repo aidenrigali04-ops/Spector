@@ -129,13 +129,16 @@ begin
   end if;
   -- Offsets count as the app counts them (UTF-16 units), never more than the text's bytes.
   if p_outcome is null or p_outcome not in ('matches', 'differs') or p_start is null or p_end is null
-    or p_start < 0 or p_end <= p_start or p_end > octet_length(pg.text)
-    or pg.quality not in ('ok', 'low_confidence')
+    or p_start < 0 or p_end <= p_start or pg.quality not in ('ok', 'low_confidence')
   then
     return 'invalid';
   end if;
+  -- Before the span is measured: a span from an earlier, longer text is stale, not invalid.
   if p_revision is distinct from pg.text_revision then
     return 'stale';
+  end if;
+  if p_end > octet_length(pg.text) then
+    return 'invalid';
   end if;
   insert into public.evidence_page_comparisons (page_id, workspace_id, matter_id, revision, span_start, span_end, outcome, compared_by)
   values (pg.id, pg.workspace_id, pg.matter_id, pg.text_revision, p_start, p_end, p_outcome, me);

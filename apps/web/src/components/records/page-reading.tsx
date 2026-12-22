@@ -2,7 +2,7 @@
 
 import type { PageComparison, PageCorrection } from "@spector/db";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { comparePageWithImage, correctPageText } from "@/app/(paper)/(app)/matters/[id]/records/actions";
 import { Button, Field, Input, Textarea } from "@/components/ui";
 
@@ -52,6 +52,13 @@ export function PageReading({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(text);
   const [reason, setReason] = useState("");
+  // Closing the editor (saved or canceled) puts focus back on the button that opened it.
+  const opener = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !editing) opener.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   const scope = span ?? { start: 0, end: text.length };
   const what = span ? "the highlighted passage" : "this page's text";
 
@@ -94,6 +101,7 @@ export function PageReading({
         </Button>
         {editing ? null : (
           <Button
+            ref={opener}
             size="sm"
             variant="ghost"
             disabled={pending}

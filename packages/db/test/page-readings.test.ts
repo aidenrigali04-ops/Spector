@@ -108,6 +108,8 @@ describe("comparing a passage with the page image", () => {
   it("refuses a comparison of a reading that has been replaced", async () => {
     const p = await page(er, 1);
     expect(await compareRecordPage(db, danaM, { pageId: p.id, revision: 2, start: 0, end: 5, outcome: "matches" })).toBe("stale");
+    // A span longer than the current text, from another reading, is stale too, not invalid.
+    expect(await compareRecordPage(db, danaM, { pageId: p.id, revision: 2, start: 0, end: 5000, outcome: "matches" })).toBe("stale");
   });
 });
 

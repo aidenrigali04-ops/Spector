@@ -1,5 +1,5 @@
 import "server-only";
-import { pageReadings, type SpectorDb } from "@spector/db";
+import { PAGE_READINGS_MAX, pageReadings, type SpectorDb } from "@spector/db";
 import { answerRecordPages, type PagesNow } from "@/lib/defense-report";
 import { errorSummary } from "@/lib/error-summary";
 
@@ -13,7 +13,8 @@ export async function pagesNow(
   member: { userId: string; firmId: string },
   contents: readonly unknown[],
 ): Promise<PagesNow | undefined> {
-  const wanted = contents.flatMap(answerRecordPages);
+  // No more than one lookup reads: a page past that is left out, so its quote keeps what its own span says.
+  const wanted = [...new Map(contents.flatMap(answerRecordPages).map((w) => [`${w.fileId}:${w.pageNo}`, w])).values()].slice(0, PAGE_READINGS_MAX);
   if (wanted.length === 0) return undefined;
   try {
     const found = await pageReadings(db, member, wanted);

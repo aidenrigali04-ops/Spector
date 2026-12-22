@@ -161,6 +161,11 @@ describe("readingNow: a stored quote against its page today", () => {
     expect(readingNow(span, page({ comparisons: [{ start: 10, end: 40, outcome: "matches" }] })).compared).toBe("matches");
     expect(readingNow(span, page({ comparisons: [{ start: 0, end: 200, outcome: "differs" }, { start: 10, end: 40, outcome: "matches" }] })).compared).toBe("differs");
     expect(readingNow(span, page({ comparisons: [{ start: 12, end: 40, outcome: "matches" }, { start: 10, end: 39, outcome: "matches" }] })).compared).toBeNull();
+    // A member who disputes part of the quote disputes the quote, even after an earlier "matches" of the whole page.
+    expect(readingNow(span, page({ comparisons: [{ start: 20, end: 25, outcome: "differs" }, { start: 0, end: 200, outcome: "matches" }] })).compared).toBe("differs");
+    expect(readingNow(span, page({ comparisons: [{ start: 0, end: 200, outcome: "matches" }, { start: 20, end: 25, outcome: "differs" }] })).compared).toBe("matches");
+    // One that only borders it doesn't.
+    expect(readingNow(span, page({ comparisons: [{ start: 40, end: 60, outcome: "differs" }] })).compared).toBeNull();
   });
 
   it("an older span with no revision is proven only on a page that was never corrected", () => {
