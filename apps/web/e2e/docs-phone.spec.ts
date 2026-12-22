@@ -90,7 +90,18 @@ test.describe("on a phone", () => {
     for (const item of ["Undo", "Redo", "Add comment", "Review suggested edits", "Find in document", "Word count"])
       await expect(page.getByRole("menuitem", { name: item })).toBeVisible();
     await page.getByRole("menuitem", { name: "Word count" }).click();
-    await expect(page.getByRole("dialog", { name: "Word count" })).toBeVisible();
+    const count = page.getByRole("dialog", { name: "Word count" });
+    await expect(count).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(count).toHaveCount(0);
+
+    // What an item opens keeps the keyboard: Find's field, not More.
+    await more(page).click();
+    await page.getByRole("menuitem", { name: "Find in document" }).click();
+    const find = page.getByRole("textbox", { name: "Find" });
+    await expect(find).toBeFocused();
+    await page.keyboard.type("rent");
+    await expect(find).toHaveValue("rent");
   });
 
   test("typing changes the words, and a paste keeps only its text", async ({ page }) => {

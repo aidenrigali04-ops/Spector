@@ -737,6 +737,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The More menu has no Share, Download or Version history yet; those come with their slices, and Download (Slice 7) and Version history (Slice 5) should join it when they land.
 - The round Add comment button can cover the last line's end until the text is scrolled; it has no room of its own at the foot of the text.
 - Tested at 390×844 with touch in Chromium only; Safari on iOS (its selection handles and keyboard resizing the window) isn't tested.
+- The text-only paste goes around ProseMirror's own paste handler, which leaves a paste during input-method composition to the browser (but on Android). On iOS mid-composition (Japanese, Chinese) the paste goes in anyway; untested.
+- A footnote's or header's own editor keeps a paste's formatting on a phone: only the body's paste is text only.
+- The menus' keys (Ctrl+⌥+F on a Mac, Alt+F elsewhere) still open a menu below 640px, where the menu bar is hidden, so it opens at the top left. Only a hardware keyboard reaches it.
 
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 

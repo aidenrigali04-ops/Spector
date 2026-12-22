@@ -3,7 +3,16 @@
 import type { ShortcutId } from "@spector/core/docs";
 import type { Editor } from "@tiptap/react";
 import { clsx } from "clsx";
-import { EllipsisVertical, Hash, ListChecks, MessageSquarePlus, Redo2, Search, Undo2 } from "lucide-react";
+import { useRef, useState } from "react";
+import {
+  EllipsisVertical,
+  Hash,
+  ListChecks,
+  MessageSquarePlus,
+  Redo2,
+  Search,
+  Undo2,
+} from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { floating, FOCUS_RING, menuItem, Tip } from "../ui";
 import { isEnabled, runCommand, type DocMode, type DocUi } from "./commands";
@@ -20,19 +29,40 @@ const ITEMS: readonly ({ id: ShortcutId; label: string; icon: React.ReactNode } 
   { id: "undo", label: "Undo", icon: <Undo2 aria-hidden className="size-4" /> },
   { id: "redo", label: "Redo", icon: <Redo2 aria-hidden className="size-4" /> },
   "separator",
-  { id: "comment", label: "Add comment", icon: <MessageSquarePlus aria-hidden className="size-4" /> },
-  { id: "review_suggestions", label: "Review suggested edits", icon: <ListChecks aria-hidden className="size-4" /> },
+  {
+    id: "comment",
+    label: "Add comment",
+    icon: <MessageSquarePlus aria-hidden className="size-4" />,
+  },
+  {
+    id: "review_suggestions",
+    label: "Review suggested edits",
+    icon: <ListChecks aria-hidden className="size-4" />,
+  },
   "separator",
   { id: "find", label: "Find in document", icon: <Search aria-hidden className="size-4" /> },
   { id: "word_count", label: "Word count", icon: <Hash aria-hidden className="size-4" /> },
 ];
 
-export function PhoneMenu({ editor, ui }: { editor: Editor | null; ui: DocUi }) {
+export function PhoneMenu({
+  editor,
+  ui,
+  onReturn,
+}: {
+  editor: Editor | null;
+  ui: DocUi;
+  /** The menu closed with nothing else taking the keyboard: back to the text. */
+  onReturn: () => void;
+}) {
+  // Held here, so its items are read again each time it opens.
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
-    <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Root modal={false} open={open} onOpenChange={setOpen}>
       <Tip label="More">
         <DropdownMenu.Trigger asChild>
           <button
+            ref={trigger}
             type="button"
             aria-label="More"
             className={clsx(
@@ -46,7 +76,20 @@ export function PhoneMenu({ editor, ui }: { editor: Editor | null; ui: DocUi }) 
       </Tip>
       <DropdownMenu.Portal>
         {/* Its items are read as it opens, so each is dimmed as the text is then. */}
-        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={clsx(floating, "min-w-56")}>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={4}
+          collisionPadding={8}
+          className={clsx(floating, "min-w-56")}
+          // What an item opened (find, the review) keeps the keyboard; else it goes back to the text, not to More.
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            requestAnimationFrame(() => {
+              const now = document.activeElement;
+              if (!now || now === document.body || trigger.current?.contains(now)) onReturn();
+            });
+          }}
+        >
           {ITEMS.map((item, i) =>
             item === "separator" ? (
               <DropdownMenu.Separator key={`separator-${i}`} className="my-1 h-px bg-line" />
@@ -55,7 +98,9 @@ export function PhoneMenu({ editor, ui }: { editor: Editor | null; ui: DocUi }) 
                 key={item.id}
                 disabled={!isEnabled(item.id, editor, ui)}
                 className={clsx(menuItem, "gap-2 data-[disabled]:opacity-50")}
-                onSelect={() => runCommand(item.id, editor, ui)}
+                onSelect={() => {
+                  if (isEnabled(item.id, editor, ui)) runCommand(item.id, editor, ui);
+                }}
               >
                 {item.icon}
                 {item.label}

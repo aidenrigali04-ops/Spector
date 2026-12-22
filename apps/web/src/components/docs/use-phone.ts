@@ -3,10 +3,10 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * A phone's window: narrower than Tailwind's `sm` (640px), where the editor's `max-sm:` and `sm:`
- * classes switch to the phone layout. What CSS can't do (pasting only the text) asks this.
+ * A phone's window: narrower than Tailwind's `sm` (40rem, 640px at the default font size), where the editor's
+ * `max-sm:` and `sm:` classes switch to the phone layout; the same query as theirs, so the two agree at any font size. What CSS can't do (pasting only the text) asks this.
  */
-export const PHONE_QUERY = "(max-width: 639.98px)";
+export const PHONE_QUERY = "(width < 40rem)";
 
 function subscribe(change: () => void): () => void {
   const query = window.matchMedia(PHONE_QUERY);

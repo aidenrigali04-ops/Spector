@@ -984,7 +984,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           phoneEnd={
             <>
               <ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} />
-              <PhoneMenu editor={liveEditor} ui={ui} />
+              <PhoneMenu editor={liveEditor} ui={ui} onReturn={focusText} />
             </>
           }
         />
@@ -1116,10 +1116,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
             suggestions={comments.suggestions}
             canReview={writable}
             onAcceptAll={() => {
-              if (liveEditor && acceptAllSuggestions(liveEditor)) notify("Accepted every suggestion.");
+              if (liveEditor && acceptAllSuggestions(liveEditor))
+                notify("Accepted every suggestion.");
             }}
             onRejectAll={() => {
-              if (liveEditor && rejectAllSuggestions(liveEditor)) notify("Rejected every suggestion.");
+              if (liveEditor && rejectAllSuggestions(liveEditor))
+                notify("Rejected every suggestion.");
             }}
             onGoTo={comments.goToSuggestion}
             onClose={() => {
