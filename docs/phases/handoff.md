@@ -50,8 +50,8 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ D4: fact history (#153). Its open items are in OPEN-ITEMS under "From D, Slice 4".
 - ✅ D5: every page accounted for (#154, migration `20261224004700_record_reviews.sql`; the older `review/d5-every-page` was carried into it). Its open items are in OPEN-ITEMS under "From D, Slice 5".
 - ✅ D6: open the exact passage (#155, migration `20261224004800_evidence_spans.sql`). Its open items are in OPEN-ITEMS under "From D, Slice 6".
-- 🌿 D7: portable citations (`chat/d7-portable-citations`, no migration). Its open items are in OPEN-ITEMS under "From D, Slice 7".
-- ⬜ D8: acceptance
+- ✅ D7: portable citations (#156, no migration). Its open items are in OPEN-ITEMS under "From D, Slice 7".
+- 🌿 D8: acceptance (`chat/d8-acceptance`, no migration): the five review-focus cases as release tests, and the walk as Dana, Sam and Priya in [d-defensible-core.md](d-defensible-core.md). Its open items are in OPEN-ITEMS under "From D, Slice 8".
 - 🔒 F1: scoped readers. Waits on M1 Slice 8.
 - ⬜ F2: review once, commit once
 - ⬜ F3: durable events and resume

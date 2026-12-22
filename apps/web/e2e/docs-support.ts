@@ -17,6 +17,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 export const AUTH_STATE = {
   dana: "e2e/.auth/docs-dana.json",
   priya: "e2e/.auth/docs-priya.json",
+  sam: "e2e/.auth/docs-sam.json",
 } as const;
 
 export type Person = "dana" | "sam" | "priya";
