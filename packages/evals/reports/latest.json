@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-21T04:17:22.108Z",
+  "generatedAt": "2026-12-22T01:46:36.959Z",
   "mode": "fixtures",
   "enforceGates": false,
   "gates": [
@@ -41,8 +41,8 @@
       "label": "Misquotes caught with a correct diff",
       "requirement": "≥ 99%",
       "status": "passed",
-      "value": 0.99,
-      "hits": 99,
+      "value": 1,
+      "hits": 100,
       "cases": 100,
       "badgeValue": 1,
       "badgeHits": 100
@@ -93,8 +93,8 @@
     },
     "misquote": {
       "verified": 0,
-      "caution": 2,
-      "unverified": 99,
+      "caution": 1,
+      "unverified": 100,
       "out_of_coverage": 0,
       "not_extracted": 0,
       "error": 0
@@ -109,9 +109,9 @@
     },
     "real": {
       "verified": 9,
-      "caution": 20,
+      "caution": 19,
       "unverified": 0,
-      "out_of_coverage": 215,
+      "out_of_coverage": 216,
       "not_extracted": 0,
       "error": 0
     },

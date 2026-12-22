@@ -1,7 +1,8 @@
 "use client";
 
 import { WorkingMark } from "@/components/brand/logos";
-import { ANSWERING_COPY, ChatAnswerCard } from "@/components/results/chat-answer-card";
+import { ANSWERING_COPY, ChatAnswerCard, RecordPagesProvider } from "@/components/results/chat-answer-card";
+import type { PagesNow } from "@/lib/defense-report";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Composer } from "@/components/composer/composer";
@@ -74,6 +75,8 @@ export interface ChatThreadProps {
   clientChat?: boolean;
   /** The chat's stored document (its name only), still attached after a reload until its chip is removed. */
   storedDocument?: { name: string } | null;
+  /** The record pages the stored answers quote from, as they read now (D, Slice 3). */
+  pages?: PagesNow;
   /** Filed checks on the matter this member may read. */
   filedChecks: number;
   /** What Spector reads in place of the older messages (C6); null when the chat isn't summarized. */
@@ -114,6 +117,7 @@ export function ChatThread({
   client = null,
   clientChat = false,
   storedDocument = null,
+  pages,
   filedChecks,
   summary = null,
   summaryThrough = null,
@@ -217,6 +221,7 @@ export function ChatThread({
   };
 
   return (
+    <RecordPagesProvider value={pages}>
     <ClientContextProvider matter={matter}>
       <AppFrame
         preview={preview}
@@ -323,6 +328,7 @@ export function ChatThread({
         </ChatColumn>
       </AppFrame>
     </ClientContextProvider>
+    </RecordPagesProvider>
   );
 }
 

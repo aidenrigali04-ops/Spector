@@ -90,6 +90,23 @@
 - A clean control, an unreadable page and a canceled check each give the right status.
 - Chat, the report and the export agree.
 
+**Built (Dec 21, 2026), one commit per task:**
+
+| Task | Where | Test |
+|---|---|---|
+| 1. The rule: a low-confidence or unknown reading caps a record quote at Needs review; a member's comparison of the exact reading and span lifts it; a corrected page reads as changed | `packages/core/src/review/support.ts` (`readingReasons`, `readingNow`) | `support.test.ts` |
+| 2. Page text revisions, the earlier readings kept, comparisons with the image, behind the matter's wall | `supabase/migrations/20261224004500_page_readings.sql`, `packages/db/src/repo/evidence.ts` | `packages/db/test/page-readings.test.ts` |
+| 3. A quote's span carries its page's quality and reading from the excerpt | `packages/brain/src/conversation/grounding.ts`, `records.ts` | `record-support.test.ts` (a mocked reviewer that says "supports") |
+| 4. The chat card, the Defense Report and its text export read the page as it is now | `apps/web/src/lib/defense-report.ts`, `record-readings-server.ts`, `chat-answer-card.tsx` | `defense-report.test.ts`, `chat-answer-card.test.tsx` |
+| 5. The page viewer: "It matches", "It differs", "Correct the text", the earlier text, and a link that no longer highlights on a corrected page | `matters/[id]/records/[fileId]/page.tsx`, `components/records/page-reading.tsx` | `e2e/local-page-reading.spec.ts` |
+
+**Calls made:**
+- Any member who can read the matter may compare or correct a page; each is kept with their name and audited. The audit line never holds the record's text or the correction's reason.
+- A comparison counts only for the reading it was made of: a "matches" when it covers the whole quote, a "differs" when it touches any part of it. The newest one decides.
+- An older answer whose span names no reading is proven only while its page has never been corrected (a page's quality never changes). On a corrected page it reads as changed.
+- A passage link names its reading (`&r=`). On a page corrected since, nothing is highlighted and the page says why.
+- A removed record's page makes the quote Unverified; a failed read does too, and is never taken as "unchanged".
+
 ## Slice 4: Fact history
 
 - Add `fact_versions`: fact, sequence (unique per fact), prior version, value, classification, source links, reason, actor and time. Add `current_version_id` and `retired_at` to `matter_facts`. Store the version ID on each answer reference.

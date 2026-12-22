@@ -17,7 +17,8 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PreviewContext, usePreviewState } from "@/components/shell/preview-state";
 import { TooltipProvider } from "@/components/ui";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
-import { ANSWERING_COPY, ChatAnswerCard, supportBadge } from "./chat-answer-card";
+import type { PagesNow } from "@/lib/defense-report";
+import { ANSWERING_COPY, ChatAnswerCard, RecordPagesProvider, supportBadge } from "./chat-answer-card";
 import { decideEvidence, decideSupport } from "@spector/core";
 
 beforeAll(() => {
@@ -200,7 +201,7 @@ describe("ChatAnswerCard", () => {
   });
 
   it("gives a record quote the support review's status, with its reason when it isn't a pass", () => {
-    const span = { matterId: "m1", fileId: "f1", fileName: "ER notes.pdf", page: 4, start: 10, end: 52 };
+    const span = { matterId: "m1", fileId: "f1", fileName: "ER notes.pdf", page: 4, start: 10, end: 52, quality: "ok" as const, revision: 1 };
     const answer: ChatAnswer = {
       ...ANSWER,
       why: [{ point: "Seen the same day.", source: { kind: "record", recordRef: "r1", quote: "seen in the emergency department", span } }],
@@ -219,6 +220,42 @@ describe("ChatAnswerCard", () => {
     expect(rows()[0]!.textContent).toContain("The passage is about a different visit.");
     render({ answer, sources: { [sourceKey("why", 0)]: { citation: null, quote: null, support: null } }, final: true });
     expect(status()).toBe("Needs review");
+  });
+
+  it("never shows Verified for a quote on a doubtful page, until a member compares it with the image (D, Slice 3)", () => {
+    const span = { matterId: "m1", fileId: "f1", fileName: "ER notes.pdf", page: 4, start: 10, end: 52, quality: "low_confidence" as const, revision: 1 };
+    const quoted = (s: Record<string, unknown>): ChatAnswer => ({
+      ...ANSWER,
+      why: [{ point: "Seen the same day.", source: { kind: "record", recordRef: "r1", quote: "seen in the emergency department", span: s as never } }],
+    });
+    const passed = { [sourceKey("why", 0)]: { citation: null, quote: null, support: { kind: "proposition_support" as const, outcome: "pass" as const, performedBy: "auditor_model" as const, reason: "Confirmed." } } };
+    const status = () => rows()[0]!.querySelector("[data-testid=source-status]")!.textContent;
+    const shown = (answer: ChatAnswer, pages?: PagesNow) => {
+      render({}); // makes the root
+      act(() =>
+        root!.render(
+          <RecordPagesProvider value={pages}>
+            <Frame>
+              <ChatAnswerCard answer={answer} sources={passed} final />
+            </Frame>
+          </RecordPagesProvider>,
+        ),
+      );
+      return { status: status(), text: rows()[0]!.textContent! };
+    };
+    // The reviewer said "supports": the page's doubt still caps it.
+    expect(shown(quoted(span))).toMatchObject({ status: "Needs review", text: expect.stringContaining("hard to read") });
+    // An older answer that never recorded the reading.
+    const { quality: _q, revision: _r, ...old } = span;
+    expect(shown(quoted(old))).toMatchObject({ status: "Needs review", text: expect.stringContaining("Nothing shows how well this page was read") });
+    // A member's comparison of this reading, covering the quote, lifts it.
+    const page = (over: Record<string, unknown>) => ({ "f1:4": { quality: "low_confidence", revision: 1, comparisons: [], ...over } }) as PagesNow;
+    expect(shown(quoted(span), page({ comparisons: [{ start: 0, end: 60, outcome: "matches" }] })).status).toBe("Verified");
+    expect(shown(quoted(span), page({ comparisons: [{ start: 0, end: 60, outcome: "differs" }] }))).toMatchObject({ status: "Needs review", text: expect.stringContaining("found the text differs") });
+    // The page was corrected after the answer.
+    expect(shown(quoted(span), page({ revision: 2 }))).toMatchObject({ status: "Needs review", text: expect.stringContaining("corrected after this answer") });
+    // The link names the reading its offsets are in.
+    expect(rows()[0]!.querySelector("a")!.getAttribute("href")).toBe("/matters/m1/records/f1?p=4&s=10-52&r=1#passage");
   });
 
   it("shows three flags and the rest under More (1)", () => {
@@ -460,7 +497,7 @@ describe("the card's badge for a support decision", () => {
     expect(supportBadge(decideEvidence({ kind: "quote", result: null, final: true }))).toEqual({ kind: "unchecked", word: "Unchecked" });
     expect(supportBadge(decideEvidence({ kind: "quote", result: undefined, final: true })).kind).toBe("unfinished");
     expect(supportBadge(decideEvidence({ kind: "quote", result: undefined, final: false })).kind).toBe("pending");
-    expect(supportBadge(decideEvidence({ kind: "record", placed: true, support: undefined }))).toEqual({ kind: "review", word: "Needs review" });
+    expect(supportBadge(decideEvidence({ kind: "record", placed: true, support: undefined, reading: { quality: "ok" } }))).toEqual({ kind: "review", word: "Needs review" });
     // A changed fact never reads Verified.
     expect(supportBadge(decideSupport(["fact_current", "source_changed"]))).toEqual({ kind: "review", word: "Needs review" });
   });

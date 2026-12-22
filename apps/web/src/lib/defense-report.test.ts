@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CitationView } from "@spector/core";
-import { answerWork, buildDefenseReport, defenseReportText, storedAnswer, type DefenseFact } from "./defense-report";
+import { answerRecordPages, answerWork, buildDefenseReport, defenseReportText, storedAnswer, type DefenseFact, type PagesNow } from "./defense-report";
 
-const SPAN = { matterId: "m1", fileId: "f1", fileName: "ER notes.pdf", page: 4, start: 10, end: 52 };
+const SPAN = { matterId: "m1", fileId: "f1", fileName: "ER notes.pdf", page: 4, start: 10, end: 52, quality: "ok", revision: 1 };
 const citation = (badge: CitationView["badge"]): CitationView => ({ id: "c1", rawText: "Smith v. Jones, 1 F.4th 1", checks: {}, badge });
 
 const content = (over: Record<string, unknown> = {}) => ({
@@ -39,7 +39,7 @@ describe("the Defense Report", () => {
     const by = (text: string) => r.statements.find((s) => s.text === text)!;
     expect(by("The ER note records the visit.")).toMatchObject({
       status: "Needs review",
-      source: { label: "ER notes.pdf, p. 4", href: "https://spector.example/matters/m1/records/f1?p=4&s=10-52#passage" },
+      source: { label: "ER notes.pdf, p. 4", href: "https://spector.example/matters/m1/records/f1?p=4&s=10-52&r=1#passage" },
     });
     expect(by("The case allows it.").status).toBe("Verified");
     expect(by("The date is agreed.")).toMatchObject({ status: "Verified", approval: "Approved by Dana on 2026-12-01" });
@@ -98,7 +98,7 @@ describe("the Defense Report", () => {
     expect(storedAnswer({ kind: "clarify", question: "Which?" })).toBeNull();
     expect(buildDefenseReport(input({ kind: "answer", answer: { nope: 1 } }))).toBeNull();
     const text = defenseReportText(buildDefenseReport(input(content()))!);
-    expect(text).toContain('Source: ER notes.pdf, p. 4: "patient seen in the emergency department" https://spector.example/matters/m1/records/f1?p=4&s=10-52#passage');
+    expect(text).toContain('Source: ER notes.pdf, p. 4: "patient seen in the emergency department" https://spector.example/matters/m1/records/f1?p=4&s=10-52&r=1#passage');
     expect(text).toContain("Status: Needs review.");
     expect(text).not.toMatch(/claude|anthropic|opus|sonnet|haiku|fable/i);
   });
@@ -188,5 +188,66 @@ describe("AI calls that couldn't be read", () => {
     expect(r.aiUsed).toEqual([]);
     expect(r.notes.join(" ")).toMatch(/couldn't read this answer's AI calls/);
     expect(r.notes.join(" ")).not.toMatch(/No AI calls/);
+  });
+});
+
+describe("a record quote on a doubtful scan (D, Slice 3)", () => {
+  const PASS = { kind: "proposition_support", outcome: "pass", performedBy: "auditor_model", reason: "The passage says this." };
+  const POINT = "The ER note records the visit.";
+  const row = (span: Record<string, unknown>, pages?: PagesNow, support: unknown = PASS) => {
+    const c = content({ sources: support === undefined ? [] : [{ type: "source", item: "why", index: 0, citation: null, quote: null, support }] });
+    (c.answer.why[0]!.source as { span: unknown }).span = span;
+    const report = buildDefenseReport({ ...input(c), ...(pages === undefined ? {} : { pages }) })!;
+    return { row: report.statements.find((s) => s.text === POINT)!, bottom: report.statements[0]!, text: defenseReportText(report) };
+  };
+  const { quality: _q, revision: _r, ...OLD } = SPAN;
+  const page = (over: Record<string, unknown> = {}) => ({ "f1:4": { quality: "low_confidence", revision: 1, comparisons: [], ...over } }) as PagesNow;
+
+  it("a reviewer's 'supports' on low-confidence text is Needs review in the row, the summary and the export", () => {
+    const r = row({ ...SPAN, quality: "low_confidence" });
+    expect(r.row).toMatchObject({ status: "Needs review", reason: expect.stringContaining("hard to read") });
+    expect(r.bottom.status).toBe("Needs review");
+    expect(r.text).toContain("hard to read");
+    expect(r.text).not.toMatch(/The ER note records the visit\.[^\n]*\n[^\n]*Verified/);
+  });
+
+  it("the clean control is Verified", () => {
+    expect(row(SPAN).row.status).toBe("Verified");
+    expect(row(SPAN, page({ quality: "ok" })).row.status).toBe("Verified");
+  });
+
+  it("a canceled review stays Needs review, and says both what wasn't checked and that the page is doubtful", () => {
+    const r = row({ ...SPAN, quality: "low_confidence" }, undefined, null).row;
+    expect(r.status).toBe("Needs review");
+    expect(r.reason).toContain("hasn't been checked");
+    expect(r.reason).toContain("hard to read");
+  });
+
+  it("an older quote with no recorded reading is Needs review until its page proves it", () => {
+    expect(row(OLD).row).toMatchObject({ status: "Needs review", reason: expect.stringContaining("Nothing shows how well this page was read") });
+    expect(row(OLD, page({ quality: "ok" })).row.status).toBe("Verified");
+    expect(row(OLD, page({ quality: "ok", revision: 2 })).row.status).toBe("Needs review");
+  });
+
+  it("a member's comparison with the image lifts the doubt, and the report says so", () => {
+    const r = row({ ...SPAN, quality: "low_confidence" }, page({ comparisons: [{ start: 0, end: 60, outcome: "matches" }] })).row;
+    expect(r).toMatchObject({ status: "Verified", reason: expect.stringContaining("A member compared the passage with the page image.") });
+    expect(row(SPAN, page({ quality: "ok", comparisons: [{ start: 10, end: 52, outcome: "differs" }] })).row).toMatchObject({
+      status: "Needs review",
+      reason: expect.stringContaining("found the text differs"),
+    });
+  });
+
+  it("a page corrected after the answer never keeps Verified, and a removed or unread page is Unverified", () => {
+    expect(row(SPAN, page({ quality: "ok", revision: 2 })).row).toMatchObject({ status: "Needs review", reason: expect.stringContaining("corrected after this answer") });
+    expect(row(SPAN, { "f1:4": null }).row).toMatchObject({ status: "Unverified", reason: "The record is no longer on the matter." });
+    // A page the lookup never asked for is not a page that is gone.
+    expect(row(SPAN, {}).row.status).toBe("Verified");
+    expect(row(SPAN, "unread").row.status).toBe("Unverified");
+  });
+
+  it("lists the pages an answer quotes from", () => {
+    expect(answerRecordPages(content())).toEqual([{ fileId: "f1", pageNo: 4 }]);
+    expect(answerRecordPages({ kind: "note" })).toEqual([]);
   });
 });

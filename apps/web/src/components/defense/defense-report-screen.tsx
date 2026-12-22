@@ -5,6 +5,7 @@ import { chatOn } from "@/lib/chat-server";
 import { firmDbFromEnv } from "@/lib/db";
 import { answerWork, buildDefenseReport, START_GRACE_MS } from "@/lib/defense-report";
 import { siteUrl } from "@/lib/env";
+import { pagesNow } from "@/lib/record-readings-server";
 import { errorSummary } from "@/lib/error-summary";
 import { currentMember } from "@/lib/member";
 import { DefenseReportView } from "./defense-report-view";
@@ -41,7 +42,7 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
   const before = asked ? chat.messages[chat.messages.indexOf(asked) - 1] : undefined;
   const since = asked ? latest(new Date(Date.parse(asked.createdAt) - START_GRACE_MS).toISOString(), before?.createdAt) : undefined;
 
-  const [facts, work] = await Promise.all([
+  const [facts, work, pages] = await Promise.all([
     // A failed read is said as one (null), never as facts that were deleted.
     chat.matterId
       ? listFacts(db, member, chat.matterId).catch((err: unknown) => {
@@ -54,6 +55,8 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
       console.error("Reading a chat's AI calls for its Defense Report failed", errorSummary(err));
       return null;
     }),
+    // The quoted record pages as they read now: a page corrected or compared since changes what the report may say.
+    pagesNow(db, member, [chat.messages[at]!.content]),
   ]);
   const report = buildDefenseReport({
     question: typeof question === "string" ? question : "",
@@ -63,6 +66,7 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
     facts,
     work: work === null ? null : answerWork(work, asked?.createdAt ?? null, next?.createdAt ?? null),
     origin: siteUrl(env) ?? "",
+    ...(pages === undefined ? {} : { pages }),
   });
   if (!report) notFound();
   return <DefenseReportView report={report} chatId={id} />;

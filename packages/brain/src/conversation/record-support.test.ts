@@ -1,4 +1,4 @@
-import type { Answer, RecordSpan } from "@spector/core";
+import { decideEvidence, spanReading, type Answer, type RecordSpan } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import { fixtureCheckDeps } from "../../test/conversation-sources";
 import { FIXED_ROLES } from "../profiles";
@@ -87,6 +87,34 @@ describe("a chat answer's record quotes", () => {
     const source = events.find((e) => e.type === "source");
     expect(source).toMatchObject({ type: "source", item: "why", index: 0, citation: null, quote: null, support: { outcome: "pass" } });
     expect(String(calls[0]!.user)).toContain("<cited_passage");
+  });
+
+  it("a reviewer that says 'supports' can't make a doubtful page Verified (D, Slice 3)", async () => {
+    const decide = async (quality: "ok" | "low_confidence") => {
+      const ctx = { ...emptyConversationContext(), matterId: "m1", records: recordExcerpts([{ matterId: "m1", fileId: "f1", fileName: "ER records.pdf", pageNo: 4, quality, revision: 3, text: PAGE }], "strain") };
+      const answer: Answer = {
+        bottomLine: "Lumbar strain.",
+        why: [{ point: "The ER treated a lumbar strain from the collision.", source: { kind: "record", recordRef: "r1", quote: QUOTE, span: null } }],
+        missing: [],
+        nextStep: "Get the therapy notes.",
+        notInRecord: false,
+      };
+      const grounded = enforceGrounding(answer, ctx).answer;
+      const source = grounded.why[0]!.source;
+      if (source.kind !== "record" || !source.span) throw new Error("not placed");
+      // The saved answer says how the page was read and which reading the offsets are in.
+      expect(source.span).toMatchObject({ quality, revision: 3 });
+      const deps = fixtureCheckDeps();
+      deps.model = reviewers({ verdict: "supported", supportingQuote: "lumbar strain after a rear-end collision" }).model;
+      const events: CheckEvent[] = [];
+      await checkAnswer(grounded, ctx, deps, (e) => events.push(e));
+      const event = events.find((e) => e.type === "source");
+      if (event?.type !== "source") throw new Error("no source event");
+      expect(event.support).toMatchObject({ outcome: "pass" });
+      return decideEvidence({ kind: "record", placed: true, support: event.support, reading: spanReading(source.span) });
+    };
+    expect(await decide("ok")).toMatchObject({ status: "verified" });
+    expect(await decide("low_confidence")).toEqual({ status: "needs_review", reasons: ["source_doubtful"], reviewNeeded: true });
   });
 
   it("starts no second review once the turn's checks are stopped, and leaves the point unreviewed", async () => {

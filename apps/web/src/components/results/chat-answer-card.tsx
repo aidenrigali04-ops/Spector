@@ -19,15 +19,18 @@ import {
   type ChatAnswer,
   type GeneralAnswer,
   decideEvidence,
+  readingNow,
   type QuoteResult,
+  type RecordReading,
   type SourceRef,
   type SupportDecision,
   type SupportReason,
 } from "@spector/core";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
+import { pageFor, READING_WORDS, type PagesNow } from "@/lib/defense-report";
 import { plainAnswerText } from "@/lib/plain-answer";
-import { useId, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { CitationChip } from "./citation-chip";
 import { ResultBadge } from "./result-badge";
 import {
@@ -86,12 +89,25 @@ export function supportBadge(d: SupportDecision): ResultStatus {
 /**
  * A record quote's status: Checking while the answer streams, then what the support review found, decided as in
  * the Defense Report. A quote with no review (it didn't finish, or the answer predates it) is Needs review: code
- * placed it on its page word for word, but nothing checked that it supports the point.
+ * placed it on its page word for word, but nothing checked that it supports the point. A quote on a page that was
+ * hard to read is Needs review whatever the review said, until a member compares it with the page image.
  */
-export function recordSupportStatus(state: SourceState | undefined, final: boolean): ResultStatus {
+export function recordSupportStatus(state: SourceState | undefined, final: boolean, reading: RecordReading): ResultStatus {
   if (!state && !final) return { kind: "pending", word: PENDING_WORD };
-  return supportBadge(decideEvidence({ kind: "record", placed: true, support: state?.support }));
+  return supportBadge(recordDecision(state, reading));
 }
+
+/** A placed record quote, decided from its support review and its page's reading (D, Slice 3), as in the Defense Report. */
+function recordDecision(state: SourceState | undefined, reading: RecordReading): SupportDecision {
+  return decideEvidence({ kind: "record", placed: true, support: state?.support, reading });
+}
+
+/**
+ * The record pages the chat's stored answers quote from, as they read now. Absent for an answer still on screen
+ * from its own stream: its span then speaks for itself.
+ */
+const RecordPages = createContext<PagesNow | undefined>(undefined);
+export const RecordPagesProvider = RecordPages.Provider;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -380,6 +396,7 @@ function RecordSourceLine({
   final: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const pages = useContext(RecordPages);
   if (!source.span) {
     return (
       <p data-testid="source-line" className="text-sm text-muted">
@@ -399,11 +416,15 @@ function RecordSourceLine({
       // No clipboard: the link is still there to open or copy by hand.
     }
   }
-  const reason = state?.support && state.support.outcome !== "pass" ? state.support.reason : null;
+  const reading = readingNow(source.span, pageFor(pages, source.span));
+  const reviewed = state?.support && state.support.outcome !== "pass" ? state.support.reason : null;
+  // What the page's reading adds, once the answer is over: why a quote the review passed still isn't Verified.
+  const doubts = !state && !final ? [] : recordDecision(state, reading).reasons.flatMap((r) => READING_WORDS[r] ?? []);
+  const reason = [reviewed, ...doubts].filter(Boolean).join(" ") || null;
   return (
     <div data-testid="source-line" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <span data-testid="source-status" className="shrink-0">
-        <ResultBadge status={recordSupportStatus(state, final)} live={!final} />
+        <ResultBadge status={recordSupportStatus(state, final, reading)} live={!final} />
       </span>
       <Link
         href={recordSpanHref(source.span)}

@@ -1,6 +1,11 @@
 "use server";
 
 import {
+  compareRecordPage,
+  correctRecordPageText,
+  PAGE_CORRECTION_REASON_MAX,
+  PAGE_TEXT_MAX,
+  type PageReadingResult,
   failRecordProcessing,
   fileRecord,
   getRecord,
@@ -152,6 +157,52 @@ export async function restoreMatterRecord(id: string): Promise<Done> {
       : { ok: false, message: "This record can't be restored: it was removed more than 30 days ago, or the same file was added again." };
   } catch (err) {
     console.error("Couldn't restore a record", errorSummary(err));
+    return { ok: false, message: FAILED };
+  }
+}
+
+// ───────────────────────────── a page's reading (track D, slice 3) ─────────────────────────────
+
+const PAGE_CHANGED = "This page's text was corrected after you opened it. Reload the page to see the current text.";
+const Comparison = z.object({
+  pageId: z.uuid(),
+  revision: z.number().int().min(1),
+  start: z.number().int().min(0),
+  end: z.number().int().min(1),
+  outcome: z.enum(["matches", "differs"]),
+});
+const Correction = z.object({
+  pageId: z.uuid(),
+  revision: z.number().int().min(1),
+  text: z.string().max(PAGE_TEXT_MAX),
+  reason: z.string().trim().min(1).max(PAGE_CORRECTION_REASON_MAX),
+});
+
+const readingDone = (r: PageReadingResult, invalid: string): Done =>
+  r === "saved" ? { ok: true } : { ok: false, message: r === "stale" ? PAGE_CHANGED : r === "invalid" ? invalid : RECORD_GONE };
+
+/** Records the member's comparison of a passage (or the whole page) with the page image, for the reading they saw. */
+export async function comparePageWithImage(input: z.input<typeof Comparison>): Promise<Done> {
+  const { db, member } = await firmContext();
+  const parsed = Comparison.safeParse(input);
+  if (!parsed.success) return { ok: false, message: FAILED };
+  try {
+    return readingDone(await compareRecordPage(db, member, parsed.data), "That passage isn't on this page's text.");
+  } catch (err) {
+    console.error("Recording a page comparison failed", errorSummary(err));
+    return { ok: false, message: FAILED };
+  }
+}
+
+/** Saves the member's corrected text as the page's next reading. The earlier text is kept. */
+export async function correctPageText(input: z.input<typeof Correction>): Promise<Done> {
+  const { db, member } = await firmContext();
+  const parsed = Correction.safeParse(input);
+  if (!parsed.success || !parsed.data.text.trim()) return { ok: false, message: "Enter the page's text and why you're changing it." };
+  try {
+    return readingDone(await correctRecordPageText(db, member, parsed.data), "Change the text before saving, and say why.");
+  } catch (err) {
+    console.error("Correcting a page's text failed", errorSummary(err));
     return { ok: false, message: FAILED };
   }
 }
