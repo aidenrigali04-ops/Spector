@@ -58,7 +58,7 @@ Recording, transcripts and AI summaries come later and plug into the same record
 
 **Done when:** opening one occurrence from three screens gives one record; an external guest and a busy-only colleague can't open it; and moving the event keeps the link.
 
-**Built** (migration `20261224004970_meeting_events.sql`; browser test `e2e/local-meetings-calendar.spec.ts`):
+**Built** (migration `20261224005070_meeting_events.sql`; browser test `e2e/local-meetings-calendar.spec.ts`):
 - *One meeting per occurrence:* `meeting_sessions.event_id` and `occurrence`, unique together. A repeating event's meeting is keyed on its series and the occurrence's original start, which an exception keeps, so moving one time, or the whole event, keeps the link. A meeting still to come follows the event's new time; a held one keeps its own.
 - *`public.meeting_for_event(event, at)` finds or makes it,* race-safe (`on conflict do nothing`), for meetings, hearings, depositions and consultations. The event's organizer runs it. A time called off has none.
 - *Reading a meeting made from an event also takes reading the event* (`private.can_open_meeting_event`, in the session policy, `can_read_meeting` and `runs_meeting`), so a colleague who sees only "busy", or anyone walled off its matter, can't open it or its notes. Guests outside the firm have no membership, so they never reach it. A link is made only to an event the person can open, and never changes; an event emptied from the trash leaves its meeting unlinked.
