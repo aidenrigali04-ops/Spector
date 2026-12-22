@@ -116,7 +116,10 @@ An owner took M3 back on Dec 22. Slice 1 comes first, then Slice 2 is rebased on
 ### M5. Invoicing
 
 - ✅ Slice 1: the list, the editor, the invoice page and its PDF (#170, migration `20261224005350_invoices_core.sql`). What was built and what differs from the plan is in [m5-invoicing.md](m5-invoicing.md), "Slice 1: built". Its open items are in OPEN-ITEMS under "From M5, Slice 1".
-- ⬜ Slices 2 to 5 and 7: time, expenses and rates; sending and getting paid; corrections; billing runs; acceptance.
+- 🌿 Slice 2a: time, expenses and rates (`invoices/slice2-time`, migration `20261224005450_time_entries.sql`): Time (weekly timesheet, quick entry, entries), the timer in the top bar, Expenses with receipts, Rates (matter, then client, then standard, from a date), "Add unbilled work" on a draft (work on an invoice is locked, and can't be billed twice), the money bar on Invoices, Invoice on the matter record's quick actions. Paralegals' Invoices opens on Time. Open items: OPEN-ITEMS, "From M5, Slice 2a".
+- ⬜ Slice 2b: pre-bill review (write down, no charge, move, split, reprice) and the approval request.
+- ⬜ Slice 3: sending and getting paid. The payment provider is simulated, shaped like Stripe's PaymentIntents, until Stripe test keys arrive.
+- ⬜ Slices 4, 5 and 7 (corrections, billing runs, acceptance): held. The owner asked for Slices 1 to 3 first.
 - ⬜ Slice 6 (AI) waits for the owner's yes.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
