@@ -38,7 +38,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on the morning of Dec 22, when the newest migration on `main` was `20261224005180_review_question_versions.sql` (M8 Slice 3, #166). The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 22, after #160 merged, when the newest migration on `main` was `20261224005350_invoices_core.sql` (M5 Slice 1, #170). The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
@@ -102,16 +102,16 @@ Last brought up to date on the morning of Dec 22, when the newest migration on `
 - ⬜ The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off")
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
 - 🌿 Slice 4, @mentions and Assign to (4b). Built on the owner's computer (`docs/mentions`), not pushed yet: ask the owner before starting it.
-- 🔄 Slice 4, Suggesting and Viewing modes (4c) (#165, `docs/suggesting`, ready for Merge desk)
+- ✅ Slice 4, Suggesting and Viewing modes (4c) (#165, no migration). Its open items are in OPEN-ITEMS under "From Docs Suggesting and Viewing".
 - ⬜ Slice 5: versions and sharing
 - ⬜ Slice 6: templates and clauses, built as the one template library M6 uses too ([phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
-- 🔄 Slice 7: Word, PDF and print (#160, draft, `docs/export`)
+- ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ⬜ Slice 9: acceptance
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
 
-- 🌿 Slice 1: the list, the editor, the invoice page and its PDF (`invoicing/slice1-list-editor`, migration `20261224005350_invoices_core.sql`). What was built and what differs from the plan is in [m5-invoicing.md](m5-invoicing.md), "Slice 1: built".
+- ✅ Slice 1: the list, the editor, the invoice page and its PDF (#170, migration `20261224005350_invoices_core.sql`). What was built and what differs from the plan is in [m5-invoicing.md](m5-invoicing.md), "Slice 1: built". Its open items are in OPEN-ITEMS under "From M5, Slice 1".
 - ⬜ Slices 2 to 5 and 7: time, expenses and rates; sending and getting paid; corrections; billing runs; acceptance.
 - ⬜ Slice 6 (AI) waits for the owner's yes.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
@@ -131,8 +131,8 @@ Last brought up to date on the morning of Dec 22, when the newest migration on `
 - ✅ Slice 1: meetings and notes (#124)
 - ✅ Slice 2: people and consent (#159, migration `20261224004870_meeting_people.sql`)
 - ✅ Slice 3: the Calendar link and the matter (#162, migration `20261224005070_meeting_events.sql`)
-- 🔄 Slice 4: action items to tasks (#163, `meetings/slice4-action-items`, ready for Merge desk)
-- 🔄 Slice 5: acceptance (#164, draft, `meetings/slice5-acceptance`)
+- ✅ Slice 4: action items to tasks (#163, migration `20261224005270_meeting_tasks.sql`)
+- ✅ Slice 5: acceptance (#164, no migration). Every M7 slice has merged. Transcripts, recording and the AI summary are under "Later" in [m7-meetings.md](m7-meetings.md): they need integrations and live AI, so they wait for the owner.
 
 ### M8. Review Tables
 
@@ -234,7 +234,7 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 2. Connect: `supabase login`, then `supabase link --project-ref <ref> --workdir ../spector-live`.
 3. Preview: `supabase db push --dry-run --linked --workdir ../spector-live`. It must list the new files and nothing else. If it doesn't, stop and ask.
 4. Push: the same command without `--dry-run`. Preview again; it should say the database is up to date. Then delete the folder.
-5. Check: once the merge's deploy has finished, `curl -s https://spector-zeta.vercel.app/api/health` must show `"schema":"current"`. `"behind"` means the live database lacks a migration the live code was built with (the check answers 503 until it's pushed); `"unknown"` means it couldn't read the database's record of migrations.
+5. Check: once the merge's deploy has finished, `curl -s https://spector-zeta.vercel.app/api/health` must show `"schema":"current"`. `"behind"` means the live database lacks a migration the live code was built with (the check answers 503 until it's pushed); `"unknown"` means it couldn't read the database's record of migrations. Production runs with `SPECTOR_ENV=production` (owner, Dec 22), so there `/api/health` shows only `status` and `schema` and no longer lists `pendingMigrations`. To see which files are missing, run the dry run in step 3.
 
 Never use `--include-all`, and never apply a change through Supabase's website or Claude's Supabase connection. Either one leaves the live database's record of migrations out of step with the repo. Only the owner, or someone they give access to, does this.
 
