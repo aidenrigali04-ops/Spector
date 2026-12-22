@@ -7,7 +7,7 @@ import { AddMarkStep } from "@tiptap/pm/transform";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { applyLink, currentLink, isActive, runCommand, type DocUi } from "./commands";
 import { DOC_EXTENSIONS } from "./doc-body";
-import { findStateOf, setFind, startingQuery } from "./extensions/find-highlight";
+import { FindHighlight, findStateOf, setFind, startingQuery } from "./extensions/find-highlight";
 import {
   bodyState,
   canInsertFootnote,
@@ -36,9 +36,15 @@ beforeAll(() => {
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 });
 
+// Find with all the time it needs: a busy machine's pause past find's 50 ms would cut a search short.
+const TEST_EXTENSIONS = [
+  ...DOC_EXTENSIONS.filter((x) => x !== FindHighlight),
+  FindHighlight.configure({ budgetMs: 60_000 }),
+];
+
 const open_: Editor[] = [];
 function open(content: DocJSON): Editor {
-  const editor = new Editor({ extensions: DOC_EXTENSIONS, content: content as JSONContent });
+  const editor = new Editor({ extensions: TEST_EXTENSIONS, content: content as JSONContent });
   open_.push(editor);
   return editor;
 }
