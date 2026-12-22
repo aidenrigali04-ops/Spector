@@ -19,6 +19,8 @@ import {
   MAX_ANSWER_ITEMS,
   NOT_A_CITATOR,
   NOT_IN_RECORD_COPY,
+  citationText,
+  portableCitation,
   recordSpanHref,
   recordSpanLabel,
   TEXT_NOT_CHECKED_COPY,
@@ -412,7 +414,7 @@ const SOURCE_LINE: Record<Exclude<SourceRef["kind"], "case" | "document" | "reco
 /** What "Copy citation" puts on the clipboard: the citation as text, the quote, and a link that opens it. */
 export function recordCitationText(source: Extract<SourceRef, { kind: "record" }>, origin: string): string | null {
   if (!source.span) return null;
-  return `${recordSpanLabel(source.span)}: "${source.quote}" ${origin}${recordSpanHref(source.span)}`;
+  return citationText(portableCitation(source.span, source.quote, origin));
 }
 
 /**

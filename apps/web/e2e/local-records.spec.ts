@@ -124,6 +124,13 @@ test.describe("a walled matter's records", () => {
     await page.goto(address);
     await expect(page.getByRole("heading", { name: "This matter isn't available" })).toBeVisible();
     await expect(page.getByText("Diligence medical summary.pdf")).toHaveCount(0);
+    // A citation's link (Slice 7), as it would be pasted into a spreadsheet or a draft: the same answer, and
+    // neither the page nor its title names the record.
+    await page.goto(`${address}?p=1&s=0-10&r=1#passage`);
+    await expect(page.getByRole("heading", { name: "This matter isn't available" })).toBeVisible();
+    await expect(page.getByText("Diligence medical summary.pdf")).toHaveCount(0);
+    expect(await page.title()).not.toContain("Diligence");
+    await expect(page.locator("mark")).toHaveCount(0);
     await context.close();
   });
 });

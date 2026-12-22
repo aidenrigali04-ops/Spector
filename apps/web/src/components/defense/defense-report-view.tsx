@@ -2,7 +2,8 @@ import { CopySummary } from "@/components/report/copy-summary";
 import { PrintButton } from "@/components/report/print-button";
 import { Button, StatusBadge } from "@/components/ui";
 import type { StatusKind } from "@/components/ui/status-badge";
-import { DEFENSE_TITLE, defenseReportText, type DefenseReport, type DefenseStatus } from "@/lib/defense-report";
+import { DEFENSE_TITLE, defenseReportText, reportCitationsCsv, type DefenseReport, type DefenseStatus } from "@/lib/defense-report";
+import { DownloadCitations } from "./download-citations";
 import { NOT_A_CITATOR } from "@spector/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -32,6 +33,7 @@ export function DefenseReportView({ report, chatId }: { report: DefenseReport; c
         </Button>
         <PrintButton />
         <CopySummary text={defenseReportText(report)} reportOn={false} />
+        <DownloadCitations csv={reportCitationsCsv(report)} />
       </nav>
 
       <header className="flex flex-col gap-1">
