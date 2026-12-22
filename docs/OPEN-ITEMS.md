@@ -693,6 +693,17 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - When the cards above the active one don't fit above it near the top of the page, it sits a little below its text.
 - Watch: the footnotes e2e "deleting a reference takes its note, and one undo puts both back" failed 3 runs in 23 on the comments branch, every time with the machine at load 13 or more (the note is back in the list after the text, but not at the page's foot for 15 s). It passed 16 of 16 at normal load, and main passed 12 of 12. It looks like a timing race between the page layout and the notes at the page's foot that load exposes: look at it if it shows up again.
 
+### From Docs Suggesting and Viewing (M4, 2026-12-21)
+
+- A footnote can't be edited while suggesting, and Insert > Footnote is off: clicking a note's number shows it. A note's text takes no suggestions yet.
+- Text in a code block, or with the code mark, can't carry a suggestion mark: typed there while suggesting it goes in outright, and Delete does nothing.
+- A formatting change (bold, a style) is a "Format" or "Replace" suggestion of the same words. Google Docs says what changed ("Format: Bold").
+- Accepting or rejecting leaves no zero-width space behind for a new paragraph, but other structure changes (a list turned on, then rejected) haven't been checked for one.
+- Word count and find still count deleted text that hasn't been accepted.
+- Composing with an input method (Japanese, Chinese) while suggesting isn't tested.
+- A suggestion has no replies. Google Docs lets people discuss one in its card.
+- The mode isn't remembered between visits, and Viewing keeps the editing lease: someone who only wants to read should open the document while someone else holds it.
+
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 
 - The register's forms spread `Field`'s `ids` onto inputs (`{...ids}` in `components/discovery/matter-discovery.tsx`), so `describedBy` reaches the DOM as an unknown prop (a React warning in the console) and a field's hint, such as "Version 1 stays on the record.", isn't linked by `aria-describedby`. Pass `id`, `aria-describedby={ids.describedBy}` and `invalid` instead. `crm/bulk-bar.tsx` and `crm/segments.tsx` on main do the same.

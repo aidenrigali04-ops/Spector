@@ -73,6 +73,8 @@ describe("the menus", () => {
       "replace",
     ]);
     expect(outline(menu("view").items)).toEqual([
+      { Mode: ["mode.editing", "mode.suggesting", "mode.viewing"] },
+      "—",
       "show_ruler",
       "show_outline",
       "show_word_count",
@@ -217,6 +219,7 @@ describe("the menus", () => {
     expect(outline(menu("tools").items)).toEqual([
       { "Spelling and grammar": ["spell_check", "show_spelling", "—", "firm_dictionary"] },
       "word_count",
+      "review_suggestions",
     ]);
     expect(outline(menu("help").items)).toEqual(["shortcuts", "menu_search"]);
   });

@@ -99,6 +99,10 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     addComment: vi.fn(),
     openComments: vi.fn(),
     canComment: () => true,
+    mode: () => "editing",
+    setMode: () => undefined,
+    reviewSuggestions: () => undefined,
+    author: () => null,
   } satisfies DocUi;
 }
 

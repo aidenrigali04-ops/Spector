@@ -85,6 +85,10 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     addComment: vi.fn(),
     openComments: vi.fn(),
     canComment: () => true,
+    mode: () => "editing",
+    setMode: () => undefined,
+    reviewSuggestions: () => undefined,
+    author: () => null,
   } satisfies DocUi;
 }
 

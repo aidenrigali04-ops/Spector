@@ -127,9 +127,11 @@ test.describe("the menus, as Dana Okafor", () => {
     const id = await make("keyboard", lines("Walked by keyboard."));
     await openDocument(page, id);
 
-    // One tab stop between the title bar and the toolbar.
+    // One tab stop for the menus and one for the Mode switch, between the title bar and the toolbar.
     await block(page, "Walked by keyboard.").click();
     await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.getByRole("button", { name: "Mode: Editing" })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(trigger(page, "File")).toBeFocused();
     await rove(page, "ArrowRight");

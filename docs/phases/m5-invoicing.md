@@ -353,7 +353,7 @@ Built as planned in its rules: whole-cent money added up in the database, one di
 | Where | What |
 |---|---|
 | `packages/core/src/billing/` | Money, totals, dates, terms, numbers and the list's address. `money-cases.json` (35 cases) is checked by core and by the SQL test. |
-| `supabase/migrations/20261224005250_invoices_core.sql` | `billing_settings`, `invoice_number_counters`, `invoices`, `invoice_lines`, `invoice_recipients`, `invoice_events`, the view `invoice_index`, the lock triggers, and the functions `invoice_create_draft`, `invoice_save_draft`, `invoice_delete_draft`, `invoice_duplicate`, `invoice_finalize`, `invoice_void`, `invoice_mark_uncollectible`, `invoice_set_pdf`. |
+| `supabase/migrations/20261224005350_invoices_core.sql` | `billing_settings`, `invoice_number_counters`, `invoices`, `invoice_lines`, `invoice_recipients`, `invoice_events`, the view `invoice_index`, the lock triggers, and the functions `invoice_create_draft`, `invoice_save_draft`, `invoice_delete_draft`, `invoice_duplicate`, `invoice_finalize`, `invoice_void`, `invoice_mark_uncollectible`, `invoice_set_pdf`. |
 | `packages/db/src/seed-invoices.ts` | Twelve invoices for the local firm, made through the real functions. |
 | `apps/web/src/server/billing/`, `app/(paper)/(app)/invoices/` | The list with tab totals, one invoice, the actions, the PDF store and `/invoices/<id>/pdf`. |
 | `apps/web/src/components/billing/` | The list, the new-invoice chooser, the editor with its preview and review sheet, the invoice page, the PDF document. |
