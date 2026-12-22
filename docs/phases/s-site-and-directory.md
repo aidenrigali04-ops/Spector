@@ -48,7 +48,7 @@ The first build of the landing page and `/claim` was rejected. The owner kept th
   - the consultation request in Clients
   - a firm searching the directory
 - **Claims stay true.** The site promises no rankings and shows no customer logos, prices or certifications we don't have. The AI picture says assistants decide what they show.
-- **Plans.** The approved design shows two: Free, and Firm ("Talk to us"). The Dec 21 decision above lists three, so ask the owner before adding Practice.
+- **Plans are decided at launch** (owner, Dec 22). Until then the site shows Free, and Firm as "Talk to us", with no prices. That replaces the three plans in the Dec 21 decision above.
 - **Speed.** The sky photo is served as pre-sized AVIF and WebP in a `<picture>`, because `next/image` is lint-banned here. The demo's heavier screens load when the browser is idle. Fonts load without their unused axes: S1 changes the shared `app/(paper)/layout.tsx` so every page preloads 133 KB of fonts instead of 282 KB.
 
 ## Slices
