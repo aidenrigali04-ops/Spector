@@ -32,6 +32,13 @@ const CitationSchema = z.object({
 const QuoteSchema = z.enum(["exact", "exact_with_alterations", "mismatch", "not_found"]);
 const FieldSchema = z.enum(["bottomLine", "why", "missing", "nextStep", "text"]);
 
+/** What an answer from the matter's records rested on (core's `RecordScope`). */
+export const RecordScopeSchema = z.object({
+  quoted: z.number().int().min(0),
+  pages: z.number().int().min(0),
+  review: z.object({ id: z.string(), covers: z.boolean(), finishedAt: z.string().nullable() }).nullable(),
+});
+
 export const ChatEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("routed"), intent: Intent }),
   z.object({ type: z.literal("recalled"), source: RecallSource }),
@@ -40,6 +47,7 @@ export const ChatEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text_delta"), text: z.string(), reset: z.boolean().optional() }),
   z.object({ type: z.literal("answer_draft"), text: z.string(), reset: z.boolean().optional() }),
   z.object({ type: z.literal("answer"), messageId: z.string(), answer: ChatAnswer }),
+  z.object({ type: z.literal("record_scope"), scope: RecordScopeSchema }),
   z.object({
     type: z.literal("source"),
     item: z.enum(["why", "missing"]),

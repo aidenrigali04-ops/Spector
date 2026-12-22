@@ -37,7 +37,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on the night of Dec 21, when the newest migration on `main` was `20261224004500_page_readings.sql` (D3, #149). Nothing is waiting in an open pull request. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on the night of Dec 21, when the newest migration on `main` was `20261224004600_fact_versions.sql` (D4, #153). Nothing is waiting in an open pull request. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
@@ -47,8 +47,8 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ D1: a chat keeps the client or matter it was started from (#117). Its gaps are in OPEN-ITEMS under "Client chats (D1)": a client chat isn't shared, filed, recalled or offered in the @ picker yet, and reads no client context yet.
 - ✅ D2: an approval goes stale when its fact changes (#116)
 - ✅ D3: low-confidence scans can't reach Verified (#149). Its open items are in OPEN-ITEMS under "From D, Slice 3".
-- 🌿 D4: fact history (`chat/d4-fact-history`). Its open items are in OPEN-ITEMS under "From D, Slice 4".
-- 🌿 D5: every page accounted for. The branch is `review/d5-every-page`: a migration, the repository and a db test, unfinished.
+- ✅ D4: fact history (#153). Its open items are in OPEN-ITEMS under "From D, Slice 4".
+- 🌿 D5: every page accounted for (`chat/d5-every-page`; the older `review/d5-every-page` is carried into it). Its open items are in OPEN-ITEMS under "From D, Slice 5".
 - ⬜ D6: open the exact passage
 - ⬜ D7: portable citations
 - ⬜ D8: acceptance

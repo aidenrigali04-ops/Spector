@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/cn";
 import { Badge, Button, Callout, EmptyState, FOCUS_RING, Skeleton, Table, TBody, TD, TH, THead } from "../ui";
 import { formatBytes, plural, RECORD_STATUS } from "./record-copy";
+import { RecordsReview } from "./records-review";
 
 const MAX_BYTES = 200 * 1024 * 1024;
 const POLL_MS = 3_000;
@@ -243,6 +244,8 @@ export function MatterRecords({ matterId, readOnly, timeZone }: { matterId: stri
           </TBody>
         </Table>
       )}
+
+      {live.some((r) => r.status === "ready") ? <RecordsReview matterId={matterId} readOnly={readOnly} timeZone={timeZone} /> : null}
 
       {removed.length > 0 && !readOnly ? (
         <details className="text-sm">

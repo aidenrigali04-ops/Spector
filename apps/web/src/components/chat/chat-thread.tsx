@@ -432,6 +432,7 @@ export function ChatTurn({
             textUnchecked={reply.textUnchecked}
             interrupted={reply.interrupted === true}
             onOpenQuote={onOpenQuote}
+            recordScope={turn.recordScope ?? null}
           />
         </AddToClient>
       ) : reply.kind === "clarify" ? (
