@@ -57,6 +57,14 @@
 
 **Done when:** two counteroffers and an amended expiry show in order; a staff export excludes strategy; and an internal preference can't be displayed as the client's instruction.
 
+### Built (Dec 22)
+
+- **Calls made:** a Negotiations tab on the matter, one card per negotiation (a settlement with one other side, say). Anyone who can open the matter logs an entry; only the firm's lawyers (owner, admin, attorney) read counsel's notes, record advice or confirm a client's instruction. Export timeline downloads a CSV of the entries and the client's instructions, never counsel's notes.
+- **Migration** `20261224005710_offer_timeline.sql`: `negotiations`, `offer_events` (numbered revisions with the kind, side, amount in cents, payment terms, conditions, other terms, expiry and source; a correction is a new revision naming the one it corrects), `offer_counsel_notes` (assessments and advice, lawyers only), `client_instructions` (the instruction, the revision it answers, who said it, when and how, confirmed by a lawyer), and the `negotiation_status` view (new terms after an instruction reopen the decision). Insert-only; RLS on all four tables through `can_read_matter`.
+- **Code:** `packages/db/src/repo/offers.ts`, the actions under `matters/[id]/negotiations`, and `components/negotiations` (the tab, and the shared words and CSV in `offers-copy.ts`).
+- **Tests:** `packages/db/test/offer-timeline.test.ts` (the order, corrections, staff limits and the export, an instruction needs its speaker and time, walls), `packages/db/test/offers-repo.test.ts`, `components/negotiations/offers-copy.test.ts`, and the browser test `e2e/local-offers.spec.ts` (Dana's timeline, instruction, counsel's note and an export without it; Priya logs an entry but sees no strategy).
+- **Fixed on the way:** M1's forms that spread a Field's `ids` onto an input (negotiations, discovery, bulk edit and segments) put `describedBy` on the DOM, so hints and errors weren't announced. They now pass `aria-describedby`.
+
 ## Slice 4: Discovery register
 
 - `discovery_sets`, `discovery_items` (numbered, with subparts), `response_versions` and `production_links`, for discovery both received and served.

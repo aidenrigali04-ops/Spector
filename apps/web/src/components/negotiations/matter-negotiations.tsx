@@ -109,9 +109,9 @@ function OpenForm({ matterId, act, onClose }: { matterId: string; act: Act; onCl
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Title">{(ids) => <Input {...ids} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} required />}</Field>
+        <Field label="Title">{(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} required />}</Field>
         <Field label="Other side" optional>
-          {(ids) => <Input {...ids} value={party} maxLength={200} onChange={(e) => setParty(e.target.value)} />}
+          {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={party} maxLength={200} onChange={(e) => setParty(e.target.value)} />}
         </Field>
       </div>
       <div className="flex gap-2">
@@ -319,30 +319,30 @@ function EntryForm({ n, corrects, act, onClose }: { n: Negotiation; corrects?: O
         {terms ? (
           <>
             <Field label="Amount" optional error={cents === false ? "Enter an amount such as 250000 or 250,000.50." : undefined}>
-              {(ids) => <Input {...ids} inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} />}
+              {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} />}
             </Field>
             <Field label="Payment terms" optional>
-              {(ids) => <Input {...ids} value={pay} maxLength={2000} onChange={(e) => setPay(e.target.value)} />}
+              {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={pay} maxLength={2000} onChange={(e) => setPay(e.target.value)} />}
             </Field>
             <Field label="Conditions" optional>
-              {(ids) => <Textarea {...ids} value={cond} maxLength={4000} onChange={(e) => setCond(e.target.value)} />}
+              {(ids) => <Textarea id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={cond} maxLength={4000} onChange={(e) => setCond(e.target.value)} />}
             </Field>
             <Field label="Other terms" optional>
-              {(ids) => <Textarea {...ids} value={other} maxLength={4000} onChange={(e) => setOther(e.target.value)} />}
+              {(ids) => <Textarea id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={other} maxLength={4000} onChange={(e) => setOther(e.target.value)} />}
             </Field>
           </>
         ) : null}
         {kind !== "withdrawn" ? (
           <Field label={kind === "expiry_amended" ? "New expiry" : "Expires"} optional={kind !== "expiry_amended"}>
-            {(ids) => <Input {...ids} type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} required={kind === "expiry_amended"} />}
+            {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} required={kind === "expiry_amended"} />}
           </Field>
         ) : null}
         <Field label="Source" hint="The letter, email or call it came from.">
-          {(ids) => <Input {...ids} value={source} maxLength={500} onChange={(e) => setSource(e.target.value)} required />}
+          {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={source} maxLength={500} onChange={(e) => setSource(e.target.value)} required />}
         </Field>
         {corrects ? (
           <Field label="What was wrong" optional>
-            {(ids) => <Input {...ids} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />}
+            {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />}
           </Field>
         ) : null}
       </div>
@@ -408,16 +408,16 @@ function InstructionForm({ n, corrects, act, onClose }: { n: Negotiation; correc
         </Field>
         {instruction === "counter" ? (
           <Field label="Counter at" optional error={cents === false ? "Enter an amount such as 600000." : undefined}>
-            {(ids) => <Input {...ids} inputMode="decimal" value={counter} onChange={(e) => setCounter(e.target.value)} />}
+            {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} inputMode="decimal" value={counter} onChange={(e) => setCounter(e.target.value)} />}
           </Field>
         ) : null}
-        <Field label="Who said it">{(ids) => <Input {...ids} value={speaker} maxLength={200} onChange={(e) => setSpeaker(e.target.value)} required />}</Field>
-        <Field label="When">{(ids) => <Input {...ids} type="datetime-local" value={given} onChange={(e) => setGiven(e.target.value)} required />}</Field>
+        <Field label="Who said it">{(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={speaker} maxLength={200} onChange={(e) => setSpeaker(e.target.value)} required />}</Field>
+        <Field label="When">{(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} type="datetime-local" value={given} onChange={(e) => setGiven(e.target.value)} required />}</Field>
         <Field label="How">
           {({ id }) => <Select id={id} value={channel} onValueChange={(v) => setChannel(v as Channel)} options={CHANNELS.map((c) => ({ value: c, label: CHANNEL[c] }))} />}
         </Field>
         <Field label="Details" optional>
-          {(ids) => <Textarea {...ids} value={detail} maxLength={4000} onChange={(e) => setDetail(e.target.value)} />}
+          {(ids) => <Textarea id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={detail} maxLength={4000} onChange={(e) => setDetail(e.target.value)} />}
         </Field>
       </div>
       <div className="flex gap-2">
@@ -483,14 +483,14 @@ function NoteForm({ n, act, onClose }: { n: Negotiation; act: Act; onClose: () =
           {({ id }) => <Select id={id} value={revision} onValueChange={setRevision} options={n.events.map((e) => ({ value: String(e.revision), label: `Revision ${e.revision}` }))} />}
         </Field>
         <Field label="Range low" optional error={lowCents === false ? "Enter an amount." : undefined}>
-          {(ids) => <Input {...ids} inputMode="decimal" value={low} onChange={(e) => setLow(e.target.value)} />}
+          {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} inputMode="decimal" value={low} onChange={(e) => setLow(e.target.value)} />}
         </Field>
         <Field label="Range high" optional error={highCents === false ? "Enter an amount." : undefined}>
-          {(ids) => <Input {...ids} inputMode="decimal" value={high} onChange={(e) => setHigh(e.target.value)} />}
+          {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} inputMode="decimal" value={high} onChange={(e) => setHigh(e.target.value)} />}
         </Field>
         {kind === "advice" ? (
           <>
-            <Field label="Given">{(ids) => <Input {...ids} type="datetime-local" value={given} onChange={(e) => setGiven(e.target.value)} required />}</Field>
+            <Field label="Given">{(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} type="datetime-local" value={given} onChange={(e) => setGiven(e.target.value)} required />}</Field>
             <Field label="How">
               {({ id }) => <Select id={id} value={channel} onValueChange={(v) => setChannel(v as Channel)} options={CHANNELS.map((c) => ({ value: c, label: CHANNEL[c] }))} />}
             </Field>
@@ -498,7 +498,7 @@ function NoteForm({ n, act, onClose }: { n: Negotiation; act: Act; onClose: () =
         ) : null}
       </div>
       <Field label={kind === "advice" ? "Advice given" : "Assessment"}>
-        {(ids) => <Textarea {...ids} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} required />}
+        {(ids) => <Textarea id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={body} maxLength={20000} onChange={(e) => setBody(e.target.value)} required />}
       </Field>
       <div className="flex gap-2">
         <Button type="submit" size="sm" variant="primary" disabled={busy || !body.trim() || lowCents === false || highCents === false}>
