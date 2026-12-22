@@ -89,7 +89,10 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     mode: () => "editing",
     setMode: () => undefined,
     reviewSuggestions: () => undefined,
+    phone: () => false,
     author: () => null,
+    openVersions: vi.fn(),
+    nameVersion: vi.fn(),
   } satisfies DocUi;
 }
 

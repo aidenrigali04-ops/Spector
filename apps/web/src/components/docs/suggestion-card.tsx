@@ -8,6 +8,7 @@ import { Check, X } from "lucide-react";
 import { useMemo, useSyncExternalStore } from "react";
 import { Avatar, IconButton } from "../ui";
 import { showsSuggestions, suggestionsIn, type Suggestion } from "./extensions/suggestions";
+import { holdFocusOnButtons } from "./card-press";
 
 /*
  * A suggestion's card, as Google Docs draws one beside the text: who suggested it and when, what it does (Add:
@@ -111,6 +112,7 @@ export function SuggestionCard({
       tabIndex={0}
       onClick={onActivate}
       onFocus={onActivate}
+      onMouseDown={holdFocusOnButtons}
       onKeyDown={(event) => {
         if (event.key === "Escape" && onReturn && !event.defaultPrevented) {
           event.preventDefault();
@@ -119,7 +121,9 @@ export function SuggestionCard({
       }}
       className={clsx(
         "rounded-lg border border-l-4 bg-card p-3 text-sm text-ink transition-shadow focus-visible:outline-2 focus-visible:outline-cta",
-        active ? "border-line-strong shadow-modal" : "cursor-pointer border-line shadow-button hover:shadow-modal",
+        active
+          ? "border-line-strong shadow-modal"
+          : "cursor-pointer border-line shadow-button hover:shadow-modal",
       )}
       style={{ borderLeftColor: color }}
     >
@@ -129,7 +133,9 @@ export function SuggestionCard({
           <p className="truncate font-medium text-ink">{name}</p>
           {suggestion.madeAt ? (
             <p className="text-xs text-ink-2">
-              <time dateTime={suggestion.madeAt.toISOString()}>{keptTime(suggestion.madeAt, timeZone)}</time>
+              <time dateTime={suggestion.madeAt.toISOString()}>
+                {keptTime(suggestion.madeAt, timeZone)}
+              </time>
             </p>
           ) : null}
         </div>

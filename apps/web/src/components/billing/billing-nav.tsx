@@ -1,0 +1,44 @@
+import { clsx } from "clsx";
+import Link from "next/link";
+import { FOCUS_RING } from "../ui";
+
+/*
+ * Billing's own tabs, as Stripe's sub-navigation: Invoices, Time, Expenses and Rates. Someone who doesn't see
+ * billing (a paralegal) has only their Time and Expenses.
+ */
+
+export type BillingTab = "invoices" | "time" | "expenses" | "rates";
+
+const TABS: { tab: BillingTab; label: string; href: string; money: boolean }[] = [
+  { tab: "invoices", label: "Invoices", href: "/invoices", money: true },
+  { tab: "time", label: "Time", href: "/invoices/time", money: false },
+  { tab: "expenses", label: "Expenses", href: "/invoices/expenses", money: false },
+  { tab: "rates", label: "Rates", href: "/invoices/rates", money: true },
+];
+
+export function BillingNav({ current, seesBilling }: { current: BillingTab; seesBilling: boolean }) {
+  return (
+    <nav aria-label="Billing" className="-mt-2 border-b border-line">
+      <ul className="flex gap-5">
+        {TABS.filter((t) => seesBilling || !t.money).map((t) => {
+          const here = t.tab === current;
+          return (
+            <li key={t.tab}>
+              <Link
+                href={t.href}
+                aria-current={here ? "page" : undefined}
+                className={clsx(
+                  "-mb-px inline-flex h-10 items-center border-b-2 text-sm transition-colors duration-[var(--dur-fast)]",
+                  here ? "border-cta font-medium text-cta-ink" : "border-transparent text-ink-2 hover:text-ink",
+                  FOCUS_RING,
+                )}
+              >
+                {t.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}

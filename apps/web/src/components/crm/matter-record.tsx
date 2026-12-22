@@ -2,11 +2,12 @@
 
 import type { PropertyValue } from "@spector/core";
 import { clsx } from "clsx";
-import { Briefcase, CalendarDays, ListTodo, MessageSquarePlus, NotebookPen, Phone } from "lucide-react";
+import { Briefcase, CalendarDays, ListTodo, MessageSquarePlus, NotebookPen, Phone, ReceiptText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import type { LogChoices } from "@/server/crm/client-record";
+import type { MatterFollowThrough } from "@/server/crm/follow-through";
 import type { MatterDetail, MatterParty, MatterRecord } from "@/server/crm/matter-record";
 import type { Member } from "@/server/crm/members";
 import type { RecordCustom } from "@/server/crm/record-custom";
@@ -19,6 +20,7 @@ import { RecordDocuments } from "../docs/record-documents";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
+import { MatterFollowThroughView, type FollowThroughContext } from "./follow-through";
 import { ConflictsPanel } from "./conflicts-panel";
 import { useListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
@@ -47,6 +49,8 @@ type MatterTab = "overview" | "activities" | "events" | "records" | "discovery";
 
 /** Who resolves a substantive discovery objection and reviews a response (the database checks it too). */
 const DECIDES = new Set(["owner", "admin", "attorney"]);
+/** Who sees the firm's money, so who gets Create invoice (M5). */
+const BILLS = new Set(["owner", "admin", "attorney", "billing"]);
 
 const STATUS_TONE: Record<MatterDetail["status"], BadgeTone> = { intake: "blue", open: "ok", closed: "neutral" };
 
@@ -56,11 +60,16 @@ export function MatterRecordView({
   members,
   choices,
   logChoices,
+  followThrough,
+  viewer,
   now,
   timeZone,
   events,
 }: {
   record: MatterRecord;
+  /** The status pane and what the matter is following through on (Slice 8). */
+  followThrough: MatterFollowThrough | null;
+  viewer: { id: string; canReview: boolean };
   /** The firm's own properties of matters, and this matter's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -115,7 +124,15 @@ export function MatterRecordView({
             <DeletedBanner target={target} name={`${matter.name} (${matter.number})`} deleted={matter.deleted} now={now} timeZone={timeZone} onRestored={reread} />
           ) : null
         }
-        identity={<Identity record={record} taskContext={taskContext} readOnly={readOnly} onChanged={reread} />}
+        identity={
+          <Identity
+            record={record}
+            taskContext={taskContext}
+            readOnly={readOnly}
+            bills={BILLS.has(members.find((m) => m.id === logChoices.viewerId)?.role ?? "")}
+            onChanged={reread}
+          />
+        }
         details={
           <>
             <Section title="About this matter">
@@ -162,6 +179,26 @@ export function MatterRecordView({
           ]}
         >
           <TabPanel value="overview" className="pt-5">
+            {followThrough ? (
+              <div className="mb-8">
+                <MatterFollowThroughView
+                  data={followThrough}
+                  context={
+                    {
+                      matter: { id: matter.id, name: matter.name, clientId: client.id },
+                      members: members.map((m) => ({ id: m.id, name: m.name })),
+                      people: record.people.map((p) => ({ id: p.id, name: p.name })),
+                      viewerId: viewer.id,
+                      canReview: viewer.canReview,
+                      timeZone,
+                      now,
+                    } satisfies FollowThroughContext
+                  }
+                  readOnly={readOnly}
+                  onActivities={() => setTab("activities")}
+                />
+              </div>
+            ) : null}
             <Overview
               record={record}
               now={now}
@@ -235,12 +272,15 @@ function Identity({
   record,
   taskContext,
   readOnly,
+  bills,
   onChanged,
 }: {
   record: MatterRecord;
   taskContext: TaskContext;
   /** A deleted matter's: its actions are put away until it's restored. */
   readOnly: boolean;
+  /** The reader sees the firm's money: Create invoice is offered. */
+  bills: boolean;
   onChanged: () => void;
 }) {
   const listHref = useListHref("matters");
@@ -265,6 +305,9 @@ function Identity({
           </Button>
           <Button asChild variant="ghost" size="sm">
             <Link href={`/matters/${matter.id}/outbox`}>Outbox</Link>
+          </Button>
+          <Button asChild variant="ghost" size="sm">
+            <Link href={`/matters/${matter.id}/theory`}>Theory</Link>
           </Button>
           <RecordActionsMenu
             target={{ object: "matter", id: matter.id }}
@@ -307,6 +350,8 @@ function Identity({
           <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
           <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
           <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name, clientId: client.id }])} />
+          {/* M5: start an invoice on this matter, for whoever sees the firm's money. */}
+          {bills ? <QuickAction Icon={ReceiptText} label="Invoice" href={`/invoices/new?matter=${matter.id}`} /> : null}
         </div>
       )}
     </header>
@@ -410,7 +455,7 @@ function Overview({
         </Highlight>
       </dl>
 
-      <section aria-labelledby={upcomingId}>
+      <section aria-labelledby={upcomingId} id="upcoming">
         <SubHeading id={upcomingId}>Upcoming</SubHeading>
         <UpcomingTasks tasks={upcoming} now={at} timeZone={timeZone} context={taskContext} empty={<Quiet>No open tasks on this matter.</Quiet>} />
         {events === undefined ? null : <UpcomingEvents events={events} own={record.matter.id} onAll={onAllEvents} />}

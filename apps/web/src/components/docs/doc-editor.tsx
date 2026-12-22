@@ -50,6 +50,8 @@ import { COMMENT_COLUMN } from "./comment-margin";
 import { useCommentSurface } from "./comment-surface";
 import { acceptAllSuggestions, rejectAllSuggestions } from "./extensions/suggestions";
 import { ModeMenu } from "./mode-menu";
+import { PhoneCommentButton, PhoneMenu } from "./phone-menu";
+import { usePhone } from "./use-phone";
 import { SuggestionReview } from "./suggestion-review";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
 import {
@@ -78,6 +80,8 @@ import { useDocLock } from "./use-doc-lock";
 import { KeptConflictDialog, KeptConflictNotice, saveKeptApart } from "./kept-conflict";
 import { useKeptText } from "./use-kept-text";
 import { useDocView } from "./use-doc-view";
+import { NameVersionDialog, VersionHistory } from "./version-history";
+import { askVersions, VERSION_MESSAGES } from "./versions-data";
 import { movedAnchors } from "./extensions/comments";
 import type { SpellingHost } from "./extensions/spelling";
 import { FirmDictionaryDialog, SpellCheckCard, SpellMenu, useSpelling } from "./spelling";
@@ -294,10 +298,17 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   // View > Mode (Editing, Suggesting, Viewing), and Tools > Review suggested edits.
   const [mode, changeMode] = useState<DocMode>("editing");
   const modeNow = useRef(mode);
+  // A phone's window: text-only editing, the title bar's own menu, Add comment at the bottom.
+  const phone = usePhone();
+  const phoneNow = useRef(phone);
   useEffect(() => {
     modeNow.current = mode;
+    phoneNow.current = phone;
   });
   const [reviewing, setReviewing] = useState(false);
+  // File > Version history: the history over the page, and Name current version.
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [namingVersion, setNamingVersion] = useState(false);
   const { shown: viewShown, show } = useDocView(viewer.id);
   const { ruler: showRuler, wordCount: showCount, fullScreen } = viewShown;
   // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
@@ -463,6 +474,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       setMode: changeMode,
       reviewSuggestions: () => setReviewing(true),
       author: () => ({ id: viewer.id, name: viewer.name }),
+      phone: () => phoneNow.current,
+      openVersions: () => {
+        headers.current?.close();
+        setVersionsOpen(true);
+      },
+      nameVersion: () => setNamingVersion(true),
     }),
     [
       doc.id,
@@ -483,6 +500,58 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   // The page: its size and margins, how wide its text is in inches, and Pageless.
   const box = useMemo(() => pageBox(pageSetup), [pageSetup]);
   const textWidth = textWidthInches(pageSetup);
+
+  // Restore this version: what's typed saves, the newest version is sealed so the restore never joins it, then the
+  // version's text goes in place of the document's as an edit of this person's: it saves, becomes the newest version,
+  // and Undo takes it back.
+  const restoreVersion = useCallback(
+    async (content: DocJSON, label: string) => {
+      const next = upgradeLegacyIndents(content);
+      const fail = (message: string) => {
+        notify(message, { tone: "danger" });
+        return false;
+      };
+      const live = () => (editor.current && !editor.current.isDestroyed ? editor.current : null);
+      const first = live();
+      if (!first || !canShow(first, next))
+        return fail("This version can't be restored in this tab. Reload the page and try again.");
+      await saves.flush();
+      if (saves.dirty())
+        return fail(
+          "Your latest changes haven't saved, so the version wasn't restored. Try again.",
+        );
+      const sealed = await askVersions(doc.id, { op: "seal" });
+      if ("error" in sealed) return fail(VERSION_MESSAGES[sealed.error]);
+      const now = live();
+      if (!now) return fail("Couldn't restore the version. Try again.");
+      replaceDocument(now, next, { emitUpdate: true });
+      void saves.flush();
+      notify(`Restored the version from ${label}`);
+      return true;
+    },
+    [doc.id, notify, saves],
+  );
+  // Name current version: what's typed saves first, so the name is on the text as it is now.
+  const nameCurrentVersion = useCallback(
+    async (name: string) => {
+      await saves.flush();
+      if (saves.dirty()) {
+        notify("Your latest changes haven't saved, so this version wasn't named. Try again.", {
+          tone: "danger",
+        });
+        return false;
+      }
+      const answer = await askVersions(doc.id, { op: "name_current", name });
+      if ("error" in answer) {
+        notify(VERSION_MESSAGES[answer.error], { tone: "danger" });
+        return false;
+      }
+      notify(`Named this version “${name}”`);
+      return true;
+    },
+    [doc.id, notify, saves],
+  );
+  const prepareVersions = useCallback(() => saves.flush(), [saves]);
   const pageless = pageSetup.pageless;
 
   // The zoom, and for Fit the desk's width.
@@ -974,6 +1043,13 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           onRetry={() => void saves.flush()}
           lease={lease}
           comments={{ open: comments.open, onOpen: comments.openPanel }}
+          phoneEnd={
+            <>
+              <ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} />
+              <PhoneMenu editor={liveEditor} ui={ui} onReturn={focusText} />
+            </>
+          }
+          onHistory={ui.openVersions}
         />
         <DocMenubar
           editor={liveEditor}
@@ -1103,10 +1179,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
             suggestions={comments.suggestions}
             canReview={writable}
             onAcceptAll={() => {
-              if (liveEditor && acceptAllSuggestions(liveEditor)) notify("Accepted every suggestion.");
+              if (liveEditor && acceptAllSuggestions(liveEditor))
+                notify("Accepted every suggestion.");
             }}
             onRejectAll={() => {
-              if (liveEditor && rejectAllSuggestions(liveEditor)) notify("Rejected every suggestion.");
+              if (liveEditor && rejectAllSuggestions(liveEditor))
+                notify("Rejected every suggestion.");
             }}
             onGoTo={comments.goToSuggestion}
             onClose={() => {
@@ -1122,6 +1200,9 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           room={outlineRoom}
           pageless={pageless}
         />
+        {fullScreen ? null : (
+          <PhoneCommentButton editor={liveEditor} ui={ui} mode={mode} canComment={canComment} />
+        )}
         {findOpen && liveEditor ? (
           <FindBox
             key={findRequest}
@@ -1175,6 +1256,32 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         onCloseAutoFocus={returnToText}
       />
       <DocPrint setup={pageSetup} />
+      {versionsOpen ? (
+        <VersionHistory
+          open
+          docId={doc.id}
+          timeZone={firm.timezone}
+          textWidth={textWidth}
+          restoreBlocked={
+            readOnlyReason ??
+            (!editable
+              ? "This document can't be edited yet."
+              : mode !== "editing"
+                ? "Switch to Editing to restore a version."
+                : null)
+          }
+          prepare={prepareVersions}
+          onRestore={restoreVersion}
+          onClose={() => setVersionsOpen(false)}
+          notify={(message, tone) => notify(message, tone ? { tone } : undefined)}
+        />
+      ) : null}
+      <NameVersionDialog
+        open={namingVersion}
+        onOpenChange={setNamingVersion}
+        onName={nameCurrentVersion}
+        onCloseAutoFocus={returnToText}
+      />
       <DocDialogs
         ref={dialogs}
         title={title}

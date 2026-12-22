@@ -18,6 +18,9 @@ export interface InvoiceLine {
   /** Time lines: cents an hour. Other lines: cents each. */
   rateCents: number;
   amountCents: number;
+  /** The time entry or expense the line bills (Slice 2a), when it came from recorded work. */
+  timeEntryId?: string | null;
+  expenseId?: string | null;
 }
 
 export interface InvoiceRecipient {
@@ -178,5 +181,8 @@ export interface DraftInput {
     minutes: number | null;
     quantity: number | null;
     rateCents: number;
+    /** The work the line bills, if any (Slice 2a). */
+    timeEntryId?: string | null;
+    expenseId?: string | null;
   }[];
 }
