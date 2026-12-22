@@ -18,7 +18,8 @@ import { SuggestionMarks } from "./extensions/suggestions";
  */
 
 export const NOTES_EXTENSIONS = [
-  bodyKit({ heading: { levels: [1, 2, 3] }, codeBlock: false, horizontalRule: false }),
+  // Links act as they do in Docs: a click while writing places the caret, and a typed address becomes a link.
+  bodyKit({ heading: { levels: [1, 2, 3] }, codeBlock: false, horizontalRule: false, link: { openOnClick: false, autolink: true, defaultProtocol: "https" } }),
   // bodyKit's lists name Docs' suggestion marks; without the Suggesting extension they stay inert, but the schema needs them.
   ...SuggestionMarks,
   TaskList,
@@ -61,21 +62,20 @@ export function NotesBody({ content, onChange, onSelect, onBlur, onReady, editab
   useEffect(() => {
     handlers.current = { onChange, onSelect, onBlur };
   });
+  const attributes = (canEdit: boolean) => ({
+    role: "textbox",
+    "aria-multiline": "true",
+    "aria-label": label,
+    ...(describedBy ? { "aria-describedby": describedBy } : {}),
+    ...(canEdit ? {} : { "aria-readonly": "true" }),
+    class: NOTES_TYPE,
+  });
   const editor = useEditor({
     extensions: NOTES_EXTENSIONS,
     content: content ?? "",
     editable,
     immediatelyRender: false,
-    editorProps: {
-      attributes: {
-        role: "textbox",
-        "aria-multiline": "true",
-        "aria-label": label,
-        ...(describedBy ? { "aria-describedby": describedBy } : {}),
-        ...(editable ? {} : { "aria-readonly": "true" }),
-        class: NOTES_TYPE,
-      },
-    },
+    editorProps: { attributes: attributes(editable) },
     onUpdate: ({ editor: e }) => handlers.current.onChange?.(e.getJSON(), e.getText({ blockSeparator: "\n" })),
     onSelectionUpdate: ({ editor: e }) => {
       const { from, to } = e.state.selection;
@@ -84,6 +84,14 @@ export function NotesBody({ content, onChange, onSelect, onBlur, onReady, editab
     onBlur: () => handlers.current.onBlur?.(),
   });
   const empty = useEditorState({ editor, selector: (s) => s.editor?.isEmpty ?? true });
+  // useEditor reads `editable` once: a page that locks the notes later says so here.
+  useEffect(() => {
+    if (!editor || editor.isEditable === editable) return;
+    editor.setEditable(editable);
+    editor.setOptions({ editorProps: { ...editor.options.editorProps, attributes: attributes(editable) } });
+    // attributes() reads only props that don't change while the editor lives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, editable]);
   useEffect(() => {
     if (editor) onReady?.(editor);
     // onReady is for the editor's first moment only.
