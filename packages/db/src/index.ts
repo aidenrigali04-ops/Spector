@@ -8,6 +8,7 @@ export { hostedSql, openHostedDb, spectorDbOverSql, type HostedDbOptions } from 
 export { findRecall, RECALL_TIE, saveRecalledFrom } from "./repo/recall";
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
 export { SEED_AGREEMENTS, SEED_CONTACTS } from "./seed-agreements";
+export { SEED_INVOICES, seedLocalInvoices, type SeedInvoice } from "./seed-invoices";
 export { firmsOf, listFirmPeople, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
 export {
   ASSIGNABLE_ROLES,
