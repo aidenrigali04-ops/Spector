@@ -237,8 +237,9 @@ export async function seedLocalInvoices(db: SpectorDb, now: Date = new Date()): 
     const members = await q.query("select 1 from public.workspace_members where workspace_id = $1 and user_id = any($2::uuid[])", [FIRM, [DANA, SAM, PRIYA]]);
     const matters = await q.query("select 1 from public.matters where id = any($1::uuid[])", [[CONTRACT_DISPUTE, LEASE_RENEWAL, RIDGEWAY_ACQUISITION]]);
     if (members.rows.length !== 3 || matters.rows.length !== 3) return false;
-    // Sam leads the contract dispute, so its invoices are his to approve; nobody else's lead is touched.
+    // Each matter gets its lead attorney, who approves its invoices, unless someone has already named one.
     await q.query("update public.matters set lead_id = $2 where id = $1 and lead_id is null", [CONTRACT_DISPUTE, SAM]);
+    await q.query("update public.matters set lead_id = $2 where id = any($1::uuid[]) and lead_id is null", [[LEASE_RENEWAL, RIDGEWAY_ACQUISITION], DANA]);
     await q.query(
       `update public.billing_settings set number_prefix = 'ML', starting_number = 137,
          memo = coalesce(memo, 'Thank you for your business.'),

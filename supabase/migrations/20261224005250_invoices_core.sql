@@ -184,7 +184,8 @@ create index invoice_recipients_invoice_idx on public.invoice_recipients (invoic
 
 -- The invoice's timeline. Rows are added by the functions below and never changed.
 create table public.invoice_events (
-  id uuid primary key default gen_random_uuid(),
+  -- Numbered as they happen, so two at the same instant still read in order.
+  id bigint generated always as identity primary key,
   invoice_id uuid not null,
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   type text not null check (type in (
