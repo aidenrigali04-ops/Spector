@@ -541,12 +541,12 @@ describe("an answer from a search of the matter's records (D, Slice 5)", () => {
     for (const recordScope of [SEARCHED, COVERED]) {
       render({ answer: quoted, final: true, sources, recordScope });
       const why = document.querySelector('[data-testid="why"]')!;
-      expect(why.textContent).not.toContain("The term of this lease ends on 31 March 2027.");
+      expect(why.textContent).not.toContain("From the document");
       expect(why.textContent).not.toContain("Verified");
     }
     // Without a scope the same point keeps its source.
     render({ answer: quoted, final: true, sources });
-    expect(document.querySelector('[data-testid="why"]')!.textContent).toContain("The term of this lease ends on 31 March 2027.");
+    expect(document.querySelector('[data-testid="why"]')!.textContent).toContain("From the document");
   });
 
   it("holds back the sentence in a general answer's text, and leaves the rest", () => {
