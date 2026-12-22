@@ -101,6 +101,8 @@ export interface DocUi {
   openDocument: () => void;
   /** File > Make a copy: copies this document and opens the copy. */
   makeCopy: () => void;
+  /** File > Download: the document as a Word file or a PDF, from its last save (doc-download.ts). */
+  download: (format: "docx" | "pdf") => void;
   /** File > Rename: the title takes the keyboard, selected. */
   rename: () => void;
   /** File > Move: asks where to file it. */
@@ -852,6 +854,9 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   new_document: fileAction((ui) => ui.newDocument(), true),
   open: fileAction((ui) => ui.openDocument(), true),
   make_copy: fileAction((ui) => ui.makeCopy()),
+  // Download reads a document in the trash too: it can be read there.
+  "download.docx": fileAction((ui) => ui.download("docx"), true),
+  "download.pdf": fileAction((ui) => ui.download("pdf"), true),
   rename: fileAction((ui) => ui.rename()),
   move: fileAction((ui) => ui.move()),
   trash: fileAction((ui) => ui.trash()),
