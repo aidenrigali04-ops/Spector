@@ -10,13 +10,24 @@ import { Badge, Button, Callout } from "@/components/ui";
 import type { MeetingDetail } from "@/server/meetings/queries";
 import { MeetingForm } from "./meeting-form";
 import { NotesEditor } from "./notes-editor";
+import { PeopleSection } from "./people-section";
 
 /**
  * One meeting, as Granola opens it: its title and time, what it's filed to, and a notepad. Its organizer edits the
  * details and says whether it happened; a scheduled meeting whose time has passed asks, since time passing never
  * makes it attended. Colleagues' shared notes sit under the person's own; their private notes never reach here.
  */
-export function MeetingPage({ meeting: m, now, viewerId }: { meeting: MeetingDetail; now: string; viewerId: string }) {
+export function MeetingPage({
+  meeting: m,
+  now,
+  viewerId,
+  members,
+}: {
+  meeting: MeetingDetail;
+  now: string;
+  viewerId: string;
+  members: { id: string; name: string }[];
+}) {
   const [editing, setEditing] = useState(false);
   const view = meetingView(m, new Date(now));
   const mine = m.notes.find((n) => n.author.id === viewerId) ?? null;
@@ -87,6 +98,16 @@ export function MeetingPage({ meeting: m, now, viewerId }: { meeting: MeetingDet
         )}
 
         <StateBar meeting={m} view={view} />
+
+        <PeopleSection
+          meetingId={m.id}
+          participants={m.participants}
+          organizer={m.mine}
+          viewerId={viewerId}
+          started={Date.parse(m.startsAt) <= Date.parse(now)}
+          timeZone={m.timeZone}
+          members={members}
+        />
 
         <NotesEditor meetingId={m.id} note={mine} />
 
