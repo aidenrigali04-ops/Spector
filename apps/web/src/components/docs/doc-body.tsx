@@ -159,7 +159,9 @@ const TEXT = clsx(
   "[&_ins[data-suggestion]]:text-(--suggestion) [&_ins[data-suggestion]]:underline [&_ins[data-suggestion]]:decoration-(--suggestion)",
   "[&_del[data-suggestion]]:text-(--suggestion) [&_del[data-suggestion]]:line-through [&_del[data-suggestion]]:decoration-(--suggestion)",
   // Viewing: the text as it would be with every suggestion accepted, and no comments.
-  "[&[data-mode=viewing]_del[data-suggestion]]:hidden [&[data-mode=viewing]_ins[data-suggestion]]:text-inherit [&[data-mode=viewing]_ins[data-suggestion]]:no-underline",
+  // A mark on a whole paragraph or table takes no box of its own, except to be hidden.
+  "[&_[data-suggestion][data-inline=false]]:contents",
+  "[&[data-mode=viewing]_del[data-suggestion]]:hidden! [&[data-mode=viewing]_ins[data-suggestion]]:text-inherit [&[data-mode=viewing]_ins[data-suggestion]]:no-underline",
   "[&[data-mode=viewing]_[data-comment]]:bg-transparent [&[data-mode=viewing]_[data-comment]]:shadow-none",
   // A page break: a dashed rule in Pageless (or a window too narrow for the whole page); on the
   // paged view nothing, the page ending there (extensions/page-layout.ts). Printed, the page breaks there.

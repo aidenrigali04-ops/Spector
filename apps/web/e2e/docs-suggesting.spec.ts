@@ -187,17 +187,24 @@ test.describe("suggesting", () => {
             text(" the roof", [{ type: "deletion", attrs: { id: "s.mj0aaab.aaaaab", ...by } }]),
             text("."),
           ),
+          // A whole paragraph suggested out.
+          {
+            type: "paragraph",
+            marks: [{ type: "deletion", attrs: { id: "s.mj0aaac.aaaaac", ...by } }],
+            content: [text("Rent is waived.", [{ type: "deletion", attrs: { id: "s.mj0aaac.aaaaac", ...by } }])],
+          },
         ],
       },
     });
     await openDocument(page, id);
-    await expect(card(page, "Priya Natarajan")).toHaveCount(2);
+    await expect(card(page, "Priya Natarajan")).toHaveCount(3);
 
     await trigger(page, "View").click();
     await page.getByRole("menuitem", { name: "Mode" }).click();
     await page.getByRole("menuitemcheckbox", { name: "Viewing" }).or(page.getByRole("menuitem", { name: "Viewing" })).first().click();
     await expect(modeButton(page)).toHaveAccessibleName("Mode: Viewing");
-    await expect(deleted(page)).toBeHidden();
+    await expect(deleted(page).first()).toBeHidden();
+    await expect(body(page).getByText("Rent is waived.")).toBeHidden();
     await expect(added(page)).toBeVisible();
     await expect(margin(page)).toHaveCount(0);
     await expect(body(page)).toHaveAttribute("aria-readonly", "true");
@@ -206,8 +213,9 @@ test.describe("suggesting", () => {
     await body(page).click();
     await page.keyboard.press(`${MOD}+Alt+Shift+KeyZ`);
     await expect(modeButton(page)).toHaveAccessibleName("Mode: Editing");
-    await expect(deleted(page)).toBeVisible();
-    await expect(card(page, "Priya Natarajan")).toHaveCount(2);
+    await expect(deleted(page).first()).toBeVisible();
+    await expect(body(page).getByText("Rent is waived.")).toBeVisible();
+    await expect(card(page, "Priya Natarajan")).toHaveCount(3);
   });
 
   test("someone reading while another edits sees the suggestions, without Accept or Reject", async ({ page }) => {

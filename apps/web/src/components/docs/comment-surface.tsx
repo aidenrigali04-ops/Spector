@@ -214,7 +214,7 @@ export function useCommentSurface({
   const review = useCallback(
     (s: Suggestion, accept: boolean) => {
       if (!editor || editor.isDestroyed) return;
-      const done = accept ? acceptSuggestion(editor, s.id) : rejectSuggestion(editor, s.id);
+      const done = accept ? acceptSuggestion(editor, s) : rejectSuggestion(editor, s);
       if (!done) notify(accept ? "Couldn't accept that suggestion." : "Couldn't reject that suggestion.");
       setActive(null);
       focusText();

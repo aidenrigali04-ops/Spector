@@ -35,9 +35,15 @@ const doc = (...paragraphs: (string | JSONContent[])[]): JSONContent => ({
 });
 
 let editor: Editor | null = null;
+/** Who's at the keyboard; a test hands it to someone else part way. */
+const current = { author: DANA };
 
 function open(content: JSONContent = doc("Rent is due quarterly."), author = DANA) {
-  editor = new Editor({ extensions: [...DOC_EXTENSIONS, Suggesting.configure({ author: () => author })], content });
+  current.author = author;
+  editor = new Editor({
+    extensions: [...DOC_EXTENSIONS, Suggesting.configure({ author: () => current.author })],
+    content,
+  });
   return editor;
 }
 
@@ -120,14 +126,14 @@ describe("Suggesting mode", () => {
     select(e, "quarterly");
     e.commands.insertContent("monthly");
     const [s] = suggestionsIn(e.state.doc);
-    expect(acceptSuggestion(e, s!.id)).toBe(true);
+    expect(acceptSuggestion(e, s!)).toBe(true);
     expect(plain(e)).toBe("Rent is due monthly.");
     expect(suggestionsIn(e.state.doc)).toEqual([]);
 
     select(e, "monthly");
     e.commands.insertContent("weekly");
     const [t] = suggestionsIn(e.state.doc);
-    expect(rejectSuggestion(e, t!.id)).toBe(true);
+    expect(rejectSuggestion(e, t!)).toBe(true);
     expect(plain(e)).toBe("Rent is due monthly.");
     expect(suggestionsIn(e.state.doc)).toEqual([]);
   });
@@ -193,6 +199,68 @@ describe("Suggesting mode", () => {
     const byDana = list.find((s) => s.by === DANA.id);
     expect(byPriya?.inserted).toBe("payable ");
     expect(byDana?.inserted).toBe("in full ");
+    // Each is a suggestion of its own: rejecting Dana's leaves Priya's.
+    expect(byDana!.id).not.toBe(byPriya!.id);
+    expect(rejectSuggestion(e, byDana!)).toBe(true);
+    expect(plain(e)).toBe("Rent is payable quarterly.");
+    expect(suggestionsIn(e.state.doc).map((s) => s.by)).toEqual([PRIYA.id]);
+  });
+
+  it("signs a paragraph's new setting once, and someone typing there later doesn't take it over", () => {
+    const e = open(doc("Rent is due quarterly.", "Late fees apply."));
+    setSuggesting(e, true);
+    caret(e, at(e, "Rent"));
+    e.commands.setTextAlign("center");
+    let list = suggestionsIn(e.state.doc);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ by: DANA.id, settings: ["textAlign"] });
+
+    current.author = PRIYA;
+    setSuggesting(e, false);
+    caret(e, at(e, "quarterly"));
+    e.commands.insertContent("each ");
+    list = suggestionsIn(e.state.doc);
+    expect(list).toHaveLength(1);
+    expect(list[0]!.by).toBe(DANA.id);
+  });
+
+  it("accepts or rejects a paragraph's setting on its own, and leaves the others", () => {
+    const e = open(doc("Rent is due quarterly.", "Late fees apply."));
+    const align = (i: number) => e.state.doc.child(i).attrs.textAlign as unknown;
+    const was = align(0);
+    setSuggesting(e, true);
+    caret(e, at(e, "Rent"));
+    e.commands.setTextAlign("center");
+    caret(e, at(e, "Late"));
+    e.commands.setTextAlign("right");
+    caret(e, at(e, "quarterly"));
+    e.commands.insertContent("each ");
+    expect(suggestionsIn(e.state.doc)).toHaveLength(3);
+
+    expect(rejectSuggestion(e, suggestionsIn(e.state.doc).find((s) => s.inserted)!)).toBe(true);
+    expect([align(0), align(1)]).toEqual(["center", "right"]);
+    const [first, second] = suggestionsIn(e.state.doc);
+    expect(rejectSuggestion(e, first!)).toBe(true);
+    expect([align(0), align(1)]).toEqual([was, "right"]);
+    expect(suggestionsIn(e.state.doc)).toHaveLength(1);
+    expect(acceptSuggestion(e, second!)).toBe(true);
+    expect(align(1)).toBe("right");
+    expect(suggestionsIn(e.state.doc)).toEqual([]);
+  });
+
+  it("leaves no zero-width space behind when a new paragraph is accepted or rejected", () => {
+    for (const accept of [true, false]) {
+      const e = open(doc("Rent is due quarterly."));
+      setSuggesting(e, true);
+      caret(e, at(e, "quarterly") + "quarterly.".length);
+      e.commands.splitBlock();
+      e.commands.insertContent("Late fees apply.");
+      expect(accept ? acceptAllSuggestions(e) : rejectAllSuggestions(e)).toBe(true);
+      expect(e.state.doc.textContent).not.toContain("\u200B");
+      expect(e.state.doc.childCount).toBe(accept ? 2 : 1);
+      expect(suggestionsIn(e.state.doc)).toEqual([]);
+      e.destroy();
+    }
   });
 
   it("puts newer text in as it is, never as a suggestion", () => {

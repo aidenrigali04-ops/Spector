@@ -540,8 +540,9 @@ test.describe("the toolbar, as Dana Okafor", () => {
     await selectLine(page, "Typed and styled by keyboard.");
     await page.keyboard.press("Shift+Tab");
     await expect(tool(page, "Undo")).toBeFocused();
+    // The mode menu (Editing, Suggesting, Viewing) is its last control, as in Google Docs.
     await rove(page, "End");
-    await expect(tool(page, "Clear formatting")).toBeFocused();
+    await expect(tool(page, "Mode")).toBeFocused();
     await rove(page, "Home");
     await expect(tool(page, "Undo")).toBeFocused();
     await rove(page, "ArrowRight", 10);

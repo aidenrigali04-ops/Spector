@@ -1,11 +1,4 @@
-import {
-  applySuggestion,
-  applySuggestions,
-  revertSuggestion,
-  revertSuggestions,
-  suggestChangesKey,
-  transformToSuggestionTransaction,
-} from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChangesKey, transformToSuggestionTransaction } from "@handlewithcare/prosemirror-suggest-changes";
 import {
   newSuggestionId,
   SUGGESTION_MARKS,
@@ -73,7 +66,7 @@ const authorAttrs = {
   name: { default: null },
 };
 
-/** A mark's element: what the editor draws, and what's copied and pasted. Block marks take no box of their own. */
+/** A mark's element: what the editor draws, and what's copied and pasted. A block's takes no box (doc-body.tsx). */
 function suggestionDOM(tag: string, kind: string) {
   return (mark: PMMark, inline: boolean) =>
     [
@@ -84,7 +77,7 @@ function suggestionDOM(tag: string, kind: string) {
         "data-by": (mark.attrs.by as string | null) ?? undefined,
         "data-name": (mark.attrs.name as string | null) ?? undefined,
         "data-inline": String(inline),
-        style: `--suggestion: ${suggestionColor(mark.attrs.by as string | null)}${inline ? "" : "; display: contents"}`,
+        style: `--suggestion: ${suggestionColor(mark.attrs.by as string | null)}`,
       },
       0,
     ] as const;
@@ -243,9 +236,31 @@ function stampAuthors(
       : null;
   };
   const tr = state.tr;
-  const stamp = (mark: PMMark, who: { by: string; name: string | null }) =>
-    mark.type.create({ ...mark.attrs, by: who.by, name: who.name });
   const me = { by: author.id, name: author.name };
+  /*
+   * The library gives an edit the id of a suggestion right beside it, whoever made that one, so that typing on
+   * makes one suggestion. Someone else's edit there is a suggestion of its own: it gets an id of its own, the same
+   * one for every piece of it in these transactions.
+   */
+  const othersIds = new Set<unknown>();
+  for (const range of touched) {
+    doc.nodesBetween(Math.max(0, range.from - 3), Math.min(size, range.to + 3), (node) => {
+      for (const mark of node.marks)
+        if (SUGGESTION_MARKS.includes(mark.type.name as never) && mark.attrs.by && mark.attrs.by !== me.by)
+          othersIds.add(mark.attrs.id);
+      return true;
+    });
+  }
+  const newIds = new Map<unknown, string>();
+  const idFor = (mark: PMMark, who: { by: string }) => {
+    const id = mark.attrs.id as unknown;
+    if (who !== me || !othersIds.has(id)) return id;
+    let fresh = newIds.get(id);
+    if (!fresh) newIds.set(id, (fresh = newSuggestionId()));
+    return fresh;
+  };
+  const stamp = (mark: PMMark, who: { by: string; name: string | null }) =>
+    mark.type.create({ ...mark.attrs, id: idFor(mark, who), by: who.by, name: who.name });
   const seen = new Set<number>();
   for (const range of touched) {
     const from = Math.max(0, range.from - 1);
@@ -258,6 +273,8 @@ function stampAuthors(
         if (!SUGGESTION_MARKS.includes(mark.type.name as never) || mark.attrs.by) continue;
         if (!node.isText) {
           const who = (!isFresh(pos) && had(pos, mark.type)) || me;
+          // A modification doesn't push out another (a paragraph's alignment and its style are two): take it off.
+          tr.removeNodeMark(pos, mark);
           tr.addNodeMark(pos, stamp(mark, who));
           continue;
         }
@@ -421,16 +438,125 @@ export function suggestionAt(list: readonly Suggestion[], pos: number): Suggesti
   return best;
 }
 
-/** Accept one suggestion: what it adds stays, what it takes out goes. */
-export const acceptSuggestion = (editor: Editor, id: string | number) =>
-  !editor.isDestroyed && applySuggestion(id as never)(editor.state, editor.view.dispatch);
+/*
+ * Accepting and rejecting, after the library's own commands (MIT), which can't be used as they are: they settle a
+ * suggestion by its id alone, run on into a suggestion of another id right after it, and settle every paragraph
+ * setting in the document along with whichever suggestion was asked for. These settle one suggestion, by its id
+ * and author, or all of them.
+ */
 
-/** Reject one suggestion: what it adds goes, what it takes out stays. */
-export const rejectSuggestion = (editor: Editor, id: string | number) =>
-  !editor.isDestroyed && revertSuggestion(id as never)(editor.state, editor.view.dispatch);
+/** Which suggestion marks to settle: one suggestion's, or every one. */
+type Which = (mark: PMMark) => boolean;
 
-export const acceptAllSuggestions = (editor: Editor) =>
-  !editor.isDestroyed && applySuggestions(editor.state, editor.view.dispatch);
+const one = (s: Pick<Suggestion, "id" | "by">): Which => (mark) =>
+  mark.attrs.id === s.id && ((mark.attrs.by as string | null) ?? null) === s.by;
+const every: Which = () => true;
 
-export const rejectAllSuggestions = (editor: Editor) =>
-  !editor.isDestroyed && revertSuggestions(editor.state, editor.view.dispatch);
+const markOf = (node: PMNode | null | undefined, type: MarkType, which: Which) =>
+  node?.marks.find((m) => m.type === type && which(m));
+
+/**
+ * Where a run of these marks that starts just before `pos` ends: on through the nodes after it with the same
+ * suggestion's mark, and over a paragraph break into the next paragraph when that starts with it too.
+ */
+function runEnd(doc: PMNode, pos: number, type: MarkType, which: Which): number {
+  let at = pos;
+  for (;;) {
+    const $at = doc.resolve(at);
+    if ($at.depth < 1) return at;
+    if ($at.nodeAfter) {
+      if (!markOf($at.nodeAfter, type, which)) return at;
+      at += $at.nodeAfter.nodeSize;
+      continue;
+    }
+    // At the end of a paragraph: the next one's first piece of text, or its first node with the mark.
+    let depth = $at.depth;
+    let next = doc.resolve($at.after(depth)).nodeAfter;
+    while (!next && depth > 1) {
+      depth--;
+      next = doc.resolve($at.after(depth)).nodeAfter;
+    }
+    let start = $at.after(depth) + 1;
+    let cousin = next?.firstChild ?? null;
+    while (cousin && !cousin.isLeaf && !markOf(cousin, type, which)) {
+      cousin = cousin.firstChild;
+      start++;
+    }
+    if (!cousin || !markOf(cousin, type, which)) return at;
+    at = start + cousin.nodeSize;
+  }
+}
+
+function settle(state: EditorState, which: Which, accept: boolean): Transaction | null {
+  const { insertion, deletion, modification } = state.schema.marks;
+  if (!insertion || !deletion || !modification) return null;
+  const stays = accept ? insertion : deletion;
+  const goes = accept ? deletion : insertion;
+  const tr = state.tr;
+  state.doc.descendants((node, pos) => {
+    if (markOf(node, goes, which)) {
+      const { pos: from, deleted } = tr.mapping.mapResult(pos);
+      if (deleted) return false;
+      tr.delete(from, runEnd(tr.doc, from + node.nodeSize, goes, which));
+      return false;
+    }
+    const kept = markOf(node, stays, which);
+    if (kept) {
+      const from = tr.mapping.map(pos);
+      if (node.isInline) {
+        tr.removeMark(from, from + node.nodeSize, kept);
+        // The zero-width space that held a paragraph break's place goes with its mark.
+        const text = node.text ?? "";
+        for (let i = text.length - 1; i >= 0; i--) if (text[i] === ZWSP) tr.delete(from + i, from + i + 1);
+      } else tr.removeNodeMark(from, kept);
+    }
+    for (const mod of node.marks) {
+      if (mod.type !== modification || !which(mod)) continue;
+      const at = tr.mapping.map(pos);
+      tr.removeNodeMark(at, mod);
+      if (!accept) undoSetting(tr, at, mod);
+    }
+    return true;
+  });
+  return tr.steps.length ? asItIs(tr) : null;
+}
+
+/** A paragraph setting back as it was before the suggestion: an attribute, a node mark or the node's type. */
+function undoSetting(tr: Transaction, pos: number, mod: PMMark) {
+  const node = tr.doc.nodeAt(pos);
+  if (!node) return;
+  const { type, attrName, previousValue, newValue } = mod.attrs as {
+    type: string;
+    attrName: string | null;
+    previousValue: unknown;
+    newValue: unknown;
+  };
+  const { schema } = tr.doc.type;
+  if (type === "attr" && attrName) tr.setNodeAttribute(pos, attrName, previousValue);
+  else if (type === "mark") {
+    if (newValue) tr.removeNodeMark(pos, schema.markFromJSON(newValue));
+    if (previousValue) tr.addNodeMark(pos, schema.markFromJSON(previousValue));
+  } else if (type === "nodeType" && typeof previousValue === "string" && schema.nodes[previousValue]) {
+    const was = schema.nodes[previousValue];
+    const attrs = Object.fromEntries(Object.entries(node.attrs).filter(([name]) => name in (was.spec.attrs ?? {})));
+    tr.setNodeMarkup(pos, was, attrs);
+  }
+}
+
+const run = (editor: Editor, which: Which, accept: boolean) => {
+  if (editor.isDestroyed) return false;
+  const tr = settle(editor.state, which, accept);
+  if (!tr) return false;
+  editor.view.dispatch(tr);
+  return true;
+};
+
+/** Accept one suggestion: what it adds stays, what it takes out goes, a setting it changes stays changed. */
+export const acceptSuggestion = (editor: Editor, s: Pick<Suggestion, "id" | "by">) => run(editor, one(s), true);
+
+/** Reject one suggestion: what it adds goes, what it takes out stays, a setting it changes goes back. */
+export const rejectSuggestion = (editor: Editor, s: Pick<Suggestion, "id" | "by">) => run(editor, one(s), false);
+
+export const acceptAllSuggestions = (editor: Editor) => run(editor, every, true);
+
+export const rejectAllSuggestions = (editor: Editor) => run(editor, every, false);
