@@ -34,6 +34,7 @@ const history = [
   { purpose: "transcription" as const, decision: "withdrawn" as const, decidedAt: "2026-12-10T15:20:00Z", noticeVersion: "2026-12", recordedBy: "sam", recordedByName: "Sam Okafor" },
 ];
 const person = (over: Partial<MeetingParticipant>): MeetingParticipant => ({
+  role: null,
   id: "p",
   userId: null,
   name: "Jordan Acme",

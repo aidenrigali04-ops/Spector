@@ -4,7 +4,7 @@ import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
 /*
  * Meetings (M7), slice 3, on local mode's seeded firm: one calendar occurrence is one meeting, opened from three
  * places. Dana opens the dispute's preliminary conference from its card on the calendar, then from the matter's
- * timeline, then from Meetings, and gets the same meeting each time; from the meeting, the event opens again on the
+ * timeline, then from Meetings' Home (redesign R1), and gets the same meeting each time; from the meeting, the event opens again on the
  * calendar. The meeting page passes axe.
  */
 
@@ -40,9 +40,11 @@ test("one occurrence, one meeting: from the calendar, the matter's timeline and 
   await held.getByRole("link", { name: "Open meeting notes" }).click();
   await expect(page).toHaveURL(new RegExp(`${meeting}$`));
 
-  // 3. Meetings lists it under Needs review (its time has passed), and opens the same one again.
-  await page.goto("/meetings?view=review");
-  await page.getByRole("link", { name: new RegExp(TITLE) }).first().click();
+  // 3. Meetings' Home lists it with the meetings that have happened, marked Needs review, and opens the same one again.
+  await page.goto("/meetings");
+  const line = page.locator(`a[href="${meeting}"]`).first();
+  await expect(line).toContainText("Needs review");
+  await line.click();
   await expect(page).toHaveURL(new RegExp(`${meeting}$`));
 
   // And back to the calendar, its card open.

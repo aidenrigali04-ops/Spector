@@ -11,6 +11,9 @@ import { Badge } from "../ui";
 import { ActivityMenu, itemKey, useActivityActions } from "./log-sheets";
 import { movesText } from "./merge-rows";
 
+
+/** A marked note stays on its matter (Slice 8). */
+const MARK_WORD = { offer: "Offer", medical: "Medical", strategy: "Strategy" } as const;
 /*
  * What happened with a client, a person or a matter, as HubSpot's activity timeline: one card per
  * note, call, meeting, email thread, finished task, move between stages, merge or signed agreement, under
@@ -182,6 +185,7 @@ export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone:
           </Badge>
         ) : null}
         {matterNumber ? <Badge tone="outline">{matterNumber}</Badge> : null}
+        {"marked" in item && item.marked ? <Badge tone="warn">{MARK_WORD[item.marked]}</Badge> : null}
         <time dateTime={item.at} className="shrink-0 pt-0.5 text-xs text-muted tabular-nums">
           {exactTime(new Date(item.at), timeZone)}
         </time>

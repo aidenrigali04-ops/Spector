@@ -8,6 +8,7 @@ import {
   CloudCheck,
   CloudOff,
   CloudUpload,
+  History,
   MessageSquareText,
   Star,
 } from "lucide-react";
@@ -15,7 +16,9 @@ import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ProductLogo } from "../brand/logos";
 import { Button, Tip } from "../ui";
+import { keysFor } from "@spector/core/docs";
 import { TITLE_BAR } from "./doc-page";
+import { detectPlatform } from "./platform";
 import type { SaveStatus } from "./use-autosave";
 
 /** Where a document is filed, as its chip says it: "2026-0001 · Bellhaven contract dispute", or the client's name. */
@@ -55,8 +58,8 @@ export type LeaseNote =
 /**
  * Google Docs' title bar, on one line: the Docs icon (back to the home), the title (click it, or
  * Enter on it, to rename in place), the star, where the document is filed (it opens in the preview),
- * who else is editing, and whether it's saved. The menus are beneath it (doc-menubar.tsx); History,
- * Comments and Share come with their slices.
+ * who else is editing, whether it's saved, version history and the comments. The menus are beneath it
+ * (doc-menubar.tsx); Share comes with its slice.
  */
 export function DocTitleBar({
   title,
@@ -72,6 +75,8 @@ export function DocTitleBar({
   onRetry,
   lease = null,
   comments,
+  phoneEnd,
+  onHistory,
 }: {
   title: string;
   /** Renames it; absent when it can't be renamed (in the trash). */
@@ -93,7 +98,13 @@ export function DocTitleBar({
   lease?: LeaseNote | null;
   /** How many comment threads are open, and Open comment history. */
   comments?: { open: number; onOpen: () => void };
+  /** A phone's own controls, after the rest (the mode and the phone's menu): shown on a phone only. */
+  phoneEnd?: React.ReactNode;
+  /** See version history (File > Version history): the clock, as Google Docs' title bar has it. */
+  onHistory?: () => void;
 }) {
+  const [platform] = useState(detectPlatform);
+  const historyKeys = keysFor("version_history", platform) ?? undefined;
   return (
     <div className={TITLE_BAR}>
       <Tip label="Docs home">
@@ -114,7 +125,7 @@ export function DocTitleBar({
               aria-label="Star"
               aria-pressed={starred}
               onClick={onStar}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-icon transition-colors hover:bg-surface hover:text-ink aria-pressed:text-cta"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-icon transition-colors hover:bg-surface hover:text-ink aria-pressed:text-cta max-sm:hidden"
             >
               <Star aria-hidden className={clsx("size-[18px]", starred && "fill-current")} />
             </button>
@@ -124,7 +135,7 @@ export function DocTitleBar({
           <button
             type="button"
             onClick={onOpenFiling}
-            className="ml-1 flex h-7 max-w-64 min-w-0 shrink items-center gap-1.5 rounded-sm border border-line bg-surface px-2 text-sm text-ink-2 transition-colors hover:border-line-strong hover:bg-surface-strong hover:text-ink"
+            className="ml-1 flex h-7 max-w-64 min-w-0 shrink items-center gap-1.5 rounded-sm border border-line bg-surface px-2 text-sm text-ink-2 transition-colors hover:border-line-strong hover:bg-surface-strong hover:text-ink max-sm:hidden"
           >
             {filing.kind === "matter" ? (
               <Briefcase aria-hidden className="size-3.5 shrink-0 text-icon" />
@@ -137,27 +148,46 @@ export function DocTitleBar({
       </div>
       {lease ? <Lease note={lease} /> : null}
       <SaveState status={status} tooLarge={tooLarge} onRetry={onRetry} />
-      {comments ? (
-        <div className={clsx("flex shrink-0 items-center pl-2", !lease && "ml-auto")}>
-          <Tip label="Open comment history">
-            <button
-              type="button"
-              aria-label={
-                comments.open
-                  ? `Open comment history, ${comments.open} open ${comments.open === 1 ? "comment" : "comments"}`
-                  : "Open comment history"
-              }
-              onClick={comments.onOpen}
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-1.5 text-icon transition-colors hover:bg-surface hover:text-ink"
-            >
-              <MessageSquareText aria-hidden className="size-[18px]" />
-              {comments.open ? (
-                <span aria-hidden className="text-xs font-medium tabular-nums text-ink-2">
-                  {comments.open}
-                </span>
-              ) : null}
-            </button>
-          </Tip>
+      {comments || onHistory ? (
+        <div className={clsx("flex shrink-0 items-center gap-0.5 pl-2", !lease && "ml-auto")}>
+          {onHistory ? (
+            <Tip label="See version history" shortcut={historyKeys}>
+              <button
+                type="button"
+                aria-label="See version history"
+                onClick={onHistory}
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-icon transition-colors hover:bg-surface hover:text-ink"
+              >
+                <History aria-hidden className="size-[18px]" />
+              </button>
+            </Tip>
+          ) : null}
+          {comments ? (
+            <Tip label="Open comment history">
+              <button
+                type="button"
+                aria-label={
+                  comments.open
+                    ? `Open comment history, ${comments.open} open ${comments.open === 1 ? "comment" : "comments"}`
+                    : "Open comment history"
+                }
+                onClick={comments.onOpen}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-1.5 text-icon transition-colors hover:bg-surface hover:text-ink"
+              >
+                <MessageSquareText aria-hidden className="size-[18px]" />
+                {comments.open ? (
+                  <span aria-hidden className="text-xs font-medium tabular-nums text-ink-2">
+                    {comments.open}
+                  </span>
+                ) : null}
+              </button>
+            </Tip>
+          ) : null}
+        </div>
+      ) : null}
+      {phoneEnd ? (
+        <div className={clsx("flex shrink-0 items-center gap-0.5 pl-1 sm:hidden", !comments && !lease && "ml-auto")}>
+          {phoneEnd}
         </div>
       ) : null}
     </div>
@@ -314,12 +344,13 @@ function SaveState({
       {status === "saved" ? (
         <>
           <CloudCheck aria-hidden className="size-4 text-icon" />
-          Saved
+          {/* On a phone the cloud says it, and a screen reader still hears it. */}
+          <span className="max-sm:sr-only">Saved</span>
         </>
       ) : status === "saving" || status === "unsaved" ? (
         <>
           <CloudUpload aria-hidden className="size-4 text-icon" />
-          Saving…
+          <span className="max-sm:sr-only">Saving…</span>
         </>
       ) : status === "error" && tooLarge ? (
         <>
@@ -341,7 +372,7 @@ function SaveState({
       ) : status === "offline" ? (
         <>
           <CloudOff aria-hidden className="size-4 text-icon" />
-          Offline
+          <span className="max-sm:sr-only">Offline</span>
         </>
       ) : status === "signed_out" ? (
         <>

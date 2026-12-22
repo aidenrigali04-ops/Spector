@@ -41,6 +41,14 @@ export interface InvoiceList {
   tabs: TabTotal[];
   /** Whether the firm has any invoice the reader can see, whatever the filters. */
   any: boolean;
+  /** QuickBooks' money bar, whatever the filters: overdue, not due yet, and paid in the last 30 days. */
+  bar: MoneyBar;
+}
+
+export interface MoneyBar {
+  overdue: { count: number; cents: number };
+  notDue: { count: number; cents: number };
+  paid30: { count: number; cents: number };
 }
 
 export interface Choice {
@@ -141,11 +149,30 @@ export async function readInvoicesOn(q: Queryable, firmId: string, timeZone: str
     f.params,
   );
   const any = total > 0 || (await row(q, "select 1 as one from public.invoices where workspace_id = $1 limit 1", [firmId])) !== null;
+  const b = (await row<Record<string, string | number>>(
+    q,
+    `select count(*) filter (where i.status = 'open' and i.due_on < t.today) as overdue_n,
+            coalesce(sum(i.amount_due_cents) filter (where i.status = 'open' and i.due_on < t.today), 0) as overdue_c,
+            count(*) filter (where i.status = 'open' and i.due_on >= t.today) as not_due_n,
+            coalesce(sum(i.amount_due_cents) filter (where i.status = 'open' and i.due_on >= t.today), 0) as not_due_c,
+            count(*) filter (where i.status = 'paid' and i.paid_at >= t.now - interval '30 days') as paid_n,
+            coalesce(sum(i.total_cents) filter (where i.status = 'paid' and i.paid_at >= t.now - interval '30 days'), 0) as paid_c
+     from public.invoices i
+     cross join (select private.billing_today($1) as today, private.billing_now($1) as now) t
+     where i.workspace_id = $1`,
+    [firmId],
+  ))!;
+  const bar: MoneyBar = {
+    overdue: { count: Number(b.overdue_n), cents: Number(b.overdue_c) },
+    notDue: { count: Number(b.not_due_n), cents: Number(b.not_due_c) },
+    paid30: { count: Number(b.paid_n), cents: Number(b.paid_c) },
+  };
   return {
     rows: list.map((r) => ({ ...r, totalCents: Number(r.totalCents), amountDueCents: Number(r.amountDueCents), createdAt: new Date(r.createdAt).toISOString() })),
     total,
     page,
     pageCount,
+    bar,
     tabs,
     any,
   };

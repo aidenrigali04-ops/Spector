@@ -32,3 +32,32 @@ export function keptTime(at: Date, timeZone: string, now: Date = new Date()): st
       : `${then.month} ${then.day}, ${then.year}`;
   return `${date}, ${time}`;
 }
+
+/** A day's parts in the firm's time zone: its year, month (long) and day. */
+function dayParts(at: Date, timeZone: string): { year: string; month: string; day: string } {
+  const p: Record<string, string> = {};
+  for (const part of new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "long", day: "numeric" }).formatToParts(at))
+    p[part.type] = part.value;
+  return { year: p.year!, month: p.month!, day: p.day! };
+}
+
+/**
+ * The day a version list groups under, as Google Docs heads them: "Today", "Yesterday", "December 20", and the year
+ * too when it isn't this one ("December 20, 2025").
+ */
+export function dayLabel(at: Date, timeZone: string, now: Date = new Date()): string {
+  const then = dayParts(at, timeZone);
+  const same = (d: { year: string; month: string; day: string }) =>
+    d.year === then.year && d.month === then.month && d.day === then.day;
+  if (same(dayParts(now, timeZone))) return "Today";
+  if (same(dayParts(new Date(now.getTime() - 86_400_000), timeZone))) return "Yesterday";
+  return then.year === dayParts(now, timeZone).year ? `${then.month} ${then.day}` : `${then.month} ${then.day}, ${then.year}`;
+}
+
+/** A version's time in full, as Google Docs names one: "December 22, 2:04 PM" (with the year when it isn't this one). */
+export function versionTime(at: Date, timeZone: string, now: Date = new Date()): string {
+  const then = dayParts(at, timeZone);
+  const date =
+    then.year === dayParts(now, timeZone).year ? `${then.month} ${then.day}` : `${then.month} ${then.day}, ${then.year}`;
+  return `${date}, ${clockTime(at, timeZone)}`;
+}

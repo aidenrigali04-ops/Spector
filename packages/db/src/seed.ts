@@ -1,5 +1,6 @@
 import { seedLocalAgreements } from "./seed-agreements";
 import { seedLocalInvoices } from "./seed-invoices";
+import { seedLocalTime } from "./seed-time";
 import { localEvents } from "./seed-events";
 import { SEED } from "./seed-ids";
 import type { FirmRole, SpectorDb } from "./types";
@@ -75,6 +76,11 @@ export async function seedLocalFirm(db: SpectorDb): Promise<void> {
     await seedLocalInvoices(db);
   } catch (err) {
     console.warn("[spector] The sample invoices were not added", err);
+  }
+  try {
+    await seedLocalTime(db);
+  } catch (err) {
+    console.warn("[spector] The sample time and expenses were not added", err);
   }
 }
 
