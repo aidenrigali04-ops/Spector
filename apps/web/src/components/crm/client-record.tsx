@@ -36,6 +36,8 @@ import {
   useAnnounceSaved,
   type PropertyChoices,
 } from "./properties";
+import { RecordEventList, UpcomingEvents } from "@/components/calendar/record-events";
+import type { RecordEvents } from "@/server/calendar/search";
 import { ContactLines, dateOnly, KIND_LABEL, MATTER_STATUS, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTasks } from "./record-parts";
 import { DeletedBanner, RecordActionsMenu } from "./record-actions";
 import { RecordActivities } from "./record-activities";
@@ -50,7 +52,7 @@ import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
  * can be changed until it's restored.
  */
 
-type RecordTab = "overview" | "activities" | "matters";
+type RecordTab = "overview" | "activities" | "events" | "matters";
 
 export function ClientRecordView({
   record,
@@ -61,6 +63,7 @@ export function ClientRecordView({
   logChoices,
   now,
   timeZone,
+  events,
 }: {
   record: ClientRecord;
   /** The intake form's inquiry that made this lead, with its conflict check; null for a client added another way. */
@@ -74,6 +77,8 @@ export function ClientRecordView({
   logChoices: LogChoices;
   now: string;
   timeZone: string;
+  /** The client's events and its matters' (Calendar); left out, the record has no Events tab. Null when they couldn't be read. */
+  events?: RecordEvents | null;
 }) {
   const [tab, setTab] = useState<RecordTab>("overview");
   const router = useRouter();
@@ -145,12 +150,21 @@ export function ClientRecordView({
         tabs={[
           { value: "overview", label: "Overview" },
           { value: "activities", label: "Activities" },
+          ...(events === undefined ? [] : [{ value: "events" as const, label: "Events" }]),
           { value: "matters", label: "Matters", count: matters.length },
         ]}
       >
         <TabPanel value="overview" className="pt-5">
           {inquiry ? <InquiryPanel inquiry={inquiry} timeZone={timeZone} readOnly={readOnly} onChanged={reread} /> : null}
-          <Overview record={record} now={now} timeZone={timeZone} taskContext={taskContext} onAllActivity={() => setTab("activities")} />
+          <Overview
+            record={record}
+            now={now}
+            timeZone={timeZone}
+            taskContext={taskContext}
+            onAllActivity={() => setTab("activities")}
+            events={events}
+            onAllEvents={() => setTab("events")}
+          />
         </TabPanel>
         <TabPanel value="activities" className="pt-5">
           <RecordActivities
@@ -161,6 +175,11 @@ export function ClientRecordView({
             timeZone={timeZone}
           />
         </TabPanel>
+        {events === undefined ? null : (
+          <TabPanel value="events" className="pt-5">
+            <RecordEventList events={events} own={client.id} empty="No events for this client or its matters yet." />
+          </TabPanel>
+        )}
         <TabPanel value="matters" className="pt-5">
           <MattersTable matters={matters} />
         </TabPanel>
@@ -421,12 +440,16 @@ function Overview({
   timeZone,
   taskContext,
   onAllActivity,
+  events,
+  onAllEvents,
 }: {
   record: ClientRecord;
   now: string;
   timeZone: string;
   taskContext: TaskContext;
   onAllActivity: () => void;
+  events: RecordEvents | null | undefined;
+  onAllEvents: () => void;
 }) {
   const upcomingId = useId();
   const at = new Date(now);
@@ -455,6 +478,7 @@ function Overview({
       <section aria-labelledby={upcomingId}>
         <SubHeading id={upcomingId}>Upcoming</SubHeading>
         <UpcomingTasks tasks={upcoming} now={at} timeZone={timeZone} context={taskContext} empty={<Quiet>No open tasks for this client.</Quiet>} />
+        {events === undefined ? null : <UpcomingEvents events={events} own={client.id} onAll={onAllEvents} />}
       </section>
 
       <RecentActivity

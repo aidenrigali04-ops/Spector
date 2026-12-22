@@ -4,6 +4,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { ClientRecordView } from "@/components/crm/client-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
+import { eventsForRecord, type RecordEvents } from "@/server/calendar/search";
 import { getClientRecord, toLogChoices, type ClientRecord } from "@/server/crm/client-record";
 import { clientFacets } from "@/server/crm/clients";
 import { firmMembers, type Member } from "@/server/crm/members";
@@ -50,6 +51,7 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
     RecordCustom,
     PracticeAreaId[],
     InquiryView | null,
+    RecordEvents | null,
   ];
   try {
     loaded = await Promise.all([
@@ -60,13 +62,14 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
       recordCustom("client", id),
       profileAreas(),
       inquiryForClient(id),
+      eventsForRecord("client", id),
     ]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a client's record:", error);
     return <RecordLoadError what="client" />;
   }
-  const [record, viewer, members, facets, custom, areas, inquiry] = loaded;
+  const [record, viewer, members, facets, custom, areas, inquiry, events] = loaded;
   if (!record) notFound();
   return (
     <ClientRecordView
@@ -78,6 +81,7 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
       logChoices={toLogChoices(record, members, viewer.id)}
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
+      events={events}
     />
   );
 }

@@ -625,7 +625,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A calendar export isn't in the audit log. The log's export line (`record_export`) is for CRM records; a calendar's goes in when it takes other kinds.
 - Import takes one file of at most 800 KB (a server action's 1 MB limit, with room for its encoding). A larger export has to be split, or the limit raised for this action alone.
 - An imported event that comes again isn't updated: the copy already there is kept as it is. Google updates it from the file.
-- Events on client and matter records wait for M1's answer on issue #131.
+- Events on client and matter records: built in their own PR (issue #131). A record lists 50 upcoming and 50 past; past that it points to search. A client's tab has no Add event, because the editor takes a matter but not a client yet.
 
 ### From Phase 3, Slice 2 (booking a consultation; 2026-12-21)
 

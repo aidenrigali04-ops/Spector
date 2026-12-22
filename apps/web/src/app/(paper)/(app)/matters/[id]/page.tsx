@@ -4,6 +4,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { MatterRecordView } from "@/components/crm/matter-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
+import { eventsForRecord, type RecordEvents } from "@/server/calendar/search";
 import { clientFacets } from "@/server/crm/clients";
 import { getMatterRecord, type MatterRecord } from "@/server/crm/matter-record";
 import { firmMembers, type Member } from "@/server/crm/members";
@@ -37,15 +38,31 @@ export default function MatterPage({ params }: PageProps<"/matters/[id]">) {
 
 async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "params">) {
   const { id } = await params;
-  let loaded: [MatterRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>, RecordCustom, PracticeAreaId[]];
+  let loaded: [
+    MatterRecord | null,
+    Awaited<ReturnType<typeof getViewer>>,
+    Member[],
+    Awaited<ReturnType<typeof clientFacets>>,
+    RecordCustom,
+    PracticeAreaId[],
+    RecordEvents | null,
+  ];
   try {
-    loaded = await Promise.all([getMatterRecord(id), getViewer(), firmMembers(), clientFacets(), recordCustom("matter", id), profileAreas()]);
+    loaded = await Promise.all([
+      getMatterRecord(id),
+      getViewer(),
+      firmMembers(),
+      clientFacets(),
+      recordCustom("matter", id),
+      profileAreas(),
+      eventsForRecord("matter", id),
+    ]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a matter's record:", error);
     return <RecordLoadError what="matter" />;
   }
-  const [record, viewer, members, facets, custom, areas] = loaded;
+  const [record, viewer, members, facets, custom, areas, events] = loaded;
   if (!record) notFound();
   // The practice areas the firm uses, those with a pipeline of their own, and the firm profile's.
   const practices = practiceChoices([...facets.practices, ...record.practiceAreas], areas);
@@ -63,6 +80,7 @@ async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "
       }}
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
+      events={events}
     />
   );
 }

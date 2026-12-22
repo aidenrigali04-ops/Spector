@@ -25,6 +25,8 @@ import { ActivityProvider, useActivityActions } from "./log-sheets";
 import { EditableProperty, propertyDef, ReadOnlyProperty, RecordAnnouncer, type PropertyChoices } from "./properties";
 import { AddPartySheet } from "./party-sheet";
 import { PartyMenu, usePartyChanges, type PartyChanges } from "./party-menu";
+import { RecordEventList, UpcomingEvents } from "@/components/calendar/record-events";
+import type { RecordEvents } from "@/server/calendar/search";
 import { dateOnly, MATTER_STATUS, OPPOSED, PARTY_ROLE, PersonValue, Prop, STATUS_WORD, UpcomingTasks } from "./record-parts";
 import { DeletedBanner, RecordActionsMenu } from "./record-actions";
 import { RecordActivities } from "./record-activities";
@@ -41,7 +43,7 @@ import { TimelineSubject } from "./timeline";
  * the top, with Restore, and nothing in it changes until it's restored.
  */
 
-type MatterTab = "overview" | "activities" | "records" | "discovery";
+type MatterTab = "overview" | "activities" | "events" | "records" | "discovery";
 
 /** Who resolves a substantive discovery objection and reviews a response (the database checks it too). */
 const DECIDES = new Set(["owner", "admin", "attorney"]);
@@ -56,6 +58,7 @@ export function MatterRecordView({
   logChoices,
   now,
   timeZone,
+  events,
 }: {
   record: MatterRecord;
   /** The firm's own properties of matters, and this matter's values of them. */
@@ -67,6 +70,8 @@ export function MatterRecordView({
   logChoices: LogChoices;
   now: string;
   timeZone: string;
+  /** The matter's events (Calendar); left out, the record has no Events tab. Null when they couldn't be read. */
+  events?: RecordEvents | null;
 }) {
   const [tab, setTab] = useState<MatterTab>("overview");
   const router = useRouter();
@@ -151,16 +156,35 @@ export function MatterRecordView({
           tabs={[
             { value: "overview", label: "Overview" },
             { value: "activities", label: "Activities" },
+            ...(events === undefined ? [] : [{ value: "events" as const, label: "Events" }]),
             { value: "records", label: "Records" },
             { value: "discovery", label: "Discovery" },
           ]}
         >
           <TabPanel value="overview" className="pt-5">
-            <Overview record={record} now={now} timeZone={timeZone} taskContext={taskContext} onAllActivity={() => setTab("activities")} />
+            <Overview
+              record={record}
+              now={now}
+              timeZone={timeZone}
+              taskContext={taskContext}
+              onAllActivity={() => setTab("activities")}
+              events={events}
+              onAllEvents={() => setTab("events")}
+            />
           </TabPanel>
           <TabPanel value="activities" className="pt-5">
             <RecordActivities target={target} first={{ items: record.timeline, next: record.timelineNext }} pinned={record.pinned} members={members} timeZone={timeZone} />
           </TabPanel>
+          {events === undefined ? null : (
+            <TabPanel value="events" className="pt-5">
+              <RecordEventList
+                events={events}
+                own={matter.id}
+                empty="No events on this matter yet."
+                addHref={readOnly ? undefined : `/calendar/event/new?matter=${matter.id}`}
+              />
+            </TabPanel>
+          )}
           <TabPanel value="records" className="pt-5">
             <MatterRecords matterId={matter.id} readOnly={readOnly} timeZone={timeZone} />
           </TabPanel>
@@ -347,12 +371,16 @@ function Overview({
   timeZone,
   taskContext,
   onAllActivity,
+  events,
+  onAllEvents,
 }: {
   record: MatterRecord;
   now: string;
   timeZone: string;
   taskContext: TaskContext;
   onAllActivity: () => void;
+  events: RecordEvents | null | undefined;
+  onAllEvents: () => void;
 }) {
   const upcomingId = useId();
   const at = new Date(now);
@@ -385,6 +413,7 @@ function Overview({
       <section aria-labelledby={upcomingId}>
         <SubHeading id={upcomingId}>Upcoming</SubHeading>
         <UpcomingTasks tasks={upcoming} now={at} timeZone={timeZone} context={taskContext} empty={<Quiet>No open tasks on this matter.</Quiet>} />
+        {events === undefined ? null : <UpcomingEvents events={events} own={record.matter.id} onAll={onAllEvents} />}
       </section>
 
       <RecentActivity
