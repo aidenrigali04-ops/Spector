@@ -64,7 +64,7 @@ Last brought up to date on Dec 22, after #169 merged, when the newest migration 
 - 🔄 Slice 8: status and follow-through (#181, migration `20261224005510_follow_through.sql`): the status pane, the waiting list, promises, client updates and marked notes. F1 waits on it.
 - ✅ O1: approval before anything leaves the firm (#123)
 - ✅ O2: temporary coverage (#119)
-- 🌿 O3: offers and client instructions (`o/slice3-offers`, work in progress)
+- 🔄 O3: offers and client instructions (#187, migration `20261224005710_offer_timeline.sql`): a Negotiations tab with a versioned offer timeline, the client's confirmed instructions, and counsel's notes kept apart. `o/slice3-offers` is superseded by it.
 - ✅ O4: discovery register (#118, migration renamed `20261224004410` when it merged). Two small accessibility follow-ups are in OPEN-ITEMS under "From O slice 4".
 - ✅ O6: a cleared matter goes back for review when its parties change (#125)
 - 🔄 O7: case theory and intake assumptions (#185, migration `20261224005610_case_theory.sql`): a matter's versioned theory for its lawyers, a review list on change, and intake assumptions with their original beside the current. `ops/o7-case-theory` and `firm-ops/o7-case-theory-early-start` are superseded by it.
