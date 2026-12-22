@@ -6,16 +6,17 @@ import { usePathname } from "next/navigation";
 import { ProductLogo } from "../brand/logos";
 
 /*
- * The switcher at the top of every Clients page: Clients, People and My tasks. It sits in the top
+ * The switcher at the top of every Clients page: Clients, People, My tasks and Waiting on. It sits in the top
  * bar, where a record shows the way back to its list.
  */
 
-export type CrmSection = "clients" | "people" | "tasks";
+export type CrmSection = "clients" | "people" | "tasks" | "waiting";
 
 const SECTIONS: { key: CrmSection; label: string; href: string }[] = [
   { key: "clients", label: "Clients", href: "/clients" },
   { key: "people", label: "People", href: "/clients/people" },
   { key: "tasks", label: "My tasks", href: "/clients/tasks" },
+  { key: "waiting", label: "Waiting on", href: "/clients/waiting" },
 ];
 
 /** Which Clients page an address is, or null for any other (a record has its own trail). */

@@ -216,3 +216,92 @@ export function parseParticipantInput(raw: unknown): { ok: true; value: Particip
   }
   return { ok: false, message: "Choose someone to add" };
 }
+
+// ───────────────────────────── redesign R1: Home and the shell ─────────────────────────────
+
+/** How a meeting happens. Unset means nobody said; a meeting made from an event then goes by the event. */
+export const MEETING_MEDIA = ["video", "phone", "in_person"] as const;
+export type MeetingMedium = (typeof MEETING_MEDIA)[number];
+
+/** What Quick note starts: a phone call or an in-person meeting, or plain notes. Each opens on its own title. */
+export const QUICK_NOTES = {
+  note: { label: "Quick note", title: "Quick note", medium: null },
+  phone: { label: "Phone call", title: "Phone call", medium: "phone" },
+  in_person: { label: "In person", title: "In-person meeting", medium: "in_person" },
+} as const satisfies Record<string, { label: string; title: string; medium: MeetingMedium | null }>;
+export type QuickNoteKind = keyof typeof QUICK_NOTES;
+export function isQuickNoteKind(raw: unknown): raw is QuickNoteKind {
+  return typeof raw === "string" && Object.hasOwn(QUICK_NOTES, raw);
+}
+
+const VIDEO_HOSTS: [RegExp, string][] = [
+  [/(^|\.)zoom\.us$/, "Zoom"],
+  [/(^|\.)zoomgov\.com$/, "Zoom"],
+  [/^meet\.google\.com$/, "Google Meet"],
+  [/^teams\.(microsoft|live)\.com$/, "Teams"],
+  [/(^|\.)webex\.com$/, "Webex"],
+];
+
+/** The service a video link is on, by its host ("Zoom"), or "Video call" for one Spector doesn't know. */
+export function videoService(url: string): string {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return "Video call";
+  }
+  return VIDEO_HOSTS.find(([re]) => re.test(host))?.[1] ?? "Video call";
+}
+
+/**
+ * How a meeting happened, as Home says it: its own medium when someone said ("Phone", "In person", a video call
+ * named by its link), else its calendar event's video link or place. Null when nothing says.
+ */
+export function howItHappened(m: { medium: MeetingMedium | null; videoUrl: string | null; location: string | null }): string | null {
+  if (m.medium === "phone") return "Phone";
+  if (m.medium === "in_person") return "In person";
+  if (m.medium === "video" || m.videoUrl) return m.videoUrl ? videoService(m.videoUrl) : "Video call";
+  return m.location ? "In person" : null;
+}
+
+/** A meeting's length from its times: "45 min", "1 hr", "1 hr 30 min". */
+export function lengthLabel(startsAt: string, endsAt: string): string {
+  const minutes = Math.max(0, Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60_000));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} hr` : `${h} hr ${m} min`;
+}
+
+/**
+ * Which meetings Home shows, from its address: everything (Home), meetings colleagues run that the person can open
+ * (Shared with me), the ones they run or wrote in (My notes), the ones on no matter (Not filed), or one matter's.
+ */
+export type MeetingsFolder = { kind: "home" } | { kind: "shared" } | { kind: "mine" } | { kind: "unfiled" } | { kind: "matter"; matterId: string };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The longest search Home takes. */
+export const MAX_MEETING_SEARCH = 200;
+
+/** Home's folder (`?in=shared|mine|unfiled` or `?matter=<id>`) and search (`?q=`). Anything else is Home. */
+export function parseMeetingsAddress(params: Record<string, string | string[] | undefined>): { folder: MeetingsFolder; q: string } {
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+  const q = one(params.q).trim().slice(0, MAX_MEETING_SEARCH);
+  const matter = one(params.matter);
+  if (UUID_RE.test(matter)) return { folder: { kind: "matter", matterId: matter.toLowerCase() }, q };
+  const into = one(params.in);
+  if (into === "shared" || into === "mine" || into === "unfiled") return { folder: { kind: into }, q };
+  return { folder: { kind: "home" }, q };
+}
+
+/** Home's address for a folder, keeping nothing else. */
+export function meetingsHref(folder: MeetingsFolder): string {
+  if (folder.kind === "home") return "/meetings";
+  if (folder.kind === "matter") return `/meetings?matter=${folder.matterId}`;
+  return `/meetings?in=${folder.kind}`;
+}
+
+/** The day (YYYY-MM-DD) an instant falls on, on `timeZone`'s clocks. */
+export function dayIn(at: Date, timeZone: string): string {
+  return zonedParts(at, timeZone).date;
+}

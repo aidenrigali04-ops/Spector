@@ -61,13 +61,13 @@ Last brought up to date on Dec 22, after #169 merged, when the newest migration 
 
 - ✅ Slices 1 to 5: index, record, matters and pipelines, views and bulk work, import
 - ✅ Slice 7: notifications, shortcuts, phone layout, merge and data quality, and its last checks: by hand, every acceptance flow by keyboard, and the wall (#127)
-- 🌿 Slice 8: follow-through (`clients/slice8-follow-through`, 3 commits)
+- 🔄 Slice 8: status and follow-through (#181, migration `20261224005510_follow_through.sql`): the status pane, the waiting list, promises, client updates and marked notes. F1 waits on it.
 - ✅ O1: approval before anything leaves the firm (#123)
 - ✅ O2: temporary coverage (#119)
 - 🌿 O3: offers and client instructions (`o/slice3-offers`, work in progress)
 - ✅ O4: discovery register (#118, migration renamed `20261224004410` when it merged). Two small accessibility follow-ups are in OPEN-ITEMS under "From O slice 4".
 - ✅ O6: a cleared matter goes back for review when its parties change (#125)
-- 🌿 O7: case theory and intake assumptions (`ops/o7-case-theory`, work in progress). `firm-ops/o7-case-theory-early-start` is an earlier, separate start that was superseded; ignore it unless something is missing.
+- 🔄 O7: case theory and intake assumptions (#185, migration `20261224005610_case_theory.sql`): a matter's versioned theory for its lawyers, a review list on change, and intake assumptions with their original beside the current. `ops/o7-case-theory` and `firm-ops/o7-case-theory-early-start` are superseded by it.
 - 🔒 O5: closing a matter. Waits on O3 (O4 has merged).
 - ✅ Intake form: a web inquiry becomes a lead (#122)
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
@@ -116,7 +116,10 @@ An owner took M3 back on Dec 22. Slice 1 comes first, then Slice 2 is rebased on
 ### M5. Invoicing
 
 - ✅ Slice 1: the list, the editor, the invoice page and its PDF (#170, migration `20261224005350_invoices_core.sql`). What was built and what differs from the plan is in [m5-invoicing.md](m5-invoicing.md), "Slice 1: built". Its open items are in OPEN-ITEMS under "From M5, Slice 1".
-- ⬜ Slices 2 to 5 and 7: time, expenses and rates; sending and getting paid; corrections; billing runs; acceptance.
+- 🌿 Slice 2a: time, expenses and rates (`invoices/slice2-time`, migration `20261224005450_time_entries.sql`): Time (weekly timesheet, quick entry, entries), the timer in the top bar, Expenses with receipts, Rates (matter, then client, then standard, from a date), "Add unbilled work" on a draft (work on an invoice is locked, and can't be billed twice), the money bar on Invoices, Invoice on the matter record's quick actions. Paralegals' Invoices opens on Time. Open items: OPEN-ITEMS, "From M5, Slice 2a".
+- ⬜ Slice 2b: pre-bill review (write down, no charge, move, split, reprice) and the approval request.
+- ⬜ Slice 3: sending and getting paid. The payment provider is simulated, shaped like Stripe's PaymentIntents, until Stripe test keys arrive.
+- ⬜ Slices 4, 5 and 7 (corrections, billing runs, acceptance): held. The owner asked for Slices 1 to 3 first.
 - ⬜ Slice 6 (AI) waits for the owner's yes.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
@@ -137,6 +140,12 @@ An owner took M3 back on Dec 22. Slice 1 comes first, then Slice 2 is rebased on
 - ✅ Slice 3: the Calendar link and the matter (#162, migration `20261224005070_meeting_events.sql`)
 - ✅ Slice 4: action items to tasks (#163, migration `20261224005270_meeting_tasks.sql`)
 - ✅ Slice 5: acceptance (#164, no migration). Every M7 slice has merged. Transcripts, recording and the AI summary are under "Later" in [m7-meetings.md](m7-meetings.md): they need integrations and live AI, so they wait for the owner.
+- Redesign, Spector's take on Granola (owner, 2026-12-22): the "M7 owner" session builds the parts that need no AI first, R1 to R5 under "Redesign" in [m7-meetings.md](m7-meetings.md). Transcription, live AI and Zoom wait for the owner.
+  - 🔄 R1: Home and the shell: the Meetings sidebar, Coming up from Calendar with Take notes, past meetings by day, Quick note, and the Ask bar that opens Chat (`meetings/r1-home-shell`, migration `20261224005570_meeting_medium.sql`)
+  - ⬜ R2: the notepad on the Docs editor. Message "M4 owner" before changing Docs files.
+  - ⬜ R3: the right panel (file, Open in Docs, schedule the follow-up). Post to the channel waits on M3, Log time on M5's time entries.
+  - ⬜ R4: the client portal's meeting view. Check with whoever holds the portal (phase-3 portal, M6's portal Slices 3–5).
+  - ⬜ R5: across products: the meeting preview from Chat, the client record, and ⌘K search.
 
 ### M8. Review Tables
 
