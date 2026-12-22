@@ -90,6 +90,21 @@
 
 Run the done-when lists as Playwright tests, with axe clean.
 
+### Slice 4: built (2026-12-22)
+
+`apps/web/e2e/local-review-acceptance.spec.ts` walks the three done-when lists as one piece of work on the walled Ridgeway matter, in local mode:
+
+| Who | What the walk proves |
+|---|---|
+| Dana | Four cells are filled by hand, two with the keyboard alone, and survive a reload. A linked cell opens its passage, marked, in the Records viewer. |
+| Sam, inside the wall | He reads Dana's answers, marks one as needing review, excludes a draft with a reason, and rewords a question. The new version takes the column and both earlier answers are kept. |
+| Dana | After the record is read again, the reviewed cell reads "Source changed" and "Review again", never "Reviewed". The CSV says the same, keeps the excluded draft with its reason, and the Excel file opens with the same rows. |
+| Priya, outside the wall | No table in the list, the same "doesn't exist" page as a made-up address, and an export that is byte for byte the answer for a table that was never made. |
+
+Each screen is scanned with axe with its menus closed. Screens from the walk are in [review-acceptance/](review-acceptance/).
+
+**Not walked:** search. Review tables are not in search, so there is nothing there for Priya to find; when they are added, the wall check belongs in this walk.
+
 ### Later
 
 AI cell filling, batch runs with a manifest, budgets and pause and resume (F09 steps 2 and 3), and investigations (W17). The schema keeps room for a cell to hold an unapproved suggestion with its model and prompt version.

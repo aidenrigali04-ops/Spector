@@ -786,3 +786,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A list answer (yes or no, a choice) doesn't open on the earlier version's answer; a typed one does.
 - A CSV cell guarded with an apostrophe shows the apostrophe in a plain-text reader.
 - An accessibility scan with a menu open reports the page behind it as hidden but focusable. That is the menu library's doing on every menu in the app, so the browser tests scan with menus closed.
+
+### From M8, Slice 4 (review tables: acceptance; 2026-12-22)
+
+- The "answered" count at the top of a table includes answers on excluded documents.
+- The yes-or-no and choice answers in the walk are picked with the mouse; only typed answers are filled by keyboard alone.
+- The browser walks run on a developer's computer in local mode, not in CI (as for D8).
+- Review tables are not in search yet. When they are, add the wall check for Priya to the walk.
