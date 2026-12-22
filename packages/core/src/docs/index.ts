@@ -1,5 +1,6 @@
 export * from "./build";
 export * from "./comments";
+export * from "./suggestions";
 export * from "./compare";
 export * from "./contents";
 export * from "./find";

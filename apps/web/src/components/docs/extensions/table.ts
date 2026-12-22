@@ -12,6 +12,7 @@ import {
   updateColumnsOnResize,
 } from "@tiptap/pm/tables";
 import type { NodeView, ViewMutationRecord } from "@tiptap/pm/view";
+import { holdsSuggestions } from "./suggestions";
 import { tableFit } from "./table-fit";
 
 /*
@@ -67,6 +68,7 @@ export class DocTableView implements NodeView {
 }
 
 const DocTable = Table.extend({
+  ...holdsSuggestions,
   addProseMirrorPlugins() {
     const plugins = [...(this.parent?.() ?? []), tableFit(this.options.cellMinWidth)];
     if (!this.options.resizable || plugins.some((p) => p.spec.key === columnResizingPluginKey))
@@ -84,9 +86,16 @@ const DocTable = Table.extend({
   },
 });
 
+/** Rows and cells may hold a suggested row, cell or paragraph (extensions/suggestions.ts). */
+const CELLS = new Set(["tableRow", "tableCell", "tableHeader"]);
+
 /** The table nodes: Tiptap's table kit, its table resizable from the start. */
 export const Tables = [
-  TableKit.configure({ table: false }),
+  TableKit.configure({ table: false }).extend({
+    addExtensions() {
+      return (this.parent?.() ?? []).map((e) => (CELLS.has(e.name) ? e.extend(holdsSuggestions) : e));
+    },
+  }),
   DocTable.configure({ resizable: true, View: DocTableView }),
 ];
 

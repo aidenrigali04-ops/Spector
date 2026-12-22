@@ -41,13 +41,15 @@ import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
 import { Button, buttonClass } from "../ui";
 import { useViewer } from "../viewer";
-import { DOC_COMMAND_EVENT, runCommand, type DocUi } from "./commands";
+import { DOC_COMMAND_EVENT, runCommand, type DocMode, type DocUi } from "./commands";
 import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
 import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } from "./doc-notices";
 import { COMMENT_COLUMN } from "./comment-margin";
 import { useCommentSurface } from "./comment-surface";
+import { acceptAllSuggestions, rejectAllSuggestions } from "./extensions/suggestions";
+import { SuggestionReview } from "./suggestion-review";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
 import {
   DESK_PADDING,
@@ -286,6 +288,13 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     open: () => {},
     can: () => false,
   });
+  // View > Mode (Editing, Suggesting, Viewing), and Tools > Review suggested edits.
+  const [mode, changeMode] = useState<DocMode>("editing");
+  const modeNow = useRef(mode);
+  useEffect(() => {
+    modeNow.current = mode;
+  });
+  const [reviewing, setReviewing] = useState(false);
   const { shown: viewShown, show } = useDocView(viewer.id);
   const { ruler: showRuler, wordCount: showCount, fullScreen } = viewShown;
   // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
@@ -441,8 +450,24 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       },
       openComments: () => commentUi.current.open(),
       canComment: () => commentUi.current.can(),
+      mode: () => modeNow.current,
+      setMode: changeMode,
+      reviewSuggestions: () => setReviewing(true),
+      author: () => ({ id: viewer.id, name: viewer.name }),
     }),
-    [doc.id, openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],
+    [
+      doc.id,
+      openLink,
+      openRecord,
+      makeCopy,
+      trash,
+      show,
+      mayEditFirmStyles,
+      saveStyles,
+      notify,
+      viewer.id,
+      viewer.name,
+    ],
   );
 
   // The page: its size and margins, how wide its text is in inches, and Pageless.
@@ -508,13 +533,20 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
 
   // The comments: beside the page where the desk has room for a card beside it, else in a panel. Anyone who can
   // read the document comments on it, editing or not; not in the trash.
+  const readOnly = removed || lost;
+  // Waiting for the lease's first answer, or handing over: it reads meanwhile.
+  const editable = !readOnly && !stopped && !reading && !deciding && !handingOver;
   const canComment = !(removed || lost);
   const commentsBeside = paged && areaWidth >= pageSpan + COMMENT_COLUMN;
+  // Viewing reads the document, the person keeping the lease if they have it; editing and suggesting write.
+  const writable = editable && mode !== "viewing";
   const comments = useCommentSurface({
     docId: doc.id,
     editor: liveEditor,
     beside: commentsBeside,
     canComment,
+    canReview: writable,
+    viewing: mode === "viewing",
     viewerId: viewer.id,
     timeZone: firm.timezone,
     notify,
@@ -763,9 +795,6 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           },
     [filedAs],
   );
-  const readOnly = removed || lost;
-  // Waiting for the lease's first answer, or handing over: it reads meanwhile.
-  const editable = !readOnly && !stopped && !reading && !deciding && !handingOver;
   const holderName = lock.kind === "other" ? (lock.holder ?? "Someone else") : null;
   // After each save of theirs, the person editing writes back where the threads' text is now, once a revision.
   const reanchored = useRef(-1);
@@ -919,7 +948,9 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         <DocMenubar editor={liveEditor} ui={ui} active={!fullScreen} onReturn={focusText} />
         <DocToolbar
           editor={liveEditor}
-          editable={editable}
+          editable={writable}
+          mode={mode}
+          onMode={changeMode}
           zoom={zoom}
           onZoom={setZoom}
           linkOpen={linkOpen}
@@ -999,7 +1030,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           <DocColumn pageless={pageless}>
             <PagedSheet
               editor={liveEditor}
-              editable={editable}
+              editable={writable}
               paged={paged}
               zoom={scale}
               box={box}
@@ -1010,7 +1041,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
             >
               <DocBody
                 content={currentContent}
-                editable={editable}
+                editable={writable}
+                mode={mode}
                 busy={deciding}
                 onReady={onReady}
                 onChange={onChange}
@@ -1025,13 +1057,30 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
                 box={box}
                 scale={scale}
                 textWidth={textWidth}
-                editable={editable}
+                editable={writable}
               />
             )}
           </DocColumn>
           {/* Beside the page, reached after the text and the ruler. */}
           {comments.margin(scale)}
         </DocCanvas>
+        {reviewing ? (
+          <SuggestionReview
+            suggestions={comments.suggestions}
+            canReview={writable}
+            onAcceptAll={() => {
+              if (liveEditor && acceptAllSuggestions(liveEditor)) notify("Accepted every suggestion.");
+            }}
+            onRejectAll={() => {
+              if (liveEditor && rejectAllSuggestions(liveEditor)) notify("Rejected every suggestion.");
+            }}
+            onGoTo={comments.goToSuggestion}
+            onClose={() => {
+              setReviewing(false);
+              focusText();
+            }}
+          />
+        ) : null}
         {/* Drawn at the left of the page, reached after the text, as the ruler is. */}
         <DocOutline
           editor={liveEditor}

@@ -19,6 +19,7 @@ import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
 import { canInsertContents } from "./extensions/contents";
 import { canInsertImage, selectedImage, type ImageHost } from "./extensions/image";
+import type { SuggestionAuthor } from "./extensions/suggestions";
 import {
   bodyState,
   canInsertFootnote,
@@ -163,7 +164,20 @@ export interface DocUi {
   openComments: () => void;
   /** Whether this person may comment here now (not on a document in the trash). */
   canComment: () => boolean;
+  /** View > Mode: Editing, Suggesting or Viewing, this person's, as Google Docs has it. */
+  mode: () => DocMode;
+  setMode: (mode: DocMode) => void;
+  /** Tools > Review suggested edits: the count, Accept all, Reject all, and each in turn. */
+  reviewSuggestions: () => void;
+  /** Who's editing, as a suggestion they make is signed. Read once. */
+  author: () => SuggestionAuthor | null;
 }
+
+/**
+ * How this person works on the document (View > Mode): Editing changes it, Suggesting marks each change for
+ * someone to accept or reject, Viewing reads it as it would be with every suggestion accepted.
+ */
+export type DocMode = "editing" | "suggesting" | "viewing";
 
 /**
  * A part of the page View shows or hides, and Tools > Spelling and grammar > Show spelling suggestions (the
@@ -545,6 +559,16 @@ const fileAction = (ask: (ui: DocUi) => void, inTrashToo = false): DocCommand =>
   isEnabled: (_editor, ui) => inTrashToo || !ui?.inTrash(),
 });
 
+/** View > Mode's items: a check on the one this person is in. They work while the document can't be edited. */
+const mode = (to: DocMode): DocCommand => ({
+  edits: false,
+  run: (_, ui) => {
+    ui.setMode(to);
+    return true;
+  },
+  isActive: (_, ui) => ui?.mode() === to,
+});
+
 /** One of View's toggles, kept per person. */
 const view = (part: DocView): DocCommand => ({
   edits: false,
@@ -901,6 +925,16 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     edits: false,
     run: (_, ui) => {
       ui.openComments();
+      return true;
+    },
+  },
+  "mode.editing": mode("editing"),
+  "mode.suggesting": mode("suggesting"),
+  "mode.viewing": mode("viewing"),
+  review_suggestions: {
+    edits: false,
+    run: (_, ui) => {
+      ui.reviewSuggestions();
       return true;
     },
   },

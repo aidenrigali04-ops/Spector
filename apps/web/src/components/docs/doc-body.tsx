@@ -14,7 +14,7 @@ import { clsx } from "clsx";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ChipDatePicker } from "./chip-date";
 import { ChipMenu, ChipMenuStore } from "./chip-menu";
-import { runFromKeys, type DocUi } from "./commands";
+import { runFromKeys, type DocMode, type DocUi } from "./commands";
 import { DocumentAttributes } from "./extensions/document";
 import { FindHighlight } from "./extensions/find-highlight";
 import { Image, ImageUploads } from "./extensions/image";
@@ -33,6 +33,7 @@ import { PastePlain } from "./extensions/paste-plain";
 import { DocShortcuts } from "./extensions/shortcuts";
 import { Spelling } from "./extensions/spelling";
 import { Comments } from "./extensions/comments";
+import { holdsSuggestions, setSuggesting, Suggesting, SuggestionMarks } from "./extensions/suggestions";
 import { styleVariables, stylesOf } from "./extensions/styles";
 import { Tables } from "./extensions/table";
 import { detectPlatform } from "./platform";
@@ -73,8 +74,8 @@ export const DOC_EXTENSIONS = [
   Color,
   Highlight.configure({ multicolor: true }),
   TextAlign.configure({ types: BLOCKS, alignments: ["left", "center", "right", "justify"] }),
-  TaskList,
-  TaskItem.configure({
+  TaskList.extend(holdsSuggestions),
+  TaskItem.extend(holdsSuggestions).configure({
     nested: true,
     // Tiptap's own view of an item leaves its data-type off; the page's checklist styles find items by it.
     HTMLAttributes: { "data-type": "taskItem" },
@@ -92,6 +93,8 @@ export const DOC_EXTENSIONS = [
   ContentsKeys,
   Image,
   ...Tables,
+  // Suggesting mode's marks (extensions/suggestions.ts): on text, and on a whole paragraph.
+  ...SuggestionMarks,
   PageLayout,
 ];
 
@@ -152,6 +155,12 @@ const TEXT = clsx(
   // The text comments are on, as Google Docs tints it: pale yellow with a line under it, the active thread's
   // (and a new comment's) amber.
   "[&_[data-comment=open]]:bg-[#fff3c4] [&_[data-comment=open]]:shadow-[inset_0_-2px_0_#f4c430] [&_[data-comment=active]]:bg-[#fcd663]",
+  // Suggestions in their author's color: what's added underlined, what's taken out struck through.
+  "[&_ins[data-suggestion]]:text-(--suggestion) [&_ins[data-suggestion]]:underline [&_ins[data-suggestion]]:decoration-(--suggestion)",
+  "[&_del[data-suggestion]]:text-(--suggestion) [&_del[data-suggestion]]:line-through [&_del[data-suggestion]]:decoration-(--suggestion)",
+  // Viewing: the text as it would be with every suggestion accepted, and no comments.
+  "[&[data-mode=viewing]_del[data-suggestion]]:hidden [&[data-mode=viewing]_ins[data-suggestion]]:text-inherit [&[data-mode=viewing]_ins[data-suggestion]]:no-underline",
+  "[&[data-mode=viewing]_[data-comment]]:bg-transparent [&[data-mode=viewing]_[data-comment]]:shadow-none",
   // A page break: a dashed rule in Pageless (or a window too narrow for the whole page); on the
   // paged view nothing, the page ending there (extensions/page-layout.ts). Printed, the page breaks there.
   "[&_[data-page-break]]:my-6 [&_[data-page-break]]:h-0 [&_[data-page-break]]:border-t [&_[data-page-break]]:border-dashed [&_[data-page-break]]:border-line-ink",
@@ -214,6 +223,8 @@ export interface DocBodyProps {
   ui: DocUi;
   /** How wide the text is, in inches (the page setup's): indents keep half an inch of line within it. */
   textWidth: number;
+  /** View > Mode: Suggesting marks each edit; Viewing shows the text with every suggestion accepted. */
+  mode?: DocMode;
 }
 
 function DocBody({
@@ -224,8 +235,10 @@ function DocBody({
   onChange,
   ui,
   textWidth,
+  mode = "editing",
 }: DocBodyProps) {
   const editableNow = useRef(editable);
+  const modeNow = useRef(mode);
   const busyNow = useRef(busy);
   // Made editable: the caret went to the start then (Tiptap's autofocus), or goes there the first time it can be.
   const focusedOnce = useRef(editable);
@@ -248,6 +261,8 @@ function DocBody({
     Spelling.configure({ host: () => ui.spelling() }),
     // The text comments are on, highlighted (extensions/comments.ts).
     Comments,
+    // Suggesting mode: edits become suggestions, signed by whoever makes them (extensions/suggestions.ts).
+    Suggesting.configure({ author: () => ui.author() }),
     // Escape the editor had no use for leaves full screen.
     LastEscape.configure({
       run: () => {
@@ -281,6 +296,7 @@ function DocBody({
       // The document's paragraph styles, as the variables TEXT draws them from.
       style: styleVariables(stylesOf(state.doc)),
       "data-painting": String(isPainting(state)),
+      "data-mode": modeNow.current,
       // Laid out on real pages: a page break ends its page rather than drawing a rule.
       "data-paged": String(Boolean(pageLayoutKey.getState(state)?.geometry)),
     }),
@@ -311,6 +327,14 @@ function DocBody({
   useEffect(() => {
     if (editor && !editor.isDestroyed) setIndentTextWidth(editor, textWidth);
   }, [editor, textWidth]);
+
+  // Suggesting on or off with the mode; its attribute (Viewing's look) follows on a view update.
+  useEffect(() => {
+    modeNow.current = mode;
+    if (!editor || editor.isDestroyed) return;
+    setSuggesting(editor, mode === "suggesting");
+    editor.view.updateState(editor.view.state);
+  }, [editor, mode]);
 
   useEffect(() => {
     editableNow.current = editable;

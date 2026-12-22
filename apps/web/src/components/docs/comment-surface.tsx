@@ -3,9 +3,9 @@
 import type { CommentAnchor } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
-import { CommentMargin, CommentPanel } from "./comment-margin";
+import { CommentMargin, CommentPanel, suggestionCardId } from "./comment-margin";
 import { useDocComments, type DocComments } from "./comments-data";
 import {
   commentRanges,
@@ -15,13 +15,21 @@ import {
   setCommentThreads,
   threadAt,
 } from "./extensions/comments";
+import {
+  acceptSuggestion,
+  rejectSuggestion,
+  suggestionAt,
+  type Suggestion,
+} from "./extensions/suggestions";
+import { useSuggestions } from "./suggestion-card";
 
 /*
  * The editor's comments, as one piece the page lays out: the threads (comments-data.ts) and their highlights
  * (extensions/comments.ts), which thread is active, and a new comment being written. A thread is active when
  * its card is chosen or the cursor goes into its text, as in Google Docs; leaving its text leaves it. Insert >
  * Comment comments on what's selected, or the word at the cursor. Beside the page when the page says there's
- * room (`beside`), else in the comment panel; Open comment history is always the panel.
+ * room (`beside`), else in the comment panel; Open comment history is always the panel. The suggestions'
+ * cards (Suggesting mode) are among the threads', active the same way. In Viewing there's nothing beside the page.
  */
 
 export interface CommentSurface {
@@ -36,6 +44,10 @@ export interface CommentSurface {
   margin: (zoom: number) => React.ReactNode;
   /** The comment panel (closed until opened). */
   panel: React.ReactNode;
+  /** The document's suggestions, in the order of their text. */
+  suggestions: readonly Suggestion[];
+  /** A suggestion's text selected and in view, its card active. */
+  goToSuggestion: (s: Suggestion) => void;
 }
 
 export function useCommentSurface({
@@ -47,11 +59,17 @@ export function useCommentSurface({
   timeZone,
   notify,
   focusText,
+  canReview,
+  viewing,
 }: {
   docId: string;
   editor: Editor | null;
   beside: boolean;
   canComment: boolean;
+  /** Whether this person can accept or reject suggestions now (editing, not in Viewing). */
+  canReview: boolean;
+  /** View > Mode is Viewing: the comments aren't shown. */
+  viewing: boolean;
   viewerId: string;
   timeZone: string;
   notify: (message: string) => void;
@@ -62,6 +80,11 @@ export function useCommentSurface({
   const [draft, setDraft] = useState<{ anchor: CommentAnchor } | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const drafting = draft !== null;
+  const suggestions = useSuggestions(editor);
+  const suggestionsNow = useRef(suggestions);
+  useEffect(() => {
+    suggestionsNow.current = suggestions;
+  });
 
   // The threads into the highlights, as they arrive.
   useEffect(() => {
@@ -81,7 +104,9 @@ export function useCommentSurface({
     if (!editor) return;
     const onTransaction = ({ transaction }: { transaction: Transaction }) => {
       if (!transaction.selectionSet || editor.isDestroyed) return;
-      setActive(threadAt(editor.state, editor.state.selection.from));
+      const pos = editor.state.selection.from;
+      const suggestion = suggestionAt(suggestionsNow.current, pos);
+      setActive(threadAt(editor.state, pos) ?? (suggestion ? suggestionCardId(suggestion) : null));
     };
     editor.on("transaction", onTransaction);
     return () => void editor.off("transaction", onTransaction);
@@ -97,7 +122,11 @@ export function useCommentSurface({
     () => new Set(comments.threads.filter((t) => !t.resolvedAt).map((t) => t.id)),
     [comments.threads],
   );
-  if (active && !openIds.has(active) && !panelOpen) setActive(null);
+  const cardIds = useMemo(
+    () => new Set([...openIds, ...suggestions.map(suggestionCardId)]),
+    [openIds, suggestions],
+  );
+  if (active && !cardIds.has(active) && !panelOpen) setActive(null);
 
   const endDraft = useCallback(() => {
     setDraft(null);
@@ -144,25 +173,53 @@ export function useCommentSurface({
     focusText();
   }, [editor, active, focusText]);
 
-  // From the panel to a thread's text: selected, scrolled into view, the thread active. The panel's closing
-  // gives the text the keyboard.
-  const jump = useCallback(
-    (id: string) => {
-      setPanelOpen(false);
+  /** Text selected and scrolled into view, a card active. */
+  const select = useCallback(
+    (range: { from: number; to: number }, id: string) => {
       if (!editor || editor.isDestroyed) return;
-      const range = commentRanges(editor.state).get(id);
-      if (!range) return;
-      editor.view.dispatch(
-        editor.state.tr.setSelection(TextSelection.create(editor.state.doc, range.from, range.to)),
-      );
+      const size = editor.state.doc.content.size;
+      const from = Math.min(range.from, size);
+      const to = Math.min(Math.max(range.to, from), size);
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, to)));
       setActive(id);
       requestAnimationFrame(() => {
-        const node = editor.view.domAtPos(range.from).node;
+        if (editor.isDestroyed) return;
+        const node = editor.view.domAtPos(from).node;
         const el = node instanceof HTMLElement ? node : node.parentElement;
         if (el) scrollWithin(el, { block: "center" });
       });
     },
     [editor],
+  );
+
+  // From the panel to a thread's or a suggestion's text: selected, scrolled into view, its card active. The
+  // panel's closing gives the text the keyboard.
+  const jump = useCallback(
+    (id: string) => {
+      setPanelOpen(false);
+      if (!editor || editor.isDestroyed) return;
+      const suggestion = suggestionsNow.current.find((s) => suggestionCardId(s) === id);
+      const range = suggestion ?? commentRanges(editor.state).get(id);
+      if (range) select(range, id);
+    },
+    [editor, select],
+  );
+
+  const goToSuggestion = useCallback(
+    (s: Suggestion) => select(s, suggestionCardId(s)),
+    [select],
+  );
+
+  // Accepting or rejecting changes the text: the card goes, and the keyboard goes back to the text.
+  const review = useCallback(
+    (s: Suggestion, accept: boolean) => {
+      if (!editor || editor.isDestroyed) return;
+      const done = accept ? acceptSuggestion(editor, s.id) : rejectSuggestion(editor, s.id);
+      if (!done) notify(accept ? "Couldn't accept that suggestion." : "Couldn't reject that suggestion.");
+      setActive(null);
+      focusText();
+    },
+    [editor, notify, focusText],
   );
 
   const shared = {
@@ -176,16 +233,23 @@ export function useCommentSurface({
     viewerId,
     timeZone,
     canComment,
+    suggestions,
+    canReview,
+    onAccept: (s: Suggestion) => review(s, true),
+    onReject: (s: Suggestion) => review(s, false),
   };
   const open = openIds.size;
+  const wantsMargin = !viewing && (open > 0 || suggestions.length > 0 || drafting);
   return {
     comments,
     open,
-    wantsMargin: open > 0 || drafting,
+    wantsMargin,
     addComment,
     openPanel: () => setPanelOpen(true),
+    suggestions,
+    goToSuggestion,
     margin: (zoom) =>
-      beside && (open > 0 || drafting) && !panelOpen ? (
+      beside && wantsMargin && !panelOpen ? (
         <CommentMargin {...shared} onReturn={returnToText} zoom={zoom} />
       ) : null,
     panel: (

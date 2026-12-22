@@ -36,8 +36,18 @@ describe("the document schema", () => {
         "marks": {
           "bold": [],
           "code": [],
+          "deletion": [
+            "by",
+            "id",
+            "name",
+          ],
           "highlight": [
             "color",
+          ],
+          "insertion": [
+            "by",
+            "id",
+            "name",
           ],
           "italic": [],
           "link": [
@@ -46,6 +56,15 @@ describe("the document schema", () => {
             "rel",
             "target",
             "title",
+          ],
+          "modification": [
+            "attrName",
+            "by",
+            "id",
+            "name",
+            "newValue",
+            "previousValue",
+            "type",
           ],
           "strike": [],
           "subscript": [],
@@ -134,7 +153,7 @@ describe("the document schema", () => {
           "taskList": [],
           "text": [],
         },
-        "schema": 4,
+        "schema": 5,
         "settings": [
           "differentFirstPage",
           "firstFooter",

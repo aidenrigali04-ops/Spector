@@ -3,6 +3,7 @@ import { Extension, type Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { asItIs } from "./suggestions";
 
 /*
  * The document's own settings, kept on its top node (`doc.attrs`) and saved with its content: how its
@@ -148,6 +149,8 @@ export function replaceDocument(
     .chain()
     .setContent(content, { emitUpdate })
     .command(({ tr }) => {
+      // Newer text, or text kept, put in as it is: never a suggestion, in Suggesting mode too.
+      asItIs(tr);
       for (const [name, fallback] of Object.entries(DOC_ATTRIBUTES)) {
         const value = content.attrs?.[name] ?? fallback;
         if (tr.doc.attrs[name] !== value) tr.setDocAttribute(name, value);
