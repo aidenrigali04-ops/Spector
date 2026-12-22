@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const saveNote = vi.fn();
-vi.mock("@/app/(paper)/(app)/meetings/actions", () => ({ saveNote }));
+const makeTaskFromNote = vi.fn();
+vi.mock("@/app/(paper)/(app)/meetings/actions", () => ({ saveNote, makeTaskFromNote }));
 
 const { NotesEditor } = await import("./notes-editor");
 
@@ -12,6 +13,11 @@ const MEETING = "00000000-0000-4000-8000-0000000000a1";
 const NOTE = "00000000-0000-4000-8000-0000000000b1";
 
 beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
@@ -24,12 +30,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function render(note: Parameters<typeof NotesEditor>[0]["note"] = null) {
+function render(note: Parameters<typeof NotesEditor>[0]["note"] = null, members: { id: string; name: string }[] = []) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(<NotesEditor meetingId={MEETING} note={note} />));
+  act(() => root!.render(<NotesEditor meetingId={MEETING} note={note} members={members} viewerId="dana" timeZone="America/New_York" />));
   return host;
+}
+
+/** Selects part of the notes the way React hears it. */
+function select(area: HTMLTextAreaElement, from: number, to: number) {
+  act(() => {
+    area.focus();
+    area.setSelectionRange(from, to);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
 }
 
 /** Types into the notes the way React hears it. */
@@ -93,5 +108,25 @@ describe("NotesEditor", () => {
     await settle();
     expect(saveNote).toHaveBeenLastCalledWith({ meetingId: MEETING, noteId: null, body: "Witness list", visibility: "private" });
     expect(host.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("makes selected words a task, saving the note first so the task links back to it", async () => {
+    saveNote.mockResolvedValue({ ok: true, id: NOTE, revision: 2, updatedAt: "2026-12-10T15:00:00Z" });
+    const host = render({ id: NOTE, body: "Recap. Priya to send the letter Monday. Next call in two weeks.", visibility: "private" }, [{ id: "dana", name: "Dana Okafor" }]);
+    const make = [...host.querySelectorAll("button")].find((b) => b.textContent === "Make a task")!;
+    expect(make.disabled).toBe(true);
+    expect(host.textContent).toContain("Select words in your notes to make them a task.");
+    const area = host.querySelector("textarea")!;
+    select(area, 7, 39);
+    expect(make.disabled).toBe(false);
+    type(area, "Recap. Priya to send the letter Monday. Next call in two weeks!");
+    await act(async () => make.click());
+    expect(saveNote).toHaveBeenCalled();
+    expect(document.querySelector("[role=dialog] blockquote")?.textContent).toBe("Priya to send the letter Monday.");
+  });
+
+  it("offers no task where there's no one to give it to", () => {
+    const host = render(null);
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Make a task")).toBe(false);
   });
 });

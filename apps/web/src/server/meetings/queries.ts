@@ -1,5 +1,6 @@
 import "server-only";
 import { consentStanding, sortForView, type Attendance, type ConsentPurpose, type ConsentRecord, type ConsentStanding, type MeetingState, type MeetingView, type NoteVisibility } from "@spector/core/meetings";
+import type { ActionItem } from "@/app/(paper)/(app)/meetings/actions";
 import { asViewer, row, rows } from "@/server/sql";
 
 /*
@@ -101,6 +102,8 @@ export interface MeetingDetail extends Omit<MeetingRow, "notes"> {
   notes: MeetingNote[];
   /** Who was invited or joined, in the order they were added. */
   participants: MeetingParticipant[];
+  /** Tasks made from its notes (slice 4), soonest due first, with the words each came from. */
+  tasks: (ActionItem & { fromText: string })[];
 }
 
 /** A person in a meeting: a member or a guest, invited or a late joiner, their attendance and their consent. */
@@ -169,6 +172,15 @@ export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
     );
     const participants = people.map((x) => ({ ...x, history: x.history ?? [], consent: consentStanding(x.history ?? []) }));
     const { organizerId, ...rest } = meeting;
-    return { ...rest, mine: organizerId === viewer.id, notes, participants };
+    const tasks = await rows<ActionItem & { fromText: string }>(
+      q,
+      `select t.id, t.title, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as owner, t.due_at as "dueAt",
+         t.completed_at is not null as done, t.commitment, t.from_text as "fromText"
+       from public.tasks t left join public.profiles p on p.id = t.assignee_id
+       where t.meeting_id = $1 and t.workspace_id = $2 and t.deleted_at is null
+       order by t.due_at nulls last, t.created_at`,
+      [id, viewer.firm.id],
+    );
+    return { ...rest, mine: organizerId === viewer.id, notes, participants, tasks };
   });
 }
