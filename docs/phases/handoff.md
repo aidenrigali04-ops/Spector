@@ -134,8 +134,8 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 ### M8. Review Tables
 
 - ✅ Slice 1: tables and cells filled in by hand (#120)
-- 🌿 Slice 2: sources and review (`review-tables/s2-sources-review`, migration `20261224004980_review_sources.sql`; the older `review-tables/slice2-sources-review` is carried into it). Its open items are in OPEN-ITEMS under "From M8, Slice 2".
-- ⬜ Slice 3: versions and export
+- ✅ Slice 2: sources and review (#161, migration `20261224004980_review_sources.sql`; the older `review-tables/slice2-sources-review` was carried into it). Its open items are in OPEN-ITEMS under "From M8, Slice 2".
+- 🌿 Slice 3: versions and export (`review-tables/s3-versions-export`, migration `20261224005080_review_question_versions.sql`). Its open items are in OPEN-ITEMS under "From M8, Slice 3".
 - ⬜ Slice 4: acceptance
 
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.

@@ -60,3 +60,43 @@ export function formatMoment(iso: string, timeZone: string): string {
     minute: "2-digit",
   });
 }
+
+/** What a cell needs to say its review state: its latest decision, and whether its source still reads as linked. */
+export interface ReviewedCell {
+  review: { decision: "reviewed" | "needs_review"; outdated: boolean } | null;
+  source: { stale: boolean } | null;
+}
+
+export type ReviewStatus = "changed" | "again" | "reviewed" | "needs_review";
+
+/**
+ * A cell's review state as the grid and the export both say it, or null with no decision. An answer or source
+ * changed after the decision comes first; a reviewed cell whose source no longer reads as linked is "again",
+ * never reviewed.
+ */
+export function reviewStatus(cell: ReviewedCell): ReviewStatus | null {
+  if (!cell.review) return null;
+  if (cell.review.outdated) return "changed";
+  if (cell.review.decision === "reviewed") return cell.source?.stale ? "again" : "reviewed";
+  return "needs_review";
+}
+
+export const REVIEW_STATUS_LABELS: Record<ReviewStatus, string> = {
+  changed: "Changed since review",
+  again: "Review again",
+  reviewed: "Reviewed",
+  needs_review: "Needs review",
+};
+
+/**
+ * The Records viewer's address for a cell's source. The reading is named while the passage still reads as linked,
+ * so the viewer marks it on a corrected page too; a changed source names none, and the viewer says the text changed.
+ */
+export function sourceHref(
+  matterId: string,
+  fileId: string,
+  source: { pageNo: number; start: number; end: number; revision: number | null; stale: boolean },
+): string {
+  const reading = source.revision && !source.stale ? `&r=${source.revision}` : "";
+  return `/matters/${matterId}/records/${fileId}?p=${source.pageNo}&s=${source.start}-${source.end}${reading}#passage`;
+}

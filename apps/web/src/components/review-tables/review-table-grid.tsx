@@ -1,6 +1,6 @@
 "use client";
 
-import { FilePlus2, FileText, ListPlus, MoreHorizontal, Pencil } from "lucide-react";
+import { Download, FilePlus2, FileText, ListPlus, MoreHorizontal, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
@@ -8,6 +8,7 @@ import {
   addReviewDocuments,
   addReviewQuestion,
   decideReviewCell,
+  editReviewQuestion,
   excludeReviewRow,
   linkReviewSource,
   listAddableRecords,
@@ -22,9 +23,12 @@ import {
   answerProblem,
   formatAnswer,
   formatMoment,
+  REVIEW_STATUS_LABELS,
+  reviewStatus,
+  sourceHref,
   type AnswerType,
 } from "@/lib/review-tables";
-import type { AddableRecord, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable, SourcePage } from "@/server/review-tables/queries";
+import type { AddableRecord, EarlierAnswer, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable, SourcePage } from "@/server/review-tables/queries";
 import {
   Badge,
   Button,
@@ -66,6 +70,7 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
   const [editing, setEditing] = useState<string | null>(null);
   const loaded = useMemo(() => new Map(table.cells.map((c) => [cellKey(c.rowId, c.columnId), c])), [table.cells]);
   const cellAt = (k: string) => (saved.has(k) ? saved.get(k)! : (loaded.get(k) ?? null));
+  const earlier = useMemo(() => new Map(table.earlier.map((e) => [cellKey(e.rowId, e.columnId), e])), [table.earlier]);
   const answered = table.documents.length * table.questions.length === 0
     ? 0
     : table.documents.reduce((n, d) => n + table.questions.filter((q) => cellAt(cellKey(d.id, q.id))).length, 0);
@@ -81,6 +86,7 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
             table.questions.length === 1 ? "question" : "questions"
           } · ${answered} answered`}
         </p>
+        {table.documents.length > 0 && table.questions.length > 0 ? <ExportTable tableId={table.id} /> : null}
         {readOnly ? null : (
           <>
             <RenameTable table={table} />
@@ -118,10 +124,16 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
                 </th>
                 {table.questions.map((q) => (
                   <th key={q.id} scope="col" className="min-w-56 max-w-80 border-b border-line bg-paper px-3 py-2 text-left align-bottom font-medium">
-                    <span className="block text-sm text-ink">{q.question}</span>
-                    <span className="block text-xs font-normal text-muted">
-                      {ANSWER_TYPE_LABELS[q.answerType]}
-                      {q.choices ? `: ${q.choices.join(", ")}` : ""}
+                    <span className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm text-ink">{q.question}</span>
+                        <span className="block text-xs font-normal text-muted">
+                          {ANSWER_TYPE_LABELS[q.answerType]}
+                          {q.choices ? `: ${q.choices.join(", ")}` : ""}
+                          {q.version > 1 ? ` · Version ${q.version}` : ""}
+                        </span>
+                      </span>
+                      {readOnly && q.history.length === 0 ? null : <QuestionActions question={q} timeZone={timeZone} readOnly={readOnly} />}
                     </span>
                   </th>
                 ))}
@@ -162,6 +174,7 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
                               question={q}
                               document={d}
                               initial={cellAt(k)?.answer ?? ""}
+                              suggested={cellAt(k) ? null : carriedAnswer(q, earlier.get(k))}
                               onDone={(cell) => {
                                 if (cell !== undefined) setSaved((m) => new Map(m).set(k, cell));
                                 setEditing(null);
@@ -175,6 +188,7 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
                               question={q}
                               document={d}
                               cell={cellAt(k)}
+                              earlier={earlier.get(k) ?? null}
                               timeZone={timeZone}
                               readOnly={rowReadOnly}
                               onEdit={() => setEditing(k)}
@@ -201,6 +215,7 @@ function CellView({
   question,
   document,
   cell,
+  earlier,
   timeZone,
   readOnly,
   onEdit,
@@ -211,6 +226,7 @@ function CellView({
   question: ReviewQuestion;
   document: ReviewDocument;
   cell: ReviewCell | null;
+  earlier: EarlierAnswer | null;
   timeZone: string;
   readOnly: boolean;
   onEdit: () => void;
@@ -226,10 +242,17 @@ function CellView({
         {shown ?? (readOnly ? "No answer" : "Add answer")}
       </span>
       {by ? <span className="mt-0.5 block text-xs text-muted">{by}</span> : null}
+      {/* The answer given under the question's earlier wording: shown, never counted as an answer to this one. */}
+      {!cell && earlier ? (
+        <span className="mt-0.5 block text-xs break-words text-muted">
+          {`Version ${earlier.version} answer: ${formatAnswer(earlier.answerType, earlier.answer)} (${earlier.answeredByName})`}
+        </span>
+      ) : null}
     </>
   );
   const source = cell?.source ?? null;
   const review = cell?.review ?? null;
+  const status = cell ? reviewStatus(cell) : null;
   return (
     <div className="flex min-h-14 flex-col">
       {readOnly ? (
@@ -250,7 +273,7 @@ function CellView({
             <Link
               // The reading is named while the passage still reads as linked, so the viewer marks it on a corrected page too;
               // a changed source names none past the first, and the viewer says the text changed, marking nothing wrong.
-              href={`/matters/${matterId}/records/${document.fileId}?p=${source.pageNo}&s=${source.start}-${source.end}${source.revision && !source.stale ? `&r=${source.revision}` : ""}#passage`}
+              href={sourceHref(matterId, document.fileId, source)}
               title={`“${source.quote}” · linked by ${source.linkedByName}, ${formatMoment(source.linkedAt, timeZone)}`}
               className={`rounded-sm text-cta-ink underline underline-offset-2 ${FOCUS_RING}`}
             >
@@ -260,16 +283,8 @@ function CellView({
           {source?.stale ? <Badge tone="warn">Source changed</Badge> : null}
           {review ? (
             <span title={`${review.byName}, ${formatMoment(review.at, timeZone)}${review.reason ? ` · ${review.reason}` : ""}`}>
-              {review.outdated ? (
-                <Badge tone="warn">Changed since review</Badge>
-              ) : review.decision === "reviewed" && source?.stale ? (
-                // The review was of a passage that no longer reads so: never a green "Reviewed" beside it.
-                <Badge tone="warn">Review again</Badge>
-              ) : review.decision === "reviewed" ? (
-                <Badge tone="ok">Reviewed</Badge>
-              ) : (
-                <Badge tone="warn">Needs review</Badge>
-              )}
+              {/* A review of a passage that no longer reads so is "Review again": never a green "Reviewed" beside it. */}
+              <Badge tone={status === "reviewed" ? "ok" : "warn"}>{status ? REVIEW_STATUS_LABELS[status] : null}</Badge>
             </span>
           ) : null}
           {readOnly ? null : <CellActions question={question} document={document} cell={cell} onChange={onChange} />}
@@ -532,14 +547,19 @@ function CellEditor({
   question,
   document,
   initial,
+  suggested,
   onDone,
 }: {
   question: ReviewQuestion;
   document: ReviewDocument;
   initial: string;
+  /** The earlier version's answer, when it still fits the question: the editor starts with it, and nothing is saved until the person confirms. */
+  suggested: string | null;
   onDone: (cell?: ReviewCell | null) => void;
 }) {
-  const [value, setValue] = useState(initial);
+  // A list has no way to confirm the option it opened on, so only a typed answer starts with the earlier one.
+  const listed = question.answerType === "yes_no" || question.answerType === "choice";
+  const [value, setValue] = useState(listed ? initial : (suggested ?? initial));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   // Enter and then leaving the cell would send the same answer twice; a refusal keeps the editor open.
@@ -547,8 +567,11 @@ function CellEditor({
   const label = `${question.question}, ${document.name}`;
   const errorId = `${question.id}-${document.id}-error`;
 
-  const save = (next: string) => {
+  // `chosen` is Enter or a pick from a list. Leaving the cell saves what was typed, but never an earlier version's
+  // answer the person didn't touch: that one is theirs only once they confirm it.
+  const save = (next: string, chosen = false) => {
     if (sending.current) return;
+    if (!chosen && suggested !== null && next === suggested) return onDone();
     if (next.trim() === initial.trim()) return onDone();
     const problem = answerProblem(question.answerType, next, question.choices);
     if (problem) return setError(problem);
@@ -566,7 +589,7 @@ function CellEditor({
       onDone();
     } else if (e.key === "Enter" && !(multiline && e.shiftKey)) {
       e.preventDefault();
-      save(value);
+      save(value, true);
     }
   };
   const common = {
@@ -587,7 +610,7 @@ function CellEditor({
         value={value}
         onChange={(e) => {
           setValue(e.target.value);
-          save(e.target.value);
+          save(e.target.value, true);
         }}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -693,6 +716,192 @@ function RenameTable({ table }: { table: ReviewTable }) {
   );
 }
 
+/** An earlier version's answer to start the editor with, when it still fits the question as asked now. */
+function carriedAnswer(question: ReviewQuestion, earlier: EarlierAnswer | undefined): string | null {
+  if (!earlier || earlier.answerType !== question.answerType) return null;
+  return answerProblem(question.answerType, earlier.answer, question.choices) === null ? earlier.answer : null;
+}
+
+/** The table as a file: CSV or Excel, with each answer's review state and source. */
+function ExportTable({ tableId }: { tableId: string }) {
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button size="sm">
+          <Download aria-hidden />
+          Export
+        </Button>
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuItem asChild>
+          <a href={`/api/review-tables/${tableId}/export?format=xlsx`} download>
+            Excel (.xlsx)
+          </a>
+        </MenuItem>
+        <MenuItem asChild>
+          <a href={`/api/review-tables/${tableId}/export?format=csv`} download>
+            CSV (.csv)
+          </a>
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/** A question's menu: change it by a new version, and read its earlier versions. */
+function QuestionActions({ question, timeZone, readOnly }: { question: ReviewQuestion; timeZone: string; readOnly: boolean }) {
+  const [open, setOpen] = useState<"edit" | "history" | null>(null);
+  return (
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <IconButton label={`Actions for the question: ${question.question}`} size="sm">
+            <MoreHorizontal />
+          </IconButton>
+        </MenuTrigger>
+        <MenuContent align="end">
+          {readOnly ? null : <MenuItem onSelect={() => setOpen("edit")}>Edit question…</MenuItem>}
+          {question.history.length > 0 ? <MenuItem onSelect={() => setOpen("history")}>Earlier versions…</MenuItem> : null}
+        </MenuContent>
+      </Menu>
+      {open === "edit" ? <EditQuestion question={question} onClose={() => setOpen(null)} /> : null}
+      {open === "history" ? (
+        <Dialog
+          open
+          onOpenChange={(o) => !o && setOpen(null)}
+          title="Earlier versions"
+          description="Each earlier wording is kept as it was, with the answers given under it."
+          width={560}
+        >
+          <ol className="flex flex-col gap-3 text-sm">
+            {[{ ...question, answers: null, kept: [] }, ...question.history].map((v) => (
+              <li key={v.id} className="rounded-md border border-line px-3 py-2">
+                <span className="block text-xs text-muted">
+                  {`Version ${v.version}${v.id === question.id ? " (asked now)" : ""} · ${v.writtenByName}, ${formatMoment(v.writtenAt, timeZone)}`}
+                </span>
+                <span className="block text-ink">{v.question}</span>
+                <span className="block text-xs text-muted">
+                  {ANSWER_TYPE_LABELS[v.answerType]}
+                  {v.choices ? `: ${v.choices.join(", ")}` : ""}
+                  {v.answers === null ? "" : ` · ${v.answers} ${v.answers === 1 ? "answer" : "answers"} kept`}
+                </span>
+                {v.kept.length > 0 ? (
+                  <ul className="mt-2 flex flex-col gap-1.5 border-t border-line pt-2">
+                    {v.kept.map((k) => (
+                      <li key={k.document}>
+                        <span className="block text-xs text-muted">{k.document}</span>
+                        <span className="block whitespace-pre-wrap break-words text-ink">{formatAnswer(v.answerType, k.answer)}</span>
+                        <span className="block text-xs text-muted">
+                          {`Answered by ${k.answeredByName}, ${formatMoment(k.answeredAt, timeZone)}`}
+                          {k.review === "reviewed" ? " · Reviewed" : k.review === "needs_review" ? " · Needs review" : " · Not reviewed"}
+                          {k.sourcePageNo ? ` · Source p. ${k.sourcePageNo}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        </Dialog>
+      ) : null}
+    </>
+  );
+}
+
+function EditQuestion({ question: current, onClose }: { question: ReviewQuestion; onClose: () => void }) {
+  const router = useRouter();
+  const [question, setQuestion] = useState(current.question);
+  const [answerType, setAnswerType] = useState<AnswerType>(current.answerType);
+  const [choices, setChoices] = useState((current.choices ?? []).join("\n"));
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const list = answerType === "choice" ? choices.split("\n").map((c) => c.trim()).filter(Boolean) : null;
+  const same =
+    question.trim() === current.question && answerType === current.answerType && (list ?? []).join("\n") === (current.choices ?? []).join("\n");
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Edit question"
+      description="This starts a new version of the question."
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          start(async () => {
+            const r = await editReviewQuestion(current.id, { question, answerType, choices: list });
+            if (!r.ok) return setError(r.message);
+            onClose();
+            router.refresh();
+          });
+        }}
+      >
+        <Callout tone="info">
+          Answers given so far were to the question as it reads now. They are kept under its earlier version, with their sources and reviews, and each
+          document shows its earlier answer until it is answered again.
+        </Callout>
+        <QuestionFields question={question} answerType={answerType} choices={choices} onQuestion={setQuestion} onAnswerType={setAnswerType} onChoices={setChoices} />
+        {error ? <Callout tone="danger">{error}</Callout> : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={pending || same || !question.trim() || (answerType === "choice" && !choices.trim())}>
+            Save new version
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** The fields of a question: its words, its answer type, and its choices when it has them. */
+function QuestionFields({
+  question,
+  answerType,
+  choices,
+  onQuestion,
+  onAnswerType,
+  onChoices,
+}: {
+  question: string;
+  answerType: AnswerType;
+  choices: string;
+  onQuestion: (v: string) => void;
+  onAnswerType: (v: AnswerType) => void;
+  onChoices: (v: string) => void;
+}) {
+  return (
+    <>
+      <Field label="Question">
+        {({ id, describedBy }) => (
+          <Textarea id={id} aria-describedby={describedBy} value={question} maxLength={1000} rows={2} onChange={(e) => onQuestion(e.target.value)} />
+        )}
+      </Field>
+      <Field label="Answer type">
+        {({ id, describedBy }) => (
+          <Select
+            id={id}
+            aria-describedby={describedBy}
+            value={answerType}
+            onValueChange={(v) => onAnswerType(v as AnswerType)}
+            options={ANSWER_TYPES.map((t) => ({ value: t, label: ANSWER_TYPE_LABELS[t] }))}
+          />
+        )}
+      </Field>
+      {answerType === "choice" ? (
+        <Field label="Choices" hint="One per line, up to 50.">
+          {({ id, describedBy }) => (
+            <Textarea id={id} aria-describedby={describedBy} value={choices} rows={4} onChange={(e) => onChoices(e.target.value)} />
+          )}
+        </Field>
+      ) : null}
+    </>
+  );
+}
+
 function AddQuestion({ tableId }: { tableId: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -737,29 +946,7 @@ function AddQuestion({ tableId }: { tableId: string }) {
           });
         }}
       >
-        <Field label="Question">
-          {({ id, describedBy }) => (
-            <Textarea id={id} aria-describedby={describedBy} value={question} maxLength={1000} rows={2} onChange={(e) => setQuestion(e.target.value)} />
-          )}
-        </Field>
-        <Field label="Answer type">
-          {({ id, describedBy }) => (
-            <Select
-              id={id}
-              aria-describedby={describedBy}
-              value={answerType}
-              onValueChange={(v) => setAnswerType(v as AnswerType)}
-              options={ANSWER_TYPES.map((t) => ({ value: t, label: ANSWER_TYPE_LABELS[t] }))}
-            />
-          )}
-        </Field>
-        {answerType === "choice" ? (
-          <Field label="Choices" hint="One per line, up to 50.">
-            {({ id, describedBy }) => (
-              <Textarea id={id} aria-describedby={describedBy} value={choices} rows={4} onChange={(e) => setChoices(e.target.value)} />
-            )}
-          </Field>
-        ) : null}
+        <QuestionFields question={question} answerType={answerType} choices={choices} onQuestion={setQuestion} onAnswerType={setAnswerType} onChoices={setChoices} />
         {error ? <Callout tone="danger">{error}</Callout> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>

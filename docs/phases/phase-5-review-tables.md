@@ -66,6 +66,23 @@
 
 **Done when:** an export by Priya leaves out the walled document's rows.
 
+### Slice 3: built (2026-12-22)
+
+| Task | Where | Test |
+|---|---|---|
+| 1. Editing a question adds a new version that takes the column; the earlier version keeps its answers, sources and decisions, and is closed | `supabase/migrations/20261224005080_review_question_versions.sql` | `packages/db/test/review-versions.test.ts` |
+| 2. The grid: "Edit question…", "Version 2" on the column, each document's earlier answer until it is answered again, and "Earlier versions…" with every kept answer | `components/review-tables/review-table-grid.tsx`, `review-tables/actions.ts`, `server/review-tables/queries.ts` | `server/review-tables/review-tables.test.ts`, `e2e/local-review-versions.spec.ts` |
+| 3. Export as CSV and Excel: one row per document, and for each question its answer, review state and source | `lib/review-export.ts`, `app/api/review-tables/[id]/export/route.ts` | `lib/review-export.test.ts`, `review-tables.test.ts`, `local-review-versions.spec.ts` |
+
+**Done when, as built:** a table sits on one matter, and a matter's wall covers all of it, so there is no table Priya reads in part. Her export of a table on the walled matter is "not found", the same answer as a table that was never made, and carries no document, question or answer. On a matter she can read, her export has its rows (the control).
+
+**Calls made:**
+- A new version starts with no answers. An answer to the earlier wording is not an answer to the new one, so it is shown under the empty cell as "Version 1 answer", and the editor opens on it when it still fits. It is saved only when the person presses Enter; leaving the cell saves nothing.
+- A version that changes nothing is refused, and so is a second change to a version someone else already changed.
+- An excluded document stays in the export, saying it was excluded, why and by whom. A removed record says so too.
+- The export says the review state in the grid's words (one function writes both), with who decided and when. A changed source is exported as changed, with the passage as it was linked.
+- In CSV, text that a spreadsheet could read as a formula gets a leading apostrophe. In Excel, text is stored as text and can't run. Numbers and dates are real numbers and dates in Excel.
+
 ## Slice 4: Acceptance
 
 Run the done-when lists as Playwright tests, with axe clean.
