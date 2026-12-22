@@ -105,12 +105,21 @@ export type TimelineItem =
       currency: string;
       /** The signed copy's fingerprint. */
       hash: string | null;
+    })
+  | (Happened & {
+      /** A meeting from Meetings (M7, slice 3), once it has started: at its start, opening its notes. */
+      kind: "session";
+      /** Who runs it. */
+      by: string | null;
+      title: string;
+      endsAt: string;
+      completed: boolean;
     });
 
 export type TimelineKind = TimelineItem["kind"];
-export const TIMELINE_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task", "stage", "agreement"];
+export const TIMELINE_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task", "stage", "agreement", "session"];
 /** What people did, as against what happened to a matter: the last of these is a record's last activity. */
-export const ACTIVITY_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task"];
+export const ACTIVITY_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task", "session"];
 
 /** How many items a page holds. */
 export const TIMELINE_PAGE = 50;
@@ -282,6 +291,15 @@ function toItem(target: RecordRef, row: Row, names: ReadonlyMap<string, string>,
         currency: (data.currency as string | undefined) ?? "USD",
         hash: (data.hash as string | null) ?? null,
       };
+    case "session":
+      return {
+        ...base,
+        kind: "session",
+        by: row.by_name,
+        title: row.title ?? "",
+        endsAt: (data.ends_at as string | undefined) ?? row.at,
+        completed: data.state === "completed",
+      };
     default:
       return { ...base, kind: "task", by: row.by_name, title: row.title ?? "" };
   }
@@ -316,7 +334,8 @@ export async function getTimeline(target: RecordRef, filter: TimelineFilter = {}
     memberNames(),
     asViewer(async (q) => {
       const rows = await timelineRows(q, target, {
-        kinds: filter.kind ? [filter.kind] : undefined,
+        // Meetings are those logged and those held in Meetings.
+        kinds: filter.kind === "meeting" ? ["meeting", "session"] : filter.kind ? [filter.kind] : undefined,
         by: filter.by,
         beforeAt: cursor?.at,
         beforeKey: cursor?.key,
