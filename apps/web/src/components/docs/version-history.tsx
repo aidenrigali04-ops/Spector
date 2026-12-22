@@ -86,6 +86,7 @@ export function VersionHistory({
   // Each version's text, once read: a version never changes but by its name.
   const [texts, setTexts] = useState<ReadonlyMap<string, DocJSON>>(new Map());
   const asking = useRef(new Set<string>());
+  const refused = useRef(new Set<string>());
   const list = useRef<HTMLOListElement>(null);
   const prepareNow = useRef(prepare);
   useEffect(() => {
@@ -129,18 +130,26 @@ export function VersionHistory({
           ? null
           : compareWith;
 
-  // The texts on show: the selected version's, and what it's compared with.
+  // The texts on show: the selected version's, and what it's compared with. One that couldn't be read isn't asked
+  // for again until it's chosen again: each toast renders the editor anew, and a new `notify` with it.
+  const say = useRef(notify);
+  useEffect(() => {
+    say.current = notify;
+  });
   useEffect(() => {
     for (const id of [selectedId, baseId]) {
-      if (!id || texts.has(id) || asking.current.has(id)) continue;
+      if (!id || texts.has(id) || asking.current.has(id) || refused.current.has(id)) continue;
       asking.current.add(id);
       void askVersion(docId, id).then((answer) => {
         asking.current.delete(id);
         if ("version" in answer) setTexts((t) => new Map(t).set(id, answer.version.content));
-        else notify(VERSION_MESSAGES[answer.error], "danger");
+        else {
+          refused.current.add(id);
+          say.current(VERSION_MESSAGES[answer.error], "danger");
+        }
       });
     }
-  }, [docId, selectedId, baseId, texts, notify]);
+  }, [docId, selectedId, baseId, texts]);
 
   const label = useCallback(
     (v: VersionView) => v.name ?? versionTime(new Date(v.savedAt), timeZone),
@@ -148,6 +157,7 @@ export function VersionHistory({
   );
 
   const select = (id: string) => {
+    refused.current.delete(id);
     setSelectedId(id);
     setNaming(null);
   };
@@ -164,7 +174,9 @@ export function VersionHistory({
 
   // ↑ and ↓ move through the list, as Google Docs' does; Home and End go to its ends.
   const onListKey = (e: KeyboardEvent<HTMLOListElement>) => {
-    if (naming || !shown.length) return;
+    // Only from a version's own button: a ⋮ menu's keys (its portal's too) bubble here and are its own.
+    if (naming || !shown.length || e.defaultPrevented) return;
+    if (!(e.target instanceof HTMLElement) || !e.target.matches("[data-version]")) return;
     const at = shown.findIndex((v) => v.id === selectedId);
     const next =
       e.key === "ArrowDown"
