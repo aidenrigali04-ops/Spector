@@ -726,3 +726,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Repeated pages are matched by identical text only. A rescan of the same page with different OCR counts as a separate page.
 - The review panel lists every page in one table; a matter with thousands of pages has no paging there.
 - Chat's scope line counts readable pages on ready records; a record still being read is left out without saying so in the line (the review panel does say it).
+- When the count of a matter's readable pages fails, or the matter has none, an answer carries no scope, so nothing is held back on it. The failure is logged.
+- A page corrected after a review finished doesn't make that review read as stale; a refresh does read the page again.
+- The database refuses to finish a review with a page pending or failed, but doesn't itself stop pages being added to or removed from a running review; only the server writes them.
+- If the Records tab is switched to another matter while a review is running, the old run's last result can briefly show.

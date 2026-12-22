@@ -435,7 +435,7 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
   return {
     ...head,
     statements: [absenceHeld(bottom, scope), ...why, ...missing, ...mentionRows(checks)],
-    nextStep: answer.nextStep || null,
+    nextStep: (scope && answer.nextStep ? holdAbsence(answer.nextStep, scope).text : answer.nextStep) || null,
     notes,
   };
 }

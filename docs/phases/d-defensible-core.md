@@ -173,6 +173,9 @@
 - The scope is stored with the answer as it was when written. A review finished later doesn't release a claim an earlier answer held back; ask again.
 - A review reads a batch of pages per request, so Stop takes effect after the current batch.
 - Only the server writes reviews and outcomes, after checking as the member that they can still read the matter.
+- A review stands for every page only when no record was waiting or unreadable when it started. Remove a record that can't be read, then refresh.
+- A quote can't show that something is absent, so an absence claim's source line and badge are not shown with it.
+- A refresh keeps an outcome only for the same reading of a page; a page whose text was corrected is read again.
 
 ## Slice 6: Open the exact passage
 

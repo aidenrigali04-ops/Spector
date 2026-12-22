@@ -195,8 +195,9 @@ export function ChatAnswerCard({
   const working = !final && !interrupted;
   // A claim that something is absent from the records is held back unless a full review covers every page, and is
   // never more than unchecked (phase D, slice 5).
+  const absenceOf = (text: string) => (recordScope && isAbsenceClaim(text) ? absenceVerdict(recordScope) : null);
   const mark = (field: AnswerField, index: number | null, text: string): ReactNode => {
-    const absence = recordScope && isAbsenceClaim(text) ? absenceVerdict(recordScope) : null;
+    const absence = absenceOf(text);
     if (absence === "withheld" && recordScope) return <AbsenceWithheld scope={recordScope} />;
     const body = marked(
       text,
@@ -225,12 +226,15 @@ export function ChatAnswerCard({
             {why.map((w, i) => (
               <li key={i} className="flex flex-col gap-2">
                 <p className="text-md">{mark("why", i, w.point)}</p>
-                <SourceLine
-                  source={w.source}
-                  state={sources[sourceKey("why", i)]}
-                  final={final}
-                  onOpenQuote={onOpenQuote}
-                />
+                {/* A quote can't show that something is absent: its source line and badge go with the claim. */}
+                {absenceOf(w.point) === null ? (
+                  <SourceLine
+                    source={w.source}
+                    state={sources[sourceKey("why", i)]}
+                    final={final}
+                    onOpenQuote={onOpenQuote}
+                  />
+                ) : null}
               </li>
             ))}
           </ul>
@@ -242,7 +246,7 @@ export function ChatAnswerCard({
           flags={answer.missing.map((m, i) => (
             <li key={i} className="flex flex-col gap-2">
               <p className="text-md">{mark("missing", i, m.flag)}</p>
-              {m.source.kind !== "none" ? (
+              {m.source.kind !== "none" && absenceOf(m.flag) === null ? (
                 <SourceLine
                   source={m.source}
                   state={sources[sourceKey("missing", i)]}

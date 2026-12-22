@@ -95,15 +95,33 @@ export function RecordsReview({ matterId, readOnly, timeZone }: { matterId: stri
     [take],
   );
 
+  // One start at a time: a second click while the first is on its way would start a second review.
+  const starting = useRef(false);
   async function begin(refreshFrom?: string) {
+    if (starting.current) return;
+    starting.current = true;
+    setRunning(true);
     setMessage(null);
-    const v = take(await startMatterReview(matterId, refreshFrom));
-    if (v) await run(v);
+    try {
+      const v = take(await startMatterReview(matterId, refreshFrom));
+      if (v) await run(v);
+    } finally {
+      starting.current = false;
+      if (live.current) setRunning(false);
+    }
   }
 
   async function retry(id: string) {
-    const v = take(await retryMatterReview(id));
-    if (v) await run(v);
+    if (starting.current) return;
+    starting.current = true;
+    setRunning(true);
+    try {
+      const v = take(await retryMatterReview(id));
+      if (v) await run(v);
+    } finally {
+      starting.current = false;
+      if (live.current) setRunning(false);
+    }
   }
 
   if (view === undefined) return null;
@@ -135,13 +153,18 @@ export function RecordsReview({ matterId, readOnly, timeZone }: { matterId: stri
           <Button size="sm" variant="primary" onClick={() => void run(view!)}>
             Resume
           </Button>
+        ) : r.newRecords > 0 || r.removedRecords > 0 ? (
+          // Before "Try failed pages again": a removed record's pages stay failed, and only a refresh gets past them.
+          <Button size="sm" variant="primary" onClick={() => void begin(r.id)}>
+            Refresh
+          </Button>
         ) : c && c.failed > 0 ? (
           <Button size="sm" onClick={() => void retry(r.id)}>
             Try failed pages again
           </Button>
         ) : (
-          <Button size="sm" onClick={() => void begin(r.newRecords > 0 || r.removedRecords > 0 ? r.id : undefined)}>
-            {r.newRecords > 0 || r.removedRecords > 0 ? "Refresh" : "Review again"}
+          <Button size="sm" onClick={() => void begin()}>
+            Review again
           </Button>
         )}
       </div>

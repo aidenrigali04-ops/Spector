@@ -7,6 +7,8 @@ import {
   getRecordReview,
   latestRecordReview,
   listRecordReviewPages,
+  matterRecordScope,
+  correctRecordPageText,
   recordPageOutcome,
   removeFromTeam,
   removeRecord,
@@ -224,5 +226,43 @@ describe("review all records (D5)", () => {
     } finally {
       await restoreRecord(db, danaM, chart);
     }
+  });
+
+  it("a refresh reads a page again when its text was corrected since, and keeps the rest", async () => {
+    const first = await startRecordReview(db, danaM, ridgeway, {});
+    if (first.outcome !== "started") throw new Error(first.outcome);
+    await runRecordReview(db, danaM, first.id, analyze);
+    const pages = await listRecordReviewPages(db, danaM, first.id);
+    expect(pages.every((p) => p.outcome !== "pending")).toBe(true);
+    const target = pages.find((p) => p.outcome === "analyzed")!;
+    const row = await pg.query<{ text: string; rev: number }>("select text, text_revision as rev from public.evidence_pages where id = $1", [target.pageId]);
+    expect(await correctRecordPageText(db, danaM, { pageId: target.pageId, revision: row.rows[0]!.rev, text: `${row.rows[0]!.text} (corrected)`, reason: "Misread digit" })).toBe("saved");
+    const again = await startRecordReview(db, danaM, ridgeway, { refreshFrom: first.id });
+    if (again.outcome !== "started") throw new Error(again.outcome);
+    const pending = (await listRecordReviewPages(db, danaM, again.id)).filter((p) => p.outcome === "pending");
+    expect(pending.map((p) => p.pageId)).toEqual([target.pageId]);
+  });
+
+  it("a review can't be marked finished with a page pending, and a run that finds nothing left finishes it", async () => {
+    const latest = (await latestRecordReview(db, danaM, ridgeway))!;
+    expect(latest.counts.pending).toBe(1);
+    await expect(pg.query("update public.record_reviews set status = 'finished', finished_at = now() where id = $1", [latest.id])).rejects.toMatchObject({ code: "23514" });
+    // As two runs deciding the last pages at once leave it: every page decided, the review still running.
+    await pg.query("alter table public.record_review_pages disable trigger user");
+    await pg.query("update public.record_review_pages set outcome = 'analyzed', decided_at = now() where review_id = $1 and outcome = 'pending'", [latest.id]);
+    await pg.query("alter table public.record_review_pages enable trigger user");
+    expect((await getRecordReview(db, danaM, latest.id))?.status).toBe("running");
+    expect((await runRecordReview(db, danaM, latest.id, analyze)).review?.status).toBe("finished");
+  });
+
+  it("a record that wasn't ready when the review started keeps it from covering every page", async () => {
+    expect((await matterRecordScope(db, danaM, ridgeway))?.review?.covers).toBe(true);
+    const waiting = await fileRecord(db, danaM, ridgeway, { name: "Still reading.pdf", sha256: "e".repeat(64), bytes: 100 });
+    if (waiting.outcome !== "filed") throw new Error(waiting.outcome);
+    const next = await startRecordReview(db, danaM, ridgeway, {});
+    if (next.outcome !== "started") throw new Error(next.outcome);
+    await runRecordReview(db, danaM, next.id, analyze);
+    expect(await getRecordReview(db, danaM, next.id)).toMatchObject({ status: "finished", recordsNotReady: 1 });
+    expect((await matterRecordScope(db, danaM, ridgeway))?.review?.covers).toBe(false);
   });
 });

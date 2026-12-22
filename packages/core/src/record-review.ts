@@ -63,8 +63,17 @@ export function reviewCovers(r: {
   counts: { pending: number; failed: number };
   newRecords: number;
   removedRecords: number;
+  /** Records that weren't ready when the review started, so their pages were never in it. */
+  recordsNotReady: number;
 }): boolean {
-  return r.status === "finished" && r.counts.pending === 0 && r.counts.failed === 0 && r.newRecords === 0 && r.removedRecords === 0;
+  return (
+    r.status === "finished" &&
+    r.counts.pending === 0 &&
+    r.counts.failed === 0 &&
+    r.newRecords === 0 &&
+    r.removedRecords === 0 &&
+    r.recordsNotReady === 0
+  );
 }
 
 const pagesWord = (n: number) => (n === 1 ? "1 page" : `${n} pages`);
@@ -94,6 +103,15 @@ const ABSENCE: RegExp[] = [
   new RegExp(`\\b(?:the )?${SOURCE} (?:do not|don't|does not|doesn't|did not|didn't|never) (?:show|mention|document|record|note|reflect|indicate|contain)\\b`),
   new RegExp(`\\b(?:absent|missing) from the ${SOURCE}\\b`),
   /\bno prior (?:complaints?|injur(?:y|ies)|treatment|symptoms?)\b/,
+  // Who looked matters: "the court did not find a violation" is a holding, not a claim about the records.
+  /\b(?:i|we|spector|the search|the review) (?:could ?not|couldn't|did ?not|didn't|can ?not|cannot|can't) (?:find|locate|see|identify)\b/,
+  /\b(?:i|we|spector|the search|the review) found no\b/,
+  new RegExp(`\\b(?:the )?${SOURCE} (?:also |still |simply )?(?:contains?|shows?|includes?|has|have|reflects?) no\\b`),
+  new RegExp(`\\bno (?:record|mention|evidence|documentation|indication|sign|history|reference)s? (?:in|anywhere in) (?:the |these |those )?${SOURCE}\\b`),
+  new RegExp(`\\b(?:none of the|no) ${SOURCE} (?:show|mention|document|record|note|reflect|indicate|contain)s?\\b`),
+  new RegExp(`\\b(?:the )?${SOURCE} (?:also |still |simply )(?:do not|don't|does not|doesn't|did not|didn't|never) (?:show|mention|document|record|note|reflect|indicate|contain)\\b`),
+  new RegExp(`\\b(?:does|do|did) ?(?:not|n't) appear (?:in|anywhere in) (?:the |these |those )?${SOURCE}\\b`),
+  /\b(?:is|are|was|were) (?:not|never) (?:mentioned|documented|recorded|noted|reported)(?=\s*[.;,!?]|\s*$)/,
 ];
 
 /**

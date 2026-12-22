@@ -37,10 +37,25 @@ describe("phase D slice 5: every page accounted for", () => {
       "Nothing in the records shows treatment before 2025.",
       "No prior complaints of lumbar pain.",
       "The chart does not show any earlier visit.",
+      "I could not find any mention of prior treatment.",
+      "The records contain no reference to physical therapy.",
+      "There is no mention in the records of a prior injury.",
+      "None of the records mention a fall.",
+      "No records show treatment before the collision.",
+      "The records also do not show a referral.",
+      "A prior injury does not appear in the records.",
+      "Prior back pain is not documented.",
     ]) {
       expect(isAbsenceClaim(s), s).toBe(true);
     }
-    for (const s of ["The client did not attend the deposition.", "Pain improved with therapy.", "File the motion by Friday."]) {
+    for (const s of [
+      "The client did not attend the deposition.",
+      "Pain improved with therapy.",
+      "File the motion by Friday.",
+      "The court did not find a violation.",
+      "The jury found no negligence.",
+      "The injury was not reported to the employer until May.",
+    ]) {
       expect(isAbsenceClaim(s), s).toBe(false);
     }
   });
@@ -56,7 +71,9 @@ describe("phase D slice 5: every page accounted for", () => {
   });
 
   it("lets a review stand for every page only when finished, complete and current", () => {
-    const base = { status: "finished" as const, counts: { pending: 0, failed: 0 }, newRecords: 0, removedRecords: 0 };
+    const base = { status: "finished" as const, counts: { pending: 0, failed: 0 }, newRecords: 0, removedRecords: 0, recordsNotReady: 0 };
+    // A record that wasn't ready was never in the review: it can't stand for every page.
+    expect(reviewCovers({ ...base, recordsNotReady: 1 })).toBe(false);
     expect(reviewCovers(base)).toBe(true);
     expect(reviewCovers({ ...base, status: "running" })).toBe(false);
     expect(reviewCovers({ ...base, counts: { pending: 0, failed: 1 } })).toBe(false);

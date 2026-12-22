@@ -133,6 +133,33 @@ describe("Review all records", () => {
     expect(document.querySelectorAll("section > div button")).toHaveLength(0);
   });
 
+  it("a record removed mid-review offers Refresh, not another try at pages that can't be read", async () => {
+    latestMatterReview.mockResolvedValue(view(7, { status: "running", removedRecords: 1, counts: { analyzed: 7, excluded: 0, pending: 0, failed: 1 } }));
+    startMatterReview.mockResolvedValue({ ok: true, view: view(8) });
+    await mount();
+    expect(button("Try failed pages again")).toBeUndefined();
+    await click("Refresh");
+    expect(startMatterReview).toHaveBeenCalledExactlyOnceWith(MATTER, "rv1");
+  });
+
+  it("a double click starts one review", async () => {
+    latestMatterReview.mockResolvedValue(null);
+    let answer!: (v: unknown) => void;
+    startMatterReview.mockReturnValue(new Promise((r) => (answer = r)));
+    await mount();
+    const start = button("Review all records")!;
+    await act(async () => {
+      start.click();
+      start.click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await act(async () => {
+      answer({ ok: true, view: view(8) });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(startMatterReview).toHaveBeenCalledOnce();
+  });
+
   it("says why a page was excluded or failed", () => {
     expect(outcomeNote(page(2, { outcome: "excluded", excludedReason: "blank" }))).toBe("Blank page");
     expect(outcomeNote(page(3, { outcome: "excluded", excludedReason: "duplicate", canonical: { fileName: "Chart.pdf", pageNo: 1 } }))).toBe("Repeats Chart.pdf, page 1");

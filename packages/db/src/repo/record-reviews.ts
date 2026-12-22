@@ -1,3 +1,4 @@
+import { reviewCovers } from "@spector/core";
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import type { Actor } from "./errors";
@@ -115,9 +116,9 @@ export async function startRecordReview(
     // excluded at once, with the reason (and the page a repeat repeats).
     await q.query(
       `insert into public.record_review_pages
-         (review_id, workspace_id, matter_id, page_id, file_id, file_sha256, page_no, seq, page_key,
+         (review_id, workspace_id, matter_id, page_id, file_id, file_sha256, page_no, text_revision, seq, page_key,
           outcome, excluded_reason, canonical_page_id, decided_at)
-       select $1, f.workspace_id, f.matter_id, p.id, f.id, f.sha256, p.page_no,
+       select $1, f.workspace_id, f.matter_id, p.id, f.id, f.sha256, p.page_no, p.text_revision,
               row_number() over (order by f.created_at, f.id, p.page_no)::int,
               f.id::text || ':' || p.page_no::text,
               case when p.quality in ('blank', 'unreadable', 'duplicate') then 'excluded' else 'pending' end,
@@ -129,13 +130,15 @@ export async function startRecordReview(
        where f.matter_id = $2 and f.removed_at is null and f.status = 'ready'`,
       [reviewId, matterId],
     );
-    // A refresh keeps what the earlier review read: the same page id is the same text.
+    // A refresh keeps what the earlier review read, for a page whose text is the reading it read: a page
+    // corrected since is read again.
     if (opts.refreshFrom) {
       await q.query(
         `update public.record_review_pages n
          set outcome = 'analyzed', matched = o.matched, decided_at = o.decided_at
          from public.record_review_pages o
          where n.review_id = $1 and o.review_id = $2 and o.page_id = n.page_id
+           and o.text_revision = n.text_revision
            and o.outcome = 'analyzed' and n.outcome = 'pending'
            and (select question from public.record_reviews where id = $1) is not distinct from
                (select question from public.record_reviews where id = $2)`,
@@ -362,6 +365,9 @@ export async function runRecordReview(
       left -= 1;
     }
   }
+  // Two runs deciding the last pages at once each see the other's page as pending, so neither finishes the
+  // review inside its own write. Asked again here, after both have landed, one of them does.
+  await db.asServer((q) => finishIfDone(q, reviewId));
   return { decided, review: await getRecordReview(db, m, reviewId) };
 }
 
@@ -387,13 +393,7 @@ export async function matterRecordScope(db: SpectorDb, m: Actor, matterId: strin
     ),
   );
   const latest = await latestRecordReview(db, m, matterId);
-  const covers =
-    latest !== null &&
-    latest.status === "finished" &&
-    latest.counts.pending === 0 &&
-    latest.counts.failed === 0 &&
-    latest.newRecords === 0 &&
-    latest.removedRecords === 0;
+  const covers = latest !== null && reviewCovers(latest);
   return {
     pages: counted.rows[0]?.pages ?? 0,
     review: latest ? { id: latest.id, covers, finishedAt: latest.finishedAt } : null,

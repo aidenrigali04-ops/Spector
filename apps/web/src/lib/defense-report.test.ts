@@ -250,6 +250,14 @@ describe("an answer from a search of the matter's records (D, Slice 5)", () => {
     expect(stale.statements[0]!.text).toBe("(held back)");
   });
 
+  it("holds back the claim in the next step too", () => {
+    const c = absent(searched) as { answer: { nextStep: string } };
+    c.answer.nextStep = "Tell the adjuster the records do not show prior treatment. Then request the imaging.";
+    const r = buildDefenseReport(input(c))!;
+    expect(r.nextStep).not.toContain("do not show prior treatment");
+    expect(r.nextStep).toContain("Then request the imaging.");
+  });
+
   it("an answer stored without a scope reads as before", () => {
     const r = buildDefenseReport(input(absent(undefined)))!;
     expect(r.statements[0]!.text).toBe("There is no record of back pain before the collision.");

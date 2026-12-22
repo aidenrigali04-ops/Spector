@@ -51,6 +51,9 @@ create table public.record_review_pages (
   file_id uuid not null references public.evidence_files (id) on delete cascade,
   file_sha256 text not null check (file_sha256 ~ '^[0-9a-f]{64}$'),
   page_no integer not null check (page_no between 1 and 3000),
+  -- The reading of the page's text the manifest froze (evidence_pages.text_revision): a refresh keeps an outcome
+  -- only for the same reading.
+  text_revision integer not null default 1 check (text_revision >= 1),
   -- The order pages are read in, and the key a resumed run picks up by.
   seq integer not null check (seq >= 1),
   page_key text not null,
@@ -107,6 +110,11 @@ begin
   end if;
   if old.status = 'finished' and new.status <> 'finished' then
     raise exception 'a finished review stays finished' using errcode = 'check_violation';
+  end if;
+  if old.status = 'running' and new.status = 'finished' and exists (
+    select 1 from public.record_review_pages x where x.review_id = new.id and x.outcome in ('pending', 'failed')
+  ) then
+    raise exception 'a review with a page still pending or failed is not finished' using errcode = 'check_violation';
   end if;
   return new;
 end;
