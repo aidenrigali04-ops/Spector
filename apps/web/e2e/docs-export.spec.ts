@@ -168,9 +168,10 @@ test.describe("Word, PDF and print", () => {
     });
     await fileUnderContract(page, "Upload a Word file", "Upload");
 
+    // The notice comes as the upload finishes, while the new document opens.
+    await expect(toast(page)).toContainText("Its images weren't brought in.");
     await expect(page).toHaveURL(/\/docs\/[0-9a-f-]{36}$/);
     await expect(body(page)).toBeVisible();
-    await expect(toast(page)).toContainText("Its images weren't brought in.");
     await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText(`${PREFIX} Uploaded`);
     await expect(body(page).locator("p[data-named-style=title]")).toHaveText("Uploaded agreement");
     await expect(body(page).locator("h1")).toHaveText("Scope of work");
