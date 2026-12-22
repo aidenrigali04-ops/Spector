@@ -31,6 +31,7 @@ import {
   FileText,
   Lock,
   MapPin,
+  NotebookPen,
   Pencil,
   Repeat,
   RotateCcw,
@@ -85,6 +86,9 @@ const DETAILS: { key: "court" | "judge" | "courtroom" | "deponent" | "courtRepor
   { key: "courtReporter", label: "Court reporter" },
 ];
 
+/** The kinds that are a meeting with people, which have notes in Meetings. */
+const HAS_MEETING: ReadonlySet<string> = new Set(["meeting", "hearing", "deposition", "consultation"]);
+
 export function EventCard({
   target,
   timeZone,
@@ -99,6 +103,7 @@ export function EventCard({
   onDone,
   onConfirm,
   onRespond,
+  onMeeting,
 }: {
   /** The event or busy block whose card is open, and the block it opens beside; null when none is. */
   target: CardTarget | null;
@@ -123,6 +128,8 @@ export function EventCard({
   onConfirm?: (event: WeekEvent, check: ConfirmCheck) => Promise<ConfirmResult>;
   /** A guest's answer, and the note with it when they wrote one ("" clears it). */
   onRespond?: (event: WeekEvent, response: GuestResponse, note?: string) => void;
+  /** Its meeting in Meetings (M7, slice 3): a meeting's, hearing's, deposition's or consultation's, found or made. */
+  onMeeting?: (event: WeekEvent) => void;
 }) {
   const titleId = useId();
   const content = useRef<HTMLDivElement>(null);
@@ -248,6 +255,14 @@ export function EventCard({
             ) : null}
             {card.type === "event" && card.event.myResponse !== null && onRespond ? (
               <Going key={card.event.id} event={card.event} note={card.event.guests.find((g) => g.id === viewerId)?.note ?? null} onRespond={onRespond} />
+            ) : null}
+            {card.type === "event" && onMeeting && HAS_MEETING.has(card.event.kind) ? (
+              <div className="flex justify-end px-4 pb-4">
+                <Button variant="secondary" size="sm" onClick={() => onMeeting(card.event)}>
+                  <NotebookPen aria-hidden />
+                  Meeting notes
+                </Button>
+              </div>
             ) : null}
             {editable?.deadline ? (
               <div className="flex justify-end px-4 pb-4">

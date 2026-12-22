@@ -106,6 +106,15 @@ function describe(item: TimelineItem, subject: RecordRef | null): Described {
         detail: moved ? `Moved here: ${moved}` : null,
       };
     }
+    case "session":
+      return {
+        Icon: CalendarDays,
+        what: "Meeting",
+        who: item.by && `run by ${item.by}`,
+        title: item.title,
+        body: "",
+        detail: item.completed ? null : "Not marked as held",
+      };
     case "agreement": {
       const value = money(item.valueCents, item.currency);
       return {
@@ -191,6 +200,13 @@ export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone:
           </p>
         ) : null}
         {item.kind === "note" && item.fromChat ? <FromChat source={item.fromChat} /> : null}
+        {item.kind === "session" ? (
+          <p className="mt-0.5 text-xs">
+            <Link href={`/meetings/${item.id}`} className="rounded-sm py-1 font-medium text-cta-ink hover:underline">
+              Open meeting notes
+            </Link>
+          </p>
+        ) : null}
         {item.kind === "agreement" ? (
           <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs">
             <Link href={`/agreements/${item.id}`} className="rounded-sm py-1 font-medium text-cta-ink hover:underline">
@@ -289,7 +305,7 @@ export function timelineFilters(object: RecordObject): TimelineFilter[] {
     { value: "note", label: "Notes", empty: "No notes yet." },
     { value: "email", label: "Emails", empty: `No emails filed to this ${object === "matter" ? "matter" : "client"} in your mailbox.` },
     { value: "call", label: "Calls", empty: "No calls logged yet." },
-    { value: "meeting", label: "Meetings", empty: "No meetings logged yet." },
+    { value: "meeting", label: "Meetings", empty: "No meetings logged or held yet." },
     { value: "task", label: "Tasks", empty: "No finished tasks yet." },
   ];
   const agreements: TimelineFilter = { value: "agreement", label: "Agreements", empty: "No signed agreements yet." };
