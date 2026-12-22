@@ -148,10 +148,14 @@ An owner took M3 back on Dec 22. Slice 1 comes first, then Slice 2 is rebased on
 New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed until the owner says "Go live"**; then each slice goes to the Merge desk as its own pull request. The plan, decisions and slices are in [s-site-and-directory.md](s-site-and-directory.md).
 
 - **What's coming:**
-  - a landing page at `/` for visitors (signed-in people still get their workspace there)
+  - a landing page at `/`, and the workspace home moved to `/dashboard` (see "Decided Dec 22" below)
   - a public directory of lawyers, with profiles and firm pages
   - self-serve sign-up and an onboarding that sets up Spector for each person
-- **The two ways in:** Landing page → Sign up → Onboarding → Dashboard, and Claim profile → Sign up → Onboarding (claim mode) → Dashboard.
+- **The two ways in:** Landing page → Open dashboard (`/try`, no account) → Sign up → Onboarding → `/dashboard`, and Claim profile → Sign up → Onboarding (claim mode) → `/dashboard`.
+- **Decided Dec 22 (owner):** these land with S1, S2 and a new slice, S8, before anything goes live.
+  - `/` is only the landing page. The workspace home moves to `/dashboard`, and a signed-in person who opens `/` is sent there. Only the home page moves: `/docs`, `/clients` and the other products keep their addresses.
+  - S8 adds `/try`, a demo dashboard for visitors without an account: the AI with a fictional demo document, no uploads, and the products locked. It stores nothing and never touches firm data.
+  - The sign-in and sign-up screens get a new look in S2: the form on one side, a motion visual on the other. The steps don't change.
 - **Status** (the S1 to S3 branches are only on the owner's computer until "Go live"):
   - 🌿 S1: the landing page, `/claim` and "Talk to us" (`site/landing`)
   - 🌿 S2: sign-up and onboarding (`site/signup-onboarding`, on top of S1)
@@ -160,9 +164,10 @@ New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed
   - ⬜ S5: claim your profile
   - ⬜ S6: consults and stats
   - ⬜ S7: ad-rule checks and sharing
+  - ⬜ S8: try without an account (`/try`)
 - **Design:** the owner chose the "Open Matter" direction on Dec 22. Read "Site design" in the plan before touching a public page.
-- **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, or new-account onboarding.
-- **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The full list is in its plan.
+- **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, new-account onboarding, a guest or trial mode, or a new look for the sign-in screens.
+- **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The same goes for adding a link or redirect to the workspace home: today that's `/`, and S1 changes the existing ones (the rail, the page frame, guided setup and sign-in) to `/dashboard`. The full list is in its plan.
 - **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.
 
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.

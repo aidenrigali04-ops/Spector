@@ -51,6 +51,38 @@ The first build of the landing page and `/claim` was rejected. The owner kept th
 - **Plans are decided at launch** (owner, Dec 22). Until then the site shows Free, and Firm as "Talk to us", with no prices. That replaces the three plans in the Dec 21 decision above.
 - **Speed.** The sky photo is served as pre-sized AVIF and WebP in a `<picture>`, because `next/image` is lint-banned here. The demo's heavier screens load when the browser is idle. Fonts load without their unused axes: S1 changes the shared `app/(paper)/layout.tsx` so every page preloads 133 KB of fonts instead of 282 KB.
 
+## Decided on Dec 22: `/dashboard`, a demo without an account, and new sign-in screens
+
+The owner changed the front door. These changes land with S1, S2 and a new slice, S8, before anything goes live. There are no real users yet, so nothing has to keep the old addresses working.
+
+- **`/` is always the landing page.**
+  - The workspace home moves from `/` to `/dashboard`, and the rule in `proxy.ts` that swapped `/` between the two goes away.
+  - A signed-in person who opens `/` is sent to `/dashboard`.
+  - Sign-in, onboarding and claim all end at `/dashboard`.
+  - Only the home page moves: `/docs`, `/clients` and the other products keep their addresses.
+  - The existing links and redirects to `/` (the rail, the page frame, guided setup and sign-in) change with S1. No browser test opens `/` directly.
+- **S8. Try without an account (`/try`).** "Open dashboard" on the landing page takes a visitor to a demo dashboard, where they can ask Spector questions without an account.
+  - It's prefilled with a detailed, fictional demo document, so visitors can test how capable Spector is.
+  - Uploads are refused on the server. Docs and the other products show as locked, with a prompt to create an account.
+  - Nothing is stored: no account and no database rows. The conversation lives in the browser tab and carries into the new workspace after sign-up.
+  - It's its own page, separate from `/dashboard`, and never uses the workspace's data code, so a mistake can't show a visitor a firm's data.
+  - Every question is a real, paid model call, so it has:
+    - a cap on questions per visitor
+    - a rate limit on Vercel's firewall
+    - a bot check
+    - a daily spending cap with an off switch
+    - length limits on questions and answers
+  - It shows a "Spector isn't a law firm and doesn't give legal advice" notice. Terms and Privacy pages must exist before it launches.
+  - It's built and tested locally on recorded answers. Trying it on the live model needs the owner's yes, because it costs money.
+- **New sign-in and sign-up screens (in S2).** The screen splits in two: the form on one side, a motion visual on the other.
+  - The steps don't change: password and emailed code, invites, and password reset.
+  - The visual loads after the form, and holds still for people who turn motion off.
+- **The flows:**
+  - A visitor: `/` → Open dashboard → `/try` → Create account → sign-up → onboarding → `/dashboard`
+  - A lawyer: `/claim` → sign-up → onboarding in claim mode → `/dashboard`
+- **Order:** S3, S5 and S4 first, which finish the claim flow, then S8.
+- **Still open for the owner:** the demo's daily spending cap, and whether to move from `spector-zeta.vercel.app` to `spector.vercel.app`. Changing the address means updating `SPECTOR_SITE_URL` (production reports itself unhealthy without it) and Supabase's site address and redirect list.
+
 ## Slices
 
 | Slice | What a person can try | Notes |
