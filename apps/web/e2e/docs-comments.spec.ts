@@ -291,7 +291,7 @@ test.describe("comments", () => {
     await expect(card(page)).toContainText("Which roof?");
   });
 
-  test("in a narrow window the comments are a panel: comment there, and its quote goes to the text", async ({
+  test("in a narrow window the comments are a panel: comment there, Esc closes the @ list only, and its quote goes to the text", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 820, height: 900 });
@@ -304,8 +304,17 @@ test.describe("comments", () => {
     await selectText(page, "repair");
     await page.keyboard.press(`${MOD}+Alt+KeyM`);
     const panel = page.getByRole("dialog", { name: "Comments" });
-    await expect(panel.getByRole("textbox", { name: "Comment" })).toBeFocused();
-    await panel.getByRole("textbox", { name: "Comment" }).fill("Repair or replace?");
+    const box = panel.getByRole("textbox", { name: "Comment" });
+    await expect(box).toBeFocused();
+    // Esc with the list of colleagues open closes the list, not the panel and what's typed.
+    await box.pressSequentially("@Pri");
+    const list = page.getByRole("listbox", { name: "Mention a colleague" });
+    await expect(list).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(list).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await expect(box).toHaveValue("@Pri");
+    await box.fill("Repair or replace?");
     await page.keyboard.press(`${MOD}+Enter`);
     await expect(panel.getByRole("article", { name: "Comment by Dana Okafor" })).toContainText("Repair or replace?");
     await expect(margin(page)).toHaveCount(0);

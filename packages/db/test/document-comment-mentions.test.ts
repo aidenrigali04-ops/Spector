@@ -168,21 +168,29 @@ describe("assigning a comment", () => {
     expect(await outcome(kept(dana, (tx) => add(tx, open, "@Owner", [OUTSIDER], OUTSIDER)))).toBe("P0001 not_mentioned");
   });
 
-  it("can't assign someone who can't open the document, unless a live cover lets them read it", async () => {
+  it("can't assign someone who can't open the document, unless a live cover of a team matter lets them read it", async () => {
+    // Walled off: no cover opens a walled matter.
     expect(await outcome(kept(dana, (tx) => add(tx, secret, "@Priya Natarajan look.", [priya], priya)))).toBe("P0001 not_reader");
-    const { id: cover } = await one<{ id: string }>(
-      "insert into public.covers (workspace_id, principal_id, substitute_id, granted_by, expires_at) values ($1, $2, $3, $2, now() + interval '1 day') returning id",
-      [firm, dana, priya],
+    // Bellhaven's lease renewal is Dana and Priya's team matter: Sam reads it only while he covers it.
+    const team = await one<{ id: string }>(
+      "insert into public.documents (workspace_id, client_id, matter_id, title, owner_id, created_by) values ($1, $2, $3, 'Renewal', $4, $4) returning id",
+      [firm, SEED.clients.bellhaven, SEED.matters.leaseRenewal, dana],
     );
-    await pg.query("insert into public.cover_matters (cover_id, matter_id, workspace_id) values ($1, $2, $3)", [
-      cover,
-      SEED.matters.ridgewayAcquisition,
-      firm,
-    ]);
+    expect(await outcome(kept(dana, (tx) => add(tx, team.id, "@Sam Reyes look.", [sam], sam)))).toBe("P0001 not_reader");
+    const covering = async (who: string, matter: string) => {
+      const { id } = await one<{ id: string }>(
+        "insert into public.covers (workspace_id, principal_id, substitute_id, granted_by, expires_at) values ($1, $2, $3, $2, now() + interval '1 day') returning id",
+        [firm, dana, who],
+      );
+      await pg.query("insert into public.cover_matters (cover_id, matter_id, workspace_id) values ($1, $2, $3)", [id, matter, firm]);
+      return id;
+    };
+    const covers = [await covering(sam, SEED.matters.leaseRenewal), await covering(priya, SEED.matters.ridgewayAcquisition)];
     try {
-      expect(await outcome(kept(dana, (tx) => add(tx, secret, "@Priya Natarajan look.", [priya], priya)))).toBe("ok");
+      expect(await outcome(kept(dana, (tx) => add(tx, team.id, "@Sam Reyes look.", [sam], sam)))).toBe("ok");
+      expect(await outcome(kept(dana, (tx) => add(tx, secret, "@Priya Natarajan look.", [priya], priya)))).toBe("P0001 not_reader");
     } finally {
-      await pg.query("delete from public.covers where id = $1", [cover]);
+      await pg.query("delete from public.covers where id = any($1::uuid[])", [covers]);
     }
   });
 
