@@ -83,6 +83,14 @@ beforeAll(async () => {
   pg = await createTestDb();
   await seedTestFirm(pg);
   db = testSpectorDb(pg);
+  // These tests count numbers from 1: the seeded invoices and their counter are taken out first.
+  await pg.exec(`
+    set session_replication_role = replica;
+    delete from public.invoice_events; delete from public.invoice_lines; delete from public.invoice_recipients;
+    delete from public.invoices; delete from public.invoice_number_counters;
+    set session_replication_role = origin;
+    update public.billing_settings set number_prefix = 'INV', starting_number = 1, memo = null, payment_instructions = null;
+  `);
   await createUser(pg, bea, "bea@example.com");
   await createUser(pg, outsider, "outsider@example.com");
   await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'billing')", [firmId, bea]);

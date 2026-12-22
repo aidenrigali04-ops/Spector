@@ -540,10 +540,10 @@ begin
     raise exception 'matter not found' using errcode = 'foreign_key_violation';
   end if;
   select * into s from public.billing_settings b where b.workspace_id = m.workspace_id;
-  insert into public.invoices (workspace_id, client_id, matter_id, approval, terms, memo, footer, created_by)
+  insert into public.invoices (workspace_id, client_id, matter_id, approval, terms, memo, footer, created_by, created_at, updated_at)
   values (m.workspace_id, m.client_id, m.id,
           case when s.approval_required then 'waiting'::public.invoice_approval else 'not_required'::public.invoice_approval end,
-          s.default_terms, s.memo, s.footer, (select auth.uid()))
+          s.default_terms, s.memo, s.footer, (select auth.uid()), private.billing_now(m.workspace_id), private.billing_now(m.workspace_id))
   returning * into inv;
 
   insert into public.invoice_recipients (invoice_id, workspace_id, position, kind, name, email)
@@ -567,7 +567,8 @@ begin
   ) r
   limit 20;
 
-  insert into public.invoice_events (invoice_id, workspace_id, type, actor_id) values (inv.id, inv.workspace_id, 'created', (select auth.uid()));
+  insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at)
+  values (inv.id, inv.workspace_id, 'created', (select auth.uid()), private.billing_now(inv.workspace_id));
   return inv;
 end;
 $$;
@@ -652,7 +653,7 @@ begin
     discount_kind = case when p_fields ? 'discount' then p_fields -> 'discount' ->> 'kind' else i.discount_kind end,
     discount_value = case when p_fields ? 'discount' then (p_fields -> 'discount' ->> 'value')::bigint else i.discount_value end,
     version = i.version + 1,
-    updated_at = now()
+    updated_at = private.billing_now(i.workspace_id)
   where i.id = p_invoice;
 
   if p_fields ? 'recipients' then
@@ -672,13 +673,14 @@ begin
     perform private.total_invoice(p_invoice);
   end if;
 
-  -- One "edited" row a person and day, so a session of typing is one line on the timeline.
+  -- One "edited" row a person and half-day, so a session of typing is one line on the timeline.
   if not exists (
     select 1 from public.invoice_events e
     where e.invoice_id = p_invoice and e.type = 'edited' and e.actor_id is not distinct from (select auth.uid())
-      and e.at > now() - interval '12 hours'
+      and e.at > private.billing_now(inv.workspace_id) - interval '12 hours'
   ) then
-    insert into public.invoice_events (invoice_id, workspace_id, type, actor_id) values (p_invoice, inv.workspace_id, 'edited', (select auth.uid()));
+    insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at)
+    values (p_invoice, inv.workspace_id, 'edited', (select auth.uid()), private.billing_now(inv.workspace_id));
   end if;
   select * into inv from public.invoices i where i.id = p_invoice;
   return inv;
@@ -719,10 +721,11 @@ begin
   end if;
   select * into s from public.billing_settings b where b.workspace_id = src.workspace_id;
   insert into public.invoices (workspace_id, client_id, matter_id, approval, terms, memo, footer, discount_kind, discount_value,
-                               duplicate_of, created_by)
+                               duplicate_of, created_by, created_at, updated_at)
   values (src.workspace_id, src.client_id, src.matter_id,
           case when s.approval_required then 'waiting'::public.invoice_approval else 'not_required'::public.invoice_approval end,
-          src.terms, src.memo, src.footer, src.discount_kind, src.discount_value, src.id, (select auth.uid()))
+          src.terms, src.memo, src.footer, src.discount_kind, src.discount_value, src.id, (select auth.uid()),
+          private.billing_now(src.workspace_id), private.billing_now(src.workspace_id))
   returning * into inv;
   insert into public.invoice_recipients (invoice_id, workspace_id, position, kind, name, email)
   select inv.id, inv.workspace_id, r.position, r.kind, r.name, r.email from public.invoice_recipients r where r.invoice_id = src.id;
@@ -734,8 +737,8 @@ begin
          l.task_code, l.activity_code
   from public.invoice_lines l where l.invoice_id = src.id;
   perform private.total_invoice(inv.id);
-  insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, details)
-  values (inv.id, inv.workspace_id, 'created', (select auth.uid()),
+  insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at, details)
+  values (inv.id, inv.workspace_id, 'created', (select auth.uid()), private.billing_now(inv.workspace_id),
           jsonb_build_object('duplicate_of', src.id, 'duplicate_of_number', src.number));
   select * into inv from public.invoices i where i.id = inv.id;
   return inv;
@@ -931,7 +934,8 @@ begin
   perform set_config('spector.invoice_change', 'on', true);
   update public.invoices i set pdf_path = p_path, updated_at = now() where i.id = inv.id returning * into inv;
   perform set_config('spector.invoice_change', '', true);
-  insert into public.invoice_events (invoice_id, workspace_id, type, actor_id) values (inv.id, inv.workspace_id, 'pdf_stored', (select auth.uid()));
+  insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at)
+  values (inv.id, inv.workspace_id, 'pdf_stored', (select auth.uid()), private.billing_now(inv.workspace_id));
   return inv;
 end;
 $$;
