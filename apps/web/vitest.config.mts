@@ -11,6 +11,8 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    // One temp folder per run, removed when it ends.
+    globalSetup: ["./src/test/temp-run-dir.ts"],
     // Every test file gets its own empty data folder: never the real `.spector-data`.
     setupFiles: ["./src/test/isolated-data-dir.ts"],
     // Tests that open the local database (a `beforeAll` that starts it) can wait well past 60s when the
