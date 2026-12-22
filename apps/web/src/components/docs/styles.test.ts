@@ -91,6 +91,8 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     reviewSuggestions: () => undefined,
     phone: () => false,
     author: () => null,
+    openVersions: vi.fn(),
+    nameVersion: vi.fn(),
   } satisfies DocUi;
 }
 

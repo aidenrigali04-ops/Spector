@@ -2,6 +2,7 @@ export * from "./build";
 export * from "./comments";
 export * from "./suggestions";
 export * from "./compare";
+export * from "./diff";
 export * from "./contents";
 export * from "./export";
 export * from "./find";
