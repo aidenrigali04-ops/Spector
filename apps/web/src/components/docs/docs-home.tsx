@@ -3,7 +3,7 @@
 import { normalizeSearch } from "@spector/core";
 import { docsHomeHref, type DocsHomeQuery } from "@spector/core/docs";
 import { clsx } from "clsx";
-import { Plus, Search, Sparkles, Trash2, X } from "lucide-react";
+import { Plus, Search, Sparkles, Trash2, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, use, useEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +18,7 @@ import { FileUnderDialog } from "./file-under-dialog";
 import type { DocFiling } from "./filing";
 import { TemplateGallery } from "./template-gallery";
 import { TemplateStrip } from "./template-strip";
+import { useWordUpload } from "./word-upload";
 
 /*
  * The Docs home, as Google Docs': a search across documents, clients and matters; "Start a new
@@ -64,6 +65,7 @@ export function DocsHome({
   const { query, navigate } = useIndexState<DocsHomeQuery>();
   const router = useRouter();
   const { notify } = useShell();
+  const upload = useWordUpload();
   const searching = query.q !== "";
   // A client added here counts at once, before the page is read again.
   const [created, setCreated] = useState(false);
@@ -143,7 +145,12 @@ export function DocsHome({
           <ProductLogo product="docs" size={28} />
           <h1 className="text-xl font-semibold text-ink max-sm:sr-only">Docs</h1>
           <DocsSearch value={query.q} onSearch={search} />
-          <Link href="/docs/trash" className={clsx(buttonClass("ghost", "md"), "ml-auto")}>
+          {/* Open > Upload: a Word file as a new document. */}
+          <button type="button" className={clsx(buttonClass("ghost", "md"), "ml-auto")} onClick={upload.choose}>
+            <Upload aria-hidden />
+            Upload
+          </button>
+          <Link href="/docs/trash" className={buttonClass("ghost", "md")}>
             <Trash2 aria-hidden />
             Trash
           </Link>
@@ -163,6 +170,7 @@ export function DocsHome({
         </div>
       </div>
 
+      {upload.dialog}
       <FileUnderDialog
         open={starting?.open ?? false}
         onOpenChange={(open) => setStarting((s) => s && { ...s, open })}

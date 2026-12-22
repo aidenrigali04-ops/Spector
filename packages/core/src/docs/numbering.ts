@@ -31,6 +31,9 @@ export const MAX_LEVEL = 9;
 
 type Format = "decimal" | "lower-alpha" | "upper-alpha" | "lower-roman" | "upper-roman";
 
+/** How a level writes its number: 1, a, A, i or I. */
+export type NumberFormat = Format;
+
 interface LevelStyle {
   format: Format;
   /** After the number ("1."), around it ("(a)"), or neither ("1.1"). */
@@ -116,6 +119,18 @@ function levelStyle(scheme: NumberingScheme, level: number): LevelStyle {
   const { levels, cycle } = STYLES[scheme];
   if (level <= levels.length) return levels[level - 1]!;
   return levels[levels.length - cycle + ((level - levels.length - 1) % cycle)]!;
+}
+
+/**
+ * How a scheme draws level `level` (1 to MAX_LEVEL): its number's format, what's around it, and whether the levels
+ * above come first ("1.1"). What a Word file's list levels are written from (apps/web server/docs/word).
+ */
+export function numberingLevel(
+  scheme: NumberingScheme,
+  level: number,
+): { format: NumberFormat; wrap: "dot" | "parens" | "none"; chain: boolean } {
+  const style = levelStyle(scheme, Math.min(MAX_LEVEL, Math.max(1, Math.round(level))));
+  return { format: style.format, wrap: style.wrap, chain: style.chain === true };
 }
 
 /** a … z, then aa … zz, as Google Docs and Word count; past ten letters, the number. */

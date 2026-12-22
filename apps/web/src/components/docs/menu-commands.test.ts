@@ -61,6 +61,7 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
   return {
     openLink: vi.fn(),
     openPageSetup: vi.fn(),
+    download: vi.fn(),
     openFind: vi.fn(),
     openReplace: vi.fn(),
     openWordCount: vi.fn(),

@@ -1,25 +1,29 @@
 "use client";
 
+import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { OpenDoc } from "@/app/api/docs/recents/route";
-import { Dialog } from "../ui";
+import { Button, Dialog } from "../ui";
 import { SearchList } from "./search-list";
 
 /*
  * File > Open (⌘O): the documents the person can open, the ones they opened last first, with a
  * search field over their titles, text and filing (POST /api/docs/recents, the Docs home's own
- * query). Enter or a click opens one here, in this tab.
+ * query). Enter or a click opens one here, in this tab. Upload opens a Word file as a new document (word-upload.tsx).
  */
 
 export function OpenDialog({
   open,
   onOpenChange,
   onCloseAutoFocus,
+  onUpload,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCloseAutoFocus: (event: Event) => void;
+  /** Upload: a Word file from the computer, as a new document. */
+  onUpload?: () => void;
 }) {
   return (
     <Dialog
@@ -28,6 +32,14 @@ export function OpenDialog({
       title="Open a document"
       width={520}
       onCloseAutoFocus={onCloseAutoFocus}
+      footer={
+        onUpload ? (
+          <Button onClick={onUpload} className="mr-auto">
+            <Upload aria-hidden />
+            Upload a Word file
+          </Button>
+        ) : undefined
+      }
     >
       {/* A new search each time it opens. */}
       {open ? <Documents onOpened={() => onOpenChange(false)} /> : null}

@@ -262,7 +262,8 @@ const Sheet = memo(function Sheet({
       aria-hidden
       data-page=""
       className={SHEET}
-      style={{ top, height, ...pageNumberStyle(index) }}
+      // Printed, the pages follow each other with no desk between them (doc-print.tsx).
+      style={{ top, height, ...pageNumberStyle(index), ["--print-top" as string]: `${index * height}px` }}
     >
       {header ? (
         <div

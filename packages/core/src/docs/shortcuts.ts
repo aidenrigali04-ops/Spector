@@ -109,6 +109,10 @@ const TABLE = [
   { id: "delete", label: "Delete", keys: null, group: "Common actions" },
   { id: "paint_format", label: "Paint format", keys: null, group: "Common actions" },
   { id: "page_setup", label: "Page setup", keys: null, group: "Common actions" },
+  // File > Download (Slice 7), from the document's last save.
+  { id: "download", label: "Download", keys: null, group: "Common actions" },
+  { id: "download.docx", label: "Microsoft Word (.docx)", keys: null, group: "Common actions" },
+  { id: "download.pdf", label: "PDF document (.pdf)", keys: null, group: "Common actions" },
   { id: "table", label: "Table", keys: null, group: "Common actions" },
   { id: "horizontal_line", label: "Horizontal line", keys: null, group: "Common actions" },
   { id: "footnote", label: "Footnote", keys: k("⌘⌥F", "Ctrl+Alt+F"), group: "Common actions" },

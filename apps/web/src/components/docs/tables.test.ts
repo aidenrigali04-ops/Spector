@@ -51,6 +51,7 @@ function testUi(): DocUi {
   return {
     openLink: vi.fn(),
     openPageSetup: vi.fn(),
+    download: vi.fn(),
     openFind: vi.fn(),
     openReplace: vi.fn(),
     openWordCount: vi.fn(),

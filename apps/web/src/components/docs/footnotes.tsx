@@ -225,7 +225,8 @@ const PageNotes = memo(function PageNotes({
       aria-hidden
       data-page-notes={index}
       className="absolute print:hidden"
-      style={{ top, left, width }}
+      // Printed, the pages follow each other with no desk between them (doc-print.tsx).
+      style={{ top, left, width, ["--print-top" as string]: `${top - index * PAGE_GAP_PX}px` }}
     >
       <div className="relative" style={{ height: NOTES_HEAD }}>
         <div className="absolute top-2 left-0 h-px w-36 bg-line-strong" />
