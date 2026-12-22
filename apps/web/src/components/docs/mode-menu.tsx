@@ -27,10 +27,13 @@ export function ModeMenu({
   mode,
   onMode,
   onReturn,
+  viewOnly = false,
 }: {
   mode: DocMode;
   onMode: (mode: DocMode) => void;
   onReturn: () => void;
+  /** Shared as a viewer or commenter: Viewing is the only mode on offer. */
+  viewOnly?: boolean;
 }) {
   const platform = usePlatform();
   const [picked, setPicked] = useState(false);
@@ -76,7 +79,13 @@ export function ModeMenu({
             }}
           >
             {MODES.map((m) => (
-              <MenuChoice key={m.mode} value={m.mode} label={m.label} keys={keysFor(`mode.${m.mode}`, platform)}>
+              <MenuChoice
+                key={m.mode}
+                value={m.mode}
+                label={m.label}
+                keys={keysFor(`mode.${m.mode}`, platform)}
+                disabled={viewOnly && m.mode !== "viewing"}
+              >
                 <span className="mr-2 inline-flex text-icon">{m.icon}</span>
               </MenuChoice>
             ))}

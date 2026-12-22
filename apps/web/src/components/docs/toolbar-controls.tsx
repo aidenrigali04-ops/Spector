@@ -223,6 +223,7 @@ export function MenuChoice({
   style,
   className,
   children,
+  disabled,
 }: {
   value: string;
   label: string;
@@ -231,10 +232,12 @@ export function MenuChoice({
   style?: React.CSSProperties;
   className?: string;
   children?: React.ReactNode;
+  disabled?: boolean;
 }) {
   return (
     <DropdownMenu.RadioItem
       value={value}
+      disabled={disabled}
       aria-keyshortcuts={aria}
       className={clsx(menuItem, "relative pr-3 pl-8", className)}
     >

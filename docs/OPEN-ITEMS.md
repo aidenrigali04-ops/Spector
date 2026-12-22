@@ -748,9 +748,20 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Versions are listed up to the newest 500, with no paging past them.
 - Restoring isn't offered in Suggesting or Viewing. Google Docs restores in any mode the person can edit in.
 - Each version is one person's: two people editing in turns make a version each time the editing lease changes hands. Google Docs groups everyone's edits in a session into one version with all their names.
-- Any reader can seal the newest version (`document_version_seal` checks the walls and the trash, not the lease), which splits the editor's next saves into a new version. Only a restore seals, from the editor holding the lease; requiring a live lease, as `document_save` does, would close it.
+- Any editor can still seal the newest version without holding the lease, which splits the lease holder's next saves into a new version. Sharing (5b) made sealing and naming an editor's, so a viewer or commenter can't. Only a restore seals, from the editor holding the lease; requiring a live lease, as `document_save` does, would close it.
 - Show changes on a long document: past 2000 changed lines on each side the comparison falls back to "all removed, all added" (`MAX_CELLS` in `packages/core/src/docs/diff.ts`), and it compares `bodyText`, which stops at 200,000 characters, so a change past that point doesn't show.
 - With "Only show named versions" on and an unnamed version selected, no row is highlighted and no row takes Tab. Comparing with a named version and then selecting that version leaves the Show changes select blank.
+
+### From Docs sharing (M4 Slice 5b, 2026-12-22)
+
+- Commenters can't suggest. Google Docs lets them: the save would have to take a change made only of suggestion marks from someone who isn't an editor.
+- Nobody is told when a document is shared with them (Google Docs sends a notification and an email, with a message), and a viewer has no Request edit access.
+- Sharing changes aren't in the audit log, and a document's owner can't be changed.
+- Share is only the title bar's button: File > Share and a shortcut aren't there yet.
+- Someone made a viewer while their editor is open finds out at their next save, not at once: the lease hook takes the lease route's 403 `read_only` as no answer (`use-doc-lock.ts`), so their editor looks editable until a save is refused, and what they typed in between isn't saved. It should hand `read_only` up to the editor's role.
+- File > Rename, Move, Move to trash and Page setup, and the Docs home's row actions, are still offered to viewers and commenters. The database refuses them, and the server actions report it as "failed" (`app/(paper)/(app)/docs/actions.ts`), so the person sees "Couldn't…".
+- A request to edit made at the moment its asker is made a viewer can outlive `document_drop_non_editors`; Hand over then fails with `read_only` instead of closing it. An editor who sets `general_role` straight through the API skips `document_drop_non_editors`, so a demoted holder's lease lingers until it lapses (60 seconds).
+- Shares of people who later lose access to the matter stay listed with their role.
 
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 

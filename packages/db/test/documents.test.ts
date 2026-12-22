@@ -839,7 +839,7 @@ describe("documents", () => {
                          'public.document_locks', 'public.document_edit_requests',
                          'public.document_style_defaults', 'public.document_images',
                          'public.document_comments', 'public.document_comment_reactions',
-                         'public.document_versions']) n`,
+                         'public.document_versions', 'public.document_shares']) n`,
     );
     expect(closed.rows.filter((r) => r.anon)).toEqual([]);
     const fns = await db.query<{ fn: string; member: boolean; anon: boolean; definer: boolean }>(
@@ -860,6 +860,7 @@ describe("documents", () => {
       "document_create(uuid,uuid,uuid,text,uuid)",
       "document_edit_answer(uuid,boolean)",
       "document_edit_request(uuid)",
+      "document_general_access(uuid,text)",
       "document_image_add(uuid,text,integer,text,integer,integer)",
       "document_image_copy(uuid,uuid)",
       "document_image_discard(uuid)",
@@ -873,6 +874,7 @@ describe("documents", () => {
       "document_rename(uuid,text)",
       "document_restore(uuid)",
       "document_save(uuid,integer,jsonb,text,uuid)",
+      "document_share(uuid,uuid,text)",
       "document_star(uuid,boolean)",
       "document_style_defaults_clear(uuid)",
       "document_style_defaults_save(uuid,jsonb)",

@@ -60,7 +60,7 @@ export interface CommentMember {
 
 export type CommentsResult =
   | { threads: ThreadView[]; members: CommentMember[]; made?: string }
-  | { error: "missing" | "removed" | "locked" | "too_many" | "invalid" | "off" | "failed" };
+  | { error: "missing" | "removed" | "locked" | "too_many" | "read_only" | "invalid" | "off" | "failed" };
 
 const Id = z.string().uuid();
 const Body = z
@@ -282,6 +282,7 @@ function commentsError(error: DbError): CommentsResult {
   if (error.code === "P0001" && error.message === "too_many") return { error: "too_many" };
   if (error.code === "P0001" && (error.message === "not_mentioned" || error.message === "not_reader"))
     return { error: "invalid" };
+  if (error.code === "P0001" && error.message === "read_only") return { error: "read_only" };
   if (error.code === "23514" || error.code === "22023" || error.code === "22P02")
     return { error: "invalid" };
   console.error("[spector] Could not keep a document's comments", error);
