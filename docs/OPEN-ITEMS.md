@@ -730,3 +730,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A page corrected after a review finished doesn't make that review read as stale; a refresh does read the page again.
 - The database refuses to finish a review with a page pending or failed, but doesn't itself stop pages being added to or removed from a running review; only the server writes them.
 - If the Records tab is switched to another matter while a review is running, the old run's last result can briefly show.
+
+### From D, Slice 6 (the exact passage; 2026-12-21)
+
+- The page image shows no highlight: nothing records where on the image a passage is. The columns for it (`image_region`, `printed_page`, `line_from`, `line_to`) exist and nothing fills them.
+- A choice of place is shared by every answer that quotes the same words on that page. An answer that meant the other place can't say so for itself.
+- A quote is placed at the first place its words stand. The model isn't asked which place it read, so a repeated sentence always starts as Needs review.
+- Words that repeat with different wording around them still count as repeats when the quote is short ("Yes."). There is no minimum length before the page asks.
+- An answer still on screen from its own stream doesn't look up repeats; it shows them once the chat is reopened.
+- Findings, events, issues and excerpts don't exist yet (Case Review); only chat quotes, the Defense Report and review pages open a passage today.
+- Observations with no location have no store of their own: a quote not found on its page stays in its answer as Unverified.

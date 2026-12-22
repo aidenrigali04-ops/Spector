@@ -49,11 +49,15 @@ export function locateQuote(text: string, quote: string): { start: number; end: 
 /** A few words either side of a passage, so one occurrence can be told from another. */
 export function passageContext(text: string, at: { start: number; end: number }, chars = 60): { before: string; quote: string; after: string } {
   const squash = (s: string) => s.replace(/\s+/g, " ");
-  const before = text.slice(Math.max(0, at.start - chars), at.start);
-  const after = text.slice(at.end, at.end + chars);
+  const cutBefore = at.start > chars;
+  const cutAfter = at.end + chars < text.length;
+  // A cut never lands inside a word: the cut side keeps whole words only (unless that would leave nothing).
+  const whole = (s: string, kept: RegExp) => (kept.exec(s)?.[1] ?? s);
+  const before = squash(text.slice(Math.max(0, at.start - chars), at.start));
+  const after = squash(text.slice(at.end, at.end + chars));
   return {
-    before: `${at.start > chars ? "…" : ""}${squash(before).trimStart()}`,
+    before: cutBefore ? `…${whole(before, /^\S*\s(.*\S.*)$/).trimStart()}` : before.trimStart(),
     quote: squash(text.slice(at.start, at.end)),
-    after: `${squash(after).trimEnd()}${at.end + chars < text.length ? "…" : ""}`,
+    after: cutAfter ? `${whole(after, /^(.*\S.*)\s\S*$/).trimEnd()}…` : after.trimEnd(),
   };
 }

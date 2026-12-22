@@ -1,13 +1,16 @@
-import { getRecord, listPageComparisons, listPageCorrections, listRecordPages, type PageComparison, type PageCorrection, type RecordPage, type RecordRow } from "@spector/db";
+import { locateOccurrences, passageContext } from "@spector/core";
+import { getRecord, listPageComparisons, listPageCorrections, listRecordPages, passageRepeats, type PageComparison, type PageCorrection, type RecordPage, type RecordRow } from "@spector/db";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { PageReading } from "@/components/records/page-reading";
+import { PassageChoice, type PassagePlace } from "@/components/records/passage-choice";
 import { isFlagged, PAGE_QUALITY, passageSpan, plural, RECORD_STATUS, TEXT_SOURCE } from "@/components/records/record-copy";
 import { Badge, Callout, FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { errorSummary } from "@/lib/error-summary";
 import { evidenceStore } from "@/lib/evidence-storage";
 import { firmContext, tryLoad } from "@/lib/firm";
 import { getViewer } from "@/server/viewer";
@@ -59,6 +62,27 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   const span = linked && current && linkReading === current.textRevision ? linked : null;
   const staleLink = Boolean(current && current.pageNo === asked && pick("s") && !span && linkReading !== current.textRevision);
 
+  // The same words more than once on the page (Slice 6): the link alone can't say which place was meant. Every
+  // place is found in code, the same way the quote was first placed, and a member's choice (the newest) decides
+  // which one is highlighted. A choice that couldn't be read is shown as none: the page asks again, never guesses.
+  const found = span && current ? locateOccurrences(current.text, current.text.slice(span.start, span.end)) : [];
+  const repeated = span !== null && found.length > 1 && found.some((f) => f.start === span.start && f.end === span.end);
+  let picked: { start: number; end: number; byName: string; at: string } | null = null;
+  if (repeated && span && current) {
+    try {
+      const reps = await passageRepeats(db, member, [{ fileId, pageNo: current.pageNo, start: span.start, end: span.end }]);
+      picked = reps.get(`${fileId}:${current.pageNo}`)?.[0]?.picked ?? null;
+    } catch (err) {
+      console.error("Reading a page's chosen passage failed", errorSummary(err));
+    }
+  }
+  const places: PassagePlace[] = repeated && current ? found.map((f) => ({ ...f, ...passageContext(current.text, f), quote: current.text.slice(f.start, f.end) })) : [];
+  const view = pick("v") === "text" || pick("v") === "image" ? (pick("v") as "text" | "image") : "both";
+  // This page's own address, without the view: the Text / Image switch keeps the page and the passage.
+  const here = current
+    ? `/matters/${id}/records/${fileId}?p=${current.pageNo}${pick("s") ? `&s=${encodeURIComponent(pick("s")!)}` : ""}${pick("r") ? `&r=${encodeURIComponent(pick("r")!)}` : ""}`
+    : "";
+
   let imageUrl: string | null = null;
   if (current?.imagePath) {
     try {
@@ -98,7 +122,11 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
             page={current}
             total={record.pageCount ?? pages.length}
             imageUrl={imageUrl}
-            span={span}
+            span={picked ?? span}
+            places={places}
+            picked={picked}
+            view={view}
+            here={here}
             staleLink={staleLink}
             comparisons={comparisons.filter((c) => c.pageNo === current.pageNo)}
             corrections={corrections.filter((c) => c.pageNo === current.pageNo)}
@@ -179,6 +207,10 @@ function PageView({
   total,
   imageUrl,
   span,
+  places,
+  picked,
+  view,
+  here,
   staleLink,
   comparisons,
   corrections,
@@ -190,6 +222,12 @@ function PageView({
   total: number;
   imageUrl: string | null;
   span: { start: number; end: number } | null;
+  /** Every place the passage's words stand on this page, when that is more than one. */
+  places: PassagePlace[];
+  /** The place a member chose among them; null while nobody has. */
+  picked: { start: number; end: number; byName: string; at: string } | null;
+  view: "both" | "text" | "image";
+  here: string;
   /** The link's passage was in an earlier text of this page. */
   staleLink: boolean;
   comparisons: PageComparison[];
@@ -197,6 +235,9 @@ function PageView({
   timeZone: string;
 }) {
   const q = PAGE_QUALITY[page.quality];
+  // What is marked in the text: the one passage, or, while nobody has chosen among repeats, every place, numbered.
+  const marks = places.length > 1 && !picked ? places.map((p, i) => ({ start: p.start, end: p.end, n: i + 1 })) : span ? [{ ...span, n: 0 }] : [];
+  const lead = marks.find((m) => span && m.start === span.start) ?? marks[0];
   return (
     <section aria-labelledby="page-heading" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -241,8 +282,27 @@ function PageView({
           .
         </p>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <figure className="flex flex-col gap-1">
+      <nav aria-label="Show" className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="text-muted">Show</span>
+        {(
+          [
+            ["both", "Text and image", here],
+            ["text", "Text", `${here}&v=text`],
+            ["image", "Image", `${here}&v=image`],
+          ] as const
+        ).map(([key, label, href]) => (
+          <Link
+            key={key}
+            href={span ? `${href}#passage` : href}
+            aria-current={view === key ? "true" : undefined}
+            className={cn(view === key ? "font-medium text-ink" : "text-cta-ink hover:underline", FOCUS_RING)}
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <div className={cn("grid gap-4", view === "both" && "lg:grid-cols-2")}>
+        <figure className={cn("flex flex-col gap-1", view === "text" && "hidden")}>
           {imageUrl ? (
             // A signed, short-lived link to a private image: not one for the image optimizer to fetch and cache.
             // eslint-disable-next-line @next/next/no-img-element
@@ -254,20 +314,21 @@ function PageView({
           )}
           <figcaption className="text-xs text-muted">The page as it is in the record.</figcaption>
         </figure>
-        <div className="flex flex-col gap-3">
+        <div className={cn("flex flex-col gap-3", view === "image" && "hidden")}>
           {page.text ? (
             <pre data-testid="page-text" className="max-h-[70vh] overflow-y-auto rounded-sm border border-line bg-card p-3 font-sans text-sm whitespace-pre-wrap text-ink">
-              {span ? (
-                <>
-                  {page.text.slice(0, span.start)}
-                  <mark id="passage" className="scroll-mt-24 rounded-sm bg-warn-soft text-ink">
-                    {page.text.slice(span.start, span.end)}
-                  </mark>
-                  {page.text.slice(span.end)}
-                </>
-              ) : (
-                page.text
-              )}
+              {marks.length > 0
+                ? marks.map((m, i) => (
+                    <Fragment key={m.start}>
+                      {page.text.slice(i === 0 ? 0 : marks[i - 1]!.end, m.start)}
+                      <mark id={m === lead ? "passage" : undefined} className="scroll-mt-24 rounded-sm bg-warn-soft text-ink">
+                        {m.n > 0 ? <sup className="mr-0.5 font-semibold tabular-nums">{m.n}</sup> : null}
+                        {page.text.slice(m.start, m.end)}
+                      </mark>
+                      {i === marks.length - 1 ? page.text.slice(m.end) : null}
+                    </Fragment>
+                  ))
+                : page.text}
             </pre>
           ) : (
             <p className="rounded-sm border border-line p-3 text-sm text-muted">
@@ -277,6 +338,7 @@ function PageView({
           <p className="text-xs text-muted">
             The text Spector uses for this page{page.textRevision > 1 ? `, as corrected (version ${page.textRevision})` : ""}.
           </p>
+          {places.length > 1 ? <PassageChoice key={`c${page.id}`} pageId={page.id} revision={page.textRevision} places={places} picked={picked} timeZone={timeZone} /> : null}
           {page.quality === "ok" || page.quality === "low_confidence" ? (
             <PageReading
               // Another page starts the panel afresh; a correction keeps it, so its "Saved" line stays to be read.

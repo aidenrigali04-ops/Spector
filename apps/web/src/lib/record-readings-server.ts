@@ -1,5 +1,5 @@
 import "server-only";
-import { PAGE_READINGS_MAX, pageReadings, type SpectorDb } from "@spector/db";
+import { PAGE_READINGS_MAX, pageReadings, passageRepeats, type SpectorDb } from "@spector/db";
 import { answerRecordPages, type PagesNow } from "@/lib/defense-report";
 import { errorSummary } from "@/lib/error-summary";
 
@@ -14,15 +14,20 @@ export async function pagesNow(
   contents: readonly unknown[],
 ): Promise<PagesNow | undefined> {
   // No more than one lookup reads: a page past that is left out, so its quote keeps what its own span says.
-  const wanted = [...new Map(contents.flatMap(answerRecordPages).map((w) => [`${w.fileId}:${w.pageNo}`, w])).values()].slice(0, PAGE_READINGS_MAX);
+  const spans = contents.flatMap(answerRecordPages);
+  const wanted = [...new Map(spans.map((w) => [`${w.fileId}:${w.pageNo}`, w])).values()].slice(0, PAGE_READINGS_MAX);
   if (wanted.length === 0) return undefined;
   try {
-    const found = await pageReadings(db, member, wanted);
+    // The quotes whose words stand more than once on their page (Slice 6), with the place a member chose, if any.
+    const [found, repeated] = await Promise.all([pageReadings(db, member, wanted), passageRepeats(db, member, spans)]);
     return Object.fromEntries(
       wanted.map((w) => {
         const key = `${w.fileId}:${w.pageNo}`;
         const page = found.get(key);
-        return [key, page ? { quality: page.quality, revision: page.revision, comparisons: page.comparisons } : null];
+        if (!page) return [key, null];
+        // Only for the reading the page is on now: an earlier reading's places say nothing of this one.
+        const repeats = (repeated.get(key) ?? []).filter((r) => r.revision === page.revision).map((r) => ({ start: r.start, end: r.end, of: r.places.length, picked: r.picked ? { start: r.picked.start, end: r.picked.end } : null }));
+        return [key, { quality: page.quality, revision: page.revision, comparisons: page.comparisons, ...(repeats.length > 0 ? { repeats } : {}) }];
       }),
     );
   } catch (err) {

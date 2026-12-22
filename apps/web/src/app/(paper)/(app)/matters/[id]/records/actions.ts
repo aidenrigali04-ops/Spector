@@ -10,6 +10,8 @@ import {
   fileRecord,
   getRecord,
   listRecords,
+  PASSAGE_QUOTE_MAX,
+  pickRecordPassage,
   removeRecord,
   restoreRecord,
   startRecordProcessing,
@@ -203,6 +205,33 @@ export async function correctPageText(input: z.input<typeof Correction>): Promis
     return readingDone(await correctRecordPageText(db, member, parsed.data), "Change the text before saving, and say why.");
   } catch (err) {
     console.error("Correcting a page's text failed", errorSummary(err));
+    return { ok: false, message: FAILED };
+  }
+}
+
+// ───────────────────────────── the exact passage (track D, slice 6) ─────────────────────────────
+
+const Choice = z.object({
+  pageId: z.uuid(),
+  revision: z.number().int().min(1),
+  quote: z.string().min(1).max(PASSAGE_QUOTE_MAX),
+  start: z.number().int().min(0),
+  end: z.number().int().min(1),
+});
+
+/** Records which of the places a quote's words stand on a page the quote means, for the reading the member saw. */
+export async function choosePassage(input: z.input<typeof Choice>): Promise<Done> {
+  const { db, member } = await firmContext();
+  const parsed = Choice.safeParse(input);
+  if (!parsed.success) return { ok: false, message: FAILED };
+  try {
+    const r = await pickRecordPassage(db, member, parsed.data);
+    if (r === "saved") return { ok: true };
+    if (r === "stale") return { ok: false, message: PAGE_CHANGED };
+    if (r === "not_allowed") return { ok: false, message: RECORD_GONE };
+    return { ok: false, message: r === "not_repeated" ? "These words appear only once on this page now, so there is nothing to choose." : "That place isn't on this page's text." };
+  } catch (err) {
+    console.error("Recording a chosen passage failed", errorSummary(err));
     return { ok: false, message: FAILED };
   }
 }

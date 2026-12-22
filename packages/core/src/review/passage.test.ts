@@ -55,4 +55,12 @@ describe("passageContext", () => {
     expect(c.after.endsWith("…")).toBe(true);
     expect(c.before).not.toContain("\n");
   });
+
+  it("never cuts inside a word", () => {
+    const page = "Section 4. Rent. The tenant pays. Signed for the landlord by the agent. Section 9. Renewal term applies.";
+    const at = locateQuote(page, "The tenant pays.")!;
+    const c = passageContext(page, at, 12);
+    expect(c.before).toBe("…4. Rent. ");
+    expect(c.after).toBe(" Signed for…");
+  });
 });

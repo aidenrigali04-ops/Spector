@@ -37,7 +37,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on the night of Dec 21, when the newest migration on `main` was `20261224004600_fact_versions.sql` (D4, #153). Nothing is waiting in an open pull request. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on the night of Dec 21, when the newest migration on `main` was `20261224004700_record_reviews.sql` (D5, #154). Nothing is waiting in an open pull request. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
@@ -48,8 +48,8 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ D2: an approval goes stale when its fact changes (#116)
 - ✅ D3: low-confidence scans can't reach Verified (#149). Its open items are in OPEN-ITEMS under "From D, Slice 3".
 - ✅ D4: fact history (#153). Its open items are in OPEN-ITEMS under "From D, Slice 4".
-- 🌿 D5: every page accounted for (`chat/d5-every-page`; the older `review/d5-every-page` is carried into it). Its open items are in OPEN-ITEMS under "From D, Slice 5".
-- ⬜ D6: open the exact passage
+- ✅ D5: every page accounted for (#154, migration `20261224004700_record_reviews.sql`; the older `review/d5-every-page` was carried into it). Its open items are in OPEN-ITEMS under "From D, Slice 5".
+- 🌿 D6: open the exact passage (`chat/d6-exact-passage`, migration `20261224004800_evidence_spans.sql`). Its open items are in OPEN-ITEMS under "From D, Slice 6".
 - ⬜ D7: portable citations
 - ⬜ D8: acceptance
 - 🔒 F1: scoped readers. Waits on M1 Slice 8.

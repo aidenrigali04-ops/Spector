@@ -120,11 +120,13 @@ export function pageFor(pages: PagesNow | undefined, span: { fileId: string; pag
 }
 
 /** Every record page a stored answer quotes from. */
-export function answerRecordPages(content: unknown): { fileId: string; pageNo: number }[] {
+export function answerRecordPages(content: unknown): { fileId: string; pageNo: number; start: number; end: number }[] {
   const stored = storedAnswer(content);
   if (!stored || isGeneralAnswer(stored.answer)) return [];
   return [...stored.answer.why, ...stored.answer.missing].flatMap((it) =>
-    it.source.kind === "record" && it.source.span ? [{ fileId: it.source.span.fileId, pageNo: it.source.span.page }] : [],
+    it.source.kind === "record" && it.source.span
+      ? [{ fileId: it.source.span.fileId, pageNo: it.source.span.page, start: it.source.span.start, end: it.source.span.end }]
+      : [],
   );
 }
 
@@ -259,6 +261,7 @@ const COMPARED = "A member compared the passage with the page image.";
 export const READING_WORDS: Partial<Record<SupportReason, string>> = {
   source_doubtful: "This page was hard to read, so its text may not match the page. Compare the passage with the page image before relying on it.",
   reading_unknown: "Nothing shows how well this page was read when the quote was taken. Compare the passage with the page image before relying on it.",
+  passage_ambiguous: "These words appear more than once on this page, and nobody has said which place the quote means. Open the page and choose the place.",
   reading_disputed: "A member compared this passage with the page image and found the text differs.",
   source_changed: "This page's text was corrected after this answer, so the quote and its review are for the earlier text. Ask again to check it against the corrected page.",
   source_missing: "The record is no longer on the matter.",
