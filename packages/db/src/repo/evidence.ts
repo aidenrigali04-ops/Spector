@@ -55,6 +55,8 @@ export interface RecordPage {
   textSource: PageTextSource;
   quality: PageQuality;
   qualityReason: string | null;
+  /** Which reading of the page `text` is: 1 as first read, one more for each correction. */
+  textRevision: number;
   rotation: 0 | 90 | 180 | 270;
   duplicateOfPageNo: number | null;
   /** The page of another record this page repeats, when it isn't on the same record. */
@@ -142,7 +144,7 @@ export async function listRecordPages(db: SpectorDb, m: Actor, fileId: string): 
   const r = await db.asMember(m.userId, (q) =>
     q.query<RecordPage>(
       `select p.id::text as id, p.page_no as "pageNo", p.text, p.text_source as "textSource", p.quality,
-              p.quality_reason as "qualityReason", p.rotation,
+              p.quality_reason as "qualityReason", p.text_revision as "textRevision", p.rotation,
               case when d.file_id = p.file_id then d.page_no end as "duplicateOfPageNo",
               case when d.file_id <> p.file_id then d.file_id::text end as "duplicateOfFileId",
               p.image_path as "imagePath"
@@ -463,6 +465,8 @@ export interface RecordPageHit {
   fileName: string;
   pageNo: number;
   quality: "ok" | "low_confidence";
+  /** The reading `text` is, so a quote's offsets say which text they are in. */
+  revision: number;
   text: string;
   score: number;
 }
@@ -479,7 +483,7 @@ export async function searchRecordPages(db: SpectorDb, m: Actor, matterId: strin
   if (!isUuid(matterId) || !about.trim()) return [];
   const r = await db.asMember(m.userId, (q) =>
     q.query<RecordPageHit>(
-      `select p.id::text as "pageId", f.id::text as "fileId", f.name as "fileName", p.page_no as "pageNo", p.quality, p.text,
+      `select p.id::text as "pageId", f.id::text as "fileId", f.name as "fileName", p.page_no as "pageNo", p.quality, p.text_revision as revision, p.text,
               ts_rank(p.search, ${PAGE_QUERY})::float8 as score
        from public.evidence_pages p
        join public.evidence_files f on f.id = p.file_id
@@ -491,4 +495,165 @@ export async function searchRecordPages(db: SpectorDb, m: Actor, matterId: strin
     ),
   );
   return r.rows;
+}
+
+// ───────────────────────────── member: a page's reading (slice 3) ─────────────────────────────
+
+export type PageComparisonOutcome = "matches" | "differs";
+/** `stale`: the page's text was corrected after the person opened it. `not_allowed`: walled, missing or removed. */
+export type PageReadingResult = "saved" | "stale" | "invalid" | "not_allowed";
+
+const READING_RESULT: Record<string, PageReadingResult> = { saved: "saved", stale: "stale", invalid: "invalid", not_found: "not_allowed" };
+
+const wholeNumber = (n: number) => Number.isInteger(n) && n >= 0 && n <= 2_000_000;
+
+/**
+ * Records a person's comparison of a passage with the page image, against the reading and span they looked at. It
+ * holds for that reading only: a later correction starts the page with none.
+ */
+export async function compareRecordPage(
+  db: SpectorDb,
+  m: Actor,
+  input: { pageId: string; revision: number; start: number; end: number; outcome: PageComparisonOutcome },
+): Promise<PageReadingResult> {
+  if (!isUuid(input.pageId)) return "not_allowed";
+  if (![input.revision, input.start, input.end].every(wholeNumber) || (input.outcome !== "matches" && input.outcome !== "differs")) return "invalid";
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<{ result: string }>(`select public.compare_record_page($1, $2, $3, $4, $5) as result`, [
+      input.pageId,
+      input.revision,
+      input.start,
+      input.end,
+      input.outcome,
+    ]),
+  );
+  return READING_RESULT[r.rows[0]?.result ?? ""] ?? "not_allowed";
+}
+
+/** The longest reason a correction keeps. */
+export const PAGE_CORRECTION_REASON_MAX = 300;
+export const PAGE_TEXT_MAX = 200_000;
+
+/**
+ * Corrects a page's text as a new reading. The reading it replaces is kept, and of two people correcting the same
+ * reading, the second gets `stale` and nothing of theirs is saved.
+ */
+export async function correctRecordPageText(
+  db: SpectorDb,
+  m: Actor,
+  input: { pageId: string; revision: number; text: string; reason: string },
+): Promise<PageReadingResult> {
+  if (!isUuid(input.pageId)) return "not_allowed";
+  const reason = input.reason.trim();
+  if (!wholeNumber(input.revision) || !input.text.trim() || input.text.length > PAGE_TEXT_MAX || !reason || reason.length > PAGE_CORRECTION_REASON_MAX) {
+    return "invalid";
+  }
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<{ result: string }>(`select public.correct_record_page_text($1, $2, $3, $4) as result`, [input.pageId, input.revision, input.text, reason]),
+  );
+  return READING_RESULT[r.rows[0]?.result ?? ""] ?? "not_allowed";
+}
+
+export interface PageComparison {
+  pageNo: number;
+  revision: number;
+  start: number;
+  end: number;
+  outcome: PageComparisonOutcome;
+  byName: string;
+  /** ISO time. */
+  at: string;
+}
+
+type RawComparison = Omit<PageComparison, "at"> & { at: Date | string };
+
+/** The comparisons made of a record's pages in their current reading, newest first. Empty when the member can't read it. */
+export async function listPageComparisons(db: SpectorDb, m: Actor, fileId: string): Promise<PageComparison[]> {
+  if (!isUuid(fileId)) return [];
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<RawComparison>(
+      `select p.page_no as "pageNo", c.revision, c.span_start as start, c.span_end as "end", c.outcome,
+              coalesce(pr.display_name, '') as "byName", c.compared_at as at
+       from public.evidence_page_comparisons c
+       join public.evidence_pages p on p.id = c.page_id and p.text_revision = c.revision
+       left join public.profiles pr on pr.id = c.compared_by
+       where p.file_id = $1 and c.workspace_id = $2
+       order by c.compared_at desc, c.id`,
+      [fileId, m.firmId],
+    ),
+  );
+  return r.rows.map((c) => ({ ...c, at: iso(c.at) }));
+}
+
+export interface PageCorrection {
+  pageNo: number;
+  /** The reading that was replaced. */
+  revision: number;
+  reason: string;
+  byName: string;
+  at: string;
+}
+
+/** The corrections made to a record's pages, newest first: who replaced which reading, and why. */
+export async function listPageCorrections(db: SpectorDb, m: Actor, fileId: string): Promise<PageCorrection[]> {
+  if (!isUuid(fileId)) return [];
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<Omit<PageCorrection, "at"> & { at: Date | string }>(
+      `select p.page_no as "pageNo", t.revision, t.replaced_reason as reason, coalesce(pr.display_name, '') as "byName", t.replaced_at as at
+       from public.evidence_page_texts t
+       join public.evidence_pages p on p.id = t.page_id
+       left join public.profiles pr on pr.id = t.replaced_by
+       where p.file_id = $1 and t.workspace_id = $2
+       order by t.replaced_at desc, t.revision desc`,
+      [fileId, m.firmId],
+    ),
+  );
+  return r.rows.map((c) => ({ ...c, at: iso(c.at) }));
+}
+
+/** A page as it reads now, for the quotes that stand on it: its reading, and what people found against its image. */
+export interface PageReadingNow {
+  fileId: string;
+  pageNo: number;
+  quality: PageQuality;
+  revision: number;
+  /** Comparisons of the current reading, newest first. */
+  comparisons: { start: number; end: number; outcome: PageComparisonOutcome }[];
+}
+
+/** The most pages one lookup reads. */
+export const PAGE_READINGS_MAX = 200;
+
+/**
+ * How the pages some quotes stand on read now, keyed `fileId:pageNo`. Only pages the member can read on records
+ * that aren't removed are returned: a walled, removed or missing page is simply absent, the same for each.
+ */
+export async function pageReadings(
+  db: SpectorDb,
+  m: Actor,
+  pages: readonly { fileId: string; pageNo: number }[],
+): Promise<Map<string, PageReadingNow>> {
+  const wanted = [...new Map(pages.filter((p) => isUuid(p.fileId) && Number.isInteger(p.pageNo) && p.pageNo > 0).map((p) => [`${p.fileId}:${p.pageNo}`, p])).values()].slice(0, PAGE_READINGS_MAX);
+  const out = new Map<string, PageReadingNow>();
+  if (wanted.length === 0) return out;
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<{ fileId: string; pageNo: number; quality: PageQuality; revision: number; start: number | null; end: number | null; outcome: PageComparisonOutcome | null }>(
+      `select p.file_id::text as "fileId", p.page_no as "pageNo", p.quality, p.text_revision as revision,
+              c.span_start as start, c.span_end as "end", c.outcome
+       from unnest($1::uuid[], $2::int[]) as w(file_id, page_no)
+       join public.evidence_pages p on p.file_id = w.file_id and p.page_no = w.page_no
+       join public.evidence_files f on f.id = p.file_id and f.removed_at is null
+       left join public.evidence_page_comparisons c on c.page_id = p.id and c.revision = p.text_revision
+       where p.workspace_id = $3
+       order by c.compared_at desc nulls last, c.id`,
+      [wanted.map((p) => p.fileId), wanted.map((p) => p.pageNo), m.firmId],
+    ),
+  );
+  for (const row of r.rows) {
+    const key = `${row.fileId}:${row.pageNo}`;
+    const page = out.get(key) ?? { fileId: row.fileId, pageNo: row.pageNo, quality: row.quality, revision: row.revision, comparisons: [] };
+    if (row.outcome !== null && row.start !== null && row.end !== null) page.comparisons.push({ start: row.start, end: row.end, outcome: row.outcome });
+    out.set(key, page);
+  }
+  return out;
 }
