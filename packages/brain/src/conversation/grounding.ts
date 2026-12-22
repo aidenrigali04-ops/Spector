@@ -19,7 +19,8 @@ export const MIN_QUOTE_WORDS = 4;
  * - the help source on anything but a question about Spector (`opts.intent` other than "app_question");
  * - a case with no citation;
  * - a record quote shorter than MIN_QUOTE_WORDS words, or not in the ledger passage of the record excerpt it names.
- *   One that is found gets its span (file, page, offsets in the page's text) from code, whatever span the model wrote.
+ *   One that is found gets its span (file, page, offsets in the page's text) from code, whatever span the model wrote,
+ *   with how the page was read and which reading of it the offsets are in (D, Slice 3).
  * Cases with a citation pass unchanged: the checks (C2) decide what they are.
  * `unchecked` counts the document quotes dropped while a document's text isn't held (a stored one after a
  * reload): those may be true but can't be checked, which the answer then says.
@@ -55,7 +56,14 @@ export function enforceGrounding(
     if (!r || wordsIn(s.quote) < MIN_QUOTE_WORDS) return null;
     const found = quoteSpan(r.passage, s.quote);
     if (!found) return null;
-    return { kind: "record", recordRef: s.recordRef, quote: found.text, span: { ...found.span, fileName: r.excerpt.fileName } };
+    // How the page was read and which reading the offsets are in come from the excerpt, never from the model.
+    const { excerpt } = r;
+    return {
+      kind: "record",
+      recordRef: s.recordRef,
+      quote: found.text,
+      span: { ...found.span, fileName: excerpt.fileName, quality: excerpt.quality, ...(excerpt.revision ? { revision: excerpt.revision } : {}) },
+    };
   };
 
   const grounded = (s: Exclude<SourceRef, { kind: "record" }>): boolean => {
