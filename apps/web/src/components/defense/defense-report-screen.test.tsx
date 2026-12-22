@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { addFact, addMessage, createConversation, deleteFact, listFacts, openLocalDb, recordWork, SEED, seedLocalFirm, setConversationShares, settleAnswer, updateFact, type LocalDb } from "@spector/db";
+import { addFact, addMessage, createConversation, correctFact, listFacts, setFactRetired, openLocalDb, recordWork, SEED, seedLocalFirm, setConversationShares, settleAnswer, type LocalDb } from "@spector/db";
 import { renderToString } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -112,7 +112,7 @@ describe("the Defense Report page", () => {
   it("shows Needs review, the historical sentence and never the new date once the fact behind an answer is corrected", async () => {
     member = SAM;
     const matter = SEED.matters.ridgewayAcquisition;
-    expect(await addFact(db, SAM, matter, { kind: "key_date", label: "First visit", value: "March 12" })).toBe("ok");
+    expect(await addFact(db, SAM, matter, { kind: "key_date", label: "First visit", value: "March 12", classification: "client_reported" })).toBe("ok");
     const fact = (await listFacts(db, SAM, matter)).find((f) => f.label === "First visit")!;
     const { id: chat } = (await createConversation(db, SAM, { matterId: matter })) as { id: string };
     await addMessage(db, SAM, chat, "user", { text: "When was the first visit?", slash: null, mode: "quick", document: null });
@@ -122,7 +122,7 @@ describe("the Defense Report page", () => {
       sources: [],
       answer: {
         bottomLine: "The first visit was on March 12.",
-        why: [{ point: "The fact sheet records the first visit on March 12.", source: { kind: "fact", factId: fact.id } }],
+        why: [{ point: "The fact sheet records the first visit on March 12.", source: { kind: "fact", factId: fact.id, versionId: fact.versionId } }],
         missing: [],
         nextStep: "",
         notInRecord: false,
@@ -130,21 +130,26 @@ describe("the Defense Report page", () => {
     });
     const statuses = (html: string) => [...html.matchAll(/>(Verified|Needs review|Unverified|Fails)</g)].map((m) => m[1]);
 
-    // Before the correction: the fact is unchanged since the question, so it stands.
+    // Before the correction: the answer read the fact's newest version, which is only what the client said.
     const before = await render(chat, reply);
-    expect(before).toContain("Approved by Sam Reyes");
-    expect(statuses(before)).toEqual(["Verified", "Verified"]);
+    expect(before).toContain("Added by Sam Reyes");
+    expect(before).toContain("Client-reported");
+    expect(statuses(before)).toEqual(["Unverified", "Unverified"]);
 
-    expect(await updateFact(db, SAM, fact.id, { kind: "key_date", label: "First visit", value: "March 5" })).toBe("ok");
+    expect(await correctFact(db, SAM, fact.id, { expectedVersion: fact.versionId, kind: "key_date", label: "First visit", value: "March 5", reason: "The ER note says March 5" })).toBe("saved");
+    // The old report still shows what the answer read and who recorded it, never the new value.
     const corrected = await render(chat, reply);
     expect(corrected).toContain("The fact sheet records the first visit on March 12.");
+    expect(corrected).toContain("as this answer read it");
+    expect(corrected).toContain("Recorded by Sam Reyes");
     expect(corrected).not.toContain("March 5");
-    expect(corrected).not.toContain("Approved by");
     expect(statuses(corrected)).toEqual(["Needs review", "Needs review"]);
 
-    expect(await deleteFact(db, SAM, fact.id)).toBe("ok");
-    const deleted = await render(chat, reply);
-    expect(deleted).toContain("no longer on the matter&#x27;s fact sheet");
-    expect(statuses(deleted)).toEqual(["Unverified", "Unverified"]);
+    const now = (await listFacts(db, SAM, matter)).find((f) => f.id === fact.id)!;
+    expect(await setFactRetired(db, SAM, fact.id, { expectedVersion: now.versionId, retired: true, reason: "Duplicate" })).toBe("saved");
+    const retired = await render(chat, reply);
+    expect(retired).toContain("retired from the matter&#x27;s fact sheet");
+    expect(retired).toContain("Recorded by Sam Reyes");
+    expect(statuses(retired)).toEqual(["Needs review", "Needs review"]);
   });
 });

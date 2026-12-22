@@ -1,5 +1,6 @@
 import type { ActivityRow, MatterAccess } from "@spector/db";
 import { ACCESS_WORDS } from "@/components/firm/access-label";
+import { FACT_LABEL_WORDS, type FactLabel } from "@/lib/fact-sheet-copy";
 
 function accessWord(value: unknown): string | null {
   return typeof value === "string" && value in ACCESS_WORDS ? ACCESS_WORDS[value as MatterAccess] : null;
@@ -49,6 +50,20 @@ export function activityLine(a: ActivityRow): string {
     case "matter_fact_removed": {
       const label = text(d.label);
       return label ? `${actor} removed “${label}” from the fact sheet` : `${actor} removed a fact from the fact sheet`;
+    }
+    case "fact.classified": {
+      const label = text(d.label);
+      const as = FACT_LABEL_WORDS[text(d.classification) as FactLabel];
+      const what = label ? `“${label}”` : "a fact";
+      return as ? `${actor} marked ${what} ${as} on the fact sheet` : `${actor} changed the basis of ${what} on the fact sheet`;
+    }
+    case "fact.retired": {
+      const label = text(d.label);
+      return label ? `${actor} retired “${label}” from the fact sheet` : `${actor} retired a fact from the fact sheet`;
+    }
+    case "fact.restored": {
+      const label = text(d.label);
+      return label ? `${actor} restored “${label}” to the fact sheet` : `${actor} restored a fact to the fact sheet`;
     }
     default:
       return `${actor} made a change`;

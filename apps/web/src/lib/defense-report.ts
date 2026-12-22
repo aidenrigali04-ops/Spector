@@ -12,7 +12,9 @@ import {
   type CheckResult,
   type CitationView,
   decideEvidence,
-  factVersion,
+  FACT_LABEL_WORDS,
+  factStanding,
+  type FactLabel,
   pageKey,
   readingNow,
   type PageNow,
@@ -75,6 +77,24 @@ export interface DefenseFact {
   createdAt: string;
   /** ISO time of its last change; null when never changed. */
   updatedAt: string | null;
+  /** Its newest version. */
+  versionId: string;
+  classification: FactLabel;
+  retired: boolean;
+  /** Every version it has had, oldest first: what an answer that names its version is shown from. */
+  versions: readonly DefenseFactVersion[];
+}
+
+export interface DefenseFactVersion {
+  id: string;
+  label: string;
+  value: string;
+  classification: FactLabel;
+  cause: string;
+  /** Who made it; null for a fact from before history was kept. */
+  byName: string | null;
+  /** ISO time. */
+  at: string;
 }
 
 /**
@@ -197,12 +217,25 @@ const CASE_WORDS: Partial<Record<SupportReason, string>> = {
 };
 
 const FACT_WORDS: Partial<Record<SupportReason, string>> = {
-  fact_current: "On the matter's fact sheet, approved by a member, unchanged since this answer.",
+  fact_current: "On the matter's fact sheet as a verified fact, unchanged since this answer.",
+  fact_client_reported: "On the matter's fact sheet as what the client reported. Nobody has checked it against a source.",
+  fact_interpretation: "On the matter's fact sheet as an attorney's interpretation, not a sourced fact.",
+  fact_unresolved: "On the matter's fact sheet, but nobody has decided whether it is verified, client-reported or an interpretation.",
+  fact_retired: "This fact was retired from the matter's fact sheet after this answer. Check why before relying on it.",
   source_changed: "This fact has changed since this answer, so its current value and approval aren't shown. Check the fact sheet before relying on it.",
   version_unproven: "Nothing shows which version of this fact the answer used, so its current value and approval aren't shown.",
   source_missing: "The fact is no longer on the matter's fact sheet.",
   source_unread: "Spector couldn't read the matter's fact sheet to check this fact.",
 };
+
+/** For an answer that names the version it read: that version is shown, so the words say so. */
+const PINNED_FACT_WORDS: Partial<Record<SupportReason, string>> = {
+  ...FACT_WORDS,
+  source_changed: "This fact was changed after this answer. The value shown is the one the answer read; check the fact sheet for the current one.",
+  fact_retired: "This fact was retired from the matter's fact sheet after this answer. The value shown is the one the answer read.",
+};
+
+const day = (iso: string) => iso.slice(0, 10);
 
 const words = (table: Partial<Record<SupportReason, string>>) => (r: SupportReason) => table[r] ?? "It couldn't be checked.";
 
@@ -277,17 +310,33 @@ function sourceRow(
     }
     case "fact": {
       const fact = facts?.get(source.factId);
-      const version: FactVersion = facts === null ? "unread" : factVersion(fact, askedAt);
-      const row = decided({ kind: "fact", version }, words(FACT_WORDS));
-      // Only the version the answer stood on is shown: never a newer value or approval beside the old sentence.
-      if (version !== "current" || !fact) {
-        return { source: fact ? { label: "The matter's fact sheet", quote: null, href: null } : null, approval: null, ...row };
+      const version: FactVersion =
+        facts === null
+          ? "unread"
+          : factStanding(source, fact ? { ...fact, versionIds: fact.versions.map((v) => v.id) } : null, askedAt);
+      // The version the answer named, when the fact still has it: an old answer keeps the value it read and who recorded it.
+      const read = source.versionId === undefined ? undefined : fact?.versions.find((v) => v.id === source.versionId);
+      const label: FactLabel = (version === "current" ? fact?.classification : read?.classification) ?? "unresolved";
+      const row = decided({ kind: "fact", version, label }, words(read ? PINNED_FACT_WORDS : FACT_WORDS));
+      if (version === "current" && fact) {
+        const verified = fact.classification === "verified" ? fact.versions.findLast((v) => v.cause === "classified" && v.classification === "verified") : undefined;
+        return {
+          source: { label: `Fact sheet: ${fact.label} (${FACT_LABEL_WORDS[fact.classification]})`, quote: fact.value, href: null },
+          approval: verified
+            ? `Marked verified by ${verified.byName || "a member"} on ${day(verified.at)}`
+            : `Added by ${fact.approvedByName || "a member"} on ${day(fact.createdAt)}`,
+          ...row,
+        };
       }
-      return {
-        source: { label: `Fact sheet: ${fact.label}`, quote: fact.value, href: null },
-        approval: `Approved by ${fact.approvedByName || "a member"} on ${fact.createdAt.slice(0, 10)}`,
-        ...row,
-      };
+      // Never a newer value or approval beside the old sentence: the version the answer read, or nothing.
+      if (read && (version === "changed" || version === "retired")) {
+        return {
+          source: { label: `Fact sheet: ${read.label} (${FACT_LABEL_WORDS[read.classification]}), as this answer read it`, quote: read.value, href: null },
+          approval: read.byName === null ? "Recorded before fact history was kept" : `Recorded by ${read.byName || "a member"} on ${day(read.at)}`,
+          ...row,
+        };
+      }
+      return { source: fact ? { label: "The matter's fact sheet", quote: null, href: null } : null, approval: null, ...row };
     }
     case "check":
       return { source: { label: "A filed check", quote: null, href: null }, approval: null, ...UNCHECKED("Its own report shows that check's results.") };

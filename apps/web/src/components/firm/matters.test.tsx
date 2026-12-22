@@ -221,7 +221,7 @@ describe("Matter page, facts and filed checks (C5, F6 screens)", () => {
     me = DANA;
     const html = renderToString(await MatterScreen({ id: matter }));
     expect(html).not.toContain("No facts yet.");
-    expect(html).toContain('aria-label="Delete Court"');
+    expect(html).toContain('aria-label="Retire Court"');
     expect(html).toContain("S.D.N.Y.");
     expect(html).not.toContain("No checks filed yet.");
     expect(html).toContain('href="/checks/run_filed_sam"');

@@ -47,7 +47,7 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ D1: a chat keeps the client or matter it was started from (#117). Its gaps are in OPEN-ITEMS under "Client chats (D1)": a client chat isn't shared, filed, recalled or offered in the @ picker yet, and reads no client context yet.
 - ✅ D2: an approval goes stale when its fact changes (#116)
 - ✅ D3: low-confidence scans can't reach Verified (#149). Its open items are in OPEN-ITEMS under "From D, Slice 3".
-- ⬜ D4: fact history
+- 🌿 D4: fact history (`chat/d4-fact-history`). Its open items are in OPEN-ITEMS under "From D, Slice 4".
 - 🌿 D5: every page accounted for. The branch is `review/d5-every-page`: a migration, the repository and a db test, unfinished.
 - ⬜ D6: open the exact passage
 - ⬜ D7: portable citations

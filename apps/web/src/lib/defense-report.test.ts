@@ -28,7 +28,7 @@ const input = (c: unknown, work: { purpose: string }[] = [{ purpose: "route" }, 
   matterName: "Rivera v. Acme",
   askedAt: "2026-12-13T10:00:00.000Z",
   content: c,
-  facts: [{ id: "fact-1", label: "Incident date", value: "2026-03-02", approvedByName: "Dana", createdAt: "2026-12-01T09:00:00.000Z", updatedAt: null }] as DefenseFact[] | null,
+  facts: [{ id: "fact-1", label: "Incident date", value: "2026-03-02", approvedByName: "Dana", createdAt: "2026-12-01T09:00:00.000Z", updatedAt: null, versionId: "v1", classification: "verified", retired: false, versions: [{ id: "v1", label: "Incident date", value: "2026-03-02", classification: "verified", cause: "classified", byName: "Dana", at: "2026-12-01T09:00:00.000Z" }] }] as DefenseFact[] | null,
   work,
   origin: "https://spector.example",
 });
@@ -42,7 +42,7 @@ describe("the Defense Report", () => {
       source: { label: "ER notes.pdf, p. 4", href: "https://spector.example/matters/m1/records/f1?p=4&s=10-52&r=1#passage" },
     });
     expect(by("The case allows it.").status).toBe("Verified");
-    expect(by("The date is agreed.")).toMatchObject({ status: "Verified", approval: "Approved by Dana on 2026-12-01" });
+    expect(by("The date is agreed.")).toMatchObject({ status: "Verified", approval: "Marked verified by Dana on 2026-12-01" });
     expect(by("No imaging report.")).toMatchObject({ status: "Unverified", source: null });
     // The bottom line is as strong as its weakest reason: a record quote whose support isn't checked.
     expect(by("The client was seen the same day.").status).toBe("Needs review");
@@ -123,6 +123,13 @@ describe("a fact changed after the answer was saved", () => {
     approvedByName: "Dana",
     createdAt: "2026-03-01T09:00:00.000Z",
     updatedAt: "2026-03-19T09:00:00.000Z",
+    versionId: "v2",
+    classification: "verified",
+    retired: false,
+    versions: [
+      { id: "v1", label: "First visit", value: "March 12", classification: "client_reported", cause: "created", byName: "Sam", at: "2026-03-01T09:00:00.000Z" },
+      { id: "v2", label: "First visit", value: "March 5", classification: "verified", cause: "classified", byName: "Dana", at: "2026-03-19T09:00:00.000Z" },
+    ],
   };
   const asked = { ...input(saved), askedAt: "2026-03-12T15:00:00.000Z" };
 
@@ -135,13 +142,13 @@ describe("a fact changed after the answer was saved", () => {
     expect(r.statements[0]).toMatchObject({ section: "Bottom line", status: "Needs review" });
     const text = defenseReportText(r);
     expect(text).not.toContain("March 5");
-    expect(text).not.toContain("Approved by");
-    expect(text).not.toContain("Verified");
+    expect(text).not.toContain("Marked verified by");
+    expect(text).not.toContain("Status: Verified");
   });
 
   it("keeps Verified for a fact unchanged since before the question", () => {
     const r = buildDefenseReport({ ...asked, facts: [{ ...corrected, value: "March 12", updatedAt: null }] })!;
-    expect(r.statements.find((s) => s.section === "Why")).toMatchObject({ status: "Verified", source: { quote: "March 12" }, approval: "Approved by Dana on 2026-03-01" });
+    expect(r.statements.find((s) => s.section === "Why")).toMatchObject({ status: "Verified", source: { quote: "March 12" }, approval: "Marked verified by Dana on 2026-03-19" });
   });
 
   it("shows Needs review for a reference no time proves, and tells a deleted fact from a fact sheet that couldn't be read", () => {
@@ -155,6 +162,56 @@ describe("a fact changed after the answer was saved", () => {
     expect(row).toMatchObject({ status: "Unverified", source: null, approval: null });
     expect(row.reason).toMatch(/couldn't read the matter's fact sheet/);
     expect(unread.notes.join(" ")).toMatch(/couldn't read the matter's fact sheet/);
+  });
+});
+
+describe("an answer that names the fact version it read (D, Slice 4)", () => {
+  const cite = (versionId: string) =>
+    content({
+      answer: { bottomLine: "The client was first seen on March 12.", why: [{ point: "The first visit was on March 12.", source: { kind: "fact", factId: "fact-1", versionId } }], missing: [], nextStep: "", notInRecord: false },
+      sources: [],
+    });
+  const v = (id: string, value: string, classification: DefenseFact["classification"], cause: string, byName: string | null, at: string) => ({ id, label: "First visit", value, classification, cause, byName, at });
+  const fact = (over: Partial<DefenseFact> = {}): DefenseFact => ({
+    id: "fact-1",
+    label: "First visit",
+    value: "March 5",
+    approvedByName: "Sam",
+    createdAt: "2026-03-01T09:00:00.000Z",
+    updatedAt: "2026-03-19T09:00:00.000Z",
+    versionId: "v2",
+    classification: "unresolved",
+    retired: false,
+    versions: [v("v1", "March 12", "client_reported", "created", "Sam", "2026-03-01T09:00:00.000Z"), v("v2", "March 5", "unresolved", "corrected", "Dana", "2026-03-19T09:00:00.000Z")],
+    ...over,
+  });
+  const why = (c: unknown, f: DefenseFact) => buildDefenseReport({ ...input(c), facts: [f] })!.statements.find((s) => s.section === "Why")!;
+
+  it("an old report still shows the value the answer read and who recorded it, never the new one", () => {
+    const row = why(cite("v1"), fact());
+    expect(row).toMatchObject({ status: "Needs review", approval: "Recorded by Sam on 2026-03-01", source: { quote: "March 12" } });
+    expect(row.source?.label).toBe("Fact sheet: First visit (Client-reported), as this answer read it");
+    expect(row.reason).toMatch(/changed after this answer/);
+    expect(JSON.stringify(row)).not.toContain("March 5");
+  });
+
+  it("the label of the version read decides: only a verified fact is Verified", () => {
+    expect(why(cite("v2"), fact())).toMatchObject({ status: "Needs review", approval: "Added by Sam on 2026-03-01" });
+    expect(why(cite("v2"), fact({ classification: "client_reported" }))).toMatchObject({ status: "Unverified" });
+    expect(why(cite("v2"), fact({ classification: "attorney_interpretation" }))).toMatchObject({ status: "Unverified" });
+    const verified = fact({ versionId: "v3", classification: "verified", versions: [...fact().versions, v("v3", "March 5", "verified", "classified", "Dana", "2026-03-20T09:00:00.000Z")] });
+    expect(why(cite("v3"), verified)).toMatchObject({ status: "Verified", approval: "Marked verified by Dana on 2026-03-20", source: { label: "Fact sheet: First visit (Verified fact)", quote: "March 5" } });
+    // The same answer, written before the lawyer verified it, doesn't inherit the later decision.
+    expect(why(cite("v2"), verified)).toMatchObject({ status: "Needs review", source: { quote: "March 5" } });
+  });
+
+  it("a retired fact is Needs review with the value read; a version the fact never had proves nothing; a baseline names nobody", () => {
+    const retired = why(cite("v2"), fact({ retired: true, versionId: "v3", versions: [...fact().versions, v("v3", "March 5", "unresolved", "retired", "Dana", "2026-03-21T09:00:00.000Z")] }));
+    expect(retired).toMatchObject({ status: "Needs review", source: { quote: "March 5" } });
+    expect(retired.reason).toMatch(/retired/);
+    expect(why(cite("v9"), fact())).toMatchObject({ status: "Needs review", approval: null, source: { quote: null } });
+    const baseline = why(cite("v1"), fact({ versions: [v("v1", "March 12", "unresolved", "baseline", null, "2026-03-01T09:00:00.000Z"), fact().versions[1]!] }));
+    expect(baseline.approval).toBe("Recorded before fact history was kept");
   });
 });
 

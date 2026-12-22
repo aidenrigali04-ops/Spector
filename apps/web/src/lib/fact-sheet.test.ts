@@ -75,11 +75,12 @@ const {
   addFactAction,
   addToClientContextAction,
   approveFactAction,
-  deleteFactAction,
-  updateFactAction,
+  classifyFactAction,
+  correctFactAction,
+  retireFactAction,
 } = await import("@/app/(paper)/(app)/matters/[id]/actions");
 const { readChatStream } = await import("./chat-stream-client");
-const { FACT_LABEL_REQUIRED, FACT_NOT_FOUND_COPY, SELECTION_TOO_LONG } =
+const { FACT_CONFLICT_COPY, FACT_LABEL_REQUIRED, FACT_NEEDS_SOURCE_COPY, FACT_NOT_FOUND_COPY, FACT_REASON_REQUIRED, SELECTION_TOO_LONG } =
   await import("./fact-sheet-copy");
 const { isGeneralAnswer } = await import("@spector/core");
 
@@ -183,7 +184,9 @@ describe("proposals in a matter chat", () => {
 });
 
 describe("the fact sheet's actions", () => {
-  it("add, edit and delete as the member, each with its field errors", async () => {
+  const change = (f: { id: string; versionId: string }) => ({ factId: f.id, matterId: dispute, expectedVersion: f.versionId, reason: "Checked the docket" });
+
+  it("add, correct, label and retire as the member, each with its field errors", async () => {
     member = sam;
     expect(
       await addFactAction(
@@ -202,25 +205,32 @@ describe("the fact sheet's actions", () => {
     ).toBeUndefined();
     const court = (await listFacts(db, sam, dispute)).find((f) => f.label === "Court")!;
     expect(
-      await updateFactAction(
-        undefined,
-        form({
-          factId: court.id,
-          matterId: dispute,
-          kind: "court",
-          label: "Court",
-          value: "E.D.N.Y.",
-        }),
-      ),
+      await correctFactAction(undefined, form({ ...change(court), kind: "court", label: "Court", value: "E.D.N.Y.", reason: "" })),
+    ).toEqual({ error: FACT_REASON_REQUIRED, field: "reason" });
+    expect(
+      await correctFactAction(undefined, form({ ...change(court), kind: "court", label: "Court", value: "E.D.N.Y." })),
     ).toBeUndefined();
+    // Someone still looking at the first version: nothing of theirs is saved.
+    expect(
+      await correctFactAction(undefined, form({ ...change(court), kind: "court", label: "Court", value: "D.N.J." })),
+    ).toEqual({ error: FACT_CONFLICT_COPY });
+    const edited = (await listFacts(db, sam, dispute)).find((f) => f.id === court.id)!;
+    // Typed in, with no source: it can be labelled, but never verified.
+    expect(await classifyFactAction(undefined, form({ ...change(edited), classification: "verified" }))).toEqual({ error: FACT_NEEDS_SOURCE_COPY });
+    expect(await classifyFactAction(undefined, form({ ...change(edited), classification: "client_reported" }))).toBeUndefined();
     expect((await listFacts(db, sam, dispute)).find((f) => f.id === court.id)).toMatchObject({
       value: "E.D.N.Y.",
       updatedByName: "Sam Reyes",
     });
-    expect(
-      await deleteFactAction(undefined, form({ factId: court.id, matterId: dispute })),
-    ).toBeUndefined();
+    const labelled = (await listFacts(db, sam, dispute)).find((f) => f.id === court.id)!;
+    expect(labelled.classification).toBe("client_reported");
+    expect(await retireFactAction(undefined, form({ ...change(labelled), retired: "true" }))).toBeUndefined();
     expect((await listFacts(db, sam, dispute)).some((f) => f.id === court.id)).toBe(false);
+    // Retired, never deleted: it is still there with its history, and can come back.
+    const retired = (await listFacts(db, sam, dispute, { retired: true })).find((f) => f.id === court.id)!;
+    expect(retired.retiredAt).not.toBeNull();
+    expect(await retireFactAction(undefined, form({ ...change(retired), retired: "false" }))).toBeUndefined();
+    expect((await listFacts(db, sam, dispute)).some((f) => f.id === court.id)).toBe(true);
   });
 
   it("Priya gets the same answer for a walled matter's facts as for missing ones", async () => {
@@ -248,17 +258,17 @@ describe("the fact sheet's actions", () => {
       error: FACT_NOT_FOUND_COPY,
     });
     const edit = (factId: string) =>
-      updateFactAction(
+      correctFactAction(
         undefined,
-        form({ factId, matterId: ridgeway, kind: "party", label: "Buyer", value: "Priya" }),
+        form({ factId, matterId: ridgeway, expectedVersion: buyer.versionId, reason: "Mine", kind: "party", label: "Buyer", value: "Priya" }),
       );
     expect(await edit(buyer.id)).toEqual(notFound);
     expect(await edit(MISSING)).toEqual(notFound);
     expect(
-      await deleteFactAction(undefined, form({ factId: buyer.id, matterId: ridgeway })),
+      await retireFactAction(undefined, form({ factId: buyer.id, matterId: ridgeway, expectedVersion: buyer.versionId, reason: "Mine", retired: "true" })),
     ).toEqual(notFound);
     expect(
-      await deleteFactAction(undefined, form({ factId: MISSING, matterId: ridgeway })),
+      await retireFactAction(undefined, form({ factId: MISSING, matterId: ridgeway, expectedVersion: buyer.versionId, reason: "Mine", retired: "true" })),
     ).toEqual(notFound);
     expect(await listFacts(db, dana, ridgeway)).toMatchObject([
       { id: buyer.id, value: "Ridgeway Holdings LLC" },
