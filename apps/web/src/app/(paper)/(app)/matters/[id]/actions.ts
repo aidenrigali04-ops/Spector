@@ -3,7 +3,10 @@
 import { FactKind, FactProposal } from "@spector/core";
 import {
   addFact,
-  deleteFact,
+  classifyFact,
+  correctFact,
+  FACT_CLASSIFICATIONS,
+  FACT_REASON_MAX,
   FACT_LABEL_MAX,
   FACT_SOURCE_KINDS,
   FACT_SOURCE_REF_MAX,
@@ -11,9 +14,10 @@ import {
   FACT_VALUE_MAX,
   getConversation,
   isUuid,
+  setFactRetired,
   type SpectorDb,
-  updateFact,
   type FactChange,
+  type FactVersionResult,
 } from "@spector/db";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -22,7 +26,13 @@ import {
   FACT_FAILED_COPY,
   FACT_LABEL_REQUIRED,
   FACT_LABEL_TOO_LONG,
+  FACT_CONFLICT_COPY,
+  FACT_NEEDS_ATTORNEY_COPY,
+  FACT_NEEDS_SOURCE_COPY,
   FACT_NOT_FOUND_COPY,
+  FACT_REASON_REQUIRED,
+  FACT_REASON_TOO_LONG,
+  FACT_UNCHANGED_COPY,
   FACT_VALUE_REQUIRED,
   FACT_VALUE_TOO_LONG,
   fromLabel,
@@ -52,6 +62,9 @@ const Value = z
   .min(1, FACT_VALUE_REQUIRED)
   .max(FACT_VALUE_MAX, FACT_VALUE_TOO_LONG);
 const Fields = z.object({ kind: FactKind, label: Label, value: Value });
+const Reason = z.string().trim().min(1, FACT_REASON_REQUIRED).max(FACT_REASON_MAX, FACT_REASON_TOO_LONG);
+/** A change to a fact names the fact, the page to refresh, the version the member was looking at, and why. */
+const Change = z.object({ factId: Id, matterId: Id, expectedVersion: Id, reason: Reason });
 
 const field = (data: FormData, name: string) => {
   const v = data.get(name);
@@ -62,7 +75,7 @@ const field = (data: FormData, name: string) => {
 function fieldError(err: z.ZodError): FormState {
   const issue = err.issues[0];
   const at = issue?.path[0];
-  if (issue && (at === "label" || at === "value")) return { error: issue.message, field: at };
+  if (issue && (at === "label" || at === "value" || at === "reason")) return { error: issue.message, field: at };
   return { error: FACT_NOT_FOUND_COPY };
 }
 
@@ -77,11 +90,15 @@ async function change(matterId: string, run: () => Promise<FactChange>): Promise
   return undefined;
 }
 
-/** "Add a fact": fields `matterId`, `kind`, `label`, `value`. The member is its approver. */
+/** What a new fact may be labelled: never verified, which is a later decision with a source. */
+const ADD_LABELS = ["client_reported", "attorney_interpretation", "unresolved"] as const;
+
+/** "Add a fact": fields `matterId`, `kind`, `label`, `value`, `classification` (unresolved when left out). */
 export async function addFactAction(_prev: FormState, data: FormData): Promise<FormState> {
   const { db, member } = await firmContext();
-  const parsed = Fields.extend({ matterId: Id }).safeParse({
+  const parsed = Fields.extend({ matterId: Id, classification: z.enum(ADD_LABELS).catch("unresolved") }).safeParse({
     matterId: field(data, "matterId"),
+    classification: field(data, "classification"),
     kind: field(data, "kind"),
     label: field(data, "label"),
     value: field(data, "value"),
@@ -91,29 +108,71 @@ export async function addFactAction(_prev: FormState, data: FormData): Promise<F
   return change(matterId, () => addFact(db, member, matterId, input));
 }
 
-/** "Edit": fields `factId`, `matterId` (the page to refresh), `kind`, `label`, `value`. */
-export async function updateFactAction(_prev: FormState, data: FormData): Promise<FormState> {
+/** What a refused change says. A conflict saved nothing: the page is refreshed so the member sees the newer version. */
+const REFUSED: Partial<Record<FactVersionResult, string>> = {
+  conflict: FACT_CONFLICT_COPY,
+  // The fields were checked before the database was asked, so what it refuses here is a change that changes nothing.
+  invalid: FACT_UNCHANGED_COPY,
+  needs_attorney: FACT_NEEDS_ATTORNEY_COPY,
+  needs_source: FACT_NEEDS_SOURCE_COPY,
+};
+
+async function changeVersion(matterId: string, run: () => Promise<FactVersionResult>): Promise<FormState> {
+  let result: FactVersionResult;
+  try {
+    result = await run();
+  } catch (err) {
+    console.error("Changing a fact failed", errorSummary(err));
+    return { error: FACT_FAILED_COPY };
+  }
+  if (result === "saved" || result === "conflict") revalidatePath(`/matters/${matterId}`, "layout");
+  if (result === "saved") return undefined;
+  return { error: REFUSED[result] ?? FACT_NOT_FOUND_COPY };
+}
+
+const changeFields = (data: FormData) => ({
+  factId: field(data, "factId"),
+  matterId: field(data, "matterId"),
+  expectedVersion: field(data, "expectedVersion"),
+  reason: field(data, "reason"),
+});
+
+/** "Edit": the change's fields with `kind`, `label`, `value`. Saved as a new version; the old one is kept. */
+export async function correctFactAction(_prev: FormState, data: FormData): Promise<FormState> {
   const { db, member } = await firmContext();
-  const parsed = Fields.extend({ factId: Id, matterId: Id }).safeParse({
-    factId: field(data, "factId"),
-    matterId: field(data, "matterId"),
+  const parsed = Change.extend(Fields.shape).safeParse({
+    ...changeFields(data),
     kind: field(data, "kind"),
     label: field(data, "label"),
     value: field(data, "value"),
   });
   if (!parsed.success) return fieldError(parsed.error);
   const { factId, matterId, ...input } = parsed.data;
-  return change(matterId, () => updateFact(db, member, factId, input));
+  return changeVersion(matterId, () => correctFact(db, member, factId, input));
 }
 
-/** "Delete": fields `factId`, `matterId` (the page to refresh). */
-export async function deleteFactAction(_prev: FormState, data: FormData): Promise<FormState> {
+/** "Change label": the change's fields with `classification`. Verified needs an attorney and a source; the database decides. */
+export async function classifyFactAction(_prev: FormState, data: FormData): Promise<FormState> {
   const { db, member } = await firmContext();
-  const parsed = z
-    .object({ factId: Id, matterId: Id })
-    .safeParse({ factId: field(data, "factId"), matterId: field(data, "matterId") });
-  if (!parsed.success) return { error: FACT_NOT_FOUND_COPY };
-  return change(parsed.data.matterId, () => deleteFact(db, member, parsed.data.factId));
+  const parsed = Change.extend({ classification: z.enum(FACT_CLASSIFICATIONS) }).safeParse({
+    ...changeFields(data),
+    classification: field(data, "classification"),
+  });
+  if (!parsed.success) return fieldError(parsed.error);
+  const { factId, matterId, ...input } = parsed.data;
+  return changeVersion(matterId, () => classifyFact(db, member, factId, input));
+}
+
+/** "Retire" and "Restore": the change's fields with `retired` ("true" or "false"). A fact is never deleted. */
+export async function retireFactAction(_prev: FormState, data: FormData): Promise<FormState> {
+  const { db, member } = await firmContext();
+  const parsed = Change.extend({ retired: z.enum(["true", "false"]) }).safeParse({
+    ...changeFields(data),
+    retired: field(data, "retired"),
+  });
+  if (!parsed.success) return fieldError(parsed.error);
+  const { factId, matterId, retired, ...input } = parsed.data;
+  return changeVersion(matterId, () => setFactRetired(db, member, factId, { ...input, retired: retired === "true" }));
 }
 
 /**

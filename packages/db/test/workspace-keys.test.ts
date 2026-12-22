@@ -45,7 +45,8 @@ describe("workspace foreign keys", () => {
   it.each([
     [
       "matter_facts",
-      "insert into public.matter_facts (matter_id, workspace_id, kind, label, value, approved_by) values ($1, $2, 'other', 'Orphan', 'x', $3)",
+      // With its triggers off a fact gets no first version, so it names one here; that key is checked at commit, after the firm's.
+      "insert into public.matter_facts (matter_id, workspace_id, kind, label, value, approved_by, current_version_id) values ($1, $2, 'other', 'Orphan', 'x', $3, gen_random_uuid())",
     ],
     ["matter_team", "insert into public.matter_team (matter_id, workspace_id, user_id, role, added_by) values ($1, $2, $3, 'member', $3)"],
   ])("an orphan %s row is refused", async (table, sql) => {

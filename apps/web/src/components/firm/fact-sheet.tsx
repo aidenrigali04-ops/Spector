@@ -3,24 +3,36 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
   addFactAction,
-  deleteFactAction,
-  updateFactAction,
+  classifyFactAction,
+  correctFactAction,
+  retireFactAction,
 } from "@/app/(paper)/(app)/matters/[id]/actions";
 import { Button, fieldClass, Input, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import {
   ADD_FACT_COPY,
-  DELETE_FACT_COPY,
-  deleteFactLabel,
+  CHANGE_LABEL_COPY,
   EDIT_FACT_COPY,
+  FACT_CAUSE_WORDS,
   FACT_FAILED_COPY,
   FACT_FIELD_LABELS,
+  FACT_HISTORY_COPY,
+  FACT_LABEL_FIELD,
+  FACT_LABEL_HELP,
+  FACT_LABEL_WORDS,
+  FACT_LABELS,
+  FACT_REASON_FIELD,
+  RESTORE_FACT_COPY,
+  RETIRE_FACT_COPY,
+  RETIRED_FACTS_HEADING,
+  RETIRED_FACTS_NOTE,
   FACT_KIND_LABELS,
   FACT_KINDS,
   FACT_SHEET_EMPTY_COPY,
   FACT_SHEET_HEADING,
   PROPOSAL_ADDED_COPY,
   type FactKind,
+  type FactLabel,
 } from "@/lib/fact-sheet-copy";
 import { ROW, ROW_ITEM, RowCard, SectionHeading } from "./firm-body";
 import { FieldError, LABEL, type FormState } from "./form-bits";
@@ -34,6 +46,25 @@ export interface FactSheetRow {
   value: string;
   /** The document text Spector quoted when someone approved its proposal; not checked against the document since. */
   sourceQuote: string | null;
+  /** Its newest version: every change names it, so two people can't overwrite each other. */
+  versionId: string;
+  classification: FactLabel;
+  /** Every version, oldest first. */
+  history: readonly FactHistoryRow[];
+}
+
+/** One version of a fact, as the history shows it. */
+export interface FactHistoryRow {
+  id: string;
+  cause: keyof typeof FACT_CAUSE_WORDS;
+  /** Who made it; null for a fact from before history was kept. */
+  byName: string | null;
+  /** The day, already in the firm's time zone. */
+  when: string;
+  reason: string | null;
+  label: string;
+  value: string;
+  classification: FactLabel;
 }
 
 /** Where a proposal's quote is shown: it was quoted when the fact was approved, not verified document text. */
@@ -41,7 +72,9 @@ export const QUOTED_WHEN_APPROVED = "Quoted when approved";
 
 /** What the fact sheet's live region says after a change; "Added to the fact sheet" is shared with chat. */
 export const FACT_CHANGED_COPY = "Changed on the fact sheet";
-export const FACT_REMOVED_COPY = "Removed from the fact sheet";
+export const FACT_RETIRED_COPY = "Retired from the fact sheet";
+export const FACT_RESTORED_COPY = "Restored to the fact sheet";
+export const FACT_LABELLED_COPY = "Basis changed on the fact sheet";
 
 type Action = (prev: FormState, data: FormData) => Promise<FormState>;
 
@@ -114,7 +147,117 @@ function FactFields({
   );
 }
 
-/** One fact: its label, value and type, with Edit and Delete; Edit turns the row into its form. */
+/** The hidden fields every change carries, and its reason. */
+function ChangeFields({
+  matterId,
+  fact,
+  state,
+  idPrefix,
+}: {
+  matterId: string;
+  fact: FactSheetRow;
+  state: FormState;
+  idPrefix: string;
+}) {
+  // The version the form was opened on, not the newest: after a conflict the page shows someone else's version, and
+  // saving again must conflict again until the member has closed the form and seen it.
+  const [opened] = useState(fact.versionId);
+  const error = state?.field === "reason" ? state.error : undefined;
+  return (
+    <div className="flex flex-col gap-2">
+      <input type="hidden" name="factId" value={fact.id} />
+      <input type="hidden" name="matterId" value={matterId} />
+      <input type="hidden" name="expectedVersion" value={opened} />
+      <label htmlFor={`${idPrefix}-reason`} className={LABEL}>
+        {FACT_REASON_FIELD}
+      </label>
+      <Input
+        id={`${idPrefix}-reason`}
+        name="reason"
+        maxLength={300}
+        autoComplete="off"
+        invalid={Boolean(error)}
+        aria-describedby={error ? `${idPrefix}-reason-error` : undefined}
+      />
+      {error ? <FieldError id={`${idPrefix}-reason-error`}>{error}</FieldError> : null}
+    </div>
+  );
+}
+
+/** The label picker, with what each label means. */
+function LabelPicker({
+  id,
+  labels,
+  defaultValue,
+}: {
+  id: string;
+  labels: readonly FactLabel[];
+  defaultValue: FactLabel;
+}) {
+  const [value, setValue] = useState<FactLabel>(defaultValue);
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className={LABEL}>
+        {FACT_LABEL_FIELD}
+      </label>
+      <select
+        id={id}
+        name="classification"
+        value={value}
+        onChange={(e) => setValue(e.target.value as FactLabel)}
+        aria-describedby={`${id}-help`}
+        className={cn(fieldClass, "h-11 px-3 sm:max-w-xs")}
+      >
+        {labels.map((l) => (
+          <option key={l} value={l}>
+            {FACT_LABEL_WORDS[l]}
+          </option>
+        ))}
+      </select>
+      <p id={`${id}-help`} className="text-xs text-muted">
+        {FACT_LABEL_HELP[value]}
+      </p>
+    </div>
+  );
+}
+
+/** A fact's versions, newest first: who changed what, when and why. */
+function FactHistory({ fact }: { fact: FactSheetRow }) {
+  return (
+    <details className="text-xs text-muted">
+      <summary className="cursor-pointer">
+        {FACT_HISTORY_COPY} ({fact.history.length})
+      </summary>
+      <ol className="mt-2 flex flex-col gap-2">
+        {fact.history.toReversed().map((v, i, all) => {
+          const before = all[i + 1];
+          const moved = before !== undefined && (before.value !== v.value || before.label !== v.label);
+          return (
+            <li key={v.id} className="flex flex-col gap-0.5 break-words">
+              <span>
+                {FACT_CAUSE_WORDS[v.cause]}
+                {v.byName === null ? "" : ` by ${v.byName || "a member"}`} on {v.when}
+                {v.cause === "classified" || v.cause === "created"
+                  ? ` as ${FACT_LABEL_WORDS[v.classification]}`
+                  : ""}
+              </span>
+              {moved || before === undefined ? (
+                <span>
+                  {v.label}: {v.value}
+                </span>
+              ) : null}
+              {v.reason ? <span>Reason: {v.reason}</span> : null}
+            </li>
+          );
+        })}
+      </ol>
+    </details>
+  );
+}
+
+type Mode = "edit" | "label" | "retire" | null;
+
+/** One fact: its label, value, type and what kind of statement it is, with its changes and its history. */
 function FactItem({
   matterId,
   fact,
@@ -126,54 +269,64 @@ function FactItem({
   announce: (text: string) => void;
   onRemoved: (id: string) => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<Mode>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const idPrefix = `fact-${useId()}`;
   const close = () => {
-    setEditing(false);
+    setMode(null);
     requestAnimationFrame(() => editButton.current?.focus());
   };
-  const edit = useFactForm(updateFactAction, () => {
+  const edit = useFactForm(correctFactAction, () => {
     close();
     announce(FACT_CHANGED_COPY);
   });
-  const remove = useFactForm(deleteFactAction, () => {
-    announce(FACT_REMOVED_COPY);
+  const label = useFactForm(classifyFactAction, () => {
+    close();
+    announce(FACT_LABELLED_COPY);
+  });
+  const retire = useFactForm(retireFactAction, () => {
+    announce(FACT_RETIRED_COPY);
     onRemoved(fact.id);
   });
-  const otherError = edit.state && !edit.state.field ? edit.state.error : remove.state?.error;
+  const open = mode === "edit" ? edit : mode === "label" ? label : mode === "retire" ? retire : null;
+  const otherError = open?.state && !open.state.field ? open.state.error : undefined;
+  const buttons = (
+    <div className="flex flex-wrap gap-2">
+      <Button type="submit" variant="secondary" size="sm" disabled={open?.pending}>
+        {mode === "retire" ? RETIRE_FACT_COPY : "Save"}
+      </Button>
+      <Button type="button" variant="ghost" size="sm" disabled={open?.pending} onClick={close}>
+        Cancel
+      </Button>
+    </div>
+  );
 
   return (
     <li className={cn("flex flex-col gap-3", ROW_ITEM, ROW)}>
-      {editing ? (
+      {mode === "edit" ? (
         <form
           onSubmit={edit.onSubmit}
           className="flex flex-col gap-4"
           aria-label={`${EDIT_FACT_COPY} ${fact.label}`}
         >
-          <input type="hidden" name="factId" value={fact.id} />
-          <input type="hidden" name="matterId" value={matterId} />
           <FactFields fact={fact} state={edit.state} idPrefix={idPrefix} />
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="secondary" size="sm" disabled={edit.pending}>
-              Save
-            </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={edit.pending} onClick={close}>
-              Cancel
-            </Button>
-          </div>
+          <ChangeFields matterId={matterId} fact={fact} state={edit.state} idPrefix={idPrefix} />
+          {buttons}
         </form>
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div className="flex min-w-0 flex-col gap-1">
             <span className="text-sm font-medium break-words">{fact.label}</span>
             <span className="text-sm break-words">{fact.value}</span>
-            <span className="text-xs text-muted">{FACT_KIND_LABELS[fact.kind]}</span>
+            <span className="text-xs text-muted">
+              {FACT_KIND_LABELS[fact.kind]} · {FACT_LABEL_WORDS[fact.classification]}
+            </span>
             {fact.sourceQuote ? (
               <span className="text-xs break-words text-muted">
                 {QUOTED_WHEN_APPROVED}: “{fact.sourceQuote}”
               </span>
             ) : null}
+            <FactHistory fact={fact} />
           </div>
           <div className="flex shrink-0 flex-wrap gap-1 sm:-mr-2">
             <Button
@@ -182,26 +335,121 @@ function FactItem({
               variant="ghost"
               size="sm"
               aria-label={`${EDIT_FACT_COPY} ${fact.label}`}
-              onClick={() => setEditing(true)}
+              onClick={() => setMode("edit")}
             >
               {EDIT_FACT_COPY}
             </Button>
-            <form onSubmit={remove.onSubmit}>
-              <input type="hidden" name="factId" value={fact.id} />
-              <input type="hidden" name="matterId" value={matterId} />
-              <Button
-                type="submit"
-                variant="ghost"
-                size="sm"
-                disabled={remove.pending}
-                aria-label={deleteFactLabel(fact.label)}
-              >
-                {DELETE_FACT_COPY}
-              </Button>
-            </form>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`${CHANGE_LABEL_COPY}: ${fact.label}`}
+              onClick={() => setMode("label")}
+            >
+              {CHANGE_LABEL_COPY}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`${RETIRE_FACT_COPY} ${fact.label}`}
+              onClick={() => setMode("retire")}
+            >
+              {RETIRE_FACT_COPY}
+            </Button>
           </div>
         </div>
       )}
+      {mode === "label" ? (
+        <form
+          onSubmit={label.onSubmit}
+          className="flex flex-col gap-4"
+          aria-label={`${CHANGE_LABEL_COPY}: ${fact.label}`}
+        >
+          <LabelPicker
+            id={`${idPrefix}-classification`}
+            labels={FACT_LABELS}
+            defaultValue={fact.classification}
+          />
+          <ChangeFields matterId={matterId} fact={fact} state={label.state} idPrefix={idPrefix} />
+          {buttons}
+        </form>
+      ) : null}
+      {mode === "retire" ? (
+        <form
+          onSubmit={retire.onSubmit}
+          className="flex flex-col gap-4"
+          aria-label={`${RETIRE_FACT_COPY} ${fact.label}`}
+        >
+          <input type="hidden" name="retired" value="true" />
+          <ChangeFields matterId={matterId} fact={fact} state={retire.state} idPrefix={idPrefix} />
+          {buttons}
+        </form>
+      ) : null}
+      {otherError ? <FieldError id={`${idPrefix}-error`}>{otherError}</FieldError> : null}
+    </li>
+  );
+}
+
+/** A retired fact: what it said and its history, with Restore. */
+function RetiredItem({
+  matterId,
+  fact,
+  announce,
+}: {
+  matterId: string;
+  fact: FactSheetRow;
+  announce: (text: string) => void;
+}) {
+  const [restoring, setRestoring] = useState(false);
+  const idPrefix = `fact-${useId()}`;
+  const restore = useFactForm(retireFactAction, () => announce(FACT_RESTORED_COPY));
+  const otherError = restore.state && !restore.state.field ? restore.state.error : undefined;
+  return (
+    <li className={cn("flex flex-col gap-3", ROW_ITEM, ROW)}>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-sm font-medium break-words">{fact.label}</span>
+          <span className="text-sm break-words">{fact.value}</span>
+          <span className="text-xs text-muted">
+            {FACT_KIND_LABELS[fact.kind]} · {FACT_LABEL_WORDS[fact.classification]}
+          </span>
+          <FactHistory fact={fact} />
+        </div>
+        {restoring ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="shrink-0 sm:-mr-2"
+            aria-label={`${RESTORE_FACT_COPY} ${fact.label}`}
+            onClick={() => setRestoring(true)}
+          >
+            {RESTORE_FACT_COPY}
+          </Button>
+        )}
+      </div>
+      {restoring ? (
+        <form
+          onSubmit={restore.onSubmit}
+          className="flex flex-col gap-4"
+          aria-label={`${RESTORE_FACT_COPY} ${fact.label}`}
+        >
+          <input type="hidden" name="retired" value="false" />
+          <ChangeFields matterId={matterId} fact={fact} state={restore.state} idPrefix={idPrefix} />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="secondary" size="sm" disabled={restore.pending}>
+              {RESTORE_FACT_COPY}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={restore.pending}
+              onClick={() => setRestoring(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : null}
       {otherError ? <FieldError id={`${idPrefix}-error`}>{otherError}</FieldError> : null}
     </li>
   );
@@ -209,24 +457,30 @@ function FactItem({
 
 /**
  * The matter's fact sheet (C5), the matter page's first section: what the team has agreed about the matter
- * (parties, court, key dates), each approved by a person. Anyone who can read the matter may add, edit or
- * delete a fact; the database decides.
+ * (parties, court, key dates), each added by a person and labelled for what kind of statement it is. Anyone who can
+ * read the matter may add, correct, label or retire a fact; the database decides, and keeps every version.
  */
 export function FactSheet({
   matterId,
   facts,
+  retired = [],
 }: {
   matterId: string;
   facts: readonly FactSheetRow[];
+  /** Facts taken off the sheet, kept with their history. */
+  retired?: readonly FactSheetRow[];
 }) {
   const [announcement, setAnnouncement] = useState("");
+  // The basis picker starts over with each new fact: the next one is never quietly given the last one's basis.
+  const [added, setAdded] = useState(0);
   const add = useFactForm(addFactAction, (form) => {
     form.reset();
+    setAdded((n) => n + 1);
     setAnnouncement(PROPOSAL_ADDED_COPY);
   });
   const idPrefix = `fact-new-${useId()}`;
   const section = useRef<HTMLElement>(null);
-  // After a delete, once the page has the new list: focus the next fact's Edit (else the one before), or Label.
+  // After a fact is retired, once the page has the new list: focus the next fact's Edit (else the one before), or Label.
   const focusAfter = useRef<{ removed: string; next: string | null } | null>(null);
   function removed(id: string) {
     const at = facts.findIndex((f) => f.id === id);
@@ -264,6 +518,12 @@ export function FactSheet({
       <form onSubmit={add.onSubmit} aria-label={ADD_FACT_COPY} className="flex flex-col gap-4 pt-2">
         <input type="hidden" name="matterId" value={matterId} />
         <FactFields state={add.state} idPrefix={idPrefix} />
+        <LabelPicker
+          key={added}
+          id={`${idPrefix}-classification`}
+          labels={FACT_LABELS.filter((l) => l !== "verified")}
+          defaultValue="unresolved"
+        />
         {add.state && !add.state.field ? (
           <FieldError id={`${idPrefix}-error`}>{add.state.error}</FieldError>
         ) : null}
@@ -279,6 +539,19 @@ export function FactSheet({
           </Button>
         </div>
       </form>
+      {retired.length > 0 ? (
+        <details className="flex flex-col gap-3">
+          <summary className="cursor-pointer text-sm">
+            {RETIRED_FACTS_HEADING} ({retired.length})
+          </summary>
+          <p className="py-2 text-sm text-muted">{RETIRED_FACTS_NOTE}</p>
+          <RowCard>
+            {retired.map((f) => (
+              <RetiredItem key={f.id} matterId={matterId} fact={f} announce={setAnnouncement} />
+            ))}
+          </RowCard>
+        </details>
+      ) : null}
       {/* Polite, and always present, so each change is announced when it fills. */}
       <p role="status" className="sr-only">
         {announcement}

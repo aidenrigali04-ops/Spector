@@ -707,3 +707,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The record viewer's page had no scrolling of its own, so the bottom of a tall page couldn't be reached. Fixed here; other pages under `matters/[id]/records` weren't audited.
 - Comparing needs the page image and the text side by side; on a phone they stack, so the image is above the text.
 
+### From D, Slice 4 (fact history; 2026-12-21)
+
+- A fact that was typed in can't be given a source afterwards, so it can never be verified: it has to be added again from the document. Attaching a record passage to an existing fact is not built.
+- Chat is not told a fact's basis. An answer can state a client-reported fact plainly; the Defense Report marks it Unverified, the chat card only says "From the fact sheet". Telling the model changes the prompt and needs an eval run.
+- The basis picker shows "Verified fact" to everyone; a paralegal learns they can't use it only after saving.
+- An answer that read a version shows Needs review after any later change, even one that left the value alone (a new basis, or retire then restore).
+- The Defense Report's dates are UTC days; the fact sheet's history uses the firm's time zone.
+- The fact sheet's history loads every version of every fact on the matter with the page; there is no paging.
+- A client release package can't be offered a retired fact any more, but the database's check on a package's facts still only asks that the fact exists.
+- The Defense Report reads a matter's facts and their versions in two steps. A change landing between them shows that fact as "nothing shows which version" until the report is opened again.

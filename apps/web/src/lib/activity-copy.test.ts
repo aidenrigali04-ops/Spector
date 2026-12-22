@@ -32,6 +32,10 @@ describe("activityLine", () => {
     expect(activityLine(row("matter_fact_changed", { label: "Lease ends" }))).toBe("Dana Okafor changed “Lease ends” on the fact sheet");
     expect(activityLine(row("matter_fact_removed", { label: "Lease ends" }))).toBe("Dana Okafor removed “Lease ends” from the fact sheet");
     expect(activityLine(row("matter_fact_removed", {}))).toBe("Dana Okafor removed a fact from the fact sheet");
+    expect(activityLine(row("fact.classified", { label: "Lease ends", classification: "client_reported" }))).toBe("Dana Okafor marked “Lease ends” Client-reported on the fact sheet");
+    expect(activityLine(row("fact.classified", { label: "Lease ends", classification: "bogus" }))).toBe("Dana Okafor changed the basis of “Lease ends” on the fact sheet");
+    expect(activityLine(row("fact.retired", { label: "Lease ends" }))).toBe("Dana Okafor retired “Lease ends” from the fact sheet");
+    expect(activityLine(row("fact.restored", {}))).toBe("Dana Okafor restored a fact to the fact sheet");
   });
 
   it("never shows a name the reader can't see, nor a raw value", () => {

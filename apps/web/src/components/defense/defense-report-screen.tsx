@@ -1,9 +1,9 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { chatWorkPurposes, getConversation, isUuid, listFacts } from "@spector/db";
+import { chatWorkPurposes, getConversation, isUuid, listFacts, listFactVersions } from "@spector/db";
 import { chatOn } from "@/lib/chat-server";
 import { firmDbFromEnv } from "@/lib/db";
-import { answerWork, buildDefenseReport, START_GRACE_MS } from "@/lib/defense-report";
+import { answerWork, buildDefenseReport, START_GRACE_MS, type DefenseFact } from "@/lib/defense-report";
 import { siteUrl } from "@/lib/env";
 import { pagesNow } from "@/lib/record-readings-server";
 import { errorSummary } from "@/lib/error-summary";
@@ -11,6 +11,23 @@ import { currentMember } from "@/lib/member";
 import { DefenseReportView } from "./defense-report-view";
 
 type Env = Record<string, string | undefined>;
+
+/** The matter's facts with their history, retired ones included: an old answer is shown from the version it read. */
+async function matterFacts(db: Parameters<typeof listFacts>[0], member: Parameters<typeof listFacts>[1], matterId: string): Promise<DefenseFact[]> {
+  const [facts, versions] = await Promise.all([listFacts(db, member, matterId, { retired: true }), listFactVersions(db, member, matterId)]);
+  return facts.map((f) => ({
+    id: f.id,
+    label: f.label,
+    value: f.value,
+    approvedByName: f.approvedByName,
+    createdAt: f.createdAt,
+    updatedAt: f.updatedAt,
+    versionId: f.versionId,
+    classification: f.classification,
+    retired: f.retiredAt !== null,
+    versions: versions.filter((v) => v.factId === f.id),
+  }));
+}
 
 const latest = (a: string, b: string | undefined) => (b !== undefined && Date.parse(b) > Date.parse(a) ? b : a);
 
@@ -45,7 +62,7 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
   const [facts, work, pages] = await Promise.all([
     // A failed read is said as one (null), never as facts that were deleted.
     chat.matterId
-      ? listFacts(db, member, chat.matterId).catch((err: unknown) => {
+      ? matterFacts(db, member, chat.matterId).catch((err: unknown) => {
           console.error("Reading a matter's facts for its Defense Report failed", errorSummary(err));
           return null;
         })

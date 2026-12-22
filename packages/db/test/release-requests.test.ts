@@ -235,7 +235,11 @@ describe("approval before anything leaves", () => {
 
   it("blocks the old approval when a cited fact or the letter itself changes", async () => {
     const cited = await approved();
-    await asUser(RACHEL, (tx) => tx.query("update public.matter_facts set value = '2027-01-22' where id = $1", [fact]));
+    // A fact changes only as a new version (D, Slice 4).
+    const corrected = await asUser(RACHEL, (tx) =>
+      tx.query<{ r: string }>("select public.fact_correct(f.id, f.current_version_id, f.kind, f.label, '2027-01-22', 'Rescheduled') as r from public.matter_facts f where f.id = $1", [fact]),
+    );
+    expect(corrected.rows[0]?.r).toBe("saved");
     expect(await refused(handOff(PRIYA, cited.id, cited.fingerprint))).toMatchObject({ hint: "release_stale" });
     expect(await state(PRIYA, cited.id)).toMatchObject({ changed: ["facts"] });
 

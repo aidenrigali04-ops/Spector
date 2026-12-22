@@ -3,11 +3,11 @@ import {
   addFact,
   buildChatContext,
   createConversation,
-  deleteFact,
+  correctFact,
+  setFactRetired,
   listActivity,
   listFacts,
   SEED,
-  updateFact,
   type SpectorDb,
 } from "../src";
 import { asUser, createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
@@ -59,9 +59,10 @@ describe("matter facts behind the wall", () => {
     expect(await listFacts(db, priyaM, MISSING)).toEqual([]);
     expect(await addFact(db, priyaM, ridgeway, { kind: "other", label: "Note", value: "Priya was here" })).toBe("not_allowed");
     expect(await addFact(db, priyaM, MISSING, { kind: "other", label: "Note", value: "Priya was here" })).toBe("not_allowed");
-    expect(await updateFact(db, priyaM, ridgewayFact, { kind: "party", label: "Buyer", value: "Someone else" })).toBe("not_allowed");
-    expect(await deleteFact(db, priyaM, ridgewayFact)).toBe("not_allowed");
-    expect(await deleteFact(db, priyaM, MISSING)).toBe("not_allowed");
+    const buyer = (await listFacts(db, danaM, ridgeway)).find((f) => f.id === ridgewayFact)!;
+    expect(await correctFact(db, priyaM, ridgewayFact, { expectedVersion: buyer.versionId, kind: "party", label: "Buyer", value: "Someone else", reason: "Wrong" })).toBe("not_allowed");
+    expect(await setFactRetired(db, priyaM, ridgewayFact, { expectedVersion: buyer.versionId, retired: true, reason: "Wrong" })).toBe("not_allowed");
+    expect(await setFactRetired(db, priyaM, MISSING, { expectedVersion: buyer.versionId, retired: true, reason: "Wrong" })).toBe("not_allowed");
     expect(await listFacts(db, danaM, ridgeway)).toMatchObject([{ id: ridgewayFact, label: "Buyer", value: "Ridgeway Holdings LLC" }]);
   });
 
@@ -100,7 +101,8 @@ describe("the fact sheet on an open matter", () => {
   it("Sam edits a fact Dana added, and one matter_fact_changed line appears", async () => {
     const before = (await listActivity(db, samM, dispute)).filter((a) => a.action === "matter_fact_changed");
     expect(before).toHaveLength(0);
-    expect(await updateFact(db, samM, disputeFact, { kind: "key_date", label: "Contract signed", value: "4 March 2025" })).toBe("ok");
+    const was = (await listFacts(db, samM, dispute)).find((f) => f.id === disputeFact)!;
+    expect(await correctFact(db, samM, disputeFact, { expectedVersion: was.versionId, kind: "key_date", label: "Contract signed", value: "4 March 2025", reason: "Read from the signature page" })).toBe("saved");
     const [fact] = await listFacts(db, samM, dispute);
     expect(fact).toMatchObject({ value: "4 March 2025", approvedById: dana, updatedById: sam, updatedByName: "Sam Reyes" });
     const changed = (await listActivity(db, samM, dispute)).filter((a) => a.action === "matter_fact_changed");
@@ -112,10 +114,10 @@ describe("the fact sheet on an open matter", () => {
     expect(await addFact(db, samM, dispute, { kind: "court", label: "Court", value: "S.D.N.Y." })).toBe("ok");
     const court = (await listFacts(db, samM, dispute)).find((f) => f.label === "Court")!;
     expect(court).toMatchObject({ kind: "court", approvedById: sam, approvedByName: "Sam Reyes", sourceQuote: null });
-    expect(await deleteFact(db, danaM, court.id)).toBe("ok");
+    expect(await setFactRetired(db, danaM, court.id, { expectedVersion: court.versionId, retired: true, reason: "Wrong court" })).toBe("saved");
     const actions = (await listActivity(db, danaM, dispute)).map((a) => [a.action, a.detail.label]);
     expect(actions).toContainEqual(["matter_fact_added", "Court"]);
-    expect(actions).toContainEqual(["matter_fact_removed", "Court"]);
+    expect(actions).toContainEqual(["fact.retired", "Court"]);
 
     await addFact(db, danaM, ridgeway, { kind: "other", label: "Price", value: "41 million" });
     expect(await listActivity(db, priyaM, ridgeway)).toEqual([]);
@@ -142,7 +144,7 @@ describe("the fact sheet in a matter chat", () => {
     const chat = idOf(await createConversation(db, samM, { matterId: dispute }));
     let ctx = await buildChatContext(db, samM, chat, []);
     expect(ctx?.jurisdiction).toBeNull();
-    expect(ctx?.facts).toContainEqual({ id: disputeFact, label: "Contract signed", value: "4 March 2025" });
+    expect(ctx?.facts).toContainEqual(expect.objectContaining({ id: disputeFact, label: "Contract signed", value: "4 March 2025" }));
 
     expect(await addFact(db, samM, dispute, { kind: "jurisdiction", label: "Governing law", value: "New York" })).toBe("ok");
     ctx = await buildChatContext(db, samM, chat, []);

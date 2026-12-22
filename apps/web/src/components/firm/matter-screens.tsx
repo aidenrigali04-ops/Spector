@@ -4,6 +4,7 @@ import {
   getMatter,
   listActivity,
   listFacts,
+  listFactVersions,
   listFirmPeople,
 } from "@spector/db";
 import Link from "next/link";
@@ -14,11 +15,12 @@ import { Button } from "@/components/ui";
 import { navFeatures } from "@/lib/checks-server";
 import { firmContext, tryLoad } from "@/lib/firm";
 import { matterChecks } from "@/lib/matter-checks";
+import { getViewer } from "@/server/viewer";
 import { CheckRows } from "@/components/history/history-list";
 import { AccessForm } from "./access-form";
 import { AccessLabel } from "./access-label";
 import { ActivityList } from "./activity-list";
-import { FactSheet } from "./fact-sheet";
+import { FactSheet, type FactSheetRow } from "./fact-sheet";
 import { FirmLoadError, FirmLoading, FrameFallback, SectionHeading } from "./firm-body";
 import { personName } from "./person-name";
 import { TeamPanel, type TeamRow } from "./team-panel";
@@ -35,18 +37,43 @@ export async function MatterScreen({ id }: { id: string }) {
   const loaded = await tryLoad(async () => {
     const matter = await getMatter(db, member, id);
     if (!matter) return null;
-    const [activity, people, facts, checks] = await Promise.all([
+    const [activity, people, facts, versions, checks, viewer] = await Promise.all([
       listActivity(db, member, matter.id, 50),
       matter.canManage ? listFirmPeople(db, member) : Promise.resolve([]),
-      listFacts(db, member, matter.id),
+      listFacts(db, member, matter.id, { retired: true }),
+      listFactVersions(db, member, matter.id),
       matterChecks(db, member, matter.id),
+      getViewer(),
     ]);
-    return { matter, activity, people, facts, checks };
+    return { matter, activity, people, facts, versions, checks, timeZone: viewer.firm.timezone };
   });
   if (!loaded.ok) return <MatterLoadError />;
   // Walled, missing or a bad id: the same not-found.
   if (!loaded.value) notFound();
-  const { matter, activity, people, facts, checks } = loaded.value;
+  const { matter, activity, people, facts, versions, checks, timeZone } = loaded.value;
+  const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone });
+  const factRows: (FactSheetRow & { retired: boolean })[] = facts.map((f) => ({
+    id: f.id,
+    kind: f.kind,
+    label: f.label,
+    value: f.value,
+    sourceQuote: f.sourceQuote,
+    versionId: f.versionId,
+    classification: f.classification,
+    retired: f.retiredAt !== null,
+    history: versions
+      .filter((v) => v.factId === f.id)
+      .map((v) => ({
+        id: v.id,
+        cause: v.cause,
+        byName: v.byName === null ? null : personName(v.byName),
+        when: day.format(new Date(v.at)),
+        reason: v.reason,
+        label: v.label,
+        value: v.value,
+        classification: v.classification,
+      })),
+  }));
   const onTeam = new Set(matter.team.map((t) => t.userId));
   const team: TeamRow[] = matter.team.map((t) => ({
     ...(matter.canManage ? { id: t.userId } : {}),
@@ -76,13 +103,8 @@ export async function MatterScreen({ id }: { id: string }) {
         />
         <FactSheet
           matterId={matter.id}
-          facts={facts.map((f) => ({
-            id: f.id,
-            kind: f.kind,
-            label: f.label,
-            value: f.value,
-            sourceQuote: f.sourceQuote,
-          }))}
+          facts={factRows.filter((f) => !f.retired)}
+          retired={factRows.filter((f) => f.retired)}
         />
         <section aria-labelledby="matter-checks" className="flex flex-col gap-3">
           <SectionHeading id="matter-checks">Checks</SectionHeading>

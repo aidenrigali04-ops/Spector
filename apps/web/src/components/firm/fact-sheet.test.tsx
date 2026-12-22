@@ -3,18 +3,24 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  FACT_CONFLICT_COPY,
   FACT_FAILED_COPY,
+  FACT_LABEL_HELP,
+  FACT_NEEDS_SOURCE_COPY,
+  FACT_REASON_REQUIRED,
   FACT_SHEET_EMPTY_COPY,
   FACT_VALUE_REQUIRED,
 } from "@/lib/fact-sheet-copy";
 
 const addFactAction = vi.fn();
-const updateFactAction = vi.fn();
-const deleteFactAction = vi.fn();
+const correctFactAction = vi.fn();
+const classifyFactAction = vi.fn();
+const retireFactAction = vi.fn();
 vi.mock("@/app/(paper)/(app)/matters/[id]/actions", () => ({
   addFactAction: (...a: unknown[]) => addFactAction(...a),
-  updateFactAction: (...a: unknown[]) => updateFactAction(...a),
-  deleteFactAction: (...a: unknown[]) => deleteFactAction(...a),
+  correctFactAction: (...a: unknown[]) => correctFactAction(...a),
+  classifyFactAction: (...a: unknown[]) => classifyFactAction(...a),
+  retireFactAction: (...a: unknown[]) => retireFactAction(...a),
 }));
 
 const { FactSheet } = await import("./fact-sheet");
@@ -27,7 +33,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   document.body.innerHTML = "";
-  for (const f of [addFactAction, updateFactAction, deleteFactAction]) f.mockReset();
+  for (const f of [addFactAction, correctFactAction, classifyFactAction, retireFactAction]) f.mockReset();
 });
 
 function mount(ui: ReactNode) {
@@ -67,6 +73,9 @@ const COURT = {
   label: "Court",
   value: "S.D.N.Y.",
   sourceQuote: "filed in the Southern District of New York",
+  versionId: "v-1",
+  classification: "unresolved" as const,
+  history: [],
 };
 const PARTY = {
   id: "f-2",
@@ -74,6 +83,9 @@ const PARTY = {
   label: "Buyer",
   value: "Ridgeway Holdings",
   sourceQuote: null,
+  versionId: "v-9",
+  classification: "client_reported" as const,
+  history: [],
 };
 
 describe("the fact sheet", () => {
@@ -86,7 +98,7 @@ describe("the fact sheet", () => {
     );
   });
 
-  it("lists each fact's label and value, with Edit and a named Delete; a quote is labelled as quoted when approved", () => {
+  it("lists each fact's label and value, with Edit and a named Retire, never Delete; a quote is labelled as quoted when approved", () => {
     mount(<FactSheet matterId={MATTER} facts={[COURT, PARTY]} />);
     expect(document.body.textContent).not.toContain(FACT_SHEET_EMPTY_COPY);
     const items = [...document.querySelectorAll("ul > li")];
@@ -97,10 +109,11 @@ describe("the fact sheet", () => {
     expect(items[0]!.textContent).toContain("filed in the Southern District of New York");
     expect(items[1]!.textContent).not.toContain("Quoted when approved");
     expect(button("Edit", items[0]!)).toBeDefined();
-    expect(items[0]!.querySelector('button[aria-label="Delete Court"]')!.textContent?.trim()).toBe(
-      "Delete",
+    expect(items[0]!.querySelector('button[aria-label="Retire Court"]')!.textContent?.trim()).toBe(
+      "Retire",
     );
-    expect(items[1]!.querySelector('button[aria-label="Delete Buyer"]')).not.toBeNull();
+    expect(items[1]!.querySelector('button[aria-label="Retire Buyer"]')).not.toBeNull();
+    expect(document.body.textContent).not.toContain("Delete");
   });
 
   it("Add a fact has Label, Value and a Type select with the six kinds, and sends them", async () => {
@@ -125,6 +138,7 @@ describe("the fact sheet", () => {
     const data = addFactAction.mock.calls[0]![1] as FormData;
     expect(Object.fromEntries(data)).toEqual({
       matterId: MATTER,
+      classification: "unresolved",
       kind: "key_date",
       label: "Lease ends",
       value: "31 March 2027",
@@ -143,21 +157,32 @@ describe("the fact sheet", () => {
     );
   });
 
-  it("Edit opens the fact in place and saves it; Delete sends its id", async () => {
-    updateFactAction.mockResolvedValue(undefined);
-    deleteFactAction.mockResolvedValue(undefined);
+  const retire = async (label: string, reason = "Wrong court") => {
+    act(() => document.querySelector<HTMLButtonElement>(`button[aria-label="Retire ${label}"]`)!.click());
+    const form = document.querySelector<HTMLFormElement>(`form[aria-label="Retire ${label}"]`)!;
+    type(labelled("Reason for the change", form), reason);
+    await submit(form);
+  };
+
+  it("Edit opens the fact in place and saves it with its version and a reason; Retire sends its id, never a delete", async () => {
+    correctFactAction.mockResolvedValue(undefined);
+    retireFactAction.mockResolvedValue(undefined);
     mount(<FactSheet matterId={MATTER} facts={[COURT]} />);
     const item = document.querySelector("ul > li")!;
+    expect(item.textContent).toContain("Court · Unresolved");
     act(() => button("Edit", item)!.click());
     const label = labelled("Label", item) as HTMLInputElement;
     expect(label.value).toBe("Court");
     expect((labelled("Type", item) as HTMLSelectElement).value).toBe("court");
     type(labelled("Value", item), "E.D.N.Y.");
+    type(labelled("Reason for the change", item), "Case was transferred");
     await submit(label.form!);
-    expect(updateFactAction).toHaveBeenCalledOnce();
-    expect(Object.fromEntries(updateFactAction.mock.calls[0]![1] as FormData)).toEqual({
+    expect(correctFactAction).toHaveBeenCalledOnce();
+    expect(Object.fromEntries(correctFactAction.mock.calls[0]![1] as FormData)).toEqual({
       factId: "f-1",
       matterId: MATTER,
+      expectedVersion: "v-1",
+      reason: "Case was transferred",
       kind: "court",
       label: "Court",
       value: "E.D.N.Y.",
@@ -165,18 +190,86 @@ describe("the fact sheet", () => {
     await flush();
     expect(button("Edit", document.querySelector("ul > li")!)).toBeDefined();
 
-    await submit(
-      document.querySelector<HTMLButtonElement>('button[aria-label="Delete Court"]')!.form!,
-    );
-    expect(Object.fromEntries(deleteFactAction.mock.calls[0]![1] as FormData)).toEqual({
+    await retire("Court");
+    expect(Object.fromEntries(retireFactAction.mock.calls[0]![1] as FormData)).toEqual({
       factId: "f-1",
       matterId: MATTER,
+      expectedVersion: "v-1",
+      retired: "true",
+      reason: "Wrong court",
     });
+  });
+
+  it("after a conflict the open form still names the version it was opened on, so saving again can't overwrite the other change", async () => {
+    correctFactAction.mockResolvedValue({ error: FACT_CONFLICT_COPY });
+    mount(<FactSheet matterId={MATTER} facts={[COURT]} />);
+    act(() => button("Edit", document.querySelector("ul > li")!)!.click());
+    const form = () => document.querySelector<HTMLFormElement>('form[aria-label="Edit Court"]')!;
+    type(labelled("Reason for the change", form()), "Transferred");
+    await submit(form());
+    // The page refreshes with the other person's version.
+    act(() => root!.render(<FactSheet matterId={MATTER} facts={[{ ...COURT, value: "D.N.J.", versionId: "v-2" }]} />));
+    await submit(form());
+    expect(correctFactAction.mock.calls.map((c) => (c[1] as FormData).get("expectedVersion"))).toEqual(["v-1", "v-1"]);
+    expect(form().querySelector('[role="alert"]') ?? document.querySelector('ul > li [role="alert"]')).not.toBeNull();
+    // Cancel, and the row shows their version; opening it again starts from there.
+    act(() => button("Cancel", document.querySelector("ul > li")!)!.click());
+    expect(document.querySelector("ul > li")!.textContent).toContain("D.N.J.");
+    act(() => button("Edit", document.querySelector("ul > li")!)!.click());
+    expect(form().querySelector<HTMLInputElement>('input[name="expectedVersion"]')!.value).toBe("v-2");
+  });
+
+  it("Change basis offers the four labels with what each means, and shows why a fact can't be verified", async () => {
+    classifyFactAction.mockResolvedValue({ error: FACT_NEEDS_SOURCE_COPY });
+    mount(<FactSheet matterId={MATTER} facts={[COURT]} />);
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Change basis: Court"]')!.click());
+    const form = document.querySelector<HTMLFormElement>('form[aria-label="Change basis: Court"]')!;
+    const pick = labelled("Basis", form) as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Verified fact", "Client-reported", "Attorney interpretation", "Unresolved"]);
+    type(pick, "verified");
+    expect(document.getElementById(pick.getAttribute("aria-describedby")!)!.textContent).toBe(FACT_LABEL_HELP.verified);
+    type(labelled("Reason for the change", form), "Checked the docket");
+    await submit(form);
+    expect(Object.fromEntries(classifyFactAction.mock.calls[0]![1] as FormData)).toMatchObject({ expectedVersion: "v-1", classification: "verified", reason: "Checked the docket" });
+    expect(document.querySelector("ul > li")!.querySelector('[role="alert"]')!.textContent).toBe(FACT_NEEDS_SOURCE_COPY);
+  });
+
+  it("a new fact can't be added as verified, and a missing reason is said under its field", async () => {
+    correctFactAction.mockResolvedValue({ error: FACT_REASON_REQUIRED, field: "reason" });
+    mount(<FactSheet matterId={MATTER} facts={[COURT]} />);
+    const add = document.querySelector<HTMLFormElement>('form[aria-label="Add a fact"]')!;
+    expect([...(labelled("Basis", add) as HTMLSelectElement).options].map((o) => o.value)).toEqual(["client_reported", "attorney_interpretation", "unresolved"]);
+    const item = document.querySelector("ul > li")!;
+    act(() => button("Edit", item)!.click());
+    await submit((labelled("Label", item) as HTMLInputElement).form!);
+    const reason = labelled("Reason for the change", item);
+    expect(reason.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(reason.getAttribute("aria-describedby")!)!.textContent).toBe(FACT_REASON_REQUIRED);
+  });
+
+  it("shows each fact's history, and retired facts apart with Restore", async () => {
+    retireFactAction.mockResolvedValue(undefined);
+    const history = [
+      { id: "v-0", cause: "created" as const, byName: "Sam Reyes", when: "Mar 1, 2026", reason: null, label: "Court", value: "S.D.N.Y.", classification: "client_reported" as const },
+      { id: "v-1", cause: "corrected" as const, byName: "Dana Okafor", when: "Mar 19, 2026", reason: "Case was transferred", label: "Court", value: "E.D.N.Y.", classification: "unresolved" as const },
+    ];
+    mount(<FactSheet matterId={MATTER} facts={[{ ...COURT, history }]} retired={[{ ...PARTY, history: [] }]} />);
+    const lines = [...document.querySelectorAll("ul > li")[0]!.querySelectorAll("details li")].map((l) => l.textContent);
+    expect(lines).toEqual([
+      "Corrected by Dana Okafor on Mar 19, 2026Court: E.D.N.Y.Reason: Case was transferred",
+      "Added by Sam Reyes on Mar 1, 2026 as Client-reportedCourt: S.D.N.Y.",
+    ]);
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Restore Buyer"]')!.click());
+    const form = document.querySelector<HTMLFormElement>('form[aria-label="Restore Buyer"]')!;
+    type(labelled("Reason for the change", form), "Retired by mistake");
+    await submit(form);
+    expect(Object.fromEntries(retireFactAction.mock.calls[0]![1] as FormData)).toMatchObject({ factId: "f-2", retired: "false", reason: "Retired by mistake" });
+    expect(document.querySelector('[role="status"]')!.textContent).toBe("Restored to the fact sheet");
   });
 
   it("a thrown action (the network dropped) shows the failed copy in place, never the page's error", async () => {
     addFactAction.mockRejectedValue(new TypeError("Failed to fetch"));
-    deleteFactAction.mockRejectedValue(new TypeError("Failed to fetch"));
+    retireFactAction.mockRejectedValue(new TypeError("Failed to fetch"));
     mount(<FactSheet matterId={MATTER} facts={[COURT]} />);
     type(labelled("Label"), "Lease ends");
     type(labelled("Value"), "31 March 2027");
@@ -185,9 +278,7 @@ describe("the fact sheet", () => {
       FACT_FAILED_COPY,
     ]);
     expect((labelled("Label") as HTMLInputElement).value).toBe("Lease ends");
-    await submit(
-      document.querySelector<HTMLButtonElement>('button[aria-label="Delete Court"]')!.form!,
-    );
+    await retire("Court");
     expect(document.querySelector("ul > li")!.querySelector('[role="alert"]')!.textContent).toBe(
       FACT_FAILED_COPY,
     );
@@ -213,24 +304,20 @@ describe("the fact sheet", () => {
     expect(document.querySelector('[role="status"]')!.textContent).toBe("Added to the fact sheet");
   });
 
-  it("after Delete, focus goes to the next fact's Edit (else Label) and the change is announced; Save is announced", async () => {
-    deleteFactAction.mockResolvedValue(undefined);
-    updateFactAction.mockResolvedValue(undefined);
+  it("after Retire, focus goes to the next fact's Edit (else Label) and the change is announced; Save is announced", async () => {
+    retireFactAction.mockResolvedValue(undefined);
+    correctFactAction.mockResolvedValue(undefined);
     mount(<FactSheet matterId={MATTER} facts={[COURT, PARTY]} />);
-    await submit(
-      document.querySelector<HTMLButtonElement>('button[aria-label="Delete Court"]')!.form!,
-    );
+    await retire("Court");
     expect(document.querySelector('[role="status"]')!.textContent).toBe(
-      "Removed from the fact sheet",
+      "Retired from the fact sheet",
     );
     // The page revalidates and the row is gone.
     act(() => root!.render(<FactSheet matterId={MATTER} facts={[PARTY]} />));
     await flush();
     expect(document.activeElement).toBe(button("Edit", document.querySelector("ul > li")!));
 
-    await submit(
-      document.querySelector<HTMLButtonElement>('button[aria-label="Delete Buyer"]')!.form!,
-    );
+    await retire("Buyer");
     act(() => root!.render(<FactSheet matterId={MATTER} facts={[]} />));
     await flush();
     expect(document.activeElement).toBe(labelled("Label"));

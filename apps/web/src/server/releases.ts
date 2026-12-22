@@ -81,7 +81,7 @@ export async function outboxContextOn(
        order by d.matter_id is null, d.updated_at desc limit 200`,
       [matterId, matter.clientId],
     ),
-    rows<MatterFact>(q, `select f.id, f.label, f.value from public.matter_facts f where f.matter_id = $1 order by f.created_at`, [matterId]),
+    rows<MatterFact>(q, `select f.id, f.label, f.value from public.matter_facts f where f.matter_id = $1 and f.retired_at is null order by f.created_at`, [matterId]),
   ]);
   return { matter, documents, facts };
 }

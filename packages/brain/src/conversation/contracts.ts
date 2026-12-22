@@ -16,7 +16,8 @@ export interface ConversationContext {
   /** The conversation's matter; absent or null for an unfiled chat (no facts are proposed there). */
   matterId?: string | null;
   /** The matter's fact sheet. */
-  facts: { id: string; label: string; value: string }[];
+  /** `versionId`: the version of the fact this turn read (D, Slice 4); absent only where the caller didn't say. */
+  facts: { id: string; label: string; value: string; versionId?: string }[];
   /** Filed checks the member can read, one summary line each. */
   checks: { runRef: string; documentName: string; line: string }[];
   jurisdiction: string | null;
