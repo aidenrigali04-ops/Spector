@@ -20,6 +20,7 @@ alter table public.meeting_sessions
   add constraint meeting_sessions_event_fkey foreign key (event_id, workspace_id) references public.events (id, workspace_id)
     on delete set null (event_id);
 create unique index meeting_sessions_event_key on public.meeting_sessions (event_id, (coalesce(occurrence, ''))) where event_id is not null;
+create index meeting_sessions_event_idx on public.meeting_sessions (event_id, workspace_id) where event_id is not null;
 
 -- Before a meeting is made or changed: a link is made only to an event the person can open, to a series' own row,
 -- and never changed after (an event emptied from the trash takes it away).
