@@ -98,10 +98,10 @@ Run the done-when lists as Playwright tests, with axe clean.
 |---|---|
 | Dana | Four cells are filled by hand, two with the keyboard alone, and survive a reload. A linked cell opens its passage, marked, in the Records viewer. |
 | Sam, inside the wall | He reads Dana's answers, marks one as needing review, excludes a draft with a reason, and rewords a question. The new version takes the column and both earlier answers are kept. |
-| Dana | After the record is read again, the reviewed cell reads "Source changed" and "Review again", never "Reviewed". The CSV says the same, keeps the excluded draft with its reason, and the Excel file opens with the same rows. |
-| Priya, outside the wall | No table in the list, the same "doesn't exist" page as a made-up address, and an export that is byte for byte the answer for a table that was never made. |
+| Dana | After the record is read again, the reviewed cell reads "Source changed" and "Review again", never "Reviewed". The CSV says the same, keeps the excluded draft with its reason, and the Excel file holds both rows with the same review state and reason. |
+| Priya, outside the wall | No table in the list, the same "doesn't exist" page as a made-up address, and an export that is byte for byte the answer for a table that was never made. On a matter with no wall, her own table exports with its rows (the control). |
 
-Each screen is scanned with axe with its menus closed. Screens from the walk are in [review-acceptance/](review-acceptance/).
+The grid, the source picker, the question history, the record's page with its marked passage, and Priya's list and not-found page are scanned with axe, menus closed. The other dialogs are scanned in the slices' own tests. Screens from the walk are in [review-acceptance/](review-acceptance/).
 
 **Not walked:** search. Review tables are not in search, so there is nothing there for Priya to find; when they are added, the wall check belongs in this walk.
 

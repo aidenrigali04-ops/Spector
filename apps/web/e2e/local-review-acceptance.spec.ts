@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ACQUISITION, addRecords, AUTH_STATE, deleteReviewTables, expectAccessible, expectHydrated, rewritePage, tabTo } from "./docs-support";
+import { ACQUISITION, addRecords, AUTH_STATE, deleteReviewTables, expectAccessible, expectHydrated, LEASE, rewritePage, tabTo } from "./docs-support";
 
 /*
  * Review tables, acceptance (phase 5, slice 4): the done-when lists of slices 1 to 3 as one piece of work by three
@@ -23,6 +23,8 @@ const CONTROL_2 = "Does a change of control need the buyer's consent?";
 const PASSAGE = "Ridgeway Holdings LLC and Bluefin Corp";
 const PAGE = `The parties are ${PASSAGE}, and the closing is in March.`;
 const REASON = "A draft, not the signed schedule";
+const OPEN_TABLE = `${PREFIX} lease terms`;
+const OPEN_DOC = `${PREFIX} lease.pdf`;
 const SHOTS = process.env.SPECTOR_E2E_SHOTS;
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -42,6 +44,8 @@ let passageStart = -1;
 test.beforeAll(async () => {
   await deleteReviewTables(PREFIX);
   await addRecords(ACQUISITION.number, [A, B], PAGE);
+  // A record on a matter with no wall, for Priya's own table.
+  await addRecords(LEASE.number, [OPEN_DOC], "The term is five years.");
 });
 test.afterAll(async () => {
   await deleteReviewTables(PREFIX);
@@ -110,6 +114,7 @@ test.describe("as Dana", () => {
       await cell(page, CONTROL, document).click();
       await page.getByRole("combobox", { name: `${CONTROL}, ${document}` }).selectOption(value);
       await saved(page);
+      await expect(cell(page, CONTROL, document)).toContainText(value === "yes" ? "Yes" : "No");
     }
     await expect(page.getByText("4 answered")).toBeVisible();
 
@@ -146,6 +151,7 @@ test.describe("as Dana", () => {
     await page.getByRole("link", { name: "Source p. 1" }).click();
     await expect(page).toHaveURL(new RegExp(`/records/[0-9a-f-]{36}\\?p=1&s=${passageStart}-${passageStart + PASSAGE.length}&r=1#passage$`));
     await expect(page.locator("mark#passage")).toHaveText(PASSAGE);
+    await expectAccessible(page);
   });
 });
 
@@ -155,7 +161,12 @@ test.describe("as Sam, inside the wall", () => {
   test("Sam reads Dana's answers, sends one back, excludes a draft and rewords a question", async ({ page }) => {
     expect(tableUrl).not.toBe("");
     await page.setViewportSize({ width: 1400, height: 900 });
-    await open(page, tableUrl);
+    // Inside the wall the table is in the list (the control for Priya, who must not find it there).
+    await page.goto("/review-tables");
+    await expectHydrated(page.getByRole("button", { name: "New table" }));
+    await page.getByRole("link", { name: TABLE }).click();
+    await expect(page).toHaveURL(new RegExp(`${tableUrl}$`));
+    await expectHydrated(page.getByRole("button", { name: "Add documents" }));
     await expect(cell(page, PARTIES, A)).toContainText("Answered by Dana Okafor");
     await expect(page.getByText("Reviewed", { exact: true })).toBeVisible();
 
@@ -174,6 +185,9 @@ test.describe("as Sam, inside the wall", () => {
     await expect(page.getByText(REASON)).toBeVisible();
     // Its cells are read, not edited.
     await expect(cell(page, PARTIES, B)).toHaveCount(0);
+    const grid = page.getByRole("region", { name: `${TABLE}, scrolls sideways` });
+    await expect(grid.getByRole("rowheader").filter({ hasText: B })).toBeVisible();
+    await expect(grid.getByText("Ridgeway Holdings LLC", { exact: true })).toBeVisible();
 
     // The second question was too loose: a new version takes the column, and the earlier answers are kept.
     await page.getByRole("button", { name: `Actions for the question: ${CONTROL}` }).click();
@@ -237,9 +251,13 @@ test.describe("as Dana, after the record is read again", () => {
 
     const xlsx = await page.request.get(`/api${tableUrl}/export?format=xlsx`);
     expect(xlsx.status()).toBe(200);
-    const sheet = (await xlsx.body()).toString("utf8");
-    expect(sheet).toContain(A);
-    expect(sheet).toContain("Review again: the source no longer reads as it did when reviewed");
+    const bytes = await xlsx.body();
+    expect(bytes.subarray(0, 2).toString()).toBe("PK");
+    // The file is a stored zip, so its sheet's text is in the bytes: both rows, with the same review state and reason.
+    const sheet = bytes.toString("utf8");
+    for (const text of [A, B, "Review again: the source no longer reads as it did when reviewed", `Excluded from review: ${REASON}`, "Needs review (Sam Reyes"]) {
+      expect(sheet).toContain(text);
+    }
   });
 });
 
@@ -260,6 +278,7 @@ test.describe("as Priya, outside the wall", () => {
       return page.getByRole("main").innerText();
     };
     const behindWall = await shown(tableUrl);
+    await expectAccessible(page);
     expect(behindWall).not.toContain(PREFIX);
     expect(behindWall).toBe(await shown("/review-tables/00000000-0000-4000-8000-000000000000"));
 
@@ -271,5 +290,38 @@ test.describe("as Priya, outside the wall", () => {
       expect(await walled.text()).toBe(await missing.text());
       expect(walled.headers()["content-disposition"]).toBeUndefined();
     }
+  });
+
+  test("a table on a matter she can read exports with its rows", async ({ page }) => {
+    // The control for the refusals above: the export works for Priya where no wall stands.
+    await page.goto("/review-tables");
+    const make = page.getByRole("button", { name: "New table" });
+    await expectHydrated(make);
+    await make.click();
+    const dialog = page.getByRole("dialog", { name: "New review table" });
+    await dialog.getByRole("combobox", { name: "Matter" }).click();
+    await page.getByRole("option", { name: LEASE.label }).click();
+    await dialog.getByRole("textbox", { name: "Name" }).fill(OPEN_TABLE);
+    await dialog.getByRole("button", { name: "Make table" }).click();
+    await expect(page).toHaveURL(/\/review-tables\/[0-9a-f-]{36}$/);
+    const mine = new URL(page.url()).pathname;
+    await page.getByRole("button", { name: "Add question" }).click();
+    const ask = page.getByRole("dialog", { name: "Add a question" });
+    await ask.getByRole("textbox", { name: "Question" }).fill("Term");
+    await ask.getByRole("button", { name: "Add question" }).click();
+    await expect(ask).toBeHidden();
+    await page.getByRole("button", { name: "Add documents" }).click();
+    const add = page.getByRole("dialog", { name: "Add documents" });
+    await add.getByRole("checkbox", { name: OPEN_DOC }).click();
+    await add.getByRole("button", { name: "Add document" }).click();
+    await expect(add).toBeHidden();
+    await cell(page, "Term", OPEN_DOC).click();
+    await page.getByRole("textbox", { name: `Term, ${OPEN_DOC}` }).fill("Five years");
+    await page.keyboard.press("Enter");
+    await expect(cell(page, "Term", OPEN_DOC)).toContainText("Five years");
+
+    const res = await page.request.get(`/api${mine}/export?format=csv`);
+    expect(res.status()).toBe(200);
+    expect(await res.text()).toContain(`"${OPEN_DOC}","","Five years","Not reviewed",""`);
   });
 });
