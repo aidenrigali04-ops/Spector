@@ -730,6 +730,17 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Mention notices about a document in the trash stay readable until it's deleted for good.
 - Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers count, as they do for reading; a walled matter's never do.
 
+### From Docs, the phone layout (M4 Slice 4d, 2026-12-22)
+
+- The phone layout is the narrow window's, not the device's: a narrow desktop window gets it too, and a tablet held wide gets the full editor.
+- A phone has no formatting: no toolbar, menus, styles or lists. Google Docs' app has a format sheet; text formatting from a phone's keyboard shortcuts (a Bluetooth keyboard's ⌘B) still works.
+- The More menu has no Share, Download or Version history yet; those come with their slices, and Download (Slice 7) and Version history (Slice 5) should join it when they land.
+- The round Add comment button can cover the last line's end until the text is scrolled; it has no room of its own at the foot of the text.
+- Tested at 390×844 with touch in Chromium only; Safari on iOS (its selection handles and keyboard resizing the window) isn't tested.
+- The text-only paste goes around ProseMirror's own paste handler, which leaves a paste during input-method composition to the browser (but on Android). On iOS mid-composition (Japanese, Chinese) the paste goes in anyway; untested.
+- A footnote's or header's own editor keeps a paste's formatting on a phone: only the body's paste is text only.
+- The menus' keys (Ctrl+⌥+F on a Mac, Alt+F elsewhere) still open a menu below 640px, where the menu bar is hidden, so it opens at the top left. Only a hardware keyboard reaches it.
+
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 
 - The register's forms spread `Field`'s `ids` onto inputs (`{...ids}` in `components/discovery/matter-discovery.tsx`), so `describedBy` reaches the DOM as an unknown prop (a React warning in the console) and a field's hint, such as "Version 1 stays on the record.", isn't linked by `aria-describedby`. Pass `id`, `aria-describedby={ids.describedBy}` and `invalid` instead. `crm/bulk-bar.tsx` and `crm/segments.tsx` on main do the same.

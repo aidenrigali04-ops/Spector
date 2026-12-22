@@ -72,6 +72,7 @@ export function DocTitleBar({
   onRetry,
   lease = null,
   comments,
+  phoneEnd,
 }: {
   title: string;
   /** Renames it; absent when it can't be renamed (in the trash). */
@@ -93,6 +94,8 @@ export function DocTitleBar({
   lease?: LeaseNote | null;
   /** How many comment threads are open, and Open comment history. */
   comments?: { open: number; onOpen: () => void };
+  /** A phone's own controls, after the rest (the mode and the phone's menu): shown on a phone only. */
+  phoneEnd?: React.ReactNode;
 }) {
   return (
     <div className={TITLE_BAR}>
@@ -114,7 +117,7 @@ export function DocTitleBar({
               aria-label="Star"
               aria-pressed={starred}
               onClick={onStar}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-icon transition-colors hover:bg-surface hover:text-ink aria-pressed:text-cta"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-icon transition-colors hover:bg-surface hover:text-ink aria-pressed:text-cta max-sm:hidden"
             >
               <Star aria-hidden className={clsx("size-[18px]", starred && "fill-current")} />
             </button>
@@ -124,7 +127,7 @@ export function DocTitleBar({
           <button
             type="button"
             onClick={onOpenFiling}
-            className="ml-1 flex h-7 max-w-64 min-w-0 shrink items-center gap-1.5 rounded-sm border border-line bg-surface px-2 text-sm text-ink-2 transition-colors hover:border-line-strong hover:bg-surface-strong hover:text-ink"
+            className="ml-1 flex h-7 max-w-64 min-w-0 shrink items-center gap-1.5 rounded-sm border border-line bg-surface px-2 text-sm text-ink-2 transition-colors hover:border-line-strong hover:bg-surface-strong hover:text-ink max-sm:hidden"
           >
             {filing.kind === "matter" ? (
               <Briefcase aria-hidden className="size-3.5 shrink-0 text-icon" />
@@ -158,6 +161,11 @@ export function DocTitleBar({
               ) : null}
             </button>
           </Tip>
+        </div>
+      ) : null}
+      {phoneEnd ? (
+        <div className={clsx("flex shrink-0 items-center gap-0.5 pl-1 sm:hidden", !comments && !lease && "ml-auto")}>
+          {phoneEnd}
         </div>
       ) : null}
     </div>
@@ -314,12 +322,13 @@ function SaveState({
       {status === "saved" ? (
         <>
           <CloudCheck aria-hidden className="size-4 text-icon" />
-          Saved
+          {/* On a phone the cloud says it, and a screen reader still hears it. */}
+          <span className="max-sm:sr-only">Saved</span>
         </>
       ) : status === "saving" || status === "unsaved" ? (
         <>
           <CloudUpload aria-hidden className="size-4 text-icon" />
-          Saving…
+          <span className="max-sm:sr-only">Saving…</span>
         </>
       ) : status === "error" && tooLarge ? (
         <>
@@ -341,7 +350,7 @@ function SaveState({
       ) : status === "offline" ? (
         <>
           <CloudOff aria-hidden className="size-4 text-icon" />
-          Offline
+          <span className="max-sm:sr-only">Offline</span>
         </>
       ) : status === "signed_out" ? (
         <>

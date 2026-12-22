@@ -55,6 +55,7 @@ function open(content: DocJSON) {
     mode: () => "editing",
     setMode: () => undefined,
     reviewSuggestions: () => undefined,
+    phone: () => false,
     author: () => null,
     clipboardRefused: () => undefined,
   } as unknown as DocUi;

@@ -13,7 +13,7 @@ import {
 } from "./docs-support";
 
 /*
- * Suggesting and Viewing (Slice 4, Task 22), as Google Docs has them: the toolbar's mode menu (and View > Mode,
+ * Suggesting and Viewing (Slice 4, Task 22), as Google Docs has them: the Mode switch at the end of the menu bar (and View > Mode,
  * ⌘⌥⇧X) turns edits into suggestions in the author's color, each with a card beside its text; Accept and Reject on
  * the card, or every one from Tools > Review suggested edits; suggestions are kept with the document; Viewing reads
  * it with every suggestion accepted and no comments; someone reading sees the suggestions but can't accept them.

@@ -103,6 +103,7 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     mode: () => "editing",
     setMode: () => undefined,
     reviewSuggestions: () => undefined,
+    phone: () => false,
     author: () => null,
   } satisfies DocUi;
 }
