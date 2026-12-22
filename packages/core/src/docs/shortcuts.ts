@@ -103,6 +103,9 @@ const TABLE = [
   { id: "firm_dictionary", label: "Firm dictionary", keys: null, group: "Common actions" },
   { id: "new_document", label: "New document", keys: null, group: "Common actions" },
   { id: "make_copy", label: "Make a copy", keys: null, group: "Common actions" },
+  // Templates (Slice 6): File > Save as template, and Insert > Merge field.
+  { id: "save_as_template", label: "Save as template", keys: null, group: "Common actions" },
+  { id: "merge_field", label: "Merge field", keys: null, group: "Common actions" },
   { id: "rename", label: "Rename", keys: null, group: "Common actions" },
   { id: "move", label: "Move", keys: null, group: "Common actions" },
   { id: "trash", label: "Move to trash", keys: null, group: "Common actions" },

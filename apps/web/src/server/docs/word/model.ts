@@ -7,6 +7,8 @@ import {
   parseScheme,
   parseStart,
   parseStyles,
+  MERGE_FIELD,
+  mergeFieldText,
   pageInches,
   STYLE_IDS,
   textWidthInches,
@@ -346,6 +348,12 @@ function piecesOf(ctx: Context, nodes: readonly DocJSON[] | undefined, base: Loo
       case "mention": {
         const label = node.attrs?.label;
         if (typeof label === "string" && label) out.push({ kind: "text", text: label, look });
+        break;
+      }
+      // An unfilled merge field downloads as its name in brackets, as it reads in the text.
+      case MERGE_FIELD: {
+        const key = node.attrs?.key;
+        if (typeof key === "string" && key) out.push({ kind: "text", text: mergeFieldText(key), look });
         break;
       }
       case "pageNumber":
