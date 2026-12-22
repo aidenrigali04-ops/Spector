@@ -45,7 +45,7 @@ const outcome = (p: Promise<unknown>) =>
     (e: { code?: string; message?: string }) => `${e.code ?? "no code"} ${e.message ?? ""}`.trim(),
   );
 
-const newDoc = (matter = SEED.matters.contractDispute, client = SEED.clients.bellhaven, words = "First draft.") =>
+const newDoc = (matter: string = SEED.matters.contractDispute, client: string = SEED.clients.bellhaven, words = "First draft.") =>
   one<{ id: string }>(
     "insert into public.documents (workspace_id, client_id, matter_id, title, owner_id, created_by, content, body_text) values ($1, $2, $3, 'Demand', $4, $4, $5, $6) returning id",
     [firm, client, matter, dana, JSON.stringify(text(words)), words],
@@ -136,7 +136,7 @@ describe("document versions", () => {
 
   it("versions are read as their document is: walled off, there are none, and none can be named", async () => {
     const secret = await newDoc(SEED.matters.ridgewayAcquisition, SEED.clients.ridgeway, "Secret terms.");
-    const [{ id }] = (await pg.query<{ id: string }>("select id from public.document_versions where document_id = $1", [secret])).rows;
+    const { id } = await one<{ id: string }>("select id from public.document_versions where document_id = $1", [secret]);
     expect(await kept(sam, (tx) => tx.query("select id from public.document_versions where document_id = $1", [secret]).then((r) => r.rows.length))).toBe(1);
     expect(await kept(priya, (tx) => tx.query("select id from public.document_versions where document_id = $1", [secret]).then((r) => r.rows.length))).toBe(0);
     expect(await outcome(kept(priya, (tx) => tx.query("select public.document_version_name($1, 'Mine')", [id])))).toBe("P0002 not_found");
@@ -145,7 +145,7 @@ describe("document versions", () => {
 
   it("nobody writes versions but the database; the trash keeps them to read; deleting the document takes them", async () => {
     const doc = await newDoc();
-    const [{ id }] = (await pg.query<{ id: string }>("select id from public.document_versions where document_id = $1", [doc])).rows;
+    const { id } = await one<{ id: string }>("select id from public.document_versions where document_id = $1", [doc]);
     for (const sql of [
       "insert into public.document_versions (workspace_id, document_id, title, content) values ($1, $2, 'x', '{}'::jsonb)",
       "update public.document_versions set name = 'Mine' where document_id = $2 and $1::uuid is not null",
