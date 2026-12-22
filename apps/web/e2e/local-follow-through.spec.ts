@@ -18,6 +18,8 @@ const statusPane = (page: Page) => page.getByRole("region", { name: "Status" });
 
 test.describe("follow-through on a matter, as Dana", () => {
   test.use({ storageState: AUTH_STATE.dana });
+  // The dev server compiles the matter page, three sheets and the waiting list on first open.
+  test.setTimeout(180_000);
 
   test("a waiting item in two parts is partly satisfied; a delivered update is the last client contact", async ({
     page,

@@ -873,7 +873,11 @@ function UpdateSheet({ open, onOpenChange, context }: { open: boolean; onOpenCha
         }}
       >
         <Field label="What the client is told">
-          {(ids) => <Textarea id={ids.id} value={v.body} onChange={(e) => setV((x) => ({ ...x, body: e.currentTarget.value }))} rows={5} autoFocus required />}
+          {(ids) => <Textarea id={ids.id} value={v.body} onChange={(e) => {
+                // Read the value now: React clears currentTarget before the updater runs.
+                const body = e.currentTarget.value;
+                setV((x) => ({ ...x, body }));
+              }} rows={5} autoFocus required />}
         </Field>
         <div className="grid grid-cols-2 gap-4">
           <Field label="Channel">{(ids) => <Select id={ids.id} value={v.channel} onValueChange={(x) => setV((y) => ({ ...y, channel: x as UpdateChannel }))} options={CHANNELS} />}</Field>
