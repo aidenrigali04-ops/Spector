@@ -3,7 +3,7 @@ import { SEED } from "../src";
 import { createTestDb, seedTestFirm, type TestPg, type TestTx } from "./harness";
 
 /*
- * Sharing a document (M4 Docs, Slice 5b; supabase/migrations/20261224005640_document_shares.sql): a share says
+ * Sharing a document (M4 Docs, Slice 5b; supabase/migrations/20261224005740_document_shares.sql): a share says
  * what someone who can already open a document may do there, and the document's general access says it for
  * everyone else. It never opens a wall. On the seeded firm: Dana owns the documents; Sam and Priya are members.
  */
@@ -223,7 +223,7 @@ describe("who may do what", () => {
 });
 
 describe("every way in", () => {
-  it("a viewer can't write a document's columns directly, move a thread's anchor, or add a picture", async () => {
+  it("a viewer can't write a document's columns directly, move a thread's anchor, add a picture, or name or seal a version", async () => {
     await scene(async (s) => {
       await s.as(dana);
       const thread = (
@@ -256,6 +256,16 @@ describe("every way in", () => {
           [open],
         ),
       ).toBe("P0001 read_only");
+
+      // Naming a version and sealing the newest (version history) are an editor's too.
+      await s.as(dana);
+      const { revision } = await s.one<{ revision: number }>("select revision from public.documents where id = $1", [open]);
+      await s.tx.query("select public.document_save($1, $2, $3::jsonb, 'x')", [open, revision, EMPTY_DOC]);
+      await s.as(sam);
+      expect(await s.outcome("select public.document_version_name_current($1, 'Final')", [open])).toBe("P0001 read_only");
+      expect(await s.outcome("select public.document_version_seal($1)", [open])).toBe("P0001 read_only");
+      await s.as(dana);
+      expect(await s.outcome("select public.document_version_name_current($1, 'Final')", [open])).toBe("ok");
     });
   });
 

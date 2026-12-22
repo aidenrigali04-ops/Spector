@@ -1059,7 +1059,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           comments={{ open: comments.open, onOpen: comments.openPanel }}
           phoneEnd={
             <>
-              <ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} />
+              <ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} viewOnly={!canEdit} />
               <PhoneMenu editor={liveEditor} ui={ui} onReturn={focusText} />
             </>
           }

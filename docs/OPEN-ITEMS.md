@@ -748,7 +748,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Versions are listed up to the newest 500, with no paging past them.
 - Restoring isn't offered in Suggesting or Viewing. Google Docs restores in any mode the person can edit in.
 - Each version is one person's: two people editing in turns make a version each time the editing lease changes hands. Google Docs groups everyone's edits in a session into one version with all their names.
-- Any reader can seal the newest version (`document_version_seal` checks the walls and the trash, not the lease), which splits the editor's next saves into a new version. Only a restore seals, from the editor holding the lease; requiring a live lease, as `document_save` does, would close it.
+- Any editor can still seal the newest version without holding the lease, which splits the lease holder's next saves into a new version. Sharing (5b) made sealing and naming an editor's, so a viewer or commenter can't. Only a restore seals, from the editor holding the lease; requiring a live lease, as `document_save` does, would close it.
 - Show changes on a long document: past 2000 changed lines on each side the comparison falls back to "all removed, all added" (`MAX_CELLS` in `packages/core/src/docs/diff.ts`), and it compares `bodyText`, which stops at 200,000 characters, so a change past that point doesn't show.
 - With "Only show named versions" on and an unnamed version selected, no row is highlighted and no row takes Tab. Comparing with a named version and then selecting that version leaves the Show changes select blank.
 

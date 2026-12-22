@@ -6,7 +6,7 @@ import { rows, tryAsMember, type DbError } from "@/server/sql";
 
 /*
  * Who may do what with a document, as the signed-in person (the route handler at /api/docs/[id]/shares). The
- * database decides (supabase/migrations/20261224005640_document_shares.sql): a share says what someone who can
+ * database decides (supabase/migrations/20261224005740_document_shares.sql): a share says what someone who can
  * already open the document may do there, and the document's general access says it for everyone else. Sharing
  * never opens a wall, so the people offered are only those who can open the document.
  */

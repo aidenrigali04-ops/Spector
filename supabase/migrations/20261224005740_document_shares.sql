@@ -217,6 +217,18 @@ revoke all on function private.document_reaction_needs_commenter() from public, 
 create trigger document_comment_reactions_need_commenter before insert on public.document_comment_reactions
   for each row execute function private.document_reaction_needs_commenter();
 
+-- Naming a version and sealing the newest (before a restore) are an editor's (version history, 5a).
+create or replace function private.document_version_needs_editor()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.document_require_role((select auth.uid()), new.document_id, 'editor');
+  return new;
+end;
+$$;
+revoke all on function private.document_version_needs_editor() from public, anon, authenticated;
+create trigger document_versions_need_editor before update of name, sealed on public.document_versions
+  for each row execute function private.document_version_needs_editor();
+
 -- Moving a document: editors, as 20261222000000_documents.sql had it otherwise. Replacing it keeps its grants.
 create or replace function public.document_move(doc uuid, client uuid, matter uuid)
 returns void language plpgsql set search_path = '' as $$
