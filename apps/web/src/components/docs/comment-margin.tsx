@@ -75,7 +75,8 @@ export interface CommentSurfaceProps {
   onActivate: (id: string) => void;
   /** Writing a new comment: what it'll say goes here. */
   drafting: boolean;
-  onDraftSubmit: (body: string) => Promise<string | boolean>;
+  /** The new comment's text, and whom it's assigned to (one it mentions). */
+  onDraftSubmit: (body: string, assignee?: string) => Promise<string | boolean>;
   onDraftCancel: () => void;
   viewerId: string;
   timeZone: string;
@@ -216,6 +217,7 @@ export function CommentMargin({
                 timeZone={timeZone}
                 canComment={canComment}
                 send={comments.send}
+                members={comments.members}
                 onActivate={() => onActivate(item.id)}
                 onReturn={onReturn}
               />
@@ -233,6 +235,7 @@ export function CommentMargin({
             ) : (
               // It takes the keyboard once it's placed: a hidden box can't.
               <DraftCard
+                members={comments.members}
                 onSubmit={onDraftSubmit}
                 onCancel={onDraftCancel}
                 ready={placed !== undefined}
@@ -247,11 +250,13 @@ export function CommentMargin({
 
 /** The card a new comment is written in. */
 function DraftCard({
+  members,
   onSubmit,
   onCancel,
   ready,
 }: {
-  onSubmit: (body: string) => Promise<string | boolean>;
+  members: DocComments["members"];
+  onSubmit: CommentSurfaceProps["onDraftSubmit"];
   onCancel: () => void;
   ready: boolean;
 }) {
@@ -264,6 +269,8 @@ function DraftCard({
         label="Comment"
         submit="Comment"
         autoFocus={ready}
+        members={members}
+        assign
         onSubmit={onSubmit}
         onCancel={onCancel}
       />
@@ -339,6 +346,8 @@ export function CommentPanel({
               label="Comment"
               submit="Comment"
               autoFocus
+              members={comments.members}
+              assign
               onSubmit={onDraftSubmit}
               onCancel={onDraftCancel}
             />
@@ -384,6 +393,7 @@ export function CommentPanel({
               timeZone={timeZone}
               canComment={canComment}
               send={comments.send}
+              members={comments.members}
               quote={quoteOf(thread)}
               onJump={
                 !thread.resolvedAt && ranges.get(thread.id) ? () => onJump(thread.id) : undefined

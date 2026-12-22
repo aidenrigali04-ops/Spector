@@ -12,17 +12,21 @@ import { asViewer, rows } from "@/server/sql";
  * whatever records they're on, so one change that hands out tasks is one notice. A deadline's reminder (M2,
  * Slice 3) groups by its deadline: the job reminds about many at one moment, and each is its own notice. An
  * invitation and a guest's answer (Slice 4a) group by their event the same way. How an agreement ended (Agreements,
- * slice 20) comes from whoever signed last or declined, a client most often, or from no one when it expired.
+ * slice 20) comes from whoever signed last or declined, a client most often, or from no one when it expired. A
+ * mention in a document's comment (M4, Slice 4b) is its own notice, by the comment, and opens the document there.
  */
 
 export type OutcomeKind = "agreement_signed" | "agreement_declined" | "agreement_expired";
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | OutcomeKind;
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | OutcomeKind;
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
 export interface NoticeKey {
   kind: NoticeKind;
-  /** The kind of record; the event's id for a deadline's reminder, an invitation or an answer; null for tasks. */
+  /**
+   * The kind of record; the event's id for a deadline's reminder, an invitation or an answer; the comment's for a
+   * mention in a document's comment; null for tasks.
+   */
   object: NoticeObject | string | null;
   actor: string | null;
   at: string;
@@ -67,6 +71,8 @@ export interface Notice {
    * sign it, and the reason they gave for declining.
    */
   ending: { title: string; by: string | null; approver: boolean; reason: string | null } | null;
+  /** A mention in a document's comment: the document by its title now, and the comment's first line. */
+  comment: { document: string; excerpt: string } | null;
   /** When it happened, exactly. */
   at: string;
   read: boolean;
@@ -80,7 +86,7 @@ const WINDOW = "interval '90 days'";
 const EXCERPT = 140;
 
 export const NoticeKeySchema = z.object({
-  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "deadline_review", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired", "conflicts"]),
+  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "deadline_review", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired", "conflicts", "comment"]),
   object: z.union([z.enum(["client", "person", "matter"]), z.uuid()]).nullable(),
   actor: z.uuid().nullable(),
   at: z.iso.datetime({ offset: true }),
@@ -106,7 +112,7 @@ export function keyOfCursor(cursor: string): NoticeKey | null {
  * that groups made at one moment have an order too. Every row of a group shares these, so a row comes after a
  * group exactly when its group does.
  */
-const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text else n.object end)";
+const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text when n.kind = 'comment' then n.document_comment_id::text else n.object end)";
 const ORDER = `n.created_at desc, n.kind, coalesce(${GROUP_OBJECT}, ''), coalesce(n.actor_id::text, '')`;
 
 /** Rows in the window, of groups after the one whose key is at $p…$p+3 (all four null: from the start). */
@@ -156,6 +162,10 @@ type Row = {
   after_approved: boolean;
   ended_role: string | null;
   ended_reason: string | null;
+  comment_body: string | null;
+  comment_thread: string | null;
+  document_id: string | null;
+  document_title: string | null;
 };
 
 /** How each ending reads as a status: where several at once (a sweep's expiries) open. */
@@ -170,6 +180,8 @@ const RECORD_PATH: Record<NoticeObject, string> = { client: "/clients", person: 
  */
 function hrefOf(r: Row): string {
   if (r.kind === "task") return "/clients/tasks";
+  // A comment's mention opens its document with its thread active.
+  if (r.kind === "comment") return r.document_id ? `/docs/${r.document_id}?comment=${r.comment_thread}` : "/docs";
   // A deadline's reminder, an invitation and an answer open the event's week with its card open; an answer to one
   // occurrence, that occurrence's.
   if (r.kind === "rsvp" && r.event_id && r.occurrence && r.occurrence_day) {
@@ -210,7 +222,8 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
              (array_agg(n.days_left))[1] as days_left,
              (array_agg(n.detail))[1] as detail,
              (array_agg(n.occurrence))[1] as occurrence,
-             (array_agg(n.agreement_id))[1] as agreement_id
+             (array_agg(n.agreement_id))[1] as agreement_id,
+             (array_agg(n.document_comment_id))[1] as document_comment_id
            from public.notifications n
            where n.workspace_id = $1 and ${afterSql(4)}
            group by n.kind, ${GROUP_OBJECT}, n.actor_id, n.created_at
@@ -234,7 +247,8 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
             order by r.signing_order, r.created_at limit 1) as agreement_role,
            coalesce(g.count = 1 and exists (select 1 from public.agreement_recipients r
              where r.agreement_id = ag.id and r.name = g.detail and r.status = 'approved'), false) as after_approved,
-           ended.role as ended_role, ended.reason as ended_reason
+           ended.role as ended_role, ended.reason as ended_reason,
+           dc.body as comment_body, coalesce(dc.thread_id, dc.id) as comment_thread, d.id as document_id, d.title as document_title
          from g
          left join public.clients c on g.object = 'client' and c.id = g.record_id
          left join public.people p on g.object = 'person' and p.id = g.record_id
@@ -246,6 +260,8 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
          left join public.event_guests eg on g.kind = 'rsvp' and eg.event_id = g.event_id and eg.user_id = g.actor_id
          left join public.event_occurrence_answers oa on g.kind = 'rsvp' and oa.event_id = g.event_id and oa.user_id = g.actor_id and oa.occurrence = g.occurrence
          left join public.agreements ag on ag.id = g.agreement_id
+         left join public.document_comments dc on dc.id = g.document_comment_id
+         left join public.documents d on d.id = dc.document_id
          -- The step that ended it, on the trail at the same moment: who, as what, and why.
          left join lateral (
            select case when v.kind = 'approved' then 'approver' else r.role end as role, v.details ->> 'reason' as reason
@@ -302,6 +318,10 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
     ending: isEnding(r.kind)
       ? { title: r.agreement_title ?? "An agreement", by: r.detail, approver: r.ended_role === "approver", reason: r.ended_reason }
       : null,
+    comment:
+      r.kind === "comment"
+        ? { document: r.document_title ?? "a document", excerpt: excerptOf(r.comment_body, null) }
+        : null,
     at: r.at,
     read: r.read,
     href: hrefOf(r),

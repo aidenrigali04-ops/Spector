@@ -1,12 +1,15 @@
 "use client";
 
+import { findMentions } from "@spector/core";
 import { COMMENT_REACTIONS, keptTime, MAX_COMMENT_LENGTH } from "@spector/core/docs";
 import { clsx } from "clsx";
 import { Check, MoreVertical, RotateCcw, SmilePlus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { MentionField } from "../crm/mention-field";
 import {
   Avatar,
   Button,
+  Checkbox,
   IconButton,
   Menu,
   MenuContent,
@@ -14,14 +17,15 @@ import {
   MenuTrigger,
   Popover,
 } from "../ui";
-import type { CommentView, DocComments, ThreadView } from "./comments-data";
+import type { CommentMember, CommentView, DocComments, ThreadView } from "./comments-data";
 
 /*
  * A comment thread's card, as Google Docs draws one beside the text: who wrote it and when, what they wrote,
  * the reactions, and its replies. Folded, it shows the first comment and how many replies; active (clicked, or
  * the cursor in its text), all of it and a box to reply. Resolve hides the thread; the comment list reopens it.
  * Only a comment's author edits or deletes it; deleting the first comment deletes the thread. With `canComment`
- * false (a document in the trash) it's for reading.
+ * false (a document in the trash) it's for reading. An @ in a comment lists the firm's members (Task 21); a thread
+ * assigned to someone says so, and its assignee marks it done.
  */
 
 export interface CommentCardProps {
@@ -31,6 +35,8 @@ export interface CommentCardProps {
   timeZone: string;
   canComment: boolean;
   send: DocComments["send"];
+  /** Whom a comment can @mention, and whose names in its text are mentions. */
+  members: readonly CommentMember[];
   onActivate: () => void;
   /** The quote it's on, shown in the comment list; `gone` when that text was deleted. */
   quote?: { text: string; gone: boolean };
@@ -49,6 +55,7 @@ export function CommentCard({
   timeZone,
   canComment,
   send,
+  members,
   onActivate,
   quote,
   onJump,
@@ -115,6 +122,7 @@ export function CommentCard({
         timeZone={timeZone}
         canComment={canComment}
         send={send}
+        members={members}
         actions={
           canComment ? (
             resolved ? (
@@ -130,7 +138,7 @@ export function CommentCard({
               </IconButton>
             ) : (
               <IconButton
-                label="Resolve"
+                label={thread.assigneeId === viewerId ? "Mark as done" : "Resolve"}
                 size="sm"
                 onClick={(event) => {
                   event.stopPropagation();
@@ -145,8 +153,16 @@ export function CommentCard({
           ) : null
         }
       />
+      {thread.assigneeName ? (
+        <p className="mt-2 text-xs text-ink-2">
+          {thread.assigneeId === viewerId ? "Assigned to you" : `Assigned to ${thread.assigneeName}`}
+        </p>
+      ) : null}
       {resolved ? (
-        <p className="mt-2 text-xs text-ink-2">Resolved by {thread.resolvedByName}</p>
+        <p className="mt-2 text-xs text-ink-2">
+          {thread.assigneeName ? "Marked as done by " : "Resolved by "}
+          {thread.resolvedByName}
+        </p>
       ) : null}
       {replies.map((reply) => (
         <div key={reply.id} className="mt-3 border-t border-line pt-3">
@@ -157,6 +173,7 @@ export function CommentCard({
             timeZone={timeZone}
             canComment={canComment}
             send={send}
+            members={members}
           />
         </div>
       ))}
@@ -173,6 +190,7 @@ export function CommentCard({
             placeholder="Reply"
             submit="Reply"
             folded
+            members={members}
             onSubmit={(body) => send({ op: "reply", comment: thread.id, body })}
             onCancel={onReturn}
           />
@@ -190,6 +208,7 @@ function OneComment({
   timeZone,
   canComment,
   send,
+  members,
   actions,
 }: {
   comment: CommentView;
@@ -198,6 +217,7 @@ function OneComment({
   timeZone: string;
   canComment: boolean;
   send: DocComments["send"];
+  members: readonly CommentMember[];
   actions?: React.ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
@@ -246,6 +266,7 @@ function OneComment({
             initial={comment.body}
             submit="Save"
             autoFocus
+            members={members}
             onSubmit={async (body) => {
               const done = await send({ op: "edit", comment: comment.id, body });
               if (done) setEditing(false);
@@ -255,7 +276,9 @@ function OneComment({
           />
         </div>
       ) : (
-        <p className="mt-1.5 break-words whitespace-pre-wrap text-ink">{comment.body}</p>
+        <p className="mt-1.5 break-words whitespace-pre-wrap text-ink">
+          <CommentText text={comment.body} members={members} />
+        </p>
       )}
       {deleting ? (
         <div
@@ -361,9 +384,36 @@ function Reactions({
   );
 }
 
+/** A comment's text, each @mention of a member in the link color, as Google Docs shows them. */
+function CommentText({ text, members }: { text: string; members: readonly CommentMember[] }) {
+  const found = members.length ? findMentions(text, members) : [];
+  if (!found.length) return <>{text}</>;
+  const parts: React.ReactNode[] = [];
+  let at = 0;
+  for (const m of found) {
+    if (m.start > at) parts.push(text.slice(at, m.start));
+    parts.push(
+      <span key={m.start} className="font-medium text-cta">
+        {text.slice(m.start, m.end)}
+      </span>,
+    );
+    at = m.end;
+  }
+  parts.push(text.slice(at));
+  return <>{parts}</>;
+}
+
+/** The first member a text mentions: whom a new comment can be assigned to. */
+function firstMentioned(text: string, members: readonly CommentMember[]): CommentMember | null {
+  const [first] = findMentions(text, members);
+  return first ? (members.find((m) => m.id === first.id) ?? null) : null;
+}
+
 /**
- * A box to write a comment, a reply or an edit in. ⌘Enter (Ctrl+Enter) sends it; Esc cancels. `folded`: a one-line
- * box whose buttons appear once something's typed in it. What's typed stays when sending fails.
+ * A box to write a comment, a reply or an edit in. An @ lists the firm's members. ⌘Enter (Ctrl+Enter) sends it;
+ * Esc cancels (with the list open, Esc only closes the list). `folded`: a one-line box whose buttons appear once
+ * something's typed in it. `assign`: a new comment that mentions someone can be assigned to them, as Google Docs'
+ * "Assign to". What's typed stays when sending fails.
  */
 export function Composer({
   label,
@@ -372,6 +422,8 @@ export function Composer({
   initial = "",
   autoFocus = false,
   folded = false,
+  members = [],
+  assign = false,
   onSubmit,
   onCancel,
 }: {
@@ -381,24 +433,38 @@ export function Composer({
   initial?: string;
   autoFocus?: boolean;
   folded?: boolean;
-  onSubmit: (body: string) => Promise<string | boolean>;
+  members?: readonly CommentMember[];
+  assign?: boolean;
+  onSubmit: (body: string, assignee?: string) => Promise<string | boolean>;
   onCancel?: () => void;
 }) {
   const [text, setText] = useState(initial);
   const [sending, setSending] = useState(false);
   const [focused, setFocused] = useState(autoFocus);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const [assigning, setAssigning] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const field = useId();
   const hint = useId();
   useEffect(() => {
-    if (autoFocus) box.current?.focus();
+    if (autoFocus) box.current?.querySelector("textarea")?.focus();
   }, [autoFocus]);
   const empty = !text.trim();
+  const mentioned = assign ? firstMentioned(text, members) : null;
+  const assignee = mentioned && assigning ? mentioned : null;
   const go = async () => {
     if (empty || sending) return;
     setSending(true);
-    const done = await onSubmit(text.trim());
+    const done = await onSubmit(text.trim(), assignee?.id);
     setSending(false);
-    if (done) setText("");
+    if (done) {
+      setText("");
+      setAssigning(false);
+    }
+  };
+  const cancel = () => {
+    setText(initial);
+    setAssigning(false);
+    onCancel?.();
   };
   const showButtons = !folded || focused || !empty;
   return (
@@ -408,48 +474,44 @@ export function Composer({
         void go();
       }}
     >
-      <textarea
-        ref={box}
-        aria-label={label}
-        aria-describedby={hint}
-        placeholder={placeholder ?? label}
-        value={text}
-        maxLength={MAX_COMMENT_LENGTH}
-        rows={folded && !focused && empty ? 1 : 3}
-        onChange={(event) => setText(event.target.value)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            void go();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            setText(initial);
-            onCancel?.();
-          }
-        }}
-        className="block w-full resize-none rounded-md border border-line-strong bg-paper px-2.5 py-1.5 text-sm leading-5 text-ink placeholder:text-muted focus:border-cta focus:outline-none"
-      />
+      <div ref={box}>
+        <MentionField
+          id={field}
+          label={label}
+          placeholder={placeholder ?? label}
+          value={text}
+          onChange={setText}
+          members={members}
+          maxLength={MAX_COMMENT_LENGTH}
+          rows={folded && !focused && empty ? 1 : 3}
+          describedBy={hint}
+          onSubmit={() => void go()}
+          onEscape={cancel}
+          onFocusChange={setFocused}
+          className="min-h-0! resize-none border-line-strong bg-paper px-2.5 py-1.5 text-sm leading-5 placeholder:text-muted focus:border-cta"
+        />
+      </div>
       <span id={hint} className="sr-only">
-        Press Command or Control and Enter to send, Escape to cancel.
+        Type @ to mention a colleague. Press Command or Control and Enter to send, Escape to cancel.
       </span>
+      {mentioned ? (
+        <label className="mt-2 flex items-center gap-2 text-xs text-ink-2">
+          <Checkbox checked={assigning} onCheckedChange={(on) => setAssigning(on === true)} />
+          Assign to {mentioned.name}
+        </label>
+      ) : null}
       {showButtons ? (
         <div className="mt-2 flex justify-end gap-2">
           <Button
             size="sm"
             type="button"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              setText(initial);
-              onCancel?.();
-            }}
+            onClick={cancel}
           >
             Cancel
           </Button>
           <Button size="sm" variant="primary" type="submit" disabled={empty} loading={sending}>
-            {submit}
+            {assignee ? "Assign" : submit}
           </Button>
         </div>
       ) : null}

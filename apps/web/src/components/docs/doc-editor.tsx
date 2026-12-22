@@ -562,6 +562,19 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     notify,
     focusText,
   });
+  // Opened from a notice (/docs/<id>?comment=<thread>): that thread, once the comments and the text are in.
+  const threadAsked = useRef<string | null | undefined>(undefined);
+  const { loaded: commentsLoaded, threads: threadList } = comments.comments;
+  const openThread = comments.openThread;
+  useEffect(() => {
+    if (threadAsked.current === undefined)
+      threadAsked.current = new URLSearchParams(window.location.search).get("comment");
+    const id = threadAsked.current;
+    if (!id || !commentsLoaded || !liveEditor) return;
+    threadAsked.current = null;
+    if (!threadList.some((t) => t.id === id)) return;
+    requestAnimationFrame(() => openThread(id));
+  }, [commentsLoaded, threadList, liveEditor, openThread]);
   useEffect(() => {
     commentUi.current = {
       add: comments.addComment,

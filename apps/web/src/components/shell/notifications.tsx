@@ -77,6 +77,8 @@ export function noticeText(n: Notice): string {
       return `counted a different date for ${n.deadline?.title ?? "a deadline"}: it stays pending until the dates agree`;
     case "mention":
       return `mentioned you in a ${n.activity?.kind ?? "note"} on ${about(n)}`;
+    case "comment":
+      return `mentioned you in a comment on ${n.comment?.document ?? "a document"}`;
     case "activity":
       return `${LOGGED[n.activity?.kind ?? "note"]} ${about(n)}`;
     case "assigned":
@@ -393,6 +395,9 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                         )}
                         {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (
                           <span className="line-clamp-2 text-xs text-muted">“{n.activity.excerpt}”</span>
+                        ) : null}
+                        {n.comment?.excerpt ? (
+                          <span className="line-clamp-2 text-xs text-muted">“{n.comment.excerpt}”</span>
                         ) : null}
                         {n.kind === "rsvp" && n.event?.note ? (
                           <span data-notice-note className="line-clamp-2 text-xs text-muted">

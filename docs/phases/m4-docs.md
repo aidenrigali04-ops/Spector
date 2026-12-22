@@ -627,12 +627,12 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
     - In a window with no room for the margin, the comments are that panel.
     - Others' comments arrive by a 15-second poll.
   - A document in the trash shows its comments for reading only.
-- **Task 21: @mentions and assignment (4b).**
-  - An @mention in a comment notifies the person.
-  - "Assign to" makes a task, on the document's matter or client, for the one assigned. M1's tasks trigger notifies them.
-  - A mention's notice needs a new kind in M1's `notifications`. It waits on the M1 owner's agreement.
+- **Task 21: @mentions and assignment (4b). Built (2026-12-22).**
+  - An @ in a comment, a reply or an edit lists the firm's members (M1's `MentionField`), and "@Priya Natarajan" in the text is a mention, read on the server against the members as M1's notes are (`mentionsIn`). The comment keeps whom it mentions (`document_comments.mentions`), and each name shows in the link color.
+  - Whoever is newly mentioned, other than the author, gets a notice of a new kind, `comment`, added to M1's `notifications` the way Calendar and Agreements added theirs (its own migration, `notifications.document_comment_id`). It reads "Dana Okafor mentioned you in a comment on Bellhaven demand" with the comment's first line, and opens the document with the thread active (`/docs/<id>?comment=<thread>`). It's only as readable as the comment, and honors the Mentions setting.
+  - A new comment that mentions someone offers "Assign to <first one mentioned>", as Google Docs does. It makes an M1 task for them on the document's matter (else its client), which M1's task trigger tells them about; they don't get the mention notice too. The card says "Assigned to …" ("Assigned to you", with Mark as done, for them). Resolving the thread completes the task, and reopening it opens the task again.
 - **Task 22: Suggesting and Viewing (4c). Built (2026-12-21).**
-  - The mode menu is on the toolbar's right, and in View > Mode: Editing (⌘⌥⇧Z), Suggesting (⌘⌥⇧X) and Viewing (⌘⌥⇧C), as in Google Docs.
+  - The mode menu ends the menu bar's row (on the toolbar it took the room of the toolbar's own controls), and is in View > Mode: Editing (⌘⌥⇧Z), Suggesting (⌘⌥⇧X) and Viewing (⌘⌥⇧C), as in Google Docs.
   - In Suggesting, typing, deleting, pasting and formatting become suggestion marks (`insertion`, `deletion`, `modification`) signed by their author. The engine is `@handlewithcare/prosemirror-suggest-changes` (MIT): our own plugin runs it under its key, without its decorations, which walk the whole document on every change.
   - A change Spector makes itself (a whole-document swap, an image's id) is never a suggestion.
   - Accept and Reject are our own, after the library's: they settle one suggestion by its id and author, so someone's edit beside another person's suggestion is a suggestion of its own, and a paragraph setting is settled on its own.
