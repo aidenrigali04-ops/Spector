@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockTime, keptTime } from "./time";
+import { clockTime, dayLabel, keptTime, versionTime } from "./time";
 
 describe("clockTime", () => {
   it("tells the time of day in the firm's zone, whatever the computer's", () => {
@@ -43,5 +43,21 @@ describe("keptTime", () => {
         new Date("2026-12-08T04:00:00Z"),
       ),
     ).toBe("10:00 PM");
+  });
+});
+
+describe("dayLabel and versionTime", () => {
+  const now = new Date("2026-12-22T18:00:00Z");
+  const ny = "America/New_York";
+  it("head a version list's days as Google Docs does, in the firm's time zone", () => {
+    expect(dayLabel(new Date("2026-12-22T14:00:00Z"), ny, now)).toBe("Today");
+    // 2 AM UTC on the 22nd is still the 21st in New York.
+    expect(dayLabel(new Date("2026-12-22T02:00:00Z"), ny, now)).toBe("Yesterday");
+    expect(dayLabel(new Date("2026-12-20T15:00:00Z"), ny, now)).toBe("December 20");
+    expect(dayLabel(new Date("2025-12-20T15:00:00Z"), ny, now)).toBe("December 20, 2025");
+  });
+  it("name a version by its date and time", () => {
+    expect(versionTime(new Date("2026-12-22T19:04:00Z"), ny, now)).toBe("December 22, 2:04 PM");
+    expect(versionTime(new Date("2025-03-01T15:30:00Z"), ny, now)).toBe("March 1, 2025, 10:30 AM");
   });
 });

@@ -6,6 +6,26 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 const saveNote = vi.fn();
 const makeTaskFromNote = vi.fn();
 vi.mock("@/app/(paper)/(app)/meetings/actions", () => ({ saveNote, makeTaskFromNote }));
+// The Docs editor needs a real browser; a textarea stands in, reporting its text as a one-paragraph document.
+vi.mock("@/components/docs/notes-body", async () => {
+  const { createElement } = await import("react");
+  type Props = { label: string; content: { content?: { content?: { text?: string }[] }[] } | null; onChange?: (doc: object, text: string) => void; onSelect?: (t: string) => void; onBlur?: () => void };
+  const textOf = (c: Props["content"]) => (c?.content ?? []).map((b) => (b.content ?? []).map((t) => t.text ?? "").join("")).join("\n");
+  return {
+    NotesBody: ({ label, content, onChange, onSelect, onBlur }: Props) =>
+      createElement("textarea", {
+        "aria-label": label,
+        defaultValue: textOf(content),
+        onChange: (e: { currentTarget: HTMLTextAreaElement }) => onChange?.(docOf(e.currentTarget.value), e.currentTarget.value),
+        onSelect: (e: { currentTarget: HTMLTextAreaElement }) => {
+          const t = e.currentTarget;
+          onSelect?.(t.value.slice(t.selectionStart, t.selectionEnd).trim());
+        },
+        onBlur,
+      }),
+  };
+});
+const docOf = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 
 const { NotesEditor } = await import("./notes-editor");
 
@@ -30,11 +50,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function render(note: Parameters<typeof NotesEditor>[0]["note"] = null, members: { id: string; name: string }[] = []) {
+type Note = Parameters<typeof NotesEditor>[0]["shared"];
+function render(shared: Note = null, members: { id: string; name: string }[] = [], personal: Note = null) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(<NotesEditor meetingId={MEETING} note={note} members={members} viewerId="dana" timeZone="America/New_York" />));
+  act(() => root!.render(<NotesEditor meetingId={MEETING} shared={shared} personal={personal} members={members} viewerId="dana" timeZone="America/New_York" />));
   return host;
 }
 
@@ -62,61 +83,62 @@ async function settle() {
   });
 }
 
+const notepadOf = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>("textarea[aria-label=Notes]")!;
+const privateOf = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>("textarea[aria-label='Private notes']")!;
+
 describe("NotesEditor", () => {
-  it("the first save writes the note and every later one saves that same note", async () => {
+  it("the first save writes the shared note, with its document, and every later one saves that same note", async () => {
     vi.useFakeTimers();
     saveNote.mockResolvedValue({ ok: true, id: NOTE, revision: 1, updatedAt: "2026-12-10T15:00:00Z" });
     const host = render();
-    const area = host.querySelector("textarea")!;
-    type(area, "Client wants a call back");
+    type(notepadOf(host), "Client wants a call back");
     await settle();
-    type(area, "Client wants a call back Friday");
+    type(notepadOf(host), "Client wants a call back Friday");
     await settle();
     expect(saveNote.mock.calls.map(([a]) => a)).toEqual([
-      { meetingId: MEETING, noteId: null, body: "Client wants a call back", visibility: "private" },
-      { meetingId: MEETING, noteId: NOTE, body: "Client wants a call back Friday", visibility: "private" },
+      { meetingId: MEETING, noteId: null, body: "Client wants a call back", visibility: "matter", doc: docOf("Client wants a call back") },
+      { meetingId: MEETING, noteId: NOTE, body: "Client wants a call back Friday", visibility: "matter", doc: docOf("Client wants a call back Friday") },
     ]);
     expect(host.textContent).toContain("Saved");
+    expect(host.textContent).toContain("marked privileged and confidential");
   });
 
-  it("starts private, and sharing saves the note as shared at once", async () => {
+  it("keeps private notes apart: they save as the person's own private note", async () => {
     vi.useFakeTimers();
     saveNote.mockResolvedValue({ ok: true, id: NOTE, revision: 2, updatedAt: "2026-12-10T15:00:00Z" });
-    const host = render({ id: NOTE, body: "Agenda", visibility: "private" });
-    expect(host.textContent).toContain("Only you can see these notes.");
-    const shared = [...host.querySelectorAll("button")].find((b) => b.textContent === "Shared")!;
-    act(() => shared.click());
+    const host = render(null, [], { id: NOTE, body: "Floor is $240k", doc: null, visibility: "private" });
+    expect(privateOf(host).value).toBe("Floor is $240k");
+    expect(host.textContent).toContain("Private notes · only you");
+    type(privateOf(host), "Floor is $240k, firm");
     await settle();
-    expect(saveNote).toHaveBeenCalledWith({ meetingId: MEETING, noteId: NOTE, body: "Agenda", visibility: "matter" });
-    expect(host.textContent).toContain("Everyone who can open this meeting can read these notes.");
+    expect(saveNote).toHaveBeenCalledWith({ meetingId: MEETING, noteId: NOTE, body: "Floor is $240k, firm", visibility: "private", doc: docOf("Floor is $240k, firm") });
   });
 
   it("an empty notepad writes nothing, and a failed save offers a retry", async () => {
     vi.useFakeTimers();
     const host = render();
-    const area = host.querySelector("textarea")!;
-    type(area, "   ");
+    type(notepadOf(host), "   ");
     await settle();
     expect(saveNote).not.toHaveBeenCalled();
     saveNote.mockResolvedValueOnce({ ok: false, message: "Couldn't save your notes. Try again." });
-    type(area, "Witness list");
+    type(notepadOf(host), "Witness list");
     await settle();
     expect(host.querySelector("[role=alert]")?.textContent).toBe("Couldn't save your notes. Try again.");
     saveNote.mockResolvedValueOnce({ ok: true, id: NOTE, revision: 1, updatedAt: "2026-12-10T15:00:00Z" });
     const retry = [...host.querySelectorAll("button")].find((b) => b.textContent === "Retry saving")!;
     await act(async () => retry.click());
     await settle();
-    expect(saveNote).toHaveBeenLastCalledWith({ meetingId: MEETING, noteId: null, body: "Witness list", visibility: "private" });
+    expect(saveNote).toHaveBeenLastCalledWith({ meetingId: MEETING, noteId: null, body: "Witness list", visibility: "matter", doc: docOf("Witness list") });
     expect(host.querySelector("[role=alert]")).toBeNull();
   });
 
   it("makes selected words a task, saving the note first so the task links back to it", async () => {
     saveNote.mockResolvedValue({ ok: true, id: NOTE, revision: 2, updatedAt: "2026-12-10T15:00:00Z" });
-    const host = render({ id: NOTE, body: "Recap. Priya to send the letter Monday. Next call in two weeks.", visibility: "private" }, [{ id: "dana", name: "Dana Okafor" }]);
+    const host = render({ id: NOTE, body: "Recap. Priya to send the letter Monday. Next call in two weeks.", doc: null, visibility: "matter" }, [{ id: "dana", name: "Dana Okafor" }]);
     const make = [...host.querySelectorAll("button")].find((b) => b.textContent === "Make a task")!;
     expect(make.disabled).toBe(true);
     expect(host.textContent).toContain("Select words in your notes to make them a task.");
-    const area = host.querySelector("textarea")!;
+    const area = notepadOf(host);
     select(area, 7, 39);
     expect(make.disabled).toBe(false);
     type(area, "Recap. Priya to send the letter Monday. Next call in two weeks!");

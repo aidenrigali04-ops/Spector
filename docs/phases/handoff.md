@@ -64,7 +64,7 @@ Last brought up to date on Dec 22, after #169 merged, when the newest migration 
 - 🔄 Slice 8: status and follow-through (#181, migration `20261224005510_follow_through.sql`): the status pane, the waiting list, promises, client updates and marked notes. F1 waits on it.
 - ✅ O1: approval before anything leaves the firm (#123)
 - ✅ O2: temporary coverage (#119)
-- 🌿 O3: offers and client instructions (`o/slice3-offers`, work in progress)
+- 🔄 O3: offers and client instructions (#187, migration `20261224005710_offer_timeline.sql`): a Negotiations tab with a versioned offer timeline, the client's confirmed instructions, and counsel's notes kept apart. `o/slice3-offers` is superseded by it.
 - ✅ O4: discovery register (#118, migration renamed `20261224004410` when it merged). Two small accessibility follow-ups are in OPEN-ITEMS under "From O slice 4".
 - ✅ O6: a cleared matter goes back for review when its parties change (#125)
 - 🔄 O7: case theory and intake assumptions (#185, migration `20261224005610_case_theory.sql`): a matter's versioned theory for its lawyers, a review list on change, and intake assumptions with their original beside the current. `ops/o7-case-theory` and `firm-ops/o7-case-theory-early-start` are superseded by it.
@@ -105,9 +105,9 @@ An owner took M3 back on Dec 22. Slice 1 comes first, then Slice 2 is rebased on
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
 - ✅ Slice 4, @mentions and Assign to (4b) (#169, migration `20261224005440_document_comment_mentions.sql`). Its open items are in OPEN-ITEMS under "From Docs @mentions and Assign to".
 - ✅ Slice 4, Suggesting and Viewing modes (4c) (#165, no migration). Its open items are in OPEN-ITEMS under "From Docs Suggesting and Viewing".
-- 🔄 Slice 4, the phone layout (4d) (#172, draft, `docs/phone`)
-- 🔄 Slice 5, version history (5a) (#175, draft, `docs/versions`)
-- 🔄 Slice 5, sharing with viewers, commenters and editors (5b) (#178, draft, `docs/sharing`)
+- ✅ Slice 4, the phone layout (4d) (#172, no migration). Its open items are in OPEN-ITEMS under "From Docs, the phone layout".
+- 🔄 Slice 5, version history (5a) (#175, migration `20261224005640_document_versions.sql`)
+- 🔄 Slice 5, sharing with viewers, commenters and editors (5b) (#178, migration `20261224005740_document_shares.sql`)
 - ⬜ Slice 6: templates and clauses, built as the one template library M6 uses too ([phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ⬜ Slice 9: acceptance
@@ -142,7 +142,7 @@ An owner took M3 back on Dec 22. Slice 1 comes first, then Slice 2 is rebased on
 - ✅ Slice 5: acceptance (#164, no migration). Every M7 slice has merged. Transcripts, recording and the AI summary are under "Later" in [m7-meetings.md](m7-meetings.md): they need integrations and live AI, so they wait for the owner.
 - Redesign, Spector's take on Granola (owner, 2026-12-22): the "M7 owner" session builds the parts that need no AI first, R1 to R5 under "Redesign" in [m7-meetings.md](m7-meetings.md). Transcription, live AI and Zoom wait for the owner.
   - 🔄 R1: Home and the shell: the Meetings sidebar, Coming up from Calendar with Take notes, past meetings by day, Quick note, and the Ask bar that opens Chat (`meetings/r1-home-shell`, migration `20261224005570_meeting_medium.sql`)
-  - ⬜ R2: the notepad on the Docs editor. Message "M4 owner" before changing Docs files.
+  - 🔄 R2: the notepad on the Docs editor: chips, a private block, templates, attendee roles, Team notes (PR #186, stacked on #180, `meetings/r2-notepad`, migration `20261224005670_meeting_notepad.sql`). Adds `components/docs/notes-body.tsx` (M4 reviews).
   - ⬜ R3: the right panel (file, Open in Docs, schedule the follow-up). Post to the channel waits on M3, Log time on M5's time entries.
   - ⬜ R4: the client portal's meeting view. Check with whoever holds the portal (phase-3 portal, M6's portal Slices 3–5).
   - ⬜ R5: across products: the meeting preview from Chat, the client record, and ⌘K search.

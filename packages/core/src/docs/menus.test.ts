@@ -57,6 +57,8 @@ describe("the menus", () => {
       "move",
       "trash",
       "—",
+      { "Version history": ["name_version", "version_history"] },
+      "—",
       "page_setup",
       "print",
     ]);

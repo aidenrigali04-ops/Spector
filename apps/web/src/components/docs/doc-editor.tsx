@@ -65,6 +65,8 @@ import {
 import { DocRuler } from "./doc-ruler";
 import { savesFor, savingStopped, type Snapshot } from "./doc-saves";
 import { DocTitleBar, type DocFiling, type LeaseNote } from "./doc-title-bar";
+import type { DocRole } from "./roles";
+import { ShareDialog } from "./share-dialog";
 import { canShow, replaceDocument } from "./extensions/document";
 import { endFind } from "./extensions/find-highlight";
 import { pageLayoutOf } from "./extensions/page-layout";
@@ -80,6 +82,8 @@ import { useDocLock } from "./use-doc-lock";
 import { KeptConflictDialog, KeptConflictNotice, saveKeptApart } from "./kept-conflict";
 import { useKeptText } from "./use-kept-text";
 import { useDocView } from "./use-doc-view";
+import { NameVersionDialog, VersionHistory } from "./version-history";
+import { askVersions, VERSION_MESSAGES } from "./versions-data";
 import { movedAnchors } from "./extensions/comments";
 import type { SpellingHost } from "./extensions/spelling";
 import { FirmDictionaryDialog, SpellCheckCard, SpellMenu, useSpelling } from "./spelling";
@@ -153,6 +157,10 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const [title, setTitle] = useState(doc.title);
   const [starred, setStarred] = useState(doc.starred);
   const [removed, setRemoved] = useState(doc.removed);
+  // What this person may do (Slice 5b): edit, comment, or only read. The Share dialog says when it changes.
+  const [role, setRole] = useState<DocRole>(doc.role);
+  const canEdit = role === "editor";
+  const [sharing, setSharing] = useState(false);
   const [handingOver, setHandingOver] = useState(false);
   const [pageSetup, setPageSetup] = useState(doc.pageSetup);
   // What the server says now, when it says something new (opening the document again, say).
@@ -249,7 +257,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const shownRevision = useCallback(() => saves.revision, [saves]);
   const { lock, deciding, askToEdit, answerAsk } = useDocLock({
     docId: doc.id,
-    active: !removed && !stopped,
+    active: !removed && !stopped && canEdit,
     revision: shownRevision,
     onText: showNewest,
   });
@@ -294,7 +302,9 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     can: () => false,
   });
   // View > Mode (Editing, Suggesting, Viewing), and Tools > Review suggested edits.
-  const [mode, changeMode] = useState<DocMode>("editing");
+  const [pickedMode, changeMode] = useState<DocMode>("editing");
+  // Someone who may only view or comment views it, whatever was picked.
+  const mode: DocMode = canEdit ? pickedMode : "viewing";
   const modeNow = useRef(mode);
   // A phone's window: text-only editing, the title bar's own menu, Add comment at the bottom.
   const phone = usePhone();
@@ -304,6 +314,9 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     phoneNow.current = phone;
   });
   const [reviewing, setReviewing] = useState(false);
+  // File > Version history: the history over the page, and Name current version.
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [namingVersion, setNamingVersion] = useState(false);
   const { shown: viewShown, show } = useDocView(viewer.id);
   const { ruler: showRuler, wordCount: showCount, fullScreen } = viewShown;
   // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
@@ -470,6 +483,11 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       reviewSuggestions: () => setReviewing(true),
       author: () => ({ id: viewer.id, name: viewer.name }),
       phone: () => phoneNow.current,
+      openVersions: () => {
+        headers.current?.close();
+        setVersionsOpen(true);
+      },
+      nameVersion: () => setNamingVersion(true),
     }),
     [
       doc.id,
@@ -490,6 +508,58 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   // The page: its size and margins, how wide its text is in inches, and Pageless.
   const box = useMemo(() => pageBox(pageSetup), [pageSetup]);
   const textWidth = textWidthInches(pageSetup);
+
+  // Restore this version: what's typed saves, the newest version is sealed so the restore never joins it, then the
+  // version's text goes in place of the document's as an edit of this person's: it saves, becomes the newest version,
+  // and Undo takes it back.
+  const restoreVersion = useCallback(
+    async (content: DocJSON, label: string) => {
+      const next = upgradeLegacyIndents(content);
+      const fail = (message: string) => {
+        notify(message, { tone: "danger" });
+        return false;
+      };
+      const live = () => (editor.current && !editor.current.isDestroyed ? editor.current : null);
+      const first = live();
+      if (!first || !canShow(first, next))
+        return fail("This version can't be restored in this tab. Reload the page and try again.");
+      await saves.flush();
+      if (saves.dirty())
+        return fail(
+          "Your latest changes haven't saved, so the version wasn't restored. Try again.",
+        );
+      const sealed = await askVersions(doc.id, { op: "seal" });
+      if ("error" in sealed) return fail(VERSION_MESSAGES[sealed.error]);
+      const now = live();
+      if (!now) return fail("Couldn't restore the version. Try again.");
+      replaceDocument(now, next, { emitUpdate: true });
+      void saves.flush();
+      notify(`Restored the version from ${label}`);
+      return true;
+    },
+    [doc.id, notify, saves],
+  );
+  // Name current version: what's typed saves first, so the name is on the text as it is now.
+  const nameCurrentVersion = useCallback(
+    async (name: string) => {
+      await saves.flush();
+      if (saves.dirty()) {
+        notify("Your latest changes haven't saved, so this version wasn't named. Try again.", {
+          tone: "danger",
+        });
+        return false;
+      }
+      const answer = await askVersions(doc.id, { op: "name_current", name });
+      if ("error" in answer) {
+        notify(VERSION_MESSAGES[answer.error], { tone: "danger" });
+        return false;
+      }
+      notify(`Named this version “${name}”`);
+      return true;
+    },
+    [doc.id, notify, saves],
+  );
+  const prepareVersions = useCallback(() => saves.flush(), [saves]);
   const pageless = pageSetup.pageless;
 
   // The zoom, and for Fit the desk's width.
@@ -552,8 +622,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   // read the document comments on it, editing or not; not in the trash.
   const readOnly = removed || lost;
   // Waiting for the lease's first answer, or handing over: it reads meanwhile.
-  const editable = !readOnly && !stopped && !reading && !deciding && !handingOver;
-  const canComment = !(removed || lost);
+  const editable = !readOnly && !stopped && !reading && !deciding && !handingOver && canEdit;
+  const canComment = !(removed || lost) && role !== "viewer";
   const commentsBeside = paged && areaWidth >= pageSpan + COMMENT_COLUMN;
   // Viewing reads the document, the person keeping the lease if they have it; editing and suggesting write.
   const writable = editable && mode !== "viewing";
@@ -846,16 +916,22 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const readOnlyReason = readOnly
     ? "This document is in the trash. Restore it to make changes."
     : status === "gone"
-      ? "This document was deleted, or your access to it was removed."
-      : stale
-        ? "This document changed in another tab or by someone else. Reload it to make changes."
-        : status === "locked"
-          ? `${saves.newer?.by ?? "Someone else"} is editing this document now. Reload it to read their changes.`
-          : status === "outdated"
-            ? "There's a new version of Spector. Reload the page to make changes."
-            : holderName
-              ? `${holderName} is editing. Ask to edit to make changes.`
-              : null;
+      ? saves.goneBecause === "forbidden"
+        ? "You can no longer edit this document. Reload it to read it as it is now."
+        : "This document was deleted, or your access to it was removed."
+      : !canEdit
+        ? role === "commenter"
+          ? "You can comment on this document, but not edit it."
+          : "You can view this document, but not edit it."
+        : stale
+          ? "This document changed in another tab or by someone else. Reload it to make changes."
+          : status === "locked"
+            ? `${saves.newer?.by ?? "Someone else"} is editing this document now. Reload it to read their changes.`
+            : status === "outdated"
+              ? "There's a new version of Spector. Reload the page to make changes."
+              : holderName
+                ? `${holderName} is editing. Ask to edit to make changes.`
+                : null;
   const spelling = useSpelling({
     docId: doc.id,
     editor: liveEditor,
@@ -969,7 +1045,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       <div className={fullScreen ? "hidden" : "contents"}>
         <DocTitleBar
           title={title}
-          onRename={readOnly ? undefined : rename}
+          onRename={readOnly || !canEdit ? undefined : rename}
           renameRequest={renameRequest}
           onRenameEnd={focusText}
           starred={starred}
@@ -983,17 +1059,22 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           comments={{ open: comments.open, onOpen: comments.openPanel }}
           phoneEnd={
             <>
-              <ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} />
+              <ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} viewOnly={!canEdit} />
               <PhoneMenu editor={liveEditor} ui={ui} onReturn={focusText} />
             </>
           }
+          onHistory={ui.openVersions}
+          access={role}
+          onShare={readOnly ? undefined : () => setSharing(true)}
         />
         <DocMenubar
           editor={liveEditor}
           ui={ui}
           active={!fullScreen}
           onReturn={focusText}
-          end={<ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} />}
+          end={
+            <ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} viewOnly={!canEdit} />
+          }
         />
         <DocToolbar
           editor={liveEditor}
@@ -1167,6 +1248,17 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         onApply={(next) => void changePageSetup(next)}
         onCloseAutoFocus={returnToText}
       />
+      {sharing ? (
+        <ShareDialog
+          docId={doc.id}
+          title={title}
+          filing={filing}
+          viewerId={viewer.id}
+          onClose={() => setSharing(false)}
+          onRole={setRole}
+          notify={(message, tone) => notify(message, tone ? { tone } : undefined)}
+        />
+      ) : null}
       <FindReplaceDialog
         open={replaceOpen}
         editor={liveEditor}
@@ -1193,6 +1285,32 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         onCloseAutoFocus={returnToText}
       />
       <DocPrint setup={pageSetup} />
+      {versionsOpen ? (
+        <VersionHistory
+          open
+          docId={doc.id}
+          timeZone={firm.timezone}
+          textWidth={textWidth}
+          restoreBlocked={
+            readOnlyReason ??
+            (!editable
+              ? "This document can't be edited yet."
+              : mode !== "editing"
+                ? "Switch to Editing to restore a version."
+                : null)
+          }
+          prepare={prepareVersions}
+          onRestore={restoreVersion}
+          onClose={() => setVersionsOpen(false)}
+          notify={(message, tone) => notify(message, tone ? { tone } : undefined)}
+        />
+      ) : null}
+      <NameVersionDialog
+        open={namingVersion}
+        onOpenChange={setNamingVersion}
+        onName={nameCurrentVersion}
+        onCloseAutoFocus={returnToText}
+      />
       <DocDialogs
         ref={dialogs}
         title={title}

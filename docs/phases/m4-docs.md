@@ -645,8 +645,22 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
   - A round Add comment button sits at the bottom right while the person can comment and isn't in Viewing. The comments are the panel, as in any window too narrow for the margin.
   - Editing is the text alone: a paste keeps only its text, and formatting comes only from keys a phone's keyboard doesn't have.
   - **A fix to Slice 4 found here:** a press on a comment or suggestion card's button no longer moves the keyboard focus, as in Safari. Focused, it made its card active at the press, and the cards moved under the finger (an open comment closing above), so Accept's click landed on the card instead.
+- **Task 25: Sharing (5b). Built.** Share in the title bar opens Google Docs' Share dialog: add people, a role for each (Viewer, Commenter, Editor, or Remove), and general access for everyone else.
+  - Sharing narrows what someone may do, never who can open the document: the matter's walls still decide that, and Add people offers only those who can open it. The owner always edits; someone with a share has its role; everyone else has the general access, Editor unless changed, so every document works as before.
+  - The database enforces it (`20261224005740_document_shares.sql`, P0001 `read_only`): triggers on documents (text, title, page setup, trash, general access), the lease and requests to edit (editors), and comments and reactions (commenters and editors). `document_move` checks too; merging clients still moves every document.
+  - A viewer or commenter opens it in Viewing, with "View only" or "Can comment" beside the title, and never takes the lease. Made a viewer while editing, an editor loses the lease at once; their next save is refused and the editor says so.
 
-**5. Versions and sharing.** Table `document_versions`: a snapshot kept for every editing session (grouped as Google Docs does), named versions, compare any two (a diff in `@spector/core/docs`, `diff.ts`), restore one as a new version. Share: the matter team by default; colleagues added as viewers, commenters or editors (table `document_shares`), enforced in the editor and in RLS for writes.
+**5. Versions and sharing.** Table `document_versions`: a snapshot kept for every editing session (grouped as Google Docs does), named versions, compare any two (a diff in `@spector/core/docs`, `diff.ts`), restore one as a new version. Share: the matter team by default; colleagues added as viewers, commenters or editors (table `document_shares`), enforced in the editor and in RLS for writes. It ships in two PRs.
+
+- **Task 24: Version history (5a). Built (2026-12-22).**
+  - Table `document_versions`, kept by a trigger on the document's text: one person's saves within 30 minutes of the version's last save are one version. Someone else's save, a longer pause, a name or a seal starts the next. A new document's first text is its first version, and existing documents got theirs from their text now. Readers are whoever can read the document, the trash included. Nobody writes the table directly.
+  - Naming (`document_version_name`, `document_version_name_current`) and sealing (`document_version_seal`) are functions that check the walls and the trash first.
+  - **A call where the blueprint is silent: a restore seals the newest version first.** That way a restore within someone's 30-minute stretch never joins it, and the text before the restore stays in the history.
+  - File > Version history has Name current version and See version history (⌘⌥⇧H, and the title bar's clock). The history covers the window: the version on its sheet, read only, and the versions down the right, grouped by day, newest first, with ↑ and ↓ to move through them.
+  - Each version has a ⋮ menu with Name this version (or Rename) and Remove name. Only show named versions keeps the named ones and the current version.
+  - Show changes compares the version with the one before it, or any other, word by word, in plain text (`diff.ts`).
+  - Restore this version asks first, then puts the text in place through the editor, so it saves as the restorer's edit, becomes the newest version, and Undo takes it back. Only the person editing, in Editing mode, may restore.
+- **Task 25: Sharing (5b).**
 
 **6. Templates and clauses.** The template gallery (Firm and Spector, by category). Merge fields (`{{client.name}}`, `{{matter.number}}`, `{{responsible_attorney.name}}`, today's date…) as inline nodes that fill from the client and matter when a document is made, and flag any they can't fill. Save as template with fields marked; a firm template is approved by an admin before others can use it. Table `clauses`: the clause library, searched and inserted with numbering intact.
 

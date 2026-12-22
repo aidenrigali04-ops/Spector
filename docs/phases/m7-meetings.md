@@ -113,6 +113,24 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 
 **Built** (migration `20261224005570_meeting_medium.sql`; database test `packages/db/test/meeting-medium.test.ts`; browser test `e2e/local-meetings-home.spec.ts`; slice 3's `local-meetings-calendar` now finds the meeting on Home).
 
+### R2: The notepad
+
+- **The notes are the Docs editor** (`components/docs/notes-body.tsx`, agreed with M4, 2026-12-22). It's a pared-down set: paragraphs, headings 1–3, lists, checklists, bold, italic, underline, strike, links and highlight. There are no pages, footnotes, images, tables, suggestions or contents, and no document save, and it never imports `doc-body.tsx`. A note keeps the editor's document in `meeting_notes.doc` beside its plain text (`body`, which search, tasks and the timeline still read). A change to the document alone is a save and counts a revision. A note written before R2 opens as its text, one paragraph per line.
+- **The page:** a top bar (Back to Meetings, the matter, Open the event, Edit), a big title, and a chip row:
+  - when and how, with its length (the organizer's opens Edit)
+  - the matter (opens it), or "Not filed · File it" for the organizer
+  - the people and Consent n of m (both jump to People)
+  - Privileged
+  - the template
+- **Notes:** the notepad is shared with everyone who can open the meeting and marked privileged and confidential. A private block beneath it is the author's alone. Words selected in either become a task (slice 4's Make a task).
+- **The bottom pill:** My notes and Team notes (colleagues' shared notes, read only, shown when there are any), and Template. A template's headings go into the notepad: they fill an empty one, or are added at the end. The organizer's choice is kept on the meeting (`meeting_sessions.template`): Client intake, Settlement call, Deposition prep, Witness interview or Engagement call.
+- **Attendee roles:** Firm, Client, Opposing counsel or Other (`meeting_participants.role`). The organizer sets them in People, and everyone else sees a badge. A member reads as the firm's until someone says otherwise. Only the organizer can change a role: a member may mark their own attendance, never their own role.
+- **Waits:** the consent chip counts who agreed to transcription. Each state's recording rule (one-party or all-party) comes with recording, once transcription is approved, because Spector holds no state rule data yet.
+
+**Done when:** a template's headings and a line written under them are still there after a reload, and the template shows as a chip. A private note shows only to its author. A guest marked opposing counsel shows as opposing counsel to a colleague. A colleague's shared note is under Team notes.
+
+**Built** (migration `20261224005670_meeting_notepad.sql`; database test `packages/db/test/meeting-notepad.test.ts`; browser test `e2e/local-meetings-notepad.spec.ts`; slice 1's and slice 4's specs now write in the editor).
+
 ### Later
 
 Zoom transcripts, recording consent capture, the AI summary, proposed tasks and follow-up drafts (edition 3, I07 and W19). These need integrations and live AI.

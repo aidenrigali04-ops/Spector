@@ -18,6 +18,7 @@ import { MatterRecords } from "../records/matter-records";
 import { RecordAgreements } from "../agreements/record-agreements";
 import { RecordDocuments } from "../docs/record-documents";
 import { useShell } from "../shell/shell-context";
+import { MatterNegotiations } from "../negotiations/matter-negotiations";
 import { Badge, Button, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
 import { MatterFollowThroughView, type FollowThroughContext } from "./follow-through";
@@ -45,9 +46,9 @@ import { TimelineSubject } from "./timeline";
  * the top, with Restore, and nothing in it changes until it's restored.
  */
 
-type MatterTab = "overview" | "activities" | "events" | "records" | "discovery";
+type MatterTab = "overview" | "activities" | "events" | "records" | "discovery" | "negotiations";
 
-/** Who resolves a substantive discovery objection and reviews a response (the database checks it too). */
+/** Who resolves a substantive discovery objection, reviews a response, records counsel's notes and confirms a client's instruction (the database checks it too). */
 const DECIDES = new Set(["owner", "admin", "attorney"]);
 /** Who sees the firm's money, so who gets Create invoice (M5). */
 const BILLS = new Set(["owner", "admin", "attorney", "billing"]);
@@ -176,6 +177,7 @@ export function MatterRecordView({
             ...(events === undefined ? [] : [{ value: "events" as const, label: "Events" }]),
             { value: "records", label: "Records" },
             { value: "discovery", label: "Discovery" },
+            { value: "negotiations", label: "Negotiations" },
           ]}
         >
           <TabPanel value="overview" className="pt-5">
@@ -231,6 +233,14 @@ export function MatterRecordView({
               readOnly={readOnly}
               canDecide={DECIDES.has(members.find((m) => m.id === logChoices.viewerId)?.role ?? "")}
               members={members.map((m) => ({ id: m.id, name: m.name }))}
+            />
+          </TabPanel>
+          <TabPanel value="negotiations" className="pt-5">
+            <MatterNegotiations
+              matterId={matter.id}
+              readOnly={readOnly}
+              canDecide={DECIDES.has(members.find((m) => m.id === logChoices.viewerId)?.role ?? "")}
+              timeZone={timeZone}
             />
           </TabPanel>
         </Tabs>
