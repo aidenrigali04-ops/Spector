@@ -334,6 +334,12 @@ export function CommentPanel({
       onOpenChange={onOpenChange}
       title="Comments"
       width={400}
+      // Escape in a comment box with its list of people open closes the list only, not the panel and its draft.
+      onEscapeKeyDown={(event) => {
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (target?.getAttribute("aria-autocomplete") === "list" && target.hasAttribute("aria-controls"))
+          event.preventDefault();
+      }}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
         onReturn();

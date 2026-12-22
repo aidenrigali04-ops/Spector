@@ -54,6 +54,8 @@ export interface ThreadView extends CommentView {
 export interface CommentMember {
   id: string;
   name: string;
+  /** Whether they can open this document: only they can be assigned a comment on it. */
+  reads: boolean;
 }
 
 export type CommentsResult =
@@ -191,9 +193,10 @@ async function threadsOf(q: Queryable, doc: string, me: string): Promise<ThreadV
 
 /** The firm's members, by name: whom a comment on `doc` can mention. Empty when the document isn't theirs to read. */
 async function membersOf(q: Queryable, doc: string): Promise<CommentMember[]> {
-  const found = await rows<{ id: string; name: string | null }>(
+  const found = await rows<{ id: string; name: string | null; reads: boolean }>(
     q,
-    `select m.user_id as id, coalesce(nullif(p.display_name, ''), p.email) as name
+    `select m.user_id as id, coalesce(nullif(p.display_name, ''), p.email) as name,
+            private.document_visible_to(m.user_id, d.id) as reads
      from public.documents d
      join public.workspace_members m on m.workspace_id = d.workspace_id
      left join public.profiles p on p.id = m.user_id
@@ -277,7 +280,8 @@ function commentsError(error: DbError): CommentsResult {
   if (error.code === "P0001" && error.message === "removed") return { error: "removed" };
   if (error.code === "P0001" && error.message === "locked") return { error: "locked" };
   if (error.code === "P0001" && error.message === "too_many") return { error: "too_many" };
-  if (error.code === "P0001" && error.message === "not_mentioned") return { error: "invalid" };
+  if (error.code === "P0001" && (error.message === "not_mentioned" || error.message === "not_reader"))
+    return { error: "invalid" };
   if (error.code === "23514" || error.code === "22023" || error.code === "22P02")
     return { error: "invalid" };
   console.error("[spector] Could not keep a document's comments", error);

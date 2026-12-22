@@ -156,6 +156,19 @@ describe("the comments route", () => {
     // Only someone it mentions can be its assignee.
     const refused = await change(id, { op: "add", anchor: ANCHOR, body: "No one named.", assignee: SEED.people.sam });
     expect(refused).toMatchObject({ status: 400, body: { error: "invalid" } });
+
+    // Nor anyone who can't open the document: Priya, walled off Ridgeway, is listed as one who can't.
+    const walled = await newDoc(SEED.matters.ridgewayAcquisition, SEED.clients.ridgeway);
+    const listed = await read(walled);
+    expect(listed.body.members).toContainEqual({ id: SEED.people.priya, name: "Priya Natarajan", reads: false });
+    expect(listed.body.members).toContainEqual({ id: dana, name: "Dana Okafor", reads: true });
+    const behindWall = await change(walled, {
+      op: "add",
+      anchor: ANCHOR,
+      body: "@Priya Natarajan please check.",
+      assignee: SEED.people.priya,
+    });
+    expect(behindWall).toMatchObject({ status: 400, body: { error: "invalid" } });
   });
 
   it("Dana comments, Sam replies and reacts, Priya resolves: each answer is the threads as kept", async () => {
@@ -168,9 +181,9 @@ describe("the comments route", () => {
         threads: [],
         // Whom a comment can @mention: the firm's members, by name.
         members: [
-          { id: dana, name: "Dana Okafor" },
-          { id: SEED.people.priya, name: "Priya Natarajan" },
-          { id: SEED.people.sam, name: "Sam Reyes" },
+          { id: dana, name: "Dana Okafor", reads: true },
+          { id: SEED.people.priya, name: "Priya Natarajan", reads: true },
+          { id: SEED.people.sam, name: "Sam Reyes", reads: true },
         ],
       },
     });

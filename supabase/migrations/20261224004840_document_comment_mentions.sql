@@ -8,6 +8,8 @@
 -- 2. A new thread can be assigned to someone it mentions, as Google Docs' "Assign to": that makes an M1 task for
 --    them, on the document's matter (else its client), and M1's task trigger tells them. Resolving the thread
 --    completes the task; reopening it opens the task again. The assignee hears of it once, as the task.
+--    Only someone who can open the document can be assigned it (not_reader), and deleting the thread, or the
+--    document for good, deletes its task if it isn't done.
 
 -- ───────────────────────────── 1. what a comment keeps ─────────────────────────────
 alter table public.document_comments
@@ -119,8 +121,48 @@ drop function public.document_comment_add(uuid, jsonb, text);
 drop function public.document_comment_reply(uuid, text);
 drop function public.document_comment_edit(uuid, text);
 
+-- Whether `who` can open a document: private.document_visible_to (document_locks) asked before covers existed; a live
+-- cover of a team matter reads it too now, as private.can_read_matter does (matter_cover).
+create or replace function private.document_visible_to(who uuid, doc uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1
+    from public.documents d
+    join public.workspace_members wm on wm.workspace_id = d.workspace_id and wm.user_id = who
+    where d.id = doc
+      and (d.matter_id is null or exists (
+        select 1 from public.matters x
+        where x.id = d.matter_id
+          and (
+            x.access = 'open'
+            or exists (select 1 from public.matter_team t where t.matter_id = x.id and t.user_id = who)
+            or (x.access = 'team' and wm.role in ('owner', 'admin'))
+            or (x.access = 'team' and private.live_cover(x.id, who) is not null)
+          )
+      ))
+      and (d.client_id is null or exists (
+        select 1 from public.clients c
+        where c.id = d.client_id
+          and (
+            not exists (select 1 from public.matters mm where mm.client_id = c.id)
+            or exists (
+              select 1 from public.matters mm
+              where mm.client_id = c.id
+                and (
+                  mm.access = 'open'
+                  or exists (select 1 from public.matter_team t where t.matter_id = mm.id and t.user_id = who)
+                  or (mm.access = 'team' and wm.role in ('owner', 'admin'))
+                  or (mm.access = 'team' and private.live_cover(mm.id, who) is not null)
+                )
+            )
+          )
+      ))
+  );
+$$;
+
 -- A new thread on `doc`, on the text `anchor` quotes. Only the anchor's own keys are kept. `assignee`, one of the
--- members it mentions, gets a task for it (not_mentioned, P0001, for anyone else).
+-- members it mentions (not_mentioned, P0001, for anyone else) who can open the document (not_reader, P0001), gets a
+-- task for it.
 create or replace function public.document_comment_add(
   doc uuid, anchor jsonb, body text, mentions uuid[] default '{}', assignee uuid default null
 )
@@ -138,6 +180,9 @@ begin
   named := private.document_comment_members(d.workspace_id, mentions);
   if assignee is not null and not (assignee = any (named)) then
     raise exception 'not_mentioned' using errcode = 'P0001';
+  end if;
+  if assignee is not null and not private.document_visible_to(assignee, d.id) then
+    raise exception 'not_reader' using errcode = 'P0001';
   end if;
   if assignee is not null then
     insert into public.tasks (workspace_id, title, notes, assignee_id, client_id, matter_id)
@@ -236,6 +281,20 @@ begin
   return true;
 end;
 $$;
+
+-- A thread deleted (by its author, or with its document, for good) takes its task with it, unless it's done.
+create or replace function private.document_comment_drop_task()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.tasks t set deleted_at = now()
+  where t.id = old.task_id and t.completed_at is null and t.deleted_at is null;
+  return old;
+end;
+$$;
+revoke all on function private.document_comment_drop_task() from public, anon, authenticated;
+create trigger document_comments_drop_task
+  after delete on public.document_comments
+  for each row when (old.task_id is not null) execute function private.document_comment_drop_task();
 
 revoke all on function public.document_comment_add(uuid, jsonb, text, uuid[], uuid) from public, anon;
 revoke all on function public.document_comment_reply(uuid, text, uuid[]) from public, anon;

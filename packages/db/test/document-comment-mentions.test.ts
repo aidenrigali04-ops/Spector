@@ -168,6 +168,50 @@ describe("assigning a comment", () => {
     expect(await outcome(kept(dana, (tx) => add(tx, open, "@Owner", [OUTSIDER], OUTSIDER)))).toBe("P0001 not_mentioned");
   });
 
+  it("can't assign someone who can't open the document, unless a live cover lets them read it", async () => {
+    expect(await outcome(kept(dana, (tx) => add(tx, secret, "@Priya Natarajan look.", [priya], priya)))).toBe("P0001 not_reader");
+    const { id: cover } = await one<{ id: string }>(
+      "insert into public.covers (workspace_id, principal_id, substitute_id, granted_by, expires_at) values ($1, $2, $3, $2, now() + interval '1 day') returning id",
+      [firm, dana, priya],
+    );
+    await pg.query("insert into public.cover_matters (cover_id, matter_id, workspace_id) values ($1, $2, $3)", [
+      cover,
+      SEED.matters.ridgewayAcquisition,
+      firm,
+    ]);
+    try {
+      expect(await outcome(kept(dana, (tx) => add(tx, secret, "@Priya Natarajan look.", [priya], priya)))).toBe("ok");
+    } finally {
+      await pg.query("delete from public.covers where id = $1", [cover]);
+    }
+  });
+
+  it("deleting the thread, or its document for good, deletes its task if it isn't done", async () => {
+    const taskOf = async (comment: string) =>
+      (await one<{ task_id: string }>("select task_id from public.document_comments where id = $1", [comment])).task_id;
+    const deleted = async (task: string) =>
+      (await one<{ deleted_at: string | null }>("select deleted_at from public.tasks where id = $1", [task])).deleted_at;
+
+    const openOne = await kept(dana, (tx) => add(tx, open, "@Sam Reyes check the dates.", [sam], sam));
+    const doneOne = await kept(dana, (tx) => add(tx, open, "@Sam Reyes check the parties.", [sam], sam));
+    const [openTask, doneTask] = [await taskOf(openOne), await taskOf(doneOne)];
+    await pg.query("update public.tasks set completed_at = now(), completed_by = $2 where id = $1", [doneTask, sam]);
+    await kept(dana, (tx) => tx.query("select public.document_comment_delete($1)", [openOne]));
+    await kept(dana, (tx) => tx.query("select public.document_comment_delete($1)", [doneOne]));
+    expect(await deleted(openTask)).not.toBeNull();
+    expect(await deleted(doneTask)).toBeNull();
+    // Sam's notice of the task goes with it.
+    expect(await kept(sam, (tx) => tx.query("select 1 from public.notifications where task_id = $1", [openTask]).then((r) => r.rows.length))).toBe(0);
+
+    const doc = await one<{ id: string }>(
+      "insert into public.documents (workspace_id, client_id, matter_id, title, owner_id, created_by) values ($1, $2, $3, 'Purged', $4, $4) returning id",
+      [firm, SEED.clients.bellhaven, SEED.matters.contractDispute, dana],
+    );
+    const onPurged = await taskOf(await kept(dana, (tx) => add(tx, doc.id, "@Sam Reyes file it.", [sam], sam)));
+    await pg.query("delete from public.documents where id = $1", [doc.id]);
+    expect(await deleted(onPurged)).not.toBeNull();
+  });
+
   it("resolving the thread completes its task, and a reply that reopens it opens the task again", async () => {
     const id = await kept(dana, (tx) => add(tx, open, "@Sam Reyes check the dates.", [sam], sam));
     const { task_id } = await one<{ task_id: string }>("select task_id from public.document_comments where id = $1", [id]);

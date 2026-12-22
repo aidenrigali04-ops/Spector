@@ -441,7 +441,8 @@ export function Composer({
   const [text, setText] = useState(initial);
   const [sending, setSending] = useState(false);
   const [focused, setFocused] = useState(autoFocus);
-  const [assigning, setAssigning] = useState(false);
+  // Whom "Assign to" is ticked for: ticked for one person, not for whoever the text mentions first later.
+  const [assigning, setAssigning] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const field = useId();
   const hint = useId();
@@ -450,7 +451,7 @@ export function Composer({
   }, [autoFocus]);
   const empty = !text.trim();
   const mentioned = assign ? firstMentioned(text, members) : null;
-  const assignee = mentioned && assigning ? mentioned : null;
+  const assignee = mentioned?.reads && assigning === mentioned.id ? mentioned : null;
   const go = async () => {
     if (empty || sending) return;
     setSending(true);
@@ -458,12 +459,12 @@ export function Composer({
     setSending(false);
     if (done) {
       setText("");
-      setAssigning(false);
+      setAssigning(null);
     }
   };
   const cancel = () => {
     setText(initial);
-    setAssigning(false);
+    setAssigning(null);
     onCancel?.();
   };
   const showButtons = !folded || focused || !empty;
@@ -495,9 +496,20 @@ export function Composer({
         Type @ to mention a colleague. Press Command or Control and Enter to send, Escape to cancel.
       </span>
       {mentioned ? (
-        <label className="mt-2 flex items-center gap-2 text-xs text-ink-2">
-          <Checkbox checked={assigning} onCheckedChange={(on) => setAssigning(on === true)} />
+        <label
+          className={clsx(
+            "mt-2 flex items-center gap-2 text-xs",
+            mentioned.reads ? "text-ink-2" : "text-muted",
+          )}
+        >
+          <Checkbox
+            checked={assignee !== null}
+            disabled={!mentioned.reads}
+            onCheckedChange={(on) => setAssigning(on === true ? mentioned.id : null)}
+          />
           Assign to {mentioned.name}
+          {/* Only someone who can open the document can be given a task on it. */}
+          {mentioned.reads ? null : <span>(can&apos;t open this document)</span>}
         </label>
       ) : null}
       {showButtons ? (
