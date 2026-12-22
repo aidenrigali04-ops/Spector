@@ -26,7 +26,19 @@ export interface InvoiceRecipient {
   email: string;
 }
 
-export type InvoiceEventType = "created" | "edited" | "finalized" | "voided" | "marked_uncollectible" | "pdf_stored";
+export type InvoiceEventType =
+  | "created"
+  | "edited"
+  | "finalized"
+  | "voided"
+  | "marked_uncollectible"
+  | "pdf_stored"
+  | "pay_link_created"
+  | "viewed"
+  | "payment_recorded"
+  | "payment_processing"
+  | "payment_succeeded"
+  | "payment_failed";
 
 export interface InvoiceEvent {
   type: InvoiceEventType;

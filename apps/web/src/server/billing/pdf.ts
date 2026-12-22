@@ -73,6 +73,16 @@ function store(env: Env = process.env): PdfStore | null {
 
 export const invoicePdfPath = (firmId: string, invoiceId: string) => `${firmId}/${invoiceId}.pdf`;
 
+/**
+ * A stored PDF by its path, or null: for the pay page, which found the invoice by its link (`pay_page_pdf`) and
+ * offers Download invoice only once the issued file is stored.
+ */
+export async function readStoredInvoicePdf(path: string, env: Env = process.env): Promise<Buffer | null> {
+  if (!PATH.test(path)) return null;
+  const files = store(env);
+  return files ? files.read(path) : null;
+}
+
 /** The PDF of an invoice as it stands, drawn now. A draft says DRAFT across the page. */
 export function renderInvoicePdf(invoice: InvoiceDetail): Promise<Buffer> {
   return renderToBuffer(InvoiceDocument({ data: docDataOf(invoice) }));

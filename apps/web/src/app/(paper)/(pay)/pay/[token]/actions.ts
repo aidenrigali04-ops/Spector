@@ -1,0 +1,82 @@
+"use server";
+
+import { headers } from "next/headers";
+import { z } from "zod";
+import { clientIp } from "@/lib/auth-limits";
+import type { PayResult } from "@/lib/billing-pay";
+import { countPayAttempt, readPayPage } from "@/server/billing/payments";
+import { isPayLinkToken } from "@/server/billing/pay-link";
+import { PayError, paymentProvider, type PaymentIntent } from "@/server/billing/provider";
+
+/*
+ * The pay page's actions. Whoever holds the link pays; the database sets the amount from the invoice and refuses a
+ * link that isn't one, an invoice that can't be paid, and a second payment while one is on its way. Each payment
+ * attempt counts against the address and the link (`PAY_LIMITS`).
+ */
+
+const Key = z.uuid();
+const LIMITED = "Too many attempts. Wait a few minutes and try again.";
+const FAILED = "Something went wrong. Try again.";
+const NOT_A_LINK = "This payment link isn't valid.";
+
+async function allowed(token: string): Promise<string | null> {
+  if (!isPayLinkToken(token)) return NOT_A_LINK;
+  const answer = await countPayAttempt(token, clientIp(await headers(), process.env));
+  return answer === "ok" ? null : answer === "limited" ? LIMITED : FAILED;
+}
+
+function answerOf(intent: PaymentIntent): PayResult {
+  if (intent.status === "failed") return { ok: true, status: "failed", message: intent.failureMessage ?? "The payment failed." };
+  if (intent.status === "requires_payment_method") return { ok: false, message: FAILED };
+  return { ok: true, status: intent.status, settlesOn: intent.settlesOn };
+}
+
+function refused(error: unknown, what: string): PayResult {
+  if (error instanceof PayError) return { ok: false, message: error.message };
+  console.error(`[spector] Could not ${what}`, error);
+  return { ok: false, message: FAILED };
+}
+
+/** The client opened the page: on the invoice's timeline once a day. Never the client's problem if it fails. */
+export async function payPageOpened(token: string): Promise<void> {
+  try {
+    if (isPayLinkToken(String(token))) await readPayPage(String(token), true);
+  } catch (error) {
+    console.error("[spector] Recording a pay page view failed", error);
+  }
+}
+
+/** Pays by card: only the processor's test cards, in test mode. The number is never stored; its last four are. */
+export async function payByCard(token: string, key: string, cardNumber: string): Promise<PayResult> {
+  const number = String(cardNumber).replace(/[\s-]/g, "");
+  if (!Key.safeParse(key).success || !/^\d{12,19}$/.test(number)) return { ok: false, message: "Check the card number." };
+  const stop = await allowed(String(token));
+  if (stop) return { ok: false, message: stop };
+  try {
+    return answerOf(await paymentProvider().confirmCard({ token: String(token), key }, number));
+  } catch (error) {
+    return refused(error, "take a card payment");
+  }
+}
+
+/** The bank's authentication step, answered (test mode shows Complete and Fail, as Stripe's does). */
+export async function authenticateCard(token: string, key: string, approved: boolean): Promise<PayResult> {
+  if (!Key.safeParse(key).success || !isPayLinkToken(String(token))) return { ok: false, message: FAILED };
+  try {
+    return answerOf(await paymentProvider().authenticate({ token: String(token), key }, approved === true));
+  } catch (error) {
+    return refused(error, "finish a card authentication");
+  }
+}
+
+/** Pays by bank transfer: it processes at once and settles in three business days. */
+export async function payByBankTransfer(token: string, key: string): Promise<PayResult> {
+  if (!Key.safeParse(key).success) return { ok: false, message: FAILED };
+  const stop = await allowed(String(token));
+  if (stop) return { ok: false, message: stop };
+  try {
+    return answerOf(await paymentProvider().createIntent({ token: String(token), key }, "bank_transfer"));
+  } catch (error) {
+    return refused(error, "start a bank transfer");
+  }
+}

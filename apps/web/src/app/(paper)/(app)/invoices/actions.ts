@@ -59,6 +59,7 @@ function refusal(error: DbError, what: string): { ok: false; message: string; st
     if (/due date is not before/.test(said)) return { ok: false, message: "The due date is before today. Choose a later date or other terms." };
     if (/does not change|keeps its|never deleted/.test(said)) return { ok: false, message: "This invoice was finalized and can't be changed. Reload to see it." };
     if (/payment on it/.test(said)) return { ok: false, message: "An invoice with a payment on it can't be voided." };
+    if (/still processing/.test(said)) return { ok: false, message: "A payment on this invoice is still processing, so it can't be voided now." };
     if (/only an open/.test(said)) return { ok: false, message: "This invoice's status changed. Reload to see it." };
     if (/reason/.test(said)) return { ok: false, message: "Say why, in up to 500 characters." };
     return { ok: false, message: "Something on this invoice isn't valid. Check the lines, the discount and the recipients." };
