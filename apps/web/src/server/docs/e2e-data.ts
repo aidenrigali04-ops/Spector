@@ -125,7 +125,11 @@ export const e2eOp = z.discriminatedUnion("op", [
     op: z.literal("addRecords"),
     matter: z.string(),
     names: z.array(z.string().min(1)).min(1).max(20),
+    /** Each record's first page, read as this text (the name, then this). */
+    page: z.string().min(1).max(5000).optional(),
   }),
+  /** Reads a record's first page again, as other text: what a reprocessed record looks like. */
+  z.object({ op: z.literal("rewritePage"), name: z.string(), text: z.string().min(1).max(5000) }),
   /** Deletes the review tables named with this prefix, and the records named with it. */
   z.object({ op: z.literal("deleteReviewTables"), prefix: z.string().min(3) }),
 ]);
@@ -472,8 +476,27 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
           `matter ${op.matter}`,
         );
         ids.push(made.id);
+        if (op.page)
+          await q.query(
+            `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality)
+             select $1, f.workspace_id, f.matter_id, 1, $2, 'layer', 'ok' from public.evidence_files f where f.id = $1`,
+            [made.id, `${name}. ${op.page}`],
+          );
       }
       return ids;
+    }
+    case "rewritePage": {
+      const f = await must(
+        row<{ id: string }>(q, "select id from public.evidence_files where workspace_id = $1 and name = $2", [firm, op.name]),
+        `record ${op.name}`,
+      );
+      await q.query("delete from public.evidence_pages where file_id = $1", [f.id]);
+      await q.query(
+        `insert into public.evidence_pages (file_id, workspace_id, matter_id, page_no, text, text_source, quality)
+         select $1, f.workspace_id, f.matter_id, 1, $2, 'ocr', 'ok' from public.evidence_files f where f.id = $1`,
+        [f.id, op.text],
+      );
+      return null;
     }
     case "deleteReviewTables": {
       const like = `${op.prefix.replace(/[\\%_]/g, "\\$&")}%`;

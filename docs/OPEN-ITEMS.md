@@ -765,3 +765,14 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Where a quote was placed at one place and a member chose another, the support review still read the first place's surroundings.
 - Findings, events, issues and excerpts don't exist yet (Case Review); only chat quotes, the Defense Report and review pages open a passage today.
 - Observations with no location have no store of their own: a quote not found on its page stays in its answer as Unverified.
+
+### From M8, Slice 2 (review tables: sources and review; 2026-12-22)
+
+- A passage can't be linked on a page with characters outside the common range (some emoji and rare scripts) before or inside it, or on a page whose text has Windows line endings: the browser and the database count those differently, and the link is refused with "couldn't be matched". Converting the browser's offsets would lift this.
+- "Review again" stays until the source is linked again or unlinked: a second "Mark reviewed" on a changed source doesn't clear it.
+- A cell shows who reviewed it and when only in the badge's tooltip.
+- After a row's or cell's menu closes, its tooltip can sit over the source link until the pointer moves or Escape is pressed.
+- A review decision writes no line to the firm's activity log; the table keeps every decision itself.
+- The source picker loads the text of up to 300 pages of a record at once. A longer record's later pages can't be linked, and a long record is slow to open; loading one page's text when it is chosen would fix both.
+- Two people deciding on the same cell at the same moment both succeed; the later one stands.
+- `e2e/local-records.spec.ts` leaves a record on the walled matter, which `e2e/local-review-tables.spec.ts` then counts. Run together in that order, the second fails; each passes alone.

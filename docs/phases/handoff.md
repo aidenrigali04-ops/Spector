@@ -51,7 +51,7 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ D5: every page accounted for (#154, migration `20261224004700_record_reviews.sql`; the older `review/d5-every-page` was carried into it). Its open items are in OPEN-ITEMS under "From D, Slice 5".
 - ✅ D6: open the exact passage (#155, migration `20261224004800_evidence_spans.sql`). Its open items are in OPEN-ITEMS under "From D, Slice 6".
 - ✅ D7: portable citations (#156, no migration). Its open items are in OPEN-ITEMS under "From D, Slice 7".
-- 🌿 D8: acceptance (`chat/d8-acceptance`, no migration): the five review-focus cases as release tests, and the walk as Dana, Sam and Priya in [d-defensible-core.md](d-defensible-core.md). Its open items are in OPEN-ITEMS under "From D, Slice 8".
+- ✅ D8: acceptance (#157, no migration): the five review-focus cases as release tests, and the walk as Dana, Sam and Priya in [d-defensible-core.md](d-defensible-core.md). Its open items are in OPEN-ITEMS under "From D, Slice 8".
 - 🔒 F1: scoped readers. Waits on M1 Slice 8.
 - ⬜ F2: review once, commit once
 - ⬜ F3: durable events and resume
@@ -134,7 +134,7 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 ### M8. Review Tables
 
 - ✅ Slice 1: tables and cells filled in by hand (#120)
-- 🌿 Slice 2: sources and review (`review-tables/slice2-sources-review`; its browser test is unverified)
+- 🌿 Slice 2: sources and review (`review-tables/s2-sources-review`, migration `20261224004980_review_sources.sql`; the older `review-tables/slice2-sources-review` is carried into it). Its open items are in OPEN-ITEMS under "From M8, Slice 2".
 - ⬜ Slice 3: versions and export
 - ⬜ Slice 4: acceptance
 
