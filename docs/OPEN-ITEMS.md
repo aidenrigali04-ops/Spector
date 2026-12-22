@@ -730,6 +730,17 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Mention notices about a document in the trash stay readable until it's deleted for good.
 - Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers count, as they do for reading; a walled matter's never do.
 
+### From Docs, the phone layout (M4 Slice 4d, 2026-12-22)
+
+- The phone layout is the narrow window's, not the device's: a narrow desktop window gets it too, and a tablet held wide gets the full editor.
+- A phone has no formatting: no toolbar, menus, styles or lists. Google Docs' app has a format sheet; text formatting from a phone's keyboard shortcuts (a Bluetooth keyboard's ⌘B) still works.
+- The More menu has no Share, Download or Version history yet; those come with their slices, and Download (Slice 7) and Version history (Slice 5) should join it when they land.
+- The round Add comment button can cover the last line's end until the text is scrolled; it has no room of its own at the foot of the text.
+- Tested at 390×844 with touch in Chromium only; Safari on iOS (its selection handles and keyboard resizing the window) isn't tested.
+- The text-only paste goes around ProseMirror's own paste handler, which leaves a paste during input-method composition to the browser (but on Android). On iOS mid-composition (Japanese, Chinese) the paste goes in anyway; untested.
+- A footnote's or header's own editor keeps a paste's formatting on a phone: only the body's paste is text only.
+- The menus' keys (Ctrl+⌥+F on a Mac, Alt+F elsewhere) still open a menu below 640px, where the menu bar is hidden, so it opens at the top left. Only a hardware keyboard reaches it.
+
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 
 - The register's forms spread `Field`'s `ids` onto inputs (`{...ids}` in `components/discovery/matter-discovery.tsx`), so `describedBy` reaches the DOM as an unknown prop (a React warning in the console) and a field's hint, such as "Version 1 stays on the record.", isn't linked by `aria-describedby`. Pass `id`, `aria-describedby={ids.describedBy}` and `invalid` instead. `crm/bulk-bar.tsx` and `crm/segments.tsx` on main do the same.
@@ -838,9 +849,22 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The PDF uses the built-in Helvetica, so a name in a script outside Western European letters won't draw. A bundled font fixes it.
 - A void invoice's stored PDF doesn't say VOID.
 - The editor's preview can't be seen in the headless browser tests: they check the frame is there, and the stored PDF's bytes.
-- The matter record has no Create invoice button (M1's file). Open an issue `[M5 → M1]` before adding it.
+- ~~The matter record has no Create invoice button.~~ Added in Slice 2a (owner and billing roles, and attorneys).
 - The list has no column chooser and no export (Slice 5).
 - A matter with no lead attorney can be finalized only by an admin or the owner.
 - Paid invoices in the seed have no payment rows (Slice 3), and the seeded firm's matter contacts aren't billing contacts, so new drafts start with nobody under Bill to.
 - Ten drafts finalized at the same moment are not tested in the browser: the local database has one connection. The counter's row lock is what orders them on hosted Postgres.
 - The browser walk runs on a developer's computer in local mode, not in CI.
+
+### From M5, Slice 2a (time, expenses and rates; 2026-12-22)
+
+- Pre-bill review waits for Slice 2b: write down or mark no charge in bulk, move or split an entry, reprice, and the approval request. Today a line taken from work can be edited on the draft (a write-down), and the entry keeps its own figures.
+- UTBMS task and activity codes have columns on `time_entries` but no picker yet (2b).
+- The seeded invoices' time lines aren't linked to entries: only unbilled work is seeded.
+- Time that was on an invoice since voided can't be deleted: it stays on the record. Mark it non-billable instead. The message says so.
+- The timer isn't shown in the tab title, and there's no reminder for a timer left running overnight.
+- Expenses list the last year only, with no paging or filters; Time has no list beyond a week.
+- Rates are set per timekeeper; there are no firm-wide rate tables or rate by role.
+- A paralegal opens Rates by its address and sees only their own rate; the tab is hidden from them.
+- Receipts are stored but not attached to the invoice PDF (Slice 3 may send them with the invoice).
+- A timer left running on a matter its owner can no longer open (taken off the team, or the matter walled) can't be stopped into an entry, and starting another fails the same way: only Discard works. Refusing time on a matter they can't see is right, but the timer should say why and offer to keep the minutes as a note.

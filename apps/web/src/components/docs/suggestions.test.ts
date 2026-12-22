@@ -67,7 +67,9 @@ function at(e: Editor, text: string): number {
 
 function select(e: Editor, text: string) {
   const from = at(e, text);
-  e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, from, from + text.length)));
+  e.view.dispatch(
+    e.state.tr.setSelection(TextSelection.create(e.state.doc, from, from + text.length)),
+  );
 }
 
 function caret(e: Editor, pos: number) {
@@ -186,7 +188,9 @@ describe("Suggesting mode", () => {
       {
         type: "text",
         text: "payable ",
-        marks: [{ type: "insertion", attrs: { id: "s.mabc123.aaaaaa", by: PRIYA.id, name: PRIYA.name } }],
+        marks: [
+          { type: "insertion", attrs: { id: "s.mabc123.aaaaaa", by: PRIYA.id, name: PRIYA.name } },
+        ],
       },
       { type: "text", text: "quarterly." },
     ];
@@ -204,6 +208,28 @@ describe("Suggesting mode", () => {
     expect(rejectSuggestion(e, byDana!)).toBe(true);
     expect(plain(e)).toBe("Rent is payable quarterly.");
     expect(suggestionsIn(e.state.doc).map((s) => s.by)).toEqual([PRIYA.id]);
+  });
+
+  it("accepts a suggestion that came with the document, by its id and author", () => {
+    const seeded: JSONContent[] = [
+      { type: "text", text: "The Landlord shall repair the roof" },
+      {
+        type: "text",
+        text: " and gutters",
+        marks: [
+          { type: "insertion", attrs: { id: "s.mj0aaad.aaaaad", by: PRIYA.id, name: PRIYA.name } },
+        ],
+      },
+      { type: "text", text: "." },
+    ];
+    const e = open(doc("The Tenant shall pay rent monthly.", seeded));
+    const [s] = suggestionsIn(e.state.doc);
+    expect(s).toMatchObject({ id: "s.mj0aaad.aaaaad", by: PRIYA.id, inserted: " and gutters" });
+    expect(acceptSuggestion(e, s!)).toBe(true);
+    expect(suggestionsIn(e.state.doc)).toEqual([]);
+    expect(plain(e)).toBe(
+      "The Tenant shall pay rent monthly.The Landlord shall repair the roof and gutters.",
+    );
   });
 
   it("signs a paragraph's new setting once, and someone typing there later doesn't take it over", () => {
@@ -237,7 +263,12 @@ describe("Suggesting mode", () => {
     e.commands.insertContent("each ");
     expect(suggestionsIn(e.state.doc)).toHaveLength(3);
 
-    expect(rejectSuggestion(e, suggestionsIn(e.state.doc).find((s) => s.inserted)!)).toBe(true);
+    expect(
+      rejectSuggestion(
+        e,
+        suggestionsIn(e.state.doc).find((s) => s.inserted)!,
+      ),
+    ).toBe(true);
     expect([align(0), align(1)]).toEqual(["center", "right"]);
     const [first, second] = suggestionsIn(e.state.doc);
     expect(rejectSuggestion(e, first!)).toBe(true);
