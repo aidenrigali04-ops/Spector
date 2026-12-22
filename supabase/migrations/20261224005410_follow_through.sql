@@ -695,6 +695,15 @@ language sql stable security invoker set search_path = '' as $$
             select r.agreement_id from public.agreement_recipients r
             where target_object = 'person' and r.person_id = target_id and r.role in ('signer', 'approver'))
       and ag.status = 'completed' and ag.completed_at is not null and ag.deleted_at is null
+    union all
+    -- A meeting from Meetings (M7), once it has started and unless it was canceled: on its client and its matter,
+    -- at its start. Its colleague is whoever runs it. Read as the member, so a walled matter's meeting, or one
+    -- whose calendar event they can't open, stays out (meeting_sessions' own policy).
+    select 'session', ms.id::text, ms.id, ms.starts_at, ms.organizer_id, ms.title, '', ms.matter_id, null::uuid,
+           jsonb_build_object('ends_at', ms.ends_at, 'state', ms.state)
+    from public.meeting_sessions ms
+    where ms.state <> 'canceled' and ms.starts_at <= now()
+      and ((target_object = 'client' and ms.client_id = target_id) or (target_object = 'matter' and ms.matter_id = target_id))
   ),
   keyed as (
     select i.kind || ':' || i.ref as key, i.* from items i
