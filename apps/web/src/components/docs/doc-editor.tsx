@@ -49,6 +49,7 @@ import { GoneNotice, KeptNotice, OutdatedNotice, RemovedNotice, StaleNotice } fr
 import { COMMENT_COLUMN } from "./comment-margin";
 import { useCommentSurface } from "./comment-surface";
 import { acceptAllSuggestions, rejectAllSuggestions } from "./extensions/suggestions";
+import { ModeMenu } from "./mode-menu";
 import { SuggestionReview } from "./suggestion-review";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
 import {
@@ -945,12 +946,16 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           lease={lease}
           comments={{ open: comments.open, onOpen: comments.openPanel }}
         />
-        <DocMenubar editor={liveEditor} ui={ui} active={!fullScreen} onReturn={focusText} />
+        <DocMenubar
+          editor={liveEditor}
+          ui={ui}
+          active={!fullScreen}
+          onReturn={focusText}
+          end={<ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} />}
+        />
         <DocToolbar
           editor={liveEditor}
           editable={writable}
-          mode={mode}
-          onMode={changeMode}
           zoom={zoom}
           onZoom={setZoom}
           linkOpen={linkOpen}

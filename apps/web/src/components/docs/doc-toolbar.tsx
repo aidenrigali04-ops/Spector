@@ -28,7 +28,6 @@ import {
   Baseline,
   Bold,
   EllipsisVertical,
-  Eye,
   Highlighter,
   IndentDecrease,
   IndentIncrease,
@@ -41,8 +40,6 @@ import {
   Minus,
   PaintRoller,
   Plus,
-  PenLine,
-  Pencil,
   Printer,
   Redo2,
   RemoveFormatting,
@@ -72,7 +69,6 @@ import {
   setTextColor,
   worksInHeader,
   type Alignment,
-  type DocMode,
   type DocUi,
 } from "./commands";
 import { TOOLBAR_PILL, TOOLBAR_STRIP } from "./doc-page";
@@ -114,16 +110,7 @@ export interface DocToolbarProps {
   ui: DocUi;
   /** The header or footer being edited, if one is: the controls it has work on it, and the rest are off. */
   header?: Editor | null;
-  /** View > Mode, as the toolbar's last control shows and changes it, as Google Docs' does. */
-  mode?: DocMode;
-  onMode?: (mode: DocMode) => void;
 }
-
-const MODES: readonly { mode: DocMode; label: string; icon: React.ReactNode }[] = [
-  { mode: "editing", label: "Editing", icon: <Pencil aria-hidden className="size-4" /> },
-  { mode: "suggesting", label: "Suggesting", icon: <PenLine aria-hidden className="size-4" /> },
-  { mode: "viewing", label: "Viewing", icon: <Eye aria-hidden className="size-4" /> },
-];
 
 const ICONS: Partial<Record<ShortcutId, React.ReactNode>> = {
   undo: <Undo2 aria-hidden />,
@@ -233,8 +220,6 @@ export default function DocToolbar({
   onReturn,
   ui,
   header = null,
-  mode,
-  onMode,
 }: DocToolbarProps) {
   const [platform] = useState<Platform>(detectPlatform);
   const text = useEditorState({ editor, selector: ({ editor }) => snapshot(editor) });
@@ -606,43 +591,6 @@ export default function DocToolbar({
           ))}
           {hidden.length ? <MoreTool groups={hidden} control={control} /> : null}
         </div>
-        {mode && onMode ? (
-          <div className="flex shrink-0 items-center gap-px">
-            <Separator />
-            <MenuTool
-              id="mode"
-              platform={platform}
-              value={MODES.find((m) => m.mode === mode)!.label}
-              icon={
-                <span className="flex items-center gap-1 px-0.5 text-sm">
-                  {MODES.find((m) => m.mode === mode)!.icon}
-                  <span className="hidden lg:inline">{MODES.find((m) => m.mode === mode)!.label}</span>
-                </span>
-              }
-              className={clsx(mode === "suggesting" && "bg-[#e6f4ea] text-[#137333]")}
-              onReturn={onReturn}
-            >
-              {(chosen) => (
-                <DropdownMenu.RadioGroup
-                  value={mode}
-                  onValueChange={(value) => {
-                    chosen();
-                    onMode(value as DocMode);
-                  }}
-                >
-                  {MODES.map((m) => (
-                    <MenuChoice
-                      key={m.mode}
-                      value={m.mode}
-                      label={m.label}
-                      keys={keysFor(`mode.${m.mode}`, platform)}
-                    />
-                  ))}
-                </DropdownMenu.RadioGroup>
-              )}
-            </MenuTool>
-          </div>
-        ) : null}
       </Toolbar.Root>
       {linkOpen && editor ? (
         <LinkBox

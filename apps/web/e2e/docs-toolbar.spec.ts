@@ -531,6 +531,9 @@ test.describe("the toolbar, as Dana Okafor", () => {
     await expect(page.getByRole("button", { name: /^Open comment history/ })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("menubar").getByRole("menuitem", { name: "File" })).toBeFocused();
+    // The mode switch ends the menus' row.
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Mode: Editing" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(tool(page, "Undo")).toBeFocused();
     await page.keyboard.press("Tab");
@@ -540,9 +543,8 @@ test.describe("the toolbar, as Dana Okafor", () => {
     await selectLine(page, "Typed and styled by keyboard.");
     await page.keyboard.press("Shift+Tab");
     await expect(tool(page, "Undo")).toBeFocused();
-    // The mode menu (Editing, Suggesting, Viewing) is its last control, as in Google Docs.
     await rove(page, "End");
-    await expect(tool(page, "Mode")).toBeFocused();
+    await expect(tool(page, "Clear formatting")).toBeFocused();
     await rove(page, "Home");
     await expect(tool(page, "Undo")).toBeFocused();
     await rove(page, "ArrowRight", 10);
