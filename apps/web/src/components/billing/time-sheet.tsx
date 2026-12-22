@@ -268,6 +268,7 @@ function QuickEntry({ matters, day }: { matters: TimeMatter[]; day: string }) {
   const narrative = parsed.narrative;
 
   const save = () => {
+    if (pending) return;
     setError(null);
     if (parsed.minutes === null) return setError("Start with the time: 1.5, 1h30m or 90m.");
     if (!matter) return setError(parsed.candidates.length > 1 ? "Those words fit more than one matter. Pick one below." : "Name the matter after the time: a word of its name, its number or its client.");
@@ -368,7 +369,10 @@ function EntrySheet({
   const [narrative, setNarrative] = useState(e?.description ?? "");
   const [billable, setBillable] = useState<BillableKind>(e?.billable ?? "billable");
   const [keeper, setKeeper] = useState(e?.personId ?? viewer.id);
-  const [rate, setRate] = useState(e && seesBilling ? (e.rateCents / 100).toFixed(2) : "");
+  const initialRate = e && seesBilling ? (e.rateCents / 100).toFixed(2) : "";
+  const [rate, setRate] = useState(initialRate);
+  // Sent only when typed: otherwise a moved entry takes the rate in force on its new matter, person or day.
+  const rateTyped = rate.trim() !== "" && rate !== initialRate;
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -390,7 +394,7 @@ function EntrySheet({
         narrative,
         billable,
         timekeeperId: administers ? keeper : null,
-        rateCents: seesBilling && rate.trim() !== "" ? rateCents : null,
+        rateCents: seesBilling && rateTyped ? rateCents : null,
       });
       if (!r.ok) return setError(r.message);
       notify(e ? "Entry saved" : `Recorded ${formatHours(minutes)} h`);
@@ -507,7 +511,7 @@ function EntrySheet({
             <Segmented aria-label="Billing" value={billable} onValueChange={setBillable} options={BILLABLE_KINDS.map((k) => ({ value: k, label: BILLABLE_LABELS[k] }))} fill size="sm" />
           </div>
           {seesBilling ? (
-            <Field label="Rate per hour" hint={e ? "As set when the entry was made." : "Leave empty for the rate in force on that day."} optional>
+            <Field label="Rate per hour" hint={e ? "As set when the entry was made. Moved to another matter, person or day, it takes the rate in force there unless you type one." : "Leave empty for the rate in force on that day."} optional>
               {({ id, describedBy }) => <Input id={id} value={rate} onChange={(ev) => setRate(ev.target.value)} inputMode="decimal" leading="$" aria-describedby={describedBy} className="text-right tabular-nums" />}
             </Field>
           ) : null}

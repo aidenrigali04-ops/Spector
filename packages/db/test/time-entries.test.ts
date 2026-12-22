@@ -35,6 +35,7 @@ interface Work {
   kind: string;
   state: string;
   amount_cents: number;
+  invoice_id: string | null;
   invoice_number: string | null;
 }
 
@@ -61,7 +62,7 @@ const setRate = (who: string, timekeeper: string, cents: number, from: string, s
     from,
   ]);
 const work = (who: string, id: string) =>
-  one<Work>(who, "select id::text, kind, state, amount_cents::int, invoice_number from public.work_items where id = $1", [id]);
+  one<Work>(who, "select id::text, kind, state, amount_cents::int, invoice_id::text, invoice_number from public.work_items where id = $1", [id]);
 const draftOn = (who: string, matter: string) =>
   one<{ id: string; version: number }>(who, "select id::text, version from public.invoice_create_draft($1)", [matter]);
 const saveLines = (who: string, invoice: string, lines: object[]) =>
@@ -71,6 +72,13 @@ const saveLines = (who: string, invoice: string, lines: object[]) =>
     [invoice, JSON.stringify(lines)],
   );
 const lineFor = (e: Entry) => ({ kind: "time", minutes: e.minutes, rate_cents: e.rate_cents, description: e.narrative, timekeeper_id: e.timekeeper_id, entry_date: e.work_date, time_entry_id: e.id });
+const spend = (who: string, fields: object, id: string | null = null, version: number | null = null) =>
+  one<{ id: string; version: number; receipt_path: string | null }>(
+    who,
+    "select id::text, version, receipt_path from public.expense_save($1, $2, $3::jsonb)",
+    [id, version, JSON.stringify(fields)],
+  );
+const expenseLine = (x: { id: string }) => ({ kind: "expense", quantity: 1, rate_cents: 4500, description: "Courier", expense_id: x.id });
 const finalize = (who: string, invoice: string, key: string) =>
   one<{ number: string }>(who, "select number from public.invoice_finalize($1, $2, (select i.version from public.invoices i where i.id = $1))", [invoice, key]);
 const key = (n: number) => `00000000-0000-4000-8000-${String(900 + n).padStart(12, "0")}`;
@@ -238,9 +246,29 @@ describe("work on invoices", () => {
     const again = await draftOn(dana, dispute);
     await saveLines(dana, again.id, [lineFor(e)]);
     expect((await work(sam, e.id)).state).toBe("on_draft");
-    // Duplicating an invoice copies its lines, not its work.
+    // The void invoice's work is on another draft now: a duplicate copies the line but not the work.
     const dup = await one<{ id: string }>(dana, "select id::text from public.invoice_duplicate($1)", [inv.id]);
     expect((await pg.query("select 1 from public.invoice_lines where invoice_id = $1 and time_entry_id is not null", [dup.id])).rows).toHaveLength(0);
+    await run(dana, "select public.invoice_delete_draft($1)", [dup.id]);
+    await run(dana, "select public.invoice_delete_draft($1)", [again.id]);
+  });
+
+  it("a void invoice's duplicate bills its free work again, so the work can't be offered twice", async () => {
+    const e = await record(sam, { matter_id: dispute, minutes: 126, narrative: "Opposition brief" });
+    const x = await spend(sam, { matter_id: dispute, expense_type: "courier", description: "Courier", quantity: 1, unit_cents: 4500 });
+    const inv = await draftOn(dana, dispute);
+    await saveLines(dana, inv.id, [lineFor(e), expenseLine(x)]);
+    await finalize(dana, inv.id, key(2));
+    await run(dana, "select public.invoice_void($1, 'Wrong client contact')", [inv.id]);
+    const dup = await one<{ id: string }>(dana, "select id::text from public.invoice_duplicate($1)", [inv.id]);
+    expect(await work(sam, e.id)).toMatchObject({ state: "on_draft", invoice_id: dup.id });
+    expect(await work(sam, x.id)).toMatchObject({ state: "on_draft", invoice_id: dup.id });
+    // A second duplicate of the same void invoice finds the work taken.
+    const dup2 = await one<{ id: string }>(dana, "select id::text from public.invoice_duplicate($1)", [inv.id]);
+    expect((await pg.query("select 1 from public.invoice_lines where invoice_id = $1 and (time_entry_id is not null or expense_id is not null)", [dup2.id])).rows).toHaveLength(0);
+    await run(dana, "select public.invoice_delete_draft($1)", [dup2.id]);
+    await run(dana, "select public.invoice_delete_draft($1)", [dup.id]);
+    expect((await work(sam, e.id)).state).toBe("unbilled");
   });
 
   it("only billable or no-charge work on the invoice's own matter goes on its lines", async () => {
@@ -258,12 +286,6 @@ describe("work on invoices", () => {
 });
 
 describe("expenses", () => {
-  const spend = (who: string, fields: object, id: string | null = null, version: number | null = null) =>
-    one<{ id: string; version: number; receipt_path: string | null }>(
-      who,
-      "select id::text, version, receipt_path from public.expense_save($1, $2, $3::jsonb)",
-      [id, version, JSON.stringify(fields)],
-    );
 
   it("are recorded, billed through an expense line, and locked the same way", async () => {
     const x = await spend(sam, { matter_id: dispute, expense_type: "court_reporter", description: "Deposition transcript", quantity: 1, unit_cents: 48000, incurred_on: "2026-03-08" });
@@ -284,7 +306,7 @@ describe("expenses", () => {
     await spend(priya, { matter_id: lease, expense_type: "copies", description: "Exhibit binders", quantity: 3, unit_cents: 1250 });
     const seen = async (who: string) => (await one<{ n: number }>(who, "select count(*)::int as n from public.expenses")).n;
     expect(await seen(priya)).toBe(1);
-    expect(await seen(bea)).toBe(1); // Sam's, on the dispute; Priya's is on the lease's team
+    expect(await seen(bea)).toBe(2); // Sam's two on the dispute (one kept from a void invoice); Priya's is on the lease's team
     expect(await seen(stan)).toBe(0);
     expect(await codeOf(spend(stan, { matter_id: dispute, description: "x", unit_cents: 100 }))).toBe("42501");
   });

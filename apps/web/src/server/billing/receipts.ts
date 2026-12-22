@@ -1,5 +1,5 @@
 import "server-only";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { localDataDir, localDbOn } from "@/lib/local-db";
 import { supabaseAdmin } from "@/lib/supabase-auth";
@@ -34,6 +34,16 @@ export async function storeReceipt(path: string, bytes: Buffer, type: string, en
   if (!admin) throw new Error("No storage for receipts.");
   const { error } = await admin.storage.from(BUCKET).upload(path, bytes, { contentType: type, upsert: true });
   if (error) throw new Error("Couldn't store a receipt.", { cause: error });
+}
+
+/** Takes back a receipt stored for a save the database then refused. Best effort: a leftover file is harmless. */
+export async function removeReceipt(path: string, env: Env = process.env): Promise<void> {
+  if (!PATH.test(path)) return;
+  if (localDbOn(env)) {
+    await rm(join(localDataDir(env), BUCKET, path), { force: true });
+    return;
+  }
+  await supabaseAdmin(env)?.storage.from(BUCKET).remove([path]);
 }
 
 export async function readReceipt(path: string, env: Env = process.env): Promise<Buffer | null> {

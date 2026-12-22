@@ -141,7 +141,11 @@ export function TimerControl() {
               const next = e.target.value;
               setMatterId(next);
               // Switching saves the running time as an entry on the old matter, then starts on the new one.
-              if (timer && next && next !== timer.matterId) act("start", { matterId: next, narrative: "" }, `Saved ${timerMinutes(seconds)} min on ${timer.matterLabel}`);
+              if (timer && next && next !== timer.matterId) {
+                // The old matter's note stays with the old matter's entry; the new timer starts with none.
+                setNarrative("");
+                act("start", { matterId: next, narrative: "" }, `Saved ${timerMinutes(seconds)} min on ${timer.matterLabel}`);
+              }
             }}
           >
             {matters ? null : <option value="">Loading matters…</option>}

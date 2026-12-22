@@ -154,7 +154,7 @@ test.describe("as Dana", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     // The matter's page starts an invoice on it.
     await page.goto(`/matters/${await matterIdByNumber(CONTRACT.number)}`);
-    const create = page.getByRole("link", { name: "Create invoice" });
+    const create = page.getByRole("group", { name: "Quick actions" }).getByRole("link", { name: "Invoice", exact: true });
     await expectHydrated(create);
     await create.click();
     await expect(page).toHaveURL(/\/invoices\/new\?matter=/);

@@ -4,7 +4,7 @@ import { BILLABLE_KINDS, EXPENSE_TYPES, MAX_CENTS } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { TimerState, WorkItem } from "@/lib/billing-time";
-import { receiptPath, storeReceipt } from "@/server/billing/receipts";
+import { receiptPath, removeReceipt, storeReceipt } from "@/server/billing/receipts";
 import { timerOn, unbilledOn } from "@/server/billing/time";
 import { row, tryAsViewer, type DbError } from "@/server/sql";
 
@@ -122,13 +122,17 @@ export async function saveExpense(id: string | null, version: number | null, inp
       }
     : null;
   const { data, error } = await tryAsViewer(async (q, v) => {
-    const saved = fields
-      ? (await row<{ id: string; version: number }>(q, "select id::text as id, version from public.expense_save($1, $2, $3::jsonb)", [id, version, JSON.stringify(fields)]))!
-      : { id: id!, version: version! };
+    // The database checks who asks (and the version) before any file is stored: a receipt alone is an empty save first.
+    const saved = (await row<{ id: string; version: number }>(q, "select id::text as id, version from public.expense_save($1, $2, $3::jsonb)", [id, version, JSON.stringify(fields ?? {})]))!;
     if (!upload) return saved;
     const path = receiptPath(v.firm.id, saved.id, upload.name, upload.type);
     await storeReceipt(path, Buffer.from(await upload.arrayBuffer()), upload.type);
-    return (await row<{ id: string; version: number }>(q, "select id::text as id, version from public.expense_save($1, $2, $3::jsonb)", [saved.id, saved.version, JSON.stringify({ receipt_path: path })]))!;
+    try {
+      return (await row<{ id: string; version: number }>(q, "select id::text as id, version from public.expense_save($1, $2, $3::jsonb)", [saved.id, saved.version, JSON.stringify({ receipt_path: path })]))!;
+    } catch (err) {
+      await removeReceipt(path).catch(() => undefined);
+      throw err;
+    }
   });
   if (error) return refusal(error, "save an expense");
   paths();

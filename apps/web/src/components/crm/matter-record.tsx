@@ -2,7 +2,7 @@
 
 import type { PropertyValue } from "@spector/core";
 import { clsx } from "clsx";
-import { Briefcase, CalendarDays, ListTodo, MessageSquarePlus, NotebookPen, Phone } from "lucide-react";
+import { Briefcase, CalendarDays, ListTodo, MessageSquarePlus, NotebookPen, Phone, ReceiptText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
@@ -279,11 +279,6 @@ function Identity({
           <Button asChild variant="ghost" size="sm">
             <Link href={`/matters/${matter.id}/outbox`}>Outbox</Link>
           </Button>
-          {bills ? (
-            <Button asChild variant="ghost" size="sm">
-              <Link href={`/invoices/new?matter=${matter.id}`}>Create invoice</Link>
-            </Button>
-          ) : null}
           <RecordActionsMenu
             target={{ object: "matter", id: matter.id }}
             name={matter.name}
@@ -325,6 +320,8 @@ function Identity({
           <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
           <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
           <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name, clientId: client.id }])} />
+          {/* M5: start an invoice on this matter, for whoever sees the firm's money. */}
+          {bills ? <QuickAction Icon={ReceiptText} label="Invoice" href={`/invoices/new?matter=${matter.id}`} /> : null}
         </div>
       )}
     </header>

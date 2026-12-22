@@ -856,3 +856,4 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Rates are set per timekeeper; there are no firm-wide rate tables or rate by role.
 - A paralegal opens Rates by its address and sees only their own rate; the tab is hidden from them.
 - Receipts are stored but not attached to the invoice PDF (Slice 3 may send them with the invoice).
+- A timer left running on a matter its owner can no longer open (taken off the team, or the matter walled) can't be stopped into an entry, and starting another fails the same way: only Discard works. Refusing time on a matter they can't see is right, but the timer should say why and offer to keep the minutes as a note.

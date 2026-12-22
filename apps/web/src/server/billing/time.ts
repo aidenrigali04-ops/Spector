@@ -87,7 +87,7 @@ export function ratesOn(q: Queryable, firmId: string): Promise<RateRow[]> {
        coalesce(nullif(p.display_name, ''), p.email, 'Former member') as "timekeeperName",
        case when r.matter_id is not null then 'matter' when r.client_id is not null then 'client' else 'default' end as scope,
        coalesce(r.matter_id, r.client_id)::text as "scopeId",
-       coalesce(concat_ws(' · ', m.number, m.name), c.name) as "scopeName",
+       coalesce(nullif(concat_ws(' · ', m.number, m.name), ''), c.name) as "scopeName",
        r.rate_cents::float8 as "rateCents", r.effective_from::text as "effectiveFrom"
      from public.billing_rates r
      left join public.profiles p on p.id = r.timekeeper_id

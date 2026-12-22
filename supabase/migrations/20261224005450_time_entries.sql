@@ -704,6 +704,55 @@ $$;
 revoke all on function private.write_invoice_lines(uuid, jsonb) from public, anon;
 grant execute on function private.write_invoice_lines(uuid, jsonb) to authenticated, service_role;
 
+-- A duplicate of a void invoice bills its work again: a line keeps its time entry or expense when that work isn't
+-- on another live invoice (the entries are locked first, as write_invoice_lines locks them, so two duplicates can't
+-- both claim it). Otherwise the line is copied without its work, as Slice 1 copied every line, and the work stays
+-- where it is. Without this, the copy would bill the hours while the work still read as unbilled.
+create or replace function public.invoice_duplicate(p_invoice uuid)
+returns public.invoices language plpgsql security definer set search_path = '' as $$
+declare
+  src public.invoices;
+  s public.billing_settings;
+  inv public.invoices;
+begin
+  select * into src from public.invoices i where i.id = p_invoice;
+  if src.id is null or not private.can_see_invoice_on(src.workspace_id, src.matter_id) then
+    raise exception 'invoice not found' using errcode = 'foreign_key_violation';
+  end if;
+  select * into s from public.billing_settings b where b.workspace_id = src.workspace_id;
+  perform 1 from public.time_entries t
+    where t.id in (select l.time_entry_id from public.invoice_lines l where l.invoice_id = src.id) order by t.id for update;
+  perform 1 from public.expenses x
+    where x.id in (select l.expense_id from public.invoice_lines l where l.invoice_id = src.id) order by x.id for update;
+  insert into public.invoices (workspace_id, client_id, matter_id, approval, terms, memo, footer, discount_kind, discount_value,
+                               duplicate_of, created_by, created_at, updated_at)
+  values (src.workspace_id, src.client_id, src.matter_id,
+          case when s.approval_required then 'waiting'::public.invoice_approval else 'not_required'::public.invoice_approval end,
+          src.terms, src.memo, src.footer, src.discount_kind, src.discount_value, src.id, (select auth.uid()),
+          private.billing_now(src.workspace_id), private.billing_now(src.workspace_id))
+  returning * into inv;
+  insert into public.invoice_recipients (invoice_id, workspace_id, position, kind, name, email)
+  select inv.id, inv.workspace_id, r.position, r.kind, r.name, r.email from public.invoice_recipients r where r.invoice_id = src.id;
+  insert into public.invoice_lines (invoice_id, workspace_id, position, kind, entry_date, timekeeper_id, timekeeper_name, description,
+                                    minutes, quantity, rate_cents, amount_cents, task_code, activity_code, time_entry_id, expense_id)
+  select inv.id, inv.workspace_id, l.position, l.kind, l.entry_date, l.timekeeper_id, l.timekeeper_name, l.description,
+         l.minutes, l.quantity, l.rate_cents,
+         private.line_amount_cents(l.kind, l.minutes, l.quantity, l.rate_cents, s.time_increment_minutes),
+         l.task_code, l.activity_code,
+         case when l.time_entry_id is not null and not exists (select 1 from private.work_invoice(l.time_entry_id, null)) then l.time_entry_id end,
+         case when l.expense_id is not null and not exists (select 1 from private.work_invoice(null, l.expense_id)) then l.expense_id end
+  from public.invoice_lines l where l.invoice_id = src.id;
+  perform private.total_invoice(inv.id);
+  insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at, details)
+  values (inv.id, inv.workspace_id, 'created', (select auth.uid()), private.billing_now(inv.workspace_id),
+          jsonb_build_object('duplicate_of', src.id, 'duplicate_of_number', src.number));
+  select * into inv from public.invoices i where i.id = inv.id;
+  return inv;
+end;
+$$;
+revoke all on function public.invoice_duplicate(uuid) from public, anon;
+grant execute on function public.invoice_duplicate(uuid) to authenticated, service_role;
+
 -- ───────────────────────────── storage ─────────────────────────────
 -- A private bucket for expense receipts. No member policies: the server reads and writes after checking who asks.
 do $$
