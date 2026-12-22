@@ -47,6 +47,8 @@ type MatterTab = "overview" | "activities" | "events" | "records" | "discovery";
 
 /** Who resolves a substantive discovery objection and reviews a response (the database checks it too). */
 const DECIDES = new Set(["owner", "admin", "attorney"]);
+/** Who sees the firm's money, so who gets Create invoice (M5). */
+const BILLS = new Set(["owner", "admin", "attorney", "billing"]);
 
 const STATUS_TONE: Record<MatterDetail["status"], BadgeTone> = { intake: "blue", open: "ok", closed: "neutral" };
 
@@ -115,7 +117,15 @@ export function MatterRecordView({
             <DeletedBanner target={target} name={`${matter.name} (${matter.number})`} deleted={matter.deleted} now={now} timeZone={timeZone} onRestored={reread} />
           ) : null
         }
-        identity={<Identity record={record} taskContext={taskContext} readOnly={readOnly} onChanged={reread} />}
+        identity={
+          <Identity
+            record={record}
+            taskContext={taskContext}
+            readOnly={readOnly}
+            bills={BILLS.has(members.find((m) => m.id === logChoices.viewerId)?.role ?? "")}
+            onChanged={reread}
+          />
+        }
         details={
           <>
             <Section title="About this matter">
@@ -235,12 +245,15 @@ function Identity({
   record,
   taskContext,
   readOnly,
+  bills,
   onChanged,
 }: {
   record: MatterRecord;
   taskContext: TaskContext;
   /** A deleted matter's: its actions are put away until it's restored. */
   readOnly: boolean;
+  /** The reader sees the firm's money: Create invoice is offered. */
+  bills: boolean;
   onChanged: () => void;
 }) {
   const listHref = useListHref("matters");
@@ -266,6 +279,11 @@ function Identity({
           <Button asChild variant="ghost" size="sm">
             <Link href={`/matters/${matter.id}/outbox`}>Outbox</Link>
           </Button>
+          {bills ? (
+            <Button asChild variant="ghost" size="sm">
+              <Link href={`/invoices/new?matter=${matter.id}`}>Create invoice</Link>
+            </Button>
+          ) : null}
           <RecordActionsMenu
             target={{ object: "matter", id: matter.id }}
             name={matter.name}

@@ -2,6 +2,7 @@
 
 import { Menu, PanelRight, PanelRightClose } from "lucide-react";
 import { Suspense } from "react";
+import { TimerControl } from "../billing/timer-control";
 import { CrmNavHere } from "../crm/crm-nav";
 import { IconButton } from "../ui";
 import { useShell } from "./shell-context";
@@ -29,6 +30,8 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
       </nav>
 
       <div id={TOP_BAR_ACTIONS} className="flex shrink-0 items-center gap-1">
+        {/* The timer (M5): everyone who records time; nothing for staff. */}
+        <TimerControl />
         {previewAvailable ? (
           <IconButton
             label={preview.open ? "Close preview" : "Open preview"}

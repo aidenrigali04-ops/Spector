@@ -838,9 +838,21 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The PDF uses the built-in Helvetica, so a name in a script outside Western European letters won't draw. A bundled font fixes it.
 - A void invoice's stored PDF doesn't say VOID.
 - The editor's preview can't be seen in the headless browser tests: they check the frame is there, and the stored PDF's bytes.
-- The matter record has no Create invoice button (M1's file). Open an issue `[M5 → M1]` before adding it.
+- ~~The matter record has no Create invoice button.~~ Added in Slice 2a (owner and billing roles, and attorneys).
 - The list has no column chooser and no export (Slice 5).
 - A matter with no lead attorney can be finalized only by an admin or the owner.
 - Paid invoices in the seed have no payment rows (Slice 3), and the seeded firm's matter contacts aren't billing contacts, so new drafts start with nobody under Bill to.
 - Ten drafts finalized at the same moment are not tested in the browser: the local database has one connection. The counter's row lock is what orders them on hosted Postgres.
 - The browser walk runs on a developer's computer in local mode, not in CI.
+
+### From M5, Slice 2a (time, expenses and rates; 2026-12-22)
+
+- Pre-bill review waits for Slice 2b: write down or mark no charge in bulk, move or split an entry, reprice, and the approval request. Today a line taken from work can be edited on the draft (a write-down), and the entry keeps its own figures.
+- UTBMS task and activity codes have columns on `time_entries` but no picker yet (2b).
+- The seeded invoices' time lines aren't linked to entries: only unbilled work is seeded.
+- Time that was on an invoice since voided can't be deleted: it stays on the record. Mark it non-billable instead. The message says so.
+- The timer isn't shown in the tab title, and there's no reminder for a timer left running overnight.
+- Expenses list the last year only, with no paging or filters; Time has no list beyond a week.
+- Rates are set per timekeeper; there are no firm-wide rate tables or rate by role.
+- A paralegal opens Rates by its address and sees only their own rate; the tab is hidden from them.
+- Receipts are stored but not attached to the invoice PDF (Slice 3 may send them with the invoice).

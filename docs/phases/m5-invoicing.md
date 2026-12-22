@@ -395,12 +395,12 @@ Split in two PRs, as Calendar's Slice 5 was: **2a** (this one) is the work itsel
 
 ### Slice 2a tasks
 
-- [ ] **Core:** `parseQuickEntry`, `EXPENSE_TYPES`, `formatElapsed`, week helpers (`weekOf`, `weekDays`). Tests first.
-- [ ] **Database** (`20261224005450_time_entries.sql`): `billing_rates`, `time_entries`, `expenses`, `timers`; lines' `time_entry_id`/`expense_id`; `write_invoice_lines` keeps them; `private.rate_for`; functions `billing_set_rate`, `billing_delete_rate`, `time_entry_save`, `time_entry_delete`, `expense_save`, `expense_delete`, `timer_start`, `timer_pause`, `timer_resume`, `timer_stop`, `timer_discard`; the view `work_items` (each entry and expense with its billing state); `receipts` bucket. RLS on every table; tests in `packages/db/test/time-entries.test.ts` first.
-- [ ] **Seed:** rates for the local firm's people, unbilled entries and expenses. Test first.
-- [ ] **Web:** Time (week grid and list, quick entry, entry sheet), Expenses (list, sheet with receipt), Rates; the timer in the top bar; "Add unbilled work" on the draft; the money bar; Create invoice on the matter record; paralegals open on Time.
-- [ ] **E2E:** `local-invoices-time.spec.ts` on port 3700.
-- [ ] Hand-off and OPEN-ITEMS.
+- [x] **Core:** `parseDuration`, `parseQuickEntry`, `EXPENSE_TYPES`, `formatElapsed`, `timerMinutes` (the week reuses calendar's `weekDays`). 28 tests.
+- [x] **Database** (`20261224005450_time_entries.sql`): `billing_rates`, `time_entries`, `expenses`, `timers`; lines' `time_entry_id`/`expense_id`; `write_invoice_lines` keeps them; `private.rate_for`; functions `billing_set_rate`, `billing_delete_rate`, `time_entry_save`, `time_entry_delete`, `expense_save`, `expense_delete`, `timer_start`, `timer_pause`, `timer_resume`, `timer_stop`, `timer_discard`; the view `work_items` (each entry and expense with its billing state); `receipts` bucket. RLS on every table; tests in `packages/db/test/time-entries.test.ts` first.
+- [x] **Seed:** rates for the local firm's people, unbilled entries and expenses (`seed-time.ts`, 4 tests).
+- [x] **Web:** Time (week grid and list, quick entry, entry sheet), Expenses (list, sheet with receipt), Rates; the timer in the top bar; "Add unbilled work" on the draft; the money bar; Create invoice on the matter record; paralegals open on Time.
+- [x] **E2E:** `local-invoices-time.spec.ts` on port 3700 (6 tests); `local-invoices.spec.ts` updated: Priya's Invoices opens on Time, and the list test waits for a tab before searching.
+- [x] Hand-off and OPEN-ITEMS.
 
 ## Slices 2 to 7, outlined
 

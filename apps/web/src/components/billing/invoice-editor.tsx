@@ -27,7 +27,9 @@ import { memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useSt
 import { finalizeInvoice, saveInvoiceDraft } from "@/app/(paper)/(app)/invoices/actions";
 import { Button, Callout, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
 import { formatDay, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
+import type { WorkItem } from "@/lib/billing-time";
 import type { Timekeeper } from "@/server/billing/invoice";
+import { UnbilledWork } from "./unbilled-work";
 
 /*
  * The draft invoice's editor (M5, slice 1): the form on the left, the PDF it will become on the right. What is
@@ -77,6 +79,9 @@ interface LineState {
   hours: string;
   quantity: string;
   rate: string;
+  /** The recorded work the line bills, if it came from Time or Expenses. */
+  timeEntryId: string | null;
+  expenseId: string | null;
 }
 
 interface RecipientState {
@@ -108,6 +113,7 @@ type Action =
   | { type: "removeRecipient"; index: number }
   | { type: "line"; index: number; patch: Partial<Omit<LineState, "key" | "kind">> }
   | { type: "addLine"; kind: LineKind; today: string; timekeeper: Timekeeper | null }
+  | { type: "addWork"; items: WorkItem[] }
   | { type: "removeLine"; index: number }
   | { type: "terms"; kind: string; today: string }
   | { type: "set"; patch: Partial<Pick<State, "discountKind" | "discountPercent" | "discountAmount" | "dueOn" | "memo" | "footer">> };
@@ -135,6 +141,8 @@ function initialState(invoice: InvoiceDetail): State {
       hours: hoursText(l.minutes),
       quantity: String(l.quantity ?? 1),
       rate: l.rateCents === 0 ? "" : moneyText(l.rateCents),
+      timeEntryId: l.timeEntryId ?? null,
+      expenseId: l.expenseId ?? null,
     }),
   );
   const recipients = invoice.recipients.map((r, i): RecipientState => ({ key: lines.length + i, ...r }));
@@ -182,9 +190,31 @@ function reducer(state: State, action: Action): State {
             hours: "",
             quantity: "1",
             rate: "",
+            timeEntryId: null,
+            expenseId: null,
           },
         ],
       };
+    case "addWork": {
+      // Recorded work as lines: time at its entry's rate (no charge at $0), an expense at its cost.
+      const room = Math.max(0, MAX_LINES - state.lines.length);
+      const added = action.items.slice(0, room).map(
+        (w, i): LineState => ({
+          key: state.nextKey + i,
+          kind: w.kind,
+          entryDate: w.kind === "time" ? w.day : "",
+          timekeeperId: w.kind === "time" ? w.personId : null,
+          timekeeperName: w.kind === "time" ? w.personName : null,
+          description: w.description,
+          hours: w.kind === "time" ? hoursText(w.minutes) : "",
+          quantity: String(w.quantity ?? 1),
+          rate: w.billable === "no_charge" || w.rateCents === 0 ? "" : moneyText(w.rateCents),
+          timeEntryId: w.kind === "time" ? w.id : null,
+          expenseId: w.kind === "expense" ? w.id : null,
+        }),
+      );
+      return { ...state, nextKey: state.nextKey + added.length, lines: [...state.lines, ...added] };
+    }
     case "removeLine":
       return { ...state, lines: state.lines.filter((_, i) => i !== action.index) };
     case "terms":
@@ -316,6 +346,8 @@ function draftOf(state: State, increment: number): DraftInput | null {
       minutes: read.minutes,
       quantity: read.quantity,
       rateCents: read.rateCents,
+      timeEntryId: time ? line.timeEntryId : null,
+      expenseId: line.kind === "expense" ? line.expenseId : null,
     });
   }
   return {
@@ -575,12 +607,15 @@ export function InvoiceEditor({
   timekeepers,
   today,
   me,
+  unbilled = [],
 }: {
   invoice: InvoiceDetail;
   timekeepers: Timekeeper[];
   today: string;
   /** The person typing, for a new time line's timekeeper. */
   me: string;
+  /** The matter's unbilled work when the page loaded, for the count on "Add unbilled work". */
+  unbilled?: WorkItem[];
 }) {
   const mine = timekeepers.find((t) => t.id === me) ?? null;
   const router = useRouter();
@@ -920,7 +955,7 @@ export function InvoiceEditor({
             ) : (
               <p className="text-sm text-muted">No lines yet.</p>
             )}
-            <div>
+            <div className="flex flex-wrap items-center gap-2">
               <Menu>
                 <MenuTrigger asChild>
                   <Button size="sm" disabled={state.lines.length >= MAX_LINES}>
@@ -936,6 +971,13 @@ export function InvoiceEditor({
                   ))}
                 </MenuContent>
               </Menu>
+              <UnbilledWork
+                matterId={invoice.matterId}
+                initial={unbilled}
+                linked={state.lines}
+                room={MAX_LINES - state.lines.length}
+                onAdd={(items) => dispatch({ type: "addWork", items })}
+              />
             </div>
           </Section>
 
