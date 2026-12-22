@@ -1,5 +1,13 @@
 import { purposeLabel } from "@/lib/ai-purposes";
+import { RecordScopeSchema } from "@/lib/chat-stream-client";
 import {
+  ABSENCE_UNCHECKED_COPY,
+  absenceVerdict,
+  absenceWithheldCopy,
+  holdAbsence,
+  isAbsenceClaim,
+  recordScopeLine,
+  type RecordScope,
   ChatAnswer,
   citationStatusWord,
   isGeneralAnswer,
@@ -381,6 +389,10 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
   if (!stored) return null;
   const { answer, checks, final } = stored;
   const notes: string[] = [];
+  // Which record pages the answer could quote, stored with it (D, Slice 5); null for an answer without it.
+  const parsedScope = RecordScopeSchema.safeParse((input.content as { recordScope?: unknown } | null)?.recordScope);
+  const scope: RecordScope | null = parsedScope.success ? parsedScope.data : null;
+  if (scope) notes.push(recordScopeLine(scope));
   if (!final) notes.push(UNFINISHED_NOTE);
   if (checks.some((e) => e.type === "text_unchecked")) notes.push(TEXT_UNCHECKED_NOTE);
   const ai = aiUsed(input.work ?? []);
@@ -392,7 +404,7 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
     notes.unshift(GENERAL_NOTE);
     const text: DefenseStatement = {
       section: "Answer",
-      text: answer.text,
+      text: scope ? holdAbsence(answer.text, scope).text : answer.text,
       source: null,
       approval: null,
       ...UNCHECKED(`${NOT_IN_RECORD_COPY}: general knowledge.`),
@@ -410,8 +422,8 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
       text: "point" in it ? it.point : it.flag,
       ...sourceRow(it.source, sourceCheck(item, i), final, facts, input.askedAt, input.origin, input.pages),
     }));
-  const why = rows(answer.why, "why");
-  const missing = rows(answer.missing, "missing");
+  const why = rows(answer.why, "why").map((st) => absenceHeld(st, scope));
+  const missing = rows(answer.missing, "missing").map((st) => absenceHeld(st, scope));
   const bottom: DefenseStatement = {
     section: "Bottom line",
     text: answer.bottomLine,
@@ -422,10 +434,23 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
   };
   return {
     ...head,
-    statements: [bottom, ...why, ...missing, ...mentionRows(checks)],
-    nextStep: answer.nextStep || null,
+    statements: [absenceHeld(bottom, scope), ...why, ...missing, ...mentionRows(checks)],
+    nextStep: (scope && answer.nextStep ? holdAbsence(answer.nextStep, scope).text : answer.nextStep) || null,
     notes,
   };
+}
+
+/**
+ * A statement that says something isn't in the records (D, Slice 5). From search alone it is held back, as on the
+ * answer; under a review that covered every page it is kept, and is never more than Unverified: nothing checks
+ * absence yet.
+ */
+function absenceHeld(st: DefenseStatement, scope: RecordScope | null): DefenseStatement {
+  if (!scope || !isAbsenceClaim(st.text)) return st;
+  if (absenceVerdict(scope) === "withheld") {
+    return { ...st, text: "(held back)", source: null, approval: null, status: "Unverified", reason: absenceWithheldCopy(scope) };
+  }
+  return st.status === "Verified" ? { ...st, status: "Unverified", reason: ABSENCE_UNCHECKED_COPY } : { ...st, reason: `${st.reason} ${ABSENCE_UNCHECKED_COPY}` };
 }
 
 /** The report as plain text, for copying into an email or a memo. */

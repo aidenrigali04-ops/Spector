@@ -20,3 +20,4 @@ export * from "./firm";
 export * from "./calendar";
 export * from "./releases";
 export * from "./review";
+export * from "./record-review";

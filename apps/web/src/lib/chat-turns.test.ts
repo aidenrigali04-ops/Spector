@@ -59,6 +59,14 @@ describe("turnsFromMessages", () => {
     content: { text, slash: null, mode: "thorough", document: { name: "brief.pdf", sha256: "x" } },
   });
 
+  it("keeps the record scope stored with an answer, and drops one that isn't a scope", () => {
+    const stored = (recordScope: unknown): StoredMessage => ({ id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true, recordScope } });
+    const scope = { quoted: 6, pages: 8, review: null };
+    expect(turnsFromMessages([user("u1", "Q?"), stored(scope)])[0]!.recordScope).toEqual(scope);
+    expect(turnsFromMessages([user("u1", "Q?"), stored({ quoted: "six" })])[0]!.recordScope).toBeUndefined();
+    expect(applyChatEvent(newTurn("t1", { text: "Q?", mode: "quick", document: null }), { type: "record_scope", scope }).recordScope).toEqual(scope);
+  });
+
   it("shows stored questions and answers, with each source's stored status", () => {
     const turns = turnsFromMessages([
       user("u1", "Q?"),

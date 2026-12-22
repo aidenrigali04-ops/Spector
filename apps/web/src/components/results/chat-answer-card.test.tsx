@@ -8,6 +8,7 @@ import {
   type Answer,
   type ChatAnswer,
   type CitationView,
+  type RecordScope,
 } from "@spector/core";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -84,6 +85,7 @@ function render(props: {
   textUnchecked?: boolean;
   interrupted?: boolean;
   onOpenQuote?: (quote: string) => void;
+  recordScope?: RecordScope | null;
 }) {
   if (!root) {
     const host = document.createElement("div");
@@ -101,6 +103,7 @@ function render(props: {
           textUnchecked={props.textUnchecked}
           interrupted={props.interrupted}
           onOpenQuote={props.onOpenQuote}
+          recordScope={props.recordScope ?? null}
         />
       </Frame>,
     ),
@@ -500,5 +503,63 @@ describe("the card's badge for a support decision", () => {
     expect(supportBadge(decideEvidence({ kind: "record", placed: true, support: undefined, reading: { quality: "ok" } }))).toEqual({ kind: "review", word: "Needs review" });
     // A changed fact never reads Verified.
     expect(supportBadge(decideSupport(["fact_current", "source_changed"]))).toEqual({ kind: "review", word: "Needs review" });
+  });
+});
+
+describe("an answer from a search of the matter's records (D, Slice 5)", () => {
+  const SEARCHED: RecordScope = { quoted: 6, pages: 8, review: null };
+  const COVERED: RecordScope = { ...SEARCHED, review: { id: "rv1", covers: true, finishedAt: "2026-12-13T09:00:00.000Z" } };
+  const ABSENT: Answer = { ...ANSWER, bottomLine: "There is no record of back pain before the collision.", why: [], missing: [] };
+  const text = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.textContent ?? null;
+
+  it("says how many pages it could quote, and that it is not a full review", () => {
+    render({ answer: ANSWER, final: true, recordScope: SEARCHED });
+    expect(text("record-scope")).toBe("Focused search: quoted 6 pages of 8 readable on this matter. Not a full review of the records.");
+  });
+
+  it("holds back a claim that something isn't in the records until a review covers every page", () => {
+    render({ answer: ABSENT, final: true, recordScope: SEARCHED });
+    expect(document.body.textContent).not.toContain("no record of back pain");
+    expect(text("absence-withheld")).toMatch(/only 6 pages of 8 were searched/);
+  });
+
+  it("under a covering review the claim is shown, marked unchecked, never verified", () => {
+    render({ answer: ABSENT, final: true, recordScope: COVERED });
+    expect(document.body.textContent).toContain("no record of back pain");
+    expect(text("absence-unchecked")).toMatch(/Unchecked/);
+    expect(text("record-scope")).toMatch(/A full review of every page has also finished/);
+  });
+
+  it("a quote can't show absence: the claim's source line and badge go with it, held back or not", () => {
+    const quoted: Answer = {
+      ...ANSWER,
+      bottomLine: "The term ends in 2027.",
+      why: [{ point: "The records do not mention a renewal option.", source: { kind: "document", quote: "The term of this lease ends on 31 March 2027." } }],
+      missing: [],
+    };
+    const sources = { [sourceKey("why", 0)]: { citation: null, quote: "exact" } as SourceState };
+    for (const recordScope of [SEARCHED, COVERED]) {
+      render({ answer: quoted, final: true, sources, recordScope });
+      const why = document.querySelector('[data-testid="why"]')!;
+      expect(why.textContent).not.toContain("From the document");
+      expect(why.textContent).not.toContain("Verified");
+    }
+    // Without a scope the same point keeps its source.
+    render({ answer: quoted, final: true, sources });
+    expect(document.querySelector('[data-testid="why"]')!.textContent).toContain("From the document");
+  });
+
+  it("holds back the sentence in a general answer's text, and leaves the rest", () => {
+    render({ answer: { kind: "general", text: "The visit was on March 12. The records do not mention prior treatment.", general: true, citations: [], quotes: [] }, final: true, recordScope: SEARCHED });
+    const shown = text("general-text")!;
+    expect(shown).toContain("The visit was on March 12.");
+    expect(shown).not.toContain("do not mention prior treatment");
+    expect(shown).toMatch(/Held back/);
+  });
+
+  it("an answer outside a matter's records has no scope line and holds nothing back", () => {
+    render({ answer: ABSENT, final: true });
+    expect(text("record-scope")).toBeNull();
+    expect(document.body.textContent).toContain("no record of back pain");
   });
 });

@@ -717,3 +717,16 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The fact sheet's history loads every version of every fact on the matter with the page; there is no paging.
 - A client release package can't be offered a retired fact any more, but the database's check on a package's facts still only asks that the fact exists.
 - The Defense Report reads a matter's facts and their versions in two steps. A change landing between them shows that fact as "nothing shows which version" until the report is opened again.
+
+### From D, Slice 5 (every page accounted for; 2026-12-21)
+
+- A review has no question box yet: it accounts for every page but doesn't say which pages bear on a question. The column for it exists (`matched`) and isn't shown.
+- Absence claims are found by wording, in English. A claim phrased another way ("the first complaint appears in March") isn't held back.
+- An answer still on screen keeps the scope it was written with; a review finished afterwards doesn't change it.
+- Repeated pages are matched by identical text only. A rescan of the same page with different OCR counts as a separate page.
+- The review panel lists every page in one table; a matter with thousands of pages has no paging there.
+- Chat's scope line counts readable pages on ready records; a record still being read is left out without saying so in the line (the review panel does say it).
+- When the count of a matter's readable pages fails, or the matter has none, an answer carries no scope, so nothing is held back on it. The failure is logged.
+- A page corrected after a review finished doesn't make that review read as stale; a refresh does read the page again.
+- The database refuses to finish a review with a page pending or failed, but doesn't itself stop pages being added to or removed from a running review; only the server writes them.
+- If the Records tab is switched to another matter while a review is running, the old run's last result can briefly show.

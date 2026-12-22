@@ -17,7 +17,7 @@ import {
   type StructuredModel,
   recordExcerpts,
 } from "@spector/brain";
-import { ChatFocus, RunMode, type ChatEvent, type RecallSource } from "@spector/core";
+import { ChatFocus, RunMode, type ChatEvent, type RecallSource, type RecordScope } from "@spector/core";
 import {
   addMemory,
   addMessage,
@@ -26,6 +26,7 @@ import {
   clearChatDocument,
   deleteConversationWithFiles,
   findRecall,
+  matterRecordScope,
   searchRecordPages,
   getConversation,
   MEMORY_TEXT_MAX,
@@ -556,17 +557,32 @@ export function scheduleSummary(
 
 /**
  * A matter chat's turn with the matter's record pages that match the question (track D, slice 2), found as the
- * member so the matter wall decides. A failed search costs the answer its records, never the turn.
+ * member so the matter wall decides. A failed search costs the answer its records, never the turn. `scope` says
+ * which pages the answer could quote, of how many, and whether a full review covers them all (phase D, slice 5);
+ * null outside a matter, or on a matter with no readable pages (or when it couldn't be counted).
  */
-async function withRecords(db: SpectorDb, member: Actor, ctx: TurnContext, question: string): Promise<TurnContext> {
-  if (!ctx.matterId) return ctx;
+async function withRecords(
+  db: SpectorDb,
+  member: Actor,
+  ctx: TurnContext,
+  question: string,
+): Promise<{ ctx: TurnContext; scope: RecordScope | null }> {
+  if (!ctx.matterId) return { ctx, scope: null };
   const matterId = ctx.matterId;
+  let out = ctx;
   try {
     const hits = await searchRecordPages(db, member, matterId, question);
-    return hits.length > 0 ? { ...ctx, records: recordExcerpts(hits.map((h) => ({ ...h, matterId })), question) } : ctx;
+    if (hits.length > 0) out = { ...ctx, records: recordExcerpts(hits.map((h) => ({ ...h, matterId })), question) };
   } catch (err) {
     console.error("A matter chat couldn't search the matter's records", errorSummary(err));
-    return ctx;
+  }
+  try {
+    const counted = await matterRecordScope(db, member, matterId);
+    if (!counted || counted.pages === 0) return { ctx: out, scope: null };
+    return { ctx: out, scope: { quoted: out.records?.length ?? 0, pages: counted.pages, review: counted.review } };
+  } catch (err) {
+    console.error("A matter chat couldn't count the matter's record pages", errorSummary(err));
+    return { ctx: out, scope: null };
   }
 }
 
@@ -630,12 +646,14 @@ export async function* runTurn(opts: {
   // Read below; never an unhandled rejection meanwhile.
   asked.catch(() => undefined);
   try {
+    const withScope = await withRecords(db, member, ctx, turn.text);
+    const recordScope = withScope.scope;
     const events = converse(
       {
         text: turn.text,
         slash: turn.slash,
         mode: turn.mode,
-        ctx: await withRecords(db, member, ctx, turn.text),
+        ctx: withScope.ctx,
         messageId: "pending",
         ...(opts.documentGone ? { documentGone: true } : {}),
         ...(turn.recall && turn.recall.length > 0 ? { recallPick: turn.recall } : {}),
@@ -667,10 +685,12 @@ export async function* runTurn(opts: {
             sources: [],
             final: false,
             ...(recalled ? { recalled } : {}),
+            ...(recordScope ? { recordScope } : {}),
           }));
           replyId = answerId;
           if (recalled) await saveRecalledFrom(db, member, answerId, [recalled.conversationId]);
           yield { ...e, messageId: answerId };
+          if (recordScope) yield { type: "record_scope", scope: recordScope };
           break;
         }
         case "source":

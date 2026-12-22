@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CheckResult } from "./checks";
 import { RecordPageSpan, type Passage } from "./legal";
+import type { RecordScope } from "./record-review";
 import type { CitationView } from "./run-view";
 
 /**
@@ -258,6 +259,11 @@ export type ChatEvent =
    */
   | { type: "answer_draft"; text: string; reset?: boolean }
   | { type: "answer"; messageId: string; answer: ChatAnswer }
+  /**
+   * After `answer`, in a matter chat with records: which pages the answer could quote, of how many, and whether a
+   * full review covers every page (phase D, slice 5). Stored with the answer.
+   */
+  | { type: "record_scope"; scope: RecordScope }
   | {
       type: "source";
       item: "why" | "missing";

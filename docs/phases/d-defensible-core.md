@@ -157,6 +157,26 @@
 - Search labels its limited scope.
 - An unavailable checker leaves the claim unchecked.
 
+### Slice 5: built (2026-12-21)
+
+| Task | Where | Test |
+|---|---|---|
+| 1. A review freezes a manifest of the matter's ready records and pages, and keeps one outcome per page; only a pending page takes an outcome, so a resumed run never counts a page twice | `supabase/migrations/20261224004700_record_reviews.sql`, `packages/db/src/repo/record-reviews.ts` | `packages/db/test/record-reviews.test.ts` (the eight-page fixture: stop after page 6, resume twice, eight outcomes, page 7 included; walls; access rechecked before each write; stale after a new or removed record) |
+| 2. The rules: when a review covers every page, the scope line, and which sentences claim something is absent | `packages/core/src/record-review.ts` | `record-review.test.ts` |
+| 3. A matter chat's answer stores which pages it could quote, of how many, and whether a review covered them | `apps/web/src/lib/chat-server.ts`, `chat-turns.ts`, `chat-stream-client.ts` | `chat-turns.test.ts` |
+| 4. The answer card and the Defense Report say the search's scope and hold back a claim of absence unless a review covered every page; even then it is unchecked, never Verified | `chat-answer-card.tsx`, `apps/web/src/lib/defense-report.ts` | `chat-answer-card.test.tsx`, `defense-report.test.ts` |
+| 5. "Review all records" on the Records tab: counts, Stop and Resume, Refresh when records changed, every page listed with a link to itself | `components/records/records-review.tsx`, `matters/[id]/records/review-actions.ts` | `records-review.test.tsx`, `e2e/local-records-review.spec.ts` |
+
+**Calls made:**
+- A page the review read shows as "Read", not "Analyzed": no model reads the pages until the AI phases, and the panel says the review draws no conclusions yet.
+- A claim of absence is found by its wording ("no record of", "the notes don't mention", "no prior complaints"). It is conservative: an ordinary negative passes.
+- The scope is stored with the answer as it was when written. A review finished later doesn't release a claim an earlier answer held back; ask again.
+- A review reads a batch of pages per request, so Stop takes effect after the current batch.
+- Only the server writes reviews and outcomes, after checking as the member that they can still read the matter.
+- A review stands for every page only when no record was waiting or unreadable when it started. Remove a record that can't be read, then refresh.
+- A quote can't show that something is absent, so an absence claim's source line and badge are not shown with it.
+- A refresh keeps an outcome only for the same reading of a page; a page whose text was corrected is read again.
+
 ## Slice 6: Open the exact passage
 
 - Add `evidence_spans`: file, page, text revision, start (inclusive), end (exclusive), exact quote, and optionally the printed page, line range or image region. Use the existing character-offset convention. Offsets are computed in code, then the slice is compared with the stored quote.

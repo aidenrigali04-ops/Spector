@@ -215,6 +215,56 @@ describe("an answer that names the fact version it read (D, Slice 4)", () => {
   });
 });
 
+describe("an answer from a search of the matter's records (D, Slice 5)", () => {
+  const absent = (recordScope: unknown) =>
+    content({
+      answer: {
+        bottomLine: "There is no record of back pain before the collision.",
+        why: [{ point: "The ER note records the visit.", source: { kind: "record", recordRef: "r1", quote: "patient seen in the emergency department", span: SPAN } }],
+        missing: [],
+        nextStep: "",
+        notInRecord: false,
+      },
+      sources: [],
+      recordScope,
+    });
+  const searched = { quoted: 6, pages: 8, review: null };
+
+  it("says what was searched, and holds back a claim that something isn't in the records", () => {
+    const r = buildDefenseReport(input(absent(searched)))!;
+    expect(r.notes).toContain("Focused search: quoted 6 pages of 8 readable on this matter. Not a full review of the records.");
+    expect(r.statements[0]).toMatchObject({ section: "Bottom line", text: "(held back)", status: "Unverified" });
+    expect(r.statements[0]!.reason).toMatch(/only 6 pages of 8 were searched/);
+    expect(defenseReportText(r)).not.toContain("no record of back pain");
+    // A statement that claims no absence is left as it was.
+    expect(r.statements[1]!.text).toBe("The ER note records the visit.");
+  });
+
+  it("under a review that covered every page the claim is kept, and is never Verified", () => {
+    const r = buildDefenseReport(input(absent({ ...searched, review: { id: "rv1", covers: true, finishedAt: "2026-12-13T09:00:00.000Z" } })))!;
+    expect(r.statements[0]!.text).toBe("There is no record of back pain before the collision.");
+    expect(r.statements[0]!.status).not.toBe("Verified");
+    expect(r.statements[0]!.reason).toMatch(/nothing checks a claim of absence yet/);
+    // A review that no longer covers the records is the same as none.
+    const stale = buildDefenseReport(input(absent({ ...searched, review: { id: "rv1", covers: false, finishedAt: null } })))!;
+    expect(stale.statements[0]!.text).toBe("(held back)");
+  });
+
+  it("holds back the claim in the next step too", () => {
+    const c = absent(searched) as { answer: { nextStep: string } };
+    c.answer.nextStep = "Tell the adjuster the records do not show prior treatment. Then request the imaging.";
+    const r = buildDefenseReport(input(c))!;
+    expect(r.nextStep).not.toContain("do not show prior treatment");
+    expect(r.nextStep).toContain("Then request the imaging.");
+  });
+
+  it("an answer stored without a scope reads as before", () => {
+    const r = buildDefenseReport(input(absent(undefined)))!;
+    expect(r.statements[0]!.text).toBe("There is no record of back pain before the collision.");
+    expect(r.notes.join(" ")).not.toMatch(/Focused search/);
+  });
+});
+
 describe("the AI used for one answer", () => {
   const at = (s: number) => new Date(Date.parse("2026-12-13T10:00:00.000Z") + s * 1000).toISOString();
   const asked = "2026-12-13T10:00:00.000500Z";

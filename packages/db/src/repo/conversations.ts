@@ -1,4 +1,4 @@
-import type { RecallSource } from "@spector/core";
+import type { RecallSource, RecordScope } from "@spector/core";
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import { isRlsRefusal, pgCode, type Actor } from "./errors";
@@ -45,6 +45,8 @@ export type AssistantMessageContent =
       final: boolean;
       suggestions?: string[];
       recalled?: RecallSource;
+      /** Which of the matter's record pages it could quote (phase D, slice 5); absent outside a matter with records. */
+      recordScope?: RecordScope;
     }
   /** A question asked back; `slash: "remember"` marks the reply to a `/remember`, which is not a turn. */
   | { kind: "clarify"; question: string; slash?: "remember" }

@@ -1,4 +1,4 @@
-import { ChatAnswer, isGeneralAnswer, RecallSource, RunMode, type AnswerField, type ChatEvent, type CheckResult, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
+import { ChatAnswer, isGeneralAnswer, RecallSource, RunMode, type RecordScope, type AnswerField, type ChatEvent, type CheckResult, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
 import { parseChatLine, STREAM_ERROR_COPY } from "./chat-stream-client";
 
 /**
@@ -61,6 +61,8 @@ export interface Turn {
   suggestions?: string[];
   /** Earlier work the answer uses (chat recall): the "Using:" chip above it. Stored with the answer. */
   recalled?: RecallSource;
+  /** Which of the matter's record pages the answer could quote (phase D, slice 5). Stored with the answer. */
+  recordScope?: RecordScope;
 }
 
 export const sourceKey = (item: "why" | "missing", index: number) => `${item}:${index}`;
@@ -79,6 +81,8 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
       return turn;
     case "recalled":
       return { ...turn, recalled: e.source };
+    case "record_scope":
+      return { ...turn, recordScope: e.scope };
     case "text_delta": {
       // A general answer as it is written: shown at once, labelled, replaced by the whole text on `answer`.
       const soFar = reply.kind === "answer" && reply.messageId === "" && isGeneralAnswer(reply.answer) && !e.reset ? reply.answer.text : "";
@@ -171,7 +175,7 @@ export type StoredMessage =
       role: "assistant";
       content:
         /** `answer`: a fixed-order answer, or a general one (`kind: "general"`). */
-        | { kind: "answer"; answer: unknown; sources: unknown[]; final: boolean; suggestions?: unknown; recalled?: unknown }
+        | { kind: "answer"; answer: unknown; sources: unknown[]; final: boolean; suggestions?: unknown; recalled?: unknown; recordScope?: unknown }
         | { kind: "clarify"; question: string }
         | { kind: "error"; message: string };
     };
@@ -197,7 +201,7 @@ export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
     const c = m.content;
     // A reply stored after an error on the same question is its retry: the error is over.
     // A later reply replaces the earlier one, so the earlier one's "Using:" chip goes with it.
-    let turn: Turn = c.kind === "error" ? last : { ...last, error: null, recalled: undefined };
+    let turn: Turn = c.kind === "error" ? last : { ...last, error: null, recalled: undefined, recordScope: undefined };
     if (c.kind === "clarify") turn = applyChatEvent(turn, { type: "clarify", question: c.question });
     else if (c.kind === "error") turn = applyChatEvent(turn, { type: "error", message: c.message });
     else {
@@ -209,6 +213,8 @@ export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
         const recalled = c.recalled === undefined ? null : RecallSource.safeParse(c.recalled);
         if (recalled?.success) turn = applyChatEvent(turn, { type: "recalled", source: recalled.data });
         turn = applyChatEvent(turn, { type: "answer", messageId: m.id, answer: answer.data });
+        const scope = c.recordScope === undefined ? null : parseChatLine(JSON.stringify({ type: "record_scope", scope: c.recordScope }));
+        if (scope?.type === "record_scope") turn = applyChatEvent(turn, scope);
         for (const e of storedEvents(c.sources)) turn = applyChatEvent(turn, e);
         turn = applyChatEvent(turn, { type: "final", messageId: m.id });
         if (!c.final && turn.reply.kind === "answer") turn = { ...turn, reply: { ...turn.reply, interrupted: true } };
