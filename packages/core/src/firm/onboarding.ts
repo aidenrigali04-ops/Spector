@@ -43,6 +43,8 @@ export interface Onboarding {
   role: OnboardingRole;
   title: string | null;
   persona: "lawyer" | "student";
+  /** A lawyer starts as a practicing lawyer on their profile (S3); anyone else's profile stays inside the firm. */
+  practicingLawyer: boolean;
   firmName: string;
   size: string;
   states: string[];
@@ -130,6 +132,7 @@ export function parseOnboarding(
       role: role!.id,
       title: role!.title,
       persona: role!.persona,
+      practicingLawyer: role!.id === "attorney",
       firmName,
       size,
       states: states!,

@@ -15,6 +15,7 @@ const answers = (over: Partial<OnboardingAnswers> = {}): OnboardingAnswers => ({
   name: "Robin Vale",
   title: "Attorney",
   persona: "lawyer",
+  practicingLawyer: true,
   firmName: "Vale Law",
   size: "solo",
   states: ["NY", "NJ"],
@@ -64,6 +65,10 @@ describe("onboarding a new firm", () => {
     const profile = await pg.query("select display_name, title, persona::text from public.profiles where id = $1", [NEW_PERSON]);
     expect(profile.rows[0]).toEqual({ display_name: "Robin Vale", title: "Attorney", persona: "lawyer" });
     expect(await personWithoutFirm(db, NEW_PERSON)).toBeNull();
+
+    // Their profile starts as a practicing lawyer's, inside the firm, with their practice areas.
+    const started = await pg.query("select slug, practicing_lawyer, visibility, practice_areas from public.member_profiles where user_id = $1", [NEW_PERSON]);
+    expect(started.rows[0]).toEqual({ slug: "robin-vale", practicing_lawyer: true, visibility: "firm", practice_areas: ["employment", "litigation"] });
   });
 
   it("never makes a second firm: a second submit gets the first firm back, unchanged", async () => {

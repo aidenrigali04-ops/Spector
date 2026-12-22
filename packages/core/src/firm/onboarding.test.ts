@@ -24,6 +24,7 @@ describe("parseOnboarding", () => {
         role: "attorney",
         title: "Attorney",
         persona: "lawyer",
+        practicingLawyer: true,
         firmName: "Vale & Ortiz LLP",
         size: "2_10",
         // The lists' own order, whatever order they were picked in.

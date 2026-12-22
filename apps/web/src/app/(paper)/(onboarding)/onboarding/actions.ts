@@ -48,6 +48,7 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
       name: a.name,
       title: a.title,
       persona: a.persona,
+      practicingLawyer: a.practicingLawyer,
       firmName: a.firmName,
       size: a.size,
       states: a.states,

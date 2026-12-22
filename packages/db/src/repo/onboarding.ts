@@ -20,6 +20,8 @@ export interface OnboardingAnswers {
   /** "Attorney", "Paralegal" and so on: shown on their profile; free text, at most 120 characters. */
   title: string | null;
   persona: "lawyer" | "student";
+  /** Starts the person's profile (S3) as a practicing lawyer's, so it may later leave the firm. */
+  practicingLawyer: boolean;
   firmName: string;
   size: string;
   states: string[];
@@ -120,6 +122,13 @@ export async function onboardNewFirm(db: SpectorDb, userId: string, a: Onboardin
              citation_style = excluded.citation_style, default_jurisdiction = excluded.default_jurisdiction,
              updated_at = now()`,
       [userId, firmId, a.answerLength, a.citationStyle, a.jurisdiction],
+    );
+    // The person's profile (S3) starts from what onboarding knows: inside the firm until they choose otherwise.
+    await q.query(
+      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas)
+       values ($1::uuid, $2, $3::text[])
+       on conflict (user_id) do nothing`,
+      [userId, a.practicingLawyer, a.practiceAreas],
     );
     return { firmId, created: true };
   });
