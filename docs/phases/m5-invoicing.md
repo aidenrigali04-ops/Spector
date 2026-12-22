@@ -346,6 +346,36 @@ Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/t
 * [ ] **Step 4: Run** the tests green, then the full gates and the whole e2e suite.
 * [ ] **Step 5: Commit** `feat(invoices): the invoice page`, then the review and the slice report.
 
+### Slice 1: built (2026-12-22)
+
+Built as planned in its rules: whole-cent money added up in the database, one discount, numbers without gaps per firm and year, a finalized invoice locked by trigger for every role, billing open to owners, admins, attorneys and billing staff behind each matter's wall, and one PDF component for the preview and the stored file.
+
+| Where | What |
+|---|---|
+| `packages/core/src/billing/` | Money, totals, dates, terms, numbers and the list's address. `money-cases.json` (35 cases) is checked by core and by the SQL test. |
+| `supabase/migrations/20261224005250_invoices_core.sql` | `billing_settings`, `invoice_number_counters`, `invoices`, `invoice_lines`, `invoice_recipients`, `invoice_events`, the view `invoice_index`, the lock triggers, and the functions `invoice_create_draft`, `invoice_save_draft`, `invoice_delete_draft`, `invoice_duplicate`, `invoice_finalize`, `invoice_void`, `invoice_mark_uncollectible`, `invoice_set_pdf`. |
+| `packages/db/src/seed-invoices.ts` | Twelve invoices for the local firm, made through the real functions. |
+| `apps/web/src/server/billing/`, `app/(paper)/(app)/invoices/` | The list with tab totals, one invoice, the actions, the PDF store and `/invoices/<id>/pdf`. |
+| `apps/web/src/components/billing/` | The list, the new-invoice chooser, the editor with its preview and review sheet, the invoice page, the PDF document. |
+| Tests | `packages/db/test/invoices.test.ts` (28), `seed-invoices.test.ts` (6), `apps/web/src/server/billing/billing.test.ts` (16), `apps/web/e2e/local-invoices.spec.ts` (7, with axe). Screens in [invoicing-acceptance/](invoicing-acceptance/). |
+
+What differs from the plan above, and why:
+
+- **The firm.** Database and browser tests run on local mode's Marrow & Lisle (Dana owner, Sam attorney, Priya paralegal), as every other module's do. The 352-invoice Hale & Ortiz story is not seeded; the local firm has twelve invoices, one in every state.
+- **No `invoice_list` or `invoice_tab_totals` functions.** The list and its tab totals are one server query pair over `invoice_index`, sharing one filter builder, run as the member.
+- **The matter is chosen when the draft is made** and can't be changed in the editor. Delete the draft and start another.
+- **Finalize names the version reviewed.** `invoice_finalize(id, key, version)` refuses a draft saved since the review sheet opened, as a stale save is refused.
+- **The audit log is written by triggers** on `invoice_events` and on a draft's deletion, with the number and no amounts.
+- **Times come from the firm's billing clock** (`private.billing_now`), including each invoice's created time, so seeded invoices read as made on their dates.
+- **Paid** is set by the seed only, as the server. Payments arrive in Slice 3.
+- **Columns can't be shown, hidden or reordered** on the list, and there is no client or matter preview from a row; the row's links open the records.
+- **The matter record has no Create invoice button yet**: that file belongs to M1. `/invoices/new?matter=<id>` is ready for it.
+- **Not found pages answer 200** with the not-found screen, as every streamed page here does; the PDF route answers a real 404.
+
+The lawyer's read, and what it changed: a new time line now starts as the work of whoever types it; the review sheet says, before finalizing, when a time line names no timekeeper, a line has no description or is for $0.00, or nobody is named under Bill to; the copy-number button's label includes the number.
+
+The independent review found five defects, all fixed: numbers past 9999 were cut short; finalize issued whatever was stored, not what was reviewed; a save dropped a departed timekeeper from their lines; leaving the editor by a sidebar link within 0.8 s lost the last edit; a storage read error could lead to a stored PDF being drawn again.
+
 ## Slices 2 to 7, outlined
 
 **2. Time, expenses and rates.** Rates: a timekeeper's default with client and matter overrides from a date, on a Rates page under billing settings. The timer sits in the top bar (a few lines in the shell): start, pause and stop, switch matters, one running timer per person, and the elapsed time in the tab's title. The Time tab has a week grid and a list, both by matter. Quick entry, "1.5 smith v jones draft reply to motion", is parsed in core by `parseQuickEntry` into hours, matter and narrative. Each entry has a billable kind (billable, no charge, non-billable), UTBMS task and activity codes on litigation matters, and a status: submitted, then approved by the matter's attorney. The Expenses tab takes receipts by drag or paste into the `receipts` bucket, with expense types. A matter's unbilled work (`matter_wip`) shows on the draft as "+ Add unbilled work (6)"; added entries become linked lines, are billed and locked when the invoice is finalized, and are released if the line is removed or the invoice voided. Pre-bill review on the draft: write down by amount or percent, no charge, move to another matter with a note, split, and Reprice at today's rates. Approval: a billing coordinator asks, the lead attorney sees it under Needs attention and approves or sends it back with a note, and Finalize needs approval when the firm requires it. For paralegals and staff, the module opens on their Time. The seed adds the entries behind every seeded time line and the six unbilled entries on Office lease renewal.

@@ -110,7 +110,9 @@ Last brought up to date on the morning of Dec 22, when the newest migration on `
 
 ### M5. Invoicing
 
-- ⬜ Slices 1 to 5 and 7: list and editor; time, expenses and rates; sending and getting paid; corrections; billing runs; acceptance. Nothing is built yet.
+- 🌿 Slice 1: the list, the editor, the invoice page and its PDF (`invoicing/slice1-list-editor`, migration `20261224005250_invoices_core.sql`). What was built and what differs from the plan is in [m5-invoicing.md](m5-invoicing.md), "Slice 1: built".
+- ⬜ Slices 2 to 5 and 7: time, expenses and rates; sending and getting paid; corrections; billing runs; acceptance.
+- ⬜ Slice 6 (AI) waits for the owner's yes.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
 ### M6. Agreements, and the client portal's accounts

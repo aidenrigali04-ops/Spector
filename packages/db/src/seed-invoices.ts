@@ -287,7 +287,7 @@ export async function seedLocalInvoices(db: SpectorDb, now: Date = new Date()): 
       });
       if (inv.then === "draft") continue;
       const key = `5eed1a00-0000-4000-8000-${String(n).padStart(12, "0")}`;
-      await db.asMember(inv.finalizedBy ?? inv.by, (q) => q.query("select public.invoice_finalize($1, $2)", [id, key]));
+      await db.asMember(inv.finalizedBy ?? inv.by, (q) => q.query("select public.invoice_finalize($1, $2, (select version from public.invoices where id = $1))", [id, key]));
       if (inv.then === "void") {
         await setClock(at + 2 * DAY_MS);
         await db.asMember(DANA, (q) => q.query("select public.invoice_void($1, $2)", [id, inv.voidReason ?? "Issued in error"]));

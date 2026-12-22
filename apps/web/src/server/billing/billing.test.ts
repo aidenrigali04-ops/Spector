@@ -228,7 +228,7 @@ describe("what a person does", () => {
     expect(await actions.saveInvoiceDraft(made.id, 1, input({ terms: "net_7" }))).toMatchObject({ ok: false });
     expect((await read(made.id))!.version).toBe(1);
     ok(await actions.saveInvoiceDraft(made.id, 1, input({ lines: [] })));
-    expect(await actions.finalizeInvoice(made.id, crypto.randomUUID())).toEqual({ ok: false, message: "Add at least one line before finalizing." });
+    expect(await actions.finalizeInvoice(made.id, crypto.randomUUID(), 2)).toEqual({ ok: false, message: "Add at least one line before finalizing." });
     expect(await actions.createInvoiceDraft("nope")).toMatchObject({ ok: false });
     await actions.deleteInvoiceDraft(made.id);
   });
@@ -241,7 +241,7 @@ describe("what a person does", () => {
       as(who);
       expect(await actions.createInvoiceDraft(lease), who).toMatchObject({ ok: false });
       expect(await actions.saveInvoiceDraft(made.id, 2, input({ memo: "x" })), who).toMatchObject({ ok: false });
-      expect(await actions.finalizeInvoice(made.id, crypto.randomUUID()), who).toMatchObject({ ok: false });
+      expect(await actions.finalizeInvoice(made.id, crypto.randomUUID(), 2), who).toMatchObject({ ok: false });
       expect(await actions.deleteInvoiceDraft(made.id), who).toMatchObject({ ok: false });
       expect(await actions.duplicateInvoice(made.id), who).toMatchObject({ ok: false });
       expect(await actions.voidInvoice(made.id, "x"), who).toMatchObject({ ok: false });
@@ -258,10 +258,10 @@ describe("what a person does", () => {
     const made = ok(await actions.createInvoiceDraft(dispute));
     ok(await actions.saveInvoiceDraft(made.id, 1, input()));
     const key = crypto.randomUUID();
-    const [a, b] = await Promise.all([actions.finalizeInvoice(made.id, key), actions.finalizeInvoice(made.id, key)]);
+    const [a, b] = await Promise.all([actions.finalizeInvoice(made.id, key, 2), actions.finalizeInvoice(made.id, key, 2)]);
     expect(ok(a).number).toBe(ok(b).number);
     expect(Number(ok(a).number.slice(-4))).toBe(Number(before.slice(-4)) + 1);
-    expect(await actions.finalizeInvoice(made.id, crypto.randomUUID())).toMatchObject({ ok: false, message: expect.stringMatching(/already finalized/) });
+    expect(await actions.finalizeInvoice(made.id, crypto.randomUUID(), 2)).toMatchObject({ ok: false, message: expect.stringMatching(/already finalized/) });
 
     const inv = (await read(made.id))!;
     expect(inv).toMatchObject({ status: "open", approval: "approved", hasPdf: true, totalCents: 71250, amountDueCents: 71250 });
@@ -279,13 +279,23 @@ describe("what a person does", () => {
     expect((await read(made.id))!.totalCents).toBe(71250);
   }, 60_000);
 
+  it("finalizing a draft that changed since it was reviewed is refused and takes no number", async () => {
+    as("sam");
+    const made = ok(await actions.createInvoiceDraft(dispute));
+    ok(await actions.saveInvoiceDraft(made.id, 1, input()));
+    ok(await actions.saveInvoiceDraft(made.id, 2, input({ memo: "Changed in another tab" })));
+    expect(await actions.finalizeInvoice(made.id, crypto.randomUUID(), 2)).toMatchObject({ ok: false, stale: true });
+    expect((await read(made.id))!).toMatchObject({ status: "draft", number: null });
+    await actions.deleteInvoiceDraft(made.id);
+  });
+
   it("billing staff's role is checked by the database: Dana finalizes on Sam's matter, Sam can't on Dana's", async () => {
     as("dana");
     const onRidgeway = ok(await actions.createInvoiceDraft(ridgeway));
     ok(await actions.saveInvoiceDraft(onRidgeway.id, 1, input({ recipients: [] })));
     as("sam");
     expect((await read(onRidgeway.id))!).toMatchObject({ canFinalize: false, leadName: "Dana Okafor" });
-    expect(await actions.finalizeInvoice(onRidgeway.id, crypto.randomUUID())).toMatchObject({ ok: false, message: expect.stringMatching(/approval/) });
+    expect(await actions.finalizeInvoice(onRidgeway.id, crypto.randomUUID(), 2)).toMatchObject({ ok: false, message: expect.stringMatching(/approval/) });
     expect((await read(onRidgeway.id))!.status).toBe("draft");
     as("dana");
     await actions.deleteInvoiceDraft(onRidgeway.id);
@@ -295,7 +305,7 @@ describe("what a person does", () => {
     as("sam");
     const made = ok(await actions.createInvoiceDraft(dispute));
     ok(await actions.saveInvoiceDraft(made.id, 1, input()));
-    const number = ok(await actions.finalizeInvoice(made.id, crypto.randomUUID())).number;
+    const number = ok(await actions.finalizeInvoice(made.id, crypto.randomUUID(), 2)).number;
     expect(await actions.voidInvoice(made.id, "  ")).toMatchObject({ ok: false });
     ok(await actions.markInvoiceUncollectible(made.id));
     expect((await read(made.id))!.status).toBe("uncollectible");

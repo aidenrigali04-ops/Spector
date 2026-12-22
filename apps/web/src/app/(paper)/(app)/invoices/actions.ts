@@ -138,13 +138,13 @@ export async function deleteInvoiceDraft(id: string): Promise<Done> {
 /**
  * Finalizes a draft: the database checks who asks, adds up the lines, takes the next number and locks the invoice.
  * `key` is made when the review sheet opens, so a double-click or a retry returns the same invoice and uses one
- * number. The PDF is then drawn and stored; if that fails the invoice is still finalized, and its first download
+ * number. `version` is the draft's version as reviewed: a draft saved since then is refused. The PDF is then drawn and stored; if that fails the invoice is still finalized, and its first download
  * stores it.
  */
-export async function finalizeInvoice(id: string, key: string): Promise<Done<{ number: string }>> {
+export async function finalizeInvoice(id: string, key: string, version: number): Promise<Done<{ number: string }>> {
   if (!Id.safeParse(id).success) return { ok: false, message: GONE };
-  if (!Id.safeParse(key).success) return { ok: false, message: FAILED };
-  const { data, error } = await tryAsViewer((q) => row<{ number: string }>(q, "select number from public.invoice_finalize($1, $2)", [id, key]));
+  if (!Id.safeParse(key).success || !Number.isInteger(version)) return { ok: false, message: FAILED };
+  const { data, error } = await tryAsViewer((q) => row<{ number: string }>(q, "select number from public.invoice_finalize($1, $2, $3)", [id, key, version]));
   if (error) return refusal(error, "finalize an invoice");
   const stored = await tryAsViewer(async (q, v) => {
     const invoice = await readInvoiceOn(q, v.firm.id, id);

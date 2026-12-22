@@ -582,6 +582,7 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   inv public.invoices;
   step integer;
+  kept jsonb;
 begin
   select * into inv from public.invoices i where i.id = p_invoice;
   -- Members reach this through invoice_save_draft; a direct call is held to the same checks.
@@ -595,15 +596,24 @@ begin
   if jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) > 500 then
     raise exception 'an invoice has up to 500 lines' using errcode = 'check_violation';
   end if;
+  -- Who the draft's lines already name: someone who has since left the firm stays on the lines they worked.
+  select coalesce(jsonb_object_agg(k.id, k.name), '{}'::jsonb) into kept
+  from (select distinct on (l.timekeeper_id) l.timekeeper_id::text as id, l.timekeeper_name as name
+        from public.invoice_lines l where l.invoice_id = p_invoice and l.timekeeper_id is not null
+        order by l.timekeeper_id, l.position) k;
   delete from public.invoice_lines l where l.invoice_id = p_invoice;
   insert into public.invoice_lines
     (invoice_id, workspace_id, position, kind, entry_date, timekeeper_id, timekeeper_name, description, minutes, quantity,
      rate_cents, amount_cents, task_code, activity_code)
   select p_invoice, inv.workspace_id, (x.ord - 1)::int, k.kind,
          nullif(x.line ->> 'entry_date', '')::date,
-         tk.user_id,
-         case when k.kind = 'time' and tk.user_id is not null
-              then coalesce(nullif((select p.display_name from public.profiles p where p.id = tk.user_id), ''), 'Former member') end,
+         case when k.kind <> 'time' then null
+              when tk.user_id is not null then tk.user_id
+              when kept ? nullif(x.line ->> 'timekeeper_id', '') then (x.line ->> 'timekeeper_id')::uuid end,
+         case when k.kind <> 'time' then null
+              when tk.user_id is not null
+              then coalesce(nullif((select p.display_name from public.profiles p where p.id = tk.user_id), ''), 'Former member')
+              else kept ->> nullif(x.line ->> 'timekeeper_id', '') end,
          coalesce(x.line ->> 'description', ''),
          case when k.kind = 'time' then coalesce((x.line ->> 'minutes')::integer, 0) end,
          case when k.kind <> 'time' then coalesce((x.line ->> 'quantity')::integer, 1) end,
@@ -615,7 +625,7 @@ begin
          nullif(x.line ->> 'task_code', ''), nullif(x.line ->> 'activity_code', '')
   from jsonb_array_elements(p_lines) with ordinality as x(line, ord)
   cross join lateral (select (x.line ->> 'kind')::public.invoice_line_kind as kind) k
-  -- A timekeeper is a member of the firm, or nobody.
+  -- A timekeeper is a member of the firm, someone the draft already names, or nobody.
   left join public.workspace_members tk
     on tk.workspace_id = inv.workspace_id and tk.user_id = nullif(x.line ->> 'timekeeper_id', '')::uuid;
   perform private.total_invoice(p_invoice);
@@ -751,8 +761,9 @@ grant execute on function public.invoice_duplicate(uuid) to authenticated, servi
 -- ───────────────────────────── finalize ─────────────────────────────
 -- Finalizes a draft: checks who asks, adds up the lines here, takes the next number under the counter's lock,
 -- sets the issue and due dates on the firm's calendar, copies the bill-to, and locks the invoice. The same key
--- returns the same invoice, so a double-click or a retry uses one number. An invoice for nothing is paid at once.
-create or replace function public.invoice_finalize(p_invoice uuid, p_key uuid)
+-- returns the same invoice, so a double-click or a retry uses one number. `p_version` is the version the person
+-- reviewed. An invoice for nothing is paid at once.
+create or replace function public.invoice_finalize(p_invoice uuid, p_key uuid, p_version integer)
 returns public.invoices language plpgsql security definer set search_path = '' as $$
 declare
   inv public.invoices;
@@ -775,6 +786,10 @@ begin
       return inv;
     end if;
     raise exception 'this invoice is already finalized' using errcode = 'SP410';
+  end if;
+  -- What is finalized is what was reviewed: a draft saved since then is refused, as a stale save is.
+  if inv.version is distinct from p_version then
+    raise exception 'this draft changed since it was read' using errcode = 'SP409';
   end if;
   select * into s from public.billing_settings b where b.workspace_id = inv.workspace_id;
   -- Finalizing as the matter's lead attorney, an admin or the owner is the approval.
@@ -826,7 +841,9 @@ begin
     approval = case when s.approval_required then 'approved'::public.invoice_approval else i.approval end,
     approved_by = case when s.approval_required then (select auth.uid()) else i.approved_by end,
     approved_at = case when s.approval_required then private.billing_now(inv.workspace_id) else i.approved_at end,
-    number = s.number_prefix || '-' || extract(year from today)::integer::text || '-' || lpad(seq::text, 4, '0'),
+    -- Four digits at least; lpad would cut a longer number short.
+    number = s.number_prefix || '-' || extract(year from today)::integer::text || '-'
+      || case when seq < 10000 then lpad(seq::text, 4, '0') else seq::text end,
     number_year = extract(year from today)::integer,
     number_sequence = seq,
     issued_on = today,
@@ -853,8 +870,8 @@ begin
   return inv;
 end;
 $$;
-revoke all on function public.invoice_finalize(uuid, uuid) from public, anon;
-grant execute on function public.invoice_finalize(uuid, uuid) to authenticated, service_role;
+revoke all on function public.invoice_finalize(uuid, uuid, integer) from public, anon;
+grant execute on function public.invoice_finalize(uuid, uuid, integer) to authenticated, service_role;
 
 -- ───────────────────────────── after finalizing ─────────────────────────────
 -- Voids an open or uncollectible invoice, with why. It keeps its number.

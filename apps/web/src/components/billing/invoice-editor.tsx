@@ -723,7 +723,14 @@ export function InvoiceEditor({
       void flush();
     }, SAVE_AFTER_MS);
   }, [built, cancelTimer, flush]);
-  useEffect(() => cancelTimer, [cancelTimer]);
+  // Leaving the editor inside the app (a sidebar link) saves what was typed, as Back does.
+  useEffect(
+    () => () => {
+      cancelTimer();
+      if (!deadRef.current && latestRef.current.json !== null && latestRef.current.json !== savedRef.current) void flush();
+    },
+    [cancelTimer, flush],
+  );
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -771,7 +778,7 @@ export function InvoiceEditor({
     setFinalizeError(null);
     let result: Awaited<ReturnType<typeof finalizeInvoice>>;
     try {
-      result = await finalizeInvoice(id, review.key);
+      result = await finalizeInvoice(id, review.key, versionRef.current);
     } catch {
       result = { ok: false, message: FAILED };
     }

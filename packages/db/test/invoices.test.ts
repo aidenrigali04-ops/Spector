@@ -68,7 +68,7 @@ const save = (who: string, id: string, version: number, fields: object | null, l
     fields === null ? null : JSON.stringify(fields),
     lines === null ? null : JSON.stringify(lines),
   ]);
-const finalize = (who: string, id: string, key: string) => one<Invoice>(who, `select ${COLS} from public.invoice_finalize($1, $2)`, [id, key]);
+const finalize = (who: string, id: string, key: string) => one<Invoice>(who, `select ${COLS} from public.invoice_finalize($1, $2, (select i.version from public.invoices i where i.id = $1))`, [id, key]);
 const key = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const hour = (cents = 30000, minutes = 60) => ({ kind: "time", minutes, rate_cents: cents, description: "Review of the supply agreement" });
 /** A draft with one line, ready to finalize. */
@@ -76,6 +76,7 @@ const ready = async (who: string, matter: string, lines: object[] = [hour()]) =>
   const d = await draft(who, matter);
   return save(who, d.id, d.version, null, lines);
 };
+const otherFirmOrSelf = () => firmId;
 const setClock = (iso: string) =>
   pg.query("update public.billing_settings set clock_offset_seconds = extract(epoch from ($2::timestamptz - now()))::bigint where workspace_id = $1", [firmId, iso]);
 
@@ -209,6 +210,22 @@ describe("drafts", () => {
     ]);
   });
 
+  it("someone who has left the firm stays on the lines they worked, through later saves", async () => {
+    const gone = "5eed0000-0000-4000-8000-0000000090e1";
+    await createUser(pg, gone, "gone@example.com");
+    await pg.query("update public.profiles set display_name = 'Gil Onwe' where id = $1", [gone]);
+    await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firmId, gone]);
+    const d = await draft(dana, dispute);
+    const first = await save(dana, d.id, d.version, null, [{ ...hour(), timekeeper_id: gone }]);
+    await pg.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firmId, gone]);
+    await save(dana, d.id, first.version, { memo: "Edited after Gil left" }, [{ ...hour(), timekeeper_id: gone }, { ...hour(), timekeeper_id: outsider }]);
+    const lines = await run<{ timekeeper_id: string | null; timekeeper_name: string | null }>(dana, "select timekeeper_id::text as timekeeper_id, timekeeper_name from public.invoice_lines where invoice_id = $1 order by position", [d.id]);
+    expect(lines.rows).toEqual([
+      { timekeeper_id: gone, timekeeper_name: "Gil Onwe" },
+      { timekeeper_id: null, timekeeper_name: null },
+    ]);
+  });
+
   it("a stale save is refused and changes nothing", async () => {
     const d = await ready(dana, dispute);
     const mine = await save(dana, d.id, d.version, { memo: "First" }, null);
@@ -316,6 +333,20 @@ describe("finalizing", () => {
     const newYear = await finalize(dana, (await ready(dana, dispute)).id, key(14));
     expect(newYear).toMatchObject({ number: "INV-2027-0001", issued_on: "2027-01-04", due_on: "2027-02-03" });
     await setClock("2026-03-10T15:00:00Z");
+  });
+
+  it("what is finalized is the version that was reviewed", async () => {
+    const d = await ready(dana, dispute);
+    await save(sam, d.id, d.version, null, [hour(5000000)]);
+    expect(await codeOf(run(dana, "select public.invoice_finalize($1, $2, $3)", [d.id, key(80), d.version]))).toBe("SP409");
+    expect((await one<Invoice>(dana, `select ${COLS} from public.invoices where id = $1`, [d.id])).status).toBe("draft");
+  });
+
+  it("a number past 9999 is written whole", async () => {
+    await pg.query("update public.invoice_number_counters set next_sequence = 10000 where workspace_id = $1", [otherFirmOrSelf()]);
+    const a = await finalize(dana, (await ready(dana, dispute)).id, key(81));
+    const b = await finalize(dana, (await ready(dana, dispute)).id, key(82));
+    expect([a.number, b.number]).toEqual(["INV-2026-10000", "INV-2026-10001"]);
   });
 
   it("a firm's first number is its starting number", async () => {

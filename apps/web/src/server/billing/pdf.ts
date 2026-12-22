@@ -36,8 +36,9 @@ function store(env: Env = process.env): PdfStore | null {
       async read(path) {
         try {
           return await readFile(file(path));
-        } catch {
-          return null;
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+          throw err;
         }
       },
       async write(path, bytes) {
@@ -53,7 +54,14 @@ function store(env: Env = process.env): PdfStore | null {
   return {
     async read(path) {
       const { data, error } = await admin.storage.from(BUCKET).download(path);
-      return error || !data ? null : Buffer.from(await data.arrayBuffer());
+      if (error) {
+        // Only "not there" means nothing is stored. Any other failure must not lead to a second drawing of an
+        // invoice whose file is kept.
+        const e = error as { status?: number; statusCode?: string | number; message?: string };
+        if (e.status === 404 || String(e.statusCode) === "404" || /not.?found/i.test(e.message ?? "")) return null;
+        throw new Error("Couldn't read an invoice's stored PDF.", { cause: error });
+      }
+      return data ? Buffer.from(await data.arrayBuffer()) : null;
     },
     async write(path, bytes) {
       const { error } = await admin.storage.from(BUCKET).upload(path, bytes, { contentType: "application/pdf", upsert: false });
