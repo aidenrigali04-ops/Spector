@@ -804,3 +804,17 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The yes-or-no and choice answers in the walk are picked with the mouse; only typed answers are filled by keyboard alone.
 - The browser walks run on a developer's computer in local mode, not in CI (as for D8).
 - Review tables are not in search yet. When they are, add the wall check for Priya to the walk.
+
+### From M5, Slice 1 (invoicing: list, editor, invoice page; 2026-12-22)
+
+- The firm's address, phone and logo are not on the invoice: the firm has no such settings yet. The PDF shows the firm's name only.
+- There is no screen for billing settings (prefix, starting number, default terms, memo, payment instructions, time increment, approval). They are database defaults until one is built.
+- The PDF uses the built-in Helvetica, so a name in a script outside Western European letters won't draw. A bundled font fixes it.
+- A void invoice's stored PDF doesn't say VOID.
+- The editor's preview can't be seen in the headless browser tests: they check the frame is there, and the stored PDF's bytes.
+- The matter record has no Create invoice button (M1's file). Open an issue `[M5 → M1]` before adding it.
+- The list has no column chooser and no export (Slice 5).
+- A matter with no lead attorney can be finalized only by an admin or the owner.
+- Paid invoices in the seed have no payment rows (Slice 3), and the seeded firm's matter contacts aren't billing contacts, so new drafts start with nobody under Bill to.
+- Ten drafts finalized at the same moment are not tested in the browser: the local database has one connection. The counter's row lock is what orders them on hosted Postgres.
+- The browser walk runs on a developer's computer in local mode, not in CI.
