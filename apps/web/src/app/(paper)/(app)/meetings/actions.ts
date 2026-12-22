@@ -5,6 +5,8 @@ import {
   CONSENT_NOTICE_VERSION,
   CONSENT_PURPOSES,
   isQuickNoteKind,
+  isMeetingTemplate,
+  isParticipantRole,
   MAX_NOTE,
   NOTE_VISIBILITIES,
   parseMeetingInput,
@@ -158,7 +160,11 @@ const NOTE = z.object({
   noteId: z.uuid().nullable(),
   body: z.string().max(MAX_NOTE),
   visibility: z.enum(NOTE_VISIBILITIES as unknown as [NoteVisibility, ...NoteVisibility[]]),
+  /** The note as the editor holds it (R2); body is its text. None keeps a note written before the notepad as text. */
+  doc: z.object({ type: z.literal("doc") }).loose().nullable().optional(),
 });
+/** The most a note's document may weigh, as the database checks it. */
+const MAX_NOTE_DOC = 1_000_000;
 const NOTE_FAILED = "Couldn't save your notes. Try again.";
 
 /**
@@ -169,16 +175,18 @@ export async function saveNote(raw: unknown): Promise<NoteResult> {
   const n = NOTE.safeParse(raw);
   if (!n.success) return { ok: false, message: n.error.issues.some((i) => i.code === "too_big") ? "These notes are too long to save." : NOTE_FAILED };
   const { meetingId, noteId, body, visibility } = n.data;
+  const doc = n.data.doc ? JSON.stringify(n.data.doc) : null;
+  if (doc && doc.length > MAX_NOTE_DOC) return { ok: false, message: "These notes are too long to save." };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     const returning = `returning id, revision, to_json(updated_at) #>> '{}' as "updatedAt"`;
     const r = noteId
       ? await q.query<{ id: string; revision: number; updatedAt: string }>(
-          `update public.meeting_notes set body = $3, visibility = $4 where id = $1 and session_id = $2 ${returning}`,
-          [noteId, meetingId, body, visibility],
+          `update public.meeting_notes set body = $3, visibility = $4, doc = coalesce($5::jsonb, doc) where id = $1 and session_id = $2 ${returning}`,
+          [noteId, meetingId, body, visibility, doc],
         )
       : await q.query<{ id: string; revision: number; updatedAt: string }>(
-          `insert into public.meeting_notes (session_id, workspace_id, body, visibility) values ($1, $2, $3, $4) ${returning}`,
-          [meetingId, viewer.firm.id, body, visibility],
+          `insert into public.meeting_notes (session_id, workspace_id, body, visibility, doc) values ($1, $2, $3, $4, $5::jsonb) ${returning}`,
+          [meetingId, viewer.firm.id, body, visibility, doc],
         );
     if (r.rows[0]) return r.rows[0];
     // An unchanged save changes nothing: read the note back as it is.
@@ -403,3 +411,34 @@ export async function makeTaskFromNote(raw: unknown): Promise<ActionItemResult> 
   if (data.ok) refresh();
   return data;
 }
+
+// ───────────────────────────── redesign R2: the notepad ─────────────────────────────
+
+/** Sets the template a meeting's notes follow, or clears it. Only its organizer does; the database checks. */
+export async function setMeetingTemplate(id: string, template: unknown): Promise<MeetingResult> {
+  if (!ID.safeParse(id).success || (template !== null && !isMeetingTemplate(template))) return { ok: false, message: FAILED };
+  const { data, error } = await tryAsViewer(
+    async (q) => (await q.query("update public.meeting_sessions set template = $2 where id = $1", [id, template])).affectedRows ?? 0,
+  );
+  if (error) return said(error);
+  if (!data) return { ok: false, message: NOT_YOURS };
+  refresh();
+  return { ok: true };
+}
+
+/** Says who someone is in a meeting: the firm, the client, opposing counsel or someone else. Only its organizer does. */
+export async function setParticipantRole(participantId: string, role: unknown): Promise<PeopleResult> {
+  if (!ID.safeParse(participantId).success || (role !== null && !isParticipantRole(role))) return { ok: false, message: FAILED };
+  const { data, error } = await tryAsViewer(
+    async (q) => (await q.query("update public.meeting_participants set role = $2 where id = $1", [participantId, role])).affectedRows ?? 0,
+  );
+  if (error) {
+    if (error.code === "42501") return { ok: false, message: NOT_YOURS };
+    console.error("[spector] Role change refused", error);
+    return { ok: false, message: FAILED };
+  }
+  if (!data) return { ok: false, message: NOT_YOURS };
+  refresh();
+  return { ok: true };
+}
+

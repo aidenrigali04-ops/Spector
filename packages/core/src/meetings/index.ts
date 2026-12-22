@@ -305,3 +305,48 @@ export function meetingsHref(folder: MeetingsFolder): string {
 export function dayIn(at: Date, timeZone: string): string {
   return zonedParts(at, timeZone).date;
 }
+
+// ───────────────────────────── redesign R2: the notepad ─────────────────────────────
+
+/** The note templates a meeting can follow: each gives the notepad its headings. */
+export const MEETING_TEMPLATES = ["client_intake", "settlement_call", "deposition_prep", "witness_interview", "engagement_call"] as const;
+export type MeetingTemplate = (typeof MEETING_TEMPLATES)[number];
+
+export const MEETING_TEMPLATE: Record<MeetingTemplate, { label: string; headings: readonly string[] }> = {
+  client_intake: { label: "Client intake", headings: ["Who they are", "What happened", "Key dates and deadlines", "Other parties", "Conflicts to check", "Next steps"] },
+  settlement_call: { label: "Settlement call", headings: ["Where things stand", "Their position", "Our authority", "Offers and counteroffers", "Next steps"] },
+  deposition_prep: { label: "Deposition prep", headings: ["The witness", "Topics to cover", "Documents to review", "Likely objections", "Next steps"] },
+  witness_interview: { label: "Witness interview", headings: ["Who the witness is", "What they saw", "Timeline", "Documents they have", "Credibility notes", "Follow-up"] },
+  engagement_call: { label: "Engagement call", headings: ["Scope of the work", "Fees and billing", "Conflicts", "Who we'll hear from", "Next steps"] },
+};
+
+export function isMeetingTemplate(raw: unknown): raw is MeetingTemplate {
+  return typeof raw === "string" && (MEETING_TEMPLATES as readonly string[]).includes(raw);
+}
+
+/** A template's structure as editor blocks: each heading, with an empty point under it to write in. */
+export function templateBlocks(template: MeetingTemplate): object[] {
+  return MEETING_TEMPLATE[template].headings.flatMap((h) => [
+    { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: h }] },
+    { type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph" }] }] },
+  ]);
+}
+
+/** A note written before the notepad, as editor blocks: one paragraph per line. */
+export function textBlocks(text: string): object[] {
+  return text.split("\n").map((line) => (line ? { type: "paragraph", content: [{ type: "text", text: line }] } : { type: "paragraph" }));
+}
+
+/** Who someone is in a meeting. */
+export const PARTICIPANT_ROLES = ["firm", "client", "opposing_counsel", "other"] as const;
+export type ParticipantRole = (typeof PARTICIPANT_ROLES)[number];
+export const PARTICIPANT_ROLE_LABEL: Record<ParticipantRole, string> = { firm: "Firm", client: "Client", opposing_counsel: "Opposing counsel", other: "Other" };
+
+export function isParticipantRole(raw: unknown): raw is ParticipantRole {
+  return typeof raw === "string" && (PARTICIPANT_ROLES as readonly string[]).includes(raw);
+}
+
+/** Someone's role as the page shows it: what was said, else a member is the firm's and a guest says nothing. */
+export function roleOf(p: { role: ParticipantRole | null; userId: string | null }): ParticipantRole | null {
+  return p.role ?? (p.userId ? "firm" : null);
+}
