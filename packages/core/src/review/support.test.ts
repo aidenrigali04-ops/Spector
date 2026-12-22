@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { decideEvidence, decideSupport, FACT_READ_GRACE_MS, factVersion, SUPPORT_REASONS, supportReasons } from "./support";
+import type { CheckResult } from "../checks";
+import { decideEvidence, decideSupport, FACT_READ_GRACE_MS, factVersion, spanReading, SUPPORT_REASONS, supportReasons, type RecordReading } from "./support";
 
 const ASKED = "2026-03-12T15:00:00.000Z";
 const before = (ms: number) => new Date(Date.parse(ASKED) - ms).toISOString();
@@ -55,13 +56,13 @@ describe("decideEvidence", () => {
   });
 
   it("decides a record quote by its placement and support review", () => {
-    expect(decideEvidence({ kind: "record", placed: false, support: undefined }).status).toBe("unverified");
-    expect(decideEvidence({ kind: "record", placed: true, support: undefined }).status).toBe("needs_review");
-    expect(decideEvidence({ kind: "record", placed: true, support: null }).status).toBe("needs_review");
-    expect(decideEvidence({ kind: "record", placed: true, support: support("pass") }).status).toBe("verified");
-    expect(decideEvidence({ kind: "record", placed: true, support: support("fail") }).status).toBe("fails");
-    expect(decideEvidence({ kind: "record", placed: true, support: support("uncertain") }).status).toBe("needs_review");
-    expect(decideEvidence({ kind: "record", placed: true, support: support("out_of_coverage") }).status).toBe("unverified");
+    expect(decideEvidence({ kind: "record", placed: false, support: undefined, reading: { quality: "ok" } }).status).toBe("unverified");
+    expect(decideEvidence({ kind: "record", placed: true, support: undefined, reading: { quality: "ok" } }).status).toBe("needs_review");
+    expect(decideEvidence({ kind: "record", placed: true, support: null, reading: { quality: "ok" } }).status).toBe("needs_review");
+    expect(decideEvidence({ kind: "record", placed: true, support: support("pass"), reading: { quality: "ok" } }).status).toBe("verified");
+    expect(decideEvidence({ kind: "record", placed: true, support: support("fail"), reading: { quality: "ok" } }).status).toBe("fails");
+    expect(decideEvidence({ kind: "record", placed: true, support: support("uncertain"), reading: { quality: "ok" } }).status).toBe("needs_review");
+    expect(decideEvidence({ kind: "record", placed: true, support: support("out_of_coverage"), reading: { quality: "ok" } }).status).toBe("unverified");
   });
 
   it("decides quotes and cases, keeping an unfinished check apart from a pending one", () => {
@@ -84,5 +85,50 @@ describe("decideEvidence", () => {
 
   it("never mentions a model provider (browser-safe)", () => {
     expect(readFileSync(join(__dirname, "support.ts"), "utf8")).not.toMatch(/anthropic|claude|openai|opus|sonnet|haiku|fable/i);
+  });
+});
+
+describe("a record quote on a doubtful page (D, Slice 3)", () => {
+  const pass: CheckResult = { kind: "proposition_support", outcome: "pass", performedBy: "auditor_model", reason: "The passage says this." };
+  const fail: CheckResult = { ...pass, outcome: "fail", reason: "The passage doesn't say this." };
+  const record = (support: CheckResult | null | undefined, reading: RecordReading) =>
+    decideEvidence({ kind: "record", placed: true, support, reading });
+
+  it("is Verified only on a clearly read page whose review passed", () => {
+    expect(record(pass, { quality: "ok" })).toEqual({ status: "verified", reasons: ["support_passed"], reviewNeeded: false });
+  });
+
+  it("can't be Verified on low-confidence text, whatever the reviewer said", () => {
+    expect(record(pass, { quality: "low_confidence" })).toEqual({ status: "needs_review", reasons: ["source_doubtful"], reviewNeeded: true });
+  });
+
+  it("can't be Verified when nothing recorded how the page was read", () => {
+    expect(record(pass, spanReading({}))).toEqual({ status: "needs_review", reasons: ["reading_unknown"], reviewNeeded: true });
+    expect(spanReading({ quality: "ok" })).toEqual({ quality: "ok" });
+  });
+
+  it("still fails when the review failed, doubtful page or not", () => {
+    expect(record(fail, { quality: "low_confidence" }).status).toBe("fails");
+  });
+
+  it("a canceled or missing review is Needs review on a clear page too", () => {
+    expect(record(null, { quality: "ok" })).toEqual({ status: "needs_review", reasons: ["support_unchecked"], reviewNeeded: true });
+    expect(record(undefined, { quality: "low_confidence" }).reasons).toEqual(["support_unchecked", "source_doubtful"]);
+  });
+
+  it("a person's comparison with the image lifts the doubt, for that reading only", () => {
+    expect(record(pass, { quality: "low_confidence", compared: "matches" }).status).toBe("verified");
+    expect(record(pass, { quality: null, compared: "matches" }).status).toBe("verified");
+    expect(record(pass, { quality: "ok", compared: "differs" })).toEqual({ status: "needs_review", reasons: ["reading_disputed"], reviewNeeded: true });
+    // A comparison never stands in for the support review.
+    expect(record(undefined, { quality: "low_confidence", compared: "matches" }).reasons).toEqual(["support_unchecked"]);
+  });
+
+  it("a corrected page puts the quote back to Needs review, whatever was approved on the old text", () => {
+    expect(record(pass, { quality: "ok", changed: true, compared: "matches" })).toEqual({ status: "needs_review", reasons: ["source_changed"], reviewNeeded: true });
+  });
+
+  it("a quote code couldn't place is Unverified, with nothing borrowed from the page", () => {
+    expect(supportReasons({ kind: "record", placed: false, support: pass, reading: { quality: "ok" } })).toEqual(["not_placed"]);
   });
 });

@@ -14,7 +14,18 @@ import type { CitationView } from "./run-view";
  * stored text (`start` inclusive, `end` exclusive). Set in code from the page text, never taken from a model.
  */
 // Ids stay as lenient as when answers were first stored with spans; code only ever sets them non-empty.
-export const RecordSpan = RecordPageSpan.extend({ matterId: z.string(), fileId: z.string(), fileName: z.string() });
+export const RecordSpan = RecordPageSpan.extend({
+  matterId: z.string(),
+  fileId: z.string(),
+  fileName: z.string(),
+  /**
+   * How well the page was read when the quote was taken from it (D, Slice 3). Absent on a span stored before this
+   * was kept: an unknown reading is never taken as a clear one.
+   */
+  quality: z.enum(["ok", "low_confidence"]).optional(),
+  /** Which reading of the page's text the offsets are in: 1 as first read, one more for each correction. */
+  revision: z.number().int().positive().optional(),
+});
 export type RecordSpan = z.infer<typeof RecordSpan>;
 
 /** The link to a span: the record's page viewer, opened at the page with the passage highlighted. */

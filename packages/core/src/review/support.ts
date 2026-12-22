@@ -31,6 +31,12 @@ export const SUPPORT_REASONS = {
   support_unclear: "needs_review",
   /** Placed on its page in code, but nothing has checked that it supports the point. */
   support_unchecked: "needs_review",
+  /** The page's text was hard to read (a low-confidence scan), and no one has compared it with the page image. */
+  source_doubtful: "needs_review",
+  /** Nothing shows how well the page was read when the quote was taken. */
+  reading_unknown: "needs_review",
+  /** A person compared the passage with the page image and found the text differs. */
+  reading_disputed: "needs_review",
   /** The case was found and a check needs a lawyer's look. */
   case_flagged: "needs_review",
 
@@ -109,10 +115,44 @@ export function factVersion(
   return updated < asked - FACT_READ_GRACE_MS ? "current" : "changed";
 }
 
+/**
+ * How far a record page's text can be trusted for one quote (D, Slice 3).
+ * - `quality`: how the page was read when the quote was taken; null when nothing recorded it.
+ * - `changed`: the page's text was corrected since, so the quote's offsets and its review are for an older reading.
+ * - `compared`: a person's comparison of this passage with the page image, for this exact reading; null with none.
+ */
+export interface RecordReading {
+  quality: "ok" | "low_confidence" | null;
+  changed?: boolean;
+  compared?: "matches" | "differs" | null;
+}
+
+/** What a stored span says of its page's reading, before anything newer is looked up. */
+export function spanReading(span: { quality?: "ok" | "low_confidence" | undefined }): RecordReading {
+  return { quality: span.quality ?? null };
+}
+
+/**
+ * The reasons a page's reading adds to a quote's own. A corrected page comes first (nothing about the old text
+ * holds), then what a person found against the image, then the reading itself. A clear reading adds nothing, and
+ * a person's "matches" adds nothing either: it removes the doubt, and the support review still decides.
+ */
+export function readingReasons(r: RecordReading): SupportReason[] {
+  if (r.changed) return ["source_changed"];
+  if (r.compared === "differs") return ["reading_disputed"];
+  if (r.compared === "matches") return [];
+  if (r.quality === "low_confidence") return ["source_doubtful"];
+  if (r.quality === null) return ["reading_unknown"];
+  return [];
+}
+
 /** What is known about one statement's source, before it is decided. */
 export type SupportEvidence =
-  /** A record quote: `support` is its review, null when it couldn't finish, undefined when there is none (yet). */
-  | { kind: "record"; placed: boolean; support: CheckResult | null | undefined }
+  /**
+   * A record quote: `support` is its review, null when it couldn't finish, undefined when there is none (yet);
+   * `reading` is how far the page's text can be trusted, which caps the status whatever the review said.
+   */
+  | { kind: "record"; placed: boolean; support: CheckResult | null | undefined; reading: RecordReading }
   /** A quote checked against the chat's document: undefined while no check has arrived. */
   | { kind: "quote"; result: QuoteResult | null | undefined; final: boolean }
   /** A case: its checked status word, null when it couldn't be checked, undefined while no check has arrived. */
@@ -158,7 +198,7 @@ export function supportReasons(e: SupportEvidence): SupportReason[] {
   switch (e.kind) {
     case "record":
       if (!e.placed) return ["not_placed"];
-      return [e.support ? SUPPORT_OUTCOME[e.support.outcome] : "support_unchecked"];
+      return [e.support ? SUPPORT_OUTCOME[e.support.outcome] : "support_unchecked", ...readingReasons(e.reading)];
     case "quote":
       if (e.result === undefined) return [e.final ? "check_unfinished" : "check_pending"];
       return [e.result === null ? "check_unavailable" : QUOTE_RESULT[e.result]];
