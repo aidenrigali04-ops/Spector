@@ -474,10 +474,13 @@ export function reportCitations(r: DefenseReport): PortableCitation[] {
   });
 }
 
-/** The report's record citations as a spreadsheet file's text; null when it cites no record. */
+/**
+ * The report's record citations as a spreadsheet file's text; null when it cites no record, or when the app's own
+ * address isn't known here, so a link would open nothing once it left the app.
+ */
 export function reportCitationsCsv(r: DefenseReport): string | null {
   const all = reportCitations(r);
-  return all.length > 0 ? citationsCsv(all) : null;
+  return all.length > 0 && all.every((c) => /^https?:\/\//.test(c.link)) ? citationsCsv(all) : null;
 }
 
 /** The report as plain text, for copying into an email or a memo. */

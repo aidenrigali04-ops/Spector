@@ -41,6 +41,7 @@ describe("a portable citation", () => {
     const c = portableCitation({ ...SPAN, revision: 3 }, 'She said "stop"\nand left.', ORIGIN);
     expect(citationText(c)).toBe(`ER notes.pdf, p. 4 (text version 3): "She said "stop" and left." ${c.link}`);
     expect(citationText(c)).not.toContain("\n");
+    expect(citationText(portableCitation(SPAN, "one\rtwo\u2028three", ORIGIN))).toContain('"one two three"');
     const { revision: _r, ...old } = SPAN;
     expect(portableCitation(old, "q", ORIGIN).revision).toBeNull();
   });
@@ -59,6 +60,7 @@ describe("citations for a spreadsheet", () => {
 
   it("never lets a cell start a formula", () => {
     for (const start of ["=", "+", "-", "@", "\t", "\r"]) expect(guardCell(`${start}SUM(A1)`)).toBe(`'${start}SUM(A1)`);
+    for (const sly of ["  =1+1", "\n=1+1", "\uff1dSUM(A1)", "\uff0b1"]) expect(guardCell(sly)).toBe(`'${sly}`);
     expect(guardCell("Plain = text")).toBe("Plain = text");
     const rows = readCsv(citationsCsv([portableCitation({ ...SPAN, fileName: "=HYPERLINK(\"x\").pdf" }, "-5 degrees at intake", ORIGIN)]));
     expect(rows[1]![0]).toBe("'=HYPERLINK(\"x\").pdf");

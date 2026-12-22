@@ -320,6 +320,8 @@ describe("citations that leave Spector (D, Slice 7)", () => {
 
   it("a formula-like quote is guarded in the file, and a report that cites no record has no file", () => {
     expect(reportCitationsCsv(withQuote("=cmd|' /C calc'!A0 was typed in the note"))).toContain(`"'=cmd|' /C calc'!A0 was typed in the note"`);
+    // Without the app's own address a link would open nothing outside the app: no file is offered.
+    expect(reportCitationsCsv(buildDefenseReport({ ...input(content()), origin: "" })!)).toBeNull();
     const none = content();
     none.answer.why = [];
     none.answer.missing = [];

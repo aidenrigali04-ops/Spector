@@ -736,6 +736,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - No Docs citation mark: a citation pasted into a draft is plain text with its link. The mark needs a `DOC_SCHEMA` bump and waits for the Docs recovery fix.
 - A citation gives the file's page, not the number printed on the page, and no transcript line numbers: neither is captured when a record is read.
 - Only the Defense Report offers the spreadsheet file. Chat copies one citation at a time.
+- Chat builds a citation's link from the address in the browser; the report builds it from `SPECTOR_SITE_URL`. On a preview address the two differ. Where the site address isn't set, the report's text has a relative link and the spreadsheet file isn't offered.
+- A quote that starts with `-`, `+`, `=` or `@` gets a leading apostrophe in the spreadsheet file, which some spreadsheets show. The quote in that cell is then not character for character the page's.
+- The one-line citation joins a word hyphenated across a line break with a space ("treat- ment").
 - Case citations and facts are not in the spreadsheet file; it lists record quotes only.
 - The one-line citation keeps straight quote marks inside the quote as they are, so a quote that itself contains quote marks reads with nested marks.
 

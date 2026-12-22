@@ -38,15 +38,16 @@ export function portableCitation(span: RecordSpan, quote: string, origin: string
  */
 export function citationText(c: PortableCitation): string {
   const version = c.revision !== null && c.revision > 1 ? ` (text version ${c.revision})` : "";
-  return `${recordSpanLabel({ fileName: c.record, page: c.page })}${version}: "${c.quote.replace(/\s*\r?\n\s*/g, " ")}" ${c.link}`;
+  return `${recordSpanLabel({ fileName: c.record, page: c.page })}${version}: "${c.quote.replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ")}" ${c.link}`;
 }
 
 /**
  * A cell's text made safe for a spreadsheet: one that starts with a character a spreadsheet reads as a formula
- * (`=`, `+`, `-`, `@`, a tab or a carriage return) gets a leading apostrophe, so it is shown, never run.
+ * (`=`, `+`, `-`, `@`, a tab or a line break) gets a leading apostrophe, so it is shown, never run. The test is
+ * made as a spreadsheet may read the cell: leading spaces dropped, and full-width signs taken as plain ones.
  */
 export function guardCell(value: string): string {
-  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /^[\t\r\n]/.test(value) || /^[=+\-@]/.test(value.normalize("NFKC").trimStart()) ? `'${value}` : value;
 }
 
 const csvCell = (value: string): string => `"${guardCell(value).replace(/"/g, '""')}"`;

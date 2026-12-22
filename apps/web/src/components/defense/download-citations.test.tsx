@@ -40,6 +40,9 @@ describe("Download citations", () => {
     expect(name).toBe("spector-citations.csv");
     expect(made[0]!.type).toBe("text/csv;charset=utf-8");
     expect(await made[0]!.text()).toContain("Renée.pdf");
+    // The file starts with a byte-order mark, so a spreadsheet reads the accented name as it is.
+    expect([...new Uint8Array(await made[0]!.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    await new Promise((r) => setTimeout(r, 5));
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:x");
   });
 });
