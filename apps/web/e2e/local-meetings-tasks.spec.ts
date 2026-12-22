@@ -57,7 +57,7 @@ test("a line of the notes becomes one task, on its owner's calendar", async ({ b
   await dialog.getByRole("button", { name: "Make task" }).click();
   await expect(dialog.getByRole("status")).toContainText("These words are already a task.");
   await expect(dialog.getByRole("button", { name: "Make task" })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await dialog.getByRole("button", { name: "Done" }).click();
   await expect(items.getByText(words, { exact: true })).toHaveCount(1);
   await dana.close();
 

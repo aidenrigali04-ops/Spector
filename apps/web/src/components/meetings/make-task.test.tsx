@@ -94,7 +94,7 @@ describe("MakeTask", () => {
     expect(status).toContain("Send the scheduling letter: Priya Natarajan, due Mon, Jan 4");
     expect(button("Make task")).toBeUndefined();
     expect(button("Link it")).toBeUndefined();
-    expect(button("Close")).toBeDefined();
+    expect(button("Done")).toBeDefined();
     expect(onMade).not.toHaveBeenCalled();
   });
 

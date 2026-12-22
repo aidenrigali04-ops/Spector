@@ -76,7 +76,7 @@ export function MakeTask({
         found ? (
           <>
             <Button variant="ghost" onClick={onClose}>
-              {found.kind === "existing" ? "Close" : "Cancel"}
+              {found.kind === "existing" ? "Done" : "Cancel"}
             </Button>
             {found.kind === "similar" ? (
               <>

@@ -17,6 +17,7 @@ alter table public.tasks
   add constraint tasks_meeting_fkey foreign key (meeting_id, workspace_id) references public.meeting_sessions (id, workspace_id),
   add constraint tasks_meeting_source check ((meeting_id is null) = (source_key is null) and (meeting_id is null) = (from_text is null));
 create unique index tasks_meeting_line_key on public.tasks (meeting_id, source_key) where meeting_id is not null and deleted_at is null;
+create index tasks_meeting_idx on public.tasks (meeting_id, workspace_id) where meeting_id is not null;
 create index tasks_meeting_note_idx on public.tasks (meeting_note_id) where meeting_note_id is not null;
 
 -- The fingerprint of a line: lower case, spaces folded, trimmed.
