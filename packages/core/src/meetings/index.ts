@@ -131,3 +131,88 @@ export function nextHalfHour(now: Date, timeZone: string): { date: string; start
   const start = Math.ceil((now.getTime() + 1) / step) * step;
   return meetingFields({ startsAt: new Date(start).toISOString(), endsAt: new Date(start + step).toISOString() }, timeZone);
 }
+
+// ───────────────────────────── slice 2: people and consent ─────────────────────────────
+
+export const ATTENDANCE = ["unknown", "attended", "absent"] as const;
+export type Attendance = (typeof ATTENDANCE)[number];
+export const ATTENDANCE_LABEL: Record<Attendance, string> = { unknown: "Not marked", attended: "Attended", absent: "Didn't attend" };
+
+export const CONSENT_PURPOSES = ["transcription", "ai_use", "sharing"] as const;
+export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
+export const CONSENT_PURPOSE_LABEL: Record<ConsentPurpose, string> = { transcription: "Transcription", ai_use: "AI use", sharing: "Sharing" };
+
+export const CONSENT_DECISIONS = ["granted", "refused", "withdrawn"] as const;
+export type ConsentDecision = (typeof CONSENT_DECISIONS)[number];
+
+/** The consent notice people are shown today. A new notice gets a new version; old records keep theirs. */
+export const CONSENT_NOTICE_VERSION = "2026-12";
+
+/**
+ * What a consent record may say on the page. It records what the person decided, never what a meeting app did:
+ * Spector doesn't control another app's recording.
+ */
+export const CONSENT_SCOPE_NOTE = "This records what the person decided. It doesn't start or stop recording in your meeting app.";
+
+export interface ConsentRecord {
+  purpose: ConsentPurpose;
+  decision: ConsentDecision;
+  decidedAt: string;
+  noticeVersion: string;
+  recordedBy: string;
+}
+
+/** Where one purpose stands for a person: their latest decision, or none. An invitation is never consent. */
+export type ConsentStanding = { state: "none" } | { state: ConsentDecision; at: string; noticeVersion: string; recordedBy: string };
+
+/** Each purpose's standing for one person, from their records (any order). The latest decision wins. */
+export function consentStanding(records: readonly ConsentRecord[]): Record<ConsentPurpose, ConsentStanding> {
+  const out = Object.fromEntries(CONSENT_PURPOSES.map((p) => [p, { state: "none" }])) as Record<ConsentPurpose, ConsentStanding>;
+  const latest = new Map<ConsentPurpose, ConsentRecord>();
+  for (const r of records) {
+    const was = latest.get(r.purpose);
+    if (!was || Date.parse(r.decidedAt) >= Date.parse(was.decidedAt)) latest.set(r.purpose, r);
+  }
+  for (const [purpose, r] of latest) out[purpose] = { state: r.decision, at: r.decidedAt, noticeVersion: r.noticeVersion, recordedBy: r.recordedBy };
+  return out;
+}
+
+/** Whether a decision can be recorded on top of where a purpose stands: only given consent can be withdrawn. */
+export function canRecord(standing: ConsentStanding, decision: ConsentDecision): boolean {
+  return decision !== "withdrawn" || standing.state === "granted";
+}
+
+/** The words for a standing, with its time on `timeZone`'s clocks when it has one. */
+export function standingLabel(s: ConsentStanding, timeZone: string): string {
+  if (s.state === "none") return "No consent recorded";
+  const at = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(s.at));
+  return `${s.state === "granted" ? "Granted" : s.state === "refused" ? "Refused" : "Withdrawn"} ${at}`;
+}
+
+/** How many of `people` have given consent for `purpose` that stands. A person with no record hasn't. */
+export function consentCount(people: readonly { consent: Record<ConsentPurpose, ConsentStanding> }[], purpose: ConsentPurpose): number {
+  return people.filter((p) => p.consent[purpose].state === "granted").length;
+}
+
+export type ParticipantInput = { kind: "member"; userId: string; invited: boolean } | { kind: "guest"; name: string; email: string | null; invited: boolean };
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** A person to add, as the form sends them: a firm member, or a guest by name with an optional email. */
+export function parseParticipantInput(raw: unknown): { ok: true; value: ParticipantInput } | { ok: false; message: string } {
+  if (!raw || typeof raw !== "object") return { ok: false, message: "Choose someone to add" };
+  const r = raw as Record<string, unknown>;
+  const invited = r.invited !== false;
+  if (r.kind === "member") {
+    return typeof r.userId === "string" && UUID.test(r.userId) ? { ok: true, value: { kind: "member", userId: r.userId, invited } } : { ok: false, message: "Choose someone to add" };
+  }
+  if (r.kind === "guest") {
+    const name = typeof r.name === "string" ? r.name.trim() : "";
+    if (!name) return { ok: false, message: "Add their name" };
+    if (name.length > 200) return { ok: false, message: "Keep the name under 200 characters" };
+    const email = typeof r.email === "string" && r.email.trim() ? r.email.trim() : null;
+    if (email && (!EMAIL.test(email) || email.length > 320)) return { ok: false, message: "Check the email address" };
+    return { ok: true, value: { kind: "guest", name, email, invited } };
+  }
+  return { ok: false, message: "Choose someone to add" };
+}

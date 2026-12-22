@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupByDay, meetingFields, meetingView, nextHalfHour, parseMeetingInput, parseMeetingView, sortForView } from "./index";
+import { canRecord, consentCount, consentStanding, groupByDay, meetingFields, meetingView, nextHalfHour, parseMeetingInput, parseMeetingView, parseParticipantInput, sortForView, standingLabel } from "./index";
 
 const NY = "America/New_York";
 const now = new Date("2026-12-10T17:00:00Z"); // noon in New York
@@ -83,5 +83,43 @@ describe("form fields", () => {
   it("a new meeting starts at the next half hour", () => {
     expect(nextHalfHour(new Date("2026-12-10T17:10:00Z"), NY)).toEqual({ date: "2026-12-10", start: "12:30", end: "13:00" });
     expect(nextHalfHour(new Date("2026-12-10T17:30:00Z"), NY)).toEqual({ date: "2026-12-10", start: "13:00", end: "13:30" });
+  });
+});
+
+describe("consent", () => {
+  const r = (purpose: "transcription" | "ai_use" | "sharing", decision: "granted" | "refused" | "withdrawn", decidedAt: string) => ({
+    purpose,
+    decision,
+    decidedAt,
+    noticeVersion: "2026-12",
+    recordedBy: "u",
+  });
+
+  it("each purpose stands on its latest decision, and no record is no consent", () => {
+    const s = consentStanding([r("transcription", "withdrawn", "2026-12-10T15:20:00Z"), r("transcription", "granted", "2026-12-10T14:55:00Z"), r("ai_use", "refused", "2026-12-10T15:00:00Z")]);
+    expect(s.transcription).toMatchObject({ state: "withdrawn", at: "2026-12-10T15:20:00Z" });
+    expect(s.ai_use.state).toBe("refused");
+    expect(s.sharing).toEqual({ state: "none" });
+    expect(standingLabel(s.transcription, NY)).toBe("Withdrawn Dec 10, 10:20 AM");
+    expect(standingLabel(s.sharing, NY)).toBe("No consent recorded");
+  });
+
+  it("only given consent can be withdrawn, and only granted consent counts", () => {
+    expect(canRecord({ state: "none" }, "withdrawn")).toBe(false);
+    expect(canRecord({ state: "refused", at: "x", noticeVersion: "v", recordedBy: "u" }, "withdrawn")).toBe(false);
+    expect(canRecord({ state: "granted", at: "x", noticeVersion: "v", recordedBy: "u" }, "withdrawn")).toBe(true);
+    const people = [{ consent: consentStanding([r("transcription", "granted", "2026-12-10T15:00:00Z")]) }, { consent: consentStanding([]) }];
+    expect(consentCount(people, "transcription")).toBe(1);
+  });
+});
+
+describe("parseParticipantInput", () => {
+  it("takes a member or a named guest, invited unless said otherwise", () => {
+    const userId = "00000000-0000-4000-8000-000000000001";
+    expect(parseParticipantInput({ kind: "member", userId })).toEqual({ ok: true, value: { kind: "member", userId, invited: true } });
+    expect(parseParticipantInput({ kind: "guest", name: " Jordan ", email: "", invited: false })).toEqual({ ok: true, value: { kind: "guest", name: "Jordan", email: null, invited: false } });
+    expect(parseParticipantInput({ kind: "guest", name: "", email: null })).toMatchObject({ ok: false });
+    expect(parseParticipantInput({ kind: "guest", name: "J", email: "nope" })).toMatchObject({ ok: false, message: "Check the email address" });
+    expect(parseParticipantInput({ kind: "member", userId: "x" })).toMatchObject({ ok: false });
   });
 });

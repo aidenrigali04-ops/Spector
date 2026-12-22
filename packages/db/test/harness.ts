@@ -1,4 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
@@ -14,10 +16,11 @@ import type { SpectorDb } from "../src/types";
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../../../supabase/migrations/", import.meta.url));
 
 /**
- * Where the suite runs. Unset: a fresh in-memory PGlite per test file, as always. `SPECTOR_TEST_DATABASE_URL`: a
- * real Postgres (CI: the Supabase image after `supabase db start`), with every file's data reset when it opens its
- * database and the `SpectorDb` under test being the hosted one (`openHostedDb`'s). Run the files one at a time
- * there (`pnpm --filter @spector/db test:postgres`): they share the one database.
+ * Where the suite runs. Unset: an in-memory PGlite per test file, loaded from a saved copy of the migrated database
+ * (`migratedSnapshot` below). `SPECTOR_TEST_DATABASE_URL`: a real Postgres (CI: the Supabase image after `supabase db
+ * start`), with every file's data reset when it opens its database and the `SpectorDb` under test being the hosted
+ * one (`openHostedDb`'s). Run the files one at a time there (`pnpm --filter @spector/db test:postgres`): they share
+ * the one database.
  */
 const REAL_URL = process.env.SPECTOR_TEST_DATABASE_URL?.trim() || null;
 export const ON_REAL_POSTGRES = REAL_URL !== null;
@@ -145,9 +148,82 @@ export async function createTestDb(): Promise<TestPg> {
     await pg.transaction((tx) => tx.exec(RESET_SQL));
     return pg;
   }
+  if (process.env.SPECTOR_TEST_DB_SNAPSHOT === "off") return freshMigratedDb();
+  let db: PGlite;
+  try {
+    db = await PGlite.create({ extensions: { vector }, loadDataDir: new Blob([await migratedSnapshot()]) });
+  } catch {
+    // A copy PGlite can't read (a cut-short file, say): build it again rather than fail the file.
+    rmSync(snapshotPath(), { force: true });
+    db = await PGlite.create({ extensions: { vector }, loadDataDir: new Blob([await migratedSnapshot()]) });
+  }
+  // Nothing to do on an up-to-date copy (one query); keeps a copy that missed a migration honest.
+  await applyMigrations(db, MIGRATIONS_DIR);
+  return db;
+}
+
+/** A new in-memory PGlite with the shim and every migration applied, one by one: what each copy is made from. */
+export async function freshMigratedDb(): Promise<PGlite> {
   const db = await PGlite.create({ extensions: { vector } });
   await applyMigrations(db, MIGRATIONS_DIR);
   return db;
+}
+
+/**
+ * Applying every migration to a fresh PGlite was most of a db test file's setup: about 30 seconds on a busy machine,
+ * for each of a hundred files, and the cause of most hook timeouts. So the migrated database is built once and kept
+ * as a file, and each test file loads its own database from it in a few seconds. A file still gets a database of its
+ * own, the same as a fresh migration makes (`harness-snapshot.test.ts` compares them).
+ *
+ * The file is named by a hash of the Supabase shim, every migration's name and contents, and the PGlite and pgvector
+ * versions, so an added, renamed or edited migration (or a PGlite upgrade) makes a new one. It lives in the system's
+ * temp folder (or `SPECTOR_TEST_DB_CACHE`), shared by every worktree on the machine. `SPECTOR_TEST_DB_SNAPSHOT=off`
+ * migrates each file's database from scratch, as before.
+ */
+const SNAPSHOT_DIR = process.env.SPECTOR_TEST_DB_CACHE?.trim() || join(tmpdir(), "spector-test-db");
+const PACKAGES = fileURLToPath(new URL("../node_modules/@electric-sql/", import.meta.url));
+
+export function snapshotPath(): string {
+  const hash = createHash("sha256");
+  for (const pkg of ["pglite", "pglite-pgvector"]) {
+    hash.update(JSON.parse(readFileSync(join(PACKAGES, pkg, "package.json"), "utf8")).version as string).update("\0");
+  }
+  hash.update(readFileSync(supabaseShimPath())).update("\0");
+  for (const file of readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()) {
+    hash.update(file).update("\0").update(readFileSync(join(MIGRATIONS_DIR, file))).update("\0");
+  }
+  return join(SNAPSHOT_DIR, `migrated-${hash.digest("hex").slice(0, 32)}.tar`);
+}
+
+/**
+ * The migrated database's files, built and saved first if this set of migrations has none yet. Written under a
+ * temporary name and renamed, so a reader never sees half a file; two processes building at once both write the
+ * same thing. Copies older than a week, and leftovers of a write that died, are removed when a new one is saved.
+ */
+export async function migratedSnapshot(): Promise<Uint8Array> {
+  const path = snapshotPath();
+  if (existsSync(path)) return readFileSync(path);
+  const db = await freshMigratedDb();
+  const bytes = new Uint8Array(await (await db.dumpDataDir("none")).arrayBuffer());
+  await db.close();
+  mkdirSync(SNAPSHOT_DIR, { recursive: true });
+  const temp = `${path}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(temp, bytes);
+  renameSync(temp, path);
+  const now = Date.now();
+  for (const name of readdirSync(SNAPSHOT_DIR)) {
+    const other = join(SNAPSHOT_DIR, name);
+    if (other === path) continue;
+    try {
+      const age = now - statSync(other).mtimeMs;
+      if ((name.endsWith(".tmp") && age > 3_600_000) || (name.endsWith(".tar") && age > 7 * 86_400_000)) rmSync(other, { force: true });
+    } catch {
+      // Another process removed it first.
+    }
+  }
+  return bytes;
 }
 
 /**
