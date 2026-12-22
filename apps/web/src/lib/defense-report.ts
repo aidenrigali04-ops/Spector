@@ -13,6 +13,10 @@ import {
   type CitationView,
   decideEvidence,
   factVersion,
+  pageKey,
+  readingNow,
+  type PageNow,
+  type RecordReading,
   SUPPORT_ORDER,
   type FactVersion,
   type SourceRef,
@@ -73,6 +77,29 @@ export interface DefenseFact {
   updatedAt: string | null;
 }
 
+/**
+ * The record pages an answer's quotes stand on, as they read now, keyed `fileId:pageNo` (`pageKey`): null for a
+ * page that isn't there to read any more, and "unread" for the whole lookup when it failed.
+ */
+export type PagesNow = Readonly<Record<string, PageNow | null>> | "unread";
+
+/** A quote's page from a lookup; undefined when there was no lookup (the span then speaks for itself). */
+export function pageFor(pages: PagesNow | undefined, span: { fileId: string; page: number }): PageNow | null | "unread" | undefined {
+  if (pages === undefined || pages === "unread") return pages;
+  // A page the lookup never asked for (an answer newer than the lookup) is not a page that's gone.
+  const key = pageKey(span);
+  return key in pages ? (pages[key] ?? null) : undefined;
+}
+
+/** Every record page a stored answer quotes from. */
+export function answerRecordPages(content: unknown): { fileId: string; pageNo: number }[] {
+  const stored = storedAnswer(content);
+  if (!stored || isGeneralAnswer(stored.answer)) return [];
+  return [...stored.answer.why, ...stored.answer.missing].flatMap((it) =>
+    it.source.kind === "record" && it.source.span ? [{ fileId: it.source.span.fileId, pageNo: it.source.span.page }] : [],
+  );
+}
+
 export interface DefenseInput {
   question: string;
   matterName: string | null;
@@ -85,6 +112,8 @@ export interface DefenseInput {
   work: readonly { purpose: string }[] | null;
   /** The site's origin, for absolute links. */
   origin: string;
+  /** The quoted record pages as they read now; omitted when nothing was looked up. */
+  pages?: PagesNow;
 }
 
 type CheckEvent = Extract<ChatEvent, { type: "source" | "mention" | "text_unchecked" }>;
@@ -144,7 +173,8 @@ const STATUS: Record<SupportStatus, DefenseStatus> = {
 /** A statement's status and reason in words, from its source's evidence decided by `decideSupport`. */
 function decided(evidence: SupportEvidence, words: (reason: SupportReason) => string): { status: DefenseStatus; reason: string } {
   const d = decideEvidence(evidence);
-  return { status: STATUS[d.status], reason: words(d.reasons[0]!) };
+  // Every reason that decided the status is said, once each, in the order found.
+  return { status: STATUS[d.status], reason: [...new Set(d.reasons.map(words))].join(" ") };
 }
 
 const QUOTE_WORDS: Partial<Record<SupportReason, string>> = {
@@ -182,13 +212,25 @@ function citationStatus(c: CitationView | null, final = true): { status: Defense
 }
 
 const RECORD_PLACED = "The quote is on this page word for word, found in code.";
+const COMPARED = "A member compared the passage with the page image.";
 
-/** A placed record quote's status from its support review. Without one it stays Needs review, never better. */
-function recordSupport(support: CheckResult | null | undefined, final: boolean): { status: DefenseStatus; reason: string } {
-  return decided({ kind: "record", placed: true, support }, (r) => {
+/** What a page's reading says of a quote on it, in words, the same on the chat card and in the report. */
+export const READING_WORDS: Partial<Record<SupportReason, string>> = {
+  source_doubtful: "This page was hard to read, so its text may not match the page. Compare the passage with the page image before relying on it.",
+  reading_unknown: "Nothing shows how well this page was read when the quote was taken. Compare the passage with the page image before relying on it.",
+  reading_disputed: "A member compared this passage with the page image and found the text differs.",
+  source_changed: "This page's text was corrected after this answer, so the quote and its review are for the earlier text. Ask again to check it against the corrected page.",
+  source_missing: "The record is no longer on the matter.",
+  source_unread: "Spector couldn't read the record's page to check this quote. Open it again to retry.",
+};
+
+/** A placed record quote's status from its support review and its page's reading. Without a review it stays Needs review, never better. */
+function recordSupport(support: CheckResult | null | undefined, final: boolean, reading: RecordReading): { status: DefenseStatus; reason: string } {
+  return decided({ kind: "record", placed: true, support, reading }, (r) => {
+    if (READING_WORDS[r]) return READING_WORDS[r];
     switch (r) {
       case "support_passed":
-        return `${RECORD_PLACED} ${support!.reason}`;
+        return `${RECORD_PLACED} ${support!.reason}${reading.compared === "matches" ? ` ${COMPARED}` : ""}`;
       case "support_failed":
       case "support_unclear":
         return support!.reason;
@@ -209,6 +251,7 @@ function sourceRow(
   facts: ReadonlyMap<string, DefenseFact> | null,
   askedAt: string | null,
   origin: string,
+  pages: PagesNow | undefined,
 ): Pick<DefenseStatement, "source" | "status" | "reason" | "approval"> {
   const none = { source: null, approval: null };
   switch (source.kind) {
@@ -217,7 +260,7 @@ function sourceRow(
       return {
         source: { label: recordSpanLabel(source.span), quote: source.quote, href: `${origin}${recordSpanHref(source.span)}` },
         approval: null,
-        ...recordSupport(check?.support, final),
+        ...recordSupport(check?.support, final, readingNow(source.span, pageFor(pages, source.span))),
       };
     case "document": {
       const src = { label: "The chat's document", quote: source.quote, href: null };
@@ -316,7 +359,7 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
     items.map((it, i) => ({
       section: item === "why" ? "Why" : "What may be missing",
       text: "point" in it ? it.point : it.flag,
-      ...sourceRow(it.source, sourceCheck(item, i), final, facts, input.askedAt, input.origin),
+      ...sourceRow(it.source, sourceCheck(item, i), final, facts, input.askedAt, input.origin, input.pages),
     }));
   const why = rows(answer.why, "why");
   const missing = rows(answer.missing, "missing");

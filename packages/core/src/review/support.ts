@@ -125,6 +125,10 @@ export interface RecordReading {
   quality: "ok" | "low_confidence" | null;
   changed?: boolean;
   compared?: "matches" | "differs" | null;
+  /** The page is no longer there to open (its record was removed). */
+  missing?: boolean;
+  /** The page couldn't be read just now: never taken as unchanged. */
+  unread?: boolean;
 }
 
 /** What a stored span says of its page's reading, before anything newer is looked up. */
@@ -138,6 +142,8 @@ export function spanReading(span: { quality?: "ok" | "low_confidence" | undefine
  * a person's "matches" adds nothing either: it removes the doubt, and the support review still decides.
  */
 export function readingReasons(r: RecordReading): SupportReason[] {
+  if (r.missing) return ["source_missing"];
+  if (r.unread) return ["source_unread"];
   if (r.changed) return ["source_changed"];
   if (r.compared === "differs") return ["reading_disputed"];
   if (r.compared === "matches") return [];
@@ -145,6 +151,43 @@ export function readingReasons(r: RecordReading): SupportReason[] {
   if (r.quality === null) return ["reading_unknown"];
   return [];
 }
+
+/** A record page as it reads now: its reading, and people's comparisons of that reading with the image, newest first. */
+export interface PageNow {
+  quality: string;
+  revision: number;
+  comparisons: readonly { start: number; end: number; outcome: "matches" | "differs" }[];
+}
+
+/**
+ * A stored quote's reading against its page as it is now. `page` is undefined when nothing was looked up (an
+ * answer still on screen from its own stream): the span speaks for itself. It is null when the lookup found no
+ * such page, and "unread" when the lookup failed.
+ *
+ * A span stored before readings were numbered names no revision. A page still on its first reading has never
+ * changed, and a page's quality never changes, so both are proven for that span; on a corrected page nothing proves
+ * which text the span was taken from, and it reads as changed. A comparison counts only when it is of the current
+ * reading and covers the whole quote; the newest such one decides.
+ */
+export function readingNow(
+  span: { start: number; end: number; quality?: "ok" | "low_confidence" | undefined; revision?: number | undefined },
+  page: PageNow | null | "unread" | undefined,
+): RecordReading {
+  const stored = spanReading(span);
+  if (page === undefined) return stored;
+  if (page === "unread") return { ...stored, unread: true };
+  if (page === null) return { ...stored, missing: true };
+  // A span newer than the lookup (an answer written after the page was last read here) speaks for itself.
+  if (span.revision !== undefined && span.revision > page.revision) return stored;
+  const revision = span.revision ?? (page.revision === 1 ? 1 : null);
+  if (revision !== page.revision) return { ...stored, changed: true };
+  const quality = stored.quality ?? (page.quality === "ok" || page.quality === "low_confidence" ? page.quality : null);
+  const covering = page.comparisons.find((c) => c.start <= span.start && c.end >= span.end);
+  return { quality, compared: covering?.outcome ?? null };
+}
+
+/** The key a page is looked up by, for a span on it. */
+export const pageKey = (s: { fileId: string; page: number }) => `${s.fileId}:${s.page}`;
 
 /** What is known about one statement's source, before it is decided. */
 export type SupportEvidence =

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CheckResult } from "../checks";
-import { decideEvidence, decideSupport, FACT_READ_GRACE_MS, factVersion, spanReading, SUPPORT_REASONS, supportReasons, type RecordReading } from "./support";
+import { decideEvidence, decideSupport, FACT_READ_GRACE_MS, factVersion, readingNow, spanReading, SUPPORT_REASONS, supportReasons, type RecordReading } from "./support";
 
 const ASKED = "2026-03-12T15:00:00.000Z";
 const before = (ms: number) => new Date(Date.parse(ASKED) - ms).toISOString();
@@ -130,5 +130,44 @@ describe("a record quote on a doubtful page (D, Slice 3)", () => {
 
   it("a quote code couldn't place is Unverified, with nothing borrowed from the page", () => {
     expect(supportReasons({ kind: "record", placed: false, support: pass, reading: { quality: "ok" } })).toEqual(["not_placed"]);
+  });
+});
+
+describe("readingNow: a stored quote against its page today", () => {
+  const span = { start: 10, end: 40, quality: "low_confidence" as const, revision: 2 };
+  const page = (over: Partial<Parameters<typeof readingNow>[1] & object> = {}) => ({ quality: "low_confidence", revision: 2, comparisons: [], ...over });
+
+  it("with no lookup, the span speaks for itself", () => {
+    expect(readingNow(span, undefined)).toEqual({ quality: "low_confidence" });
+  });
+
+  it("a failed lookup and a missing page are said as such, never as unchanged", () => {
+    expect(readingNow(span, "unread")).toEqual({ quality: "low_confidence", unread: true });
+    expect(readingNow(span, null)).toEqual({ quality: "low_confidence", missing: true });
+    const pass: CheckResult = { kind: "proposition_support", outcome: "pass", performedBy: "auditor_model", reason: "Yes." };
+    expect(decideEvidence({ kind: "record", placed: true, support: pass, reading: readingNow({ ...span, quality: "ok" }, "unread") }).status).toBe("unverified");
+    expect(decideEvidence({ kind: "record", placed: true, support: pass, reading: readingNow({ ...span, quality: "ok" }, null) }).status).toBe("unverified");
+  });
+
+  it("a page corrected since the quote was taken reads as changed, whatever was compared", () => {
+    expect(readingNow(span, page({ revision: 3, comparisons: [{ start: 0, end: 100, outcome: "matches" }] }))).toEqual({ quality: "low_confidence", changed: true });
+  });
+
+  it("a quote newer than the lookup speaks for itself", () => {
+    expect(readingNow({ ...span, revision: 3 }, page({ revision: 2 }))).toEqual({ quality: "low_confidence" });
+  });
+
+  it("the newest comparison that covers the whole quote decides; one that covers part of it doesn't count", () => {
+    expect(readingNow(span, page({ comparisons: [{ start: 10, end: 40, outcome: "matches" }] })).compared).toBe("matches");
+    expect(readingNow(span, page({ comparisons: [{ start: 0, end: 200, outcome: "differs" }, { start: 10, end: 40, outcome: "matches" }] })).compared).toBe("differs");
+    expect(readingNow(span, page({ comparisons: [{ start: 12, end: 40, outcome: "matches" }, { start: 10, end: 39, outcome: "matches" }] })).compared).toBeNull();
+  });
+
+  it("an older span with no revision is proven only on a page that was never corrected", () => {
+    const old = { start: 10, end: 40 };
+    expect(readingNow(old, page({ revision: 1, quality: "ok" }))).toEqual({ quality: "ok", compared: null });
+    expect(readingNow(old, page({ revision: 1 }))).toEqual({ quality: "low_confidence", compared: null });
+    expect(readingNow(old, page({ revision: 2, quality: "ok" }))).toEqual({ quality: null, changed: true });
+    expect(readingNow(old, page({ revision: 1, quality: "unreadable" })).quality).toBeNull();
   });
 });

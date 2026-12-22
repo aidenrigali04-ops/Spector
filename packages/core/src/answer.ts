@@ -29,8 +29,10 @@ export const RecordSpan = RecordPageSpan.extend({
 export type RecordSpan = z.infer<typeof RecordSpan>;
 
 /** The link to a span: the record's page viewer, opened at the page with the passage highlighted. */
-export function recordSpanHref(s: RecordPageSpan): string {
-  return `/matters/${s.matterId}/records/${s.fileId}?p=${s.page}&s=${s.start}-${s.end}#passage`;
+export function recordSpanHref(s: RecordPageSpan & { revision?: number | undefined }): string {
+  // `r` names the reading the offsets are in, so a page corrected since never highlights the wrong words.
+  const reading = s.revision ? `&r=${s.revision}` : "";
+  return `/matters/${s.matterId}/records/${s.fileId}?p=${s.page}&s=${s.start}-${s.end}${reading}#passage`;
 }
 
 /** Where a passage opens: a record passage at its page with its text highlighted, else its source's address. */
