@@ -37,7 +37,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date late on Dec 21, when the newest migration on `main` was `20261224004240_document_images.sql`. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on the night of Dec 21, when the newest migration on `main` was `20261224004460_agreement_copy_links.sql`. Nothing is waiting in an open pull request. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
@@ -59,16 +59,15 @@ Last brought up to date late on Dec 21, when the newest migration on `main` was 
 ### M1. Clients and matters, firm operations, intake and firm setup
 
 - ✅ Slices 1 to 5: index, record, matters and pipelines, views and bulk work, import
-- ✅ Slice 7's notifications, shortcuts, phone layout, merge and data quality
-- 🔄 Slice 7's last checks: by hand, every acceptance flow by keyboard, and the wall (#127, draft, `clients/slice7-checks`)
+- ✅ Slice 7: notifications, shortcuts, phone layout, merge and data quality, and its last checks: by hand, every acceptance flow by keyboard, and the wall (#127)
 - 🌿 Slice 8: follow-through (`clients/slice8-follow-through`, 3 commits)
 - ✅ O1: approval before anything leaves the firm (#123)
 - ✅ O2: temporary coverage (#119)
 - 🌿 O3: offers and client instructions (`o/slice3-offers`, work in progress)
-- 🔄 O4: discovery register (#118, draft, `o/slice4-discovery-register`)
+- ✅ O4: discovery register (#118, migration renamed `20261224004410` when it merged). Two small accessibility follow-ups are in OPEN-ITEMS under "From O slice 4".
 - ✅ O6: a cleared matter goes back for review when its parties change (#125)
 - 🌿 O7: case theory and intake assumptions (`ops/o7-case-theory`, work in progress). `firm-ops/o7-case-theory-early-start` is an earlier, separate start that was superseded; ignore it unless something is missing.
-- 🔒 O5: closing a matter. Waits on O3 and O4.
+- 🔒 O5: closing a matter. Waits on O3 (O4 has merged).
 - ✅ Intake form: a web inquiry becomes a lead (#122)
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
 - ⬜ Firm setup Slice 4: shares and access requests
@@ -101,7 +100,8 @@ Last brought up to date late on Dec 21, when the newest migration on `main` was 
 - ✅ Slice 3: legal numbering, styles, tables, pages, headers and footers, footnotes (#110, #135), the table of contents (#139), spelling with a legal dictionary and the firm's words (#144), and images (#146)
 - ✅ The old-tab guard (#109) and kept text that's never deleted when someone else saves first (#126)
 - ⬜ The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off")
-- 🌿 Slice 4: comments and Suggesting. Comments (Task 20) are built on the owner's computer (`docs/comments`), not pushed yet: ask the owner before starting it. Suggesting isn't started.
+- ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
+- ⬜ Slice 4, Suggesting
 - ⬜ Slice 5: versions and sharing
 - ⬜ Slice 6: templates and clauses, built as the one template library M6 uses too ([phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
 - ⬜ Slice 7: Word, PDF and print
@@ -116,9 +116,9 @@ Last brought up to date late on Dec 21, when the newest migration on `main` was 
 ### M6. Agreements, and the client portal's accounts
 
 - ✅ Slices 1 to 23 and 26 (the send-and-sign browser test, #121)
-- 🔄 Slice 24: everyone copied in gets their own link to the signed copy (#115, draft, `agreements/slice24-copied-links`). Its migration `…004024` now collides with Calendar 7a's, so rename it after `main`'s newest before it merges (issue #143). `agreements/s24-copied-signed-copy` is a second, separate attempt at the same slice; use #115.
+- ✅ Slice 24: everyone copied in gets their own link to the signed copy (#115, migration renamed `20261224004460` when it merged, which closed issue #143). Ignore `agreements/s24-copied-signed-copy`: it was a second attempt at the same slice.
 - ⬜ Slice 25: a chat that stays with its agreement. D1 has merged, so it can start.
-- 🌿 Slice 27: an onboarding checklist when an engagement is signed (`agreements/slice27-engagement-onboarding`: database and server side). Waits on 24.
+- 🌿 Slice 27: an onboarding checklist when an engagement is signed (`agreements/slice27-engagement-onboarding`: database and server side). Slice 24 has merged, so it can go on: rebase it on `origin/main` first.
 - ⬜ Client accounts, one missing item, portal acceptance ([phase-3-client-portal.md](phase-3-client-portal.md) Slices 3 to 5)
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.
@@ -325,14 +325,15 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 - **Never call `scrollIntoView`.** Use `@/lib/scroll-within`, so the page itself never moves.
 - **A new group in the shortcut list changes two tests:** `shell/shortcuts.test.tsx` and `docs/sheet-shortcuts.test.tsx`.
 - **Don't run Prettier over a whole existing file.** It rewrites lines you didn't change.
-- **Two migrations once took the same version** and had to be renamed on `main`. Use your module's code, above.
+- **Two migrations took the same version, twice.** One pair was renamed on `main`, and one branch was renamed before it merged (issue #143). Use your module's code, above.
+- **The first browser-test run after a fresh install can time out at sign-in** while Next compiles the pages for the first time. Run it again before you look for a bug.
+- **A Playwright locator that matches two elements fails the test.** A form and its field with the same name both answer `getByLabel`. Find the field by role instead: `getByRole("textbox", { name: "…", exact: true })`.
 
 ## Questions for the owner
 
 1. **Is live chat meant to be on?** It's switched on for the live site, so signed-in people's questions go to the paid model.
 2. **Who reads the e-signature consent?** A lawyer should approve the wording before a firm relies on it.
-3. **How long does Slice 24's signed-copy link last,** and do agreements signed before it get links too?
-4. **Who pushes migrations to the live database?**
+3. **Slice 24's signed-copy links: keep what it chose?** A link lasts as long as a signer's link to the signed copy: while the agreement is kept, and moving it to the trash closes it. Agreements completed before Slice 24 got their links when its migration ran.
 
 ## Your first message to Claude Code
 
