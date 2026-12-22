@@ -50,6 +50,8 @@ import { COMMENT_COLUMN } from "./comment-margin";
 import { useCommentSurface } from "./comment-surface";
 import { acceptAllSuggestions, rejectAllSuggestions } from "./extensions/suggestions";
 import { ModeMenu } from "./mode-menu";
+import { PhoneCommentButton, PhoneMenu } from "./phone-menu";
+import { usePhone } from "./use-phone";
 import { SuggestionReview } from "./suggestion-review";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
 import {
@@ -294,8 +296,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   // View > Mode (Editing, Suggesting, Viewing), and Tools > Review suggested edits.
   const [mode, changeMode] = useState<DocMode>("editing");
   const modeNow = useRef(mode);
+  // A phone's window: text-only editing, the title bar's own menu, Add comment at the bottom.
+  const phone = usePhone();
+  const phoneNow = useRef(phone);
   useEffect(() => {
     modeNow.current = mode;
+    phoneNow.current = phone;
   });
   const [reviewing, setReviewing] = useState(false);
   const { shown: viewShown, show } = useDocView(viewer.id);
@@ -463,6 +469,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       setMode: changeMode,
       reviewSuggestions: () => setReviewing(true),
       author: () => ({ id: viewer.id, name: viewer.name }),
+      phone: () => phoneNow.current,
     }),
     [
       doc.id,
@@ -974,6 +981,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           onRetry={() => void saves.flush()}
           lease={lease}
           comments={{ open: comments.open, onOpen: comments.openPanel }}
+          phoneEnd={
+            <>
+              <ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} />
+              <PhoneMenu editor={liveEditor} ui={ui} onReturn={focusText} />
+            </>
+          }
         />
         <DocMenubar
           editor={liveEditor}
@@ -1103,10 +1116,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
             suggestions={comments.suggestions}
             canReview={writable}
             onAcceptAll={() => {
-              if (liveEditor && acceptAllSuggestions(liveEditor)) notify("Accepted every suggestion.");
+              if (liveEditor && acceptAllSuggestions(liveEditor))
+                notify("Accepted every suggestion.");
             }}
             onRejectAll={() => {
-              if (liveEditor && rejectAllSuggestions(liveEditor)) notify("Rejected every suggestion.");
+              if (liveEditor && rejectAllSuggestions(liveEditor))
+                notify("Rejected every suggestion.");
             }}
             onGoTo={comments.goToSuggestion}
             onClose={() => {
@@ -1122,6 +1137,9 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           room={outlineRoom}
           pageless={pageless}
         />
+        {fullScreen ? null : (
+          <PhoneCommentButton editor={liveEditor} ui={ui} mode={mode} canComment={canComment} />
+        )}
         {findOpen && liveEditor ? (
           <FindBox
             key={findRequest}

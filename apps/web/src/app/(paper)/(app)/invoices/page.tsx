@@ -1,6 +1,6 @@
 import { parseInvoiceQuery } from "@spector/core";
 import type { Metadata } from "next";
-import { notFound, unstable_rethrow } from "next/navigation";
+import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { InvoicesClosed, InvoicesError, InvoicesIndex } from "@/components/billing/invoices-index";
@@ -10,6 +10,7 @@ import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
 import { toSearchParams } from "@/lib/search-params";
 import { billableMattersOn, invoiceFilterChoicesOn, readInvoicesOn, seesBillingOn } from "@/server/billing/invoices";
+import { recordsTimeOn } from "@/server/billing/time";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Invoices" };
@@ -34,8 +35,8 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices">, "searchPara
   let loaded;
   try {
     loaded = await asViewer(async (q, v) => {
-      // Someone who doesn't see billing is told so, and nothing is counted or listed for them.
-      if (!(await seesBillingOn(q, v.firm.id))) return null;
+      // Someone who doesn't see billing (a paralegal) opens on their own Time; staff are told it isn't theirs.
+      if (!(await seesBillingOn(q, v.firm.id))) return (await recordsTimeOn(q, v.firm.id)) ? ("time" as const) : null;
       const [list, choices, matters] = await Promise.all([
         readInvoicesOn(q, v.firm.id, v.firm.timezone, query),
         invoiceFilterChoicesOn(q, v.firm.id),
@@ -54,6 +55,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices">, "searchPara
       </WithMember>
     );
   }
+  if (loaded === "time") redirect("/invoices/time");
   return (
     <WithMember>
       <PageFrame title="Invoices" nav={nav}>

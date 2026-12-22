@@ -86,6 +86,33 @@ Run the done-when lists as Playwright tests, as Dana, Sam and Priya, with axe cl
 
 The seven Meetings tests pass together (10/10 with sign-ins).
 
+## Redesign: Spector's take on Granola (R1 to R5)
+
+The owner turned down the slice 1–5 interface on 2026-12-22 and asked for Granola's way of working, for lawyers, in Spector's own look. The design is the canvas "Spector Meetings: Granola for lawyers" (claude.ai artifact AEveGjcwJrEA1e78i5gZAB): Home, during a call, after, Chat, the client portal, and every way in.
+
+The owner said yes to the parts that need no AI, transcription or Zoom. Those three wait for the owner (a speech-to-text provider, live AI spend, the Zoom integration). Until then no screen shows a control for them, and no control appears before it works. One PR per slice, each from a fresh `origin/main`. Migrations use code 70.
+
+| Slice | What you can do at the end |
+|---|---|
+| **R1. Home and the shell** | Open Meetings and see Coming up from your calendar, with Take notes. Below it, the meetings that have happened, by day. Use the Meetings sidebar's folders and search, start a Quick note, and ask Spector from the bar at the bottom |
+| R2. The notepad | Take notes on a meeting page built on the Docs editor: a big title, a row of chips, a private-note block, lines that become tasks, templates, and attendee roles |
+| R3. The right panel | File the meeting, open it in Docs as a memo to file, and schedule the follow-up. Post to the matter's channel and log time only once Messages and time entries exist |
+| R4. The client portal | Share a recap the lawyer picks, the client's to-dos and the next meeting to the portal. Never internal or private notes |
+| R5. Across products | A meeting chip in Chat opens the meeting in the preview. The meeting shows on the client record as well as the matter timeline. ⌘K finds meetings by title and notes |
+
+### R1: Home and the shell
+
+- **The Meetings sidebar:** search, Home, Shared with me, Ask Spector, then My notes, the matters as folders with their counts (the eight most recently met), and Not filed. Each folder is an address (`?in=shared|mine|unfiled`, `?matter=<id>`, a search is `?q=`), so Back and a shared link land on it. On a phone the folders sit in a row above the list.
+- **Coming up:** the person's own calendar for the next four weeks, read the way Calendar's Schedule reads it, repeating events included. It shows the meetings, hearings, depositions and consultations they organize or haven't declined, plus meetings they run or are in that have no event. It shows the first three days that have something. Take notes finds or makes the event's meeting (slice 3's `meeting_for_event`) and opens it. Once a meeting exists, the button says Open notes.
+- **Past meetings by day,** newest first: how each happened, its length, its first people and its matter (or Not filed). A lock marks a meeting whose readable notes are all private, and Needs review marks one whose time has passed with nobody having marked it completed. This replaces the Upcoming, Needs review and Completed tabs.
+- **Quick note** starts a meeting now, for half an hour, and opens it. Its menu starts a Phone call or an In person meeting, or plans one for later (the slice 1 form). Upload a recording appears only once transcription exists.
+- **The Ask bar** opens Chat with what was typed, ready to send. Ask Spector in the sidebar opens a new chat.
+- **How a meeting happened:** `meeting_sessions.medium` (video, phone or in person, unset by default). A meeting made from an event goes by the event's video link (named: Zoom, Google Meet, Teams, Webex) or its place.
+
+**Done when:** Take notes on a Coming up event opens one meeting, and opening it again from Home gives the same one. A Quick note phone call is listed under Today as a phone call and found under Not filed and by search. The Ask bar's question is in Chat's composer. Home passes axe at desktop and phone widths.
+
+**Built** (migration `20261224005570_meeting_medium.sql`; database test `packages/db/test/meeting-medium.test.ts`; browser test `e2e/local-meetings-home.spec.ts`; slice 3's `local-meetings-calendar` now finds the meeting on Home).
+
 ### Later
 
 Zoom transcripts, recording consent capture, the AI summary, proposed tasks and follow-up drafts (edition 3, I07 and W19). These need integrations and live AI.
