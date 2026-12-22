@@ -6,7 +6,7 @@ import { call, rows, tryAsMember, type DbError } from "@/server/sql";
 
 /*
  * A document's version history, as the signed-in person (the route handlers at /api/docs/[id]/versions). The
- * database keeps the versions (supabase/migrations/20261224005540_document_versions.sql): each stretch of one
+ * database keeps the versions (supabase/migrations/20261224005640_document_versions.sql): each stretch of one
  * person's editing is one version, as Google Docs groups them, and a document behind a wall answers as a missing
  * one does. Restoring a version is the editor saving its text, so it isn't here.
  */

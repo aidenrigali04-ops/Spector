@@ -105,8 +105,8 @@ An owner took M3 back on Dec 22. Slice 1 comes first, then Slice 2 is rebased on
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
 - ✅ Slice 4, @mentions and Assign to (4b) (#169, migration `20261224005440_document_comment_mentions.sql`). Its open items are in OPEN-ITEMS under "From Docs @mentions and Assign to".
 - ✅ Slice 4, Suggesting and Viewing modes (4c) (#165, no migration). Its open items are in OPEN-ITEMS under "From Docs Suggesting and Viewing".
-- 🔄 Slice 4, the phone layout (4d) (#172, draft, `docs/phone`)
-- 🔄 Slice 5, version history (5a) (#175, draft, `docs/versions`)
+- ✅ Slice 4, the phone layout (4d) (#172, no migration). Its open items are in OPEN-ITEMS under "From Docs, the phone layout".
+- 🔄 Slice 5, version history (5a) (#175, migration `20261224005640_document_versions.sql`)
 - 🔄 Slice 5, sharing with viewers, commenters and editors (5b) (#178, draft, `docs/sharing`)
 - ⬜ Slice 6: templates and clauses, built as the one template library M6 uses too ([phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
