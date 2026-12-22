@@ -1,5 +1,5 @@
 import { scrollWithin } from "@/lib/scroll-within";
-import { searchText, type FindOptions } from "@spector/core/docs";
+import { FIND_BUDGET_MS, searchText, type FindOptions } from "@spector/core/docs";
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
@@ -63,11 +63,14 @@ const IDLE: FindState = {
   decorations: DecorationSet.empty,
 };
 
-/** The query's matches in the document, as positions, and whether the search was cut short. */
-function search(doc: ProseMirrorNode, query: string, options: FindOptions) {
+/**
+ * The query's matches in the document, as positions, and whether the search was cut short: after `budgetMs`, what
+ * it found by then (the find box says so with a "+").
+ */
+function search(doc: ProseMirrorNode, query: string, options: FindOptions, budgetMs: number) {
   if (!query) return { matches: [], invalid: false, cut: false };
   const index = textIndex(doc);
-  const found = searchText(index.text, query, options);
+  const found = searchText(index.text, query, options, undefined, budgetMs);
   if ("error" in found) return { matches: [], invalid: true, cut: false };
   const matches: { from: number; to: number }[] = [];
   for (const { from, to } of found.matches) {
@@ -98,11 +101,11 @@ function withDecorations(doc: ProseMirrorNode, state: Omit<FindState, "decoratio
   return { ...state, decorations };
 }
 
-function apply(tr: Transaction, prev: FindState, state: EditorState): FindState {
+function apply(tr: Transaction, prev: FindState, state: EditorState, budgetMs: number): FindState {
   const action = tr.getMeta(findKey) as FindAction | undefined;
   if (action && "search" in action) {
     const { query, options } = action.search;
-    const found = search(state.doc, query, options);
+    const found = search(state.doc, query, options, budgetMs);
     // The same search again (the find box handing over to Find and replace) stays on its match.
     const same =
       prev.active &&
@@ -122,7 +125,7 @@ function apply(tr: Transaction, prev: FindState, state: EditorState): FindState 
   if (action && "end" in action) return { ...IDLE, query: prev.options.regex ? "" : prev.query };
   if (!prev.active) return prev;
   if (tr.docChanged) {
-    const found = search(state.doc, prev.query, prev.options);
+    const found = search(state.doc, prev.query, prev.options, budgetMs);
     const was = prev.matches[prev.current];
     const anchor =
       action && "after" in action
@@ -229,16 +232,29 @@ export function revealCurrentMatch(editor: Editor): void {
   scrollWithin(match, { block: "center" });
 }
 
-export const FindHighlight = Extension.create({
+export interface FindHighlightOptions {
+  /**
+   * How long a live search may take, in milliseconds (FIND_BUDGET_MS, so typing stays quick on a long document).
+   * Tests give it far longer, so a slow moment on a busy machine doesn't cut their search short.
+   */
+  budgetMs: number;
+}
+
+export const FindHighlight = Extension.create<FindHighlightOptions>({
   name: "findHighlight",
 
+  addOptions() {
+    return { budgetMs: FIND_BUDGET_MS };
+  },
+
   addProseMirrorPlugins() {
+    const { budgetMs } = this.options;
     return [
       new Plugin<FindState>({
         key: findKey,
         state: {
           init: () => IDLE,
-          apply: (tr, prev, _old, state) => apply(tr, prev, state),
+          apply: (tr, prev, _old, state) => apply(tr, prev, state, budgetMs),
         },
         props: {
           decorations: (state) => findKey.getState(state)?.decorations,

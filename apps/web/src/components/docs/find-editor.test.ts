@@ -40,7 +40,10 @@ const doc = (...paragraphs: JSONContent[][]): JSONContent => ({
 
 let editor: Editor | null = null;
 function open(content: JSONContent): Editor {
-  editor = new Editor({ extensions: [StarterKit, Chip, FindHighlight], content });
+  editor = new Editor({
+    extensions: [StarterKit, Chip, FindHighlight.configure({ budgetMs: 60_000 })],
+    content,
+  });
   return editor;
 }
 afterEach(() => {
@@ -50,6 +53,25 @@ afterEach(() => {
 
 /** The first paragraph's content, as JSON. */
 const firstParagraph = (e: Editor) => e.getJSON().content?.[0]?.content;
+
+describe("find's time budget", () => {
+  it("cuts a live search short past its budget, keeping what it found, and says so", () => {
+    const content = doc([text("fee")], [text("fee")], [text("fee")]);
+    editor = new Editor({
+      extensions: [StarterKit, Chip, FindHighlight.configure({ budgetMs: -1 })],
+      content,
+    });
+    setFind(editor, "fee", { matchCase: false, regex: false });
+    expect(findStateOf(editor.state)).toMatchObject({ cut: true, matches: [expect.anything()] });
+    editor.destroy();
+    open(content);
+    setFind(editor!, "fee", { matchCase: false, regex: false });
+    expect(findStateOf(editor!.state)).toMatchObject({
+      cut: false,
+      matches: [{}, {}, {}].map(() => expect.anything()),
+    });
+  });
+});
 
 describe("Replace all", () => {
   it("replaces two matches in one paragraph with longer text, each in its first character's formatting, as one undo step", () => {
