@@ -731,6 +731,17 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The database refuses to finish a review with a page pending or failed, but doesn't itself stop pages being added to or removed from a running review; only the server writes them.
 - If the Records tab is switched to another matter while a review is running, the old run's last result can briefly show.
 
+### From D, Slice 7 (portable citations; 2026-12-21)
+
+- No Docs citation mark: a citation pasted into a draft is plain text with its link. The mark needs a `DOC_SCHEMA` bump and waits for the Docs recovery fix.
+- A citation gives the file's page, not the number printed on the page, and no transcript line numbers: neither is captured when a record is read.
+- Only the Defense Report offers the spreadsheet file. Chat copies one citation at a time.
+- Chat builds a citation's link from the address in the browser; the report builds it from `SPECTOR_SITE_URL`. On a preview address the two differ. Where the site address isn't set, the report's text has a relative link and the spreadsheet file isn't offered.
+- A quote that starts with `-`, `+`, `=` or `@` gets a leading apostrophe in the spreadsheet file, which some spreadsheets show. The quote in that cell is then not character for character the page's.
+- The one-line citation joins a word hyphenated across a line break with a space ("treat- ment").
+- Case citations and facts are not in the spreadsheet file; it lists record quotes only.
+- The one-line citation keeps straight quote marks inside the quote as they are, so a quote that itself contains quote marks reads with nested marks.
+
 ### From D, Slice 6 (the exact passage; 2026-12-21)
 
 - The page image shows no highlight: nothing records where on the image a passage is. The columns for it (`image_region`, `printed_page`, `line_from`, `line_to`) exist and nothing fills them.

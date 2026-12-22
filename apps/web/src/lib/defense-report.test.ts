@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CitationView } from "@spector/core";
-import { answerRecordPages, answerWork, buildDefenseReport, defenseReportText, storedAnswer, type DefenseFact, type PagesNow } from "./defense-report";
+import { answerRecordPages, answerWork, buildDefenseReport, defenseReportText, reportCitations, reportCitationsCsv, storedAnswer, type DefenseFact, type PagesNow } from "./defense-report";
 
 const SPAN = { matterId: "m1", fileId: "f1", fileName: "ER notes.pdf", page: 4, start: 10, end: 52, quality: "ok", revision: 1 };
 const citation = (badge: CitationView["badge"]): CitationView => ({ id: "c1", rawText: "Smith v. Jones, 1 F.4th 1", checks: {}, badge });
@@ -295,6 +295,37 @@ describe("AI calls that couldn't be read", () => {
     expect(r.aiUsed).toEqual([]);
     expect(r.notes.join(" ")).toMatch(/couldn't read this answer's AI calls/);
     expect(r.notes.join(" ")).not.toMatch(/No AI calls/);
+  });
+});
+
+describe("citations that leave Spector (D, Slice 7)", () => {
+  const withQuote = (quote: string, span: Record<string, unknown> = SPAN) => {
+    const c = content();
+    const source = c.answer.why[0]!.source as { span: unknown; quote: string };
+    source.span = span;
+    source.quote = quote;
+    return buildDefenseReport(input(c))!;
+  };
+
+  it("the report's text and its spreadsheet file give the same citation, with an app link and no other address", () => {
+    const r = withQuote('He wrote: "rent, late"\nSecond line.', { ...SPAN, revision: 2 });
+    const [c] = reportCitations(r);
+    expect(c).toMatchObject({ record: "ER notes.pdf", page: 4, revision: 2 });
+    expect(c!.link).toMatch(/^https?:\/\/[^/]+\/matters\/m1\/records\/f1\?p=4&s=10-52&r=2#passage$/);
+    expect(defenseReportText(r)).toContain(`Source: ER notes.pdf, p. 4 (text version 2): "He wrote: "rent, late" Second line." ${c!.link}`);
+    const csv = reportCitationsCsv(r)!;
+    expect(csv).toContain('"He wrote: ""rent, late""\nSecond line."');
+    expect(csv.split("\r\n")[0]).toBe('"Record","File page","Quote","Text version","Link"');
+  });
+
+  it("a formula-like quote is guarded in the file, and a report that cites no record has no file", () => {
+    expect(reportCitationsCsv(withQuote("=cmd|' /C calc'!A0 was typed in the note"))).toContain(`"'=cmd|' /C calc'!A0 was typed in the note"`);
+    // Without the app's own address a link would open nothing outside the app: no file is offered.
+    expect(reportCitationsCsv(buildDefenseReport({ ...input(content()), origin: "" })!)).toBeNull();
+    const none = content();
+    none.answer.why = [];
+    none.answer.missing = [];
+    expect(reportCitationsCsv(buildDefenseReport(input(none))!)).toBeNull();
   });
 });
 

@@ -13,7 +13,10 @@ import {
   isGeneralAnswer,
   NOT_A_CITATOR,
   NOT_IN_RECORD_COPY,
-  recordSpanHref,
+  citationsCsv,
+  citationText,
+  portableCitation,
+  type PortableCitation,
   recordSpanLabel,
   type Answer,
   type ChatEvent,
@@ -52,6 +55,8 @@ export interface DefenseSource {
   quote: string | null;
   /** A link that opens the source (a record's page with the passage highlighted), absolute. */
   href: string | null;
+  /** A record quote's citation in the form that leaves Spector (Slice 7); absent for other sources. */
+  citation?: PortableCitation;
 }
 
 export interface DefenseStatement {
@@ -301,8 +306,10 @@ function sourceRow(
   switch (source.kind) {
     case "record":
       if (!source.span) return { ...none, ...UNCHECKED(`${NOT_IN_RECORD_COPY}: the quote wasn't found on the page.`) };
+      // eslint-disable-next-line no-case-declarations
+      const citation = portableCitation(source.span, source.quote, origin);
       return {
-        source: { label: recordSpanLabel(source.span), quote: source.quote, href: `${origin}${recordSpanHref(source.span)}` },
+        source: { label: recordSpanLabel(source.span), quote: source.quote, href: citation.link, citation },
         approval: null,
         ...recordSupport(check?.support, final, readingNow(source.span, pageFor(pages, source.span))),
       };
@@ -456,6 +463,26 @@ function absenceHeld(st: DefenseStatement, scope: RecordScope | null): DefenseSt
   return st.status === "Verified" ? { ...st, status: "Unverified", reason: ABSENCE_UNCHECKED_COPY } : { ...st, reason: `${st.reason} ${ABSENCE_UNCHECKED_COPY}` };
 }
 
+/** The report's record citations, each once, in the order the report gives them. */
+export function reportCitations(r: DefenseReport): PortableCitation[] {
+  const seen = new Set<string>();
+  return r.statements.flatMap((s) => {
+    const c = s.source?.citation;
+    if (!c || seen.has(`${c.link}\n${c.quote}`)) return [];
+    seen.add(`${c.link}\n${c.quote}`);
+    return [c];
+  });
+}
+
+/**
+ * The report's record citations as a spreadsheet file's text; null when it cites no record, or when the app's own
+ * address isn't known here, so a link would open nothing once it left the app.
+ */
+export function reportCitationsCsv(r: DefenseReport): string | null {
+  const all = reportCitations(r);
+  return all.length > 0 && all.every((c) => /^https?:\/\//.test(c.link)) ? citationsCsv(all) : null;
+}
+
 /** The report as plain text, for copying into an email or a memo. */
 export function defenseReportText(r: DefenseReport): string {
   const lines = [DEFENSE_TITLE, `Question: ${r.question}`];
@@ -464,7 +491,9 @@ export function defenseReportText(r: DefenseReport): string {
   lines.push("");
   for (const s of r.statements) {
     lines.push(`${s.section}: ${s.text}`, `  Status: ${s.status}. ${s.reason}`);
-    if (s.source) lines.push(`  Source: ${s.source.label}${s.source.quote ? `: "${s.source.quote}"` : ""}${s.source.href ? ` ${s.source.href}` : ""}`);
+    // A record quote is written by the one citation serializer, the same line "Copy citation" gives in chat.
+    if (s.source?.citation) lines.push(`  Source: ${citationText(s.source.citation)}`);
+    else if (s.source) lines.push(`  Source: ${s.source.label}${s.source.quote ? `: "${s.source.quote}"` : ""}${s.source.href ? ` ${s.source.href}` : ""}`);
     if (s.approval) lines.push(`  ${s.approval}`);
   }
   if (r.nextStep) lines.push("", `Next step: ${r.nextStep}`);

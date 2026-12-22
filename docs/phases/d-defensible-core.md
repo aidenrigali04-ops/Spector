@@ -214,6 +214,22 @@
 
 **Done when:** a citation pasted into a spreadsheet and into a draft reopens the same passage, an excluded colleague sees no identifying detail, and quotes, line breaks and formula-like cells survive.
 
+### Slice 7: built (2026-12-21)
+
+| Task | Where | Test |
+|---|---|---|
+| 1. One serializer for a record citation: the record's name, the file page, the exact quote, the text version and an app link | `packages/core/src/citation.ts` | `citation.test.ts` |
+| 2. Chat's "Copy citation" and the Defense Report's text both write that one line | `chat-answer-card.tsx`, `apps/web/src/lib/defense-report.ts` | `chat-answer-card.test.tsx`, `defense-report.test.ts` |
+| 3. "Download citations" on the Defense Report: a CSV file where quote marks, commas and line breaks read back cell for cell, and a cell that starts like a formula is shown, never run | `citation.ts` (`citationsCsv`, `guardCell`), `components/defense/download-citations.tsx` | `citation.test.ts`, `download-citations.test.tsx`, `defense-report.test.ts` |
+| 4. A citation's link, opened by someone outside the matter's wall, reads as a matter that isn't there: no record name on the page or in its title | the record viewer (unchanged; it checks access on every open) | `e2e/local-records.spec.ts` |
+
+**Calls made:**
+- The link is the only address a citation carries, built from the span alone. A storage address is never written: it would work for whoever held it.
+- The one-line form turns a quote's line breaks into spaces so it stays one line; the spreadsheet file keeps them inside the cell.
+- A corrected page's citation says which text version the quote is from, and the link names it, so the viewer shows the source-changed notice (Slice 3) instead of highlighting the wrong words.
+- The page is the file's page, and the file says so ("File page"). The number printed on the page isn't captured yet.
+- The Docs citation mark is not built: it needs a `DOC_SCHEMA` bump, which refuses saves from older open tabs, and the plan ties it to the Docs recovery fix. A citation pasted into a draft is its text with the link.
+
 ## Slice 8: Acceptance
 
 - Turn the review-focus cases into release tests: the corrected date, the doubtful scan, page 7 of 8, walls, and concurrent edits.
