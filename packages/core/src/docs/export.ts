@@ -1,4 +1,5 @@
 import type { DocJSON } from "./build";
+import { SUGGESTION_MARKS } from "./suggestions";
 
 /*
  * What leaves Docs (Slice 7): a document downloaded as Word or PDF, or printed. Pure, so the server's converters
@@ -9,9 +10,6 @@ import type { DocJSON } from "./build";
  * suggested change of formatting (a modification) is ignored. Marks a converter doesn't know are skipped by it,
  * never a reason to refuse the document.
  */
-
-/** The marks Suggesting mode puts on what it suggests. */
-export const SUGGESTION_MARKS = ["insertion", "deletion", "modification"] as const;
 
 const SUGGESTED = new Set<string>(SUGGESTION_MARKS);
 
