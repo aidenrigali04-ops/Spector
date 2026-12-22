@@ -70,7 +70,7 @@
 
 | Task | Where | Test |
 |---|---|---|
-| 1. Editing a question adds a new version that takes the column; the earlier version keeps its answers, sources and decisions, and is closed | `supabase/migrations/20261224005080_review_question_versions.sql` | `packages/db/test/review-versions.test.ts` |
+| 1. Editing a question adds a new version that takes the column; the earlier version keeps its answers, sources and decisions, and is closed | `supabase/migrations/20261224005180_review_question_versions.sql` | `packages/db/test/review-versions.test.ts` |
 | 2. The grid: "Edit question…", "Version 2" on the column, each document's earlier answer until it is answered again, and "Earlier versions…" with every kept answer | `components/review-tables/review-table-grid.tsx`, `review-tables/actions.ts`, `server/review-tables/queries.ts` | `server/review-tables/review-tables.test.ts`, `e2e/local-review-versions.spec.ts` |
 | 3. Export as CSV and Excel: one row per document, and for each question its answer, review state and source | `lib/review-export.ts`, `app/api/review-tables/[id]/export/route.ts` | `lib/review-export.test.ts`, `review-tables.test.ts`, `local-review-versions.spec.ts` |
 
