@@ -1,14 +1,16 @@
-import { getRecord, listRecordPages, type RecordPage, type RecordRow } from "@spector/db";
+import { getRecord, listPageComparisons, listPageCorrections, listRecordPages, type PageComparison, type PageCorrection, type RecordPage, type RecordRow } from "@spector/db";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
+import { PageReading } from "@/components/records/page-reading";
 import { isFlagged, PAGE_QUALITY, passageSpan, plural, RECORD_STATUS, TEXT_SOURCE } from "@/components/records/record-copy";
 import { Badge, Callout, FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { evidenceStore } from "@/lib/evidence-storage";
 import { firmContext, tryLoad } from "@/lib/firm";
+import { getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Record" };
 
@@ -33,18 +35,29 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   const { db, member } = await firmContext();
   const loaded = await tryLoad(async () => {
     const record = await getRecord(db, member, fileId);
-    return record && record.matterId === id ? { record, pages: await listRecordPages(db, member, fileId) } : null;
+    if (!record || record.matterId !== id) return null;
+    const [pages, comparisons, corrections] = await Promise.all([
+      listRecordPages(db, member, fileId),
+      listPageComparisons(db, member, fileId),
+      listPageCorrections(db, member, fileId),
+    ]);
+    return { record, pages, comparisons, corrections, timeZone: (await getViewer()).firm.timezone };
   });
   if (!loaded.ok) return <RecordLoadError what="matter" />;
   if (!loaded.value) notFound();
-  const { record, pages } = loaded.value;
+  const { record, pages, comparisons, corrections, timeZone } = loaded.value;
 
   const flagged = pages.filter((p) => isFlagged(p.quality));
   // `p` (a cited span's link, `?p=4&s=120-188`) or `page` (older links): the page to open.
   const pick = (k: string) => (typeof query[k] === "string" ? (query[k] as string) : undefined);
   const asked = Number(pick("p") ?? pick("page") ?? NaN);
   const current = pages.find((p) => p.pageNo === asked) ?? flagged[0] ?? pages[0] ?? null;
-  const span = current && current.pageNo === asked ? passageSpan(pick("s"), current.text.length) : null;
+  const linked = current && current.pageNo === asked ? passageSpan(pick("s"), current.text.length) : null;
+  // A link's offsets are in one reading of the page (`r`; an older link has none and means the first). On a page
+  // corrected since, they would highlight the wrong words, so nothing is highlighted and the page says why.
+  const linkReading = Number(pick("r") ?? 1);
+  const span = linked && current && linkReading === current.textRevision ? linked : null;
+  const staleLink = Boolean(current && current.pageNo === asked && pick("s") && !span && linkReading !== current.textRevision);
 
   let imageUrl: string | null = null;
   if (current?.imagePath) {
@@ -56,6 +69,8 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   }
 
   return (
+    // The frame doesn't scroll: this page does, so a tall page image and what is under it can be reached.
+    <div className="scroll-quiet min-h-0 w-full flex-1 overflow-y-auto">
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-6 py-6">
       <title>{`${record.name} · Spector`}</title>
       <nav aria-label="Breadcrumb">
@@ -77,12 +92,24 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
       {current ? (
         <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
           <PageList matterId={id} fileId={fileId} pages={pages} flagged={flagged} current={current.pageNo} />
-          <PageView matterId={id} fileId={fileId} page={current} total={record.pageCount ?? pages.length} imageUrl={imageUrl} span={span} />
+          <PageView
+            matterId={id}
+            fileId={fileId}
+            page={current}
+            total={record.pageCount ?? pages.length}
+            imageUrl={imageUrl}
+            span={span}
+            staleLink={staleLink}
+            comparisons={comparisons.filter((c) => c.pageNo === current.pageNo)}
+            corrections={corrections.filter((c) => c.pageNo === current.pageNo)}
+            timeZone={timeZone}
+          />
         </div>
       ) : record.status === "ready" ? (
         <p className="text-sm text-muted">This record has no pages.</p>
       ) : null}
     </main>
+    </div>
   );
 }
 
@@ -152,6 +179,10 @@ function PageView({
   total,
   imageUrl,
   span,
+  staleLink,
+  comparisons,
+  corrections,
+  timeZone,
 }: {
   matterId: string;
   fileId: string;
@@ -159,6 +190,11 @@ function PageView({
   total: number;
   imageUrl: string | null;
   span: { start: number; end: number } | null;
+  /** The link's passage was in an earlier text of this page. */
+  staleLink: boolean;
+  comparisons: PageComparison[];
+  corrections: PageCorrection[];
+  timeZone: string;
 }) {
   const q = PAGE_QUALITY[page.quality];
   return (
@@ -183,6 +219,11 @@ function PageView({
         </span>
       </div>
       {page.qualityReason ? <p className="text-sm text-ink-2">{page.qualityReason}</p> : null}
+      {staleLink ? (
+        <Callout tone="info" title="This page's text was corrected after this link was made.">
+          The passage isn&apos;t highlighted, because its place was in the earlier text. Find it on the page below.
+        </Callout>
+      ) : null}
       {page.duplicateOfPageNo !== null ? (
         <p className="text-sm text-ink-2">
           Repeats{" "}
@@ -213,9 +254,9 @@ function PageView({
           )}
           <figcaption className="text-xs text-muted">The page as it is in the record.</figcaption>
         </figure>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-3">
           {page.text ? (
-            <pre className="max-h-[70vh] overflow-y-auto rounded-sm border border-line bg-card p-3 font-sans text-sm whitespace-pre-wrap text-ink">
+            <pre data-testid="page-text" className="max-h-[70vh] overflow-y-auto rounded-sm border border-line bg-card p-3 font-sans text-sm whitespace-pre-wrap text-ink">
               {span ? (
                 <>
                   {page.text.slice(0, span.start)}
@@ -233,7 +274,23 @@ function PageView({
               {page.quality === "blank" ? "This page is blank." : "No text was kept for this page. Read it from the image."}
             </p>
           )}
-          <p className="text-xs text-muted">The text Spector uses for this page.</p>
+          <p className="text-xs text-muted">
+            The text Spector uses for this page{page.textRevision > 1 ? `, as corrected (version ${page.textRevision})` : ""}.
+          </p>
+          {page.quality === "ok" || page.quality === "low_confidence" ? (
+            <PageReading
+              // A new reading or another page starts the panel afresh: no draft is carried over.
+              key={`${page.id}:${page.textRevision}`}
+              pageId={page.id}
+              pageNo={page.pageNo}
+              revision={page.textRevision}
+              text={page.text}
+              span={span}
+              comparisons={comparisons}
+              corrections={corrections}
+              timeZone={timeZone}
+            />
+          ) : null}
         </div>
       </div>
     </section>

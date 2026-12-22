@@ -697,3 +697,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - The register's forms spread `Field`'s `ids` onto inputs (`{...ids}` in `components/discovery/matter-discovery.tsx`), so `describedBy` reaches the DOM as an unknown prop (a React warning in the console) and a field's hint, such as "Version 1 stays on the record.", isn't linked by `aria-describedby`. Pass `id`, `aria-describedby={ids.describedBy}` and `invalid` instead. `crm/bulk-bar.tsx` and `crm/segments.tsx` on main do the same.
 - The Response form is named "Response" and so is its field, so a screen reader hears the name twice. The e2e now finds the field by role.
+
+### From D, Slice 3 (doubtful scans; 2026-12-21)
+
+- A page that was never read (unreadable or blank) can't be typed in by hand yet: corrections are only for pages that have text.
+- A page a member marked "It differs" still shows its first badge in the page list, and doesn't count in the record's "pages to check".
+- An answer still on screen from its own stream doesn't notice a page corrected after it; it does after a reload, and the Defense Report always does.
+- A chat whose answers quote more than 200 different record pages looks up only the first 200; the rest keep what their spans say.
+- The record viewer's page had no scrolling of its own, so the bottom of a tall page couldn't be reached. Fixed here; other pages under `matters/[id]/records` weren't audited.
+- Comparing needs the page image and the text side by side; on a phone they stack, so the image is above the text.
+

@@ -589,6 +589,8 @@ export interface PageCorrection {
   pageNo: number;
   /** The reading that was replaced. */
   revision: number;
+  /** The text that reading had, kept as it was. */
+  text: string;
   reason: string;
   byName: string;
   at: string;
@@ -599,7 +601,7 @@ export async function listPageCorrections(db: SpectorDb, m: Actor, fileId: strin
   if (!isUuid(fileId)) return [];
   const r = await db.asMember(m.userId, (q) =>
     q.query<Omit<PageCorrection, "at"> & { at: Date | string }>(
-      `select p.page_no as "pageNo", t.revision, t.replaced_reason as reason, coalesce(pr.display_name, '') as "byName", t.replaced_at as at
+      `select p.page_no as "pageNo", t.revision, t.text, t.replaced_reason as reason, coalesce(pr.display_name, '') as "byName", t.replaced_at as at
        from public.evidence_page_texts t
        join public.evidence_pages p on p.id = t.page_id
        left join public.profiles pr on pr.id = t.replaced_by

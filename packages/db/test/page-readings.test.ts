@@ -118,7 +118,7 @@ describe("correcting a page's text", () => {
     const after = await page(er, 2);
     expect(after).toMatchObject({ id: p.id, text: FIXED, textRevision: 2, quality: "low_confidence" });
     expect(await listPageCorrections(db, danaM, er)).toEqual([
-      expect.objectContaining({ pageNo: 2, revision: 1, reason: "The date read 1O for 10" }),
+      expect.objectContaining({ pageNo: 2, revision: 1, text: SCAN, reason: "The date read 1O for 10" }),
     ]);
     const kept = await pg.query<{ text: string }>("select text from public.evidence_page_texts where page_id = $1 and revision = 1", [p.id]);
     expect(kept.rows[0]!.text).toBe(SCAN);

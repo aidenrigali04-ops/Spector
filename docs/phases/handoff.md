@@ -46,7 +46,7 @@ Last brought up to date late on Dec 21, when the newest migration on `main` was 
 - ✅ Chat, cite-check, recall, client context, records and evidence spans, and the composer's tabs (PRs #1 to #111)
 - ✅ D1: a chat keeps the client or matter it was started from (#117). Its gaps are in OPEN-ITEMS under "Client chats (D1)": a client chat isn't shared, filed, recalled or offered in the @ picker yet, and reads no client context yet.
 - ✅ D2: an approval goes stale when its fact changes (#116)
-- ⬜ D3: low-confidence scans can't reach Verified
+- 🔄 D3: low-confidence scans can't reach Verified (`chat/d3-doubtful-scans`)
 - ⬜ D4: fact history
 - 🌿 D5: every page accounted for. The branch is `review/d5-every-page`: a migration, the repository and a db test, unfinished.
 - ⬜ D6: open the exact passage
