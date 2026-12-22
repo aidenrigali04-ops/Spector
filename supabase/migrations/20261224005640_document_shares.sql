@@ -124,18 +124,24 @@ revoke all on function private.document_require_role(uuid, uuid, text) from publ
 grant execute on function private.document_require_role(uuid, uuid, text) to authenticated, service_role;
 
 -- ───────────────────────────── the checks ─────────────────────────────
--- A document's text, title, page setup, trash and general access: editors. Where it's filed isn't here: merging
--- two clients moves every document of one to the other, whoever's they are (document_move checks it instead).
+-- Every column a member writes is an editor's: the text and its revision, the title, the page setup, where it's
+-- filed, its template, the trash and general access. One move is anyone's: merging two clients moves every
+-- document of one to the other, whoever's they are (merge_records, behind private.merging).
 create or replace function private.document_writes_need_editor()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- Only merge_records can make private.merging true (it writes the row it reads, in this transaction).
+  if new.client_id is distinct from old.client_id and private.merging('client', old.client_id, new.client_id) then
+    return new;
+  end if;
   perform private.document_require_role((select auth.uid()), new.id, 'editor');
   return new;
 end;
 $$;
 revoke all on function private.document_writes_need_editor() from public, anon, authenticated;
 create trigger documents_need_editor
-  before update of title, content, body_text, page_setup, deleted_at, general_role on public.documents
+  before update of title, content, body_text, revision, save_id, page_setup, client_id, matter_id, template_id,
+    deleted_at, general_role on public.documents
   for each row execute function private.document_writes_need_editor();
 
 -- The lease, and asking for it: editors. Checked for the person who'd hold it, so a hand-over to someone who is
@@ -163,7 +169,7 @@ create trigger document_edit_requests_need_editor before insert on public.docume
   for each row execute function private.document_ask_needs_editor();
 
 -- Commenting, replying, editing one's comment, resolving and reacting: commenters and editors. Deleting one's
--- own comment stays anyone's; moving a thread with the text (its anchor) is the editor's save.
+-- own comment stays anyone's. Moving a thread with the text (its anchor) is the editor's, after their save.
 create or replace function private.document_comment_needs_commenter()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -175,6 +181,29 @@ revoke all on function private.document_comment_needs_commenter() from public, a
 create trigger document_comments_need_commenter
   before insert or update of body, resolved_at on public.document_comments
   for each row execute function private.document_comment_needs_commenter();
+
+create or replace function private.document_anchor_needs_editor()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.document_require_role((select auth.uid()), new.document_id, 'editor');
+  return new;
+end;
+$$;
+revoke all on function private.document_anchor_needs_editor() from public, anon, authenticated;
+create trigger document_comments_anchor_needs_editor before update of anchor on public.document_comments
+  for each row execute function private.document_anchor_needs_editor();
+
+-- A picture in the text: editors. Make a copy copies the pictures into the copy, which is its maker's own.
+create or replace function private.document_image_needs_editor()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform private.document_require_role((select auth.uid()), new.document_id, 'editor');
+  return new;
+end;
+$$;
+revoke all on function private.document_image_needs_editor() from public, anon, authenticated;
+create trigger document_images_need_editor before insert on public.document_images
+  for each row execute function private.document_image_needs_editor();
 
 create or replace function private.document_reaction_needs_commenter()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -206,6 +235,8 @@ $$;
 create or replace function private.document_drop_non_editors(doc uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
+  -- Only for a document the caller can open: to anyone else, every role reads as none.
+  perform private.doc_lockable(doc);
   delete from public.document_locks l
   where l.document_id = doc and private.document_role_of(l.holder_id, doc) is distinct from 'editor';
   update public.document_edit_requests r set answered_at = now()

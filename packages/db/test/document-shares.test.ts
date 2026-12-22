@@ -222,6 +222,70 @@ describe("who may do what", () => {
   });
 });
 
+describe("every way in", () => {
+  it("a viewer can't write a document's columns directly, move a thread's anchor, or add a picture", async () => {
+    await scene(async (s) => {
+      await s.as(dana);
+      const thread = (
+        await s.one<{ id: string }>(
+          "select public.document_comment_add($1, $2::jsonb, 'Check this.') id",
+          [open, ANCHOR],
+        )
+      ).id;
+      expect(await s.share(open, sam, "viewer")).toBe("ok");
+      await s.as(sam);
+      for (const set of [
+        "matter_id = null",
+        "revision = revision + 5",
+        "template_id = null",
+        "client_id = client_id",
+      ])
+        expect(
+          await s.outcome(`update public.documents set ${set} where id = $1`, [open]),
+          set,
+        ).toBe("P0001 read_only");
+      const moved = JSON.stringify([
+        { id: thread, anchor: { quote: "forged", prefix: "", suffix: "", from: 1, to: 7 } },
+      ]);
+      expect(
+        await s.outcome("select public.document_comments_reanchor($1, $2::jsonb)", [open, moved]),
+      ).toBe("P0001 read_only");
+      expect(
+        await s.outcome(
+          "select * from public.document_image_add($1, 'image/png', 10, repeat('a', 64), 10, 10)",
+          [open],
+        ),
+      ).toBe("P0001 read_only");
+    });
+  });
+
+  it("merging two clients still moves a document whoever may only view it", async () => {
+    const twin = "d1000000-0000-4000-8000-00000000c5e1";
+    await pg.query(
+      "insert into public.clients (id, workspace_id, name, kind, created_by) values ($1, $2, 'Bellhaven Marine Supply, Inc.', 'organization', $3)",
+      [twin, firm, dana],
+    );
+    const doc = (
+      await pg.query<{ id: string }>(
+        "insert into public.documents (workspace_id, client_id, title, owner_id, created_by, general_role) values ($1, $2, 'Shares: on the twin', $3, $3, 'viewer') returning id",
+        [firm, twin, sam],
+      )
+    ).rows[0]!.id;
+    await scene(async (s) => {
+      await s.as(dana);
+      expect(await s.role(dana, doc)).toBe("viewer");
+      const merged = await s.one<{ a: { merged: boolean } }>(
+        "select public.merge_records('client', $1, $2, '{}') a",
+        [SEED.clients.bellhaven, twin],
+      );
+      expect(merged.a).toMatchObject({ merged: true });
+      expect(await s.one("select client_id from public.documents where id = $1", [doc])).toEqual({
+        client_id: SEED.clients.bellhaven,
+      });
+    });
+  });
+});
+
 describe("changing who has access", () => {
   it("only editors share; the owner's role isn't anyone's to change; nobody is shared past a wall", async () => {
     await scene(async (s) => {

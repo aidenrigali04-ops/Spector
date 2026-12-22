@@ -123,7 +123,6 @@ export function ShareDialog({
                     }
                     label="Add people"
                     placeholder="Add people"
-                    disabled={busy}
                   />
                 </div>
                 <div className="w-36 shrink-0">

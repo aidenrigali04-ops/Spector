@@ -1072,7 +1072,9 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           ui={ui}
           active={!fullScreen}
           onReturn={focusText}
-          end={<ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} />}
+          end={
+            <ModeMenu mode={mode} onMode={changeMode} onReturn={focusText} viewOnly={!canEdit} />
+          }
         />
         <DocToolbar
           editor={liveEditor}
@@ -1252,10 +1254,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           title={title}
           filing={filing}
           viewerId={viewer.id}
-          onClose={() => {
-            setSharing(false);
-            focusText();
-          }}
+          onClose={() => setSharing(false)}
           onRole={setRole}
           notify={(message, tone) => notify(message, tone ? { tone } : undefined)}
         />

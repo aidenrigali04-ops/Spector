@@ -758,7 +758,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Nobody is told when a document is shared with them (Google Docs sends a notification and an email, with a message), and a viewer has no Request edit access.
 - Sharing changes aren't in the audit log, and a document's owner can't be changed.
 - Share is only the title bar's button: File > Share and a shortcut aren't there yet.
-- Someone made a viewer while their editor is open finds out at their next save or lease check, not at once: with nothing typed, their editor looks editable until then.
+- Someone made a viewer while their editor is open finds out at their next save, not at once: the lease hook takes the lease route's 403 `read_only` as no answer (`use-doc-lock.ts`), so their editor looks editable until a save is refused, and what they typed in between isn't saved. It should hand `read_only` up to the editor's role.
+- File > Rename, Move, Move to trash and Page setup, and the Docs home's row actions, are still offered to viewers and commenters. The database refuses them, and the server actions report it as "failed" (`app/(paper)/(app)/docs/actions.ts`), so the person sees "Couldn't…".
+- A request to edit made at the moment its asker is made a viewer can outlive `document_drop_non_editors`; Hand over then fails with `read_only` instead of closing it. An editor who sets `general_role` straight through the API skips `document_drop_non_editors`, so a demoted holder's lease lingers until it lapses (60 seconds).
+- Shares of people who later lose access to the matter stay listed with their role.
 
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 
