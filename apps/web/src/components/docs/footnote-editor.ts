@@ -10,6 +10,7 @@ import { FROM_NOTE, footnoteAt, isFootnote, markSteps } from "./extensions/footn
 import { NOTE_INDENT_PX, NOTE_TEXT } from "./extensions/note-lines";
 import { noteExtensions } from "./extensions/note-schema";
 import { detectPlatform } from "./platform";
+import { isSuggesting } from "./extensions/suggestions";
 
 /*
  * A footnote edited in place (Task 17): one editor of its own over the note where it's drawn (footnotes.tsx), at
@@ -129,7 +130,8 @@ export class NoteDesk {
     const note = footnoteAt(main.state, pos);
     const node = main.state.doc.nodeAt(pos);
     if (!node || !isFootnote(node)) return false;
-    if (!main.isEditable) {
+    // Suggesting: a note shows rather than opens (suggestions in notes are for a later slice).
+    if (!main.isEditable || isSuggesting(main.state)) {
       this.show(main, note?.number ?? 1);
       return true;
     }

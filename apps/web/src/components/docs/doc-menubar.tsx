@@ -57,9 +57,11 @@ export interface DocMenubarProps {
   active: boolean;
   /** A menu closed and nothing else took the keyboard: back to the text. */
   onReturn: () => void;
+  /** What ends the row, on its right (the mode switch). */
+  end?: React.ReactNode;
 }
 
-export function DocMenubar({ editor, ui, active, onReturn }: DocMenubarProps) {
+export function DocMenubar({ editor, ui, active, onReturn, end }: DocMenubarProps) {
   const platform = usePlatform();
   // The open menu ("" for none), and whether the menus are being worked from the keyboard.
   const [value, setValue] = useState("");
@@ -180,6 +182,7 @@ export function DocMenubar({ editor, ui, active, onReturn }: DocMenubarProps) {
           </Menubar.Menu>
         ))}
       </Menubar.Root>
+      {end ? <div className="ml-auto flex items-center">{end}</div> : null}
     </div>
   );
 }

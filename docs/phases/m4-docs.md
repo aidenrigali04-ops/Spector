@@ -631,11 +631,15 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
   - An @mention in a comment notifies the person.
   - "Assign to" makes a task, on the document's matter or client, for the one assigned. M1's tasks trigger notifies them.
   - A mention's notice needs a new kind in M1's `notifications`. It waits on the M1 owner's agreement.
-- **Task 22: Suggesting and Viewing (4c).**
-  - The mode menu: Editing, Suggesting and Viewing.
-  - In Suggesting, insertions and deletions become suggestion marks with their author.
-  - Each suggestion gets a card beside its text, and can be accepted or rejected one at a time or all at once.
-  - Viewing reads the document as it would be with every suggestion accepted, with no comments.
+- **Task 22: Suggesting and Viewing (4c). Built (2026-12-21).**
+  - The mode menu is on the toolbar's right, and in View > Mode: Editing (⌘⌥⇧Z), Suggesting (⌘⌥⇧X) and Viewing (⌘⌥⇧C), as in Google Docs.
+  - In Suggesting, typing, deleting, pasting and formatting become suggestion marks (`insertion`, `deletion`, `modification`) signed by their author. The engine is `@handlewithcare/prosemirror-suggest-changes` (MIT): our own plugin runs it under its key, without its decorations, which walk the whole document on every change.
+  - A change Spector makes itself (a whole-document swap, an image's id) is never a suggestion.
+  - Accept and Reject are our own, after the library's: they settle one suggestion by its id and author, so someone's edit beside another person's suggestion is a suggestion of its own, and a paragraph setting is settled on its own.
+  - Each suggestion has a card in the comment margin, in its author's color, saying what it does ("Replace: “roof” with “roof and gutters”"), with Accept and Reject for whoever is editing. The comment list shows suggestions with the threads, in order through the document.
+  - Tools > Review suggested edits counts them, steps through them and accepts or rejects them all.
+  - Viewing reads the document as it would be with every suggestion accepted, with no comments and nothing editable.
+  - `DOC_SCHEMA` is 5: an older build that opens a document with suggestions is told to reload, not shown it without them.
 - **Task 23: The phone layout (4d).** Read, comment, and accept or reject. Editing is limited to text.
 
 **5. Versions and sharing.** Table `document_versions`: a snapshot kept for every editing session (grouped as Google Docs does), named versions, compare any two (a diff in `@spector/core/docs`, `diff.ts`), restore one as a new version. Share: the matter team by default; colleagues added as viewers, commenters or editors (table `document_shares`), enforced in the editor and in RLS for writes.

@@ -531,6 +531,9 @@ test.describe("the toolbar, as Dana Okafor", () => {
     await expect(page.getByRole("button", { name: /^Open comment history/ })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("menubar").getByRole("menuitem", { name: "File" })).toBeFocused();
+    // The mode switch ends the menus' row.
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Mode: Editing" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(tool(page, "Undo")).toBeFocused();
     await page.keyboard.press("Tab");

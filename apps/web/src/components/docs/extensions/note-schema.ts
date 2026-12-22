@@ -4,6 +4,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { BrowsersUndo } from "./header-schema";
 import { PastePlain } from "./paste-plain";
 import { DocShortcuts } from "./shortcuts";
+import { SuggestionMarks } from "./suggestions";
 
 /*
  * What a footnote holds (Task 17), as its own editor's schema (footnote-editor.ts): one paragraph of text and line
@@ -45,6 +46,8 @@ const NOTE_EXTENSIONS: Extensions = [
   }),
   NoteDocument,
   NoteLines,
+  // A note's text may hold suggestions: kept as they are while it's edited.
+  ...SuggestionMarks,
 ];
 
 export interface NoteExtensionsOptions {

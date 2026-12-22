@@ -28,6 +28,7 @@ import {
 import { AddMarkStep, AttrStep, RemoveMarkStep, type Step } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import StarterKit, { type StarterKitOptions } from "@tiptap/starter-kit";
+import { holdsSuggestions } from "./suggestions";
 
 /*
  * Footnotes (Task 17), in the text: `footnote`, an inline atom whose content is the note's own text, drawn where
@@ -785,11 +786,15 @@ const codeOutsideNotes = (code: AnyExtension): AnyExtension =>
     },
   });
 
+/** StarterKit's nodes that hold paragraphs: a whole paragraph or item in them can be suggested in or out. */
+const HOLDERS = new Set(["doc", "blockquote", "bulletList", "listItem"]);
+
 /** Tiptap's StarterKit, for text that has notes in it. */
 export const bodyKit = (options: Partial<StarterKitOptions>) =>
   StarterKit.configure(options).extend({
     addExtensions() {
       return (this.parent?.() ?? []).map((extension) => {
+        if (HOLDERS.has(extension.name)) return extension.extend(holdsSuggestions);
         if (extension.name === "link") return linksOutsideNotes(extension);
         return extension.name === "codeBlock" ? codeOutsideNotes(extension) : extension;
       });
