@@ -15,7 +15,7 @@ export const MIN_QUOTE_WORDS = 4;
  * document told it to write). A source becomes `{ kind: "none" }` ("Not from the record") and counts in
  * `outside` when it is:
  * - a document quote shorter than MIN_QUOTE_WORDS words, or in no context document (whitespace ignored);
- * - a fact id or run ref that is not in the context;
+ * - a fact id or run ref that is not in the context (a fact that is kept gets the version read, from the context);
  * - the help source on anything but a question about Spector (`opts.intent` other than "app_question");
  * - a case with no citation;
  * - a record quote shorter than MIN_QUOTE_WORDS words, or not in the ledger passage of the record excerpt it names.
@@ -32,7 +32,7 @@ export function enforceGrounding(
 ): { answer: Answer; outside: number; unchecked: number } {
   // A document whose text isn't here (a stored one after a reload) can't hold a quote: none is kept against it.
   const documents = ctx.documents.flatMap((d) => (d.text === null ? [] : [squash(d.text)]));
-  const factIds = new Set(ctx.facts.map((f) => f.id));
+  const facts = new Map(ctx.facts.map((f) => [f.id, f]));
   const runRefs = new Set(ctx.checks.map((c) => c.runRef));
   const textless = ctx.documents.some((d) => d.text === null);
   let outside = 0;
@@ -51,6 +51,12 @@ export function enforceGrounding(
 
   /** The source as kept (a record quote with its span set), or null when it isn't grounded. */
   const held = (s: SourceRef): SourceRef | null => {
+    if (s.kind === "fact") {
+      // The version the answer read comes from the context, never from the model.
+      const fact = facts.get(s.factId);
+      if (!fact) return null;
+      return { kind: "fact", factId: s.factId, ...(fact.versionId ? { versionId: fact.versionId } : {}) };
+    }
     if (s.kind !== "record") return grounded(s) ? s : null;
     const r = records.get(s.recordRef);
     if (!r || wordsIn(s.quote) < MIN_QUOTE_WORDS) return null;
@@ -74,7 +80,7 @@ export function enforceGrounding(
         return words >= MIN_QUOTE_WORDS && documents.some((d) => d.includes(quote));
       }
       case "fact":
-        return factIds.has(s.factId);
+        return facts.has(s.factId);
       case "check":
         return runRefs.has(s.runRef);
       case "case":

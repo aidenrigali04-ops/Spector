@@ -50,7 +50,8 @@ export const SourceRef = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("document"), quote: z.string() }),
   /** A quote from a page of the matter's records (`recordRef` names the excerpt the answer was given); `span` is set in code once the quote is found on that page. */
   z.object({ kind: z.literal("record"), recordRef: z.string(), quote: z.string(), span: RecordSpan.nullable() }),
-  z.object({ kind: z.literal("fact"), factId: z.string() }),
+  /** `versionId` is the version of the fact the answer read, set in code (D, Slice 4); absent on an older answer. */
+  z.object({ kind: z.literal("fact"), factId: z.string(), versionId: z.string().optional() }),
   z.object({ kind: z.literal("check"), runRef: z.string() }),
   z.object({ kind: z.literal("case"), citation: z.string(), quote: z.string().nullable() }),
   z.object({ kind: z.literal("help") }),

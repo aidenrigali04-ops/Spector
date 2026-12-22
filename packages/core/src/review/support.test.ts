@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CheckResult } from "../checks";
-import { decideEvidence, decideSupport, FACT_READ_GRACE_MS, factVersion, readingNow, spanReading, SUPPORT_REASONS, supportReasons, type RecordReading } from "./support";
+import { decideEvidence, decideSupport, FACT_READ_GRACE_MS, factStanding, factVersion, readingNow, spanReading, SUPPORT_REASONS, supportReasons, type RecordReading } from "./support";
 
 const ASKED = "2026-03-12T15:00:00.000Z";
 const before = (ms: number) => new Date(Date.parse(ASKED) - ms).toISOString();
@@ -47,6 +47,24 @@ describe("factVersion", () => {
   });
 });
 
+describe("factStanding (D, Slice 4)", () => {
+  const now = { versionId: "v2", retired: false, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-06-01T00:00:00.000Z", versionIds: ["v1", "v2"] };
+  it("a statement that names its version stands only on the fact's newest", () => {
+    expect(factStanding({ versionId: "v2" }, now, null)).toBe("current");
+    expect(factStanding({ versionId: "v1" }, now, "2026-12-01T00:00:00.000Z")).toBe("changed");
+    expect(factStanding({ versionId: "v9" }, now, "2026-12-01T00:00:00.000Z")).toBe("unproven");
+  });
+  it("a retired fact is said as retired, and a fact that isn't there as missing", () => {
+    expect(factStanding({ versionId: "v2" }, { ...now, retired: true }, null)).toBe("retired");
+    expect(factStanding({ versionId: "v2" }, null, null)).toBe("missing");
+  });
+  it("a statement from before versions were kept falls back to the time rule", () => {
+    expect(factStanding({}, now, "2026-12-01T00:00:00.000Z")).toBe("current");
+    expect(factStanding({}, now, "2026-05-01T00:00:00.000Z")).toBe("changed");
+    expect(factStanding({}, now, null)).toBe("unproven");
+  });
+});
+
 describe("decideEvidence", () => {
   const support = (outcome: "pass" | "fail" | "warn" | "uncertain" | "not_applicable" | "out_of_coverage") => ({
     kind: "proposition_support" as const,
@@ -76,11 +94,15 @@ describe("decideEvidence", () => {
   });
 
   it("never lets a changed, unproven, deleted or unread fact verify", () => {
-    expect(decideEvidence({ kind: "fact", version: "current" }).status).toBe("verified");
-    expect(decideEvidence({ kind: "fact", version: "changed" })).toMatchObject({ status: "needs_review", reasons: ["source_changed"] });
-    expect(decideEvidence({ kind: "fact", version: "unproven" })).toMatchObject({ status: "needs_review", reasons: ["version_unproven"] });
-    expect(decideEvidence({ kind: "fact", version: "missing" })).toMatchObject({ status: "unverified", reasons: ["source_missing"] });
-    expect(decideEvidence({ kind: "fact", version: "unread" })).toMatchObject({ status: "unverified", reasons: ["source_unread"] });
+    expect(decideEvidence({ kind: "fact", version: "current", label: "verified" }).status).toBe("verified");
+    expect(decideEvidence({ kind: "fact", version: "current", label: "client_reported" })).toMatchObject({ status: "unverified", reasons: ["fact_client_reported"] });
+    expect(decideEvidence({ kind: "fact", version: "current", label: "attorney_interpretation" })).toMatchObject({ status: "unverified", reasons: ["fact_interpretation"] });
+    expect(decideEvidence({ kind: "fact", version: "current", label: "unresolved" })).toMatchObject({ status: "needs_review", reasons: ["fact_unresolved"] });
+    expect(decideEvidence({ kind: "fact", version: "retired", label: "verified" })).toMatchObject({ status: "needs_review", reasons: ["fact_retired"] });
+    expect(decideEvidence({ kind: "fact", version: "changed", label: "verified" })).toMatchObject({ status: "needs_review", reasons: ["source_changed"] });
+    expect(decideEvidence({ kind: "fact", version: "unproven", label: "verified" })).toMatchObject({ status: "needs_review", reasons: ["version_unproven"] });
+    expect(decideEvidence({ kind: "fact", version: "missing", label: "verified" })).toMatchObject({ status: "unverified", reasons: ["source_missing"] });
+    expect(decideEvidence({ kind: "fact", version: "unread", label: "verified" })).toMatchObject({ status: "unverified", reasons: ["source_unread"] });
   });
 
   it("never mentions a model provider (browser-safe)", () => {

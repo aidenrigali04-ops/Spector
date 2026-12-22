@@ -32,6 +32,12 @@ describe("enforceGrounding", () => {
     expect(out.why.map((w) => w.point)).toEqual(["p0", "p1", "p2"]);
   });
 
+  it("a fact reference keeps the version the answer read, from the context and never from the model", () => {
+    const pinned = { ...ctx, facts: ctx.facts.map((f) => ({ ...f, versionId: "v-7" })) };
+    const { answer: out } = enforceGrounding(answer([{ kind: "fact", factId: "f1", versionId: "v-made-up" } as SourceRef]), pinned);
+    expect(out.why[0]!.source).toEqual({ kind: "fact", factId: "f1", versionId: "v-7" });
+  });
+
   it("keeps a quote that is in the document, whatever its spacing, and known facts and checks", () => {
     const sources: SourceRef[] = [
       { kind: "document", quote: "The term ends on 31 March 2027." },

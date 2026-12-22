@@ -39,6 +39,10 @@ export const SUPPORT_REASONS = {
   reading_disputed: "needs_review",
   /** The case was found and a check needs a lawyer's look. */
   case_flagged: "needs_review",
+  /** Nobody has decided what kind of statement the fact is. */
+  fact_unresolved: "needs_review",
+  /** The fact was retired from the fact sheet after the statement was written from it. */
+  fact_retired: "needs_review",
 
   no_source: "unverified",
   /** A record quote code couldn't find on its page. */
@@ -51,11 +55,15 @@ export const SUPPORT_REASONS = {
   check_unavailable: "unverified",
   check_unfinished: "unverified",
   check_pending: "unverified",
+  /** What the client said: nobody has checked it against a source. */
+  fact_client_reported: "unverified",
+  /** A lawyer's reading, not a sourced fact. */
+  fact_interpretation: "unverified",
 
   quote_matches: "verified",
   support_passed: "verified",
   case_verified: "verified",
-  /** A fact unchanged since before the statement was written from it. */
+  /** A fact a lawyer marked verified, unchanged since before the statement was written from it. */
   fact_current: "verified",
 } as const satisfies Record<string, SupportStatus>;
 
@@ -88,7 +96,43 @@ export function decideSupport(reasons: readonly SupportReason[]): SupportDecisio
  * `changed`: changed since; `unproven`: nothing shows which version it read (no time for the statement, or a fact
  * newer than it); `missing`: deleted; `unread`: the fact sheet couldn't be read.
  */
-export type FactVersion = "current" | "changed" | "unproven" | "missing" | "unread";
+export type FactVersion = "current" | "changed" | "retired" | "unproven" | "missing" | "unread";
+
+/** What kind of statement a fact is (D, Slice 4). Only `verified` is a lawyer's decision that a source backs it. */
+export const FACT_LABELS = ["verified", "client_reported", "attorney_interpretation", "unresolved"] as const;
+export type FactLabel = (typeof FACT_LABELS)[number];
+export const FACT_LABEL_WORDS: Record<FactLabel, string> = {
+  verified: "Verified fact",
+  client_reported: "Client-reported",
+  attorney_interpretation: "Attorney interpretation",
+  unresolved: "Unresolved",
+};
+
+/** A fact as it stands now, for `factStanding`. `versionIds`: every version it has had. */
+export interface FactNow {
+  versionId: string;
+  retired: boolean;
+  createdAt: string;
+  updatedAt: string | null;
+  versionIds: readonly string[];
+}
+
+/**
+ * Which version of a fact a statement stands on. A statement that names its version is `current` only while that
+ * is still the fact's newest; an older one is `changed` (or `retired`), and a version the fact never had proves
+ * nothing. A statement from before versions were kept falls back to the time rule (`factVersion`).
+ */
+export function factStanding(
+  ref: { versionId?: string | undefined },
+  fact: FactNow | null | undefined,
+  askedAt: string | null,
+): Exclude<FactVersion, "unread"> {
+  if (!fact) return "missing";
+  if (fact.retired) return "retired";
+  if (ref.versionId === undefined) return factVersion(fact, askedAt);
+  if (ref.versionId === fact.versionId) return "current";
+  return fact.versionIds.includes(ref.versionId) ? "changed" : "unproven";
+}
 
 /**
  * How long before its question is saved an answer may have read the fact sheet: a fact changed in that time may
@@ -203,7 +247,8 @@ export type SupportEvidence =
   | { kind: "quote"; result: QuoteResult | null | undefined; final: boolean }
   /** A case: its checked status word, null when it couldn't be checked, undefined while no check has arrived. */
   | { kind: "case"; word: StatusWord | null | undefined; final: boolean }
-  | { kind: "fact"; version: FactVersion }
+  /** A fact: `label` is what kind of statement it is, which decides the status once the version is the one read. */
+  | { kind: "fact"; version: FactVersion; label: FactLabel }
   /** Not from the record, a filed check, or Spector's help: nothing to verify it against here. */
   | { kind: "none" };
 
@@ -231,9 +276,17 @@ const CASE_WORD: Record<StatusWord, SupportReason> = {
   Unchecked: "check_unavailable",
 };
 
+const FACT_LABEL: Record<FactLabel, SupportReason> = {
+  verified: "fact_current",
+  client_reported: "fact_client_reported",
+  attorney_interpretation: "fact_interpretation",
+  unresolved: "fact_unresolved",
+};
+
 const FACT: Record<FactVersion, SupportReason> = {
   current: "fact_current",
   changed: "source_changed",
+  retired: "fact_retired",
   unproven: "version_unproven",
   missing: "source_missing",
   unread: "source_unread",
@@ -252,7 +305,7 @@ export function supportReasons(e: SupportEvidence): SupportReason[] {
       if (e.word === undefined) return [e.final ? "check_unfinished" : "check_pending"];
       return [e.word === null ? "check_unavailable" : CASE_WORD[e.word]];
     case "fact":
-      return [FACT[e.version]];
+      return [e.version === "current" ? FACT_LABEL[e.label] : FACT[e.version]];
     case "none":
       return ["no_source"];
   }
