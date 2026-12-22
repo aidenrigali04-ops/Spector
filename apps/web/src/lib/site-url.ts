@@ -1,0 +1,39 @@
+/**
+ * The public site's address, and whether search engines may index it (S1, owner 2026-12-21).
+ *
+ * Every public URL (canonical links, the sitemap, share images) is built from SPECTOR_SITE_URL, so moving to the real
+ * domain is one setting. Until that setting names a real domain, search engines are kept out: no domain has been
+ * bought yet, and ranking built on a temporary vercel.app address would be lost in the move.
+ */
+type Env = Record<string, string | undefined>;
+
+const TEMPORARY_HOSTS = [/\.vercel\.app$/i, /^localhost$/i, /^127\.0\.0\.1$/, /^\[::1\]$/];
+
+function parsed(value: string | undefined): URL | null {
+  const v = value?.trim();
+  if (!v) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`);
+    return url.protocol === "https:" || url.protocol === "http:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The site's origin: SPECTOR_SITE_URL, else the deployment's production address on Vercel, else this computer. */
+export function siteUrl(env: Env = process.env): URL {
+  return (
+    parsed(env.SPECTOR_SITE_URL) ??
+    parsed(env.VERCEL_PROJECT_PRODUCTION_URL) ??
+    new URL(`http://localhost:${env.PORT?.trim() || "3000"}`)
+  );
+}
+
+/** Indexing is allowed only when SPECTOR_SITE_URL is set to a real domain (not vercel.app, not this computer). */
+export function searchEnginesAllowed(env: Env = process.env): boolean {
+  const url = parsed(env.SPECTOR_SITE_URL);
+  return url !== null && !TEMPORARY_HOSTS.some((re) => re.test(url.hostname));
+}
+
+/** The public pages a search engine may read, once it may read any. */
+export const PUBLIC_PATHS = ["/", "/claim", "/lawyers", "/firms"] as const;

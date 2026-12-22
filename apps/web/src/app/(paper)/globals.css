@@ -23,7 +23,10 @@
  *
  * Contrast is measured against white unless noted, and every text pair passes WCAG AA.
  */
-:root {
+/* `.theme-light` holds the light palette whatever the device or stored theme says: the public site (landing page,
+ * directory) is light only, because its photography and product demo are. */
+:root,
+.theme-light {
   /* Surfaces, from back to front. */
   --desk: #f3f4f7; /* The frame the work sits on: the rail and the gutters around panels. */
   --paper: #ffffff; /* Work surfaces: the main panel, the preview, documents. */

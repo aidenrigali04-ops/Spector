@@ -1,0 +1,91 @@
+import Link from "next/link";
+import { Shell } from "./heading";
+import { SITE_LINKS } from "./links";
+
+/* "Find a lawyer" joins Lawyers when the public directory exists (S4). */
+const COLUMNS = [
+  {
+    title: "Product",
+    links: [
+      { href: "/#product", label: "Workspace" },
+      { href: "/#verify", label: "Verify" },
+      { href: "/#portal", label: "Client portal" },
+      { href: "/#security", label: "Security" },
+      { href: "/#plans", label: "Plans" },
+    ],
+  },
+  {
+    title: "Lawyers",
+    links: [
+      { href: SITE_LINKS.claim, label: "Claim your profile" },
+      { href: `${SITE_LINKS.claim}#found`, label: "Show up in search" },
+      { href: `${SITE_LINKS.claim}#requests`, label: "Consultation requests" },
+      { href: SITE_LINKS.claimIntern, label: "Intern profiles" },
+    ],
+  },
+  {
+    title: "Learn",
+    links: [
+      { href: "/#demo", label: "Product tour" },
+      { href: "/#areas", label: "By practice" },
+      { href: "/#faq", label: "Questions" },
+    ],
+  },
+  {
+    title: "Account",
+    links: [
+      { href: SITE_LINKS.startFree, label: "Start free" },
+      { href: SITE_LINKS.signIn, label: "Sign in" },
+    ],
+  },
+];
+
+/** The footer: the closing card's blue carried to the end of the page, under the name set as wide as the column. */
+export function SiteFooter() {
+  return (
+    <footer className="site-foot overflow-hidden pt-16 text-white md:pt-20">
+      <Shell>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-[2.1fr_repeat(4,1fr)]">
+          <div className="col-span-2 lg:col-span-1">
+            <Link href="/" className="inline-flex items-center gap-2.5 text-[19px] font-semibold tracking-[-0.025em]">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed. */}
+              <img src="/brand/spector-logo-white.png" alt="" width={30} height={30} loading="lazy" /> Spector
+            </Link>
+            <p className="mt-4 max-w-[19rem] text-[14.5px] leading-[1.6] text-white/90">
+              The AI workspace for lawyers. Clients, matters and documents in one place, and every citation checked.
+            </p>
+          </div>
+          {COLUMNS.map((c) => (
+            <nav key={c.title} aria-label={c.title}>
+              <p className="text-[13px] text-white/80">{c.title}</p>
+              <ul className="mt-4 space-y-3">
+                {c.links.map((l) => (
+                  <li key={l.href}>
+                    <Link href={l.href} className="text-[14.5px] text-white/95 underline-offset-4 hover:text-white hover:underline">
+                      {l.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
+        </div>
+        <svg aria-hidden="true" viewBox="0 0 1176 330" className="mt-10 block w-full overflow-visible select-none md:mt-14">
+          <defs>
+            <linearGradient id="site-word" gradientUnits="userSpaceOnUse" x1="0" y1="20" x2="0" y2="326">
+              <stop offset="0" stopColor="#fff" stopOpacity="0.3" />
+              <stop offset="1" stopColor="#fff" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <text x="-4" y="262" textLength="1182" lengthAdjust="spacingAndGlyphs" fontSize="338" fontWeight="600" fill="url(#site-word)">
+            Spector
+          </text>
+        </svg>
+        <div className="-mt-3 flex flex-col gap-2 border-t border-white/20 py-6 text-[13px] text-white/90 md:-mt-5 md:flex-row md:justify-between md:gap-8">
+          <p>© 2026 Spector</p>
+          <p>Spector is software for lawyers, not a law firm, and doesn&rsquo;t give legal advice. People and matters shown are samples.</p>
+        </div>
+      </Shell>
+    </footer>
+  );
+}

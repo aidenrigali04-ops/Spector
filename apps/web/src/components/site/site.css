@@ -1,0 +1,128 @@
+/* The public site's few animations (S1). The demo's own are in demo/demo.css. */
+@keyframes site-fill {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The hero's sky, framed as on the earlier landing page: the photograph stretched to the page's width so the
+ * courthouse stays at the right edge, washed with a little blue, fading to white where the demo begins. The photo is
+ * an <img> (sky.tsx), sized here the way the old background was: 100% wide and 114% tall, from the bottom. */
+.site-sky {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: clamp(664px, 47.7vw, 848px);
+  overflow: hidden;
+  background-color: #1f5ad6;
+}
+.site-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, #1956ef2b, #1767f412 55%, transparent 79%, #fff 100%);
+}
+.site-sky-photo { position: absolute; left: 0; bottom: 0; width: 100%; height: 114%; }
+/* For words on the left: a deeper blue behind them, clearing before the courthouse, so white text never sits on a
+ * white cloud. It stops above the fade to white. */
+.site-sky-scrim::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 10%;
+  z-index: 1;
+  background: linear-gradient(90deg, #0d3cc4e6 0%, #1244d4c2 30%, #1a4fe033 56%, transparent 70%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent);
+  mask-image: linear-gradient(to bottom, #000 80%, transparent);
+}
+.site-sky-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+
+/* The closing band: the same sky, rising out of the white page above it, so every site page ends where it began. */
+.site-sky-end {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: #1f5ad6;
+}
+.site-sky-end img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 62%; }
+.site-sky-end::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, #fff 0%, #ffffff00 34%), linear-gradient(to bottom, #1956ef1f, #1956ef33);
+}
+
+@media (max-width: 1000px) {
+  .site-sky { height: 680px; }
+  .site-sky-photo { width: 134%; height: 100%; left: 50%; transform: translateX(-50%); }
+}
+@media (max-width: 1000px) {
+  .site-sky-scrim::before { background: linear-gradient(180deg, #0f3fc8cc, #1446d699 60%, transparent); inset: 0 0 22%; }
+}
+@media (max-width: 640px) {
+  .site-sky { height: 610px; background-color: #093fb4; }
+  .site-sky-photo { width: 140%; left: 43%; transform: translateX(-43%); }
+}
+
+/* The top bar's menus drop in from just above, once, when they open. */
+.site-menu-panel:not([hidden]) > div {
+  animation: site-menu-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-origin: top center;
+}
+@keyframes site-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.99); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-menu-panel:not([hidden]) > div { animation: none; }
+}
+
+/* ---------- Below the hero ----------
+ * A pale blue-grey ground, white cards that sit on it by shadow rather than by line, and navy ink. The tokens are
+ * changed for this part of the page only, so the app's own drawn screens pick the same tones up. */
+.site-body {
+  --ink: #0f2036;
+  --ink-2: #46566c;
+  --muted: #5f6c80;
+  --desk: #f3f6fb;
+  --surface: #f2f5fa;
+  --line: rgb(16 34 54 / 0.075);
+  --line-strong: #d9e0ea;
+  --ground: #f4f7fb;
+  color: var(--ink);
+  background: linear-gradient(to bottom, #fff 0, var(--ground) 260px) var(--ground);
+}
+.site-label { box-shadow: 0 0 0 1px rgb(16 34 54 / 0.03), 0 1px 2px rgb(16 34 54 / 0.05), 0 2px 6px -2px rgb(16 34 54 / 0.1); }
+.site-lift { box-shadow: 0 0 0 1px rgb(16 34 54 / 0.05), 0 1px 2px rgb(16 34 54 / 0.05), 0 6px 16px -8px rgb(24 48 120 / 0.28); }
+.site-float { box-shadow: 0 0 0 1px rgb(16 34 54 / 0.03), 0 2px 4px rgb(16 34 54 / 0.05), 0 22px 50px -18px rgb(24 48 120 / 0.36); }
+/* The one action blue, flat. */
+.site-blue { background-color: var(--cta); box-shadow: 0 1px 2px rgb(20 40 120 / 0.22); }
+button.site-blue:hover, a.site-blue:hover { background-color: var(--cta-hover); }
+.site-card {
+  background: linear-gradient(to bottom, #fff 55%, #fafbfe);
+  box-shadow: 0 0 0 1px rgb(16 34 54 / 0.025), 0 1px 2px rgb(16 34 54 / 0.05), 0 2px 6px -2px rgb(16 34 54 / 0.07);
+}
+.site-bezel {
+  background: rgb(255 255 255 / 0.62);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.9), 0 1px 2px rgb(16 34 54 / 0.04), 0 12px 32px -14px rgb(28 52 110 / 0.16), 0 30px 60px -36px rgb(40 80 170 / 0.22);
+}
+.site-bezel-in { box-shadow: 0 0 0 1px rgb(16 34 54 / 0.04); }
+/* The inset a picture sits in: light falling from the top edge. */
+.site-well { background: radial-gradient(70% 62% at 50% 0%, #dfe6fd 0%, #e9eefc 34%, transparent 100%) #f2f5fb; }
+.site-dots { background-image: radial-gradient(rgb(36 87 245 / 0.13) 1px, transparent 1.2px); background-size: 18px 18px; }
+
+/* The practice areas drift by, and stop under the pointer or focus. */
+.site-marquee { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); }
+.site-marquee > div { display: flex; width: max-content; animation: site-marquee 64s linear infinite; }
+.site-marquee:hover > div { animation-play-state: paused; }
+@keyframes site-marquee { to { transform: translateX(-50%); } }
+
+/* The hub's lines carry something inward; the search rings breathe. */
+.site-flow { stroke-dasharray: 4 6; animation: site-flow 1.8s linear infinite; }
+@keyframes site-flow { to { stroke-dashoffset: -20; } }
+.site-sweep { background: conic-gradient(from 0deg, transparent 0 74%, rgb(36 87 245 / 0.2)); animation: site-sweep 7s linear infinite; }
+@keyframes site-sweep { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .site-marquee > div, .site-flow, .site-sweep { animation: none; }
+}
+
+/* The footer: one blue that deepens, continuing up behind the closing card. */
+.site-foot { background: linear-gradient(to bottom, #2856ec, #2450e4 45%, #1a3dbd); }
+.site-foot-rise { background: linear-gradient(to bottom, transparent calc(100% - var(--rise)), #2856ec calc(100% - var(--rise))); --rise: 250px; }
