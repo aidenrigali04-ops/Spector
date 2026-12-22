@@ -210,6 +210,15 @@ describe("a quote whose words are on its page more than once (D, Slice 6)", () =
     expect(decide(readingNow(span, page({ start: 90, end: 105 }))).status).toBe("verified");
   });
 
+  it("a quote placed among several places is not Verified even before its page is looked up", () => {
+    const fresh = { ...span, places: 2 };
+    expect(decide(readingNow(fresh, undefined))).toMatchObject({ status: "needs_review", reasons: ["passage_ambiguous"] });
+    // A lookup that didn't reach the repeats leaves the span's own count standing; one that did decides.
+    expect(decide(readingNow(fresh, { quality: "ok", revision: 1, comparisons: [] })).status).toBe("needs_review");
+    expect(decide(readingNow(fresh, page({ start: 90, end: 105 }))).status).toBe("verified");
+    expect(decide(readingNow(span, undefined)).status).toBe("verified");
+  });
+
   it("a person's 'matches' of the text doesn't say which place, and another quote on the page isn't touched", () => {
     const compared = { ...page(null), comparisons: [{ start: 40, end: 55, outcome: "matches" as const }] };
     expect(decide(readingNow(span, compared)).reasons).toEqual(["passage_ambiguous"]);

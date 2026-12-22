@@ -26,6 +26,11 @@ export const RecordSpan = RecordPageSpan.extend({
   quality: z.enum(["ok", "low_confidence"]).optional(),
   /** Which reading of the page's text the offsets are in: 1 as first read, one more for each correction. */
   revision: z.number().int().positive().optional(),
+  /**
+   * How many places the quote's words stood in the text it was taken from (D, Slice 6), when that is more than
+   * one. The quote is placed at the first, so until a member says which is meant it is not Verified.
+   */
+  places: z.number().int().min(2).optional(),
 });
 export type RecordSpan = z.infer<typeof RecordSpan>;
 

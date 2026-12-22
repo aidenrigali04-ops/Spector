@@ -180,8 +180,9 @@ export interface RecordReading {
 }
 
 /** What a stored span says of its page's reading, before anything newer is looked up. */
-export function spanReading(span: { quality?: "ok" | "low_confidence" | undefined }): RecordReading {
-  return { quality: span.quality ?? null };
+export function spanReading(span: { quality?: "ok" | "low_confidence" | undefined; places?: number | undefined }): RecordReading {
+  // Placed among several places holding the same words: nobody has yet said which is meant.
+  return { quality: span.quality ?? null, ...(span.places && span.places > 1 ? { ambiguous: true } : {}) };
 }
 
 /**
@@ -238,7 +239,7 @@ export function pickedPlace(span: { start: number; end: number }, page: PageNow 
  * reading: a "matches" when it covers the whole quote, a "differs" when it touches any part of it. The newest decides.
  */
 export function readingNow(
-  span: { start: number; end: number; quality?: "ok" | "low_confidence" | undefined; revision?: number | undefined },
+  span: { start: number; end: number; quality?: "ok" | "low_confidence" | undefined; revision?: number | undefined; places?: number | undefined },
   page: PageNow | null | "unread" | undefined,
 ): RecordReading {
   const stored = spanReading(span);
@@ -255,7 +256,9 @@ export function readingNow(
     c.outcome === "matches" ? c.start <= span.start && c.end >= span.end : c.start < span.end && c.end > span.start,
   );
   const repeat = page.repeats?.find((r) => r.start === span.start && r.end === span.end);
-  return { quality, compared: deciding?.outcome ?? null, ...(repeat && !repeat.picked ? { ambiguous: true } : {}) };
+  // With no repeats looked up for this page, the span's own count still speaks.
+  const ambiguous = repeat ? !repeat.picked : page.repeats === undefined && (span.places ?? 0) > 1;
+  return { quality, compared: deciding?.outcome ?? null, ...(ambiguous ? { ambiguous: true } : {}) };
 }
 
 /** The key a page is looked up by, for a span on it. */

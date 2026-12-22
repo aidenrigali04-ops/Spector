@@ -695,6 +695,8 @@ export async function pickRecordPassage(
   const places = locateOccurrences(page.text, input.quote);
   if (!places.some((p) => p.start === input.start && p.end === input.end)) return "invalid";
   if (places.length < 2) return "not_repeated";
+  // The page's own words at that place, which may be longer than the quote as given (runs of spaces).
+  if (input.end - input.start > PASSAGE_QUOTE_MAX) return "invalid";
   try {
     await db.asServer((q) =>
       q.query(
@@ -738,25 +740,37 @@ export async function passageRepeats(db: SpectorDb, m: Actor, asked: readonly Pa
   const spans = asked.filter((a) => isUuid(a.fileId) && Number.isInteger(a.pageNo) && a.pageNo > 0 && wholeNumber(a.start) && wholeNumber(a.end) && a.end > a.start);
   const pages = [...new Map(spans.map((a) => [`${a.fileId}:${a.pageNo}`, a])).values()].slice(0, PAGE_READINGS_MAX);
   if (pages.length === 0) return out;
-  const { texts, picks } = await db.asMember(m.userId, async (q) => {
-    const texts = await q.query<{ pageId: string; fileId: string; pageNo: number; text: string; revision: number }>(
+  const texts = (
+    await db.asMember(m.userId, (q) =>
+      q.query<{ pageId: string; fileId: string; pageNo: number; text: string; revision: number }>(
       `select p.id::text as "pageId", p.file_id::text as "fileId", p.page_no as "pageNo", p.text, p.text_revision as revision
        from unnest($1::uuid[], $2::int[]) as w(file_id, page_no)
        join public.evidence_pages p on p.file_id = w.file_id and p.page_no = w.page_no
        join public.evidence_files f on f.id = p.file_id and f.removed_at is null
        where p.workspace_id = $3`,
-      [pages.map((p) => p.fileId), pages.map((p) => p.pageNo), m.firmId],
-    );
-    const picks = await q.query<{ pageId: string; start: number; end: number; byName: string; at: Date | string }>(
+        [pages.map((p) => p.fileId), pages.map((p) => p.pageNo), m.firmId],
+      ),
+    )
+  ).rows;
+  // Read apart from the pages: where the choices can't be read yet (the table arrives just after the code that
+  // reads it), a repeated quote reads as not chosen, which is the careful answer, and its page still reads.
+  let picks: { pageId: string; start: number; end: number; byName: string; at: Date | string }[] = [];
+  try {
+    picks = (
+      await db.asMember(m.userId, (q) =>
+        q.query<{ pageId: string; start: number; end: number; byName: string; at: Date | string }>(
       `select s.page_id::text as "pageId", s.span_start as start, s.span_end as "end", coalesce(pr.display_name, '') as "byName", s.picked_at as at
        from public.evidence_spans s join public.evidence_pages p on p.id = s.page_id and p.text_revision = s.revision
        left join public.profiles pr on pr.id = s.picked_by
        where s.page_id = any($1::uuid[])
        order by s.picked_at desc, s.id`,
-      [texts.rows.map((t) => t.pageId)],
-    );
-    return { texts: texts.rows, picks: picks.rows };
-  });
+          [texts.map((t) => t.pageId)],
+        ),
+      )
+    ).rows;
+  } catch (err) {
+    if (pgCode(err) !== "42P01") throw err;
+  }
   for (const page of texts) {
     const key = `${page.fileId}:${page.pageNo}`;
     const seen = new Set<string>();

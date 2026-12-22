@@ -1,4 +1,4 @@
-import { locateQuote, Passage, type RecordPageSpan } from "@spector/core";
+import { locateOccurrences, locateQuote, Passage, type RecordPageSpan } from "@spector/core";
 
 /**
  * The Evidence Ledger (PLAN.md §3.2 step ④): every passage the researcher retrieved in a run.
@@ -77,12 +77,15 @@ export { locateQuote };
  * A quote from a record passage, found in code: the passage's exact words for it, and where they sit on the record's
  * page. Null when the passage has no span or the quote isn't in it (whitespace aside).
  */
-export function quoteSpan(p: Passage, quote: string): { text: string; span: RecordPageSpan } | null {
+export function quoteSpan(p: Passage, quote: string): { text: string; span: RecordPageSpan; places: number } | null {
   if (!p.span) return null;
-  const at = locateQuote(p.text, quote);
+  const found = locateOccurrences(p.text, quote);
+  const at = found[0];
   if (!at) return null;
   return {
     text: p.text.slice(at.start, at.end),
     span: { ...p.span, start: p.span.start + at.start, end: p.span.start + at.end },
+    // The first place is taken; how many there were is kept, so a repeated quote is never Verified unasked.
+    places: found.length,
   };
 }

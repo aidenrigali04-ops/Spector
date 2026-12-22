@@ -200,6 +200,8 @@
 - A choice is for the quote's words on one reading of the page, not for one answer. Two answers quoting the same repeated sentence share it.
 - The offsets and the quote are compared in the app before a choice is written, because the database counts characters differently. The table's trigger checks the reading is current and the chooser is a member of the firm.
 - A choice is not carried to a corrected page: the corrected text may hold the words a different number of times.
+- An answer stores how many places its quote had in the excerpt it came from (`span.places`), so a repeated quote is Needs review from the moment it is written, before any page is looked up.
+- The choices are read apart from the pages: if they can't be read, a repeated quote reads as not chosen and the page still reads.
 - A page header that repeats on every page is one place per page, so it opens where it is with nothing asked.
 - The Text / Image switch shows the page image whole. The image has no highlight yet: nothing records where on the image the words are (`image_region`, `printed_page` and the line columns exist and are empty).
 - A record quote that wasn't found on its page already has no place and reads Unverified; it is never a verified finding. A separate store for located and unlocated observations belongs to Case Review's findings.

@@ -44,6 +44,16 @@ describe("locateOccurrences", () => {
   });
 });
 
+describe("a script that composes without combining marks", () => {
+  it("still finds the words as written", () => {
+    const page = "\u1112\u1161\u11ab \u1100\u1173\u11af and again \u1112\u1161\u11ab";
+    expect(locateOccurrences(page, "\u1112\u1161\u11ab")).toEqual([
+      { start: 0, end: 3 },
+      { start: page.length - 3, end: page.length },
+    ]);
+  });
+});
+
 describe("passageContext", () => {
   it("gives a few words either side, on one line", () => {
     const page = `${"x".repeat(100)} before the\nquote HERE IT IS and after it ${"y".repeat(100)}`;

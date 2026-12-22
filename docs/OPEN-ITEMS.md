@@ -737,6 +737,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A choice of place is shared by every answer that quotes the same words on that page. An answer that meant the other place can't say so for itself.
 - A quote is placed at the first place its words stand. The model isn't asked which place it read, so a repeated sentence always starts as Needs review.
 - Words that repeat with different wording around them still count as repeats when the quote is short ("Yes."). There is no minimum length before the page asks.
-- An answer still on screen from its own stream doesn't look up repeats; it shows them once the chat is reopened.
+- An answer still on screen knows a quote repeats only from the excerpt it was taken from; a repeat elsewhere on a long page shows once the chat is reopened.
+- A quote that overlaps itself ("no no" in "no no no") counts once, so it isn't asked about.
+- The table's trigger checks that the chooser is a member of the firm, not that they can still read the matter; the server checks the wall just before writing. Someone walled off in that instant could still leave a choice (no text is shown to them).
+- Where a quote was placed at one place and a member chose another, the support review still read the first place's surroundings.
 - Findings, events, issues and excerpts don't exist yet (Case Review); only chat quotes, the Defense Report and review pages open a passage today.
 - Observations with no location have no store of their own: a quote not found on its page stays in its answer as Unverified.

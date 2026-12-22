@@ -66,7 +66,9 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
   // place is found in code, the same way the quote was first placed, and a member's choice (the newest) decides
   // which one is highlighted. A choice that couldn't be read is shown as none: the page asks again, never guesses.
   const found = span && current ? locateOccurrences(current.text, current.text.slice(span.start, span.end)) : [];
-  const repeated = span !== null && found.length > 1 && found.some((f) => f.start === span.start && f.end === span.end);
+  // Only on a page whose text can be relied on enough to compare: the same pages a comparison is offered on.
+  const readable = current?.quality === "ok" || current?.quality === "low_confidence";
+  const repeated = readable && span !== null && found.length > 1 && found.some((f) => f.start === span.start && f.end === span.end);
   let picked: { start: number; end: number; byName: string; at: string } | null = null;
   if (repeated && span && current) {
     try {

@@ -38,6 +38,13 @@ export function locateOccurrences(text: string, quote: string): { start: number;
     if (m[0].length === 0) continue;
     found.push({ start: page.from[m.index]!, end: page.to[m.index + m[0].length - 1]! });
   }
+  if (found.length > 0) return found;
+  // Some scripts compose without combining marks (Hangul's letters into syllables), which the map above doesn't
+  // follow. The words as written, whitespace aside, are still looked for in the text as written.
+  const raw = quote.trim().split(/\s+/).filter(Boolean);
+  for (const m of text.matchAll(new RegExp(raw.map(escapeRegExp).join("\\s+"), "gu"))) {
+    if (m[0].length > 0) found.push({ start: m.index, end: m.index + m[0].length });
+  }
   return found;
 }
 
