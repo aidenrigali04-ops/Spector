@@ -1,6 +1,6 @@
 "use server";
 
-import { isSeedPerson, memberOf, recordSession, SEED } from "@spector/db";
+import { firmsOf, isSeedPerson, memberOf, recordSession, SEED } from "@spector/db";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { checkStoreFor, checkStoreFromEnv, moveVisitorChecks } from "@/lib/check-store";
@@ -18,15 +18,18 @@ import { clearVisitor, currentVisitor } from "@/lib/visitor";
 
 type Env = Record<string, string | undefined>;
 
-/** Local "Sign in as": only the seeded people, only on this computer. Real sign-in replaces it in Phase B. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Local "Sign in as": the seeded people and anyone who signed up on this computer, only here. Never with real sign-in. */
 export async function signInAs(userId: string): Promise<void> {
   const env = process.env;
   if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
-  if (typeof userId !== "string" || !isSeedPerson(userId))
-    throw new Error("Only the people listed can sign in here.");
+  if (typeof userId !== "string" || !UUID.test(userId)) throw new Error("Only the people listed can sign in here.");
   const db = await localDbFromEnv(env);
   if (!db) notFound();
-  const member = await memberOf(db, userId, SEED.firmId);
+  // A seeded person at the seeded firm, or someone who signed up on this computer (S2) at their own firm.
+  const member = isSeedPerson(userId) ? await memberOf(db, userId, SEED.firmId) : ((await firmsOf(db, userId))[0] ?? null);
+  if (!member && !isSeedPerson(userId)) throw new Error("Only the people listed can sign in here.");
   if (!member) throw new Error("That person is no longer at the firm.");
 
   await recordSession(db, member, "signed_in");

@@ -39,7 +39,7 @@ Claim mode adds the profile and bar-admission steps. People who already have an 
 | Slice | What a person can try | Notes |
 | --- | --- | --- |
 | **S1. Landing page** | A visitor opens `/` and sees the hero with the playing demo, workflows, Verify, the client portal, "Claim your profile", security, plans, FAQ and a closing question box. A signed-in person still gets their workspace at `/`. "Talk to us" saves a request. | `proxy.ts` sends visitors at `/` to the landing page. Adds `robots.ts`, `sitemap.ts` and share images. One small table for "Talk to us" requests. |
-| **S2. Sign-up and onboarding** | Start free → sign up → onboarding (name, role, solo or firm, practice areas, state, how you like answers) → the dashboard, set up for you. A question typed on the landing page is waiting in the composer. | Real sign-up uses Supabase Auth with an emailed code. Local sign-up writes to PGlite. Onboarding creates the firm (with you as owner) or asks to join an existing one. It fills in the firm profile so guided setup doesn't ask again. |
+| **S2. Sign-up and onboarding** | Start free → sign up → onboarding (name, role, solo or firm, practice areas, state, how you like answers) → the dashboard, set up for you. A question typed on the landing page is waiting in the composer. | Real sign-up is the set-a-password flow with the account made on the way: name and email, then the emailed code with a new password (same limits as resetting a password). Local sign-up writes to PGlite with no email or password. Onboarding makes the firm with you as owner, fills in the firm profile and marks guided setup started, so Home doesn't send you back through the profile. "My firm already uses Spector" makes nothing and says the owner adds you from Settings → Team: no list of firms is shown to strangers. No new table. |
 | **S3. Profiles inside the firm** | Settings → Your profile, with a live preview. Team becomes a people directory. Pick a visibility level. Publishing saves an approved copy, and a firm can require approval first. | New tables need RLS and tests. Public pages read only published copies. |
 | **S4. Public directory** | `/lawyers`: search and filter. Profile pages with "Request a consultation" and "Save contact". Firm pages. A verification queue on Spector's internal pages. | Structured data Google reads, a share image per profile, sitemap entries. Fictional lawyers in the local seed. |
 | **S5. Claim your profile** | Claim profile → sign up → onboarding with profile and bar steps → dashboard. Existing members see a one-time "claim your profile" card and can opt in from Settings. | Same onboarding as S2, in claim mode. An email that already has an account signs in; it never creates a duplicate. |
@@ -48,16 +48,25 @@ Claim mode adds the profile and bar-admission steps. People who already have an 
 
 Later: state and practice-area pages (only once there are enough profiles), reviews from verified clients, custom domains, and AI bio drafting and lawyer matching (needs live AI).
 
+## Going live with S2
+
+Merging S2 doesn't open sign-up on the live site. With real sign-in it stays closed (no "Create account", `/sign-up` not found) until the owner does both:
+
+1. In Supabase Auth, turn on "Allow new users to sign up". The emailed code comes from the Magic Link template, which already shows `{{ .Token }}`. If email confirmations are on in the hosted project, the "Confirm signup" template must show `{{ .Token }}` too.
+2. In Vercel, set `SPECTOR_SIGN_UP=open` for the `web` service.
+
+Before then, add Terms and Privacy pages and link them under the sign-up form.
+
 ## Files other owners hold
 
 These slices change a few shared files. Tell the S owner before changing them, and the S owner says so in each PR.
 
 - `apps/web/src/proxy.ts`: the `/` routing (S1).
-- `(auth)/sign-up` and the sign-in screens: open sign-up (S2).
-- Guided setup's first-visit redirect, and the firm profile: M1 (S2).
+- `(auth)/sign-up` and the sign-in screens: open sign-up (S2). A signed-in person with no firm now goes to `/onboarding` instead of the "ask your owner" note, and local "Sign in as" also lists people who signed up on this computer.
+- Guided setup's first-visit redirect, and the firm profile: M1 (S2). Onboarding sets `setup_started_at`; `StatesField` and `ToggleGroup` in `firm-profile-form.tsx` are now exported for onboarding, and `StatesField` takes an optional `hint`.
 - Settings → Team: M1 (S3).
 - The intake form: M1 (S6).
-- The home page and the composer: M0. Onboarding's question waits in the composer (S2).
+- The home page and the composer: M0. Onboarding's question waits in the composer (S2): Home renders `FirstQuestion`, which hands the landing page's question to the shell's `startChat` once. `signUpOn` in `components/shell/signed-in.tsx` now follows `signUpOpen`.
 
 ## Migrations
 

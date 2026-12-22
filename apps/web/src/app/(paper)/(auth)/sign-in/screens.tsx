@@ -1,4 +1,4 @@
-import { listSeedMembers, type MemberRow } from "@spector/db";
+import { listLocalSignUps, listSeedMembers, type MemberRow } from "@spector/db";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -9,6 +9,7 @@ import { ACCESS_COPY } from "@/components/shell/account-copy";
 import { Card } from "@/components/ui";
 import { localDbFromEnv } from "@/lib/local-db";
 import { localSignInAllowed, signedIn } from "@/lib/member";
+import { signUpOpen } from "@/lib/sign-up";
 import { supabaseAuthOn } from "@/lib/supabase-auth";
 import { signOut } from "./actions";
 import { PasswordForm } from "./password-form";
@@ -20,7 +21,7 @@ import { SignInList } from "./sign-in-list";
  * Sign in and Create account: a card on the desk under the wordmark ((auth) layout, no rail). The email and password forms
  * show the planned layout only (real accounts arrive with the later database phase): inert, read-only, no
  * <form>, no field names, so nothing typed is kept or sent. The working path is "Sign in as" under Local
- * testing. Both screens are not found wherever local sign-in isn't allowed (production, another host).
+ * testing. Not found wherever local sign-in isn't allowed (production, another host). Create account is sign-up/screens.tsx.
  */
 
 /**
@@ -37,19 +38,15 @@ export async function SignInGate({
   if (supabaseAuthOn(env)) {
     const state = await signedIn(env);
     if (state.kind === "member") redirect("/");
-    if (state.kind === "no-firm") return <NoFirmScreen />;
+    // Signed in with no firm yet: onboarding makes theirs, or tells them how to join their firm (S2).
+    if (state.kind === "no-firm") redirect("/onboarding");
     return <RealSignInScreen linkRetired={(await searchParams)?.link !== undefined} />;
   }
   if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
   const db = await localDbFromEnv(env);
   if (!db) notFound();
-  return <SignInScreen members={await listSeedMembers(db)} />;
-}
-
-/** /sign-up's content: local only (there is no open sign-up with real sign-in). */
-export async function SignUpGate() {
-  if (!localSignInAllowed(process.env, (await headers()).get("host"))) notFound();
-  return <SignUpScreen />;
+  const [members, others] = await Promise.all([listSeedMembers(db), listLocalSignUps(db)]);
+  return <SignInScreen members={members} others={others} />;
 }
 
 /** Both screens sit in the (auth) layout's column (the desk, the wordmark, one main region). */
@@ -110,7 +107,7 @@ function PreviewForm({
 
 const LINK = "font-medium text-ink underline underline-offset-4 hover:text-cta-ink";
 
-export function SignInScreen({ members }: { members: MemberRow[] }) {
+export function SignInScreen({ members, others = [] }: { members: MemberRow[]; others?: MemberRow[] }) {
   return (
     <AuthCard title="Sign in">
       <PreviewForm label="Sign in with email" submit="Sign in">
@@ -130,7 +127,7 @@ export function SignInScreen({ members }: { members: MemberRow[] }) {
         <h2 id="local-testing" className="text-base font-medium">
           Local testing
         </h2>
-        <SignInList members={members} />
+        <SignInList members={members} others={others} />
       </section>
     </AuthCard>
   );
@@ -175,7 +172,16 @@ export function PasswordScreen() {
 function AccessFoot() {
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-4 text-sm text-muted">
-      <p>{ACCESS_COPY}</p>
+      {signUpOpen(process.env) ? (
+        <p>
+          {"New to Spector? "}
+          <Link href="/sign-up" className={LINK}>
+            Create an account
+          </Link>
+        </p>
+      ) : (
+        <p>{ACCESS_COPY}</p>
+      )}
       <Link href="/" className={LINK}>
         Back to Spector
       </Link>
@@ -197,25 +203,6 @@ export function NoFirmScreen() {
           Sign out
         </button>
       </form>
-    </AuthCard>
-  );
-}
-
-export function SignUpScreen() {
-  return (
-    <AuthCard title="Create account">
-      <PreviewForm label="Create an account" submit="Create account">
-        <Field id="sign-up-name" label="Name" />
-        <Field id="sign-up-email" label="Work email" type="email" />
-        <Field id="sign-up-password" label="Password" type="password" />
-        <Field id="sign-up-firm" label="Firm name" />
-      </PreviewForm>
-      <p className="text-sm text-muted">
-        {"Already have an account? "}
-        <Link href="/sign-in" className={LINK}>
-          Sign in
-        </Link>
-      </p>
     </AuthCard>
   );
 }

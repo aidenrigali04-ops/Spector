@@ -1,0 +1,74 @@
+"use server";
+
+import { parseOnboarding, type OnboardingField } from "@spector/core";
+import { onboardNewFirm, recordSession, firmsOf } from "@spector/db";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { firmDbFromEnv } from "@/lib/db";
+import { localDataDir, localDbFromEnv } from "@/lib/local-db";
+import { endLocalOnboarding, onboardingState } from "@/lib/onboarding";
+import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_MAX_AGE_SECONDS, sessionSecret, signSession } from "@/lib/session";
+
+export type OnboardingResult = { errors?: Partial<Record<OnboardingField, string>>; failed?: string };
+
+const FAILED_COPY = "Spector couldn't finish setting up just now. Your answers are still here: try again in a moment.";
+
+/**
+ * Onboarding's last step (S2): checks every answer, makes the firm with the person as owner (once, however many times
+ * this is sent) and signs them in to it, then the dashboard. Who the person is comes only from their session (real
+ * sign-in) or the local onboarding cookie, never from the form.
+ */
+export async function finishOnboarding(_prev: OnboardingResult, form: FormData): Promise<OnboardingResult> {
+  const env = process.env;
+  const state = await onboardingState(env);
+  if (state.kind === "member") redirect("/");
+  if (state.kind === "signed-out") redirect("/sign-up");
+
+  const parsed = parseOnboarding({
+    name: form.get("name"),
+    role: form.get("role"),
+    setup: form.get("setup"),
+    firmName: form.get("firmName"),
+    size: form.get("size"),
+    states: form.getAll("states"),
+    practiceAreas: form.getAll("practiceAreas"),
+    answerLength: form.get("answerLength"),
+    citationStyle: form.get("citationStyle"),
+    jurisdiction: form.get("jurisdiction"),
+    timezone: form.get("timezone"),
+  });
+  if (!parsed.ok) return { errors: parsed.errors };
+  const a = parsed.value;
+
+  const db = state.mode === "hosted" ? await firmDbFromEnv(env) : await localDbFromEnv(env);
+  if (!db) return { failed: FAILED_COPY };
+  const userId = state.person.userId;
+  try {
+    const { firmId } = await onboardNewFirm(db, userId, {
+      name: a.name,
+      title: a.title,
+      persona: a.persona,
+      firmName: a.firmName,
+      size: a.size,
+      states: a.states,
+      practiceAreas: a.practiceAreas,
+      answerLength: a.answerLength,
+      citationStyle: a.citationStyle,
+      jurisdiction: a.jurisdiction,
+      timezone: a.timezone,
+    });
+    const [member] = await firmsOf(db, userId);
+    if (member) await recordSession(db, member, "signed_in").catch(() => undefined);
+    if (state.mode === "local") {
+      // The account now has a firm: the usual local session replaces the onboarding cookie.
+      const now = Math.floor(Date.now() / 1000);
+      const token = signSession({ uid: userId, fid: firmId, iat: now, exp: now + SESSION_MAX_AGE_SECONDS }, sessionSecret(env, localDataDir(env)));
+      (await cookies()).set(SESSION_COOKIE, token, SESSION_COOKIE_OPTIONS);
+      await endLocalOnboarding();
+    }
+  } catch (error) {
+    console.error("[spector] Onboarding couldn't make the firm", error);
+    return { failed: FAILED_COPY };
+  }
+  redirect("/");
+}

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { HomeSetup } from "@/components/setup/home-setup";
+import { FirstQuestion } from "@/components/site/first-question";
 import { CheckWorkspace } from "@/components/shell/check-workspace";
 import { WithMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
@@ -16,6 +17,8 @@ export default function Home({ searchParams }: PageProps<"/">) {
       <Suspense fallback={null}>
         <WithMember>
           <HomeWorkspace searchParams={searchParams} />
+          {/* A question typed on the landing page before sign-up waits in the composer (S2). */}
+          <FirstQuestion />
         </WithMember>
       </Suspense>
     </>

@@ -28,6 +28,8 @@ import {
   CODES_SINCE_SEND_COPY,
   CODES_TODAY_COPY,
   EMAIL_COPY,
+  NAME_LONG_COPY,
+  NAME_MISSING_COPY,
   NEW_CODE_COPY,
   PASSWORD_LONG_COPY,
   PASSWORD_MAX,
@@ -66,6 +68,17 @@ export type SignInState =
 export type PasswordState =
   | { step: "email"; email?: string; error?: string }
   | { step: "code"; email: string; sent: number; notice?: string; error?: string };
+
+/** Sign-up: a name and an email, then the code with a new password. `intent` "claim" carries claim mode to onboarding. */
+export type SignUpIntent = "claim" | undefined;
+export type SignUpState =
+  | { step: "details"; name?: string; email?: string; intent?: SignUpIntent; error?: string }
+  | { step: "code"; name: string; email: string; intent?: SignUpIntent; sent: number; notice?: string; error?: string };
+
+const NAME_MAX = 120;
+const nameOf = (form: FormData) => String(form.get("name") ?? "").trim().replace(/\s+/g, " ");
+// "mode", not "intent": the code step's buttons already use "intent" (resend, back).
+const intentOf = (form: FormData): SignUpIntent => (form.get("mode") === "claim" ? "claim" : undefined);
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Supabase Auth's code length is set per project: 6 digits by default, up to 10. */
@@ -129,11 +142,13 @@ async function emailCode(
   env: Env,
   supabase: SupabaseClient,
   email: string,
+  /** Sign-up only: make the account if the email has none, with this name. An existing account is never changed. */
+  create?: { displayName: string },
 ): Promise<"sent" | "refused"> {
   await codeSent(env, email);
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { shouldCreateUser: false },
+    options: create ? { shouldCreateUser: true, data: { display_name: create.displayName } } : { shouldCreateUser: false },
   });
   return error ? "refused" : "sent";
 }
@@ -206,8 +221,11 @@ async function verifyCode(
   return { error: wrong ? BAD_CODE_COPY : UNAVAILABLE_COPY };
 }
 
-/** Makes the browser's session from a checked one, records the sign-in and goes on: a member to the app, anyone else to the "no firm" note. */
-async function signInWith(env: Env, checked: SupabaseClient, session: Session): Promise<never> {
+/**
+ * Makes the browser's session from a checked one, records the sign-in and goes on: a member to the app, anyone else
+ * to onboarding (sign-up is open, S2), in claim mode when they came to claim a profile.
+ */
+async function signInWith(env: Env, checked: SupabaseClient, session: Session, intent?: SignUpIntent): Promise<never> {
   const cookieClient = await supabaseForRequest(env);
   const set = await cookieClient?.auth
     .setSession({ access_token: session.access_token, refresh_token: session.refresh_token })
@@ -227,7 +245,7 @@ async function signInWith(env: Env, checked: SupabaseClient, session: Session): 
     // The session is made; the app's own pages decide what a person without a readable firm sees.
     member = true;
   }
-  redirect(member ? "/" : "/sign-in");
+  redirect(member ? "/" : intent === "claim" ? "/onboarding?intent=claim" : "/onboarding");
 }
 
 // --- Sign in -------------------------------------------------------------------------------------
@@ -373,4 +391,81 @@ export async function setPasswordWithCode(
     if (e instanceof Error && e.message === UNAVAILABLE_COPY) return error(UNAVAILABLE_COPY);
     throw e;
   });
+}
+
+// --- Sign up (S2) --------------------------------------------------------------------------------
+
+/**
+ * Open sign-up: a name and an email, then the emailed code with a new password, then onboarding. It is the set-a-
+ * password flow with the account made on the way: the code proves the email first, and the password is set on that
+ * session. An email that already has an account gets the same code and the same steps (so the form never says
+ * whether an email has an account), its name untouched; finishing signs that person in, and a member goes to the app.
+ * Sends and codes count against the set-a-password limits, so sign-up is never a way around them.
+ */
+export async function startSignUp(_prev: SignUpState, form: FormData): Promise<SignUpState> {
+  const env = process.env;
+  const email = emailOf(form);
+  const name = nameOf(form);
+  const intent = intentOf(form);
+  if (!name || [...name].length > NAME_MAX) {
+    await callFor(env);
+    return { step: "details", email, name, intent, error: name ? NAME_LONG_COPY : NAME_MISSING_COPY };
+  }
+  if (!EMAIL.test(email)) {
+    await callFor(env);
+    return { step: "details", email, name, intent, error: EMAIL_COPY };
+  }
+  const sent = await sendSignUpCodeTo(env, email, name);
+  if (sent !== "ok") return { step: "details", email, name, intent, error: limitCopy(sent, TOO_MANY_SENDS_COPY) };
+  return { step: "code", email, name, intent, sent: 1 };
+}
+
+export async function resendSignUpCode(prev: SignUpState): Promise<SignUpState> {
+  const step = signUpCodeStep(prev);
+  const sent = await sendSignUpCodeTo(process.env, step.email, step.name);
+  if (sent !== "ok") return { ...step, notice: undefined, error: limitCopy(sent, TOO_MANY_SENDS_COPY) };
+  return { ...step, sent: step.sent + 1, notice: RESET_NEW_CODE_COPY, error: undefined };
+}
+
+/** The code and the password together, as when setting a password; then onboarding (or the app, for a member). */
+export async function finishSignUp(prev: SignUpState, form: FormData): Promise<SignUpState> {
+  const env = process.env;
+  const step = signUpCodeStep(prev);
+  const { supabase, ip } = await callFor(env);
+  const password = String(form.get("password") ?? "");
+  const error = (message: string): SignUpState => ({ ...step, notice: undefined, error: message });
+  if (password.length < PASSWORD_MIN) return error(PASSWORD_SHORT_COPY);
+  if (password.length > PASSWORD_MAX) return error(PASSWORD_LONG_COPY);
+  const checked = await verifyCode(env, "reset", supabase, ip, step.email, codeOf(form));
+  if ("error" in checked) return error(checked.error);
+  const updated = await supabase.auth
+    .updateUser({ password })
+    .catch(() => ({ error: { code: "failed", status: 500 } }));
+  if (updated.error && (updated.error as { code?: string }).code !== "same_password") {
+    await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+    return error((updated.error as { code?: string }).code === "weak_password" ? WEAK_PASSWORD_COPY : UNAVAILABLE_COPY);
+  }
+  const current = (await supabase.auth.getSession()).data.session ?? checked.session;
+  return signInWith(env, supabase, current, step.intent).catch((e: unknown) => {
+    if (e instanceof Error && e.message === UNAVAILABLE_COPY) return error(UNAVAILABLE_COPY);
+    throw e;
+  });
+}
+
+async function sendSignUpCodeTo(env: Env, email: string, name: string): Promise<AttemptAnswer> {
+  const { supabase, ip } = await callFor(env);
+  const allowed = await countSend(env, "reset", ip, email);
+  if (allowed !== "ok") return allowed;
+  await atLeast(AUTH_TIMING.sendMs, () =>
+    emailCode(env, supabase, email, { displayName: name }).catch(() => "refused" as const),
+  );
+  return "ok";
+}
+
+function signUpCodeStep(prev: SignUpState): Extract<SignUpState, { step: "code" }> {
+  if (prev.step !== "code") notFound();
+  const email = normalEmail(String(prev.email ?? ""));
+  const name = String(prev.name ?? "").trim();
+  if (!EMAIL.test(email) || !name || [...name].length > NAME_MAX) notFound();
+  return { ...prev, email, name, intent: prev.intent === "claim" ? "claim" : undefined };
 }

@@ -34,3 +34,6 @@ export const LINK_RETIRED_COPY =
 /** The reset page's wrong-code limits: per email, so the same for an email with or without an account. */
 export const CODES_SINCE_SEND_COPY = "Too many wrong codes. Send a new code, then try again.";
 export const CODES_TODAY_COPY = "Too many wrong codes for this email today. Try again tomorrow.";
+/** Sign-up's name field (S2). */
+export const NAME_MISSING_COPY = "Enter your name.";
+export const NAME_LONG_COPY = "Keep your name to 120 characters.";

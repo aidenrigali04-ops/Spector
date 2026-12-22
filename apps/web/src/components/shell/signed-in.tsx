@@ -1,7 +1,7 @@
 import { Suspense, type ReactNode } from "react";
+import { signUpOpen } from "@/lib/sign-up";
 import { navFeatures } from "@/lib/checks-server";
 import { currentMember, foundationOn, type Member } from "@/lib/member";
-import { supabaseAuthOn } from "@/lib/supabase-auth";
 import { MemberProvider, type MemberSummary } from "./member";
 import { SignInPrompt } from "./sign-in-prompt";
 
@@ -78,11 +78,11 @@ export async function SignedIn({
 }
 
 /**
- * "Create account" is offered only with local testing's sign-in: with real sign-in (the hosted database) there
- * is no open sign-up, and /sign-up is not found.
+ * "Create account" is offered wherever sign-up is open (S2): local testing always; real sign-in once the owner opens
+ * it (`signUpOpen`). Until then /sign-up is not found there, and the line under Sign in says how to get access.
  */
 export function signUpOn(env: Env): boolean {
-  return !supabaseAuthOn(env);
+  return signUpOpen(env);
 }
 
 /** A firm area's sign-in prompt for a visitor, in the frame, with the ways in this deployment has. */

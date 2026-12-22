@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { jurisdictionFor, parseOnboarding, suggestedFirmName } from "./onboarding";
+
+const valid = {
+  name: "  Robin   Vale ",
+  role: "attorney",
+  setup: "firm",
+  firmName: "Vale & Ortiz LLP",
+  size: "2_10",
+  states: ["NY", "NJ"],
+  practiceAreas: ["litigation", "employment"],
+  answerLength: "short",
+  citationStyle: "bluebook",
+  timezone: "America/New_York",
+};
+
+describe("parseOnboarding", () => {
+  it("takes a firm's answers, tidied, with the role's title and the first state as the jurisdiction", () => {
+    const r = parseOnboarding(valid);
+    expect(r).toEqual({
+      ok: true,
+      value: {
+        name: "Robin Vale",
+        role: "attorney",
+        title: "Attorney",
+        persona: "lawyer",
+        firmName: "Vale & Ortiz LLP",
+        size: "2_10",
+        // The lists' own order, whatever order they were picked in.
+        states: ["NJ", "NY"],
+        practiceAreas: ["employment", "litigation"],
+        answerLength: "short",
+        citationStyle: "bluebook",
+        jurisdiction: "New Jersey",
+        timezone: "America/New_York",
+      },
+    });
+  });
+
+  it("starts research in the state they chose, if it is one of theirs", () => {
+    const r = parseOnboarding({ ...valid, jurisdiction: "NY" });
+    expect(r.ok && r.value.jurisdiction).toBe("New York");
+    const other = parseOnboarding({ ...valid, jurisdiction: "CA" });
+    expect(other.ok && other.value.jurisdiction).toBe("New Jersey");
+  });
+
+  it("makes a solo workspace size solo, whatever size was sent", () => {
+    const r = parseOnboarding({ ...valid, setup: "solo", size: "201_plus" });
+    expect(r.ok && r.value.size).toBe("solo");
+  });
+
+  it("gives a student no firm title", () => {
+    const r = parseOnboarding({ ...valid, role: "student" });
+    expect(r.ok && [r.value.title, r.value.persona]).toEqual([null, "student"]);
+  });
+
+  it("reports every problem at once, and never saves 'joining'", () => {
+    const r = parseOnboarding({ setup: "joining", states: ["ZZ"], practiceAreas: [] });
+    expect(r.ok).toBe(false);
+    expect(Object.keys(!r.ok ? r.errors : {}).sort()).toEqual(
+      ["answerLength", "citationStyle", "firmName", "name", "practiceAreas", "role", "setup", "states"].sort(),
+    );
+  });
+
+  it("asks a firm for its size and drops a time zone it doesn't know", () => {
+    const r = parseOnboarding({ ...valid, size: "solo" });
+    expect(!r.ok && r.errors.size).toBeTruthy();
+    const tz = parseOnboarding({ ...valid, timezone: "Mars/Olympus" });
+    expect(tz.ok && tz.value.timezone).toBeNull();
+  });
+});
+
+describe("helpers", () => {
+  it("suggests a solo practice's name, and nothing for a firm", () => {
+    expect(suggestedFirmName(" Robin Vale ", "solo")).toBe("Robin Vale Law");
+    expect(suggestedFirmName("Robin Vale", "firm")).toBe("");
+  });
+
+  it("names the first state", () => {
+    expect(jurisdictionFor(["CA", "NY"])).toBe("California");
+    expect(jurisdictionFor([])).toBeNull();
+  });
+});
