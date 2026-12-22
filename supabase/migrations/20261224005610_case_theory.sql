@@ -507,7 +507,7 @@ revoke all on function private.audit_case_theory() from public, anon, authentica
 create trigger case_theory_versions_audit after insert on public.case_theory_versions
   for each row execute function private.audit_case_theory();
 
-create or replace function private.audit_intake_review()
+create or replace function private.audit_intake_assumption_review()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   perform private.audit(new.workspace_id, 'intake.revisited', format('Revisited the intake assumptions at %s', new.milestone),
@@ -515,6 +515,6 @@ begin
   return null;
 end;
 $$;
-revoke all on function private.audit_intake_review() from public, anon, authenticated;
+revoke all on function private.audit_intake_assumption_review() from public, anon, authenticated;
 create trigger intake_reviews_audit after insert on public.intake_reviews
-  for each row execute function private.audit_intake_review();
+  for each row execute function private.audit_intake_assumption_review();
