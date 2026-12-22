@@ -776,3 +776,13 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The source picker loads the text of up to 300 pages of a record at once. A longer record's later pages can't be linked, and a long record is slow to open; loading one page's text when it is chosen would fix both.
 - Two people deciding on the same cell at the same moment both succeed; the later one stands.
 - `e2e/local-records.spec.ts` leaves a record on the walled matter, which `e2e/local-review-tables.spec.ts` then counts. Run together in that order, the second fails; each passes alone.
+
+### From M8, Slice 3 (review tables: versions and export; 2026-12-22)
+
+- The export holds the table as it is asked now. Answers kept under a question's earlier versions are on screen ("Earlier versions…") and not in the file.
+- The export doesn't say who answered each cell or when; the grid does.
+- An export writes no line to the firm's activity log.
+- A question can't be removed or moved, only reworded.
+- A list answer (yes or no, a choice) doesn't open on the earlier version's answer; a typed one does.
+- A CSV cell guarded with an apostrophe shows the apostrophe in a plain-text reader.
+- An accessibility scan with a menu open reports the page behind it as hidden but focusable. That is the menu library's doing on every menu in the app, so the browser tests scan with menus closed.
