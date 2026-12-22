@@ -37,6 +37,8 @@ export const SUPPORT_REASONS = {
   reading_unknown: "needs_review",
   /** A person compared the passage with the page image and found the text differs. */
   reading_disputed: "needs_review",
+  /** The quote's words are on its page more than once, and nobody has said which place is meant. */
+  passage_ambiguous: "needs_review",
   /** The case was found and a check needs a lawyer's look. */
   case_flagged: "needs_review",
   /** Nobody has decided what kind of statement the fact is. */
@@ -173,11 +175,14 @@ export interface RecordReading {
   missing?: boolean;
   /** The page couldn't be read just now: never taken as unchanged. */
   unread?: boolean;
+  /** The quote's words are on the page more than once and nobody has said which place is meant (D, Slice 6). */
+  ambiguous?: boolean;
 }
 
 /** What a stored span says of its page's reading, before anything newer is looked up. */
-export function spanReading(span: { quality?: "ok" | "low_confidence" | undefined }): RecordReading {
-  return { quality: span.quality ?? null };
+export function spanReading(span: { quality?: "ok" | "low_confidence" | undefined; places?: number | undefined }): RecordReading {
+  // Placed among several places holding the same words: nobody has yet said which is meant.
+  return { quality: span.quality ?? null, ...(span.places && span.places > 1 ? { ambiguous: true } : {}) };
 }
 
 /**
@@ -189,11 +194,13 @@ export function readingReasons(r: RecordReading): SupportReason[] {
   if (r.missing) return ["source_missing"];
   if (r.unread) return ["source_unread"];
   if (r.changed) return ["source_changed"];
-  if (r.compared === "differs") return ["reading_disputed"];
-  if (r.compared === "matches") return [];
-  if (r.quality === "low_confidence") return ["source_doubtful"];
-  if (r.quality === null) return ["reading_unknown"];
-  return [];
+  // Which place is meant is its own question: a clear reading, or a person's "matches", doesn't answer it.
+  const where: SupportReason[] = r.ambiguous ? ["passage_ambiguous"] : [];
+  if (r.compared === "differs") return ["reading_disputed", ...where];
+  if (r.compared === "matches") return where;
+  if (r.quality === "low_confidence") return ["source_doubtful", ...where];
+  if (r.quality === null) return ["reading_unknown", ...where];
+  return where;
 }
 
 /** A record page as it reads now: its reading, and people's comparisons of that reading with the image, newest first. */
@@ -201,6 +208,24 @@ export interface PageNow {
   quality: string;
   revision: number;
   comparisons: readonly { start: number; end: number; outcome: "matches" | "differs" }[];
+  /**
+   * The quotes looked up on this page whose words are there more than once (D, Slice 6): where the quote was
+   * placed, how many places hold the same words, and the place a member said is meant (null while nobody has).
+   */
+  repeats?: readonly PageRepeat[];
+}
+
+export interface PageRepeat {
+  start: number;
+  end: number;
+  of: number;
+  picked: { start: number; end: number } | null;
+}
+
+/** The place a member said a repeated quote means, when it isn't where the quote was first placed. */
+export function pickedPlace(span: { start: number; end: number }, page: PageNow | null | "unread" | undefined): { start: number; end: number } | null {
+  if (!page || page === "unread") return null;
+  return page.repeats?.find((r) => r.start === span.start && r.end === span.end)?.picked ?? null;
 }
 
 /**
@@ -214,7 +239,7 @@ export interface PageNow {
  * reading: a "matches" when it covers the whole quote, a "differs" when it touches any part of it. The newest decides.
  */
 export function readingNow(
-  span: { start: number; end: number; quality?: "ok" | "low_confidence" | undefined; revision?: number | undefined },
+  span: { start: number; end: number; quality?: "ok" | "low_confidence" | undefined; revision?: number | undefined; places?: number | undefined },
   page: PageNow | null | "unread" | undefined,
 ): RecordReading {
   const stored = spanReading(span);
@@ -230,7 +255,10 @@ export function readingNow(
   const deciding = page.comparisons.find((c) =>
     c.outcome === "matches" ? c.start <= span.start && c.end >= span.end : c.start < span.end && c.end > span.start,
   );
-  return { quality, compared: deciding?.outcome ?? null };
+  const repeat = page.repeats?.find((r) => r.start === span.start && r.end === span.end);
+  // With no repeats looked up for this page, the span's own count still speaks.
+  const ambiguous = repeat ? !repeat.picked : page.repeats === undefined && (span.places ?? 0) > 1;
+  return { quality, compared: deciding?.outcome ?? null, ...(ambiguous ? { ambiguous: true } : {}) };
 }
 
 /** The key a page is looked up by, for a span on it. */

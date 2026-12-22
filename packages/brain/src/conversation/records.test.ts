@@ -88,6 +88,16 @@ describe("grounding a record quote", () => {
     expect(("Header line.\n" + PAGE).slice(s.span.start, s.span.end)).toBe("lumbar strain after a rear-end collision");
   });
 
+  it("says when the quote's words stand more than once on the excerpt, and says nothing when they stand once", () => {
+    const twice = { ...emptyConversationContext(), records: recordExcerpts([page({ text: `${PAGE}\nLater note.\n${PAGE}` })], "collision") };
+    const quoted = { kind: "record" as const, recordRef: "r1", quote: "lumbar strain after a rear-end collision", span: null };
+    const repeated = enforceGrounding(answer(quoted), twice).answer.why[0]!.source;
+    expect(repeated).toMatchObject({ kind: "record", span: { places: 2 } });
+    const once = enforceGrounding(answer(quoted), ctx).answer.why[0]!.source;
+    if (once.kind !== "record" || !once.span) throw new Error("no span");
+    expect(once.span.places).toBeUndefined();
+  });
+
   it("drops a quote that isn't on the excerpt, names no excerpt, or is too short", () => {
     for (const source of [
       { kind: "record" as const, recordRef: "r1", quote: "lumbar fracture after a rear-end collision", span: null },

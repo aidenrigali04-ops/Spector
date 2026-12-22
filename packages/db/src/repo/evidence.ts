@@ -1,3 +1,4 @@
+import { locateOccurrences } from "@spector/core";
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import { isRlsRefusal, pgCode, type Actor } from "./errors";
@@ -656,6 +657,134 @@ export async function pageReadings(
     const page = out.get(key) ?? { fileId: row.fileId, pageNo: row.pageNo, quality: row.quality, revision: row.revision, comparisons: [] };
     if (row.outcome !== null && row.start !== null && row.end !== null) page.comparisons.push({ start: row.start, end: row.end, outcome: row.outcome });
     out.set(key, page);
+  }
+  return out;
+}
+
+// ───────────────────────────── the exact passage (D, Slice 6) ─────────────────────────────
+
+/** The longest quote a chosen passage keeps. */
+export const PASSAGE_QUOTE_MAX = 4000;
+
+export type PickPassageResult = "saved" | "stale" | "invalid" | "not_repeated" | "not_allowed";
+
+/**
+ * Records which of several places on a page a quote means, when the same words stand there more than once. The
+ * page is read as the member, so the matter's wall decides (a walled, removed or missing page is `not_allowed`,
+ * the same for each). The place must be one where the quote really stands in the page's current reading, and the
+ * quote kept is the page's own text at those offsets, compared here, in the app's own counting.
+ */
+export async function pickRecordPassage(
+  db: SpectorDb,
+  m: Actor,
+  input: { pageId: string; revision: number; quote: string; start: number; end: number },
+): Promise<PickPassageResult> {
+  if (!isUuid(input.pageId)) return "not_allowed";
+  if (![input.revision, input.start, input.end].every(wholeNumber) || input.end <= input.start || !input.quote.trim() || input.quote.length > PASSAGE_QUOTE_MAX) return "invalid";
+  const seen = await db.asMember(m.userId, (q) =>
+    q.query<{ text: string; revision: number }>(
+      `select p.text, p.text_revision as revision
+       from public.evidence_pages p join public.evidence_files f on f.id = p.file_id and f.removed_at is null
+       where p.id = $1 and p.workspace_id = $2 and p.quality in ('ok', 'low_confidence')`,
+      [input.pageId, m.firmId],
+    ),
+  );
+  const page = seen.rows[0];
+  if (!page) return "not_allowed";
+  if (page.revision !== input.revision) return "stale";
+  const places = locateOccurrences(page.text, input.quote);
+  if (!places.some((p) => p.start === input.start && p.end === input.end)) return "invalid";
+  if (places.length < 2) return "not_repeated";
+  // The page's own words at that place, which may be longer than the quote as given (runs of spaces).
+  if (input.end - input.start > PASSAGE_QUOTE_MAX) return "invalid";
+  try {
+    await db.asServer((q) =>
+      q.query(
+        `insert into public.evidence_spans (page_id, workspace_id, matter_id, file_id, page_no, revision, span_start, span_end, quote, picked_by)
+         select p.id, p.workspace_id, p.matter_id, p.file_id, p.page_no, $2, $3, $4, $5, $6 from public.evidence_pages p where p.id = $1`,
+        [input.pageId, input.revision, input.start, input.end, page.text.slice(input.start, input.end), m.userId],
+      ),
+    );
+  } catch (err) {
+    // The page was corrected, or the record removed, between the read and the write.
+    if (pgCode(err) === "23514") return "stale";
+    if (pgCode(err) === "23503") return "not_allowed";
+    throw err;
+  }
+  return "saved";
+}
+
+/** A quote's place on a page, as an answer stored it. */
+export interface PassageAsked {
+  fileId: string;
+  pageNo: number;
+  start: number;
+  end: number;
+}
+
+/** A quote whose words stand more than once on its page: every place, and the one a member chose (null while nobody has). */
+export interface PassageRepeat extends PassageAsked {
+  revision: number;
+  places: { start: number; end: number }[];
+  picked: { start: number; end: number; byName: string; at: string } | null;
+}
+
+/**
+ * Of the places asked about, those whose words stand more than once on the page as it reads now, keyed
+ * `fileId:pageNo`. Read as the member: a page they can't read is simply absent. A place that isn't one of the
+ * quote's own places in the current text (the page was corrected since) is left out; the reading's revision
+ * already says that quote is stale.
+ */
+export async function passageRepeats(db: SpectorDb, m: Actor, asked: readonly PassageAsked[]): Promise<Map<string, PassageRepeat[]>> {
+  const out = new Map<string, PassageRepeat[]>();
+  const spans = asked.filter((a) => isUuid(a.fileId) && Number.isInteger(a.pageNo) && a.pageNo > 0 && wholeNumber(a.start) && wholeNumber(a.end) && a.end > a.start);
+  const pages = [...new Map(spans.map((a) => [`${a.fileId}:${a.pageNo}`, a])).values()].slice(0, PAGE_READINGS_MAX);
+  if (pages.length === 0) return out;
+  const texts = (
+    await db.asMember(m.userId, (q) =>
+      q.query<{ pageId: string; fileId: string; pageNo: number; text: string; revision: number }>(
+      `select p.id::text as "pageId", p.file_id::text as "fileId", p.page_no as "pageNo", p.text, p.text_revision as revision
+       from unnest($1::uuid[], $2::int[]) as w(file_id, page_no)
+       join public.evidence_pages p on p.file_id = w.file_id and p.page_no = w.page_no
+       join public.evidence_files f on f.id = p.file_id and f.removed_at is null
+       where p.workspace_id = $3`,
+        [pages.map((p) => p.fileId), pages.map((p) => p.pageNo), m.firmId],
+      ),
+    )
+  ).rows;
+  // Read apart from the pages: where the choices can't be read yet (the table arrives just after the code that
+  // reads it), a repeated quote reads as not chosen, which is the careful answer, and its page still reads.
+  let picks: { pageId: string; start: number; end: number; byName: string; at: Date | string }[] = [];
+  try {
+    picks = (
+      await db.asMember(m.userId, (q) =>
+        q.query<{ pageId: string; start: number; end: number; byName: string; at: Date | string }>(
+      `select s.page_id::text as "pageId", s.span_start as start, s.span_end as "end", coalesce(pr.display_name, '') as "byName", s.picked_at as at
+       from public.evidence_spans s join public.evidence_pages p on p.id = s.page_id and p.text_revision = s.revision
+       left join public.profiles pr on pr.id = s.picked_by
+       where s.page_id = any($1::uuid[])
+       order by s.picked_at desc, s.id`,
+          [texts.map((t) => t.pageId)],
+        ),
+      )
+    ).rows;
+  } catch (err) {
+    if (pgCode(err) !== "42P01") throw err;
+  }
+  for (const page of texts) {
+    const key = `${page.fileId}:${page.pageNo}`;
+    const seen = new Set<string>();
+    for (const a of spans) {
+      if (a.fileId !== page.fileId || a.pageNo !== page.pageNo || a.end > page.text.length || seen.has(`${a.start}:${a.end}`)) continue;
+      seen.add(`${a.start}:${a.end}`);
+      const places = locateOccurrences(page.text, page.text.slice(a.start, a.end));
+      if (places.length < 2 || !places.some((p) => p.start === a.start && p.end === a.end)) continue;
+      // Newest first: the newest choice that is one of this quote's places decides.
+      const pick = picks.find((c) => c.pageId === page.pageId && places.some((p) => p.start === c.start && p.end === c.end));
+      const list = out.get(key) ?? [];
+      list.push({ ...a, revision: page.revision, places, picked: pick ? { start: pick.start, end: pick.end, byName: pick.byName, at: iso(pick.at) } : null });
+      out.set(key, list);
+    }
   }
   return out;
 }

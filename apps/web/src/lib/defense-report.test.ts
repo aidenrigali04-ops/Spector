@@ -345,6 +345,14 @@ describe("a record quote on a doubtful scan (D, Slice 3)", () => {
     });
   });
 
+  it("a quote whose words stand twice on the page is Needs review until a member says which place is meant (Slice 6)", () => {
+    const twice = (picked: { start: number; end: number } | null) => page({ quality: "ok", repeats: [{ start: 10, end: 52, of: 2, picked }] });
+    expect(row(SPAN, twice(null)).row).toMatchObject({ status: "Needs review", reason: expect.stringContaining("appear more than once on this page") });
+    expect(row(SPAN, twice({ start: 90, end: 132 })).row.status).toBe("Verified");
+    // Another quote's repeat on the same page says nothing of this one.
+    expect(row(SPAN, page({ quality: "ok", repeats: [{ start: 60, end: 70, of: 2, picked: null }] })).row.status).toBe("Verified");
+  });
+
   it("a page corrected after the answer never keeps Verified, and a removed or unread page is Unverified", () => {
     expect(row(SPAN, page({ quality: "ok", revision: 2 })).row).toMatchObject({ status: "Needs review", reason: expect.stringContaining("corrected after this answer") });
     expect(row(SPAN, { "f1:4": null }).row).toMatchObject({ status: "Unverified", reason: "The record is no longer on the matter." });
@@ -354,7 +362,7 @@ describe("a record quote on a doubtful scan (D, Slice 3)", () => {
   });
 
   it("lists the pages an answer quotes from", () => {
-    expect(answerRecordPages(content())).toEqual([{ fileId: "f1", pageNo: 4 }]);
+    expect(answerRecordPages(content())).toEqual([{ fileId: "f1", pageNo: 4, start: 10, end: 52 }]);
     expect(answerRecordPages({ kind: "note" })).toEqual([]);
   });
 });
