@@ -26,6 +26,8 @@ export interface MeetingRow {
   organizer: Named;
   /** Notes the person can read on it: their own and colleagues' shared ones. */
   notes: number;
+  /** The calendar event it was opened from (slice 3): the event, a repeating one's series, and which time of it. */
+  event: { id: string; occurrence: string | null } | null;
 }
 
 /** How many meetings each list holds. */
@@ -45,7 +47,8 @@ const MEETING_SELECT = `
   s.id, s.title, s.starts_at as "startsAt", s.ends_at as "endsAt", s.time_zone as "timeZone", s.state,
   case when c.id is null then null else json_build_object('id', c.id, 'name', c.name) end as client,
   case when m.id is null then null else json_build_object('id', m.id, 'name', m.name) end as matter,
-  json_build_object('id', s.organizer_id, 'name', coalesce(nullif(p.display_name, ''), p.email, 'Former member')) as organizer`;
+  json_build_object('id', s.organizer_id, 'name', coalesce(nullif(p.display_name, ''), p.email, 'Former member')) as organizer,
+  case when s.event_id is null then null else json_build_object('id', s.event_id, 'occurrence', s.occurrence) end as event`;
 const MEETING_FROM = `
   from public.meeting_sessions s
   left join public.clients c on c.id = s.client_id

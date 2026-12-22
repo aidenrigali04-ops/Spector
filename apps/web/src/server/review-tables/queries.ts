@@ -23,12 +23,55 @@ export interface ReviewTableSummary {
   answered: number;
 }
 
+/** An earlier wording of a question: closed, with the answers given under it. */
+export interface QuestionVersion {
+  id: string;
+  version: number;
+  question: string;
+  answerType: AnswerType;
+  choices: string[] | null;
+  writtenByName: string;
+  writtenAt: string;
+  /** How many documents were answered under this version. */
+  answers: number;
+}
+
+/** An answer given under an earlier version of a question, as it stood when the version was closed. */
+export interface KeptAnswer {
+  rowId: string;
+  /** The earlier version it was given under. */
+  versionId: string;
+  document: string;
+  answer: string;
+  answeredByName: string;
+  answeredAt: string;
+  /** Its latest review decision, if it had one, and whether the answer or its source changed after it. */
+  review: { decision: ReviewDecision; outdated: boolean } | null;
+  /** The page of the record its source was on, if it had one. */
+  sourcePageNo: number | null;
+}
+
+/** A question as the table asks it now, with its earlier versions, newest first. */
 export interface ReviewQuestion {
   id: string;
   question: string;
   answerType: AnswerType;
   choices: string[] | null;
   version: number;
+  writtenByName: string;
+  writtenAt: string;
+  history: QuestionVersion[];
+}
+
+/** The latest answer a document had under an earlier version of a question it has no answer to now. */
+export interface EarlierAnswer {
+  rowId: string;
+  /** The question as asked now. */
+  columnId: string;
+  answer: string;
+  version: number;
+  answerType: AnswerType;
+  answeredByName: string;
 }
 
 export interface ReviewDocument {
@@ -99,6 +142,7 @@ export interface ReviewTable {
   questions: ReviewQuestion[];
   documents: ReviewDocument[];
   cells: ReviewCell[];
+  earlier: EarlierAnswer[];
 }
 
 /** A record on the table's matter that isn't a row yet. */
@@ -116,6 +160,9 @@ export interface MatterChoice {
 
 const MATTER_LABEL = "concat_ws(' · ', nullif(m.number, ''), m.name)";
 const PERSON = (col: string) => `coalesce(nullif((select p.display_name from public.profiles p where p.id = ${col}), ''), 'Former member')`;
+
+/** A column the table asks now: no later version replaces it. */
+const CURRENT = (alias: string) => `not exists (select 1 from public.review_columns n where n.replaces = ${alias}.id)`;
 
 /** What a reviewer saw of a cell: its answer and its source as stored. Changes whenever either does. */
 export const SEEN = "md5(concat_ws('|', c.answer, c.source_page_no, c.source_start, c.source_end, c.source_quote))";
@@ -155,8 +202,9 @@ export function listReviewTablesOn(q: Queryable, firmId: string): Promise<Review
     `select t.id, t.name, t.matter_id as "matterId", ${MATTER_LABEL} as "matterLabel",
             ${PERSON("t.created_by")} as "createdByName", t.created_at as "createdAt",
             (select count(*)::int from public.review_rows r where r.table_id = t.id) as documents,
-            (select count(*)::int from public.review_columns c where c.table_id = t.id) as questions,
-            (select count(*)::int from public.review_cells x where x.table_id = t.id) as answered
+            (select count(*)::int from public.review_columns c where c.table_id = t.id and ${CURRENT("c")}) as questions,
+            (select count(*)::int from public.review_cells x join public.review_columns c on c.id = x.column_id
+             where x.table_id = t.id and ${CURRENT("c")}) as answered
      from public.review_tables t
      join public.matters m on m.id = t.matter_id
      where t.workspace_id = $1
@@ -167,7 +215,7 @@ export function listReviewTablesOn(q: Queryable, firmId: string): Promise<Review
 
 /** One table with its questions, documents and answers, or null when it's missing or behind a wall. */
 export async function getReviewTableOn(q: Queryable, firmId: string, id: string): Promise<ReviewTable | null> {
-  const head = await row<Omit<ReviewTable, "questions" | "documents" | "cells">>(
+  const head = await row<Omit<ReviewTable, "questions" | "documents" | "cells" | "earlier">>(
     q,
     `select t.id, t.name, t.matter_id as "matterId", ${MATTER_LABEL} as "matterLabel",
             m.deleted_at is not null as "matterDeleted",
@@ -178,11 +226,31 @@ export async function getReviewTableOn(q: Queryable, firmId: string, id: string)
     [id, firmId],
   );
   if (!head) return null;
-  const [questions, documents, cells] = await Promise.all([
+  const [questions, documents, cells, earlier] = await Promise.all([
     rows<ReviewQuestion>(
       q,
-      `select id, question, answer_type as "answerType", choices, version
-       from public.review_columns where table_id = $1 order by position, created_at`,
+      // Each question the table asks now, walked back through the versions it replaced.
+      `with recursive chain as (
+         select c.id as head, c.id, c.replaces, c.question, c.answer_type, c.choices, c.version, c.created_by, c.created_at, c.position
+         from public.review_columns c where c.table_id = $1 and ${CURRENT("c")}
+         union all
+         select ch.head, o.id, o.replaces, o.question, o.answer_type, o.choices, o.version, o.created_by, o.created_at, o.position
+         from chain ch join public.review_columns o on o.id = ch.replaces
+       )
+       select h.id, h.question, h.answer_type as "answerType", h.choices, h.version,
+              ${PERSON("h.created_by")} as "writtenByName", h.created_at as "writtenAt",
+              coalesce((
+                select json_agg(json_build_object(
+                  'id', e.id, 'version', e.version, 'question', e.question, 'answerType', e.answer_type, 'choices', e.choices,
+                  'writtenByName', ${PERSON("e.created_by")}, 'writtenAt', e.created_at,
+                  'answers', (select count(*)::int from public.review_cells x
+                              join public.review_rows r on r.id = x.row_id
+                              join public.evidence_files f on f.id = r.file_id
+                              where x.column_id = e.id)
+                ) order by e.version desc)
+                from chain e where e.head = h.id and e.id <> h.id
+              ), '[]'::json) as history
+       from chain h where h.id = h.head order by h.position, h.created_at`,
       [id],
     ),
     rows<ReviewDocument>(
@@ -199,11 +267,60 @@ export async function getReviewTableOn(q: Queryable, firmId: string, id: string)
        where r.table_id = $1 order by r.position, r.created_at`,
       [id],
     ),
-    rows<ReviewCell>(q, `${CELLS} where c.table_id = $1`,
+    rows<ReviewCell>(q, `${CELLS} join public.review_columns col on col.id = c.column_id where c.table_id = $1 and ${CURRENT("col")}`, [id]),
+    rows<EarlierAnswer>(
+      q,
+      `with recursive chain as (
+         select c.id as head, c.replaces as id from public.review_columns c
+         where c.table_id = $1 and c.replaces is not null and ${CURRENT("c")}
+         union all
+         select ch.head, o.replaces from chain ch join public.review_columns o on o.id = ch.id where o.replaces is not null
+       )
+       select distinct on (x.row_id, ch.head) x.row_id as "rowId", ch.head as "columnId", x.answer, o.version,
+              o.answer_type as "answerType", ${PERSON("x.answered_by")} as "answeredByName"
+       from chain ch
+       join public.review_columns o on o.id = ch.id
+       join public.review_cells x on x.column_id = o.id
+       where not exists (select 1 from public.review_cells now where now.row_id = x.row_id and now.column_id = ch.head)
+       order by x.row_id, ch.head, o.version desc`,
       [id],
     ),
   ]);
-  return { ...head, questions, documents, cells };
+  return { ...head, questions, documents, cells, earlier };
+}
+
+/**
+ * The answers kept under the earlier versions of a question the table asks now, in the table's document order.
+ * Read when someone opens the question's history, not with the table. Empty when the question is missing, behind
+ * a wall, or not the version asked now.
+ */
+export function keptAnswersOn(q: Queryable, firmId: string, columnId: string): Promise<KeptAnswer[]> {
+  return rows<KeptAnswer>(
+    q,
+    `with recursive chain as (
+       select c.replaces as id from public.review_columns c
+       where c.id = $1 and c.workspace_id = $2 and c.replaces is not null and ${CURRENT("c")}
+       union all
+       select o.replaces from chain ch join public.review_columns o on o.id = ch.id where o.replaces is not null
+     )
+     select x.row_id as "rowId", x.column_id as "versionId", f.name as document, x.answer,
+            ${PERSON("x.answered_by")} as "answeredByName", x.answered_at as "answeredAt", x.source_page_no as "sourcePageNo",
+            case when d.decision is not null then json_build_object(
+              'decision', d.decision,
+              'outdated', x.answered_at > d.decided_at or coalesce(x.source_changed_at > d.decided_at, false)
+            ) end as review
+     from chain ch
+     join public.review_cells x on x.column_id = ch.id
+     join public.review_rows r on r.id = x.row_id
+     join public.evidence_files f on f.id = r.file_id
+     left join lateral (
+       select y.decision, y.decided_at from public.review_decisions y
+       where y.row_id = x.row_id and y.column_id = x.column_id and y.decision in ('reviewed', 'needs_review')
+       order by y.decided_at desc, y.id desc limit 1
+     ) d on true
+     order by r.position, r.created_at`,
+    [columnId, firmId],
+  );
 }
 
 /** The live records on the table's matter that aren't rows yet, newest first. */

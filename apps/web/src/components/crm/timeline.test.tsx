@@ -81,3 +81,35 @@ describe("a signed agreement on the timeline", () => {
     expect(lines.some((l) => l?.includes("Sent by"))).toBe(false);
   });
 });
+
+describe("a meeting from Meetings on the timeline (M7, slice 3)", () => {
+  const HELD = {
+    kind: "session",
+    key: "session:s1",
+    id: "s1",
+    at: "2026-12-04T18:00:00Z",
+    matterId: "m1",
+    matterNumber: "2026-0001",
+    personId: null,
+    personName: null,
+    byId: "u1",
+    by: "Rachel Lee",
+    title: "Acme debrief",
+    endsAt: "2026-12-04T19:00:00Z",
+    completed: true,
+  } as TimelineItem;
+
+  it("says who ran it and opens its notes", () => {
+    render(HELD);
+    const lines = [...host.querySelectorAll("p")].map((p) => p.textContent);
+    expect(lines).toContain("Acme debrief");
+    expect(host.textContent).toContain("run by Rachel Lee");
+    expect(host.textContent).not.toContain("Not marked as held");
+    expect(host.querySelector('a[href="/meetings/s1"]')?.textContent).toBe("Open meeting notes");
+  });
+
+  it("says so when it hasn't been marked as held", () => {
+    render({ ...HELD, completed: false } as TimelineItem);
+    expect(host.textContent).toContain("Not marked as held");
+  });
+});

@@ -5,10 +5,12 @@ import { z } from "zod";
 import { ANSWER_TYPES } from "@/lib/review-tables";
 import {
   addableRecordsOn,
+  keptAnswersOn,
   reviewCellOn,
   SEEN,
   sourcePagesOn,
   type AddableRecord,
+  type KeptAnswer,
   type ReviewCell,
   type SourcePage,
 } from "@/server/review-tables/queries";
@@ -39,6 +41,17 @@ function refusal(error: DbError, what: string, fits?: string): { ok: false; mess
   if (error.code === "23514") return { ok: false, message: fits ?? error.message };
   console.error(`[spector] Could not ${what}`, error.code, error.message);
   return { ok: false, message: FAILED };
+}
+
+const EXCLUDED = "This document is excluded from review. Bring it back into review first.";
+const REPLACED = "This question was changed after you opened the table. Reload to see its new version.";
+
+/** A refusal because the document is excluded or the question has a newer version, in words; null for any other error. */
+function closed(error: DbError): { ok: false; message: string } | null {
+  if (error.code !== "23514") return null;
+  if (/excluded from review/.test(error.message ?? "")) return { ok: false, message: EXCLUDED };
+  if (/newer version/.test(error.message ?? "")) return { ok: false, message: REPLACED };
+  return null;
 }
 
 /** Makes a table on a matter and returns its id. */
@@ -104,6 +117,48 @@ export async function addReviewQuestion(
   return { ok: true, id: data.id };
 }
 
+/**
+ * Changes a question by a new version. The earlier version stays with its answers, sources and decisions, closed;
+ * the new one takes its place with no answers.
+ */
+export async function editReviewQuestion(
+  columnId: string,
+  input: { question: string; answerType: string; choices: string[] | null },
+): Promise<Done<{ id: string }>> {
+  if (!Id.safeParse(columnId).success) return { ok: false, message: GONE };
+  const parsed = Question.safeParse(input);
+  if (!parsed.success) return { ok: false, message: "Write a question of up to 1000 characters and choose its answer type." };
+  const { question, answerType } = parsed.data;
+  const choices = answerType === "choice" ? (parsed.data.choices ?? []).filter((c) => c.length > 0) : null;
+  if (answerType === "choice" && (!choices || choices.length === 0)) return { ok: false, message: "List at least one choice." };
+  const { data, error } = await tryAsViewer((q, v) =>
+    row<{ id: string; tableId: string }>(
+      q,
+      `insert into public.review_columns (table_id, workspace_id, matter_id, question, answer_type, choices, created_by, replaces)
+       select c.table_id, c.workspace_id, c.matter_id, $3, $4, $5, $6, c.id from public.review_columns c where c.id = $1 and c.workspace_id = $2
+       returning id, table_id as "tableId"`,
+      [columnId, v.firm.id, question, answerType, choices, v.id],
+    ),
+  );
+  if (error) {
+    // Two people changing the same question at once: the second meets the first's version.
+    if (error.code === "23505" || /newer version/.test(error.message ?? "")) return { ok: false, message: REPLACED };
+    if (/changes nothing/.test(error.message ?? "")) return { ok: false, message: "Change the question, its answer type or its choices first." };
+    return refusal(error, "change a question", "Each choice is up to 100 characters.");
+  }
+  if (!data) return { ok: false, message: GONE };
+  revalidatePath(`/review-tables/${data.tableId}`);
+  return { ok: true, id: data.id };
+}
+
+/** The answers kept under a question's earlier versions, read when its history is opened. */
+export async function listKeptAnswers(columnId: string): Promise<Done<{ kept: KeptAnswer[] }>> {
+  if (!Id.safeParse(columnId).success) return { ok: false, message: GONE };
+  const { data, error } = await tryAsViewer((q, v) => keptAnswersOn(q, v.firm.id, columnId));
+  if (error) return refusal(error, "read a question's earlier answers");
+  return { ok: true, kept: data };
+}
+
 /** The matter's records that could be added as documents. */
 export async function listAddableRecords(tableId: string): Promise<Done<{ records: AddableRecord[] }>> {
   if (!Id.safeParse(tableId).success) return { ok: false, message: GONE };
@@ -164,7 +219,7 @@ export async function saveReviewCell(rowId: string, columnId: string, answer: st
     );
     return saved.rows.length ? reviewCellOn(q, v.firm.id, rowId, columnId) : null;
   });
-  if (error) return excluded(error) ? { ok: false, message: EXCLUDED } : refusal(error, "save an answer");
+  if (error) return closed(error) ?? refusal(error, "save an answer");
   if (!data) return { ok: false, message: GONE };
   return { ok: true, cell: data };
 }
@@ -172,10 +227,15 @@ export async function saveReviewCell(rowId: string, columnId: string, answer: st
 /** Clears a cell's answer. */
 export async function clearReviewCell(rowId: string, columnId: string): Promise<Done> {
   if (!Id.safeParse(rowId).success || !Id.safeParse(columnId).success) return { ok: false, message: GONE };
-  const { error } = await tryAsViewer((q, v) =>
-    rows(q, "delete from public.review_cells where row_id = $1 and column_id = $2 and workspace_id = $3 returning id", [rowId, columnId, v.firm.id]),
-  );
-  if (error) return refusal(error, "clear an answer");
+  const { data, error } = await tryAsViewer(async (q, v) => {
+    const gone = await rows(q, "delete from public.review_cells where row_id = $1 and column_id = $2 and workspace_id = $3 returning id", [rowId, columnId, v.firm.id]);
+    if (gone.length > 0) return "cleared" as const;
+    // Nothing went: either there was no answer, or the question has a newer version and its answers are kept.
+    const still = await rows(q, "select 1 from public.review_cells where row_id = $1 and column_id = $2 and workspace_id = $3", [rowId, columnId, v.firm.id]);
+    return still.length > 0 ? ("kept" as const) : ("cleared" as const);
+  });
+  if (error) return closed(error) ?? refusal(error, "clear an answer");
+  if (data === "kept") return { ok: false, message: REPLACED };
   return { ok: true };
 }
 
@@ -188,8 +248,6 @@ export async function listSourcePages(rowId: string): Promise<Done<{ pages: Sour
 }
 
 const Span = z.object({ pageId: z.uuid(), start: z.number().int().min(0), end: z.number().int().min(1), quote: z.string().min(1).max(5000) });
-const EXCLUDED = "This document is excluded from review. Bring it back into review first.";
-const excluded = (error: { code?: string; message?: string }) => error.code === "23514" && /excluded from review/.test(error.message ?? "");
 
 /**
  * Links a cell's answer to a passage: a span of one page of the row's record, as the Records viewer counts it. The
@@ -229,7 +287,8 @@ export async function linkReviewSource(
   });
   if (data === "mismatch") return { ok: false, message: "That passage couldn't be matched to the page's text. Select it again, or a shorter one." };
   if (error) {
-    if (excluded(error)) return { ok: false, message: EXCLUDED };
+    const shut = closed(error);
+    if (shut) return shut;
     if (error.code === "23503") return { ok: false, message: "That page isn't on this document any more, or the table is no longer yours to see." };
     return refusal(error, "link a source", "Select a passage with words in it, up to 5000 characters.");
   }
@@ -261,7 +320,7 @@ export async function decideReviewCell(
     );
     return r.rows.length ? reviewCellOn(q, v.firm.id, rowId, columnId) : null;
   });
-  if (error) return excluded(error) ? { ok: false, message: EXCLUDED } : refusal(error, "record a review decision");
+  if (error) return closed(error) ?? refusal(error, "record a review decision");
   if (!data) return { ok: false, message: "This cell changed after you opened it, or the table is no longer yours to see. Reload and look again." };
   return { ok: true, cell: data };
 }
