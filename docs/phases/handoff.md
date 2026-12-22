@@ -27,6 +27,7 @@ The product is built as modules, each modeled on a product people already know. 
 | **M6. Agreements**, with the client portal's accounts | PandaDoc | [m6-agreements.md](m6-agreements.md), [m6-agreements-next.md](m6-agreements-next.md), [phase-3-client-portal.md](phase-3-client-portal.md) Slices 3 to 5 |
 | **M7. Meetings** | Granola | [m7-meetings.md](m7-meetings.md) |
 | **M8. Review Tables** | Harvey's review tables | [phase-5-review-tables.md](phase-5-review-tables.md) |
+| **S. Site, lawyer directory and claim onboarding** (takes over track S) | Avvo and LinkedIn profiles, with Rankbox's landing page as the bar | [s-site-and-directory.md](s-site-and-directory.md) |
 
 **Not now:**
 - **AI slices.** Every module's AI slice, and anything that calls a paid model, waits for the owner's yes.
@@ -140,6 +141,28 @@ Last brought up to date on the morning of Dec 22, when the newest migration on `
 - ✅ Slice 3: versions and export (#166, migration `20261224005180_review_question_versions.sql`). Its open items are in OPEN-ITEMS under "From M8, Slice 3".
 - ✅ Slice 4: acceptance (#168, no migration). Its open items are in OPEN-ITEMS under "From M8, Slice 4". The walk is `apps/web/e2e/local-review-acceptance.spec.ts`.
 
+### S. Site, lawyer directory and claim onboarding
+
+New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed until the owner says "Go live"**; then each slice goes to the Merge desk as its own pull request. The plan, decisions and slices are in [s-site-and-directory.md](s-site-and-directory.md).
+
+- **What's coming:**
+  - a landing page at `/` for visitors (signed-in people still get their workspace there)
+  - a public directory of lawyers, with profiles and firm pages
+  - self-serve sign-up and an onboarding that sets up Spector for each person
+- **The two ways in:** Landing page → Sign up → Onboarding → Dashboard, and Claim profile → Sign up → Onboarding (claim mode) → Dashboard.
+- **Status** (the S1 to S3 branches are only on the owner's computer until "Go live"):
+  - 🌿 S1: the landing page, `/claim` and "Talk to us" (`site/landing`)
+  - 🌿 S2: sign-up and onboarding (`site/signup-onboarding`, on top of S1)
+  - 🌿 S3: profiles inside the firm (`site/profiles`, work in progress, on top of S2)
+  - ⬜ S4: public directory
+  - ⬜ S5: claim your profile
+  - ⬜ S6: consults and stats
+  - ⬜ S7: ad-rule checks and sharing
+- **Design:** the owner chose the "Open Matter" direction on Dec 22. Read "Site design" in the plan before touching a public page.
+- **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, or new-account onboarding.
+- **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The full list is in its plan.
+- **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.
+
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.
 
 ## Working together across computers
@@ -195,7 +218,7 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
   git fetch origin && git ls-tree --name-only origin/main supabase/migrations/ | tail -1
   ```
 
-- Several owners add migrations at once, so the last two digits of a version are your module's code: M0 `00`, M1 `10`, M2 `20`, M3 `30`, M4 `40`, M5 `50`, M6 `60`, M7 `70`, M8 `80`. For a second file in the same slice, use the next number (`11`, `12`).
+- Several owners add migrations at once, so the last two digits of a version are your module's code: M0 `00`, M1 `10`, M2 `20`, M3 `30`, M4 `40`, M5 `50`, M6 `60`, M7 `70`, M8 `80`, and work outside M0–M8 (such as S) `90`. For a second file in the same slice, use the next number (`11`, `12`).
 - Take the newest version on `main`, add at least one to the minutes, and end it with your code. If the newest is `20261224003910`, the M2 owner writes `20261224004020_<name>.sql`.
 - If `main` gains a newer file before yours merges, rename yours after it and leave its contents alone. Merge desk does this when it merges, but check before you mark the pull request ready.
 - Never edit a file that has been merged. Every new table needs row-level security and a test in `packages/db/test/`.
