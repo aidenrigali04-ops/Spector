@@ -102,6 +102,8 @@ export interface MeetingDetail extends Omit<MeetingRow, "notes"> {
   template: MeetingTemplate | null;
   /** How it happens: its own medium, else its event's video link or place ("Zoom", "Phone"); null when nothing says. */
   how: string | null;
+  /** Its own medium, when it has one: a follow-up keeps it (redesign R3). */
+  medium: MeetingMedium | null;
   completedAt: string | null;
   completedBy: Named | null;
   /** The person's own notes first, oldest first; then colleagues' shared notes. */
@@ -138,7 +140,7 @@ export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
   if (!UUID.test(id)) return null;
   return asViewer(async (q, viewer) => {
     const meeting = await row<
-      Omit<MeetingDetail, "mine" | "notes" | "how"> & { organizerId: string; medium: MeetingMedium | null; videoUrl: string | null; location: string | null }
+      Omit<MeetingDetail, "mine" | "notes" | "how" | "medium"> & { organizerId: string; medium: MeetingMedium | null; videoUrl: string | null; location: string | null }
     >(
       q,
       `select ${MEETING_SELECT}, s.organizer_id as "organizerId", s.completed_at as "completedAt", s.template, s.medium,
@@ -193,6 +195,6 @@ export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
        order by t.due_at nulls last, t.created_at`,
       [id, viewer.firm.id],
     );
-    return { ...rest, how: howItHappened({ medium, videoUrl, location }), mine: organizerId === viewer.id, notes, participants, tasks };
+    return { ...rest, how: howItHappened({ medium, videoUrl, location }), medium, mine: organizerId === viewer.id, notes, participants, tasks };
   });
 }

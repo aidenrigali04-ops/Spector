@@ -38,7 +38,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on Dec 23, after #196 merged, when the newest migration on `main` was `20261224010250_invoice_email.sql` (M5 Slice 3b). The build sessions closed on the evening of Dec 22, each at a safe point; since then one session finished M0's F track and M5's Slices 2b to 3b, and started M3. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 23 by E1, after #196 merged, when the newest migration on `main` was `20261224010250_invoice_email.sql` (M5 Slice 3b). The build sessions closed on the evening of Dec 22, each at a safe point; since then one session finished M0's F track and M5's Slices 2b to 3b, and started M3. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **At a glance (Dec 23):**
 
@@ -169,7 +169,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - Redesign, Spector's take on Granola (owner, 2026-12-22): the "M7 owner" session builds the parts that need no AI first, R1 to R5 under "Redesign" in [m7-meetings.md](m7-meetings.md). Transcription, live AI and Zoom wait for the owner.
   - ✅ R1: Home and the shell: the Meetings sidebar, Coming up from Calendar with Take notes, past meetings by day, Quick note, and the Ask bar that opens Chat (#180, migration `20261224005570_meeting_medium.sql`)
   - ✅ R2: the notepad on the Docs editor: chips, a private block, templates, attendee roles, Team notes (#186, migration `20261224005670_meeting_notepad.sql`). Adds `components/docs/notes-body.tsx` (M4 reviews).
-  - 🔄 R3: the right panel (file, Open in Docs, schedule the follow-up) (#197, `meetings/r3-right-panel`, no migration). Post to the channel waits on M3; Log time can now use M5's time entries (#183).
+  - ✅ R3: the right panel: file it, Open in Docs as a memo to file, schedule the follow-up (#197, no migration). Post to the channel waits on M3; Log time can now use M5's time entries (#183); Ask Spector waits on live AI.
   - ⬜ R4: the client portal's meeting view. Check with whoever holds the portal (phase-3 portal, M6's portal Slices 3–5).
   - ⬜ R5: across products: the meeting preview from Chat, the client record, and ⌘K search.
 

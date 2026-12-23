@@ -26,6 +26,7 @@ import { Badge, Button, Callout, Dialog, Menu, MenuContent, MenuItem, MenuLabel,
 import { cn } from "@/lib/cn";
 import type { MeetingDetail } from "@/server/meetings/queries";
 import { MeetingForm } from "./meeting-form";
+import { MeetingPanel } from "./meeting-panel";
 import { noteContent, NotesEditor } from "./notes-editor";
 import { PeopleSection } from "./people-section";
 
@@ -78,7 +79,7 @@ export function MeetingPage({
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 md:px-4">
         <Link href="/meetings" aria-label="Back to Meetings" className="grid size-8 place-items-center rounded-md text-muted hover:bg-surface hover:text-ink">
           <ArrowLeft aria-hidden className="size-4" />
@@ -104,6 +105,8 @@ export function MeetingPage({
           </Button>
         ) : null}
       </div>
+      <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[720px] px-4 pt-6 pb-28 md:px-8 md:pt-8">
           {editing ? (
@@ -181,9 +184,19 @@ export function MeetingPage({
             timeZone={m.timeZone}
             members={members}
           />
+
+          <MeetingPanel meeting={m} now={now} confirmMove={confirmMove} className="mt-10 lg:hidden" />
         </div>
       </div>
       <NotesPill showing={showing} onShow={setShowing} team={team.length} template={template} onTemplate={useTemplate} />
+        </div>
+        <MeetingPanel
+          meeting={m}
+          now={now}
+          confirmMove={confirmMove}
+          className="scroll-quiet hidden w-[320px] shrink-0 overflow-y-auto border-l border-line bg-surface px-3 py-4 lg:flex"
+        />
+      </div>
     </div>
   );
 }

@@ -350,3 +350,75 @@ export function isParticipantRole(raw: unknown): raw is ParticipantRole {
 export function roleOf(p: { role: ParticipantRole | null; userId: string | null }): ParticipantRole | null {
   return p.role ?? (p.userId ? "firm" : null);
 }
+
+// ───────────────────────────── Redesign R3: the right panel ─────────────────────────────
+
+/** A follow-up's title: the meeting's, said once. */
+export function followUpTitle(title: string): string {
+  return (/^follow-up:/i.test(title) ? title : `Follow-up: ${title}`).slice(0, MAX_MEETING_TITLE);
+}
+
+/** A follow-up's fields: a week after the meeting, at the same time, for as long. */
+export function followUpFields(m: { startsAt: string; endsAt: string }, timeZone: string): { date: string; start: string; end: string } {
+  const f = meetingFields(m, timeZone);
+  const day = new Date(`${f.date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 7);
+  return { ...f, date: day.toISOString().slice(0, 10) };
+}
+
+/** Docs keeps a title to 200 characters. */
+const MAX_MEMO_TITLE = 200;
+
+export interface MemoInput {
+  title: string;
+  /** When and how, as the page says it: "Dec 22, 2026 · 2:00 – 2:44 PM · Zoom · 44 min". */
+  when: string;
+  /** What it's filed under: the matter, else the client. */
+  filed: string;
+  author: string;
+  /** Each person, with their role where it's known: "Rhea Bell (Client)". */
+  people: string[];
+  /** The author's shared notes, and colleagues' under their names; never anyone's private notes. */
+  notes: { doc: object | null; body: string } | null;
+  team: { by: string; doc: object | null; body: string }[];
+  tasks: { title: string; detail: string }[];
+}
+
+const bold = (text: string) => ({ type: "text", text, marks: [{ type: "bold" }] });
+const line = (label: string, value: string) => ({ type: "paragraph", content: [bold(`${label}: `), { type: "text", text: value }] });
+const heading = (text: string) => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
+
+/** A note's blocks: what the notepad saved, else its words a line at a time; nothing when it's empty. */
+function noteBlocks(note: { doc: object | null; body: string }): object[] {
+  const content = (note.doc as { content?: unknown } | null)?.content;
+  if (Array.isArray(content) && note.body.trim()) return content as object[];
+  return note.body.trim() ? textBlocks(note.body.trim()) : [];
+}
+
+/**
+ * A meeting as a memo to file, in Docs' own blocks: the privilege line, who wrote it and what it's about, the people,
+ * the notes (the author's, then each colleague's under their name) and the action items. Private notes never go in.
+ */
+export function memoToFile(m: MemoInput): { title: string; content: { type: "doc"; content: object[] } } {
+  const content: object[] = [
+    { type: "paragraph", content: [bold("Privileged and confidential · Attorney work product")] },
+    line("To", "File"),
+    line("From", m.author),
+    line("Re", m.filed === m.title ? m.title : `${m.filed}: ${m.title}`),
+    line("Meeting", m.when),
+  ];
+  if (m.people.length) content.push(line("People", m.people.join(", ")));
+  const own = m.notes ? noteBlocks(m.notes) : [];
+  content.push(heading("Notes"), ...(own.length ? own : [{ type: "paragraph", content: [{ type: "text", text: "No notes were taken." }] }]));
+  for (const note of m.team) {
+    const blocks = noteBlocks(note);
+    if (blocks.length) content.push(heading(`${note.by}'s notes`), ...blocks);
+  }
+  if (m.tasks.length) {
+    content.push(heading("Action items"), {
+      type: "bulletList",
+      content: m.tasks.map((t) => ({ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: `${t.title} (${t.detail})` }] }] })),
+    });
+  }
+  return { title: `Memo to file: ${m.title}`.slice(0, MAX_MEMO_TITLE), content: { type: "doc", content } };
+}
