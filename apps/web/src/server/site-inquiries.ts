@@ -1,9 +1,8 @@
 import "server-only";
+import type { TopicId } from "@/components/site/contact/topics";
 import { firmDbFromEnv } from "@/lib/db";
 
-/** A "Talk to us" request from the public site's plans (S1). */
-export interface SiteInquiry {
-  plan: "Practice" | "Firm";
+interface Sender {
   name: string;
   email: string;
   firm: string | null;
@@ -11,8 +10,21 @@ export interface SiteInquiry {
   message: string | null;
 }
 
-export interface SiteInquiryRow extends SiteInquiry {
+/** A "Talk to us" request from the public site's plans (S1). */
+export interface SiteInquiry extends Sender {
+  plan: "Practice" | "Firm";
+}
+
+/** A letter from the Contact page (S15). */
+export interface SiteLetter extends Sender {
+  topic: TopicId;
+}
+
+/** Either one, as Spector's staff read them: a request has a plan, a letter has a topic. */
+export interface SiteInquiryRow extends Sender {
   id: string;
+  plan: SiteInquiry["plan"] | null;
+  topic: TopicId | null;
   createdAt: string;
 }
 
@@ -29,12 +41,20 @@ export async function saveSiteInquiry(i: SiteInquiry): Promise<void> {
   );
 }
 
-/** The newest requests, for Spector's staff. */
+/** Saves a letter, the same way. Throws when far more arrive at once than people could be writing. */
+export async function saveSiteLetter(l: SiteLetter): Promise<void> {
+  await (await db()).asServer((q) =>
+    q.query("select public.submit_site_letter($1, $2, $3, $4, $5, $6)", [l.topic, l.name, l.email, l.firm, l.teamSize, l.message]),
+  );
+}
+
+/** The newest requests and letters, for Spector's staff. */
 export async function recentSiteInquiries(limit = 200): Promise<SiteInquiryRow[]> {
   const r = await (await db()).asServer((q) =>
     q.query<{
       id: string;
-      plan: SiteInquiry["plan"];
+      plan: SiteInquiry["plan"] | null;
+      topic: TopicId | null;
       name: string;
       email: string;
       firm: string | null;
@@ -46,6 +66,7 @@ export async function recentSiteInquiries(limit = 200): Promise<SiteInquiryRow[]
   return r.rows.map((row) => ({
     id: row.id,
     plan: row.plan,
+    topic: row.topic,
     name: row.name,
     email: row.email,
     firm: row.firm,

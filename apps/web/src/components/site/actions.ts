@@ -1,10 +1,11 @@
 "use server";
 
 import { z } from "zod";
-import { saveSiteInquiry } from "@/server/site-inquiries";
+import { saveSiteInquiry, saveSiteLetter } from "@/server/site-inquiries";
+import { aboutFirm, TOPIC_IDS } from "./contact/topics";
 
-const Inquiry = z.object({
-  plan: z.enum(["Practice", "Firm"]),
+/** Who is writing, and what they say: the same for a plan's request and a letter. */
+const Sender = z.object({
   name: z.string().trim().min(1, "Enter your name.").max(120),
   email: z.string().trim().max(254).email("Enter an email address we can reply to."),
   firm: z.string().trim().max(200).optional().transform((v) => v || null),
@@ -13,32 +14,54 @@ const Inquiry = z.object({
   /** A field people never see: anything in it means a bot filled the form. */
   website: z.string().optional(),
 });
+const Inquiry = Sender.extend({ plan: z.enum(["Practice", "Firm"]) });
+const Letter = Sender.extend({ topic: z.enum(TOPIC_IDS) }).superRefine((l, ctx) => {
+  if (!l.message && !aboutFirm(l.topic)) ctx.addIssue({ code: "custom", path: ["message"], message: "Write a line or two, so we know how to help." });
+});
+
+const sender = (data: FormData) => ({
+  name: data.get("name") ?? "",
+  email: data.get("email") ?? "",
+  firm: data.get("firm") ?? undefined,
+  teamSize: data.get("teamSize") || null,
+  message: data.get("message") ?? undefined,
+  website: data.get("website") ?? undefined,
+});
 
 export type TalkResult = { ok: true } | { ok: false; errors: Partial<Record<"name" | "email" | "message" | "form", string>> };
 
 /** "Talk to us": saves the request for Spector's staff. Nothing is emailed yet (there's no email provider). */
 export async function talkToUs(_prev: TalkResult | null, data: FormData): Promise<TalkResult> {
-  const parsed = Inquiry.safeParse({
-    plan: data.get("plan"),
-    name: data.get("name") ?? "",
-    email: data.get("email") ?? "",
-    firm: data.get("firm") ?? undefined,
-    teamSize: data.get("teamSize") || null,
-    message: data.get("message") ?? undefined,
-    website: data.get("website") ?? undefined,
-  });
-  if (!parsed.success) {
-    const errors: Partial<Record<"name" | "email" | "message" | "form", string>> = {};
-    for (const issue of parsed.error.issues) {
-      const key = issue.path[0];
-      if ((key === "name" || key === "email" || key === "message") && !errors[key]) errors[key] = issue.message;
-    }
-    if (Object.keys(errors).length === 0) errors.form = "Something in the form isn't right. Check it and try again.";
-    return { ok: false, errors };
+  const parsed = Inquiry.safeParse({ ...sender(data), plan: data.get("plan") });
+  if (!parsed.success) return refused(parsed.error.issues);
+  return keep(parsed.data.website, () => saveSiteInquiry(parsed.data));
+}
+
+/** A letter from the Contact page (S15). It joins the same list for Spector's staff. */
+export async function sendLetter(_prev: TalkResult | null, data: FormData): Promise<TalkResult> {
+  const parsed = Letter.safeParse({ ...sender(data), topic: data.get("topic") });
+  if (!parsed.success) return refused(parsed.error.issues);
+  const letter = parsed.data;
+  // A firm's size is asked only where it matters; one left over from an earlier choice isn't sent.
+  return keep(letter.website, () => saveSiteLetter({ ...letter, teamSize: aboutFirm(letter.topic) ? letter.teamSize : null }));
+}
+
+/** What to put right, one message for each field. */
+function refused(issues: { path: PropertyKey[]; message: string }[]): TalkResult {
+  const errors: Partial<Record<"name" | "email" | "message" | "form", string>> = {};
+  for (const issue of issues) {
+    const key = issue.path[0];
+    if ((key === "name" || key === "email" || key === "message") && !errors[key]) errors[key] = issue.message;
   }
-  if (parsed.data.website) return { ok: true };
+  if (Object.keys(errors).length === 0) errors.form = "Something in the form isn't right. Check it and try again.";
+  return { ok: false, errors };
+}
+
+/** Saves it, unless a bot filled in the hidden field: that one gets the same thanks and is dropped. */
+async function keep(website: string | undefined, save: () => Promise<void>): Promise<TalkResult> {
+  if (website) return { ok: true };
   try {
-    await saveSiteInquiry(parsed.data);
+    await save();
   } catch {
     return { ok: false, errors: { form: "We couldn't send that just now. Try again in a minute." } };
   }

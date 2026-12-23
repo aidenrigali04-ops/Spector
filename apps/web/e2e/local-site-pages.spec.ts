@@ -6,7 +6,10 @@ import { expectAccessible, expectHydrated } from "./docs-support";
  * and structured data, passes the accessibility check on a computer and a phone, and its hands-on part works without
  * an account.
  */
-const PAGES = [{ path: "/pricing", h1: "Everything in Spector is $195 a month. The first week is free.", faq: true }];
+const PAGES = [
+  { path: "/pricing", h1: "Everything in Spector is $195 a month. The first week is free.", faq: true },
+  { path: "/contact", h1: "Write to us. A person writes back.", faq: false },
+];
 
 for (const { path, h1, faq } of PAGES) {
   test(`${path} can be found, shared and read by everyone`, async ({ browser, request }) => {
@@ -47,4 +50,41 @@ test("Pricing: the visitor's own rate says when the month is paid for", async ({
   await expect(main.getByRole("link", { name: /^Agreements/ })).toHaveAttribute("href", "/product/agreements");
   await main.getByRole("button", { name: "Talk to us" }).first().click();
   await expect(page.getByRole("dialog", { name: "Talk to us about the Firm plan" })).toBeVisible();
+});
+
+test("Contact: a letter says what's missing, then reaches Spector's staff", async ({ page }) => {
+  await page.goto("/contact?about=problem");
+  const main = page.getByRole("main");
+  const send = main.getByRole("button", { name: "Send letter" });
+  await expectHydrated(send);
+  // Whoever linked here chose the subject.
+  await expect(main.getByLabel("What it’s about")).toHaveValue("problem");
+  await send.click();
+  const wrong = main.getByRole("alert");
+  await expect(wrong).toHaveText("Fill in your name. Write a line or two, so we know how to help. Fill in your email, so we can write back.");
+  await expect(main.getByLabel("Your name")).toBeFocused();
+  await expectAccessible(page);
+  const email = `lena.${Date.now()}@orchardlaw.example`;
+  await main.getByLabel("Your name").fill("Lena Orchard");
+  await main.getByLabel("Your message").fill("The export stops at 200 clients.");
+  await main.getByLabel("Your email").fill("lena@orchardlaw");
+  await expect(wrong).toHaveText("Check your email address.");
+  await main.getByLabel("Your email").fill(email);
+  await send.click();
+
+  // The words change as soon as it's saved; the envelope follows and stays as the receipt.
+  const title = page.getByRole("heading", { level: 1, name: "It’s on its way." });
+  await expect(title).toBeFocused();
+  await expect(main.getByText(`We’ll reply to ${email}`)).toBeVisible();
+  await expect(main.getByText("About something that isn’t working")).toBeVisible();
+  await expect(main.getByRole("form", { name: "Your letter to Spector" })).toHaveCount(0);
+  await expectAccessible(page);
+  await main.getByRole("button", { name: "Write another letter" }).click();
+  await expect(main.getByLabel("Your name")).toHaveValue("Lena Orchard");
+  await expect(main.getByLabel("Your message")).toHaveValue("");
+
+  await page.goto("/internal/inquiries");
+  const row = page.getByRole("row", { name: new RegExp(email.replace(/\./g, "\\.")) });
+  await expect(row).toContainText("something that isn’t working");
+  await expect(row).toContainText("The export stops at 200 clients.");
 });

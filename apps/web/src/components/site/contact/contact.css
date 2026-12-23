@@ -1,0 +1,93 @@
+/* The Contact page: a letter standing in its open envelope, the envelope standing in cloud. Sizes inside .mail-room are
+ * shares of its width (cqw), so the letter, flap and pocket keep fitting each other at any width:
+ * --body the envelope's height, --lip how much of it the letter starts in, --flap the open flap, --rest where the
+ * envelope comes to rest once the letter is in it. */
+.contact-hero { position: relative; isolation: isolate; overflow: hidden; min-height: var(--was, 0); padding: 112px 0 clamp(190px, 17vw, 260px); background: linear-gradient(to bottom, #0036c4, #0a52ec 52%, #3f7dfa); }
+.contact-hero::after { content: ""; position: absolute; z-index: 4; inset: auto 0 0; height: 90px; background: linear-gradient(to bottom, transparent, #fff 92%); pointer-events: none; }
+.contact-sky, .contact-bank { position: absolute; bottom: 0; left: 50%; width: max(115%, 1500px); aspect-ratio: 16 / 9; transform: translateX(-50%) scaleX(-1); pointer-events: none; }
+.contact-sky { z-index: -1; bottom: -170px; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24%); mask-image: linear-gradient(to bottom, transparent, #000 24%); }
+.contact-bank { z-index: 3; bottom: -230px; }
+.contact-sky img, .contact-bank img { position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; }
+.contact-bank img { height: 43.04%; }
+
+.mail-room { container-type: inline-size; position: relative; min-width: 0; --body: 56cqw; --lip: 7cqw; --flap: 33cqw; --rest: 0px; }
+.mail { position: relative; perspective: 1900px; perspective-origin: 50% calc(100% + 21cqw); }
+.mail-flip, .mail-back { position: relative; }
+.env { position: absolute; top: calc(100% - var(--lip)); left: 0; width: 100%; height: var(--body); }
+.env-inside { z-index: 0; }
+.env-pocket { z-index: 2; pointer-events: none; }
+.env-flap { position: absolute; z-index: 0; bottom: calc(var(--lip) - 1px); left: 0; width: 100%; height: var(--flap); transform-origin: 50% 100%; transform-style: preserve-3d; }
+.env-face { position: absolute; inset: 0; backface-visibility: hidden; }
+.env-face-out { transform: rotateX(180deg); }
+.sheet-clip { position: relative; z-index: 1; padding: 0 3.6cqw; clip-path: inset(-60px 0 calc(var(--lip) - var(--body) + 1.4cqw)); }
+
+.sheet { position: relative; border-radius: 3px; background: #fff; padding: clamp(24px, 6cqw, 42px) clamp(20px, 6.4cqw, 46px) calc(var(--lip) + 14px); font-family: var(--font-serif); font-size: clamp(18px, 3.15cqw, 21px); line-height: 2; color: var(--ink); --ink: #0f2036; --ink-2: #46566c; --muted: #5f6c80; box-shadow: 0 1px 2px rgb(8 25 90 / 0.16), 0 24px 60px -20px rgb(5 20 90 / 0.5); }
+.blank-room { white-space: nowrap; }
+.blank { display: inline-block; max-width: calc(100% - 0.4em); width: calc(var(--n, 12) * 0.5em + 0.5em); height: 1.62em; padding: 0 0.12em; border: 0; border-bottom: 1.5px solid #8ea6de; border-radius: 0; background: none; font: inherit; line-height: 1.6; color: #1d49cf; outline: none; vertical-align: baseline; transition: border-color 0.15s, background-color 0.15s; }
+@supports (field-sizing: content) { .blank { field-sizing: content; width: auto; min-width: 2.6em; } }
+.blank::placeholder, .ruled::placeholder { color: #667799; font-style: italic; opacity: 1; }
+.blank:hover { border-color: #2457f5; }
+.blank:focus { border-color: #2457f5; background-color: #eaf0ff; box-shadow: 0 0 0 3px #eaf0ff, 0 1.5px 0 3px #2457f5; }
+.blank-choice { appearance: none; padding-right: 1.05em; cursor: pointer; text-overflow: ellipsis; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%232457f5' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E") no-repeat right 0.1em center / 0.62em; }
+.blank-choice option { font-family: var(--font-sans); font-style: normal; color: #0f2036; }
+.blank-empty { color: #667799; font-style: italic; }
+/* Lined paper: a rule under every line of writing. */
+.ruled { display: block; width: 100%; min-height: 6em; margin-top: 0.25em; padding: 0; border: 0; resize: none; font: inherit; line-height: 2em; color: #1d49cf; outline: none; background: repeating-linear-gradient(to bottom, transparent 0 calc(2em - 1.5px), #c9d5f0 calc(2em - 1.5px) 2em) local; field-sizing: content; }
+.ruled:focus { background-image: repeating-linear-gradient(to bottom, transparent 0 calc(2em - 1.5px), #2457f5 calc(2em - 1.5px) 2em); }
+.blank[aria-invalid] { border-color: var(--danger); }
+.ruled[aria-invalid] { background-image: repeating-linear-gradient(to bottom, transparent 0 calc(2em - 1.5px), var(--danger) calc(2em - 1.5px) 2em); }
+
+/* The front, once it's sent. */
+.mail-sent { position: relative; height: var(--body); margin-top: var(--rest); }
+.mail-front { position: absolute; top: calc(100% - var(--lip)); left: 0; width: 100%; height: var(--body); transform: rotateY(180deg); backface-visibility: hidden; }
+.env-front { position: absolute; inset: 0; display: block; font-family: var(--font-serif); color: #0f2036; filter: drop-shadow(0 22px 34px rgb(5 20 90 / 0.4)); }
+.env-from, .env-to, .env-reply, .env-stamp, .env-postmark, .env-seal { position: absolute; }
+.env-from { top: 6.4cqw; left: 6.4cqw; max-width: 46%; font-size: max(12px, 2.35cqw); line-height: 1.4; }
+.env-from b, .env-from span, .env-to b, .env-to span { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-to { top: 24cqw; left: 38%; right: 7cqw; color: #1d49cf; }
+.env-to b { font-size: 7.4cqw; line-height: 1.1; letter-spacing: -0.02em; }
+.env-to span { margin-top: 0.3em; font-size: max(12.5px, 2.7cqw); line-height: 1.35; white-space: normal; }
+.env-reply { bottom: 6cqw; left: 6.4cqw; right: 6.4cqw; overflow: hidden; font-size: max(12px, 2.35cqw); text-overflow: ellipsis; white-space: nowrap; }
+.env-reply span { color: #56657c; }
+/* Perforations: a row of small bites along each edge. */
+.env-stamp { top: 5.6cqw; right: 6cqw; width: 12.4cqw; height: 15cqw; padding: 1cqw; background: radial-gradient(circle at center, transparent 0.5cqw, #fff 0.54cqw) -0.775cqw -0.775cqw / 1.55cqw 1.5cqw, linear-gradient(#fff, #fff) center / calc(100% - 1.5cqw) calc(100% - 1.5cqw) no-repeat; background-clip: border-box; filter: drop-shadow(0 1px 1.5px rgb(16 34 54 / 0.35)); }
+.env-stamp > span { display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 0.7cqw; background: linear-gradient(to bottom, #0b3fd0, #3f7dfa); font: 500 max(7px, 1.75cqw) / 1 var(--font-sans); color: #fff; }
+.env-stamp img { width: 5.6cqw; height: auto; }
+.env-postmark { top: 6.6cqw; right: 13.5cqw; width: 24cqw; color: #34456c; opacity: 0.86; font-family: var(--font-sans); mix-blend-mode: multiply; transform: rotate(-7deg); }
+.env-seal { z-index: 6; top: calc(100% - var(--lip) + var(--flap) - 8.4cqw); left: calc(50% - 4.6cqw); display: grid; width: 9.2cqw; height: 10.3cqw; place-items: center; filter: drop-shadow(0 2px 3px rgb(10 30 110 / 0.4)); }
+
+@media (min-width: 1024px) {
+  .mail-room { --rest: 104px; }
+}
+@media (max-width: 1023px) {
+  .contact-hero { min-height: 0; padding-top: 104px; padding-bottom: 190px; }
+  .contact-sky, .contact-bank { width: 1300px; }
+  .contact-sky { bottom: -60px; }
+  .contact-bank { bottom: -250px; }
+}
+
+/* On arrival the letter comes up out of the envelope a little, once. On Send: in it goes, the envelope lifts out of the
+ * cloud, the flap comes down, the seal holds it, and it turns over to be postmarked. Ends at FOLD_MS in letter.tsx. */
+@media (prefers-reduced-motion: no-preference) {
+  .sheet { animation: sheet-out 0.8s cubic-bezier(0.16, 0.84, 0.3, 1) backwards; }
+  .mail[data-sending] .sheet { animation: sheet-in 0.66s cubic-bezier(0.55, 0, 0.35, 1) 0.06s both; }
+  .mail[data-sending] { animation: mail-rise 0.8s cubic-bezier(0.35, 0, 0.2, 1) 0.24s both; }
+  .mail[data-sending] .env-flap { animation: flap-shut 0.46s cubic-bezier(0.5, 0, 0.45, 1) 0.78s both; }
+  .mail[data-sending] .env-seal { animation: seal-on 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.25) 1.22s both; }
+  .mail[data-sending] .mail-flip { transform-style: preserve-3d; animation: turn-over 0.66s cubic-bezier(0.45, 0, 0.25, 1) 1.6s both; }
+  .mail[data-sending] .mail-back { backface-visibility: hidden; }
+  .mail[data-sending] .env-postmark { animation: postmark 0.18s ease-out 2.2s both; }
+}
+@keyframes sheet-out { from { transform: translateY(64px); } }
+@keyframes sheet-in { to { transform: translateY(calc(100% + 14cqw)); } }
+@keyframes mail-rise { to { transform: translateY(calc(-100% + var(--lip) + var(--rest))); } }
+@keyframes flap-shut {
+  0% { z-index: 0; transform: perspective(1600px) rotateX(0deg); }
+  49% { z-index: 0; }
+  50% { z-index: 5; }
+  100% { z-index: 5; transform: perspective(1600px) rotateX(-180deg); }
+}
+@keyframes seal-on { from { opacity: 0; transform: scale(1.6); } }
+@keyframes turn-over { to { transform: rotateY(180deg); } }
+@keyframes postmark { from { opacity: 0; transform: rotate(-14deg) scale(1.35); } }
+@media (prefers-reduced-motion: reduce) { .mail[data-sending] { visibility: hidden; } }

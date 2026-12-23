@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import { CircleCheck } from "lucide-react";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type FormEvent } from "react";
 import { Dialog } from "@/components/ui/overlay";
 import { Field, fieldClass } from "@/components/ui/field";
 import { talkToUs, type TalkResult } from "./actions";
@@ -14,6 +14,12 @@ export function TalkToUs({ plan, featured, primary = false, className }: { plan:
   const [state, send, pending] = useActionState<TalkResult | null, FormData>(talkToUs, null);
   const done = state?.ok === true;
   const errors = state && !state.ok ? state.errors : {};
+  // Sent by hand, not by the form's action: React empties a form once its action answers, even when the answer is no.
+  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const request = new FormData(e.currentTarget);
+    startTransition(() => send(request));
+  };
   return (
     <Dialog
       open={open}
@@ -33,7 +39,7 @@ export function TalkToUs({ plan, featured, primary = false, className }: { plan:
           <p>We have your request. Someone from Spector will email you about the {plan} plan.</p>
         </div>
       ) : (
-        <form action={send} className="flex flex-col gap-4" noValidate>
+        <form action={send} onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
           <input type="hidden" name="plan" value={plan} />
           <div aria-hidden="true" className="absolute -left-[9999px] h-0 overflow-hidden">
             <label>

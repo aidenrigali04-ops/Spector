@@ -21,6 +21,7 @@ const COLUMNS = [
   {
     title: "Spector",
     links: [
+      { href: SITE_LINKS.contact, label: "Contact" },
       { href: SITE_LINKS.blog, label: "Blog" },
       { href: "/#faq", label: "Questions" },
       { href: SITE_LINKS.startFree, label: START_TRIAL },

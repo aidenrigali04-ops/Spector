@@ -119,6 +119,7 @@ export const MENUS: Menu[] = [
           { href: SITE_LINKS.blog, title: "Blog" },
           { href: PRODUCT_PAGES.security.path, title: "Security" },
           { href: "/#faq", title: "Questions" },
+          { href: SITE_LINKS.contact, title: "Contact" },
         ],
       },
     ],

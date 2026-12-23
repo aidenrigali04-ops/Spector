@@ -25,6 +25,13 @@ export const SITE_PAGES = {
     description: `One price for all of Spector: answers with sources, citation checks, documents, e-signatures, clients, matters, deadlines and billing. $${PRICE} a month after a ${TRIAL_DAYS}-day free trial, with no card to start.`,
     priority: 0.9,
   },
+  contact: {
+    name: "Contact",
+    path: "/contact",
+    title: "Contact Spector: ask a question or get a price for your firm",
+    description: "Write to Spector about pricing for your firm, moving your clients and matters in, or something that isn’t working. A person reads every letter and replies by email.",
+    priority: 0.5,
+  },
 } as const satisfies Record<string, SitePageInfo>;
 
 export type SitePageKey = keyof typeof SITE_PAGES;

@@ -87,9 +87,16 @@ test("Talk to us saves a request for Spector's staff", async ({ browser }) => {
   await expect(dialog.getByText("Enter your name.")).toBeVisible();
   const email = `robin.${Date.now()}@valelaw.example`;
   await dialog.getByLabel("Your name").fill("Robin Vale");
-  await dialog.getByLabel("Work email").fill(email);
   await dialog.getByLabel(/^Firm/).fill("Vale Law");
   await dialog.getByLabel("People").selectOption("2-5");
+  await dialog.getByRole("button", { name: "Send" }).click();
+  await expect(dialog.getByText("Enter your name.")).toBeHidden();
+  await expect(dialog.getByText("Enter an email address we can reply to.")).toBeVisible();
+  // A mistake costs only the mistake: everything else typed is still there.
+  await expect(dialog.getByLabel("Your name")).toHaveValue("Robin Vale");
+  await expect(dialog.getByLabel(/^Firm/)).toHaveValue("Vale Law");
+  await expect(dialog.getByLabel("People")).toHaveValue("2-5");
+  await dialog.getByLabel("Work email").fill(email);
   await dialog.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("dialog", { name: "Thanks, we'll be in touch" })).toBeVisible();
 

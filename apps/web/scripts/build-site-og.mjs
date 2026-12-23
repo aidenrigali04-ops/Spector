@@ -13,6 +13,7 @@ const PAGES = {
   "small-firms": "/for/small-firms",
   "large-firms": "/for/large-firms",
   pricing: "/pricing",
+  contact: "/contact",
   "blog-check-ai-citations-before-filing": "/blog/check-ai-citations-before-filing",
 };
 const base = process.argv[2] ?? "http://127.0.0.1:3000";
