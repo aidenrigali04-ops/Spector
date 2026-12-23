@@ -11,6 +11,7 @@ export const SITE_LINKS = {
   signIn: "/sign-in",
   directory: "/lawyers",
   interns: "/interns",
+  blog: "/blog",
   terms: "/terms",
   privacy: "/privacy",
 } as const;

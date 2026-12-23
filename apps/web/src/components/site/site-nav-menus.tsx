@@ -105,6 +105,7 @@ export const MENUS: Menu[] = [
         items: [
           { href: "/#demo", title: "Product tour", body: "Watch the workspace play through a matter" },
           { href: PRODUCT_PAGES.security.path, title: "Security", body: "How Spector keeps client work confidential" },
+          { href: SITE_LINKS.blog, title: "Blog", body: "Research, drafting and AI, with sources" },
           { href: "/#faq", title: "Questions lawyers ask", body: "Answers about Spector and profiles" },
         ],
       },

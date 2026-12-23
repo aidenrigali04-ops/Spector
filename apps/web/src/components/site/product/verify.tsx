@@ -133,7 +133,7 @@ function WhyItMatters() {
 }
 
 /** The brief after its check: what the closing card promises. */
-function CheckedBrief() {
+export function CheckedBrief() {
   const rows: [string, string, string][] = [
     ["Mercer v. Dunmore Supply", "Verified", "text-ok"],
     ["Alder v. Westbrook", "Quotation corrected", "text-ok"],

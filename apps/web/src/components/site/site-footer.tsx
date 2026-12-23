@@ -28,6 +28,7 @@ const COLUMNS = [
       ...AUDIENCES.map((s) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name })),
       { href: "/#demo", label: "Product tour" },
       { href: "/#areas", label: "By practice" },
+      { href: SITE_LINKS.blog, label: "Blog" },
       { href: "/#faq", label: "Questions" },
     ],
   },
