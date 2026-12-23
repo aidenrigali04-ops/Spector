@@ -38,6 +38,13 @@ export interface OnboardingAnswers {
   claiming?: boolean;
   /** A lawyer's bar admissions, for Spector's staff to check. */
   bars?: { state: string; barNumber: string; admittedYear: number | null }[];
+  /** When a student wants to start. */
+  internTerm?: string | null;
+  /** What clients ask first, for the page a lawyer is claiming. */
+  headline?: string | null;
+  consultFee?: number | null;
+  consultMinutes?: number | null;
+  meets?: string[];
 }
 
 /** The person, when they have an account and no firm yet (onboarding's start); null otherwise. */
@@ -132,11 +139,13 @@ export async function onboardNewFirm(db: SpectorDb, userId: string, a: Onboardin
     );
     // The person's profile (S3) starts from what onboarding knows: inside the firm until they choose otherwise.
     await q.query(
-      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas, law_student, school, school_year, visibility)
-       values ($1::uuid, $2, $3::text[], $4, $5, $6, $7)
+      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas, law_student, school, school_year, visibility, intern_term, headline, consult_fee, consult_minutes, meets)
+       values ($1::uuid, $2, $3::text[], $4, $5, $6, $7, $8, $9, $10, $11, $12::text[])
        on conflict (user_id) do nothing`,
       [userId, a.practicingLawyer, a.practiceAreas, a.persona === "student", a.school ?? null, a.schoolYear ?? null,
-        a.claiming && (a.practicingLawyer || a.persona === "student") ? "public" : "firm"],
+        a.claiming && (a.practicingLawyer || a.persona === "student") ? "public" : "firm",
+        a.persona === "student" ? (a.internTerm ?? null) : null,
+        ...(a.practicingLawyer ? [a.headline ?? null, a.consultFee ?? null, a.consultMinutes ?? null, a.meets ?? []] : [null, null, null, []])],
     );
     for (const b of a.practicingLawyer ? (a.bars ?? []) : []) {
       await q.query(

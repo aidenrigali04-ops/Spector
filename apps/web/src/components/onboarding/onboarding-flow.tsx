@@ -3,6 +3,10 @@
 import {
   ANSWER_LENGTHS,
   CITATION_STYLES,
+  CONSULT_FEE_MAX,
+  CONSULT_LENGTHS,
+  HEADLINE_MAX,
+  MEETS,
   ONBOARDING_BARS_MAX,
   ONBOARDING_ROLES,
   ONBOARDING_SETUPS,
@@ -14,8 +18,10 @@ import {
   parseBarRows,
   parseOnboarding,
   suggestedFirmName,
+  upcomingTerms,
   type BarRow,
   type BarRowErrors,
+  type MeetId,
   type OnboardingField,
   type OnboardingRole,
   type OnboardingSetup,
@@ -29,28 +35,32 @@ import { BarFields } from "@/components/profile/bar-fields";
 import { StatesField, ToggleGroup } from "@/components/settings/firm-profile-form";
 import { Button, Field, Input, Select } from "@/components/ui";
 import { ChoiceCards } from "./choice-cards";
+import { headlineOf, LiveDrawer, liveLine, LivePage, LivePanel, SampleAnswer } from "./live-page";
 
 /*
- * S2: onboarding, three short steps between sign-up and the dashboard, and a fourth for a lawyer claiming their page
- * (S5: the bar admission). Everything is held here until the last step
- * sends it in one go (finishOnboarding), so Back never loses an answer and nothing is half made. Each step checks only
+ * S2: onboarding, three short steps between sign-up and the dashboard, beside the person's own page filling in as they
+ * answer (live-page.tsx). A lawyer claiming their page (S5) gets their bar admission and what clients ask first in
+ * place of how Spector answers, which starts from the usual choice and is changed in Settings. Everything is held here
+ * until the last step sends it in one go (finishOnboarding), so Back never loses an answer and nothing is half made. Each step checks only
  * its own fields with the same check the server uses (parseOnboarding); the server checks everything again.
  */
 
-type FormStep = "you" | "practice" | "bar" | "answers";
+type FormStep = "you" | "practice" | "bar" | "clients" | "answers";
 type Step = FormStep | "joining";
 const STEPS: FormStep[] = ["you", "practice", "answers"];
-const LAWYER_CLAIM_STEPS: FormStep[] = ["you", "practice", "bar", "answers"];
+const LAWYER_CLAIM_STEPS: FormStep[] = ["you", "practice", "bar", "clients"];
 const STEP_FIELDS: Record<FormStep, OnboardingField[]> = {
   you: ["name", "role", "school"],
   practice: ["setup", "firmName", "size", "states", "practiceAreas"],
   bar: ["bars"],
+  clients: ["headline", "consultFee"],
   answers: ["answerLength", "citationStyle"],
 };
 const STEP_TITLES: Record<FormStep, string> = {
   you: "About you",
   practice: "Your practice",
   bar: "Your bar admission",
+  clients: "For clients",
   answers: "How Spector answers",
 };
 
@@ -60,6 +70,7 @@ interface Draft {
   /** A law student's only. */
   school: string;
   schoolYear: string | null;
+  internTerm: string | null;
   setup: OnboardingSetup | null;
   firmName: string;
   /** True once the person edits the firm name, so the solo suggestion stops following their name. */
@@ -68,10 +79,27 @@ interface Draft {
   states: string[];
   practiceAreas: PracticeAreaId[];
   bars: BarRow[];
+  /** A lawyer claiming a page: what clients ask first. The headline follows their practice areas until they edit it. */
+  headline: string;
+  headlineTouched: boolean;
+  consult: Consult | null;
+  /** The price as typed, for a paid consultation. */
+  consultPrice: string;
+  consultMinutes: string;
+  meets: MeetId[];
   answerLength: "short" | "standard";
   citationStyle: "bluebook" | "plain";
   jurisdiction: string | null;
 }
+
+type Consult = "free" | "paid" | "later";
+const CONSULTS = [
+  { id: "free", label: "Free" },
+  { id: "paid", label: "Paid" },
+  { id: "later", label: "Decide later" },
+] as const;
+/** The price onboarding sends: "0" is free, "" says nothing. */
+const feeOf = (d: Pick<Draft, "consult" | "consultPrice">) => (d.consult === "free" ? "0" : d.consult === "paid" ? d.consultPrice : "");
 
 const PRACTICE_IDS = PRACTICE_AREAS.map((p) => p.id);
 /** A student's workspace is their own, or their firm adds them. */
@@ -88,12 +116,12 @@ function without(shown: Partial<Record<OnboardingField, string>>, ...keys: Onboa
 
 /** The step's own problems, from the shared check. */
 function stepErrors(draft: Draft, step: FormStep): Partial<Record<OnboardingField, string>> {
-  const r = parseOnboarding(draft);
+  const r = parseOnboarding({ ...draft, headline: headlineOf(draft), consultFee: feeOf(draft) });
   if (r.ok) return {};
   return Object.fromEntries(Object.entries(r.errors).filter(([k]) => STEP_FIELDS[step].includes(k as OnboardingField)));
 }
 
-export function OnboardingFlow({ person, intent }: { person: { name: string; email: string }; intent?: SignUpIntent }) {
+export function OnboardingFlow({ person, intent, top }: { person: { name: string; email: string }; intent?: SignUpIntent; top?: React.ReactNode }) {
   const [step, setStep] = useState<Step>("you");
   const [draft, setDraft] = useState<Draft>({
     name: person.name,
@@ -101,6 +129,7 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
     role: intent === "intern" ? "student" : intent === "claim" ? "attorney" : null,
     school: "",
     schoolYear: null,
+    internTerm: null,
     setup: null,
     firmName: "",
     firmNameTouched: false,
@@ -108,6 +137,12 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
     states: [],
     practiceAreas: [],
     bars: [],
+    headline: "",
+    headlineTouched: false,
+    consult: null,
+    consultPrice: "",
+    consultMinutes: "30",
+    meets: [],
     answerLength: "standard",
     citationStyle: "bluebook",
     jurisdiction: null,
@@ -182,11 +217,11 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
     if (later) {
       setDraft((d) => ({ ...d, bars: [] }));
       setBarErrors([]);
-      return setStep("answers");
+      return setStep("clients");
     }
     const checked = parseBarRows(draft.bars, new Date(), true);
     setBarErrors(checked.errors);
-    if (checked.ok) setStep("answers");
+    if (checked.ok) setStep("clients");
   };
 
   const next = (from: FormStep) => {
@@ -200,8 +235,39 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
   const index = step === "joining" ? 1 : steps.indexOf(step);
   const firstName = draft.name.split(" ")[0] || person.name.split(" ")[0] || "";
 
+  const fee = feeOf(draft);
+  const page = {
+    name: draft.name,
+    role: draft.role,
+    title: ONBOARDING_ROLES.find((x) => x.id === draft.role)?.title ?? null,
+    // Someone whose firm is already here is added by it: nothing here names it.
+    firmName: draft.setup === "joining" ? "" : draft.firmName,
+    school: draft.school,
+    schoolYear: draft.schoolYear,
+    internTerm: draft.internTerm,
+    practiceAreas: draft.practiceAreas,
+    claims,
+    barStates: draft.bars.filter((b) => b.state && b.barNumber.trim()).map((b) => b.state),
+    barAsked: step === "clients",
+    headline: headlineOf(draft),
+    consultFee: fee === "" ? null : Number(fee),
+    consultMinutes: Number(draft.consultMinutes) || null,
+    meets: draft.meets,
+  };
+  const answering = step === "answers";
+  const caption = answering ? "How an answer will read" : claims ? "Your page, as you answer" : "Your profile, as you answer";
+  const live = answering ? (
+    <SampleAnswer length={draft.answerLength} citations={draft.citationStyle} state={STATE_NAME.get(draft.jurisdiction ?? draft.states[0] ?? "") ?? null} />
+  ) : (
+    <LivePage {...page} />
+  );
+  const last = claims ? "Continue to my profile" : "Open my workspace";
+
   return (
-    <div className="flex flex-col gap-8">
+    <div className="grid min-h-dvh bg-paper lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+      <div className="flex min-w-0 flex-col px-5 pt-7 sm:px-10">
+      {top}
+      <main className="mx-auto flex w-full max-w-[31rem] flex-1 flex-col gap-8 pt-10 pb-10 lg:pt-14">
       {step !== "joining" ? <Progress index={index} total={steps.length} title={STEP_TITLES[step]} /> : null}
 
       {step === "you" ? (
@@ -210,7 +276,7 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
           title={firstName ? `Welcome to Spector, ${firstName}.` : "Welcome to Spector."}
           lead={
             claims
-              ? "A few quick questions start your page and your workspace. Nothing is public until you publish it."
+              ? "Answer a few questions and your page fills in. Nothing is public until you publish it."
               : "Three quick questions and your workspace is ready. You can change any of this later in Settings."
           }
         >
@@ -330,6 +396,20 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
               />
             </>
           ) : null}
+          {student && draft.setup === "solo" ? (
+            <Field label="When could you start?" optional>
+              {(ids) => (
+                <Select
+                  id={ids.id}
+                  aria-describedby={ids.describedBy}
+                  value={draft.internTerm ?? "any"}
+                  onValueChange={(v) => change("internTerm", v === "any" ? null : v)}
+                  options={[{ value: "any", label: "Any time" }, ...upcomingTerms(new Date()).map((t) => ({ value: t.id, label: t.label }))]}
+                  className="max-w-xs"
+                />
+              )}
+            </Field>
+          ) : null}
           <StepButtons onBack={() => setStep("you")} onNext={() => next("practice")} />
         </StepFrame>
       ) : null}
@@ -405,6 +485,88 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
         </StepFrame>
       ) : null}
 
+      {step === "clients" ? (
+        <form
+          action={action}
+          onSubmit={(e) => {
+            if (draft.consult !== "paid" || draft.consultPrice) return;
+            e.preventDefault();
+            setShown((s) => ({ ...s, consultFee: "Add a price, or choose Decide later" }));
+          }}
+        >
+          <StepFrame headingRef={heading} title="What do clients ask first?" lead="Say it once here and your page answers for you. You can leave any of it blank and change it later.">
+            <Field label="What you do, in one line" error={shown.headline} hint={`We started this from your practice areas. Make it yours, up to ${HEADLINE_MAX} characters.`} optional>
+              {(ids) => (
+                <Input
+                  id={ids.id}
+                  aria-describedby={ids.describedBy}
+                  invalid={ids.invalid}
+                  value={headlineOf(draft)}
+                  maxLength={HEADLINE_MAX}
+                  onChange={(e) => {
+                    setDraft((d) => ({ ...d, headline: e.target.value, headlineTouched: true }));
+                    setShown((s) => without(s, "headline"));
+                  }}
+                />
+              )}
+            </Field>
+            <ChoiceCards
+              label="First consultation"
+              value={draft.consult}
+              onChange={(v) => {
+                change("consult", v);
+                setShown((s) => without(s, "consultFee"));
+              }}
+              options={CONSULTS}
+              columns={3}
+            />
+            {draft.consult === "free" || draft.consult === "paid" ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {draft.consult === "paid" ? (
+                  <Field label="Price in dollars" error={shown.consultFee}>
+                    {(ids) => (
+                      <Input
+                        id={ids.id}
+                        aria-describedby={ids.describedBy}
+                        invalid={ids.invalid}
+                        inputMode="numeric"
+                        value={draft.consultPrice}
+                        placeholder="150"
+                        onChange={(e) => {
+                          const typed = e.target.value.replace(/\D/g, "").replace(/^0+/, "");
+                          setDraft((d) => ({ ...d, consultPrice: Number(typed) > CONSULT_FEE_MAX ? d.consultPrice : typed }));
+                          setShown((s) => without(s, "consultFee"));
+                        }}
+                      />
+                    )}
+                  </Field>
+                ) : null}
+                <Field label="Length">
+                  {(ids) => (
+                    <Select
+                      id={ids.id}
+                      aria-describedby={ids.describedBy}
+                      value={draft.consultMinutes}
+                      onValueChange={(v) => change("consultMinutes", v)}
+                      options={CONSULT_LENGTHS.map((m) => ({ value: String(m), label: `${m} minutes` }))}
+                    />
+                  )}
+                </Field>
+              </div>
+            ) : null}
+            <ToggleGroup
+              label="How you meet clients"
+              options={MEETS}
+              value={draft.meets}
+              groupRef={() => {}}
+              onToggle={(id) => change("meets", MEETS.map((m) => m.id).filter((m) => (m === id ? !draft.meets.includes(m) : draft.meets.includes(m))))}
+            />
+            <Hidden draft={draft} timezone={timezone} intent={intent} />
+            <FinishButtons failed={result.failed} pending={pending} onBack={() => back("clients")} label={last} />
+          </StepFrame>
+        </form>
+      ) : null}
+
       {step === "answers" ? (
         <form action={action}>
           <StepFrame headingRef={heading} title="How should Spector answer?" lead="Every answer still shows its sources. This only sets how much you read first.">
@@ -447,33 +609,74 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
               </p>
             ) : null}
 
-            <Hidden draft={draft} timezone={timezone} />
-            {intent ? <input type="hidden" name="intent" value={intent} /> : null}
-            {result.failed ? (
-              <p role="alert" className="text-sm text-danger">
-                {result.failed}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <Button type="button" variant="ghost" size="lg" onClick={() => back("answers")} disabled={pending}>
-                <ArrowLeft aria-hidden className="size-4" />
-                Back
-              </Button>
-              <Button type="submit" variant="primary" size="lg" disabled={pending} className="px-5">
-                {pending ? "Setting up your workspace…" : claims ? "Continue to my profile" : "Open my workspace"}
-              </Button>
-            </div>
+            <Hidden draft={draft} timezone={timezone} intent={intent} />
+            <FinishButtons failed={result.failed} pending={pending} onBack={() => back("answers")} label={last} />
           </StepFrame>
         </form>
       ) : null}
+      </main>
+      <LiveDrawer caption={answering ? "How an answer will read" : claims ? "Your page so far" : "Your profile so far"} name={draft.name} line={answering ? "" : liveLine(page)}>
+        {live}
+      </LiveDrawer>
+      </div>
+      <LivePanel
+        caption={caption}
+        note={
+          answering
+            ? "An example. Every answer in Spector shows its sources."
+            : claims
+              ? "Nothing is public until you publish it."
+              : draft.setup === "firm"
+                ? "Only people in your firm see this."
+                : "Only you see this for now."
+        }
+      >
+        {live}
+      </LivePanel>
     </div>
   );
 }
 
-/** Every answer as form fields, for the one submit at the end. */
-function Hidden({ draft, timezone }: { draft: Draft; timezone: string }) {
+/** The last step's buttons, and what went wrong if it did. */
+function FinishButtons({ failed, pending, onBack, label }: { failed?: string; pending: boolean; onBack: () => void; label: string }) {
   return (
     <>
+      {failed ? (
+        <p role="alert" className="text-sm text-danger">
+          {failed}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <Button type="button" variant="ghost" size="lg" onClick={onBack} disabled={pending}>
+          <ArrowLeft aria-hidden className="size-4" />
+          Back
+        </Button>
+        <Button type="submit" variant="primary" size="lg" disabled={pending} className="px-5">
+          {pending ? "Setting up your workspace…" : label}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** Every answer as form fields, for the one submit at the end. */
+function Hidden({ draft, timezone, intent }: { draft: Draft; timezone: string; intent: SignUpIntent }) {
+  // Only a page being claimed says anything to clients: nothing is written for anyone else.
+  const forClients = intent !== undefined && draft.role === "attorney";
+  return (
+    <>
+      {intent ? <input type="hidden" name="intent" value={intent} /> : null}
+      {forClients ? (
+        <>
+          <input type="hidden" name="headline" value={headlineOf(draft)} />
+          <input type="hidden" name="consultFee" value={feeOf(draft)} />
+          <input type="hidden" name="consultMinutes" value={draft.consultMinutes} />
+          {draft.meets.map((m) => (
+            <input key={m} type="hidden" name="meets" value={m} />
+          ))}
+        </>
+      ) : null}
+      {draft.role === "student" ? <input type="hidden" name="internTerm" value={draft.internTerm ?? ""} /> : null}
       <input type="hidden" name="name" value={draft.name} />
       <input type="hidden" name="role" value={draft.role ?? ""} />
       <input type="hidden" name="school" value={draft.school} />
@@ -535,10 +738,10 @@ function StepFrame({
   return (
     <section aria-labelledby="onboarding-step" className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h1 id="onboarding-step" ref={headingRef} tabIndex={-1} className="text-2xl font-medium tracking-tight text-balance text-ink outline-none">
+        <h1 id="onboarding-step" ref={headingRef} tabIndex={-1} className="text-[28px] leading-[1.1] font-semibold tracking-[-0.03em] text-balance text-ink outline-none sm:text-[32px]">
           {title}
         </h1>
-        <p className="text-sm text-muted">{lead}</p>
+        <p className="text-base text-ink-2">{lead}</p>
       </div>
       {children}
     </section>

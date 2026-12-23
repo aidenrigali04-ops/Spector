@@ -29,19 +29,20 @@ async function OnboardingGate({ searchParams }: Pick<PageProps<"/onboarding">, "
   if (state.kind === "member") redirect(memberPath(intent));
   if (state.kind === "signed-out") redirect("/sign-up");
   return (
-    <>
-      <OnboardingTop
-        signOut={
-          <form action={signOut}>
-            <button type="submit" className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
-              Sign out
-            </button>
-          </form>
-        }
-      />
-      <main className="mx-auto w-full max-w-[40rem] px-5 pt-6 pb-16 sm:pt-10">
-        <OnboardingFlow intent={intent} person={{ name: state.person.name, email: state.person.email }} />
-      </main>
-    </>
+    <OnboardingFlow
+      intent={intent}
+      person={{ name: state.person.name, email: state.person.email }}
+      top={
+        <OnboardingTop
+          signOut={
+            <form action={signOut}>
+              <button type="submit" className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
+                Sign out
+              </button>
+            </form>
+          }
+        />
+      }
+    />
   );
 }

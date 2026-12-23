@@ -94,9 +94,10 @@ describe("onboarding a new firm", () => {
     await createUser(pg, claimer, "ada@claims.example");
     await createUser(pg, clerk, "bo@claims.example");
     const bars = [{ state: "NY", barNumber: "5123456", admittedYear: 2014 }, { state: "NJ", barNumber: "77", admittedYear: null }];
-    await onboardNewFirm(db, claimer, answers({ name: "Ada Claims", claiming: true, bars }));
-    const page = await pg.query("select visibility from public.member_profiles where user_id = $1", [claimer]);
-    expect(page.rows[0]).toEqual({ visibility: "public" });
+    const clients = { headline: "I help people with lawsuits.", consultFee: 0, consultMinutes: 30, meets: ["video"] };
+    await onboardNewFirm(db, claimer, answers({ name: "Ada Claims", claiming: true, bars, ...clients }));
+    const page = await pg.query("select visibility, headline, consult_fee, consult_minutes, meets from public.member_profiles where user_id = $1", [claimer]);
+    expect(page.rows[0]).toEqual({ visibility: "public", headline: "I help people with lawsuits.", consult_fee: 0, consult_minutes: 30, meets: ["video"] });
     const added = await pg.query("select state, bar_number, admitted_year, status from public.bar_admissions where user_id = $1 order by state desc", [claimer]);
     expect(added.rows).toEqual([
       { state: "NY", bar_number: "5123456", admitted_year: 2014, status: "pending" },
@@ -105,8 +106,8 @@ describe("onboarding a new firm", () => {
     expect((await pg.query("select 1 from public.member_profile_versions where user_id = $1", [claimer])).rows).toEqual([]);
 
     // Someone who isn't a lawyer or a student has no page to publish and no admissions, whatever was sent.
-    await onboardNewFirm(db, clerk, answers({ name: "Bo Clerk", title: "Paralegal", practicingLawyer: false, claiming: true, bars }));
-    expect((await pg.query("select visibility from public.member_profiles where user_id = $1", [clerk])).rows[0]).toEqual({ visibility: "firm" });
+    await onboardNewFirm(db, clerk, answers({ name: "Bo Clerk", title: "Paralegal", practicingLawyer: false, claiming: true, bars, ...clients }));
+    expect((await pg.query("select visibility, headline, meets from public.member_profiles where user_id = $1", [clerk])).rows[0]).toEqual({ visibility: "firm", headline: null, meets: [] });
     expect((await pg.query("select 1 from public.bar_admissions where user_id = $1", [clerk])).rows).toEqual([]);
 
     // Closing Home's claim card is the person's own to do, and nobody else's.

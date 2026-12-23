@@ -40,6 +40,11 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
     jurisdiction: form.get("jurisdiction"),
     timezone: form.get("timezone"),
     bars: form.getAll("barState").map((state, i) => ({ state, barNumber: form.getAll("barNumber")[i], admittedYear: form.getAll("barYear")[i] })),
+    internTerm: form.get("internTerm"),
+    headline: form.get("headline"),
+    consultFee: form.get("consultFee"),
+    consultMinutes: form.get("consultMinutes"),
+    meets: form.getAll("meets"),
   });
   if (!parsed.ok) return { errors: parsed.errors };
   const a = parsed.value;
@@ -66,6 +71,11 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
       timezone: a.timezone,
       claiming,
       bars: a.bars,
+      internTerm: a.internTerm,
+      headline: a.headline,
+      consultFee: a.consultFee,
+      consultMinutes: a.consultMinutes,
+      meets: a.meets,
     });
     const [member] = await firmsOf(db, userId);
     if (member) await recordSession(db, member, "signed_in").catch(() => undefined);

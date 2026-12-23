@@ -140,6 +140,9 @@ test("a law student signs up from the claim page and publishes", async ({ page }
   await states.fill("New York");
   await page.getByRole("option", { name: "New York" }).click();
   await page.getByRole("button", { name: "Tax" }).click();
+  await page.getByRole("combobox", { name: /When could you start/ }).click();
+  await page.getByRole("option", { name: /^Summer/ }).first().click();
+  await expect(page.locator("[data-live-page]").getByText(/^Available summer/)).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Continue to my profile" }).click();
   await page.waitForURL(/\/settings\/profile$/, { timeout: 120_000 });

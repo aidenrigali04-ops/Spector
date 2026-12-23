@@ -1,4 +1,4 @@
-/** Onboarding sits on the desk, away from the app frame: the wordmark, one column, nothing else to look at (S2). */
+/** Onboarding sits away from the app frame (S2): the questions, and the page they fill in beside them. */
 export default function OnboardingLayout({ children }: LayoutProps<"/">) {
-  return <div className="min-h-dvh bg-desk">{children}</div>;
+  return <div className="min-h-dvh bg-paper">{children}</div>;
 }

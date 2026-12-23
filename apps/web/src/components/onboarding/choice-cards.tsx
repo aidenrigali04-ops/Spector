@@ -21,7 +21,7 @@ export function ChoiceCards<T extends string>({
   value: T | null;
   onChange: (value: T) => void;
   options: readonly { id: T; label: string; hint?: ReactNode }[];
-  columns?: 1 | 2;
+  columns?: 1 | 2 | 3;
   error?: string;
   errorId?: string;
 }) {
@@ -33,23 +33,24 @@ export function ChoiceCards<T extends string>({
         onValueChange={(v) => onChange(v as T)}
         aria-label={label}
         aria-describedby={error ? errorId : undefined}
-        className={clsx("grid gap-2", columns === 2 && "sm:grid-cols-2")}
+        className={clsx("grid gap-2", columns === 2 && "sm:grid-cols-2", columns === 3 && "sm:grid-cols-3")}
       >
         {options.map((o) => (
           <RadioGroup.Item
             key={o.id}
             value={o.id}
             className={clsx(
-              "group flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border bg-paper px-3.5 py-3 text-left shadow-xs",
+              "group flex cursor-pointer gap-3 rounded-xl border bg-paper px-3.5 py-3 text-left shadow-xs",
               "transition-colors duration-[var(--dur-fast)] hover:border-line-strong",
               "data-[state=checked]:border-cta data-[state=checked]:bg-cta-soft",
               "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cta",
+              o.hint ? "min-h-14 items-start" : "min-h-12 items-center",
               error ? "border-danger" : "border-line",
             )}
           >
             <span
               aria-hidden
-              className="mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-line-strong bg-paper group-data-[state=checked]:border-cta group-data-[state=checked]:bg-cta"
+              className={clsx("inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-line-strong bg-paper group-data-[state=checked]:border-cta group-data-[state=checked]:bg-cta", o.hint ? "mt-0.5" : null)}
             >
               <span className="size-1.5 rounded-full bg-white opacity-0 group-data-[state=checked]:opacity-100" />
             </span>

@@ -1,5 +1,7 @@
-import { parseBarAdmission, SCHOOL_MAX, SCHOOL_YEARS, type BarAdmissionInput, type SchoolYear } from "./directory";
-import { FIRM_NAME_MAX, FIRM_SIZES, isTimeZone, PRACTICE_AREAS, US_STATES } from "./profile";
+import { isTerm, parseBarAdmission, SCHOOL_MAX, SCHOOL_YEARS, type BarAdmissionInput, type SchoolYear } from "./directory";
+import { CONSULT_FEE_MAX, CONSULT_LENGTHS, MEETS, type MeetId } from "./legal-needs";
+import { HEADLINE_MAX } from "./member-profile";
+import { FIRM_NAME_MAX, FIRM_SIZES, isTimeZone, PRACTICE_AREAS, US_STATES, type PracticeAreaId } from "./profile";
 
 /*
  * S2: the onboarding a new person goes through after sign-up (docs/phases/s-site-and-directory.md). One list of
@@ -49,6 +51,8 @@ export interface Onboarding {
   /** A law student's school and year start their profile (S4); null for anyone else. */
   school: string | null;
   schoolYear: SchoolYear | null;
+  /** When a student wants to start; null is any time. */
+  internTerm: string | null;
   firmName: string;
   size: string;
   states: string[];
@@ -59,6 +63,11 @@ export interface Onboarding {
   timezone: string | null;
   /** A lawyer's bar admissions, when they came to claim a page (S5): checked by Spector's staff before it is listed. */
   bars: BarAdmissionInput[];
+  /** What clients ask first, for a lawyer's page: one line on what they do, the first consultation, how they meet. */
+  headline: string | null;
+  consultFee: number | null;
+  consultMinutes: number | null;
+  meets: MeetId[];
 }
 
 /** The most admissions onboarding takes; the rest go in Settings → Your profile. */
@@ -94,7 +103,7 @@ function barRows(raw: unknown): BarRow[] {
   });
 }
 
-export type OnboardingField = "name" | "role" | "school" | "setup" | "firmName" | "size" | "states" | "practiceAreas" | "bars" | "answerLength" | "citationStyle";
+export type OnboardingField = "name" | "role" | "school" | "setup" | "firmName" | "size" | "states" | "practiceAreas" | "bars" | "headline" | "consultFee" | "answerLength" | "citationStyle";
 
 const STATE_CODES: readonly string[] = US_STATES.map((s) => s.code);
 const PRACTICE_IDS: readonly string[] = PRACTICE_AREAS.map((p) => p.id);
@@ -115,6 +124,30 @@ export function suggestedFirmName(name: string, setup: OnboardingSetup, role?: O
   // A student isn't a law practice, so their workspace never sounds like one.
   if (role === "student") return setup === "solo" && n ? `${n}'s workspace`.slice(0, FIRM_NAME_MAX) : "";
   return setup === "solo" && n ? `${n} Law`.slice(0, FIRM_NAME_MAX) : "";
+}
+
+/** What each area helps with, as a client would say it, to finish "I help people with ...". */
+const HELPS_WITH: Record<PracticeAreaId, string> = {
+  bankruptcy: "debt they can't pay",
+  business: "their businesses",
+  criminal_defense: "criminal charges",
+  employment: "problems at work",
+  estate_planning: "wills and trusts",
+  family: "divorce and custody",
+  immigration: "visas and citizenship",
+  intellectual_property: "protecting their ideas",
+  litigation: "lawsuits",
+  personal_injury: "injury claims",
+  real_estate: "homes and leases",
+  tax: "tax trouble",
+};
+
+/** A headline to start from, by the first three areas: "I help people with wills and trusts, and divorce and custody." Empty with no areas. */
+export function suggestedHeadline(areas: readonly PracticeAreaId[]): string {
+  const helps = areas.slice(0, 3).map((a) => HELPS_WITH[a]);
+  if (helps.length === 0) return "";
+  // A comma before the last "and", since most of these have an "and" of their own.
+  return `I help people with ${helps.length === 1 ? helps[0] : `${helps.slice(0, -1).join(", ")}, and ${helps.at(-1)}`}.`;
 }
 
 /** The state a new person's research starts in: the first state they practice in, by its full name. */
@@ -169,6 +202,17 @@ export function parseOnboarding(
   const bar = parseBarRows(role?.id === "attorney" ? barRows(r.bars) : [], now);
   if (!bar.ok) errors.bars = "Check your bar admissions";
 
+  // Only a lawyer's page has clients to tell. All of it is optional.
+  const lawyer = role?.id === "attorney";
+  const headline = lawyer ? text(r.headline) : "";
+  if ([...headline].length > HEADLINE_MAX) errors.headline = `Keep the headline to ${HEADLINE_MAX} characters`;
+  const fee = lawyer ? text(r.consultFee) : "";
+  const consultFee = fee === "" ? null : Number(fee);
+  if (consultFee !== null && !(Number.isInteger(consultFee) && consultFee >= 0 && consultFee <= CONSULT_FEE_MAX)) errors.consultFee = `Enter whole dollars, up to $${CONSULT_FEE_MAX.toLocaleString("en-US")}`;
+  const consultMinutes = consultFee === null ? null : (CONSULT_LENGTHS.find((m) => String(m) === r.consultMinutes) ?? null);
+  const sentMeets: unknown[] = lawyer && Array.isArray(r.meets) ? r.meets : [];
+  const meets = MEETS.map((m) => m.id).filter((id) => sentMeets.includes(id));
+
   const answerLength = r.answerLength === "short" || r.answerLength === "standard" ? r.answerLength : null;
   if (!answerLength) errors.answerLength = "Choose how long answers should be";
   const citationStyle = r.citationStyle === "bluebook" || r.citationStyle === "plain" ? r.citationStyle : null;
@@ -187,6 +231,7 @@ export function parseOnboarding(
       practicingLawyer: role!.id === "attorney",
       school: school || null,
       schoolYear,
+      internTerm: student && isTerm(r.internTerm) ? r.internTerm : null,
       firmName,
       size,
       states: states!,
@@ -197,6 +242,10 @@ export function parseOnboarding(
       jurisdiction: jurisdictionFor(typeof r.jurisdiction === "string" && states!.includes(r.jurisdiction) ? [r.jurisdiction] : states!),
       timezone,
       bars: bar.bars,
+      headline: headline || null,
+      consultFee,
+      consultMinutes,
+      meets,
     },
   };
 }

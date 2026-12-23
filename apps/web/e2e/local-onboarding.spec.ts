@@ -4,7 +4,7 @@ import { expectAccessible, expectHydrated } from "./docs-support";
 /*
  * Sign-up and onboarding (S2), on the local-mode server: Start free → sign up → three onboarding steps → the
  * dashboard, set up, with the landing page's question waiting in the composer. Someone whose firm already uses Spector
- * is told how to join and nothing is made. A new person can sign out and back in from "Sign in as".
+ * is told how to join and nothing is made. Motion is off where contrast is checked, so nothing is measured mid-fade. A new person can sign out and back in from "Sign in as".
  */
 
 test.describe.configure({ mode: "serial" });
@@ -24,7 +24,7 @@ async function signUp(page: Page, name: string, address: string) {
 }
 
 test("a new lawyer signs up, answers three questions and lands in a workspace set up for them", async ({ browser }) => {
-  const context = await browser.newContext();
+  const context = await browser.newContext({ reducedMotion: "reduce" });
   const page = await context.newPage();
   // The landing page's closing box keeps the question in this tab, never the URL.
   await page.goto("/welcome");
@@ -56,8 +56,16 @@ test("a new lawyer signs up, answers three questions and lands in a workspace se
 
   // Step 3: how answers read, then the workspace.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("How should Spector answer?");
-  await expect(page.getByText("Research starts in")).toContainText("New Jersey");
+  await expect(page.getByRole("main").getByText("Research starts in")).toContainText("New Jersey");
+  // The picture beside the form answers the way they choose.
+  const live = page.locator("[data-live-page]");
+  await expect(live.getByText("Two limits matter most")).toBeVisible();
   await page.getByRole("radio", { name: /^Short/ }).click();
+  await expect(live.getByText("Two limits matter most")).toHaveCount(0);
+  await expect(live.getByText("384 U.S. 436")).toBeVisible();
+  await page.getByRole("radio", { name: /^Plain/ }).click();
+  await expect(live.getByText("384 U.S. 436")).toHaveCount(0);
+  await expectAccessible(page);
   await page.getByRole("button", { name: "Open my workspace" }).click();
   await page.waitForURL((u) => u.pathname === "/", { timeout: 120_000 });
 
@@ -101,7 +109,7 @@ test("a new person comes back later from Sign in as", async ({ browser }) => {
 });
 
 test("a lawyer claims a page: the bar step, what's left, and publishing in one press", async ({ browser }) => {
-  const context = await browser.newContext();
+  const context = await browser.newContext({ reducedMotion: "reduce" });
   const page = await context.newPage();
   await page.goto("/sign-up?intent=claim");
   const create = page.getByRole("button", { name: "Create account" });
@@ -114,6 +122,8 @@ test("a lawyer claims a page: the bar step, what's left, and publishing in one p
   await expectHydrated(next);
   await expect(page.getByText("Step 1 of 4")).toBeVisible();
   await expect(page.getByRole("radio", { name: /^Lawyer/ })).toBeChecked();
+  const live = page.locator("[data-live-page]");
+  await expect(live.getByText("Ada Quill", { exact: true })).toBeVisible();
   await next.click();
   await page.getByRole("radio", { name: /^Just me/ }).click();
   const states = page.getByRole("combobox", { name: "States" });
@@ -121,6 +131,8 @@ test("a lawyer claims a page: the bar step, what's left, and publishing in one p
   await states.fill("New York");
   await page.getByRole("option", { name: "New York" }).click();
   await page.getByRole("button", { name: "Family law" }).click();
+  await expect(live.getByText("Attorney at Ada Quill Law")).toBeVisible();
+  await expect(live.getByText("I help people with divorce and custody.")).toBeVisible();
   await next.click();
 
   // The bar step starts from the state they gave; an empty number is said where it is.
@@ -130,14 +142,42 @@ test("a lawyer claims a page: the bar step, what's left, and publishing in one p
   await expect(page.getByText("Add your bar number")).toBeVisible();
   await page.getByLabel("Bar number").fill("5550123");
   await page.getByLabel("Year admitted").fill("2016");
+  await expect(live.getByText("New York admission given.")).toBeVisible();
   await expectAccessible(page);
   await next.click();
-  await page.getByRole("button", { name: "Continue to my profile" }).click();
+
+  // What clients ask first: the headline is theirs to edit, and a paid consultation needs its price.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("What do clients ask first?");
+  await page.getByLabel("What you do, in one line").fill("I help parents settle custody without a trial.");
+  await expect(live.getByText("I help parents settle custody without a trial.")).toBeVisible();
+  const finish = page.getByRole("button", { name: "Continue to my profile" });
+  await page.getByRole("radio", { name: "Paid" }).click();
+  await finish.click();
+  await expect(page.getByText("Add a price, or choose Decide later")).toBeVisible();
+  await page.getByLabel("Price in dollars").fill("150");
+  await page.getByRole("button", { name: "Video" }).click();
+  await expect(live.getByText("$150, 30 minutes")).toBeVisible();
+  await expectAccessible(page);
+
+  // On a phone the page is behind a bar at the bottom.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(live).toBeHidden();
+  const drawer = page.getByRole("complementary", { name: "Your page so far" });
+  await expect(drawer.getByText("$150, 30 minutes")).toBeHidden();
+  await drawer.getByRole("button").click();
+  await expect(drawer.getByText("$150, 30 minutes")).toBeVisible();
+  await expectAccessible(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await drawer.getByRole("button").click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await finish.click();
   await page.waitForURL(/\/settings\/profile$/, { timeout: 120_000 });
 
   const guide = page.getByRole("region", { name: "Finish your page" });
   await expect(guide.getByRole("listitem").filter({ hasText: "Add your bar admission" })).toContainText("done");
   await expect(page.getByText("Bar number 5550123")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Headline" })).toHaveValue("I help parents settle custody without a trial.");
+  await expect(page.getByLabel("Price in dollars")).toHaveValue("150");
   await expect(page.getByText("Waiting to be checked")).toBeVisible();
   await expectAccessible(page);
   const publish = page.getByRole("button", { name: "Publish profile" });

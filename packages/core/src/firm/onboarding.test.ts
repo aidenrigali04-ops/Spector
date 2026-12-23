@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { jurisdictionFor, parseBarRows, parseOnboarding, suggestedFirmName } from "./onboarding";
+import { jurisdictionFor, parseBarRows, parseOnboarding, suggestedFirmName, suggestedHeadline } from "./onboarding";
+import { HEADLINE_MAX } from "./member-profile";
+import { PRACTICE_AREAS } from "./profile";
 
 const valid = {
   name: "  Robin   Vale ",
@@ -37,8 +39,29 @@ describe("parseOnboarding", () => {
         jurisdiction: "New Jersey",
         timezone: "America/New_York",
         bars: [],
+        internTerm: null,
+        headline: null,
+        consultFee: null,
+        consultMinutes: null,
+        meets: [],
       },
     });
+  });
+
+  it("takes what clients ask first from a lawyer, and nobody else", () => {
+    const page = { headline: " I help  people. ", consultFee: "0", consultMinutes: "30", meets: ["video", "office", "fax"], internTerm: "summer-2027" };
+    const r = parseOnboarding({ ...valid, ...page });
+    expect(r.ok && r.value).toMatchObject({ headline: "I help people.", consultFee: 0, consultMinutes: 30, internTerm: null });
+    expect(r.ok && r.value.meets).toHaveLength(2);
+    const staff = parseOnboarding({ ...valid, role: "paralegal", ...page });
+    expect(staff.ok && staff.value).toMatchObject({ headline: null, consultFee: null, consultMinutes: null, meets: [] });
+    const student = parseOnboarding({ ...valid, role: "student", school: "Eastmoor", setup: "solo", ...page });
+    expect(student.ok && student.value).toMatchObject({ headline: null, internTerm: "summer-2027" });
+    // A length with no price says nothing, and a price that isn't whole dollars is refused.
+    const lengthOnly = parseOnboarding({ ...valid, consultMinutes: "30" });
+    expect(lengthOnly.ok && lengthOnly.value.consultMinutes).toBeNull();
+    const bad = parseOnboarding({ ...valid, consultFee: "12.50", headline: "x".repeat(121) });
+    expect(!bad.ok && Object.keys(bad.errors).sort()).toEqual(["consultFee", "headline"]);
   });
 
   it("takes a lawyer's bar admissions, and nobody else's", () => {
@@ -104,5 +127,15 @@ describe("helpers", () => {
   it("names the first state", () => {
     expect(jurisdictionFor(["CA", "NY"])).toBe("California");
     expect(jurisdictionFor([])).toBeNull();
+  });
+});
+
+describe("suggestedHeadline", () => {
+  it("says what the first three areas help with, and always fits", () => {
+    expect(suggestedHeadline([])).toBe("");
+    expect(suggestedHeadline(["family"])).toBe("I help people with divorce and custody.");
+    expect(suggestedHeadline(["estate_planning", "family"])).toBe("I help people with wills and trusts, and divorce and custody.");
+    const longest = PRACTICE_AREAS.map((p) => p.id).sort((a, b) => suggestedHeadline([b]).length - suggestedHeadline([a]).length);
+    expect(suggestedHeadline(longest).length).toBeLessThanOrEqual(HEADLINE_MAX);
   });
 });
