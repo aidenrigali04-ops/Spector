@@ -20,6 +20,7 @@ export const SITE_LINKS = {
   howWeCheck: "/check-a-lawyer#how",
   interns: "/interns",
   blog: "/blog",
+  templates: "/legal-templates",
   terms: "/terms",
   privacy: "/privacy",
 } as const;
@@ -40,6 +41,9 @@ export const OFFER = {
 
 /** A question typed on the landing page waits here (this tab only) until the composer can use it after onboarding. */
 export const FIRST_QUESTION_KEY = "spector:first-question";
+
+/** A legal template someone filled in before signing up: which one and their answers. It's added to their firm's templates. */
+export const FIRST_TEMPLATE_KEY = "spector:first-template";
 
 /** What a visitor of the demo was reaching for when they signed up; the new workspace opens there, once. */
 export const FIRST_STEP_KEY = "spector:first-step";

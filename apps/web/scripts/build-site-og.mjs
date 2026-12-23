@@ -7,6 +7,8 @@ import { chromium } from "@playwright/test";
 
 /** The find pages, by their slug in components/site/find/areas.ts. */
 const FIND = ["family", "personal-injury", "criminal-defense", "real-estate", "employment", "immigration", "estate-planning", "bankruptcy", "business", "litigation", "tax", "intellectual-property"];
+/** The template library's shelves, by their slug in components/site/templates/library/index.ts. A template shows its shelf's picture. */
+const SHELVES = ["start-ups", "business", "hiring", "software-ai", "creative", "homes-land", "family", "wills-health", "court", "law-office", "money", "ideas-brands", "immigration", "services-events", "animals-outdoors", "letters", "nonprofits"];
 /** Each page's key in components/site/product/pages.ts, and its address. */
 const PAGES = {
   ...Object.fromEntries(["verify", "docs", "agreements", "clients", "calendar", "invoices", "matters", "security"].map((s) => [s, `/product/${s}`])),
@@ -18,6 +20,8 @@ const PAGES = {
   contact: "/contact",
   check: "/check-a-lawyer",
   ...Object.fromEntries(FIND.map((s) => [`find-${s}`, `/find-a-lawyer/${s}`])),
+  templates: "/legal-templates",
+  ...Object.fromEntries(SHELVES.map((s) => [`templates-${s}`, `/legal-templates/${s}`])),
   "blog-check-ai-citations-before-filing": "/blog/check-ai-citations-before-filing",
 };
 const base = process.argv[2] ?? "http://127.0.0.1:3000";
@@ -30,9 +34,9 @@ await Promise.all(
   Object.entries(PAGES).filter(([slug]) => !only.length || only.includes(slug)).map(async ([slug, path]) => {
     const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, reducedMotion: "reduce" });
     await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
-    // The name stays; the menus and buttons mean nothing in a picture. The lines on /check-a-lawyer and the find pages aren't whole without their buttons.
-    await page.addStyleTag({ content: `header nav, header a[href="/sign-in"], header a[href="/sign-up"], main section:first-of-type a, main section:first-of-type button, .post-row, .file-foot, nextjs-portal { visibility: hidden !important; } main section:first-of-type :is(.check-bar a, .find-bar button) { visibility: visible !important; }` });
-    await page.screenshot({ path: `${out}${slug}.jpg`, type: "jpeg", quality: 84 });
+    // The name stays; the menus and buttons mean nothing in a picture. The lines on /check-a-lawyer, the find pages and the template library aren't whole without their buttons, and the library's papers are links.
+    await page.addStyleTag({ content: `header nav, header a[href="/sign-in"], header a[href="/sign-up"], main section:first-of-type a, main section:first-of-type button, .post-row, .file-foot, .lib-said, nextjs-portal { visibility: hidden !important; } main section:first-of-type :is(.check-bar a, .find-bar button, .lib-fan a, .lib-ask form button) { visibility: visible !important; }` });
+    await page.screenshot({ path: `${out}${slug}.jpg`, type: "jpeg", quality: 84, animations: "disabled" });
   }),
 );
 await browser.close();

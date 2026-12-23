@@ -39,6 +39,13 @@ export const SITE_PAGES = {
     description: "Pick a state and open its official lawyer record, free. See what Active, Inactive and Suspended mean, and how Spector checks a lawyer before listing them.",
     priority: 0.8,
   },
+  templates: {
+    name: "Legal templates",
+    path: "/legal-templates",
+    title: "Free legal templates in plain English, for Word and PDF | Spector",
+    description: "Leases, NDAs, wills, start-up papers, court forms and letters, written in plain English. Fill one in on the page and download it in Word. Free, no account.",
+    priority: 0.9,
+  },
 } as const satisfies Record<string, SitePageInfo>;
 
 export type SitePageKey = keyof typeof SITE_PAGES;

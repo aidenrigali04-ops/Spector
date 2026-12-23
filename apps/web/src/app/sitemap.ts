@@ -5,6 +5,8 @@ import { FIND_AREAS, FIND_STATES, findPath } from "@/components/site/find/areas"
 import { EFFECTIVE } from "@/components/site/legal/facts";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
 import { SITE_PAGE_LIST } from "@/components/site/site-pages";
+import { templatePath, TEMPLATES } from "@/components/site/templates/catalog";
+import { SHELVES } from "@/components/site/templates/library";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { lawyerSlugs, listedAreasAndStates } from "@/server/directory";
 import { publicFirmSlugs } from "@/server/firm-page";
@@ -29,6 +31,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: new URL("/lawyers", base).toString(), changeFrequency: "daily", priority: 0.9 },
     ...FIND_AREAS.map((a) => ({ url: new URL(findPath(a), base).toString(), changeFrequency: "monthly" as const, priority: 0.9 })),
     ...inState.map((path) => ({ url: new URL(path, base).toString(), changeFrequency: "weekly" as const, priority: 0.7 })),
+    ...SHELVES.map((s) => ({ url: new URL(templatePath(s), base).toString(), changeFrequency: "monthly" as const, priority: 0.8 })),
+    ...TEMPLATES.map((t) => ({ url: new URL(templatePath(t), base).toString(), changeFrequency: "monthly" as const, priority: 0.7 })),
     { url: new URL("/blog", base).toString(), changeFrequency: "weekly", priority: 0.7 },
     ...POSTS.map((p) => ({ url: new URL(postPath(p), base).toString(), lastModified: p.date, changeFrequency: "yearly" as const, priority: 0.7 })),
     // Drafts stay out until they take effect.
