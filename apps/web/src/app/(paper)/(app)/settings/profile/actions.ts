@@ -8,7 +8,7 @@ import { tryAsViewer } from "@/server/sql";
 
 /*
  * Settings → Your profile (S3). Each action runs as the signed-in person; the database decides what they may do
- * (20261224005190_member_profiles) and this explains a refusal in words.
+ * (20261224011190_member_profiles) and this explains a refusal in words.
  */
 
 export type ProfileSaved =

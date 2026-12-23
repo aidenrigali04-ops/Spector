@@ -45,6 +45,8 @@ describe("site inquiries", () => {
     const rows = await db.query<{ plan: string | null; topic: string | null; email: string }>("select plan, topic, email from public.site_inquiries_recent(50) where email = 'sam@lisle.example'");
     expect(rows.rows).toEqual([{ plan: null, topic: "problem", email: "sam@lisle.example" }]);
     await expect(letter("gossip", "sam@lisle.example")).rejects.toThrow();
+    // Someone who came to sign up before it opened is in the list too.
+    expect((await letter("access", "sam@lisle.example")).rows[0]!.id).toBeTruthy();
     // Every row is a request about a plan or a letter about something, never both or neither.
     await expect(db.query("insert into public.site_inquiries (plan, topic, name, email) values ('Firm', 'price', 'x', 'x@y.example')")).rejects.toThrow();
     await expect(db.query("insert into public.site_inquiries (name, email) values ('x', 'x@y.example')")).rejects.toThrow();

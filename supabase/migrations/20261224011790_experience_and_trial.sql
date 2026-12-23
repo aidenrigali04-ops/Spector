@@ -27,7 +27,7 @@ alter table public.member_profiles
 grant insert (experience) on public.member_profiles to authenticated;
 grant update (experience) on public.member_profiles to authenticated;
 
--- The published copy, as in 20261224005490_directory_details, with the experience.
+-- The published copy, as in 20261224011490_directory_details, with the experience.
 create or replace function private.member_profile_copy(p public.member_profiles, ws uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin

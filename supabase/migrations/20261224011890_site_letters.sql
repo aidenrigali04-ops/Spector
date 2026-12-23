@@ -1,10 +1,11 @@
 -- Letters from the public site's Contact page (S15, owner 2026-12-23). They join the plans' "Talk to us" requests, so
 -- Spector's staff read one list. A letter says what it's about where a request names a plan. As before, only the server
--- writes or reads them, through functions.
+-- writes or reads them, through functions. 'access' isn't a choice on the letter: it's someone who came to sign up
+-- before sign-up opened, and asked to hear when it does.
 
 alter table public.site_inquiries alter column plan drop not null;
 alter table public.site_inquiries add column topic text
-  check (topic is null or topic in ('price', 'move', 'how', 'problem', 'profile', 'privacy', 'lawyer', 'other'));
+  check (topic is null or topic in ('price', 'move', 'how', 'problem', 'profile', 'privacy', 'lawyer', 'other', 'access'));
 alter table public.site_inquiries add constraint site_inquiries_plan_or_topic check (num_nonnulls(plan, topic) = 1);
 
 -- Saves one letter. A sixth from the same address within a day is dropped quietly (null), counted together with that

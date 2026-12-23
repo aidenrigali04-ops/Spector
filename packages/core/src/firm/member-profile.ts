@@ -5,7 +5,7 @@ import { FEE_MODELS, PRACTICE_AREAS, US_STATES, type FeeModelId, type PracticeAr
 /*
  * S3: a person's profile inside the firm (docs/phases/s-site-and-directory.md). One list of choices and one check,
  * shared by the editor (live preview included) and the server. The database holds the same limits
- * (20261224005190_member_profiles).
+ * (20261224011190_member_profiles).
  */
 
 export const PROFILE_VISIBILITIES = [
@@ -47,7 +47,7 @@ export interface Experience {
   years?: string;
   detail?: string;
 }
-/** The database holds the same limits (20261224005790_experience_and_trial). */
+/** The database holds the same limits (20261224011790_experience_and_trial). */
 export const EXPERIENCE_MAX = 6;
 export const EXPERIENCE_LIMITS = { title: 100, place: 100, years: 30, detail: 300 } as const satisfies Record<keyof Experience, number>;
 
