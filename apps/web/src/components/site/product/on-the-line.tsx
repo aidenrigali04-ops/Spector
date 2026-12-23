@@ -143,22 +143,22 @@ export function OnTheLine({ children }: { children: ReactNode }) {
             send();
           }}
         >
-          <label htmlFor={`${id}line`} className="sr-only">
+          <label htmlFor={`${id}-line`} className="sr-only">
             Which line
           </label>
-          <select id={`${id}line`} value={line.id} onChange={(e) => change(e.target.value)}>
+          <select id={`${id}-line`} value={line.id} onChange={(e) => change(e.target.value)}>
             {LINES.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
               </option>
             ))}
           </select>
-          <label htmlFor={`${id}words`} className="sr-only">
+          <label htmlFor={`${id}-words`} className="sr-only">
             What to say
           </label>
           <input
             ref={field}
-            id={`${id}words`}
+            id={`${id}-words`}
             value={draft}
             maxLength={LONGEST_WORDS}
             autoComplete="off"

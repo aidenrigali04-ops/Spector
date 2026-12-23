@@ -10,10 +10,10 @@ import { FaqSection } from "../sections";
 import { Clouds } from "../sky";
 import { exampleOf, findTemplate, sheetOf } from "../templates/catalog";
 import { firstPage } from "../templates/first-pages";
-import "../templates/templates.css";
 import { Counted, DaysHero, ServedOn } from "./first-days";
 import { OneCaption, type Paper } from "./one-caption";
 import { Questions } from "./questions";
+import "../templates/templates.css";
 import "./litigation.css";
 
 const QUESTIONS: PageQuestion[] = [

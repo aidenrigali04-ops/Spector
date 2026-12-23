@@ -102,7 +102,12 @@ function Desk({ start, again }: { start: Letter; again: (l: Letter) => void }) {
   const front = <EnvelopeFront name={l.name.trim()} firm={l.firm.trim()} about={topicLabel(topic)} email={l.email.trim()} date={postmark} />;
 
   return (
-    <section ref={hero} aria-labelledby="page-title" className="contact-hero" style={{ "--was": sent ? `${was}px` : "auto" } as CSSProperties}>
+    <section
+      ref={hero}
+      aria-labelledby="page-title"
+      className="contact-hero"
+      style={{ "--was": sent ? `${was}px` : "auto" } as CSSProperties}
+    >
       <Clouds name="pricing" className="contact-sky" />
       <Shell className="relative grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="lg:pt-16">

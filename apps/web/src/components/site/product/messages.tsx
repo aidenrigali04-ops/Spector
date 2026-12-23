@@ -103,7 +103,11 @@ function Hung() {
     <div aria-hidden="true" className="hung">
       <svg viewBox="0 0 640 480" preserveAspectRatio="xMidYMin slice">
         {HUNG.map(({ x, y, size, tip, name }) => (
-          <g key={x} className="hung-one" style={{ transformOrigin: `${x}px -40px` }}>
+          <g
+            key={x}
+            className="hung-one"
+            style={{ transformOrigin: `${x}px -40px` }}
+          >
             <path d={`M${x} -40V${y}`} stroke="#f4f8ff" strokeWidth="3.2" />
             <path d={`M${x} -40V${y}`} stroke="#5f86e6" strokeOpacity=".6" strokeWidth="3.2" strokeDasharray="1.5 4.5" />
             <g transform={`translate(${x} ${y}) rotate(${tip}) scale(${size})`}>
