@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { lexer, type Token, type Tokens } from "marked";
 import { searchEnginesAllowed } from "@/lib/site-url";
 import { relatedIn } from "./related";
-import { isSection, PILLARS, SECTIONS, type ArticleCard, type Pillar, type Section } from "./sections";
+import { curly, isSection, PILLARS, SECTIONS, type ArticleCard, type Pillar, type Section } from "./sections";
 
 /*
  * The library: every article is one Markdown file in content/library/<section>/<slug>.md, with a block of facts about
@@ -153,7 +153,7 @@ export function partsOf(body: string): { intro: Token[]; parts: Part[] } {
   const intro: Token[] = [];
   const parts: Part[] = [];
   for (const t of lexer(body)) {
-    if (t.type === "heading" && (t as Tokens.Heading).depth === 2) parts.push({ id: idOf((t as Tokens.Heading).text), title: plain((t as Tokens.Heading).text), tokens: [] });
+    if (t.type === "heading" && (t as Tokens.Heading).depth === 2) parts.push({ id: idOf((t as Tokens.Heading).text), title: curly(plain((t as Tokens.Heading).text)), tokens: [] });
     else if (t.type !== "space") (parts.at(-1)?.tokens ?? intro).push(t);
   }
   return { intro, parts };

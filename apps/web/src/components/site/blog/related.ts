@@ -29,12 +29,14 @@ function rank(all: readonly Article[]): Map<Article, Article[]> {
     const length = Math.hypot(...v.values()) || 1;
     return new Map([...v].map(([w, x]) => [w, x / length]));
   });
-  const alike = (i: number, j: number) => {
-    let sum = 0;
-    for (const [w, x] of vectors[i]!) sum += x * (vectors[j]!.get(w) ?? 0);
-    return sum;
-  };
-  return new Map(all.map((a, i) => [a, all.map((b, j) => ({ b, by: i === j ? -1 : alike(i, j) })).sort((x, y) => y.by - x.by).slice(0, -1).map(({ b }) => b)]));
+  const alike = all.map(() => new Float64Array(all.length));
+  for (const [i, v] of vectors.entries())
+    for (let j = 0; j < i; j++) {
+      let sum = 0;
+      for (const [w, x] of v) sum += x * (vectors[j]!.get(w) ?? 0);
+      alike[i]![j] = alike[j]![i] = sum;
+    }
+  return new Map(all.map((a, i) => [a, all.map((b, j) => ({ b, by: alike[i]![j]! })).filter(({ b }) => b !== a).sort((x, y) => y.by - x.by).map(({ b }) => b)]));
 }
 
 const PLACES = 3;

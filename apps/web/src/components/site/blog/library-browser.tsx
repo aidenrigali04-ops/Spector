@@ -4,9 +4,9 @@ import { clsx } from "clsx";
 import { Search } from "lucide-react";
 import Link from "next/link";
 import { useDeferredValue, useMemo, useState, useSyncExternalStore } from "react";
-import { Card } from "./card";
+import { Card, Title } from "./card";
 import { Cover } from "./cover";
-import { drawn, PILLARS, SECTIONS, subjectAt, subjectHash, type ArticleCard, type Pillar, type Section } from "./sections";
+import { curly, PILLARS, SECTIONS, subjectAt, subjectHash, type ArticleCard, type Pillar, type Section } from "./sections";
 
 const TABS: { section: Section; label: string }[] = [
   { section: "blog", label: "Everything" },
@@ -75,8 +75,8 @@ export function LibraryBrowser({ cards, section, open }: { cards: ArticleCard[];
               <Cover slug={lead.slug} priority sizes="(max-width: 1023px) 92vw, 680px" className="size-full object-cover transition-transform duration-700 group-hover:scale-[1.02] motion-reduce:transition-none" />
             </span>
             <span className="block">
-              <h2 className="text-[32px] leading-[1.08] font-medium tracking-[-0.038em] text-balance text-ink group-hover:text-cta-ink md:text-[42px]">{drawn(lead.title)}</h2>
-              <span className="mt-4 block text-[18px] leading-[1.55] text-pretty text-ink-2">{lead.standfirst}</span>
+              <h2 className="text-[32px] leading-[1.08] font-medium tracking-[-0.038em] text-balance text-ink group-hover:text-cta-ink md:text-[42px]"><Title>{lead.title}</Title></h2>
+              <span className="mt-4 block text-[18px] leading-[1.55] text-pretty text-ink-2">{curly(lead.standfirst)}</span>
               <span className="mt-5 block text-[14.5px] text-ink-2">
                 {SECTIONS[lead.section].one}, {lead.minutes} min
               </span>

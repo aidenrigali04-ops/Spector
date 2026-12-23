@@ -82,6 +82,13 @@ test("a template downloads for Word and as a PDF, with no sign-up", async ({ pag
   }
 });
 
+test("tables fit the page, even a form with eight columns", async ({ page }) => {
+  for (const path of ["/templates/closing-statement", "/compare/clio-alternatives"]) {
+    await page.goto(path);
+    expect(await page.locator(".lib-table").evaluateAll((all) => all.filter((t) => t.scrollWidth > t.clientWidth + 1).length)).toBe(0);
+  }
+});
+
 test("a clause can be copied", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/clauses/severability");

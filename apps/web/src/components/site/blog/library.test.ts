@@ -1,6 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { Title } from "@/components/site/blog/card";
 import { clausesIn } from "@/components/site/blog/clauses-in";
 import { articleAt, articles, changedOn, documentOf, FAQ, idOf, isOut, nextOf, partsOf, plain, questionsOf, SOURCES, TAKEAWAYS, type Article } from "@/components/site/blog/library";
 import { relatedIn } from "@/components/site/blog/related";
@@ -11,6 +14,8 @@ import { PRODUCT_PAGES } from "@/components/site/product/pages";
 import { TOOL_LIST } from "@/components/site/tools/tools";
 
 vi.mock("server-only", () => ({}));
+// Some of these compare every article with every other, which takes a while on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 /*
  * What an article has to be before it goes out. These are the rules the house style came with: the answer first, the
@@ -22,9 +27,6 @@ const partsFor = (a: Article) => partsOf(a.body).parts;
 const LIMITS: Record<Article["section"], [number, number]> = { blog: [1200, 3000], compare: [1200, 2500], clauses: [1000, 1700], templates: [1000, 2000] };
 const count = (text: string, phrase: string) => text.toLowerCase().split(phrase.toLowerCase()).length - 1;
 const PAGES = new Set([...all.map((a) => a.path), ...[...Object.values(PRODUCT_PAGES), ...Object.values(AI_PAGES), ...TOOL_LIST].map((p) => p.path), "/pricing", "/blog", "/clauses", "/compare", "/blog/templates"]);
-
-/** These compare every article with every other, which takes a while on a busy machine. */
-const SLOW = 60_000;
 
 it("has articles, and one address each", () => {
   expect(all.length).toBeGreaterThanOrEqual(16);
@@ -119,7 +121,7 @@ it("no two articles repeat each other", () => {
       expect(shared, `${a.path} and ${b.path}`).toBeLessThanOrEqual(0.08);
       expect([...heads].filter((h) => others.has(h) && !common.has(h)).length, `${a.path} and ${b.path}`).toBeLessThanOrEqual(1);
     }
-}, SLOW);
+});
 
 it("holds back a page about the law until an attorney has read it", () => {
   vi.stubEnv("SPECTOR_ENV", "production");
@@ -138,14 +140,14 @@ it.each([["everything out", all], ["legal pages waiting", all.filter((a) => !a.l
     expect(row).not.toContain(a);
     expect(out.filter((b) => b !== a && (next.get(b)!.includes(a) || b.body.includes(`](${a.path})`))).length, a.path).toBeGreaterThanOrEqual(3);
   }
-}, SLOW);
+});
 
 it("suggests what a reader would want next", () => {
   const next = (section: Article["section"], slug: string) => nextOf(articleAt(section, slug)!).map((a) => a.slug);
   expect(next("templates", "lien-waiver")).toContain("mechanics-lien");
   expect(next("templates", "codicil-to-will")).toContain("revocable-living-trust");
   expect(next("compare", "harvey-ai-pricing")).toContain("harvey-ai-alternatives");
-}, SLOW);
+});
 
 it("finds the clauses in a document that have a guide, and the section each is in", () => {
   const found = (slug: string) => clausesIn(slug, documentOf(slug)!).map((c) => `${c.slug} ${c.section}`);
@@ -167,6 +169,12 @@ it("tells search engines who reviewed a page and when, and counts that as a chan
   expect(changedOn(a)).toBe("2027-01-15");
   expect(changedOn({ updated: "2027-03-01", reviewedAt: "2027-01-15" })).toBe("2027-03-01");
   expect(changedOn({ updated: "2026-12-23" })).toBe("2026-12-23");
+});
+
+it("keeps a hyphenated word and a rule number on one line, without adding to the title's words", () => {
+  const drawn = renderToStaticMarkup(createElement(Title, null, "What's in a Mid-Sized Firm's Rule 12(b)(6) Motion"));
+  expect(drawn.match(/<span class="whitespace-nowrap">[^<]+/g)).toEqual(['<span class="whitespace-nowrap">Mid-Sized', '<span class="whitespace-nowrap">12(b)(6)']);
+  expect(drawn.replace(/<[^>]+>/g, "")).toBe("What’s in a Mid-Sized Firm’s Rule 12(b)(6) Motion");
 });
 
 it("gives each subject its own address in the library", () => {

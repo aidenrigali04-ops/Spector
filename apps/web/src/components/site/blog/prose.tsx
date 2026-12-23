@@ -8,7 +8,7 @@ import { PRODUCT_PAGES } from "../product/pages";
 import { clausesIn } from "./clauses-in";
 import { CopyClause } from "./copy-clause";
 import { articlePathExists, documentOf, idOf, partsOf } from "./library";
-import { PILLARS, type Pillar } from "./sections";
+import { curly, PILLARS, type Pillar } from "./sections";
 
 /*
  * Markdown, as the article page draws it. Beyond the usual:
@@ -18,17 +18,7 @@ import { PILLARS, type Pillar } from "./sections";
  *   ![alt](/x.webp#1600x900 "caption")    a picture at its own size, with where and when it was taken
  */
 
-const text = (s: string) =>
-  s
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/(^|[\s([])"/g, "$1“")
-    .replace(/"/g, "”")
-    .replace(/(^|[\s([])'(?=\w)/g, "$1‘")
-    .replace(/'/g, "’");
+const text = (s: string) => curly(s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&"));
 
 export function Inline({ tokens = [] }: { tokens?: Token[] }): ReactNode {
   return tokens.map((t, i) => {
@@ -66,7 +56,7 @@ function Table({ t }: { t: Tokens.Table }) {
         <tbody>
           {t.rows.map((r, i) => (
             <tr key={i}>
-              {r.map((c, k) => (k === 0 ? <th key={k} scope="row"><Inline tokens={c.tokens} /></th> : <td key={k} data-label={t.header[k]!.text}><Inline tokens={c.tokens} /></td>))}
+              {r.map((c, k) => (k === 0 ? <th key={k} scope="row"><Inline tokens={c.tokens} /></th> : <td key={k}><Inline tokens={c.tokens} /></td>))}
             </tr>
           ))}
         </tbody>
@@ -186,9 +176,9 @@ export function Prose({ tokens, slug, pillar = "Running a firm" }: { tokens: Tok
       case "code": {
         const { lang = "", text: body } = t as Tokens.Code;
         const [kind, ...name] = lang.split(" ");
-        if (kind === "clause") return <CopyClause key={i} name={name.join(" ")} text={body} />;
+        if (kind === "clause") return <CopyClause key={i} name={curly(name.join(" "))} text={curly(body)} />;
         if (kind === "document") return <Document key={i} slug={slug} />;
-        if (kind === "next") return <Next key={i} pillar={pillar}>{body.trim() || undefined}</Next>;
+        if (kind === "next") return <Next key={i} pillar={pillar}>{curly(body.trim()) || undefined}</Next>;
         return <pre key={i} tabIndex={0}><code>{body}</code></pre>;
       }
       default:

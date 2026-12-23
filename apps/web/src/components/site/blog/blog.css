@@ -67,7 +67,9 @@
 .lib-words .lib-table { overflow-x: auto; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line-strong); }
 .lib-table table { width: 100%; border-collapse: collapse; font-size: 15.5px; line-height: 1.5; }
 .lib-table :is(th, td) { min-width: 128px; padding: 13px 18px; text-align: left; vertical-align: top; font-weight: 400; }
-.lib-table thead th { background: #eef3ff; font-weight: 600; white-space: nowrap; }
+.lib-table thead { background: #eef3ff; }
+.lib-table thead th { font-weight: 600; line-height: 1.35; vertical-align: bottom; }
+@media (min-width: 768px) { .lib-table :is(th, td) { min-width: 0; } }
 .lib-table tbody tr + tr { border-top: 1px solid var(--line-strong); }
 .lib-table tbody th { font-weight: 600; }
 
@@ -97,6 +99,9 @@
 .lib-paper > .lib-paper-head { margin-top: 26px; font-weight: 600; font-size: 17.5px; }
 .lib-paper > h3 { text-align: center; font-family: inherit; font-size: 23px; letter-spacing: -0.01em; }
 .lib-paper .lib-table { border-radius: 0; }
+.lib-paper .lib-table :is(th, td) { padding: 9px 11px; }
+.lib-paper .lib-table tbody tr { height: 42px; }
+@media (min-width: 768px) { .lib-paper .lib-table th:first-child { min-width: 80px; } }
 .lib-clauses { margin-top: 20px; font-size: 16px; line-height: 1.6; color: var(--ink-2); }
 
 .lib-faq h3 { border-top: 1px solid var(--line-strong); padding-top: 24px; font-size: 20px; }

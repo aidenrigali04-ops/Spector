@@ -11,12 +11,12 @@ import { SiteFooter } from "../site-footer";
 import { SiteHeader } from "../site-header";
 import { SiteTheme } from "../site-theme";
 import { TextLink } from "../text-link";
-import { Card } from "./card";
+import { Card, Title } from "./card";
 import { Contents } from "./contents";
 import { Hero } from "./cover";
 import { articleAt, cardOf, documentOf, FAQ, nextOf, partsOf, questionsOf, SOURCES, TAKEAWAYS } from "./library";
 import { Downloads, PAGES, Prose } from "./prose";
-import { drawn, longDate, PILLARS, SECTIONS, subjectHash, type Section } from "./sections";
+import { curly, longDate, PILLARS, SECTIONS, subjectHash, type Section } from "./sections";
 import { articleJsonLd } from "./seo";
 import "../site.css";
 import "./blog.css";
@@ -49,8 +49,8 @@ export function ArticlePage({ section, slug }: { section: Section; slug: string 
                   <li><Link href={subject}>{a.pillar}</Link></li>
                 </ol>
               </nav>
-              <h1 id="page-title" className={clsx(a.title.length > 74 && "lib-long")}>{drawn(a.title)}</h1>
-              <p className="lib-standfirst">{a.standfirst}</p>
+              <h1 id="page-title" className={clsx(a.title.length > 74 && "lib-long")}><Title>{a.title}</Title></h1>
+              <p className="lib-standfirst">{curly(a.standfirst)}</p>
               {documentOf(slug) ? <Downloads slug={slug} look="white" /> : null}
             </Shell>
           </header>

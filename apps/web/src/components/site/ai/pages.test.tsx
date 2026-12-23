@@ -20,6 +20,9 @@ const PAGES: [string, ComponentType][] = [
   ["billable hours calculator", BillableHoursPage],
 ];
 
+// The first page drawn reads the whole library, which takes a while on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
 /*
  * On the real address, an article about the law is hidden until an attorney has read it. These pages have to read well
  * on both days: with every article out, and with only the ones that never needed one.

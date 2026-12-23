@@ -76,5 +76,10 @@ export interface ArticleCard {
 
 export const longDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-/** A title as it's drawn: "Mid-Sized" never breaks at its hyphen. */
-export const drawn = (title: string) => title.replace(/(?<=\w)-(?=\w)/g, "-\u2060");
+/** Quotation marks and apostrophes as a printer sets them. The files are typed with straight ones. */
+export const curly = (s: string) =>
+  s
+    .replace(/(^|[\s([])"/g, "$1“")
+    .replace(/"/g, "”")
+    .replace(/(^|[\s([])'(?=\w)/g, "$1‘")
+    .replace(/'/g, "’");
