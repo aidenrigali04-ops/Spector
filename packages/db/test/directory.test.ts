@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { countDirectory, directoryPhoto, lawyerChoices, listDirectory, listedSlugs, pendingBarAdmissions, publishedProfile, requestConsultation, type DirectorySearch } from "../src/repo/directory";
+import { countDirectory, directoryPhoto, lawyerChoices, listDirectory, listedPlaces, listedSlugs, pendingBarAdmissions, publishedProfile, requestConsultation, type DirectorySearch } from "../src/repo/directory";
 import type { Queryable, SpectorDb } from "../src/types";
 import { asAnon, createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
 
@@ -98,6 +98,7 @@ describe("bar admissions", () => {
     expect(await names("lawyer", { words: ["brooklyn", "korean"], area: "family", state: "NY" })).toEqual(["Elena Park"]);
     expect(await names("lawyer", { state: "NJ" })).toEqual([]);
     expect(await listedSlugs(sdb)).toEqual(["elena-park"]);
+    expect(await listedPlaces(sdb)).toEqual([{ area: "family", state: "NY" }]);
     await expect(decide(id)).rejects.toThrow(/already decided/);
     const copycat = (await addBar(PENDING, "NY", "5123456")).rows[0]!.id;
     await expect(decide(copycat)).rejects.toThrow(/one_person_per_number/);
@@ -107,6 +108,7 @@ describe("bar admissions", () => {
     await db.query("update public.profiles set display_name = 'Someone Famous' where id = $1", [LAWYER]);
     await publish(LAWYER);
     expect(await names("lawyer")).toEqual([]);
+    expect(await listedPlaces(sdb)).toEqual([]);
     expect((await publishedProfile(sdb, "lawyer", "elena-park"))!.admissions).toEqual([]);
     await db.query("update public.profiles set display_name = 'Elena Park' where id = $1", [LAWYER]);
     await publish(LAWYER);

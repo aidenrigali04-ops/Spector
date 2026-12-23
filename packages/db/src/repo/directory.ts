@@ -174,6 +174,19 @@ export async function listedSlugs(db: SpectorDb): Promise<string[]> {
   return r.rows.map((x) => x.slug);
 }
 
+/** Each practice area with a listed lawyer, and the states where one of them has a checked admission: the find pages worth having. */
+export async function listedPlaces(db: SpectorDb): Promise<{ area: string; state: string }[]> {
+  const r = await db.asServer((q) =>
+    q.query<{ area: string; state: string }>(
+      `select distinct x as area, b.state ${FROM}
+         join public.bar_admissions b on b.user_id = v.user_id and b.status = 'verified' and lower(btrim(b.verified_name)) = lower(btrim(v.content ->> 'name'))
+         cross join lateral jsonb_array_elements_text(coalesce(v.content -> 'practiceAreas', '[]'::jsonb)) x
+       where ${LISTED} and v.content ->> 'kind' = 'lawyer' order by 1, 2`,
+    ),
+  );
+  return r.rows;
+}
+
 /** A photo, only while a published page shows it. */
 export async function directoryPhoto(db: SpectorDb, id: string): Promise<{ type: string; data: string } | null> {
   const r = await db.asServer((q) =>

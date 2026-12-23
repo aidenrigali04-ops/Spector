@@ -2,11 +2,11 @@
  * shares of its width (cqw), so the letter, flap and pocket keep fitting each other at any width:
  * --body the envelope's height, --lip how much of it the letter starts in, --flap the open flap, --rest where the
  * envelope comes to rest once the letter is in it. */
-.contact-hero { position: relative; isolation: isolate; overflow: hidden; min-height: var(--was, 0); padding: 112px 0 clamp(190px, 17vw, 260px); background: linear-gradient(to bottom, #0036c4, #0a52ec 52%, #3f7dfa); }
+.contact-hero { position: relative; isolation: isolate; overflow: hidden; --sky: max(115vw, 1500px); min-height: var(--was, 0); padding: 112px 0 clamp(190px, 17vw, 260px); background: linear-gradient(to bottom, #0036c4, #0a52ec 52%, #3f7dfa); }
 .contact-hero::after { content: ""; position: absolute; z-index: 4; inset: auto 0 0; height: 90px; background: linear-gradient(to bottom, transparent, #fff 92%); pointer-events: none; }
 .contact-sky, .contact-bank { position: absolute; bottom: 0; left: 50%; width: max(115%, 1500px); aspect-ratio: 16 / 9; transform: translateX(-50%) scaleX(-1); pointer-events: none; }
-.contact-sky { z-index: -1; bottom: -170px; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24%); mask-image: linear-gradient(to bottom, transparent, #000 24%); }
-.contact-bank { z-index: 3; bottom: -230px; }
+.contact-sky { z-index: -1; bottom: calc(279px - 0.271 * var(--sky)); -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24%); mask-image: linear-gradient(to bottom, transparent, #000 24%); }
+.contact-bank { z-index: 3; bottom: calc(171px - 0.242 * var(--sky)); }
 .contact-sky img, .contact-bank img { position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; }
 .contact-bank img { height: 43.04%; }
 

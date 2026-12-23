@@ -10,6 +10,10 @@ const PAGES = [
   { path: "/pricing", h1: "Everything in Spector is $195 a month. The first week is free.", faq: true },
   { path: "/contact", h1: "Write to us. A person writes back.", faq: false },
   { path: "/check-a-lawyer", h1: "Is your lawyer really a lawyer?", faq: false },
+  { path: "/find-a-lawyer/family", h1: "Find a family lawyer", faq: false },
+  { path: "/find-a-lawyer/personal-injury", h1: "Find a personal injury lawyer", faq: false },
+  { path: "/find-a-lawyer/criminal-defense", h1: "Find a criminal defense lawyer", faq: false },
+  { path: "/find-a-lawyer/immigration/new-jersey", h1: "Find an immigration lawyer in New Jersey", faq: false },
 ];
 
 for (const { path, h1, faq } of PAGES) {
@@ -31,7 +35,7 @@ for (const { path, h1, faq } of PAGES) {
     }
     await expectAccessible(page);
     await page.setViewportSize({ width: 390, height: 844 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     await expectAccessible(page);
     await context.close();
   });
@@ -144,4 +148,84 @@ test("Check a lawyer: a name and a state open that state's own record", async ({
   await main.getByText("Every state’s record, as a list").click();
   await expect(main.getByRole("region", { name: "Every state’s record" }).getByRole("link")).toHaveCount(51);
   await context.close();
+});
+
+test("Find a lawyer: the folder fills, and the state goes along to the search", async ({ page }) => {
+  await page.goto("/lawyers");
+  // The directory leads to a page for every kind.
+  const drawer = page.getByRole("navigation", { name: "What each kind of lawyer is for" });
+  await expect(drawer.getByRole("listitem")).toHaveCount(12);
+  await drawer.getByRole("link", { name: "Family law" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Find a family lawyer" })).toBeVisible();
+
+  const main = page.getByRole("main");
+  const folder = main.getByRole("group", { name: "Bring these to the first meeting" });
+  const lines = folder.getByRole("checkbox");
+  await expect(lines).toHaveCount(5);
+  await expectHydrated(folder.getByRole("button", { name: "Print the list" }));
+  const ready = main.getByText("That’s all of it. You’re ready.");
+  await expect(ready).toBeHidden();
+  // A line, a key, and the paper itself all do the same.
+  await folder.getByText("Marriage certificate").click();
+  await expect(lines.nth(0)).toBeChecked();
+  await lines.nth(1).press("Space");
+  await expect(lines.nth(1)).toBeChecked();
+  await main.locator('[data-paper="2"]').click({ position: { x: 150, y: 60 } });
+  await expect(lines.nth(2)).toBeChecked();
+  await expect(ready).toBeHidden();
+  for (const name of ["Your last two tax returns", "A page of dates"]) await folder.getByText(name, { exact: true }).click();
+  await expect(ready).toBeVisible();
+
+  await main.getByRole("combobox", { name: "Where your case is" }).selectOption("NJ");
+  await main.getByRole("button", { name: "See family lawyers" }).click();
+  await expect(page).toHaveURL(/\/lawyers\?area=family&state=NJ$/);
+  await expect(page.getByRole("heading", { name: /^\d+ family lawyers? admitted in New Jersey$/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "What to bring to a family lawyer, what it costs and what to ask" })).toHaveAttribute("href", "/find-a-lawyer/family");
+});
+
+test("Find a lawyer: how long there is, what it costs, and the sheet to print", async ({ page }) => {
+  await page.goto("/find-a-lawyer/family");
+  const main = page.getByRole("main");
+  const wait = main.getByRole("slider", { name: "If you start today" });
+  await expectHydrated(wait);
+  await expect(main.getByRole("heading", { name: "How long you have: 30 days" })).toBeAttached();
+  await wait.press("ArrowRight");
+  const waited = main.getByRole("slider", { name: "If you wait 1 day" });
+  await expect(waited).toHaveAttribute("aria-valuetext", "1 day, 29 days left");
+  await waited.press("End");
+  await expect(main.getByRole("slider", { name: "If you wait 30 days" })).toHaveAttribute("aria-valuetext", "30 days, too late");
+  await expect(main.getByText("Too late.")).toBeVisible();
+
+  // Twenty minutes is billed as twenty-four, at $300 an hour.
+  const costs = main.getByRole("region", { name: "What it costs, and how they charge." });
+  await expect(costs.getByText("$120")).toBeVisible();
+  await costs.getByText("Money up front").click();
+  await expect(costs.getByText("$2,100")).toBeVisible();
+  await costs.getByText("One price", { exact: true }).click();
+  await costs.getByRole("checkbox", { name: "The court’s or the government’s own fee" }).check();
+  await expect(costs.getByText("$2,200")).toBeVisible();
+
+  // On paper there's the sheet and nothing else.
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("heading", { name: "First meeting with a family lawyer" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Find a family lawyer" })).toBeHidden();
+  await expect(page.getByRole("banner")).toBeHidden();
+  await expect(page.getByRole("contentinfo")).toBeHidden();
+});
+
+test("Find a lawyer: a state's page points at that state, and a made-up one isn't there", async ({ page }) => {
+  await page.goto("/find-a-lawyer/family/new-york");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("combobox", { name: "Where your case is" })).toHaveValue("NY");
+  await expect(main.getByRole("region", { name: "Family lawyers in New York." }).getByRole("link", { name: "Elena Park" })).toBeVisible();
+  await expect(main.getByRole("link", { name: /^Open New York’s record/ })).toHaveAttribute("href", /courts\.state\.ny\.us/);
+  // The other kinds stay in the state.
+  await main.getByRole("navigation", { name: "Other kinds of lawyer" }).getByRole("link", { name: /^Bankruptcy/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Find a bankruptcy lawyer in New York" })).toBeVisible();
+  await expect(main.getByText("Nobody’s listed for bankruptcy in New York yet.")).toBeVisible();
+  await expect(main.getByRole("link", { name: "Find legal aid near you" })).toBeVisible();
+  for (const path of ["/find-a-lawyer/astrology", "/find-a-lawyer/family/atlantis"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).not.toContainText("Find a");
+  }
 });

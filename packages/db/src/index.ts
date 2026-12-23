@@ -15,6 +15,7 @@ export {
   directoryPhoto,
   lawyerChoices,
   listDirectory,
+  listedPlaces,
   listedSlugs,
   pendingBarAdmissions,
   publishedProfile,

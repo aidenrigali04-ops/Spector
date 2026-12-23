@@ -5,6 +5,7 @@ import {
   directoryPhoto,
   lawyerChoices,
   listDirectory,
+  listedPlaces,
   listedSlugs,
   pendingBarAdmissions,
   publishedProfile,
@@ -97,6 +98,10 @@ export const profileAt = cache(async (kind: "lawyer" | "student", slug: string):
 export async function lawyerSlugs(): Promise<string[]> {
   return listedSlugs(await db());
 }
+
+/** The practice areas and states with someone listed, read once per request. */
+export const listedAreasAndStates = cache(async () => listedPlaces(await db()));
+export const listedStates = async (area: string): Promise<string[]> => (await listedAreasAndStates()).filter((p) => p.area === area).map((p) => p.state);
 
 export async function publicPhoto(id: string) {
   return directoryPhoto(await db(), id);

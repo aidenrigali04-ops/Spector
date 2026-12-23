@@ -6,6 +6,8 @@ import { Suspense } from "react";
 import { LawyerResults, LawyersSkeleton } from "@/components/directory/lawyer-results";
 import { isSearching, LawyerSearch, Situations } from "@/components/directory/lawyer-search";
 import { SitePage } from "@/components/directory/site-page";
+import { FIND_AREAS } from "@/components/site/find/areas";
+import { Drawer } from "@/components/site/find/drawer";
 import { siteButton } from "@/components/site/buttons";
 import { H2, LEDE, Shell, Soft } from "@/components/site/heading";
 import { SITE_LINKS } from "@/components/site/links";
@@ -52,6 +54,21 @@ export default function LawyersPage({ searchParams }: PageProps<"/lawyers">) {
           <Results searchParams={searchParams} />
         </Suspense>
       </Shell>
+      <section aria-labelledby="first-title" className="pb-20 md:pb-28">
+        <Shell>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
+            <h2 id="first-title" className={H2}>
+              First time? <Soft>Pull a folder.</Soft>
+            </h2>
+            <p className={`${LEDE} max-w-[42ch] lg:w-[400px] lg:shrink-0 lg:pb-1`}>What to bring to each kind of lawyer, how long you have, what it costs and what to ask.</p>
+          </div>
+          <Drawer brief label="What each kind of lawyer is for" areas={FIND_AREAS}>
+            <Link href={SITE_LINKS.checkLawyer} className={siteButton("onBlue")}>
+              Check a lawyer you know
+            </Link>
+          </Drawer>
+        </Shell>
+      </section>
     </SitePage>
   );
 }

@@ -4,6 +4,7 @@ import { BadgeCheck, Check, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { siteButton } from "@/components/site/buttons";
+import { aLawyer, findAreaFor, findPath } from "@/components/site/find/areas";
 import { SITE_LINKS } from "@/components/site/links";
 import type { DirectoryEntry, SearchChange } from "@/server/directory";
 import { isSearching, lawyersHref } from "./lawyer-search";
@@ -97,7 +98,8 @@ function headline(query: DirectoryQuery, total: number): string {
   return `${total} ${what}${total === 1 ? "" : "s"}${state ? ` admitted in ${stateName(state)}` : ""}`;
 }
 
-function Row({ entry: e }: { entry: DirectoryEntry }) {
+/** One lawyer in a list, here and on the find pages. */
+export function LawyerRow({ entry: e }: { entry: DirectoryEntry }) {
   const c = e.content;
   const facts: [string, string | null][] = [
     ["First consultation", consultLine(c.consultFee, c.consultMinutes)],
@@ -195,6 +197,7 @@ export function LawyerResults({
   const last = Math.max(1, Math.ceil(total / DIRECTORY_PAGE));
   const active = [query.free, query.meets, query.fee, query.language, query.area].filter(Boolean).length;
   const read = query.read;
+  const guide = findAreaFor(query.area ?? read?.area ?? "");
   const understood = read ? [read.area && !query.area ? practiceLabel(read.area) : null, read.state && !query.state ? stateName(read.state) : null, read.language && !query.language ? read.language : null].filter(Boolean) : [];
   return (
     <div className="mt-12 grid gap-8 lg:grid-cols-[208px_minmax(0,1fr)] lg:gap-10">
@@ -265,7 +268,7 @@ export function LawyerResults({
         ) : (
           <ul className="site-card overflow-hidden rounded-[20px]">
             {entries.map((e) => (
-              <Row key={e.slug} entry={e} />
+              <LawyerRow key={e.slug} entry={e} />
             ))}
           </ul>
         )}
@@ -288,8 +291,16 @@ export function LawyerResults({
             ) : null}
           </nav>
         ) : null}
+        {guide ? (
+          <p className="mt-6 text-[15.5px] leading-6 text-ink">
+            Never hired one?{" "}
+            <Link href={findPath(guide)} className={LINK}>
+              What to bring to {aLawyer(guide)}, what it costs and what to ask
+            </Link>
+          </p>
+        ) : null}
         {total > 0 ? (
-          <div className="mt-6 flex flex-col gap-1">
+          <div className={clsx("flex flex-col gap-1", guide ? "mt-3" : "mt-6")}>
             <p className="text-[14.5px] leading-6 text-ink-2">The order changes every day, so no one is always first. Nobody pays to be here or to be higher.</p>
             <LegalAid />
           </div>

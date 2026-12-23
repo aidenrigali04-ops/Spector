@@ -5,6 +5,9 @@ import { postAt, postMetadata, POSTS } from "@/components/site/blog/posts";
 
 type Props = { params: Promise<{ slug: string }> };
 
+/** Every post is built ahead, whole, so a link here has nothing to wait for behind a placeholder. */
+export const instant = false;
+
 export const generateStaticParams = () => POSTS.map(({ slug }) => ({ slug }));
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

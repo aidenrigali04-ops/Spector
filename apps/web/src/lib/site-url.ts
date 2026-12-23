@@ -36,4 +36,4 @@ export function searchEnginesAllowed(env: Env = process.env): boolean {
 }
 
 /** The public pages a search engine may read, once it may read any. */
-export const PUBLIC_PATHS = ["/", "/product/", "/for/", "/claim", "/lawyers", "/firms", "/blog", "/terms", "/privacy", "/site/"] as const;
+export const PUBLIC_PATHS = ["/", "/product/", "/for/", "/claim", "/lawyers", "/find-a-lawyer/", "/firms", "/blog", "/terms", "/privacy", "/site/"] as const;

@@ -89,6 +89,8 @@
   color: var(--ink);
   background: linear-gradient(to bottom, #fff 0, var(--ground) 260px) var(--ground);
 }
+/* Where two parts meet between pixels, what shows through is the color of both: white under the hero, blue at the footer. */
+main:has(> .site-body) { background: linear-gradient(to bottom, #fff 50%, #2856ec 50%); }
 .site-label { box-shadow: 0 0 0 1px rgb(16 34 54 / 0.03), 0 1px 2px rgb(16 34 54 / 0.05), 0 2px 6px -2px rgb(16 34 54 / 0.1); }
 .site-lift { box-shadow: 0 0 0 1px rgb(16 34 54 / 0.05), 0 1px 2px rgb(16 34 54 / 0.05), 0 6px 16px -8px rgb(24 48 120 / 0.28); }
 .site-float { box-shadow: 0 0 0 1px rgb(16 34 54 / 0.03), 0 2px 4px rgb(16 34 54 / 0.05), 0 22px 50px -18px rgb(24 48 120 / 0.36); }
