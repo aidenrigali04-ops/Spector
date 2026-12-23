@@ -69,7 +69,7 @@ A calendar date, not "within a reasonable time". Ten to 14 days suits most debts
 The letter separates the demand from any offer to compromise. [Federal Rule of Evidence 408](https://www.law.cornell.edu/rules/fre/rule_408) limits the use of settlement offers to prove a disputed claim, and states have similar rules. A label helps, but the protection depends on what it is, not what it's called. If you plan to use the letter as proof of notice, don't fill it with concessions.
 
 ```next
-Draft the letter in Spector from the contract and invoices on the matter, with each fact linked to the document that proves it.
+Ask Spector for the dates and amounts in the contract and invoices, each with the line it came from, and write the letter around them.
 ```
 
 ## How to fill it in

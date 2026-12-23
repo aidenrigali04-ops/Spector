@@ -62,6 +62,20 @@ The ABA's Formal Opinion 512, issued in 2024, didn't create a new code. It [appl
 - **Candor and supervision.** Check what you file, and check what others in your firm produce with it.
 - **Fees.** If a task takes 15 minutes with AI, bill 15 minutes, not the two hours it used to take.
 
+### California's 2027 law
+
+California has gone further, with the first state statute on the subject. Senate Bill 574 was signed on September 30, 2026, and applies from January 1, 2027. According to analyses by [WilmerHale](https://www.wilmerhale.com/en/insights/blogs/wilmerhale-privacy-and-cybersecurity-law/20261020-california-adopts-law-to-impose-new-guardrails-on-attorneys-and-arbitrators-use-of-ai) and [Freshfields](https://www.freshfields.com/en/our-thinking/blogs/a-fresh-take/sb-574-california-enacts-new-statutory-requirements-for-attorneys-and-arbitrato-102ob0t), it does five main things for lawyers:
+
+1. It bars them from delegating the practice of law to generative AI.
+2. It limits typing nonpublic information into a system that isn't properly restricted.
+3. It requires reasonable steps to verify output and fix mistakes.
+4. It requires disclosure to the court when AI was used on a document submitted there.
+5. It makes a responsible attorney personally verify each citation in a court paper, whether or not AI was involved.
+
+If you don't practice in California, read it anyway. Other states tend to borrow.
+
+### Courts and privilege
+
 Many courts have their own orders on disclosure or certification. Check the judge's page before each filing. Privilege is still being worked out. In *United States v. Heppner*, a federal court in New York addressed documents a defendant had made with a consumer AI tool, which is a good reason to warn clients about typing their case into one.
 
 ## The gap between people and firms
@@ -136,3 +150,5 @@ It's replacing some tasks, mostly first drafts and first reads. Clients still pa
 4. [Rule 1.6, confidentiality of information, D.C. Bar](https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct/client-lawyer-relationship/confidentiality-of-information)
 5. [Rule 5.3, nonlawyer assistants, D.C. Bar](https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct/law-firms-and-associations/responsibilities-regarding-nonlawyer-assistants)
 6. [Rule 11, Federal Rules of Civil Procedure, Cornell LII](https://www.law.cornell.edu/rules/frcp/rule_11)
+7. [California SB 574 explained, WilmerHale, October 2026](https://www.wilmerhale.com/en/insights/blogs/wilmerhale-privacy-and-cybersecurity-law/20261020-california-adopts-law-to-impose-new-guardrails-on-attorneys-and-arbitrators-use-of-ai)
+8. [California SB 574 explained, Freshfields, November 2026](https://www.freshfields.com/en/our-thinking/blogs/a-fresh-take/sb-574-california-enacts-new-statutory-requirements-for-attorneys-and-arbitrato-102ob0t)

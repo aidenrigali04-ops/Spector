@@ -97,6 +97,8 @@ Go through it by phone for five minutes, then send it for signature the same day
 
 Keep the signed copy where the matter lives, and calendar a yearly review for long matters. When the work changes, send a one-page amendment rather than relying on an email thread.
 
+![An engagement letter in Spector with the scope and fees filled in and two signers in order](/site/shots/agreement.webp#1656x1000 "An engagement letter ready to send from Spector. The firm and client are a sample.")
+
 ## Frequently asked questions
 
 ### Is an engagement letter a contract?

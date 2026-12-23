@@ -76,7 +76,7 @@ Before you decide, list your current tools and check each vendor's integration p
 
 Spector works in the browser, opens and exports Word files, and doesn't depend on either suite. It doesn't sync live with Google or Outlook calendars today, or file email automatically.
 
-![A legal document with numbered sections open in Spector's editor](/site/try-docs.webp#1656x1000 "Spector opens and exports Word files, so it sits alongside either suite.")
+![A commercial lease open in Spector’s browser-based editor](/site/shots/doc-lease.webp#1656x1000 "Spector runs in the browser, and opens and exports Word files. The document is a sample.")
 
 ## Email, calendar and meetings
 

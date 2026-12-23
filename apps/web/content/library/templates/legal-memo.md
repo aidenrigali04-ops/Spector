@@ -73,8 +73,10 @@ If you used an AI tool for the first pass, the checking matters more. A memo wit
 Follow whatever citation manual your firm uses. Cornell keeps a free [guide to legal citation](https://www.law.cornell.edu/citation/) covering the common forms.
 
 ```next
-Ask a question in Spector and get an answer with each case checked: that it exists, that it's still good, and that the quoted words are in it.
+Ask a question in Spector and get an answer with each case checked: that it exists, that the quoted words are in it, and any signs that it was overruled.
 ```
+
+![Results for three cited cases, with one quotation compared to the words of the opinion](/site/shots/cites.webp#1656x1000 "Checking a memo’s cases in Spector. The citations are from a sample brief.")
 
 ## Common mistakes
 

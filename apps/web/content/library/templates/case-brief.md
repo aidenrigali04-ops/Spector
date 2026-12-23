@@ -90,7 +90,7 @@ It's weak on exactly what matters. A model may state dicta as the holding, merge
 For class, check your school's rules. For work, don't put a client's facts into a consumer account. We compare the options in our guide to the [best legal AI tools](/blog/best-legal-ai).
 
 ```next
-Give Spector a citation, and it tells you whether the case exists, whether it's still good law, and whether your quotation matches it.
+Give Spector a citation, and it tells you whether the case exists, whether your quotation matches it, and what signs it found that the case was questioned.
 ```
 
 ## Common mistakes

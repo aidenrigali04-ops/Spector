@@ -95,7 +95,7 @@ If you're asked to sign, start with four changes: make it mutual, limit it to pu
 If you're asking for one, decide what you're really worried about. If it's trade secrets, use confidentiality. If it's lies, defamation law already helps. A short clause people understand gets followed. A long one gets litigated. For the full agreement around it, see our [separation agreement template](/templates/separation-agreement).
 
 ```next
-Compare the clause you've been sent with your standard one in Spector, and accept or reject each suggested change yourself.
+Paste the clause you've been sent beside your standard one in Spector, ask what's different, and decide on each point yourself.
 ```
 
 ## Frequently asked questions

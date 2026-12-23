@@ -88,7 +88,7 @@ Two cautions. If you're asking for informed consent to a conflict or a lien, a s
 
 Those targets are ours, meant as a starting point.
 
-![An agreement in Spector being prepared for signature with the client and matter attached](/site/try-agreements.webp#1656x1000 "An engagement letter ready to send from the client’s record in Spector.")
+![A draft engagement letter in Spector with its terms, signing order and a request for approval](/site/shots/agreement.webp#1656x1000 "A letter waiting for approval before it goes out. The firm and client are a sample.")
 
 ## Doing it in Spector
 

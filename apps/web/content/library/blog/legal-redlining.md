@@ -86,7 +86,7 @@ AI contract redlining works from three inputs: the draft, your positions, and yo
 
 What goes wrong is predictable. It edits too much, because it has no sense of what you've already conceded. It inserts wording that conflicts with a definition 30 pages away. And it can state that a clause is "market" with no basis. Ask it to work clause by clause, limit itself to your listed positions, and give a reason you could repeat to opposing counsel.
 
-![A contract in Spector's editor with suggested changes shown beside the text](/site/try-docs.webp#1656x1000 "Suggested edits in Spector stay pending until you accept them.")
+![Suggested edits to a rent clause and a repair clause, listed beside the lease they change](/site/shots/doc-lease.webp#1656x1000 "Suggested edits listed beside the text they change. The lease is a sample.")
 
 ## Moving a team from Word to AI, sensibly
 
@@ -100,7 +100,7 @@ What goes wrong is predictable. It edits too much, because it has no sense of wh
 Turn the positions into a shared list as you go, so a new colleague starts with the team's memory instead of a blank page. A [vendor agreement](/templates/vendor-agreement) is a good second type to try.
 
 ```next
-Open the other side's Word file in Spector, get suggested edits against your terms, and send back a document they can open in Word.
+Attach the other side's draft and yours in Spector, and ask which terms moved, with the wording of each. You still send the tracked copy from Word.
 ```
 
 ## Common redlining mistakes

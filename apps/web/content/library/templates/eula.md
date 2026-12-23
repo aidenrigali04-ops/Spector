@@ -85,7 +85,7 @@ Four rules for the design team:
 Version control is the part people skip. If someone disputes the terms in three years, you'll need the exact text that they accepted.
 
 ```next
-Keep every version of your EULA in Spector Docs, with its date and tracked edits, so you can show what users agreed to.
+Keep every version of your EULA in Spector Docs, with its date and version history, so you can show what users agreed to.
 ```
 
 ## How to fill it in

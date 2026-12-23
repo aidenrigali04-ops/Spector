@@ -104,7 +104,7 @@ Rarely. A company has thousands of its own agreements and wants to know when the
 
 What a firm needs is smaller: good templates, Word files that survive the round trip, a readable [comparison of two drafts](/blog/legal-document-comparison-software), signature, and the finished contract saved to the right matter.
 
-That last list is what Spector does. Docs drafts and redlines, Agreements collects signatures, and both are filed under the client and matter. It has no request form for a sales team, no approval matrix by contract value, and no renewal reports across a company's portfolio. If you're in-house with those needs, choose from the table above.
+Most of that list is what Spector does. You draft and suggest edits in Docs, Agreements collects signatures, and both are filed under the client and matter. It has no request form for a sales team, no approval matrix by contract value, and no renewal reports across a company's portfolio. If you're in-house with those needs, choose from the table above.
 
 ```next
 ```

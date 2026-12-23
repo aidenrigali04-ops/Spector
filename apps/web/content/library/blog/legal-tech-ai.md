@@ -96,7 +96,7 @@ These are our judgments, not survey results.
 
 - **Fewer, broader tools.** Firms are tired of paying for overlap.
 - **Client pressure on fees.** Corporate clients who use AI themselves will ask why a review took nine hours.
-- **More court rules**, and more variety among them.
+- **More rules, some of them statutes.** California's [law on lawyers' use of AI](https://www.wilmerhale.com/en/insights/blogs/wilmerhale-privacy-and-cybersecurity-law/20261020-california-adopts-law-to-impose-new-guardrails-on-attorneys-and-arbitrators-use-of-ai) starts on January 1, 2027, and it's the first of its kind. We expect others to follow.
 - **Rules inside contracts.** Engagement letters and outside counsel guidelines will say what's allowed.
 - **Agents with limits.** Software that takes steps by itself will need approval points before lawyers trust it.
 
@@ -138,3 +138,4 @@ Increasingly. Thomson Reuters reports that many corporate respondents want outsi
 4. [2026 AI in Professional Services Report, Thomson Reuters](https://www.thomsonreuters.com/en/reports/2026-ai-in-professional-services-report)
 5. [AI Hallucination Cases database, Damien Charlotin](https://www.damiencharlotin.com/hallucinations/)
 6. [ABA ethics opinion on generative AI, Business Law Today](https://businesslawtoday.org/2024/10/aba-ethics-opinion-generative-ai-offers-useful-framework/)
+7. [California adopts a law on attorneys' and arbitrators' use of AI, WilmerHale](https://www.wilmerhale.com/en/insights/blogs/wilmerhale-privacy-and-cybersecurity-law/20261020-california-adopts-law-to-impose-new-guardrails-on-attorneys-and-arbitrators-use-of-ai)

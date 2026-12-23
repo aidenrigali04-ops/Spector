@@ -107,7 +107,7 @@ Leave out the bracketed words unless your state's law, its ethics opinions and y
 Processors report your gross card receipts to the IRS on Form 1099-K under [section 6050W](https://www.law.cornell.edu/uscode/text/26/6050W). The gross can include trust deposits, which aren't your income. Keep a schedule that ties the form to your books, separating trust from operating, so you can explain the difference.
 
 ```next
-Spector prepares and sends the invoice. It doesn't take payments or hold trust records, so pair it with a processor built for lawyers.
+Spector prepares the invoice as a PDF. It doesn't take payments or hold trust records, so pair it with a processor built for lawyers.
 ```
 
 ## Frequently asked questions

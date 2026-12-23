@@ -96,7 +96,7 @@ Choose a signing tool inside your legal software if most of what you send is you
 
 MyCase includes e-signature [from its Pro plan](https://www.mycase.com/pricing/). Spector includes it too, alongside [conflict checks and intake](/blog/legal-client-onboarding). In ours, the client signs from an email link with an access code, in the order you set, and the signed copy with its certificate is filed to the client and matter. We don't offer notarization or ID scanning.
 
-![Spector’s Agreements page listing engagement letters and other agreements with their signing status](/site/try-agreements.webp#1656x1000 "Agreements in Spector, showing who has signed. The people shown are a sample.")
+![A completed fee agreement in Spector with both signers marked as signed and a dated history](/site/shots/agreement-sent.webp#1656x1000 "A completed agreement in Spector, with its signing order and history. The people are a sample.")
 
 ```next
 Send your next engagement letter from the matter it belongs to, and find the signed copy there afterwards.

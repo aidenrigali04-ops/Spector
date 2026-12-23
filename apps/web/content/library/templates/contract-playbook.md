@@ -83,7 +83,7 @@ For a customer contract, begin with liability cap, indemnity, data protection, p
 These figures are invented for illustration, but the lesson is common. Here, net 45 should be the first fallback, governing law could be conceded early, and warranty needs no attention.
 
 ```next
-Keep the playbook as a Spector document and open it beside each incoming draft, with suggested edits waiting for a person to accept.
+Keep the playbook as a Spector document and open it beside each incoming draft. Edits your team suggests carry a name, and wait for a person to accept them.
 ```
 
 ## How to fill it in

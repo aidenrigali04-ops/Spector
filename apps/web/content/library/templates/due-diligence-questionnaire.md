@@ -75,7 +75,7 @@ Ask for roles first and names later. Privacy law may apply to staff records, and
 Give every red and amber an owner and a date, and keep the report short. A client can use "three reds, five ambers and what to do" better than eighty pages of contract summaries.
 
 ```next
-Load the data room contracts into a Spector review table, and pull out assignment terms, end dates and liability caps with a link to each source.
+Give each data room contract a row in a Spector review table, and record assignment terms, end dates and liability caps with a link to the source.
 ```
 
 ## How to fill it in

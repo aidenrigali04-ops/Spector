@@ -35,6 +35,8 @@ The American Bar Association addressed generative AI in Formal Opinion 512, issu
 
 [Business Law Today's summary](https://businesslawtoday.org/2024/10/aba-ethics-opinion-generative-ai-offers-useful-framework/) covers the opinion in detail. States have added their own guidance, and some judges require you to disclose or certify AI use, so check your state bar and the judge's standing order as well.
 
+**New for 2027.** In California, a statute now sits on top of the ethics rules. From January 1, a lawyer who uses a tool like ChatGPT on a court paper [has to tell the court](https://www.wilmerhale.com/en/insights/blogs/wilmerhale-privacy-and-cybersecurity-law/20261020-california-adopts-law-to-impose-new-guardrails-on-attorneys-and-arbitrators-use-of-ai), and private client details may go only into a system with restricted access. An ordinary personal account is hard to square with that. New York's bar association also adopted [detailed guidelines](https://nysba.org/nysba-releases-in-depth-guidelines-to-advise-attorneys-on-ethical-use-of-ai/) in October 2026.
+
 ## Is what you type into ChatGPT privileged?
 
 Assume it isn't when the account is a consumer one. In *United States v. Heppner*, a defendant used a public AI service to work through his legal position, then claimed privilege over the chats. Judge Jed Rakoff of the Southern District of New York ruled in February 2026 that neither attorney-client privilege nor the work product doctrine protected them.
@@ -130,6 +132,8 @@ A language model writes what is likely to come next, and a likely-looking citati
 Spector does the first pass: it looks up each case, compares each quotation word by word, and marks what a lawyer needs to look at. You still read the cases.
 ```
 
+![A citation check that found one invented case and one misquoted opinion in a sample brief](/site/shots/cites.webp#1656x1000 "The same check done for you in Spector, on a sample brief.")
+
 ## A one-page policy for a small firm
 
 - **Approved tools.** Name them, with the plan. Everything else is off for client work.
@@ -175,3 +179,5 @@ There are several, from research services to all-in-one products. Look for answe
 4. [AI Hallucination Cases, Damien Charlotin](https://www.damiencharlotin.com/hallucinations/)
 5. [How your data is used to improve model performance, OpenAI](https://openai.com/policies/how-your-data-is-used-to-improve-model-performance/)
 6. [Enterprise privacy, OpenAI](https://openai.com/enterprise-privacy/)
+7. [California's guardrails on attorneys' use of AI, WilmerHale](https://www.wilmerhale.com/en/insights/blogs/wilmerhale-privacy-and-cybersecurity-law/20261020-california-adopts-law-to-impose-new-guardrails-on-attorneys-and-arbitrators-use-of-ai)
+8. [Guidelines on ethical use of AI, New York State Bar Association](https://nysba.org/nysba-releases-in-depth-guidelines-to-advise-attorneys-on-ethical-use-of-ai/)

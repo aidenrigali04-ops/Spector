@@ -118,7 +118,7 @@ For every citation, confirm six things:
 
 This is no longer a formality. A public [database of court decisions](https://www.damiencharlotin.com/hallucinations/) involving AI-invented material had passed 2,400 entries by December 2026. In the case that started the discussion, the lawyers were [ordered to pay $5,000](https://law.justia.com/cases/federal/district-courts/new-york/nysdce/1:2022cv01461/575368/54/). By signing, you certify that legal contentions are [warranted](https://www.law.cornell.edu/rules/frcp/rule_11).
 
-![Spector's citation checker listing the result of each check on a cited case](/site/try-verify.webp#1656x1000 "Each citation is checked for existence, the quote and the page before you rely on it.")
+![Three citations from a sample brief, checked in Spector, with the brief’s quotation set beside the opinion’s words](/site/shots/cites.webp#1656x1000 "One case not found, one quotation that isn’t word for word, one that passes. The brief is a sample.")
 
 ```next
 Paste a draft into Spector's Verify and it checks each citation, including whether the quote matches the opinion word for word.

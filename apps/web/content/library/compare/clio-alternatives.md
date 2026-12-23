@@ -87,11 +87,11 @@ Formerly Zola Suite. It has email built in along with accounting, and is aimed a
 
 ### 7. Spector: AI and practice work together
 
-This is our product, so weigh that. Spector does legal research and checks every citation for existence, accuracy of quotation and current status. It drafts in an editor that opens and saves Word files. Intake forms create leads with a conflict search already run. Calendar, e-signing and invoices are part of it. One plan has everything.
+This is our product, so weigh that. Spector does legal research and runs six checks on every citation, including whether the case exists and whether the quotation is exact. It drafts on request, and its editor opens and saves Word files. Intake forms create leads with a conflict search already run. Calendar, e-signing and invoices are part of it. One plan has everything.
 
 **You give up:** trust accounting, online payment, LEDES, a client portal login and Clio's integration list. A firm that holds client funds needs a separate system for them.
 
-![A client record in Spector with contact details, matters and recent activity](/site/try-clients.webp#1656x1000 "A client’s record in Spector, with its matters.")
+![One client in Spector with two matters, two agreements, nine documents and three invoices](/site/shots/client-record.webp#1656x1000 "A client’s record in Spector. The client and matters are a sample.")
 
 ## Which one fits your firm?
 

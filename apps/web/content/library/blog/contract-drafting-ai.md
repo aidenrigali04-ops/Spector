@@ -108,12 +108,12 @@ Ask any vendor four things: does it show its changes, does it open and save real
 
 ### How Spector handles it
 
-Spector drafts in a document with legal numbering, and proposes changes as suggested edits. Nothing changes until a person accepts it. Files come in and go out as Word or PDF. If a draft cites a case, you can run its citation checks. It doesn't decide whether a term is good for your client. That part is still yours.
+Describe the deal in a chat, and Spector writes the text for you to check. The document itself lives in an editor with legal numbering, footnotes and version history. Colleagues can suggest edits there, each with a name on it, and nothing changes until someone accepts. Files come in and go out as Word. If a draft cites a case, you can run its citation checks. The AI doesn't edit your document by itself, and it doesn't decide whether a term is good for your client.
 
-![A contract in Spector with AI changes shown as suggested edits](/site/try-docs.webp#1656x1000 "Every AI change in Spector waits as a suggested edit.")
+![An engagement letter in Spector with its scope, rate and retainer filled in from fields beside the text](/site/shots/agreement.webp#1656x1000 "Filling the blanks of a template in Spector. The letter is a sample.")
 
 ```next
-Open your own template in Spector, describe a deal, and see every change it suggests before you accept one.
+Open your own Word template in Spector, ask for the two clauses it's missing, and read them before they go in.
 ```
 
 ## Frequently asked questions

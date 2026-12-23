@@ -103,11 +103,11 @@ If you're using AI, add another check. Compare the output with your standard for
 
 ## Where Spector fits
 
-Our approach begins with documents rather than questionnaires. You draft in an editor that keeps legal numbering, footnotes and Word formatting, ask for changes in plain language, and see each one as a suggested edit you accept or reject. Details come from the client and matter. The finished agreement goes out for signature from the same place.
+Our approach begins with documents rather than questionnaires. Save an agreement as a template, and the client's name and details fill in from the record when you start a new one. Ask in chat for wording you don't have yet. The editor keeps legal numbering, footnotes and Word formatting, and the finished agreement goes out for signature from the same place.
 
 We don't have a visual builder for branching questionnaires that clients fill in to produce a finished document. If you sell fixed-form documents to the public, Gavel is built for that.
 
-![Spector’s document editor with a contract open and suggested edits shown in the margin](/site/try-docs.webp#1656x1000 "Drafting in Spector, with each change shown as a suggestion. The document is a sample.")
+![A letter in Spector beside fields for the scope, hourly rate and retainer that fill in the text](/site/shots/agreement.webp#1656x1000 "The fields on the right fill in the letter. The document is a sample.")
 
 ```next
 ```

@@ -70,7 +70,7 @@ Part of the price sits with a third party for 6 to 18 months. If a claim comes u
 A seller who opens across the street has sold very little. Courts are more willing to enforce a non-compete tied to the sale of a business than one in an employment contract. Even [California](https://california.public.law/codes/business_and_professions_code_section_16601), which voids most of them, allows a reasonable one here.
 
 ```next
-Compare the seller's redraft with yours in Spector, one tracked change at a time, before the call.
+Attach the seller's redraft and your own in Spector, and ask which terms moved before the call.
 ```
 
 ## Due diligence before you sign

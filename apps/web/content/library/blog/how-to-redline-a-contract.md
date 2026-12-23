@@ -53,7 +53,7 @@ That third row is the hardest. "Shall" and "will" don't need a debate at $400 an
 9. **Compare** your file with the version you received, using Word's [compare tool](https://support.microsoft.com/en-us/office/compare-and-merge-two-versions-of-a-document-f5059749-a797-4db7-a8fb-b3b27eb8b87e) or a comparison product.
 10. **Remove internal comments and hidden data**, then send with a cover note.
 
-![A contract open in Spector's editor with suggested edits shown in the text](/site/try-docs.webp#1656x1000 "Suggested edits in Spector stay visible until somebody accepts or rejects each one.")
+![A lease in Spector’s editor with old wording struck through, new wording below it, and buttons to accept or turn down each edit](/site/shots/doc-lease.webp#1656x1000 "Each suggested edit waits until somebody accepts it or turns it down. The lease is a sample.")
 
 ## Small edits beat big ones
 
@@ -125,7 +125,7 @@ AI tools are good at the first pass: comparing a draft with your playbook, findi
 Read every suggestion before it goes out under your name. Before you upload the draft, confirm the vendor's confidentiality terms. Our guide to [legal redlining](/blog/legal-redlining) looks at the move from Word to AI in more detail, and a [contract playbook](/templates/contract-playbook) gives any tool, or junior lawyer, something to work from.
 
 ```next
-Open a contract in Spector and it suggests edits in the text. You accept, change or reject each one before it goes anywhere.
+Open a contract in Spector and suggest edits in the text, each with a name on it. Someone accepts or rejects every one before it goes anywhere.
 ```
 
 ## The last check before you send

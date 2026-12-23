@@ -129,7 +129,7 @@ These clauses aren't filler. Each one answers a question that comes up in lawsui
 
 Use numbered sections, short paragraphs and headings that say what's in them.
 
-![A contract with numbered sections open in Spector's document editor](/site/try-docs.webp#1656x1000 "Automatic numbering keeps cross-references right when you move a section.")
+![A lease with numbered sections open in Spector’s editor, with suggested edits beside it](/site/shots/doc-lease.webp#1656x1000 "A lease open in Spector’s editor. The document is a sample.")
 
 ## Words that cause trouble
 

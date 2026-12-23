@@ -79,7 +79,7 @@ It does well at sorting testimony by topic and making the first page-line draft.
 5. Note on the summary who checked it.
 
 ```next
-Upload the transcript to a Spector matter, ask for a page-line summary by topic, and open each citation to check it.
+Upload the transcript to a Spector matter, ask for a summary by topic, and open each page it points to.
 ```
 
 ## How to fill it in

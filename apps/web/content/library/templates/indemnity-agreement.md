@@ -66,6 +66,10 @@ An indemnity with no ceiling can be worth more than the contract. A small vendor
 
 A two-person company can't pay a $2 million verdict. Its insurer might. Ask the broker whether the policy covers contract indemnities, and get the additional insured endorsement itself. A certificate alone may not prove cover.
 
+### How long it lasts (7.1)
+
+People are often sued long after the event. The form covers what happens between two dates, then goes on protecting you against claims from those events until the legal deadline to sue has passed. Keep the signed form and the insurance certificate for at least that long.
+
 ## The same accident under three forms
 
 A guest slips at a wedding. The jury awards **$100,000**, and finds the caterer 70% at fault for a spill and the venue 30% at fault for a broken light.
@@ -77,7 +81,7 @@ A guest slips at a wedding. The jury awards **$100,000**, and finds the caterer 
 Now add $60,000 of legal fees, and you can see why the wording matters to an insurer.
 
 ```next
-Compare the indemnity clause in every vendor contract with your standard wording in a Spector review table.
+Put every vendor contract in a Spector review table, and record its indemnity clause beside your standard wording.
 ```
 
 ## How to fill it in

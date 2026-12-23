@@ -153,7 +153,7 @@ Number 18 makes the list. Then you check every entry against the real source.
 That last instruction matters. An invented task on an invoice is a false statement to a client.
 
 ```next
-In Spector, the document, the matter and the case database are already attached, so the prompt can be one sentence.
+In Spector, a chat started from a matter already has its facts and records behind it, so the prompt can be one sentence.
 ```
 
 ## Before you paste client information
@@ -167,6 +167,8 @@ Ask three things: is this account approved by the firm, do the terms bar trainin
 3. **Read quotations against the original.** Near-quotes are common.
 4. **Watch for confident agreement.** If you hint at an answer, you'll likely get it back.
 5. **Save prompts that worked** in a shared document, with a note on what to check.
+
+![A lease answer in Spector that says what it means, why, and what the reader may have missed](/site/shots/answer-lease.webp#1656x1000 "The shape worth asking for: the answer, the reasons with quotes, then what’s missing. The lease is a sample.")
 
 ## Frequently asked questions
 

@@ -104,7 +104,7 @@ Our [legal AI comparison](/blog/best-legal-ai) goes further.
 
 Spector is for solos and small firms. You can sign up and try it yourself: seven days free with no card, then $195 a month, or a plan we agree with your whole firm. It checks each citation six ways, including that the case exists and the quote is there word for word. It includes clients, matters, agreements and invoices. It isn't built for reviewing 50,000 documents on a cross-border merger, and Harvey is.
 
-![Spector's verification view listing the checks run on each citation](/site/try-verify.webp#1656x1000 "Spector shows the checks behind each citation.")
+![Spector’s list of citations from a brief, each marked not found, mismatch or verified](/site/shots/cites.webp#1656x1000 "What a citation check looks like in Spector, on a sample brief.")
 
 ```next
 Check a brief you've already filed in Spector, and see which citations pass all six checks.

@@ -90,9 +90,9 @@ NetDocuments and iManage are the standards in larger firms. They're powerful, an
 
 ### What Spector does here
 
-Documents live in the matter. The editor opens and exports Word files and PDFs, keeps version history, and shows suggested edits until someone accepts them. Restricted matters stay out of other people's search, including the AI's answers. It doesn't file email automatically from Outlook or Gmail, so if that's your biggest gap, look at a dedicated document system.
+Documents live in the matter. The editor opens Word files, exports Word and PDF, keeps version history, and shows suggested edits until someone accepts them. Restricted matters stay out of other people's search, including the AI's answers. It doesn't file email automatically from Outlook or Gmail, so if that's your biggest gap, look at a dedicated document system.
 
-![A lease open in Spector with its version history and suggested edits](/site/try-docs.webp#1656x1000 "A document in Spector, stored with its matter.")
+![A matter in Spector showing its stage, coming dates and documents](/site/shots/matter.webp#1656x1000 "Documents sit on the matter they belong to, beside its dates. The matter is a sample.")
 
 ```next
 Open one of your own Word files in Spector and check that the numbering and footnotes survive.

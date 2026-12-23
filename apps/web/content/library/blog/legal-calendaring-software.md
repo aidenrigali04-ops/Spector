@@ -72,6 +72,8 @@ Prices came from vendors' pages in December 2026.
 
 This is our product, and it doesn't have a court rules engine. You enter the trigger and the number of days, it counts calendar days, and a second lawyer confirms the date before it's treated as settled. Reminders appear in the app at 7, 3 and 1 days and on the day. It doesn't sync live with Google or Outlook, or send email reminders. A busy litigation practice should pair it with a rules-based product or choose one of the others.
 
+![A week in Spector’s calendar with meetings, a scheduling conference and a deadline marked on Thursday](/site/shots/calendar.webp#1656x1000 "A week in Spector’s calendar. The firm is a sample.")
+
 ## The federal counting rules, in brief
 
 Knowing how days are counted lets you catch a wrong date by eye. Under [Rule 6(a)](https://www.law.cornell.edu/rules/frcp/rule_6), for periods stated in days:

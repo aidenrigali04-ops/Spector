@@ -67,7 +67,7 @@ Construction-related indemnities are restricted by statute in many states, inclu
 The cap is a multiple of the fees paid in the past year. Indemnity, confidentiality breaches and deliberate wrongdoing sit outside it. For sales of goods, a remedy limit that ends up [giving the buyer nothing](https://www.law.cornell.edu/ucc/2/2-719) can be set aside.
 
 ```next
-Open the vendor's version next to yours in Spector and see every change as a suggested edit.
+Attach the vendor's version beside yours in Spector, and ask what each side now has to do that it didn't before.
 ```
 
 ## What vendors will ask to change

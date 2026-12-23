@@ -80,7 +80,7 @@ Set your own dollar lines. What matters is that they're written down.
 **15. Boilerplate that bites.** Assignment on a change of control, notices, audit rights, survival, and [severability](/clauses/severability).
 
 ```next
-Put your fallback positions into a Spector document, then review incoming contracts beside it with every suggested edit waiting for your approval.
+Put your fallback positions into a Spector document, then attach each incoming contract and ask how it compares, with every point quoted from the text.
 ```
 
 ## How to fill it in

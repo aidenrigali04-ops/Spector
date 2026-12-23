@@ -83,7 +83,7 @@ Second, if the evidence would be used to impeach a criminal defendant, the Supre
 If you lose, plan for it. Decide whether to bring the fact out yourself in a calmer setting. If you win, listen: opposing counsel can "open the door", and so can you.
 
 ```next
-Pull the testimony you want excluded from the transcript in Spector, with page and line, and check each case you cite.
+Ask Spector for the testimony you want excluded, quoted from the transcript, and check each case you cite.
 ```
 
 ## How to fill it in

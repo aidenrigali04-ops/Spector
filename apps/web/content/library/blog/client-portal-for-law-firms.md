@@ -85,7 +85,7 @@ Portals usually come with practice management software, not as a separate purcha
 
 Spector doesn't have a client sign-in yet. Today, clients get intake forms, agreements to sign and documents through secure links, with an access code for signing and no account to create. If a full portal is what you need now, choose a practice system that has one. We'd rather say so than have you find out in week two.
 
-![A client's record in Spector with their matters and documents](/site/try-clients.webp#1656x1000 "Client records in Spector. Clients receive links, not logins.")
+![A client’s record in Spector, listing matters, agreements, documents and invoices](/site/shots/client-record.webp#1656x1000 "What the firm sees: one client’s record in Spector. Clients get links, not a login. The client is a sample.")
 
 ```next
 Send one real engagement letter through a Spector signing link, and see what your client sees.

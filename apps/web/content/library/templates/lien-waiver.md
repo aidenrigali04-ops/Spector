@@ -62,7 +62,7 @@ Retainage, unapproved change orders and disputed extras stay alive only if the f
 A subcontractor's waiver covers its own rights. It can't waive its supplier's. Get one from each party that sent a notice.
 
 ```next
-Attach each waiver to its invoice on the project's record in Spector, so you can see at a glance which payments still have no waiver.
+Keep each waiver beside its invoice on the project's matter in Spector, so a missing one is easy to spot.
 ```
 
 ## How to fill it in

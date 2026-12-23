@@ -97,6 +97,8 @@ Read the landlord's form in Spector and ask which clauses differ from yours, wit
 - Tenant improvements that create a contractor's lien on the building.
 - An estoppel certificate duty, which a lender will want when you refinance.
 
+![A lease review in Spector that flags uncapped rent increases, structural repairs and a fast default](/site/shots/answer-lease.webp#1656x1000 "What a tenant’s lawyer might see on a first read in Spector. The lease is a sample.")
+
 ## How to fill in the lease
 
 1. Agree the main terms in a one-page letter first.

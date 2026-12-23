@@ -27,7 +27,7 @@ The most useful AI tools for paralegals take over the first pass of work you alr
 | --- | --- | --- |
 | Discovery requests and responses | [Briefpoint](https://briefpoint.ai/pricing/) | $150 per attorney a month, billed annually |
 | Medical records and demands | [EvenUp](https://www.evenuplaw.com/), [Supio](https://www.supio.com/) | By quote |
-| Cite-checking and tables of authorities | [Clearbrief](https://clearbrief.com/pricing), Spector | $300 a user a month; $195 a month |
+| Cite-checking | [Clearbrief](https://clearbrief.com/pricing), Spector | $300 a user a month; $195 a month |
 | Contract comparison and redlines | Draftable, Spellbook, Word's own compare | From $129 a year; quote; included |
 | Research help | CoCounsel, Lexis AI products | By quote, mostly |
 | Forms and repeat documents | Gavel, Knackly | From $83; from $209 a month |

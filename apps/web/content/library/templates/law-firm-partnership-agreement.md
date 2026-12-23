@@ -73,7 +73,7 @@ Net Profit is **$600,000**. The formula is 40% ownership, 35% own work, 15% clie
 By ownership alone, Casey would have earned $120,000 while doing the most billable work. Run your last two years through each method before choosing.
 
 ```next
-See each partner's time and collected fees by matter in Spector, and take the figures into your year-end meeting.
+Record each partner's time by matter in Spector, and take the totals into your year-end meeting.
 ```
 
 ## How to fill it in

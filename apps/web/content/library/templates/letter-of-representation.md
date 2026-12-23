@@ -69,7 +69,7 @@ You can't give legal advice to someone whose interests conflict with your client
 Notice what isn't there: no description of injuries, no opinion on fault and no figure. Early guesses get quoted back to you later.
 
 ```next
-Generate the letters from the client's intake record in Spector, so names, dates and claim numbers match in every one.
+Save the letter as a template in Spector, and the client's name and details fill in from the record each time.
 ```
 
 ## How to fill it in

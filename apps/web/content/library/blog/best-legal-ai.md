@@ -66,7 +66,7 @@ Most small firms don't need the deepest research tool. They need correct citatio
 
 That's what we built Spector for. It checks each citation in six ways, including whether the case exists and whether the quotation matches the opinion word for word. The same system holds clients, conflict checks, documents, agreements with e-signature, deadlines and invoices.
 
-![Spector’s citation check showing a list of authorities with the result for each one](/site/try-verify.webp#1656x1000 "The citation check in Spector. The brief shown is a sample.")
+![A citation check in Spector: one case not found, one quotation that doesn’t match, and one verified](/site/shots/cites.webp#1656x1000 "A citation check in Spector. The firm and the brief are a sample.")
 
 It isn't the choice if you need trust accounting, LEDES files, online payments or automatic court-rule deadlines. Practice systems with those features have AI too: MyCase calls its version [8am IQ](https://www.mycase.com/pricing/), and Smokeball has [Archie](https://www.smokeball.com/pricing).
 

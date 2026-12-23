@@ -96,10 +96,10 @@ Prices are from vendor pages in December 2026. We've written separately about [H
 
 ### Where Spector fits
 
-Spector drafts and suggests edits in its own editor, which opens and saves Word files, and checks legal citations. It also keeps clients, matters, agreements and invoices. If all you want is an add-in that never leaves Word, Spellbook is the closer match. If contracts are one part of a wider practice, a single system may cost less than two.
+Spector answers questions about a contract and quotes the passage behind each point. It drafts clauses in chat, opens and saves Word files, and checks legal citations. It also keeps clients, matters, agreements and invoices. It doesn't mark up a contract for you inside Word, which is Spellbook's whole job. If all you want is an add-in that never leaves Word, Spellbook is the closer match. If contracts are one part of a wider practice, a single system may cost less than two.
 
 ```next
-Bring one contract you've already negotiated to Spector's 7-day trial, and compare its suggestions with what you actually changed.
+Bring one contract you've already negotiated to Spector's 7-day trial, ask what a first read should catch, and compare the answers with your own notes.
 ```
 
 ## Seven questions for the Spellbook demo

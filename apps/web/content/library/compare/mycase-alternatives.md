@@ -65,7 +65,7 @@ CosmoLex builds legal accounting into the product, including trust and general l
 
 ### Spector
 
-Ours. The AI isn't a separate assistant: it researches with each citation checked, drafts in a document editor that keeps Word formatting, and works from the matter you're in. Intake forms become leads with the conflict search already run, and every plan has that, since there's one plan.
+Ours. The AI isn't a separate assistant: it researches with each citation checked, drafts on request, and works from the matter you're in. The document editor beside it keeps Word formatting. Intake forms become leads with the conflict search already run, and every plan has that, since there's one plan.
 
 The price is $195 a month after a 7-day trial, and for a whole firm we agree a plan with you.
 
