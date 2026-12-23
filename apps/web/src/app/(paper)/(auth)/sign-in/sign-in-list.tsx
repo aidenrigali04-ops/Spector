@@ -1,12 +1,13 @@
 import { FIRM_ROLE_LABELS, SEED, type MemberRow } from "@spector/db";
 import { Button } from "@/components/ui";
+import type { SignUpIntent } from "@/lib/sign-up";
 import { signInAs } from "./actions";
 
 /**
  * Local testing's "Sign in as" list: one row per seeded person, then anyone who signed up on this computer (S2), and
  * the note that it works only here.
  */
-export function SignInList({ members, others = [] }: { members: MemberRow[]; others?: MemberRow[] }) {
+export function SignInList({ members, others = [], intent }: { members: MemberRow[]; others?: MemberRow[]; intent?: SignUpIntent }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted">{`Local sign-in for testing. Choose a person at ${SEED.firmName}.`}</p>
@@ -18,7 +19,7 @@ export function SignInList({ members, others = [] }: { members: MemberRow[]; oth
               <span className="truncate text-xs text-muted">{FIRM_ROLE_LABELS[m.role]}</span>
               <span className="truncate text-xs text-muted">{m.email}</span>
             </div>
-            <form action={signInAs.bind(null, m.userId)}>
+            <form action={signInAs.bind(null, m.userId, intent)}>
               <Button type="submit" variant="secondary" size="sm">
                 {`Sign in as ${m.name.split(" ")[0]}`}
               </Button>
@@ -39,7 +40,7 @@ export function SignInList({ members, others = [] }: { members: MemberRow[]; oth
                   <span className="truncate text-xs text-muted">{`${FIRM_ROLE_LABELS[m.role]} · ${m.firmName}`}</span>
                   <span className="truncate text-xs text-muted">{m.email}</span>
                 </div>
-                <form action={signInAs.bind(null, m.userId)}>
+                <form action={signInAs.bind(null, m.userId, intent)}>
                   <Button type="submit" variant="secondary" size="sm">
                     {`Sign in as ${m.name.split(" ")[0]}`}
                   </Button>

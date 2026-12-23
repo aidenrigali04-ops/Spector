@@ -94,7 +94,7 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex min-w-0 flex-col gap-4">
-        <Section title="About you" description={`${person.name}${person.title ? ` · ${person.title}` : ""} at ${view.firm.name}. Your name and title come from your account.`}>
+        <Section id="profile-about" title="About you" description={`${person.name}${person.title ? ` · ${person.title}` : ""} at ${view.firm.name}. Your name and title come from your account.`}>
           <div className="flex flex-col gap-5">
             <PhotoField name={person.name} photo={photo} onChange={setPhoto} live={view.live !== null} />
             <label className="flex items-start justify-between gap-4">
@@ -198,7 +198,7 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
 
         {draft.practicingLawyer ? <ClientFields draft={draft} errors={errors} change={change} /> : null}
 
-        <Section title="Who can see it" description="Colleagues at your firm always see your whole profile.">
+        <Section id="profile-visibility" title="Who can see it" description="Colleagues at your firm always see your whole profile.">
           <div className="flex flex-col gap-5">
             <ChoiceCards
               label="Visibility"
@@ -564,7 +564,7 @@ function PublishPanel({ view, saved, dirty }: { view: OwnProfileView; saved: Mem
     });
 
   return (
-    <Section title="Publishing" description={view.needsApproval && !view.administers ? "Your firm approves profiles before they're published." : undefined}>
+    <Section id="profile-publish" title="Publishing" description={view.needsApproval && !view.administers ? "Your firm approves profiles before they're published." : undefined}>
       <div className="flex flex-col gap-4">
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div className="flex flex-col gap-0.5">

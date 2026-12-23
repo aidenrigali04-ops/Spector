@@ -37,7 +37,7 @@ export function LocalSignUpForm({ intent }: { intent: SignUpIntent }) {
       </div>
       <FormError message={state.error} />
       {state.taken ? (
-        <Link href="/sign-in" className={`${LINK} -mt-2 text-sm`}>
+        <Link href={intent ? `/sign-in?intent=${intent}` : "/sign-in"} className={`${LINK} -mt-2 text-sm`}>
           Go to sign in
         </Link>
       ) : null}
@@ -47,7 +47,7 @@ export function LocalSignUpForm({ intent }: { intent: SignUpIntent }) {
       <p className="rounded-md border border-line bg-surface px-3 py-2 text-xs text-muted">{LOCAL_SIGN_UP_NOTE}</p>
       <p className="text-sm text-muted">
         {"Already have an account? "}
-        <Link href="/sign-in" className={LINK}>
+        <Link href={intent ? `/sign-in?intent=${intent}` : "/sign-in"} className={LINK}>
           Sign in
         </Link>
       </p>

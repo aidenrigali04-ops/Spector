@@ -9,7 +9,7 @@ import { ACCESS_COPY } from "@/components/shell/account-copy";
 import { Card } from "@/components/ui";
 import { localDbFromEnv } from "@/lib/local-db";
 import { localSignInAllowed, signedIn } from "@/lib/member";
-import { signUpOpen } from "@/lib/sign-up";
+import { memberPath, onboardingPath, signUpIntent, signUpOpen, type SignUpIntent } from "@/lib/sign-up";
 import { supabaseAuthOn } from "@/lib/supabase-auth";
 import { signOut } from "./actions";
 import { PasswordForm } from "./password-form";
@@ -35,18 +35,21 @@ export async function SignInGate({
   // Read per request: who is signed in, the host and the local people are never prerendered.
   await connection();
   const env = process.env;
+  const query = await searchParams;
+  // Someone claiming a page who already has an account signs in here and goes on to their profile (S5).
+  const intent = signUpIntent(query?.intent);
   if (supabaseAuthOn(env)) {
     const state = await signedIn(env);
-    if (state.kind === "member") redirect("/");
+    if (state.kind === "member") redirect(memberPath(intent));
     // Signed in with no firm yet: onboarding makes theirs, or tells them how to join their firm (S2).
-    if (state.kind === "no-firm") redirect("/onboarding");
-    return <RealSignInScreen linkRetired={(await searchParams)?.link !== undefined} />;
+    if (state.kind === "no-firm") redirect(onboardingPath(intent));
+    return <RealSignInScreen linkRetired={query?.link !== undefined} intent={intent} />;
   }
   if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
   const db = await localDbFromEnv(env);
   if (!db) notFound();
   const [members, others] = await Promise.all([listSeedMembers(db), listLocalSignUps(db)]);
-  return <SignInScreen members={members} others={others} />;
+  return <SignInScreen members={members} others={others} intent={intent} />;
 }
 
 /** Both screens sit in the (auth) layout's column (the desk, the wordmark, one main region). */
@@ -107,7 +110,7 @@ function PreviewForm({
 
 const LINK = "font-medium text-ink underline underline-offset-4 hover:text-cta-ink";
 
-export function SignInScreen({ members, others = [] }: { members: MemberRow[]; others?: MemberRow[] }) {
+export function SignInScreen({ members, others = [], intent }: { members: MemberRow[]; others?: MemberRow[]; intent?: SignUpIntent }) {
   return (
     <AuthCard title="Sign in">
       <PreviewForm label="Sign in with email" submit="Sign in">
@@ -127,7 +130,7 @@ export function SignInScreen({ members, others = [] }: { members: MemberRow[]; o
         <h2 id="local-testing" className="text-base font-medium">
           Local testing
         </h2>
-        <SignInList members={members} others={others} />
+        <SignInList members={members} others={others} intent={intent} />
       </section>
     </AuthCard>
   );
@@ -137,7 +140,7 @@ export function SignInScreen({ members, others = [] }: { members: MemberRow[]; o
  * Real sign-in: email and password, then an emailed code. Accounts are made by the firm's owner or an admin, never
  * here. `linkRetired`: arrived from an old emailed sign-in link (/auth/confirm), which no longer signs anyone in.
  */
-export function RealSignInScreen({ linkRetired = false }: { linkRetired?: boolean }) {
+export function RealSignInScreen({ linkRetired = false, intent }: { linkRetired?: boolean; intent?: SignUpIntent }) {
   return (
     <AuthCard title="Sign in to Spector">
       {linkRetired ? (
@@ -145,7 +148,7 @@ export function RealSignInScreen({ linkRetired = false }: { linkRetired?: boolea
           {LINK_RETIRED_COPY}
         </p>
       ) : null}
-      <SignInForm />
+      <SignInForm intent={intent} />
       <AccessFoot />
     </AuthCard>
   );

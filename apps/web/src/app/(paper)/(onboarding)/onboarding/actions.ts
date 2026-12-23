@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { firmDbFromEnv } from "@/lib/db";
 import { localDataDir, localDbFromEnv } from "@/lib/local-db";
 import { endLocalOnboarding, onboardingState } from "@/lib/onboarding";
-import { signUpIntent } from "@/lib/sign-up";
+import { canClaim, signUpIntent } from "@/lib/sign-up";
 import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_MAX_AGE_SECONDS, sessionSecret, signSession } from "@/lib/session";
 
 export type OnboardingResult = { errors?: Partial<Record<OnboardingField, string>>; failed?: string };
@@ -39,9 +39,11 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
     citationStyle: form.get("citationStyle"),
     jurisdiction: form.get("jurisdiction"),
     timezone: form.get("timezone"),
+    bars: form.getAll("barState").map((state, i) => ({ state, barNumber: form.getAll("barNumber")[i], admittedYear: form.getAll("barYear")[i] })),
   });
   if (!parsed.ok) return { errors: parsed.errors };
   const a = parsed.value;
+  const claiming = signUpIntent(form.get("intent")) !== undefined && canClaim(a.role);
 
   const db = state.mode === "hosted" ? await firmDbFromEnv(env) : await localDbFromEnv(env);
   if (!db) return { failed: FAILED_COPY };
@@ -62,6 +64,8 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
       citationStyle: a.citationStyle,
       jurisdiction: a.jurisdiction,
       timezone: a.timezone,
+      claiming,
+      bars: a.bars,
     });
     const [member] = await firmsOf(db, userId);
     if (member) await recordSession(db, member, "signed_in").catch(() => undefined);
@@ -77,5 +81,5 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
     return { failed: FAILED_COPY };
   }
   // Someone who came to claim a page goes on to fill it in.
-  redirect(signUpIntent(form.get("intent")) ? "/settings/profile" : "/");
+  redirect(claiming ? "/settings/profile" : "/");
 }

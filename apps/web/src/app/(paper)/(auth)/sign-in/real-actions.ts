@@ -1,6 +1,6 @@
 "use server";
 
-import { onboardingPath, signUpIntent, type SignUpIntent } from "@/lib/sign-up";
+import { memberPath, onboardingPath, signUpIntent, type SignUpIntent } from "@/lib/sign-up";
 import { firmsOf, recordSession } from "@spector/db";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
@@ -245,7 +245,7 @@ async function signInWith(env: Env, checked: SupabaseClient, session: Session, i
     // The session is made; the app's own pages decide what a person without a readable firm sees.
     member = true;
   }
-  redirect(member ? "/" : onboardingPath(intent));
+  redirect(member ? memberPath(intent) : onboardingPath(intent));
 }
 
 // --- Sign in -------------------------------------------------------------------------------------
@@ -302,7 +302,7 @@ export async function verifySignInCode(prev: SignInState, form: FormData): Promi
   const checked = await verifyCode(env, "signin", supabase, ip, email, codeOf(form));
   if ("error" in checked) return { ...step, notice: undefined, error: checked.error };
   (await cookies()).delete(PASSED_COOKIE);
-  return signInWith(env, supabase, checked.session).catch((e: unknown) => {
+  return signInWith(env, supabase, checked.session, intentOf(form)).catch((e: unknown) => {
     if (e instanceof Error && e.message === UNAVAILABLE_COPY)
       return { ...step, notice: undefined, error: UNAVAILABLE_COPY };
     throw e;
@@ -467,5 +467,5 @@ function signUpCodeStep(prev: SignUpState): Extract<SignUpState, { step: "code" 
   const email = normalEmail(String(prev.email ?? ""));
   const name = String(prev.name ?? "").trim();
   if (!EMAIL.test(email) || !name || [...name].length > NAME_MAX) notFound();
-  return { ...prev, email, name, intent: prev.intent === "claim" ? "claim" : undefined };
+  return { ...prev, email, name, intent: signUpIntent(prev.intent) };
 }

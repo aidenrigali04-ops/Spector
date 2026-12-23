@@ -3,6 +3,7 @@
 import {
   ANSWER_LENGTHS,
   CITATION_STYLES,
+  ONBOARDING_BARS_MAX,
   ONBOARDING_ROLES,
   ONBOARDING_SETUPS,
   PRACTICE_AREAS,
@@ -10,37 +11,46 @@ import {
   SCHOOL_YEARS,
   TEAM_SIZES,
   US_STATES,
+  parseBarRows,
   parseOnboarding,
   suggestedFirmName,
+  type BarRow,
+  type BarRowErrors,
   type OnboardingField,
   type OnboardingRole,
   type OnboardingSetup,
   type PracticeAreaId,
 } from "@spector/core";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 import { useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { finishOnboarding, type OnboardingResult } from "@/app/(paper)/(onboarding)/onboarding/actions";
-import type { SignUpIntent } from "@/lib/sign-up";
+import { canClaim, type SignUpIntent } from "@/lib/sign-up-intent";
+import { BarFields } from "@/components/profile/bar-fields";
 import { StatesField, ToggleGroup } from "@/components/settings/firm-profile-form";
 import { Button, Field, Input, Select } from "@/components/ui";
 import { ChoiceCards } from "./choice-cards";
 
 /*
- * S2: onboarding, three short steps between sign-up and the dashboard. Everything is held here until the last step
+ * S2: onboarding, three short steps between sign-up and the dashboard, and a fourth for a lawyer claiming their page
+ * (S5: the bar admission). Everything is held here until the last step
  * sends it in one go (finishOnboarding), so Back never loses an answer and nothing is half made. Each step checks only
  * its own fields with the same check the server uses (parseOnboarding); the server checks everything again.
  */
 
-type Step = "you" | "practice" | "answers" | "joining";
-const STEPS: Step[] = ["you", "practice", "answers"];
-const STEP_FIELDS: Record<Exclude<Step, "joining">, OnboardingField[]> = {
+type FormStep = "you" | "practice" | "bar" | "answers";
+type Step = FormStep | "joining";
+const STEPS: FormStep[] = ["you", "practice", "answers"];
+const LAWYER_CLAIM_STEPS: FormStep[] = ["you", "practice", "bar", "answers"];
+const STEP_FIELDS: Record<FormStep, OnboardingField[]> = {
   you: ["name", "role", "school"],
   practice: ["setup", "firmName", "size", "states", "practiceAreas"],
+  bar: ["bars"],
   answers: ["answerLength", "citationStyle"],
 };
-const STEP_TITLES: Record<Exclude<Step, "joining">, string> = {
+const STEP_TITLES: Record<FormStep, string> = {
   you: "About you",
   practice: "Your practice",
+  bar: "Your bar admission",
   answers: "How Spector answers",
 };
 
@@ -57,6 +67,7 @@ interface Draft {
   size: string | null;
   states: string[];
   practiceAreas: PracticeAreaId[];
+  bars: BarRow[];
   answerLength: "short" | "standard";
   citationStyle: "bluebook" | "plain";
   jurisdiction: string | null;
@@ -76,7 +87,7 @@ function without(shown: Partial<Record<OnboardingField, string>>, ...keys: Onboa
 }
 
 /** The step's own problems, from the shared check. */
-function stepErrors(draft: Draft, step: Exclude<Step, "joining">): Partial<Record<OnboardingField, string>> {
+function stepErrors(draft: Draft, step: FormStep): Partial<Record<OnboardingField, string>> {
   const r = parseOnboarding(draft);
   if (r.ok) return {};
   return Object.fromEntries(Object.entries(r.errors).filter(([k]) => STEP_FIELDS[step].includes(k as OnboardingField)));
@@ -96,11 +107,15 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
     size: null,
     states: [],
     practiceAreas: [],
+    bars: [],
     answerLength: "standard",
     citationStyle: "bluebook",
     jurisdiction: null,
   });
   const [shown, setShown] = useState<Partial<Record<OnboardingField, string>>>({});
+  const [barErrors, setBarErrors] = useState<BarRowErrors[]>([]);
+  const claims = intent !== undefined && canClaim(draft.role);
+  const steps = claims && draft.role === "attorney" ? LAWYER_CLAIM_STEPS : STEPS;
   const [result, action, pending] = useActionState<OnboardingResult, FormData>(finishOnboarding, {});
   // The browser's time zone, for the firm's calendar: known only in the browser, so the server draws an empty field.
   const timezone = useSyncExternalStore(noSubscribe, () => Intl.DateTimeFormat().resolvedOptions().timeZone, () => "");
@@ -112,8 +127,9 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
     setSeenResult(result);
     if (result.errors) {
       setShown(result.errors);
-      const first = STEPS.find((s) => s !== "joining" && STEP_FIELDS[s as Exclude<Step, "joining">].some((f) => result.errors?.[f]));
+      const first = steps.find((s) => STEP_FIELDS[s].some((f) => result.errors?.[f]));
       if (first) setStep(first);
+      if (first === "bar") setBarErrors(parseBarRows(draft.bars, new Date()).errors);
     }
   }
 
@@ -146,26 +162,57 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
     setShown((s) => without(s, "setup", "firmName", "size"));
   };
 
-  const next = (from: Exclude<Step, "joining">) => {
+  const go = (to: FormStep) => {
+    // The bar step starts from the states they gave, until something is typed: one row each for a solo lawyer (where
+    // they're admitted), one for a firm (where it practices).
+    if (to === "bar" && draft.bars.every((b) => !b.barNumber && !b.admittedYear)) {
+      const states = draft.setup === "solo" ? draft.states.slice(0, ONBOARDING_BARS_MAX) : draft.states.slice(0, 1);
+      setDraft((d) => ({ ...d, bars: states.map((state) => ({ state, barNumber: "", admittedYear: "" })) }));
+      setBarErrors([]);
+    }
+    setStep(to);
+  };
+  const back = (from: FormStep) => go(steps[steps.indexOf(from) - 1]!);
+
+  const setBar = (i: number, row: BarRow) => {
+    setDraft((d) => ({ ...d, bars: d.bars.map((b, at) => (at === i ? row : b)) }));
+    setBarErrors((e) => e.map((x, at) => (at === i ? {} : x)));
+  };
+  const finishBar = (later: boolean) => {
+    if (later) {
+      setDraft((d) => ({ ...d, bars: [] }));
+      setBarErrors([]);
+      return setStep("answers");
+    }
+    const checked = parseBarRows(draft.bars, new Date(), true);
+    setBarErrors(checked.errors);
+    if (checked.ok) setStep("answers");
+  };
+
+  const next = (from: FormStep) => {
     if (from === "practice" && draft.setup === "joining") return setStep("joining");
     const errors = stepErrors(draft, from);
     setShown(errors);
     if (Object.keys(errors).length > 0) return;
-    setStep(STEPS[STEPS.indexOf(from) + 1]!);
+    go(steps[steps.indexOf(from) + 1]!);
   };
 
-  const index = step === "joining" ? 1 : STEPS.indexOf(step);
+  const index = step === "joining" ? 1 : steps.indexOf(step);
   const firstName = draft.name.split(" ")[0] || person.name.split(" ")[0] || "";
 
   return (
     <div className="flex flex-col gap-8">
-      {step !== "joining" ? <Progress index={index} title={STEP_TITLES[step]} /> : null}
+      {step !== "joining" ? <Progress index={index} total={steps.length} title={STEP_TITLES[step]} /> : null}
 
       {step === "you" ? (
         <StepFrame
           headingRef={heading}
           title={firstName ? `Welcome to Spector, ${firstName}.` : "Welcome to Spector."}
-          lead="Three quick questions and your workspace is ready. You can change any of this later in Settings."
+          lead={
+            claims
+              ? "A few quick questions start your page and your workspace. Nothing is public until you publish it."
+              : "Three quick questions and your workspace is ready. You can change any of this later in Settings."
+          }
         >
           <Field label="Your name" error={shown.name} hint="How your firm and your clients will see you.">
             {(ids) => (
@@ -287,6 +334,55 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
         </StepFrame>
       ) : null}
 
+      {step === "bar" ? (
+        <StepFrame
+          headingRef={heading}
+          title="Where are you admitted?"
+          lead="We check your admission against the state bar's records, and then your page can join the directory. Your bar number is never shown."
+        >
+          <div className="flex flex-col divide-y divide-line">
+            {draft.bars.map((row, i) => (
+              <fieldset key={i} className="flex flex-col gap-3 py-5 first:pt-0 last:pb-0">
+                <legend className="sr-only">{`Admission ${i + 1}`}</legend>
+                <BarFields value={row} errors={barErrors[i] ?? {}} onChange={(r) => setBar(i, r)} />
+                {draft.bars.length > 1 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="self-start"
+                    aria-label={`Remove admission ${i + 1}`}
+                    onClick={() => {
+                      setDraft((d) => ({ ...d, bars: d.bars.filter((_, at) => at !== i) }));
+                      setBarErrors((e) => e.filter((_, at) => at !== i));
+                    }}
+                  >
+                    Remove
+                  </Button>
+                ) : null}
+              </fieldset>
+            ))}
+          </div>
+          {draft.bars.length < ONBOARDING_BARS_MAX ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="self-start"
+              onClick={() => setDraft((d) => ({ ...d, bars: [...d.bars, { state: "", barNumber: "", admittedYear: "" }] }))}
+            >
+              <Plus aria-hidden className="size-4" />
+              Add another state
+            </Button>
+          ) : null}
+          <p className="text-sm text-muted">
+            {"We look you up as "}
+            <span className="font-medium text-ink">{draft.name}</span>
+            {", so use the name on your license."}
+          </p>
+          <StepButtons onBack={() => back("bar")} onNext={() => finishBar(false)} onSkip={() => finishBar(true)} />
+        </StepFrame>
+      ) : null}
+
       {step === "joining" ? (
         <StepFrame
           headingRef={heading}
@@ -359,12 +455,12 @@ export function OnboardingFlow({ person, intent }: { person: { name: string; ema
               </p>
             ) : null}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <Button type="button" variant="ghost" size="lg" onClick={() => setStep("practice")} disabled={pending}>
+              <Button type="button" variant="ghost" size="lg" onClick={() => back("answers")} disabled={pending}>
                 <ArrowLeft aria-hidden className="size-4" />
                 Back
               </Button>
               <Button type="submit" variant="primary" size="lg" disabled={pending} className="px-5">
-                {pending ? "Setting up your workspace…" : intent ? "Continue to my profile" : "Open my workspace"}
+                {pending ? "Setting up your workspace…" : claims ? "Continue to my profile" : "Open my workspace"}
               </Button>
             </div>
           </StepFrame>
@@ -391,6 +487,15 @@ function Hidden({ draft, timezone }: { draft: Draft; timezone: string }) {
       {draft.practiceAreas.map((p) => (
         <input key={p} type="hidden" name="practiceAreas" value={p} />
       ))}
+      {draft.role === "attorney"
+        ? draft.bars.map((b, i) => (
+            <span key={i} hidden>
+              <input type="hidden" name="barState" value={b.state} />
+              <input type="hidden" name="barNumber" value={b.barNumber} />
+              <input type="hidden" name="barYear" value={b.admittedYear} />
+            </span>
+          ))
+        : null}
       <input type="hidden" name="answerLength" value={draft.answerLength} />
       <input type="hidden" name="citationStyle" value={draft.citationStyle} />
       <input type="hidden" name="jurisdiction" value={draft.jurisdiction ?? ""} />
@@ -399,17 +504,17 @@ function Hidden({ draft, timezone }: { draft: Draft; timezone: string }) {
   );
 }
 
-function Progress({ index, title }: { index: number; title: string }) {
+function Progress({ index, total, title }: { index: number; total: number; title: string }) {
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs font-medium text-muted">
-        {`Step ${index + 1} of ${STEPS.length}`}
+        {`Step ${index + 1} of ${total}`}
         <span aria-hidden> · </span>
         <span className="text-ink">{title}</span>
       </p>
-      <div aria-hidden className="grid grid-cols-3 gap-1.5">
-        {STEPS.map((s, i) => (
-          <span key={s} className={i <= index ? "h-1 rounded-full bg-cta" : "h-1 rounded-full bg-line"} />
+      <div aria-hidden className="grid auto-cols-fr grid-flow-col gap-1.5">
+        {Array.from({ length: total }, (_, i) => (
+          <span key={i} className={i <= index ? "h-1 rounded-full bg-cta" : "h-1 rounded-full bg-line"} />
         ))}
       </div>
     </div>
@@ -440,7 +545,7 @@ function StepFrame({
   );
 }
 
-function StepButtons({ onBack, onNext }: { onBack?: () => void; onNext: () => void }) {
+function StepButtons({ onBack, onNext, onSkip }: { onBack?: () => void; onNext: () => void; onSkip?: () => void }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
       {onBack ? (
@@ -451,9 +556,16 @@ function StepButtons({ onBack, onNext }: { onBack?: () => void; onNext: () => vo
       ) : (
         <span />
       )}
-      <Button type="button" variant="primary" size="lg" onClick={onNext} className="px-5">
-        Continue
-      </Button>
+      <div className="flex items-center gap-2">
+        {onSkip ? (
+          <Button type="button" variant="ghost" size="lg" onClick={onSkip}>
+            Add it later
+          </Button>
+        ) : null}
+        <Button type="button" variant="primary" size="lg" onClick={onNext} className="px-5">
+          Continue
+        </Button>
+      </div>
     </div>
   );
 }

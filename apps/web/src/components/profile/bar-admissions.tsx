@@ -4,10 +4,10 @@ import { US_STATES } from "@spector/core";
 import { useState, useTransition } from "react";
 import { addBarAdmission, removeBarAdmission, type BarAnswer } from "@/app/(paper)/(app)/settings/profile/actions";
 import { Section } from "@/components/settings/settings-form";
-import { Button, Field, Input, Select } from "@/components/ui";
+import { Button } from "@/components/ui";
 import type { OwnBarAdmission } from "@/server/member-profiles";
+import { BarFields } from "./bar-fields";
 
-const STATES = US_STATES.map((s) => ({ value: s.code, label: s.name }));
 const nameOf = (code: string) => US_STATES.find((s) => s.code === code)?.name ?? code;
 const EMPTY = { state: "", barNumber: "", admittedYear: "" };
 
@@ -29,7 +29,7 @@ export function BarAdmissions({ admissions, name }: { admissions: OwnBarAdmissio
       setAnswer(r.ok ? null : { ok: false, message: r.message });
     });
   return (
-    <Section title="Bar admissions" description="We check each one against the state bar's records. One checked admission puts a public page in the directory. Your bar number is never shown.">
+    <Section id="profile-bar" title="Bar admissions" description="We check each one against the state bar's records. One checked admission puts a public page in the directory. Your bar number is never shown.">
       <div className="flex flex-col gap-5">
         {admissions.length > 0 ? (
           <ul className="divide-y divide-line rounded-lg border border-line">
@@ -58,29 +58,7 @@ export function BarAdmissions({ admissions, name }: { admissions: OwnBarAdmissio
             ))}
           </ul>
         ) : null}
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="State admitted" error={errors.state}>
-            {(ids) => (
-              <Select
-                id={ids.id}
-                aria-describedby={ids.describedBy}
-                invalid={ids.invalid}
-                value={draft.state}
-                placeholder="Choose"
-                onValueChange={(v) => setDraft((d) => ({ ...d, state: v }))}
-                options={STATES}
-              />
-            )}
-          </Field>
-          <Field label="Bar number" error={errors.barNumber}>
-            {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={draft.barNumber} maxLength={40} onChange={(e) => setDraft((d) => ({ ...d, barNumber: e.target.value }))} />}
-          </Field>
-          <Field label="Year admitted" error={errors.admittedYear} optional>
-            {(ids) => (
-              <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} inputMode="numeric" value={draft.admittedYear} maxLength={4} onChange={(e) => setDraft((d) => ({ ...d, admittedYear: e.target.value }))} />
-            )}
-          </Field>
-        </div>
+        <BarFields value={draft} errors={errors} onChange={setDraft} />
         {answer && !answer.ok && answer.message ? (
           <p role="alert" className="text-sm text-danger">
             {answer.message}

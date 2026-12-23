@@ -14,6 +14,7 @@ import {
   signSession,
 } from "@/lib/session";
 import { endSession } from "@/lib/end-session";
+import { memberPath, signUpIntent, type SignUpIntent } from "@/lib/sign-up";
 import { clearVisitor, currentVisitor } from "@/lib/visitor";
 
 type Env = Record<string, string | undefined>;
@@ -21,7 +22,7 @@ type Env = Record<string, string | undefined>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Local "Sign in as": the seeded people and anyone who signed up on this computer, only here. Never with real sign-in. */
-export async function signInAs(userId: string): Promise<void> {
+export async function signInAs(userId: string, intent?: SignUpIntent): Promise<void> {
   const env = process.env;
   if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
   if (typeof userId !== "string" || !UUID.test(userId)) throw new Error("Only the people listed can sign in here.");
@@ -40,7 +41,7 @@ export async function signInAs(userId: string): Promise<void> {
   );
   (await cookies()).set(SESSION_COOKIE, token, SESSION_COOKIE_OPTIONS);
   await claimVisitorChecks(env, member);
-  redirect("/");
+  redirect(memberPath(signUpIntent(intent)));
 }
 
 /**

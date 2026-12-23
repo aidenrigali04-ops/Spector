@@ -184,3 +184,13 @@ export async function decideCopy(input: { id: string; approve: boolean; note?: s
   refresh();
   return { ok: true };
 }
+
+/** Closes Home's card about claiming a page, for good (S5). */
+export async function closeClaimPrompt(): Promise<{ ok: boolean; message?: string }> {
+  const { error } = await tryAsViewer((q, viewer) => q.query("update public.profiles set claim_prompt_closed_at = now() where id = $1", [viewer.id]));
+  if (error) {
+    console.error("[spector] Couldn't close the claim card", error);
+    return { ok: false, message: "Couldn't close that. Try again." };
+  }
+  return { ok: true };
+}

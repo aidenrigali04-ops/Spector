@@ -88,6 +88,33 @@ describe("onboarding a new firm", () => {
     expect(await firmsOf(db, RACER)).toHaveLength(1);
   });
 
+  it("starts a claimed page set to publish, with the admissions waiting to be checked and nothing on the web", async () => {
+    const claimer = "5e2a0000-0000-4000-8000-0000000000b3";
+    const clerk = "5e2a0000-0000-4000-8000-0000000000b4";
+    await createUser(pg, claimer, "ada@claims.example");
+    await createUser(pg, clerk, "bo@claims.example");
+    const bars = [{ state: "NY", barNumber: "5123456", admittedYear: 2014 }, { state: "NJ", barNumber: "77", admittedYear: null }];
+    await onboardNewFirm(db, claimer, answers({ name: "Ada Claims", claiming: true, bars }));
+    const page = await pg.query("select visibility from public.member_profiles where user_id = $1", [claimer]);
+    expect(page.rows[0]).toEqual({ visibility: "public" });
+    const added = await pg.query("select state, bar_number, admitted_year, status from public.bar_admissions where user_id = $1 order by state desc", [claimer]);
+    expect(added.rows).toEqual([
+      { state: "NY", bar_number: "5123456", admitted_year: 2014, status: "pending" },
+      { state: "NJ", bar_number: "77", admitted_year: null, status: "pending" },
+    ]);
+    expect((await pg.query("select 1 from public.member_profile_versions where user_id = $1", [claimer])).rows).toEqual([]);
+
+    // Someone who isn't a lawyer or a student has no page to publish and no admissions, whatever was sent.
+    await onboardNewFirm(db, clerk, answers({ name: "Bo Clerk", title: "Paralegal", practicingLawyer: false, claiming: true, bars }));
+    expect((await pg.query("select visibility from public.member_profiles where user_id = $1", [clerk])).rows[0]).toEqual({ visibility: "firm" });
+    expect((await pg.query("select 1 from public.bar_admissions where user_id = $1", [clerk])).rows).toEqual([]);
+
+    // Closing Home's claim card is the person's own to do, and nobody else's.
+    const close = (as: string, whose: string) => asUser(pg, as, (q) => q.query("update public.profiles set claim_prompt_closed_at = now() where id = $1 returning id", [whose]));
+    expect((await close(clerk, claimer)).rows).toEqual([]);
+    expect((await close(claimer, claimer)).rows).toHaveLength(1);
+  });
+
   it("refuses an account that doesn't exist", async () => {
     await expect(onboardNewFirm(db, "5e2a0000-0000-4000-8000-0000000000ff", answers())).rejects.toThrow();
   });

@@ -110,7 +110,7 @@ export function SignUpForm({ intent }: { intent: SignUpIntent }) {
       </Button>
       <p className="text-sm text-muted">
         {"Already have an account? "}
-        <Link href="/sign-in" className={LINK}>
+        <Link href={intent ? `/sign-in?intent=${intent}` : "/sign-in"} className={LINK}>
           Sign in
         </Link>
       </p>

@@ -1,4 +1,4 @@
-import { SCHOOL_MAX, SCHOOL_YEARS, type SchoolYear } from "./directory";
+import { parseBarAdmission, SCHOOL_MAX, SCHOOL_YEARS, type BarAdmissionInput, type SchoolYear } from "./directory";
 import { FIRM_NAME_MAX, FIRM_SIZES, isTimeZone, PRACTICE_AREAS, US_STATES } from "./profile";
 
 /*
@@ -57,9 +57,44 @@ export interface Onboarding {
   citationStyle: "bluebook" | "plain";
   jurisdiction: string | null;
   timezone: string | null;
+  /** A lawyer's bar admissions, when they came to claim a page (S5): checked by Spector's staff before it is listed. */
+  bars: BarAdmissionInput[];
 }
 
-export type OnboardingField = "name" | "role" | "school" | "setup" | "firmName" | "size" | "states" | "practiceAreas" | "answerLength" | "citationStyle";
+/** The most admissions onboarding takes; the rest go in Settings → Your profile. */
+export const ONBOARDING_BARS_MAX = 5;
+
+export type BarRow = { state: string; barNumber: string; admittedYear: string };
+export type BarRowErrors = Partial<Record<keyof BarRow, string>>;
+
+/**
+ * Checks the bar step's rows. A row with no number and no year was never filled in, so it is left out; `required` asks
+ * for at least one. `errors` has one entry per row given.
+ */
+export function parseBarRows(rows: readonly BarRow[], now: Date, required = false): { bars: BarAdmissionInput[]; errors: BarRowErrors[]; ok: boolean } {
+  const filled = rows.map((r) => Boolean(text(r.barNumber) || text(r.admittedYear)));
+  const bars: BarAdmissionInput[] = [];
+  const errors = rows.map((r, i): BarRowErrors => {
+    if (!filled[i] && !(required && i === 0 && !filled.includes(true))) return {};
+    const checked = parseBarAdmission(r, now);
+    if (!checked.ok) return checked.errors;
+    if (bars.some((b) => b.state === checked.value.state)) return { state: "You already added this state" };
+    bars.push(checked.value);
+    return {};
+  });
+  return { bars, errors, ok: errors.every((e) => Object.keys(e).length === 0) };
+}
+
+/** The rows in what a form sent; anything that isn't a row is dropped. */
+function barRows(raw: unknown): BarRow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, ONBOARDING_BARS_MAX).map((r) => {
+    const row = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+    return { state: text(row.state), barNumber: text(row.barNumber), admittedYear: text(row.admittedYear) };
+  });
+}
+
+export type OnboardingField = "name" | "role" | "school" | "setup" | "firmName" | "size" | "states" | "practiceAreas" | "bars" | "answerLength" | "citationStyle";
 
 const STATE_CODES: readonly string[] = US_STATES.map((s) => s.code);
 const PRACTICE_IDS: readonly string[] = PRACTICE_AREAS.map((p) => p.id);
@@ -94,6 +129,7 @@ export function jurisdictionFor(states: readonly string[]): string | null {
  */
 export function parseOnboarding(
   raw: unknown,
+  now: Date = new Date(),
 ): { ok: true; value: Onboarding } | { ok: false; errors: Partial<Record<OnboardingField, string>> } {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const errors: Partial<Record<OnboardingField, string>> = {};
@@ -129,6 +165,10 @@ export function parseOnboarding(
   const practiceAreas = pick(r.practiceAreas, PRACTICE_IDS);
   if (!practiceAreas || practiceAreas.length === 0) errors.practiceAreas = "Choose at least one practice area";
 
+  // Only a lawyer has admissions to check.
+  const bar = parseBarRows(role?.id === "attorney" ? barRows(r.bars) : [], now);
+  if (!bar.ok) errors.bars = "Check your bar admissions";
+
   const answerLength = r.answerLength === "short" || r.answerLength === "standard" ? r.answerLength : null;
   if (!answerLength) errors.answerLength = "Choose how long answers should be";
   const citationStyle = r.citationStyle === "bluebook" || r.citationStyle === "plain" ? r.citationStyle : null;
@@ -156,6 +196,7 @@ export function parseOnboarding(
       // The state research starts in: the one they chose among their states, or the first of them.
       jurisdiction: jurisdictionFor(typeof r.jurisdiction === "string" && states!.includes(r.jurisdiction) ? [r.jurisdiction] : states!),
       timezone,
+      bars: bar.bars,
     },
   };
 }

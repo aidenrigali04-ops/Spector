@@ -34,6 +34,10 @@ export interface OnboardingAnswers {
   jurisdiction: string | null;
   /** The browser's time zone, already checked; null keeps the firm's default. */
   timezone: string | null;
+  /** They came to claim a page (S5): the profile starts set to publish. Nothing is on the web until they publish it. */
+  claiming?: boolean;
+  /** A lawyer's bar admissions, for Spector's staff to check. */
+  bars?: { state: string; barNumber: string; admittedYear: number | null }[];
 }
 
 /** The person, when they have an account and no firm yet (onboarding's start); null otherwise. */
@@ -128,11 +132,19 @@ export async function onboardNewFirm(db: SpectorDb, userId: string, a: Onboardin
     );
     // The person's profile (S3) starts from what onboarding knows: inside the firm until they choose otherwise.
     await q.query(
-      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas, law_student, school, school_year)
-       values ($1::uuid, $2, $3::text[], $4, $5, $6)
+      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas, law_student, school, school_year, visibility)
+       values ($1::uuid, $2, $3::text[], $4, $5, $6, $7)
        on conflict (user_id) do nothing`,
-      [userId, a.practicingLawyer, a.practiceAreas, a.persona === "student", a.school ?? null, a.schoolYear ?? null],
+      [userId, a.practicingLawyer, a.practiceAreas, a.persona === "student", a.school ?? null, a.schoolYear ?? null,
+        a.claiming && (a.practicingLawyer || a.persona === "student") ? "public" : "firm"],
     );
+    for (const b of a.practicingLawyer ? (a.bars ?? []) : []) {
+      await q.query(
+        `insert into public.bar_admissions (user_id, state, bar_number, admitted_year) values ($1::uuid, $2, $3, $4)
+         on conflict (user_id, state) do nothing`,
+        [userId, b.state, b.barNumber, b.admittedYear],
+      );
+    }
     return { firmId, created: true };
   });
 }

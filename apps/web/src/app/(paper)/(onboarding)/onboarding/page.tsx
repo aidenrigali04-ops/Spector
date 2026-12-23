@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { signOut } from "@/app/(paper)/(auth)/sign-in/actions";
 import { OnboardingFlow } from "@/components/onboarding/onboarding-flow";
-import { signUpIntent } from "@/lib/sign-up";
+import { memberPath, signUpIntent } from "@/lib/sign-up";
 import { onboardingState } from "@/lib/onboarding";
 import { OnboardingTop } from "@/components/onboarding/onboarding-top";
 
@@ -24,8 +24,9 @@ export default function OnboardingPage({ searchParams }: PageProps<"/onboarding"
 
 async function OnboardingGate({ searchParams }: Pick<PageProps<"/onboarding">, "searchParams">) {
   await connection();
+  const intent = signUpIntent((await searchParams).intent);
   const state = await onboardingState();
-  if (state.kind === "member") redirect("/");
+  if (state.kind === "member") redirect(memberPath(intent));
   if (state.kind === "signed-out") redirect("/sign-up");
   return (
     <>
@@ -39,7 +40,7 @@ async function OnboardingGate({ searchParams }: Pick<PageProps<"/onboarding">, "
         }
       />
       <main className="mx-auto w-full max-w-[40rem] px-5 pt-6 pb-16 sm:pt-10">
-        <OnboardingFlow intent={signUpIntent((await searchParams).intent)} person={{ name: state.person.name, email: state.person.email }} />
+        <OnboardingFlow intent={intent} person={{ name: state.person.name, email: state.person.email }} />
       </main>
     </>
   );

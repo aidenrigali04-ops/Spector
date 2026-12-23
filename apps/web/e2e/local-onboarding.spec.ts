@@ -99,3 +99,74 @@ test("a new person comes back later from Sign in as", async ({ browser }) => {
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await context.close();
 });
+
+test("a lawyer claims a page: the bar step, what's left, and publishing in one press", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto("/sign-up?intent=claim");
+  const create = page.getByRole("button", { name: "Create account" });
+  await expectHydrated(create);
+  await page.getByLabel("Your name").fill("Ada Quill");
+  await page.getByLabel("Work email").fill(`ada.${Date.now()}@quill.example`);
+  await create.click();
+  await page.waitForURL(/\/onboarding\?intent=claim$/, { timeout: 120_000 });
+  const next = page.getByRole("button", { name: "Continue" });
+  await expectHydrated(next);
+  await expect(page.getByText("Step 1 of 4")).toBeVisible();
+  await expect(page.getByRole("radio", { name: /^Lawyer/ })).toBeChecked();
+  await next.click();
+  await page.getByRole("radio", { name: /^Just me/ }).click();
+  const states = page.getByRole("combobox", { name: "States" });
+  await states.click();
+  await states.fill("New York");
+  await page.getByRole("option", { name: "New York" }).click();
+  await page.getByRole("button", { name: "Family law" }).click();
+  await next.click();
+
+  // The bar step starts from the state they gave; an empty number is said where it is.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Where are you admitted?");
+  await expect(page.getByRole("combobox", { name: "State admitted" })).toContainText("New York");
+  await next.click();
+  await expect(page.getByText("Add your bar number")).toBeVisible();
+  await page.getByLabel("Bar number").fill("5550123");
+  await page.getByLabel("Year admitted").fill("2016");
+  await expectAccessible(page);
+  await next.click();
+  await page.getByRole("button", { name: "Continue to my profile" }).click();
+  await page.waitForURL(/\/settings\/profile$/, { timeout: 120_000 });
+
+  const guide = page.getByRole("region", { name: "Finish your page" });
+  await expect(guide.getByRole("listitem").filter({ hasText: "Add your bar admission" })).toContainText("done");
+  await expect(page.getByText("Bar number 5550123")).toBeVisible();
+  await expect(page.getByText("Waiting to be checked")).toBeVisible();
+  await expectAccessible(page);
+  const publish = page.getByRole("button", { name: "Publish profile" });
+  await expectHydrated(publish);
+  await publish.click();
+  await expect(page.getByText("Not in the directory yet")).toBeVisible();
+  await expect(guide).toHaveCount(0);
+  await context.close();
+});
+
+test("a lawyer already on Spector is offered a page once, and claiming from sign-in lands on it", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto("/sign-in?intent=claim");
+  const button = page.getByRole("button", { name: "Sign in as Priya" }).first();
+  await expectHydrated(button);
+  await button.click();
+  await page.waitForURL(/\/settings\/profile\?claim=1$/, { timeout: 120_000 });
+  await expect(page.getByRole("region", { name: "Finish your page" })).toBeVisible();
+
+  await page.goto("/");
+  const card = page.getByRole("region", { name: "Claim your free profile" });
+  await expect(card.getByRole("link", { name: "Start" })).toHaveAttribute("href", "/settings/profile?claim=1");
+  const close = card.getByRole("button", { name: "Close this card for good" });
+  await expectHydrated(close);
+  await close.click();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel("Message Spector")).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await context.close();
+});

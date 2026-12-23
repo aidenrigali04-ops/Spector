@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { currentMember, localSignInAllowed, signedIn } from "@/lib/member";
-import { onboardingPath, signUpIntent, signUpOpen, type SignUpIntent } from "@/lib/sign-up";
+import { memberPath, onboardingPath, signUpIntent, signUpOpen, type SignUpIntent } from "@/lib/sign-up";
 import { supabaseAuthOn } from "@/lib/supabase-auth";
 import { LocalSignUpForm } from "./local-sign-up-form";
 import { SignUpForm } from "./sign-up-form";
@@ -21,12 +21,12 @@ export async function SignUpGate({ searchParams }: { searchParams?: Promise<Reco
   if (supabaseAuthOn(env)) {
     if (!signUpOpen(env)) notFound();
     const state = await signedIn(env);
-    if (state.kind === "member") redirect("/");
+    if (state.kind === "member") redirect(memberPath(intent));
     if (state.kind === "no-firm") redirect(onboardingPath(intent));
     return <SignUpScreen intent={intent} local={false} />;
   }
   if (!signUpOpen(env) || !localSignInAllowed(env, (await headers()).get("host"))) notFound();
-  if (await currentMember()) redirect("/");
+  if (await currentMember()) redirect(memberPath(intent));
   return <SignUpScreen intent={intent} local />;
 }
 

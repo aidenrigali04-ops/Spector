@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jurisdictionFor, parseOnboarding, suggestedFirmName } from "./onboarding";
+import { jurisdictionFor, parseBarRows, parseOnboarding, suggestedFirmName } from "./onboarding";
 
 const valid = {
   name: "  Robin   Vale ",
@@ -36,8 +36,29 @@ describe("parseOnboarding", () => {
         citationStyle: "bluebook",
         jurisdiction: "New Jersey",
         timezone: "America/New_York",
+        bars: [],
       },
     });
+  });
+
+  it("takes a lawyer's bar admissions, and nobody else's", () => {
+    const now = new Date("2026-12-22T12:00:00Z");
+    const bars = [{ state: "NY", barNumber: " 5123456 ", admittedYear: "2014" }, { state: "NJ", barNumber: "", admittedYear: "" }];
+    const r = parseOnboarding({ ...valid, bars }, now);
+    expect(r.ok && r.value.bars).toEqual([{ state: "NY", barNumber: "5123456", admittedYear: 2014 }]);
+    const staff = parseOnboarding({ ...valid, role: "paralegal", bars }, now);
+    expect(staff.ok && staff.value.bars).toEqual([]);
+    expect(parseOnboarding({ ...valid, bars: [{ state: "NY", barNumber: "", admittedYear: "2031" }] }, now)).toMatchObject({ ok: false, errors: { bars: "Check your bar admissions" } });
+    expect(parseOnboarding({ ...valid, bars: ["x", null] }, now)).toMatchObject({ ok: true });
+  });
+
+  it("checks the bar step's rows one by one", () => {
+    const now = new Date("2026-12-22T12:00:00Z");
+    const empty = { state: "NY", barNumber: "", admittedYear: "" };
+    expect(parseBarRows([empty], now).ok).toBe(true);
+    expect(parseBarRows([empty, { ...empty, state: "NJ" }], now, true).errors).toEqual([{ barNumber: "Add your bar number" }, {}]);
+    expect(parseBarRows([empty, { ...empty, state: "NJ", barNumber: "77" }], now, true)).toMatchObject({ ok: true, bars: [{ state: "NJ" }] });
+    expect(parseBarRows([{ ...empty, barNumber: "1" }, { ...empty, barNumber: "2" }], now).errors[1]).toEqual({ state: "You already added this state" });
   });
 
   it("starts research in the state they chose, if it is one of theirs", () => {
