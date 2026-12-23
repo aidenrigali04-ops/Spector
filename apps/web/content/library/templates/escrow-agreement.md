@@ -1,6 +1,6 @@
 ---
-title: "Commercial Escrow Agreement Template: Release Conditions & Escrow Agent Duties"
-searchTitle: "Escrow Agreement Template (Word and PDF)"
+title: Commercial Escrow Agreement Template: Release Conditions & Escrow Agent Duties
+searchTitle: Escrow Agreement Template (Word and PDF)
 description: Free escrow agreement template in Word and PDF for business deals, with release conditions, an objection period, wire fraud checks and escrow agent duties.
 keyword: escrow agreement template
 secondary: commercial escrow agreement

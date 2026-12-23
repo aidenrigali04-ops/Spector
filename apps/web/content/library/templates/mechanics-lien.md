@@ -1,6 +1,6 @@
 ---
-title: "Mechanic's Lien Form & Notice of Intent Template: Statutory Deadlines by State"
-searchTitle: "Mechanics Lien Template & State Deadlines"
+title: Mechanic's Lien Form & Notice of Intent Template: Statutory Deadlines by State
+searchTitle: Mechanics Lien Template & State Deadlines
 description: Free mechanics lien template in Word and PDF with a notice of intent, claim of lien and release, plus deadlines in California, Texas, Florida and New York.
 keyword: mechanics lien template
 secondary: mechanic's lien form, notice of intent to lien

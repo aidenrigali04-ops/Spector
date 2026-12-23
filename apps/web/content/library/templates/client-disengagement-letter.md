@@ -1,6 +1,6 @@
 ---
-title: "Client Disengagement & Termination Letter Template: Mitigating Malpractice Risk"
-searchTitle: "Client Disengagement Letter Template"
+title: Client Disengagement & Termination Letter Template: Mitigating Malpractice Risk
+searchTitle: Client Disengagement Letter Template
 description: Free client disengagement letter in Word and PDF, with versions for finished work, withdrawal and a client who left, plus a deadlines table and closing checklist.
 keyword: client disengagement letter
 secondary: attorney termination letter to client, end of representation letter

@@ -1,6 +1,6 @@
 ---
-title: "Law Firm Partnership Agreement Template: Equity Distribution & Partner Departures"
-searchTitle: "Law Firm Partnership Agreement Template"
+title: Law Firm Partnership Agreement Template: Equity Distribution & Partner Departures
+searchTitle: Law Firm Partnership Agreement Template
 description: Free law firm partnership agreement template in Word and PDF, with three ways to split profit, a pay-out for departing partners, and ethics rules explained.
 keyword: law firm partnership agreement
 secondary: law firm partnership agreement template

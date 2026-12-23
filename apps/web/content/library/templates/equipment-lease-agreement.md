@@ -1,6 +1,6 @@
 ---
-title: "Commercial Equipment Lease Agreement Template: Maintenance, Insurance, & Buyout"
-searchTitle: "Equipment Lease Agreement Template (Word, PDF)"
+title: Commercial Equipment Lease Agreement Template: Maintenance, Insurance, & Buyout
+searchTitle: Equipment Lease Agreement Template (Word, PDF)
 description: Free equipment lease agreement template in Word and PDF for business machinery and vehicles, with maintenance, insurance, return and buyout terms explained.
 keyword: equipment lease agreement template
 pillar: Contracts and drafting

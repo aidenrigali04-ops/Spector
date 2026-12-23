@@ -1,6 +1,6 @@
 ---
-title: "Law Firm Employee Handbook Template: Social Media, Confidentiality, & Remote Work"
-searchTitle: "Law Firm Employee Handbook Template (Word, PDF)"
+title: Law Firm Employee Handbook Template: Social Media, Confidentiality, & Remote Work
+searchTitle: Law Firm Employee Handbook Template (Word, PDF)
 description: Free law firm employee handbook template in Word and PDF, with policies for client confidentiality, AI tools, remote work, social media and billable time.
 keyword: law firm employee handbook
 secondary: law firm policies and procedures

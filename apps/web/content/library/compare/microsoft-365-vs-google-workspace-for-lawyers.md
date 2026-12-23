@@ -1,7 +1,7 @@
 ---
-title: "Microsoft 365 vs. Google Workspace for Law Firms: Security, Redlining, & Legal Tech Fit"
-searchTitle: "Microsoft 365 vs Google Workspace for Lawyers"
-description: "Microsoft 365 vs Google Workspace for lawyers: current prices, redlining, HIPAA terms, legal software fit and which plan suits a solo, small or larger firm."
+title: Microsoft 365 vs. Google Workspace for Law Firms: Security, Redlining, & Legal Tech Fit
+searchTitle: Microsoft 365 vs Google Workspace for Lawyers
+description: Microsoft 365 vs Google Workspace for lawyers: current prices, redlining, HIPAA terms, legal software fit and which plan suits a solo, small or larger firm.
 keyword: microsoft 365 vs google workspace for lawyers
 secondary: google workspace vs microsoft 365 law firm, outlook vs gmail law firm
 pillar: Running a firm

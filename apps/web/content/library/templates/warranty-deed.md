@@ -1,6 +1,6 @@
 ---
-title: "General vs. Special Warranty Deed Template: Covenants of Title & Grantee Language"
-searchTitle: "Warranty Deed Template: General or Special"
+title: General vs. Special Warranty Deed Template: Covenants of Title & Grantee Language
+searchTitle: Warranty Deed Template: General or Special
 description: Free warranty deed template in Word and PDF with general and special warranty options, plain-English covenants, and the signing and recording steps by state.
 keyword: warranty deed template
 secondary: special warranty deed, general warranty deed form

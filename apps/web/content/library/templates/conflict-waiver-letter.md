@@ -1,6 +1,6 @@
 ---
-title: "Law Firm Conflict Waiver Letter Template: Informed Consent Under ABA Model Rule 1.7"
-searchTitle: "Conflict Waiver Letter Template (Word, PDF)"
+title: Law Firm Conflict Waiver Letter Template: Informed Consent Under ABA Model Rule 1.7
+searchTitle: Conflict Waiver Letter Template (Word, PDF)
 description: Free conflict waiver letter in Word and PDF for current clients, former clients and future matters, with a test for whether a conflict can be waived at all.
 keyword: conflict waiver letter
 secondary: informed consent letter conflict of interest, advance conflict waiver

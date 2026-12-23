@@ -1,6 +1,6 @@
 ---
-title: "Joint Defense Agreement (JDA) Template: Common Interest Privilege & Waivers"
-searchTitle: "Joint Defense Agreement Template (JDA)"
+title: Joint Defense Agreement (JDA) Template: Common Interest Privilege & Waivers
+searchTitle: Joint Defense Agreement Template (JDA)
 description: Free joint defense agreement template in Word and PDF, with common interest wording, limits on use, a withdrawal clause and the risks to explain to clients.
 keyword: joint defense agreement
 secondary: JDA template, common interest agreement template

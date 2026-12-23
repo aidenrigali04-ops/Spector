@@ -1,7 +1,7 @@
 ---
-title: "Operating Agreement vs. Bylaws: Differences, Filing Requirements, and Governance"
-searchTitle: "Operating Agreement vs Bylaws: Key Differences"
-description: "Operating agreement vs bylaws compared: which one your company needs, who signs, what each covers, whether you file it, and what happens if you have neither."
+title: Operating Agreement vs. Bylaws: Differences, Filing Requirements, and Governance
+searchTitle: Operating Agreement vs Bylaws: Key Differences
+description: Operating agreement vs bylaws compared: which one your company needs, who signs, what each covers, whether you file it, and what happens if you have neither.
 keyword: operating agreement vs bylaws
 secondary: bylaws vs operating agreement, llc bylaws
 pillar: Contracts and drafting

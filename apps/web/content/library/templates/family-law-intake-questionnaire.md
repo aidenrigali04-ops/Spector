@@ -1,6 +1,6 @@
 ---
-title: "Family Law Client Intake Form: Custody, Assets, and Marital History Checklist"
-searchTitle: "Family Law Intake Questionnaire (Word, PDF)"
+title: Family Law Client Intake Form: Custody, Assets, and Marital History Checklist
+searchTitle: Family Law Intake Questionnaire (Word, PDF)
 description: Free family law intake questionnaire in Word and PDF covering safety, custody, where children have lived, income, assets and goals, with notes on jurisdiction.
 keyword: family law intake questionnaire
 secondary: family law intake form, divorce client intake form

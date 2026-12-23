@@ -27,7 +27,7 @@ This separation agreement template sets the terms when an employee leaves: the l
 
 ## When you need it
 
-Use it when you're offering money at the end of employment, when there's a real or possible dispute, or when an executive's contract requires a release before severance is paid.
+Use it when you're offering money at the end of employment, when there's a real or possible dispute, or when an executive's contract requires a release before severance is paid. A severance agreement template is the same document under its other name.
 
 You don't need one for every departure. Offering a release to somebody who had no thought of a claim can prompt the thought. Someone in a family law matter needs something else: "separation agreement" also means a contract between spouses, and this isn't it.
 

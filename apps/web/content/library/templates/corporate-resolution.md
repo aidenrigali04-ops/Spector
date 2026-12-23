@@ -1,6 +1,6 @@
 ---
-title: "Corporate Resolution Template: Authorizing Banking, Contracts, & Officer Powers"
-searchTitle: "Corporate Resolution Template: Bank, Loan, Officers"
+title: Corporate Resolution Template: Authorizing Banking, Contracts, & Officer Powers
+searchTitle: Corporate Resolution Template: Bank, Loan, Officers
 description: Free corporate resolution template in Word and PDF for bank accounts, loans, contracts, officers and share issues, with a secretary's certificate.
 keyword: corporate resolution template
 pillar: Contracts and drafting

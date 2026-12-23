@@ -1,6 +1,6 @@
 ---
-title: "How to Use AI for Contract Review: A Step-by-Step Workflow You Can Check"
-searchTitle: "How to Use AI for Contract Review, Step by Step"
+title: How to Use AI for Contract Review: A Step-by-Step Workflow You Can Check
+searchTitle: How to Use AI for Contract Review, Step by Step
 description: Learn how to use AI for contract review in seven steps, with prompts, a worked example, independent accuracy data, and the 2027 California rules for lawyers.
 keyword: how to use ai for contract review
 secondary: ai contract review workflow, ai contract review accuracy

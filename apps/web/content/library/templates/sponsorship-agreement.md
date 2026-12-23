@@ -1,6 +1,6 @@
 ---
-title: "Corporate Sponsorship Agreement Template: Exclusivity, IP Usage, & Cancellation Rights"
-searchTitle: "Sponsorship Agreement Template (Word and PDF)"
+title: Corporate Sponsorship Agreement Template: Exclusivity, IP Usage, & Cancellation Rights
+searchTitle: Sponsorship Agreement Template (Word and PDF)
 description: Free sponsorship agreement template in Word and PDF for events and programs, with a benefits schedule, category exclusivity, logo use and refund terms.
 keyword: sponsorship agreement template
 pillar: Contracts and drafting

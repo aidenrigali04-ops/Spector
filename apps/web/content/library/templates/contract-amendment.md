@@ -1,6 +1,6 @@
 ---
-title: "Contract Amendment Template: How to Modify an Existing Agreement Without Invalidation"
-searchTitle: "Contract Amendment Template: Change an Agreement"
+title: Contract Amendment Template: How to Modify an Existing Agreement Without Invalidation
+searchTitle: Contract Amendment Template: Change an Agreement
 description: Free contract amendment template in Word and PDF, with sample wording to extend a term, change a price or replace a clause without upsetting the original deal.
 keyword: contract amendment template
 secondary: amendment to contract template

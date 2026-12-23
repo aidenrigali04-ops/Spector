@@ -1,6 +1,6 @@
 ---
-title: "Spoliation & Evidence Preservation Letter Template for Opposing Counsel"
-searchTitle: "Preservation Letter Template (Word, PDF)"
+title: Spoliation & Evidence Preservation Letter Template for Opposing Counsel
+searchTitle: Preservation Letter Template (Word, PDF)
 description: Free preservation letter template in Word and PDF for opposing counsel and third parties, with a table of what disappears first and how to make it hard to ignore.
 keyword: preservation letter template
 secondary: spoliation letter template, evidence preservation letter

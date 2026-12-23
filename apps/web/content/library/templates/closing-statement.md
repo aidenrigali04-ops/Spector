@@ -1,6 +1,6 @@
 ---
-title: "Real Estate Closing Statement Template: Escrow Accounting, Prorations, and Debits"
-searchTitle: "Closing Statement Template (Real Estate)"
+title: Real Estate Closing Statement Template: Escrow Accounting, Prorations, and Debits
+searchTitle: Closing Statement Template (Real Estate)
 description: Free closing statement template in Word and PDF for real estate, with buyer and seller sides, a proration worksheet and a check that money in equals money out.
 keyword: closing statement template
 secondary: real estate closing statement, settlement statement template

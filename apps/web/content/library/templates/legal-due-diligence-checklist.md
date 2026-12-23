@@ -1,6 +1,6 @@
 ---
-title: "M&A Legal Due Diligence Checklist: Document Requests for In-House & Outside Counsel"
-searchTitle: "Legal Due Diligence Checklist for M&A"
+title: M&A Legal Due Diligence Checklist: Document Requests for In-House & Outside Counsel
+searchTitle: Legal Due Diligence Checklist for M&A
 description: Free legal due diligence checklist in Word and PDF for buying a business, with owners, status and risk for each item, a two-week plan and a report outline.
 keyword: legal due diligence checklist
 secondary: M&A due diligence checklist, due diligence document request list

@@ -1,6 +1,6 @@
 ---
 title: Remote Work Policy & Telecommuting Agreement Template for Employers
-searchTitle: "Remote Work Agreement Template (Word, PDF)"
+searchTitle: Remote Work Agreement Template (Word, PDF)
 description: Free remote work agreement template in Word and PDF, with a policy, a signed agreement and a home checklist, plus pay, expense, tax and safety rules.
 keyword: remote work agreement template
 secondary: telecommuting agreement template, remote work policy template

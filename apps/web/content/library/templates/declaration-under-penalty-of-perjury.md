@@ -1,6 +1,6 @@
 ---
-title: "Declaration Under Penalty of Perjury Template: 28 U.S.C. § 1746 Formatting Rules"
-searchTitle: "Declaration Under Penalty of Perjury Template"
+title: Declaration Under Penalty of Perjury Template: 28 U.S.C. § 1746 Formatting Rules
+searchTitle: Declaration Under Penalty of Perjury Template
 description: Free declaration under penalty of perjury template in Word and PDF, with the exact 28 U.S.C. § 1746 wording, a California version and drafting examples.
 keyword: declaration under penalty of perjury
 secondary: 28 USC 1746 declaration, unsworn declaration template

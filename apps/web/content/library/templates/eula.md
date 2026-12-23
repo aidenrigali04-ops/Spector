@@ -1,6 +1,6 @@
 ---
-title: "End User License Agreement (EULA) Template: Protecting Proprietary Software"
-searchTitle: "EULA Template for Software (Word and PDF)"
+title: End User License Agreement (EULA) Template: Protecting Proprietary Software
+searchTitle: EULA Template for Software (Word and PDF)
 description: Free EULA template in Word and PDF for apps and installed software, with license limits, data terms and tips for getting real consent on your click screen.
 keyword: eula template
 secondary: end user license agreement template

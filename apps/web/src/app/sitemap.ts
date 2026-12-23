@@ -1,10 +1,12 @@
 import type { MetadataRoute } from "next";
 import { connection } from "next/server";
+import { AI_PAGES, AI_SLUGS } from "@/components/site/ai/pages";
 import { articles, openSections } from "@/components/site/blog/library";
 import { SECTIONS } from "@/components/site/blog/sections";
 import { EFFECTIVE } from "@/components/site/legal/facts";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
 import { SITE_PAGE_LIST } from "@/components/site/site-pages";
+import { TOOL_LIST } from "@/components/site/tools/tools";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { lawyerSlugs } from "@/server/directory";
 import { publicFirmSlugs } from "@/server/firm-page";
@@ -17,6 +19,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     { url: new URL("/", base).toString(), changeFrequency: "weekly", priority: 1 },
     ...PRODUCT_SLUGS.map((s) => ({ url: new URL(PRODUCT_PAGES[s].path, base).toString(), changeFrequency: "monthly" as const, priority: 0.9 })),
+    ...AI_SLUGS.map((s) => ({ url: new URL(AI_PAGES[s].path, base).toString(), changeFrequency: "monthly" as const, priority: 0.9 })),
+    ...TOOL_LIST.map((t) => ({ url: new URL(t.path, base).toString(), changeFrequency: "monthly" as const, priority: 0.8 })),
     ...SITE_PAGE_LIST.map((p) => ({ url: new URL(p.path, base).toString(), changeFrequency: "monthly" as const, priority: p.priority })),
     { url: new URL("/claim", base).toString(), changeFrequency: "monthly", priority: 0.8 },
     { url: new URL("/claim/interns", base).toString(), changeFrequency: "monthly", priority: 0.7 },

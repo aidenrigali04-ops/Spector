@@ -1,6 +1,6 @@
 ---
-title: "Convertible Promissory Note Template: Interest Accrual, Maturity, & Qualified Financing"
-searchTitle: "Convertible Note Template (Word and PDF)"
+title: Convertible Promissory Note Template: Interest Accrual, Maturity, & Qualified Financing
+searchTitle: Convertible Note Template (Word and PDF)
 description: Free convertible note template in Word and PDF for startups, with the cap, discount, interest and maturity explained and a conversion worked out in numbers.
 keyword: convertible note template
 secondary: convertible promissory note template

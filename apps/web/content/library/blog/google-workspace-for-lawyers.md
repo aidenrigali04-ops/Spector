@@ -77,7 +77,7 @@ It takes about two hours. For everything around it, such as wire fraud and breac
 
 ## Google Drive for client files
 
-"My Drive" belongs to a person. When they leave, their files become a project. Shared drives belong to the firm, so use them from the first day.
+Using Google Drive for lawyers' work starts with one choice. "My Drive" belongs to a person, and when they leave, their files become a project. Shared drives belong to the firm, so use them from the first day.
 
 A layout that works: one shared drive for active matters, one for closed matters with view-only access, one for firm forms, and one for administration that only partners can open. Inside active matters, use the same numbered folders each time. Our [cloud storage guide](/blog/cloud-storage-for-lawyers) has a set you can copy.
 

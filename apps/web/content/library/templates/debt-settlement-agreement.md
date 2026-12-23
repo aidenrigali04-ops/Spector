@@ -1,6 +1,6 @@
 ---
-title: "Debt Settlement and Mutual Release Agreement Template: Lump-Sum Discharge"
-searchTitle: "Debt Settlement Agreement Template"
+title: Debt Settlement and Mutual Release Agreement Template: Lump-Sum Discharge
+searchTitle: Debt Settlement Agreement Template
 description: Free debt settlement agreement template in Word and PDF for a lump sum or installments, with releases, credit reporting, tax notes and a paid-in-full letter.
 keyword: debt settlement agreement template
 secondary: debt settlement letter, lump sum settlement agreement

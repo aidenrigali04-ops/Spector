@@ -1,6 +1,6 @@
 ---
-title: "How to Assemble a Digital Closing Binder: Indexing, Executed Copies, & Exhibits"
-searchTitle: "Closing Binder: Index Template and Checklist"
+title: How to Assemble a Digital Closing Binder: Indexing, Executed Copies, & Exhibits
+searchTitle: Closing Binder: Index Template and Checklist
 description: How to build a digital closing binder, with a free index template and checklist in Word and PDF for signed copies, exhibits, open items and future dates.
 keyword: closing binder
 secondary: closing binder index, closing book, closing set

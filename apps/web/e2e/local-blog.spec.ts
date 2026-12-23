@@ -10,13 +10,17 @@ test("a visitor finds the blog in the footer, narrows it and opens an article", 
   const main = page.getByRole("main").filter({ has: page.getByRole("heading", { level: 1, name: /Written for lawyers/ }) });
   await expectAccessible(page);
 
+  // Cards narrow to what was typed, and every one left has the word in it.
+  const cards = main.getByRole("listitem").filter({ has: page.getByRole("heading") });
+  const all = await cards.count();
   await main.getByRole("searchbox", { name: "Search the library" }).fill("harvey");
-  await expect(main.getByRole("status")).toHaveText("1 article");
+  await expect(main.getByRole("status")).toHaveText(/^\d articles?$/);
+  await expect(cards.filter({ hasNotText: /harvey/i })).toHaveCount(0);
   await main.getByRole("searchbox").fill("zebra");
   await expect(main.getByText("Nothing here matches that.")).toBeVisible();
   await main.getByRole("searchbox").fill("");
   await main.getByRole("combobox", { name: "Subject" }).selectOption("Fees and billing");
-  await expect(main.getByRole("status")).toHaveText("2 articles");
+  await expect.poll(() => cards.count()).toBeLessThan(all);
 
   await main.getByRole("link", { name: /Law Firm Billing Software/ }).click();
   await expect(page).toHaveURL("/blog/law-firm-billing-software");

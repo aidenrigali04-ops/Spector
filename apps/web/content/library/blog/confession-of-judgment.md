@@ -1,6 +1,6 @@
 ---
-title: "Confession of Judgment Explained: Enforceability, State Bans, and Commercial Loans"
-searchTitle: "Confession of Judgment: Enforceability and State Bans"
+title: Confession of Judgment Explained: Enforceability, State Bans, and Commercial Loans
+searchTitle: Confession of Judgment: Enforceability and State Bans
 description: What a confession of judgment is, which states ban or limit it, how it works in business loans, and what to do before you sign one or after it is filed.
 keyword: confession of judgment
 secondary: cognovit note, cognovit judgment

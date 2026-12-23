@@ -1,6 +1,6 @@
 ---
-title: "Revocable Living Trust Template: Funding, Trustee Duties, and Pour-Over Wills"
-searchTitle: "Revocable Living Trust Template (Word and PDF)"
+title: Revocable Living Trust Template: Funding, Trustee Duties, and Pour-Over Wills
+searchTitle: Revocable Living Trust Template (Word and PDF)
 description: Free revocable living trust template in Word and PDF for one person, with a funding checklist, trustee duties, a pour-over will clause and state rules.
 keyword: revocable living trust template
 secondary: living trust template

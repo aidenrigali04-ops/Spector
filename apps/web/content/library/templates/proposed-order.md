@@ -1,6 +1,6 @@
 ---
-title: "Proposed Order Template for Federal and State Courts: Caption & Ruling Language"
-searchTitle: "Proposed Order Template for Court (Word, PDF)"
+title: Proposed Order Template for Federal and State Courts: Caption & Ruling Language
+searchTitle: Proposed Order Template for Court (Word, PDF)
 description: Free proposed order template in Word and PDF, with caption, findings and ready ruling language for common motions, plus rules in California and New York.
 keyword: proposed order template
 secondary: proposed order sample, how to write a proposed order

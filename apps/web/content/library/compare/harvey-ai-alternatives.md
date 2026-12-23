@@ -1,6 +1,6 @@
 ---
 title: Top 5 Harvey AI Alternatives for Law Firms in 2026
-searchTitle: "Harvey AI Alternatives: 5 Options for Law Firms"
+searchTitle: Harvey AI Alternatives: 5 Options for Law Firms
 description: Five Harvey AI alternatives compared by firm size, main job and published price, with fair notes on where Harvey still wins and what to ask in a demo.
 keyword: harvey ai alternatives
 secondary: harvey ai competitors, alternatives to harvey ai

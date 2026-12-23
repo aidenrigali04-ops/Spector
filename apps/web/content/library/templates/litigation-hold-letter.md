@@ -1,6 +1,6 @@
 ---
-title: "Litigation Hold Letter Template: How to Preserve ESI & Prevent Spoliation Claims"
-searchTitle: "Litigation Hold Letter Template (Word, PDF)"
+title: Litigation Hold Letter Template: How to Preserve ESI & Prevent Spoliation Claims
+searchTitle: Litigation Hold Letter Template (Word, PDF)
 description: Free litigation hold letter template in Word and PDF, with an IT schedule, reminder and release notices, and what federal courts do when data is lost.
 keyword: litigation hold letter
 secondary: legal hold notice template, litigation hold template

@@ -1,6 +1,6 @@
 ---
-title: "Tolling Agreement Template: Pausing the Statute of Limitations During Negotiations"
-searchTitle: "Tolling Agreement Template (Word, PDF)"
+title: Tolling Agreement Template: Pausing the Statute of Limitations During Negotiations
+searchTitle: Tolling Agreement Template (Word, PDF)
 description: Free tolling agreement template in Word and PDF that pauses the time limit while you negotiate, with a worked date count and the limits you can't extend.
 keyword: tolling agreement template
 secondary: statute of limitations tolling agreement, standstill agreement

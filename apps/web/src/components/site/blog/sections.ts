@@ -1,3 +1,4 @@
+import type { AiSlug } from "../ai/pages";
 import type { ProductSlug } from "../product/pages";
 
 /* What the library is divided into. Safe in the browser: the hubs' filter reads it. */
@@ -45,16 +46,16 @@ export const SECTIONS: Record<Section, { name: string; one: string; hub: string;
 };
 export const isSection = (s: string): s is Section => s in SECTIONS;
 
-/** What an article is about, and the part of Spector nearest to it. */
+/** What an article is about, and the page about Spector nearest to it: a product, or one of the Legal AI pages. */
 export const PILLARS = {
-  "Legal AI": { product: "verify", ask: "Check the citations in your next brief", line: "Spector looks up each case you cite, compares each quotation word by word, and shows you what needs another look." },
-  "Contracts and drafting": { product: "docs", ask: "Draft it in an editor built for law firms", line: "Legal numbering that renumbers itself, suggested edits, version history, and Word files in and out." },
-  "Clauses and review": { product: "docs", ask: "Read a contract with its sources beside you", line: "Ask Spector about a contract on a matter, and each answer names the passage it came from." },
-  "Clients and intake": { product: "clients", ask: "Take on a client with the conflict check done", line: "An intake form’s answers become a lead with the conflict search already run, and a lawyer clears it." },
-  "Fees and billing": { product: "invoices", ask: "Turn time on a matter into an invoice", line: "Track time in tenths, set rates by matter, client or lawyer, and approve the invoice before it goes." },
-  "Running a firm": { product: "matters", ask: "Keep each matter’s work in one place", line: "People, documents, deadlines, discovery and billing on one matter, with a lawyer’s approval before anything leaves the firm." },
-  Litigation: { product: "verify", ask: "Check the citations before you file", line: "Spector looks up each case you cite, compares each quotation word by word, and shows you what needs another look." },
-} as const satisfies Record<string, { product: ProductSlug; ask: string; line: string }>;
+  "Legal AI": { page: "legal-assistant", see: "See how it answers", ask: "Try it on a file you already know", line: "Ask about a matter, and Spector shows where each point came from, or says it couldn’t check one." },
+  "Contracts and drafting": { page: "contract-drafting", see: "See how drafting works", ask: "Draft it in an editor built for law firms", line: "Legal numbering that renumbers itself, suggested edits, version history, and Word files in and out." },
+  "Clauses and review": { page: "contract-review", see: "Try a review", ask: "Read a contract with its sources beside you", line: "Ask Spector about a contract on a matter, and each answer names the passage it came from." },
+  "Clients and intake": { page: "clients", see: "See Clients", ask: "Take on a client with the conflict check done", line: "An intake form’s answers become a lead with the conflict search already run, and a lawyer clears it." },
+  "Fees and billing": { page: "invoices", see: "See Invoices", ask: "Turn time on a matter into an invoice", line: "Track time in tenths, set rates by matter, client or lawyer, and approve the invoice before it goes." },
+  "Running a firm": { page: "matters", see: "See Matters", ask: "Keep each matter’s work in one place", line: "People, documents, deadlines, discovery and billing on one matter, with a lawyer’s approval before anything leaves the firm." },
+  Litigation: { page: "verify", see: "See Verify", ask: "Check the citations before you file", line: "Spector looks up each case you cite, compares each quotation word by word, and shows you what needs another look." },
+} as const satisfies Record<string, { page: ProductSlug | AiSlug; see: string; ask: string; line: string }>;
 export type Pillar = keyof typeof PILLARS;
 
 export interface ArticleCard {

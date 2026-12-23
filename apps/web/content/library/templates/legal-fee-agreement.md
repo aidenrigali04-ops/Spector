@@ -1,6 +1,6 @@
 ---
-title: "Drafting an Ethical Legal Fee Agreement: Clear Hourly, Retainer, and Contingency Terms"
-searchTitle: "Legal Fee Agreement Template & Drafting Guide"
+title: Drafting an Ethical Legal Fee Agreement: Clear Hourly, Retainer, and Contingency Terms
+searchTitle: Legal Fee Agreement Template & Drafting Guide
 description: Free legal fee agreement template in Word and PDF for law firms, with hourly, deposit, flat and contingency options and the ethics rules behind each one.
 keyword: legal fee agreement
 secondary: attorney fee agreement template, contingency fee agreement template

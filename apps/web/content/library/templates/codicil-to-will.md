@@ -1,6 +1,6 @@
 ---
-title: "Codicil to Will Template: How to Amend a Last Will and Testament Validly"
-searchTitle: "Codicil to Will Template (Word and PDF)"
+title: Codicil to Will Template: How to Amend a Last Will and Testament Validly
+searchTitle: Codicil to Will Template (Word and PDF)
 description: Free codicil to will template in Word and PDF for a small change to a will, with signing and witness rules and when it’s safer to write a new will.
 keyword: codicil to will template
 secondary: codicil to will form, how to amend a will

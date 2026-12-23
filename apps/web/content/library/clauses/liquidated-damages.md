@@ -1,6 +1,6 @@
 ---
-title: "Liquidated Damages Clauses: Enforceability Rules & Penalty Doctrines"
-searchTitle: "Liquidated Damages Clause: Examples and Rules"
+title: Liquidated Damages Clauses: Enforceability Rules & Penalty Doctrines
+searchTitle: Liquidated Damages Clause: Examples and Rules
 description: Copy a liquidated damages clause for delay, early exit or missed service, and see how courts tell a fair estimate from a penalty, with a calculation record.
 keyword: liquidated damages clause
 secondary: liquidated damages vs penalty

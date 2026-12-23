@@ -1,6 +1,6 @@
 ---
-title: "Expert Witness Retainer Agreement Template: Deposition Rates & Non-Refundable Retainers"
-searchTitle: "Expert Witness Agreement Template"
+title: Expert Witness Retainer Agreement Template: Deposition Rates & Non-Refundable Retainers
+searchTitle: Expert Witness Agreement Template
 description: Free expert witness agreement template in Word and PDF for law firms, with a rate table, retainer choices, deposition fees and rules on drafts and emails.
 keyword: expert witness agreement template
 secondary: expert witness retainer agreement, expert witness fee schedule

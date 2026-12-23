@@ -1,7 +1,7 @@
 ---
-title: "Average Law Firm Profit Margins: What They Really Mean and How to Raise Yours"
-searchTitle: "Average Law Firm Profit Margin (2026 Data)"
-description: "What’s a normal law firm profit margin? See 2026 data for large firms, why small-firm figures mislead, a fair way to work out yours, and seven ways to raise it."
+title: Average Law Firm Profit Margins: What They Really Mean and How to Raise Yours
+searchTitle: Average Law Firm Profit Margin (2026 Data)
+description: What’s a normal law firm profit margin? See 2026 data for large firms, why small-firm figures mislead, a fair way to work out yours, and seven ways to raise it.
 keyword: law firm profit margin
 secondary: average law firm profit margin, law firm profitability
 pillar: Running a firm

@@ -1,6 +1,6 @@
 ---
-title: "Engagement Letter vs. Retainer Agreement: Differences, Fee Clauses, and Bar Rules"
-searchTitle: "Engagement Letter vs. Retainer Agreement"
+title: Engagement Letter vs. Retainer Agreement: Differences, Fee Clauses, and Bar Rules
+searchTitle: Engagement Letter vs. Retainer Agreement
 description: Engagement letter vs retainer agreement compared, with what each covers, sample wording from both, the state bar rules that apply, and which one you need.
 keyword: engagement letter vs retainer agreement
 secondary: difference between engagement letter and retainer agreement, attorney fee agreement

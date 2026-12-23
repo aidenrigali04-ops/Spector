@@ -1,6 +1,6 @@
 ---
 title: Legal Due Diligence Questionnaire (DDQ) Template for Corporate Acquisitions
-searchTitle: "Due Diligence Questionnaire Template (M&A)"
+searchTitle: Due Diligence Questionnaire Template (M&A)
 description: Free due diligence questionnaire template in Word and PDF for buying a company, with 40 legal questions, the reasons they matter, and how to triage answers.
 keyword: due diligence questionnaire template
 secondary: DDQ template, legal due diligence questionnaire

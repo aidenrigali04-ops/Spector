@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ORG } from "@/components/site/blog/seo";
 import { Closing } from "@/components/site/closing";
 import { Hero } from "@/components/site/hero";
 import { MatterSection } from "@/components/site/matter-section";
@@ -12,11 +13,12 @@ import { SiteTheme } from "@/components/site/site-theme";
 import { VerifySection } from "@/components/site/verify-section";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import "@/components/site/site.css";
-import { OFFER } from "@/components/site/links";
+import { OFFER, SITE_LINKS } from "@/components/site/links";
+import { jsonLd } from "@/components/site/site-pages";
 
-const TITLE = "Spector: the AI workspace for lawyers";
+const TITLE = "Legal AI Workspace for Lawyers and Law Firms | Spector";
 const DESCRIPTION =
-  "Ask, draft and review in one chat, with your clients, matters and documents beside it. Every citation checked against its source. Free lawyer profiles in a public directory.";
+  "Legal AI that answers from your matters, documents and case law, and checks every citation against its source. Clients, drafting, signing and billing included.";
 
 /**
  * The landing page (S1): `/`. Someone signed in who opens it is sent to `/dashboard` (proxy.ts). Search engines stay out until the site has a real domain (lib/site-url.ts).
@@ -34,21 +36,23 @@ export function generateMetadata(): Metadata {
   };
 }
 
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: "Spector",
-  applicationCategory: "BusinessApplication",
-  operatingSystem: "Web",
-  description: DESCRIPTION,
-  offers: OFFER,
+/** The company, its site and what it sells. */
+const about = () => {
+  const at = (path: string) => new URL(path, siteUrl()).toString();
+  const company = ORG();
+  const publisher = { "@id": company["@id"] };
+  return jsonLd([
+    { ...company, contactPoint: { "@type": "ContactPoint", contactType: "customer support", url: at(SITE_LINKS.contact) } },
+    { "@type": "WebSite", name: "Spector", url: at("/"), publisher },
+    { "@type": "SoftwareApplication", name: "Spector", applicationCategory: "BusinessApplication", operatingSystem: "Web", url: at("/"), description: DESCRIPTION, offers: OFFER, publisher },
+  ]);
 };
 
 export default function LandingPage() {
   return (
     <>
       <SiteTheme />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: about() }} />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
         Skip to content
       </a>

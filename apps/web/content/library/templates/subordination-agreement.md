@@ -1,6 +1,6 @@
 ---
-title: "Debt & Lien Subordination Agreement Template: Standstill Periods & Priority Rights"
-searchTitle: "Subordination Agreement Template (Word, PDF)"
+title: Debt & Lien Subordination Agreement Template: Standstill Periods & Priority Rights
+searchTitle: Subordination Agreement Template (Word, PDF)
 description: Free subordination agreement template in Word and PDF for debt or liens, with permitted payments, a standstill period and tips for owners and sellers.
 keyword: subordination agreement template
 secondary: debt subordination agreement, lien subordination agreement

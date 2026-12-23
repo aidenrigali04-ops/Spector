@@ -1,6 +1,6 @@
 ---
-title: "Corporate Bylaws Template: Shareholder Meetings, Voting Rights, & Director Rules"
-searchTitle: "Bylaws Template for Corporations (Word, PDF)"
+title: Corporate Bylaws Template: Shareholder Meetings, Voting Rights, & Director Rules
+searchTitle: Bylaws Template for Corporations (Word, PDF)
 description: Free corporate bylaws template in Word and PDF covering shareholder meetings, voting, directors, officers, stock and amendments, with plain-English notes.
 keyword: bylaws template
 secondary: corporate bylaws template

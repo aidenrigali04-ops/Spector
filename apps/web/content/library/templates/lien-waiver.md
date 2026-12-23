@@ -37,7 +37,7 @@ Trade a waiver for every payment on a construction project. The owner gets proof
 | Final invoice sent | Conditional, final | Signer. List disputed extras |
 | Final payment cleared | Unconditional, final | Signer. This ends your lien rights |
 
-The usual rhythm is a pair each month: a conditional waiver for the new invoice, and an unconditional one for the payment before it.
+The usual rhythm is a pair each month. The conditional lien waiver template goes out with the new invoice. The unconditional lien waiver template covers the payment before it, once that money has cleared.
 
 ## How a lien works, briefly
 

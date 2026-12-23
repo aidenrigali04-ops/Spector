@@ -1,6 +1,6 @@
 ---
-title: "UCC Security Agreement Template: Perfecting Security Interests Under Article 9"
-searchTitle: "Security Agreement Template (UCC Article 9)"
+title: UCC Security Agreement Template: Perfecting Security Interests Under Article 9
+searchTitle: Security Agreement Template (UCC Article 9)
 description: Free security agreement template in Word and PDF under UCC Article 9, with collateral wording, filing steps, priority rules, and what happens at default.
 keyword: security agreement template
 secondary: UCC security agreement, Article 9 security agreement

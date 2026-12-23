@@ -1,6 +1,6 @@
 ---
-title: "How to Redline a Contract: Attorney Etiquette, Best Practices, and AI Tools"
-searchTitle: "How to Redline a Contract: Steps and Etiquette"
+title: How to Redline a Contract: Attorney Etiquette, Best Practices, and AI Tools
+searchTitle: How to Redline a Contract: Steps and Etiquette
 description: Learn how to redline a contract step by step, from the first read to the clean copy, with etiquette rules, worked edits, version names and where AI helps.
 keyword: how to redline a contract
 secondary: contract redlining, redlining a contract

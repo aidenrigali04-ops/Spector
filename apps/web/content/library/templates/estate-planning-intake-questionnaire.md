@@ -1,6 +1,6 @@
 ---
-title: "Comprehensive Estate Planning Intake Questionnaire: Assets, Beneficiaries, & Trust Goals"
-searchTitle: "Estate Planning Intake Questionnaire Template"
+title: Comprehensive Estate Planning Intake Questionnaire: Assets, Beneficiaries, & Trust Goals
+searchTitle: Estate Planning Intake Questionnaire Template
 description: Free estate planning intake questionnaire in Word and PDF covering family, assets, titles, beneficiaries, goals and trusted people, with notes on what each reveals.
 keyword: estate planning intake questionnaire
 secondary: estate planning client questionnaire, estate planning checklist

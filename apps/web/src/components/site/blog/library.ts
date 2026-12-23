@@ -1,5 +1,5 @@
 import "server-only";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { lexer, type Token, type Tokens } from "marked";
 import { searchEnginesAllowed } from "@/lib/site-url";
@@ -46,8 +46,19 @@ export const plain = (md: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+const files = new Map<string, { saved: number; article: Article }>();
+/** Each file is parsed once, and again only when someone saves it. */
 function read(section: Section, slug: string): Article {
-  const { data, body } = parseFile(readFileSync(join(ROOT, section, `${slug}.md`), "utf8"));
+  const file = join(ROOT, section, `${slug}.md`);
+  const saved = statSync(file).mtimeMs;
+  const known = files.get(file);
+  if (known?.saved === saved) return known.article;
+  const article = parse(section, slug, readFileSync(file, "utf8"));
+  files.set(file, { saved, article });
+  return article;
+}
+function parse(section: Section, slug: string, raw: string): Article {
+  const { data, body } = parseFile(raw);
   const need = (k: string) => data[k] ?? fail(`${section}/${slug} has no ${k}`);
   const pillar = need("pillar") as Pillar;
   if (!(pillar in PILLARS)) fail(`${section}/${slug}: no pillar called ${pillar}`);
@@ -110,10 +121,17 @@ export function documentOf(slug: string): string | null {
 export const cardOf = ({ section, slug, path, title, standfirst, pillar, date, minutes }: Article): ArticleCard => ({ section, slug, path, title, standfirst, pillar, date, minutes });
 
 /** Three to read next: the ones it links to least obviously matter, so same subject first, then newest. */
-export function nextOf(a: Article): Article[] {
-  const others = articles().filter((o) => o.path !== a.path);
+export function nextOf(a: Article, count = 3, shown: readonly Article[] = [a]): Article[] {
+  const others = articles().filter((o) => !shown.some((s) => s.path === o.path));
   const near = (o: Article) => (o.pillar === a.pillar ? 2 : 0) + (o.section === a.section ? 1 : 0);
-  return others.map((o, i) => ({ o, i })).sort((x, y) => near(y.o) - near(x.o) || x.i - y.i).slice(0, 3).map(({ o }) => o);
+  return others.map((o, i) => ({ o, i })).sort((x, y) => near(y.o) - near(x.o) || x.i - y.i).slice(0, count).map(({ o }) => o);
+}
+
+/** The articles a page recommends. One still waiting for its attorney gives up its place to the next on the subject, so the row stays three or six. */
+export function rowOf(paths: readonly string[]): Article[] {
+  const all = articles();
+  const out = paths.flatMap((p) => all.find((a) => a.path === p) ?? []);
+  return out[0] ? [...out, ...nextOf(out[0], (3 - (out.length % 3)) % 3, out)] : [];
 }
 
 /* ---- reading the Markdown ---- */
@@ -149,7 +167,10 @@ export function questionsOf(parts: Part[]): { q: string; a: string }[] {
   return out;
 }
 
+/** Whether a link leads somewhere today: a hub needs something in it, and an article may be waiting for its attorney. */
 export const articlePathExists = (path: string) => {
+  const hub = (Object.keys(SECTIONS) as Section[]).find((s) => SECTIONS[s].hub === path.split(/[#?]/)[0]);
+  if (hub) return openSections().includes(hub);
   const [, section, slug] = path.split(/[/#?]/);
   return !slug || !section || !isSection(section) || Boolean(articleAt(section, slug));
 };

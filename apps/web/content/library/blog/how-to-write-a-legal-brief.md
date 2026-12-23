@@ -1,6 +1,6 @@
 ---
-title: "How to Write a Persuasive Legal Brief: Formatting, Headings, and Authority Citations"
-searchTitle: "How to Write a Legal Brief: Structure and Style"
+title: How to Write a Persuasive Legal Brief: Formatting, Headings, and Authority Citations
+searchTitle: How to Write a Legal Brief: Structure and Style
 description: Learn how to write a legal brief that persuades, with the parts courts expect, before-and-after headings, word limits, citation checks and a filing checklist.
 keyword: how to write a legal brief
 secondary: legal brief format, persuasive legal writing

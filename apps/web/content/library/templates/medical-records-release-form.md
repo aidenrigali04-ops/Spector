@@ -1,6 +1,6 @@
 ---
 title: HIPAA Compliant Medical Records Release Form Template for Personal Injury Cases
-searchTitle: "Medical Records Release Form Template (HIPAA)"
+searchTitle: Medical Records Release Form Template (HIPAA)
 description: Free medical records release form template in Word and PDF for injury cases, checked against the HIPAA authorization rule, with a cover letter and log.
 keyword: medical records release form template
 secondary: HIPAA authorization form, medical records request letter

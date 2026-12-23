@@ -1,6 +1,6 @@
 ---
-title: "HIPAA Business Associate Agreement (BAA) Template: Mandatory Provisions & Breach Notice"
-searchTitle: "Business Associate Agreement Template (HIPAA BAA)"
+title: HIPAA Business Associate Agreement (BAA) Template: Mandatory Provisions & Breach Notice
+searchTitle: Business Associate Agreement Template (HIPAA BAA)
 description: Free business associate agreement template in Word and PDF with the terms HIPAA requires, breach reporting deadlines, subcontractor rules and an exit plan.
 keyword: business associate agreement template
 secondary: baa template, hipaa baa

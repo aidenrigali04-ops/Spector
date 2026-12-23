@@ -1,6 +1,6 @@
 ---
-title: "Influencer Brand Ambassador Agreement Template: FTC Disclosures, Deliverables, & IP"
-searchTitle: "Influencer Contract Template: Disclosures, Rights, Pay"
+title: Influencer Brand Ambassador Agreement Template: FTC Disclosures, Deliverables, & IP
+searchTitle: Influencer Contract Template: Disclosures, Rights, Pay
 description: Free influencer contract template in Word and PDF, with FTC disclosure wording, a deliverables table, content rights, exclusivity and cancellation terms.
 keyword: influencer contract template
 pillar: Contracts and drafting

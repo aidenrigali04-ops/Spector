@@ -1,6 +1,6 @@
 ---
-title: "IP Assignment Agreement Template: Work-for-Hire Rules & Patent Carve-Outs"
-searchTitle: "Intellectual Property Assignment Agreement Template"
+title: IP Assignment Agreement Template: Work-for-Hire Rules & Patent Carve-Outs
+searchTitle: Intellectual Property Assignment Agreement Template
 description: Free intellectual property assignment agreement in Word and PDF, with work-for-hire limits, employee invention carve-outs, warranties and a recording form.
 keyword: intellectual property assignment agreement
 secondary: ip assignment agreement template

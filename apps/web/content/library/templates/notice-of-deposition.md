@@ -1,6 +1,6 @@
 ---
-title: "Notice of Deposition Template (FRCP Rule 30(b)(6)): Corporate Representative Topics"
-searchTitle: "Notice of Deposition Template & 30(b)(6) Topics"
+title: Notice of Deposition Template (FRCP Rule 30(b)(6)): Corporate Representative Topics
+searchTitle: Notice of Deposition Template & 30(b)(6) Topics
 description: Free notice of deposition template in Word and PDF for people and companies under Rule 30, with 30(b)(6) topics that hold up and the duty to confer.
 keyword: notice of deposition template
 secondary: 30(b)(6) deposition notice, corporate representative deposition topics

@@ -1,6 +1,6 @@
 ---
-title: "Unpaid vs. Paid Internship Agreement Template: FLSA Primary Beneficiary Test"
-searchTitle: "Internship Agreement Template: Paid or Unpaid"
+title: Unpaid vs. Paid Internship Agreement Template: FLSA Primary Beneficiary Test
+searchTitle: Internship Agreement Template: Paid or Unpaid
 description: Free internship agreement template in Word and PDF with paid and unpaid options, a learning plan, and the federal seven-factor test explained with examples.
 keyword: internship agreement template
 secondary: unpaid internship agreement, paid internship contract

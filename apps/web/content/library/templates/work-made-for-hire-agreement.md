@@ -1,6 +1,6 @@
 ---
-title: "Work Made for Hire Agreement Template: Section 101 Copyright Assignment Carveouts"
-searchTitle: "Work Made for Hire Agreement Template"
+title: Work Made for Hire Agreement Template: Section 101 Copyright Assignment Carveouts
+searchTitle: Work Made for Hire Agreement Template
 description: Free work made for hire agreement template in Word and PDF with the nine statutory categories, a back-up copyright assignment, and terms for AI-made work.
 keyword: work made for hire agreement template
 secondary: work for hire agreement, copyright assignment for contractors

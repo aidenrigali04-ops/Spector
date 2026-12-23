@@ -1,6 +1,6 @@
 ---
-title: "SaaS Master Subscription Agreement (MSA) Template: SLA, Uptime, & IP Carveouts"
-searchTitle: "SaaS Agreement Template: MSA, SLA and Order Form"
+title: SaaS Master Subscription Agreement (MSA) Template: SLA, Uptime, & IP Carveouts
+searchTitle: SaaS Agreement Template: MSA, SLA and Order Form
 description: Free SaaS agreement template in Word and PDF with an uptime SLA, service credits, data ownership, AI training limits, liability caps and an order form.
 keyword: saas agreement template
 secondary: master subscription agreement template

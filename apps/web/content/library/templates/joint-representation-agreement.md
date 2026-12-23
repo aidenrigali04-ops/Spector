@@ -1,6 +1,6 @@
 ---
 title: Joint Representation Agreement & Dual Representation Conflict Waiver Template
-searchTitle: "Joint Representation Agreement Template"
+searchTitle: Joint Representation Agreement Template
 description: Free joint representation agreement in Word and PDF, with a conflict waiver, no-secrets clause, settlement rules and a file note to test whether you should take it.
 keyword: joint representation agreement
 secondary: dual representation agreement, joint representation conflict waiver

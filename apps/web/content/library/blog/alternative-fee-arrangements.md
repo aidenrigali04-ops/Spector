@@ -1,6 +1,6 @@
 ---
-title: "Alternative Fee Arrangements (AFAs): Fixed Fees, Success Bonuses, & Phased Billing"
-searchTitle: "Alternative Fee Arrangements (AFAs) Explained"
+title: Alternative Fee Arrangements (AFAs): Fixed Fees, Success Bonuses, & Phased Billing
+searchTitle: Alternative Fee Arrangements (AFAs) Explained
 description: Alternative fee arrangements explained for law firms and clients, with nine models compared, a way to set a fixed price, sample clauses and the ethics rules.
 keyword: alternative fee arrangements
 secondary: AFA law firm, fixed fee legal services, phased billing

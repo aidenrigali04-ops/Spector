@@ -2,7 +2,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { articleAt, articles, documentOf, FAQ, idOf, isOut, partsOf, plain, questionsOf, SOURCES, TAKEAWAYS, type Article } from "@/components/site/blog/library";
+import { AI_PAGES } from "@/components/site/ai/pages";
 import { PRODUCT_PAGES } from "@/components/site/product/pages";
+import { TOOL_LIST } from "@/components/site/tools/tools";
 
 vi.mock("server-only", () => ({}));
 
@@ -15,7 +17,7 @@ const each = all.map((a) => [a.path, a] as const);
 const partsFor = (a: Article) => partsOf(a.body).parts;
 const LIMITS: Record<Article["section"], [number, number]> = { blog: [1200, 3000], compare: [1200, 2500], clauses: [1000, 1700], templates: [1000, 2000] };
 const count = (text: string, phrase: string) => text.toLowerCase().split(phrase.toLowerCase()).length - 1;
-const PAGES = new Set([...all.map((a) => a.path), ...Object.values(PRODUCT_PAGES).map((p) => p.path), "/pricing", "/blog", "/clauses", "/compare", "/blog/templates"]);
+const PAGES = new Set([...all.map((a) => a.path), ...[...Object.values(PRODUCT_PAGES), ...Object.values(AI_PAGES), ...TOOL_LIST].map((p) => p.path), "/pricing", "/blog", "/clauses", "/compare", "/blog/templates"]);
 
 it("has articles, and one address each", () => {
   expect(all.length).toBeGreaterThanOrEqual(16);
@@ -29,6 +31,8 @@ describe.each(each)("%s", (_, a) => {
 
   it("reads well in a search result", () => {
     expect(a.searchTitle.length).toBeLessThanOrEqual(60);
+    // The facts aren't YAML: quotation marks around one would be drawn on the page.
+    for (const fact of [a.title, a.searchTitle, a.description, a.standfirst, a.keyword]) expect(fact).not.toMatch(/^["“'].*["”']$/);
     expect(a.description.length).toBeGreaterThanOrEqual(130);
     expect(a.description.length).toBeLessThanOrEqual(165);
     expect(a.description.toLowerCase()).toContain(a.keyword.toLowerCase());

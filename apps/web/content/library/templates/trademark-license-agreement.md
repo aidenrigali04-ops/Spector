@@ -1,6 +1,6 @@
 ---
-title: "Trademark License Agreement Template: Quality Control Clauses to Prevent Naked Licensing"
-searchTitle: "Trademark License Agreement Template"
+title: Trademark License Agreement Template: Quality Control Clauses to Prevent Naked Licensing
+searchTitle: Trademark License Agreement Template
 description: Free trademark license agreement template in Word and PDF with working quality control terms, royalty wording and an inspection log to protect your mark.
 keyword: trademark license agreement template
 secondary: trademark licensing agreement, naked licensing

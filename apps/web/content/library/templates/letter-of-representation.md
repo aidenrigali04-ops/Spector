@@ -1,6 +1,6 @@
 ---
-title: "Letter of Representation Template: Formal Notice of Appearance to Insurers & Opposing Counsel"
-searchTitle: "Letter of Representation Template for Law Firms"
+title: Letter of Representation Template: Formal Notice of Appearance to Insurers & Opposing Counsel
+searchTitle: Letter of Representation Template for Law Firms
 description: Free letter of representation template in Word and PDF with versions for the other side's insurer, your client's own insurer and opposing counsel or parties.
 keyword: letter of representation template
 secondary: lawyer letter of representation

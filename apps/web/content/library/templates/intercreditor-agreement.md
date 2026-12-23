@@ -1,6 +1,6 @@
 ---
-title: "Intercreditor Agreement Template: Senior vs. Subordinated Debt Lien Priorities"
-searchTitle: "Intercreditor Agreement Template (Word, PDF)"
+title: Intercreditor Agreement Template: Senior vs. Subordinated Debt Lien Priorities
+searchTitle: Intercreditor Agreement Template (Word, PDF)
 description: Free intercreditor agreement template in Word and PDF for senior and junior lenders, with lien priority, payment blocks, standstill and bankruptcy terms.
 keyword: intercreditor agreement
 secondary: intercreditor agreement template, senior and junior lender agreement

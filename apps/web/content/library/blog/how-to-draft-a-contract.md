@@ -1,6 +1,6 @@
 ---
-title: "How to Draft a Contract from Scratch: Essential Clauses, Structure, & Checklist"
-searchTitle: "How to Draft a Contract: Steps, Clauses, Checklist"
+title: How to Draft a Contract from Scratch: Essential Clauses, Structure, & Checklist
+searchTitle: How to Draft a Contract: Steps, Clauses, Checklist
 description: Learn how to draft a contract from a blank page, with the order to work in, the clauses that matter, plain wording to copy and a final checklist to run.
 keyword: how to draft a contract
 secondary: contract drafting, essential clauses of a contract

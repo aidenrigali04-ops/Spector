@@ -1,6 +1,6 @@
 ---
-title: "SaaS & Hardware Reseller Agreement Template: Margins, Support, and IP Licensing"
-searchTitle: "Reseller Agreement Template for SaaS and Hardware"
+title: SaaS & Hardware Reseller Agreement Template: Margins, Support, and IP Licensing
+searchTitle: Reseller Agreement Template for SaaS and Hardware
 description: Free reseller agreement template in Word and PDF for software subscriptions and hardware, covering discounts, support levels, renewals, trademarks and exit.
 keyword: reseller agreement template
 pillar: Contracts and drafting

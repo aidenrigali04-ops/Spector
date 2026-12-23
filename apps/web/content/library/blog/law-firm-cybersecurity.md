@@ -23,7 +23,7 @@ Law firm cybersecurity comes down to a short list done consistently: multi-facto
 
 ## Why attackers like law firms
 
-You hold other people's secrets, deadlines and money, usually with a small IT budget. CrowdStrike data reported by [Bloomberg Law](https://news.bloomberglaw.com/litigation/big-law-cyberattacks-nearly-double-as-ai-aids-social-engineering) shows attacks on law firms almost doubled in 2026 compared with 2023, helped by AI that makes fake messages more convincing. IBM's 2026 study put the average cost of a breach, across industries, at [nearly $5 million](https://abovethelaw.com/2026/08/ibms-2026-data-breach-report-houston-we-have-a-problem/). A small firm's loss will be far smaller, but it may be one closing's worth of client funds.
+Law firm data security is harder than most small offices' because you hold other people's secrets, deadlines and money, usually on a small IT budget. CrowdStrike data reported by [Bloomberg Law](https://news.bloomberglaw.com/litigation/big-law-cyberattacks-nearly-double-as-ai-aids-social-engineering) shows attacks on law firms almost doubled in 2026 compared with 2023, helped by AI that makes fake messages more convincing. IBM's 2026 study put the average cost of a breach, across industries, at [nearly $5 million](https://abovethelaw.com/2026/08/ibms-2026-data-breach-report-houston-we-have-a-problem/). A small firm's loss will be far smaller, but it may be one closing's worth of client funds.
 
 ## The 20-point checklist
 

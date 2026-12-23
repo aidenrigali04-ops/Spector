@@ -115,7 +115,7 @@ Then set limits. Texts are for appointments and quick answers, not advice. Get t
 6. Register your street address for 911, and update it for people working from home.
 7. Decide what happens when the internet fails. Forwarding to a cell is usually enough.
 
-If nobody is free to answer, no phone system will fix that. Compare the cost of a [virtual receptionist](/blog/virtual-receptionist-for-law-firms).
+If nobody is free to answer, no law firm phone system will fix that. Compare the cost of a [virtual receptionist](/blog/virtual-receptionist-for-law-firms).
 
 ## Frequently asked questions
 

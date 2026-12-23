@@ -1,6 +1,6 @@
 ---
-title: "Hold Harmless & Indemnity Agreement Template: Unilateral vs. Mutual Protections"
-searchTitle: "Indemnity Agreement Template (Word, PDF)"
+title: Hold Harmless & Indemnity Agreement Template: Unilateral vs. Mutual Protections
+searchTitle: Indemnity Agreement Template (Word, PDF)
 description: Free indemnity agreement template in Word and PDF with one-way and mutual options, claim steps, insurance terms, and the state limits that can void it.
 keyword: indemnity agreement template
 secondary: hold harmless agreement template, indemnification agreement

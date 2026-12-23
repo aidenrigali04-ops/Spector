@@ -1,6 +1,6 @@
 ---
-title: "Of Counsel Agreement Template: Compensation, Malpractice Insurance, & Supervision"
-searchTitle: "Of Counsel Agreement Template (Word, PDF)"
+title: Of Counsel Agreement Template: Compensation, Malpractice Insurance, & Supervision
+searchTitle: Of Counsel Agreement Template (Word, PDF)
 description: Free of counsel agreement template in Word and PDF for law firms, with four pay models, conflict checks, malpractice cover and the ethics rules on the title.
 keyword: of counsel agreement template
 secondary: of counsel agreement, of counsel meaning

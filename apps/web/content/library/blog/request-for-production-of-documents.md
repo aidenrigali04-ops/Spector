@@ -95,7 +95,7 @@ Ask too for a [Rule 502(d) order](https://www.law.cornell.edu/rules/fre/rule_502
 Write a short letter for each problem: request number, the defect, what you want and by when. Then call. Most courts insist that you've really tried before you file a motion, and the judge will want to see the letter.
 
 ```next
-Build your request list from the pleadings in Spector, and keep each request beside the disputed fact it's meant to prove.
+Keep each request in Spector with its due date, the answer and every objection, so the whole set reads in one place.
 ```
 
 ## A sample letter about a weak response

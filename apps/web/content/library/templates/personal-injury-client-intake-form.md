@@ -1,5 +1,5 @@
 ---
-title: "Personal Injury Client Intake Form Template: Liability, Insurance, & Medical Records"
+title: Personal Injury Client Intake Form Template: Liability, Insurance, & Medical Records
 searchTitle: Personal Injury Client Intake Form (Word, PDF)
 description: Free personal injury client intake form in Word and PDF covering fault, insurance limits, treatment, liens and evidence, with a table of short claim deadlines.
 keyword: personal injury client intake form

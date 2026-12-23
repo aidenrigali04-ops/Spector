@@ -1,5 +1,5 @@
 ---
-title: "Limited Scope Representation Agreement Template: Unbundled Legal Services & Ethics"
+title: Limited Scope Representation Agreement Template: Unbundled Legal Services & Ethics
 searchTitle: Limited Scope Representation Agreement Template
 description: Free limited scope representation agreement in Word and PDF, with a who-does-what checklist, a deadlines table, a change form and the court rules on leaving a case.
 keyword: limited scope representation agreement

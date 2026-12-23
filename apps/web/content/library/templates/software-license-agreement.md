@@ -1,6 +1,6 @@
 ---
-title: "Software License Agreement (EULA) Template: Seat Limits, Warranty, & IP Rights"
-searchTitle: "Software License Agreement Template (Word, PDF)"
+title: Software License Agreement (EULA) Template: Seat Limits, Warranty, & IP Rights
+searchTitle: Software License Agreement Template (Word, PDF)
 description: Free software license agreement template in Word and PDF for installed software, with seat limits, audit terms, warranty, infringement cover and a EULA option.
 keyword: software license agreement template
 pillar: Contracts and drafting

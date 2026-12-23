@@ -1,6 +1,6 @@
 ---
-title: "Patent License Agreement Template: Royalty Calculations, Field of Use, & Sublicensing"
-searchTitle: "Patent License Agreement Template"
+title: Patent License Agreement Template: Royalty Calculations, Field of Use, & Sublicensing
+searchTitle: Patent License Agreement Template
 description: Free patent license agreement template in Word and PDF, with field of use, sublicense terms, a worked royalty example and the rule on expired patents.
 keyword: patent license agreement template
 secondary: patent licensing agreement, patent royalty calculation

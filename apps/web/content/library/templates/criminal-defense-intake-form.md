@@ -1,6 +1,6 @@
 ---
-title: "Criminal Defense Client Intake Questionnaire: Charges, Prior Record, & Arrest Facts"
-searchTitle: "Criminal Defense Intake Form (Word, PDF)"
+title: Criminal Defense Client Intake Questionnaire: Charges, Prior Record, & Arrest Facts
+searchTitle: Criminal Defense Intake Form (Word, PDF)
 description: Free criminal defense intake form in Word and PDF covering charges, custody, police conduct, record and immigration, with the questions to leave off paper.
 keyword: criminal defense intake form
 secondary: criminal defense client questionnaire, criminal intake questionnaire

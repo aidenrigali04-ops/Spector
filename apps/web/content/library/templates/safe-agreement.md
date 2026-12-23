@@ -1,6 +1,6 @@
 ---
-title: "Y Combinator SAFE Agreement Template Explained: Valuation Caps & Discount Rules"
-searchTitle: "SAFE Agreement Template Explained: Caps, Discounts"
+title: Y Combinator SAFE Agreement Template Explained: Valuation Caps & Discount Rules
+searchTitle: SAFE Agreement Template Explained: Caps, Discounts
 description: What the SAFE agreement template says in plain English, how caps and discounts convert, and a free worksheet and closing checklist in Word and PDF.
 keyword: safe agreement template
 pillar: Contracts and drafting

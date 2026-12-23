@@ -3,6 +3,7 @@ import type { Token, Tokens } from "marked";
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { siteButton } from "../buttons";
+import { AI_PAGES } from "../ai/pages";
 import { PRODUCT_PAGES } from "../product/pages";
 import { CopyClause } from "./copy-clause";
 import { articlePathExists, documentOf, idOf, partsOf } from "./library";
@@ -119,14 +120,17 @@ export function Downloads({ slug, look = "primary" }: { slug: string; look?: "pr
   );
 }
 
+/** Where a pillar's link goes. */
+export const PAGES = { ...PRODUCT_PAGES, ...AI_PAGES };
+
 export function Next({ pillar, children }: { pillar: Pillar; children?: ReactNode }) {
-  const { ask, line, product } = PILLARS[pillar];
+  const { ask, line, page, see } = PILLARS[pillar];
   return (
     <aside className="lib-next" aria-label="From Spector">
       <p className="lib-next-ask">{ask}</p>
       <p>{children ?? line}</p>
-      <Link href={PRODUCT_PAGES[product].path} className={siteButton("primary", "mt-5")}>
-        See {PRODUCT_PAGES[product].name}
+      <Link href={PAGES[page].path} className={siteButton("primary", "mt-5")}>
+        {see}
       </Link>
     </aside>
   );

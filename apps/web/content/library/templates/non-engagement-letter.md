@@ -1,6 +1,6 @@
 ---
-title: "Non-Engagement Letter Template: Declining Representation and Running Deadlines"
-searchTitle: "Non-Engagement Letter Template (Word, PDF)"
+title: Non-Engagement Letter Template: Declining Representation and Running Deadlines
+searchTitle: Non-Engagement Letter Template (Word, PDF)
 description: Free non engagement letter template in Word and PDF, with versions for a declined case, a conflict and a close deadline, plus what to say about time limits.
 keyword: non engagement letter
 secondary: declination letter law firm, letter declining representation

@@ -1,6 +1,6 @@
 ---
-title: "Motion in Limine Template: Excluding Prejudicial Evidence Before Trial"
-searchTitle: "Motion in Limine Template: Exclude Evidence"
+title: Motion in Limine Template: Excluding Prejudicial Evidence Before Trial
+searchTitle: Motion in Limine Template: Exclude Evidence
 description: Free motion in limine template in Word and PDF, with a proposed order, the evidence rules used most, and how to keep the issue alive for an appeal.
 keyword: motion in limine template
 secondary: motion in limine sample

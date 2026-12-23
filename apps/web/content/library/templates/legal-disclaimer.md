@@ -1,6 +1,6 @@
 ---
 title: Legal Disclaimer Template for Law Firm Websites, Newsletters, and Chatbots
-searchTitle: "Legal Disclaimer Template for Law Firms"
+searchTitle: Legal Disclaimer Template for Law Firms
 description: Free disclaimer of legal advice in Word and PDF for law firm websites, newsletters, results, social media and chatbots, with placement rules that make them work.
 keyword: disclaimer of legal advice
 secondary: law firm website disclaimer, legal disclaimer template

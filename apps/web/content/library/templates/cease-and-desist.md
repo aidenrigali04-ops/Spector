@@ -1,6 +1,6 @@
 ---
-title: "Cease and Desist Letter Template: Trademark, Copyright, & Harassment"
-searchTitle: "Cease and Desist Template: 3 Letters (Word, PDF)"
+title: Cease and Desist Letter Template: Trademark, Copyright, & Harassment
+searchTitle: Cease and Desist Template: 3 Letters (Word, PDF)
 description: Free cease and desist template in Word and PDF with versions for trademark, copyright and harassment, plus when sending one can backfire on you.
 keyword: cease and desist template
 secondary: cease and desist letter template

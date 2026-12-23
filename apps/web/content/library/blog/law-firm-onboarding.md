@@ -1,6 +1,6 @@
 ---
-title: "Law Firm Associate & Staff Onboarding Checklist: Fast-Tracking Productivity"
-searchTitle: "Law Firm Onboarding Checklist (First 90 Days)"
+title: Law Firm Associate & Staff Onboarding Checklist: Fast-Tracking Productivity
+searchTitle: Law Firm Onboarding Checklist (First 90 Days)
 description: A law firm onboarding checklist for associates and staff, covering conflicts, legal forms, security and the first 90 days, with the cost of a slow start worked out.
 keyword: law firm onboarding
 secondary: associate onboarding checklist, legal staff onboarding

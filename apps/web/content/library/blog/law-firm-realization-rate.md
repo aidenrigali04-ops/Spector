@@ -1,6 +1,6 @@
 ---
 title: What is a Good Law Firm Realization Rate? (And How to Fix Leaked Time)
-searchTitle: "Law Firm Realization Rate: Formula & Benchmarks"
+searchTitle: Law Firm Realization Rate: Formula & Benchmarks
 description: What’s a good law firm realization rate? See the formula, 2026 benchmarks for small and large firms, a test that finds leaked time, and fixes that last.
 keyword: law firm realization rate
 secondary: realization rate formula, billing realization, collection realization

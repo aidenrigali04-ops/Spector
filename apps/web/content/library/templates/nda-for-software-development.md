@@ -1,6 +1,6 @@
 ---
-title: "NDA for Software Development: IP Ownership, Source Code Secrecy, & Non-Solicit"
-searchTitle: "NDA for Software Development: Free Template"
+title: NDA for Software Development: IP Ownership, Source Code Secrecy, & Non-Solicit
+searchTitle: NDA for Software Development: Free Template
 description: Free NDA for software development in Word and PDF, with rules for source code, repositories, test data, AI coding tools, IP ownership and non-solicitation.
 keyword: nda for software development
 secondary: software development nda template

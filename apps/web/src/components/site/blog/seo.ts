@@ -9,7 +9,8 @@ import { SECTIONS, type ArticleCard, type Section } from "./sections";
 
 const robots = (allowed = true) => (allowed && searchEnginesAllowed() ? { index: true, follow: true, "max-image-preview": "large" as const, "max-snippet": -1 } : { index: false, follow: false });
 const at = (path: string) => new URL(path, siteUrl()).toString();
-const ORG = () => ({ "@type": "Organization", "@id": `${at("/")}#spector`, name: "Spector", url: at("/"), logo: at("/brand/spector-logo-badge.png") });
+/** The company behind every page, by one id, so a search engine reads one Spector. */
+export const ORG = () => ({ "@type": "Organization", "@id": `${at("/")}#spector`, name: "Spector", url: at("/"), logo: at("/brand/spector-logo-badge.png") });
 
 export function articleMetadata(a: Article): Metadata {
   const image = { url: `/site/blog/og/${a.slug}.jpg`, width: 1200, height: 630, alt: a.title };

@@ -1,6 +1,6 @@
 ---
-title: "Stock Purchase Agreement (SPA) Template: Reps & Warranties, Escrow, and Indemnity"
-searchTitle: "Stock Purchase Agreement Template (Word, PDF)"
+title: Stock Purchase Agreement (SPA) Template: Reps & Warranties, Escrow, and Indemnity
+searchTitle: Stock Purchase Agreement Template (Word, PDF)
 description: Free stock purchase agreement template in Word and PDF for buying a private company, with warranties, escrow, working capital and indemnity limits.
 keyword: stock purchase agreement template
 secondary: spa template, share purchase agreement

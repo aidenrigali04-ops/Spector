@@ -26,7 +26,7 @@ Legal document automation turns a document you write often into a template that 
 
 **Fill in the blanks.** Merge fields take a name or date from your records. Word can do this alone. It handles documents where only the details change.
 
-**Questions and conditions.** You answer "Is there a guarantor?" and the guaranty appears, with every cross-reference adjusted. This is what people mean by document assembly. HotDocs has done it for over 30 years, and Gavel and Knackly do it in a browser.
+**Questions and conditions.** You answer "Is there a guarantor?" and the guaranty appears, with every cross-reference adjusted. This is what people mean by law firm document assembly. HotDocs has done it for over 30 years, and Gavel and Knackly do it in a browser.
 
 **AI drafting.** You describe what you need, and a model writes or adapts text, ideally from your own precedents. It copes with the unusual request that no template covers. It can also invent, omit or soften a term, and it won't tell you it did.
 

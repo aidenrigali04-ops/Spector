@@ -1,6 +1,6 @@
 ---
-title: "Mutual Settlement and Release Agreement Template: Dismissal with Prejudice Terms"
-searchTitle: "Settlement Agreement and Release Template"
+title: Mutual Settlement and Release Agreement Template: Dismissal with Prejudice Terms
+searchTitle: Settlement Agreement and Release Template
 description: Free settlement agreement and release template in Word and PDF for lawsuits, with mutual releases, a dismissal with prejudice stipulation and tax points.
 keyword: settlement agreement and release template
 secondary: mutual release agreement template, dismissal with prejudice

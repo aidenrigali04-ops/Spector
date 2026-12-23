@@ -6,7 +6,6 @@ import { siteButton } from "../buttons";
 import { ClosingCard } from "../closing";
 import { Shell, Soft } from "../heading";
 import { START_TRIAL, TRIAL_NOTE } from "../links";
-import { PRODUCT_PAGES } from "../product/pages";
 import { CheckedBrief } from "../product/verify";
 import { SiteFooter } from "../site-footer";
 import { SiteHeader } from "../site-header";
@@ -15,7 +14,7 @@ import { Card } from "./card";
 import { Contents } from "./contents";
 import { Hero } from "./cover";
 import { articleAt, cardOf, documentOf, FAQ, nextOf, partsOf, questionsOf, SOURCES, TAKEAWAYS } from "./library";
-import { Downloads, Prose } from "./prose";
+import { Downloads, PAGES, Prose } from "./prose";
 import { drawn, longDate, PILLARS, SECTIONS, type Section } from "./sections";
 import { articleJsonLd } from "./seo";
 import "../site.css";
@@ -27,7 +26,7 @@ export function ArticlePage({ section, slug }: { section: Section; slug: string 
   const { intro, parts } = partsOf(a.body);
   const contents = parts.filter((p) => p.title !== SOURCES && p.title !== TAKEAWAYS).map(({ id, title }) => ({ id, title }));
   const hub = SECTIONS[section];
-  const { ask, product } = PILLARS[a.pillar];
+  const { ask, page, see } = PILLARS[a.pillar];
   return (
     <>
       <SiteTheme />
@@ -60,7 +59,7 @@ export function ArticlePage({ section, slug }: { section: Section; slug: string 
                   <Contents sections={contents} />
                   <p className="lib-aside-ask">
                     {ask}.{" "}
-                    <Link href={PRODUCT_PAGES[product].path}>See {PRODUCT_PAGES[product].name}</Link>
+                    <Link href={PAGES[page].path}>{see}</Link>
                   </p>
                 </div>
               </aside>

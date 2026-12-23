@@ -1,6 +1,6 @@
 ---
-title: "Contract Addendum Template: Proper Numbering, Incorporation, and Execution"
-searchTitle: "Addendum Template for Contracts (Word, PDF)"
+title: Contract Addendum Template: Proper Numbering, Incorporation, and Execution
+searchTitle: Addendum Template for Contracts (Word, PDF)
 description: Free addendum template in Word and PDF for adding terms to a contract, with numbering, incorporation wording, an order of priority and sample added clauses.
 keyword: addendum template
 secondary: contract addendum template, addendum to contract
