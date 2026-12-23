@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { MeetingPage } from "@/components/meetings/meeting-page";
+import { firmMembers } from "@/server/crm/members";
 import { meetingDetail } from "@/server/meetings/queries";
 import { getViewer } from "@/server/viewer";
 
@@ -18,8 +19,8 @@ export default function MeetingDetailPage({ params }: PageProps<"/meetings/[id]"
 
 async function Meeting({ params }: Pick<PageProps<"/meetings/[id]">, "params">) {
   const [{ id }, viewer] = await Promise.all([params, getViewer()]);
-  const meeting = await meetingDetail(id);
+  const [meeting, members] = await Promise.all([meetingDetail(id), firmMembers()]);
   if (!meeting) notFound();
   // The clock is read after the session, so the page isn't prerendered around it.
-  return <MeetingPage key={meeting.id} meeting={meeting} now={new Date().toISOString()} viewerId={viewer.id} />;
+  return <MeetingPage key={meeting.id} meeting={meeting} now={new Date().toISOString()} viewerId={viewer.id} members={members.map(({ id: memberId, name }) => ({ id: memberId, name }))} />;
 }

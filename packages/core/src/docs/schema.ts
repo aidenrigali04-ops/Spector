@@ -2,6 +2,7 @@ import type { DocJSON } from "./build";
 import { TABLE_OF_CONTENTS } from "./contents";
 import { FOOTNOTE } from "./footnotes";
 import { IMAGE } from "./images";
+import { SUGGESTION_MARKS } from "./suggestions";
 
 /*
  * The document schema this build knows, as one number. An editor can only show and save the nodes, marks and
@@ -13,21 +14,26 @@ import { IMAGE } from "./images";
  * Raise it by one in every change that adds a node, a mark or a document setting
  * (apps/web/src/components/docs/doc-schema.test.ts lists them all beside this number, and fails until it's raised).
  */
-export const DOC_SCHEMA = 4;
+export const DOC_SCHEMA = 5;
 
 /** What each number brought, as a person calls it: what a build that knows an older one can't show. */
-const BROUGHT: readonly { schema: number; type: string; called: string }[] = [
-  { schema: 2, type: FOOTNOTE, called: "footnotes" },
-  { schema: 3, type: TABLE_OF_CONTENTS, called: "tables of contents" },
-  { schema: 4, type: IMAGE, called: "images" },
+const BROUGHT: readonly { schema: number; types: readonly string[]; called: string }[] = [
+  { schema: 2, types: [FOOTNOTE], called: "footnotes" },
+  { schema: 3, types: [TABLE_OF_CONTENTS], called: "tables of contents" },
+  { schema: 4, types: [IMAGE], called: "images" },
+  // Marks, on text or on a whole paragraph.
+  { schema: 5, types: SUGGESTION_MARKS, called: "suggestions" },
 ];
 
-const holds = (node: DocJSON, type: string): boolean =>
-  node.type === type || (node.content?.some((child) => holds(child, type)) ?? false);
+/** Whether the document has a node, or a mark on text or on a node, of one of these types. */
+const holds = (node: DocJSON, types: readonly string[]): boolean =>
+  (node.type !== undefined && types.includes(node.type)) ||
+  (node.marks?.some((mark) => types.includes(mark.type)) ?? false) ||
+  (node.content?.some((child) => holds(child, types)) ?? false);
 
 /**
  * What this document holds that a build knowing only `schema` (none for the builds before the number) can't: text
  * kept by such a build was never going to have it, so putting that text back takes it out.
  */
 export const addedSince = (schema: number | undefined, content: DocJSON): string[] =>
-  BROUGHT.filter((b) => b.schema > (schema ?? 0) && holds(content, b.type)).map((b) => b.called);
+  BROUGHT.filter((b) => b.schema > (schema ?? 0) && holds(content, b.types)).map((b) => b.called);

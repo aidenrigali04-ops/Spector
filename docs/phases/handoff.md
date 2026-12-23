@@ -38,7 +38,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on the night of Dec 21, when the newest migration on `main` was `20261224004800_evidence_spans.sql` (D6, #155). Nothing is waiting in an open pull request. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 22, after #188 merged, when the newest migration on `main` was `20261224005740_document_shares.sql` (M4 Slice 5b, #178). That evening the owner closed every build session. Each stopped at a safe point, and the unfinished work is on the 🌿 branches below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
@@ -52,28 +52,27 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ D5: every page accounted for (#154, migration `20261224004700_record_reviews.sql`; the older `review/d5-every-page` was carried into it). Its open items are in OPEN-ITEMS under "From D, Slice 5".
 - ✅ D6: open the exact passage (#155, migration `20261224004800_evidence_spans.sql`). Its open items are in OPEN-ITEMS under "From D, Slice 6".
 - ✅ D7: portable citations (#156, no migration). Its open items are in OPEN-ITEMS under "From D, Slice 7".
-- 🌿 D8: acceptance (`chat/d8-acceptance`, no migration): the five review-focus cases as release tests, and the walk as Dana, Sam and Priya in [d-defensible-core.md](d-defensible-core.md). Its open items are in OPEN-ITEMS under "From D, Slice 8".
-- 🔒 F1: scoped readers. Waits on M1 Slice 8.
-- ⬜ F2: review once, commit once
-- ⬜ F3: durable events and resume
+- ✅ D8: acceptance (#157, no migration): the five review-focus cases as release tests, and the walk as Dana, Sam and Priya in [d-defensible-core.md](d-defensible-core.md). Its open items are in OPEN-ITEMS under "From D, Slice 8".
+- ✅ F1: scoped readers (#190, no migration). Off unless `SPECTOR_WORKFLOW_READERS=true`; nothing calls them until F2. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 1: built"; its open items are in OPEN-ITEMS under "From F, Slice 1".
+- ✅ F2: review once, commit once (#191, migration `20261224005800_workflow_review.sql`). Off unless `SPECTOR_WORKFLOW_REVIEW=true`. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 2: built"; its open items are in OPEN-ITEMS under "From F, Slice 2".
+- ✅ F3: durable events and resume (migration `20261224005900_workflow_events.sql`). The recovery list is off unless `SPECTOR_WORKFLOW_EVENTS=true`; no product has a consumer or a schedule yet. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 3: built"; its open items are in OPEN-ITEMS under "From F, Slice 3".
 
 ### M1. Clients and matters, firm operations, intake and firm setup
 
 - ✅ Slices 1 to 5: index, record, matters and pipelines, views and bulk work, import
 - ✅ Slice 7: notifications, shortcuts, phone layout, merge and data quality, and its last checks: by hand, every acceptance flow by keyboard, and the wall (#127)
-- 🌿 Slice 8: follow-through (`clients/slice8-follow-through`, 3 commits)
+- ✅ Slice 8: status and follow-through (#181, migration `20261224005510_follow_through.sql`): the status pane, the waiting list, promises, client updates and marked notes.
 - ✅ O1: approval before anything leaves the firm (#123)
 - ✅ O2: temporary coverage (#119)
-- 🌿 O3: offers and client instructions (`o/slice3-offers`, work in progress)
+- ✅ O3: offers and client instructions (#187, migration `20261224005710_offer_timeline.sql`): a Negotiations tab with a versioned offer timeline, the client's confirmed instructions, and counsel's notes kept apart. `o/slice3-offers` is superseded by it.
 - ✅ O4: discovery register (#118, migration renamed `20261224004410` when it merged). Two small accessibility follow-ups are in OPEN-ITEMS under "From O slice 4".
 - ✅ O6: a cleared matter goes back for review when its parties change (#125)
-- 🌿 O7: case theory and intake assumptions (`ops/o7-case-theory`, work in progress). `firm-ops/o7-case-theory-early-start` is an earlier, separate start that was superseded; ignore it unless something is missing.
-- 🔒 O5: closing a matter. Waits on O3 (O4 has merged).
+- ✅ O7: case theory and intake assumptions (#185, migration `20261224005610_case_theory.sql`): a matter's versioned theory for its lawyers, a review list on change, and intake assumptions with their original beside the current. `ops/o7-case-theory` and `firm-ops/o7-case-theory-early-start` are superseded by it.
+- ⬜ O5: closing a matter. O3 and O4 have merged, so it can start.
 - ✅ Intake form: a web inquiry becomes a lead (#122)
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
-- ⬜ Firm setup Slice 4: shares and access requests
+- 🌿 Firm setup Slice 4: shares and access requests (`m1/firm-setup4-shares`, `wip`, migration `20261224005810_access_shares.sql`, no PR). Built with its browser test (`e2e/local-access.spec.ts`). Left to do: run the unit tests and fix the one file that failed in its last run, write its docs and these bullets, re-check main's newest migration, then open a PR.
 - ⬜ Firm setup Slice 5: documents and search
-- Waiting on M1: issue #131 asks how Calendar's events show on client and matter records.
 
 ### M2. Calendar
 
@@ -84,11 +83,13 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ Slice 7a: a critical deadline waits for a second attorney's confirmation (#140)
 - ✅ Slice 7b: an amended scheduling order moves many dates as one approved group (#141)
 - ✅ Booking from the website: an inquirer books a consultation in the attorney's open time (#142). It finished `intake/slice2-booking`, which is now superseded.
-- 🔒 5d's records part: events on client and matter records. It changes M1's record pages, so it waits on M1's answer in issue #131. This is the only M2 work left.
+- ✅ 5d's records part: events on client and matter records (#152), which settled issue #131. Every M2 slice has merged.
 
 ### M3. Messages
 
-- 🌿 Slice 1: the frame and live channels (`messages/slice1-frame-live`, 11 commits). Built, but its browser test wasn't green yet.
+The owner meant to restart M3 on Dec 22, but no session had picked it up when the build sessions closed. Slice 1 comes first, then Slice 2 is rebased on it.
+
+- 🌿 Slice 1: the frame and live channels (`messages/slice1-frame-live`, 11 commits). Built, but its browser test wasn't green yet. The branch was cut on Dec 20 and is far behind main. Its two migrations (`003700_messages_core`, `003800_messages_live`) sort before main's newest, so the rebase gives them new versions ending in `30` and `31`.
 - 🌿 Slice 2: the composer (`messages/slice2-composer`: core markup, emoji, migration and db test). It started from an earlier copy of Slice 1 and lacks Slice 1's last fix, so rebase it on Slice 1.
 - ⬜ Slice 3: threads, direct messages and Activity
 - ⬜ Slice 4: channels and the sidebar
@@ -102,16 +103,27 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 - ✅ The old-tab guard (#109) and kept text that's never deleted when someone else saves first (#126)
 - ⬜ The small issues put off during Slice 3 ([m4-docs-footnotes.md](m4-docs-footnotes.md), "Small issues put off")
 - ✅ Slice 4, comments (Task 20): comments on documents, with their history (#148)
-- ⬜ Slice 4, Suggesting
-- ⬜ Slice 5: versions and sharing
-- ⬜ Slice 6: templates and clauses, built as the one template library M6 uses too ([phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
-- ⬜ Slice 7: Word, PDF and print
+- ✅ Slice 4, @mentions and Assign to (4b) (#169, migration `20261224005440_document_comment_mentions.sql`). Its open items are in OPEN-ITEMS under "From Docs @mentions and Assign to".
+- ✅ Slice 4, Suggesting and Viewing modes (4c) (#165, no migration). Its open items are in OPEN-ITEMS under "From Docs Suggesting and Viewing".
+- ✅ Slice 4, the phone layout (4d) (#172, no migration). Its open items are in OPEN-ITEMS under "From Docs, the phone layout".
+- ✅ Slice 5, version history (5a) (#175, migration `20261224005640_document_versions.sql`)
+- ✅ Slice 5, sharing with viewers, commenters and editors (5b) (#178, migration `20261224005740_document_shares.sql`)
+- 🌿 Slice 6a: merge fields, Save as template, approval and the gallery (`docs/templates`, migration `20261224005840_document_template_library.sql`, no PR). It shares the Agreements' variable keys and values ([m4-docs.md](m4-docs.md), Task 26). It was built on 5b's branch: rebase it on `origin/main` now that #178 has merged, re-check main's newest migration, then open a PR.
+- ⬜ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses` (one library for both, [phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
+- ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ⬜ Slice 9: acceptance
 - The owner has a short private list of other Docs follow-ups. Ask for it.
 
 ### M5. Invoicing
 
-- ⬜ Slices 1 to 5 and 7: list and editor; time, expenses and rates; sending and getting paid; corrections; billing runs; acceptance. Nothing is built yet.
+- ✅ Slice 1: the list, the editor, the invoice page and its PDF (#170, migration `20261224005350_invoices_core.sql`). What was built and what differs from the plan is in [m5-invoicing.md](m5-invoicing.md), "Slice 1: built". Its open items are in OPEN-ITEMS under "From M5, Slice 1".
+- ✅ Slice 2a: time, expenses and rates (#183, migration `20261224005450_time_entries.sql`): Time (weekly timesheet, quick entry, entries), the timer in the top bar, Expenses with receipts, Rates (matter, then client, then standard, from a date), "Add unbilled work" on a draft (work on an invoice is locked, and can't be billed twice), the money bar on Invoices, Invoice on the matter record's quick actions. Paralegals' Invoices opens on Time. Open items: OPEN-ITEMS, "From M5, Slice 2a".
+- ✅ Slice 2b: pre-bill review and the approval request (migration `20261224010150_prebill_review.sql`): write down, no charge, split, move to another matter and reprice on a draft's lines; ask for approval, approve or send back; an approved draft finalizes for whoever prepared it. Built and parked items are in [m5-invoicing.md](m5-invoicing.md), "Slice 2b: built", and OPEN-ITEMS under "From M5, Slice 2b". UTBMS pickers were not built.
+- ✅ Slice 3a: getting paid (migration `20261224010050_payments.sql`): payments, the simulated processor (Stripe's shape, until test keys arrive), the pay page, Record payment, the Payments tab and its test clock. Every billing screen now scrolls. What was built is in [m5-invoicing.md](m5-invoicing.md), "Slice 3a: built"; open items are in OPEN-ITEMS under "From M5, Slice 3a".
+- Ignore `invoices/slice1-list-editor` if you find it on the owner's computer: it's a stale local copy of Slice 1. Never push it; delete it.
+- ✅ Slice 3b: send by email, reminders and receipts (migration `20261224010250_invoice_email.sql`): Send invoice with a preview and the PDF attached, "Finalize and send", the firm's reminder schedule and a per-invoice pause, receipts for online payments. Email is off on the hosted site until `SPECTOR_SMTP_URL` and `SPECTOR_EMAIL_FROM` are set, and nothing runs `/api/cron/billing` on a schedule yet: see OPEN-ITEMS, "From M5, Slice 3b". Built: [m5-invoicing.md](m5-invoicing.md), "Slice 3b: built".
+- ⬜ Slices 4, 5 and 7 (corrections, billing runs, acceptance): held. The owner asked for Slices 1 to 3 first.
+- ⬜ Slice 6 (AI) waits for the owner's yes.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
 ### M6. Agreements, and the client portal's accounts
@@ -127,17 +139,51 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 ### M7. Meetings
 
 - ✅ Slice 1: meetings and notes (#124)
-- 🌿 Slice 2: people and consent (`meetings/slice2-people-consent`, 1 commit, no pull request yet)
-- ⬜ Slice 3: the Calendar link. It can start: Calendar is stable on `main` (issue #145 names the files it will use).
-- ⬜ Slice 4: action items to tasks
-- ⬜ Slice 5: acceptance
+- ✅ Slice 2: people and consent (#159, migration `20261224004870_meeting_people.sql`)
+- ✅ Slice 3: the Calendar link and the matter (#162, migration `20261224005070_meeting_events.sql`)
+- ✅ Slice 4: action items to tasks (#163, migration `20261224005270_meeting_tasks.sql`)
+- ✅ Slice 5: acceptance (#164, no migration). Every M7 slice has merged. Transcripts, recording and the AI summary are under "Later" in [m7-meetings.md](m7-meetings.md): they need integrations and live AI, so they wait for the owner.
+- Redesign, Spector's take on Granola (owner, 2026-12-22): the "M7 owner" session builds the parts that need no AI first, R1 to R5 under "Redesign" in [m7-meetings.md](m7-meetings.md). Transcription, live AI and Zoom wait for the owner.
+  - ✅ R1: Home and the shell: the Meetings sidebar, Coming up from Calendar with Take notes, past meetings by day, Quick note, and the Ask bar that opens Chat (#180, migration `20261224005570_meeting_medium.sql`)
+  - ✅ R2: the notepad on the Docs editor: chips, a private block, templates, attendee roles, Team notes (#186, migration `20261224005670_meeting_notepad.sql`). Adds `components/docs/notes-body.tsx` (M4 reviews).
+  - 🌿 R3: the right panel (file, Open in Docs, schedule the follow-up) (`meetings/r3-right-panel`, `wip`, no migration, no PR). Its checks were green when it stopped. It was built on R2's branch: rebase it on `origin/main` now that #186 has merged, then open a PR. Post to the channel waits on M3; Log time can now use M5's time entries (#183).
+  - ⬜ R4: the client portal's meeting view. Check with whoever holds the portal (phase-3 portal, M6's portal Slices 3–5).
+  - ⬜ R5: across products: the meeting preview from Chat, the client record, and ⌘K search.
 
 ### M8. Review Tables
 
 - ✅ Slice 1: tables and cells filled in by hand (#120)
-- 🌿 Slice 2: sources and review (`review-tables/slice2-sources-review`; its browser test is unverified)
-- ⬜ Slice 3: versions and export
-- ⬜ Slice 4: acceptance
+- ✅ Slice 2: sources and review (#161, migration `20261224004980_review_sources.sql`; the older `review-tables/slice2-sources-review` was carried into it). Its open items are in OPEN-ITEMS under "From M8, Slice 2".
+- ✅ Slice 3: versions and export (#166, migration `20261224005180_review_question_versions.sql`). Its open items are in OPEN-ITEMS under "From M8, Slice 3".
+- ✅ Slice 4: acceptance (#168, no migration). Its open items are in OPEN-ITEMS under "From M8, Slice 4". The walk is `apps/web/e2e/local-review-acceptance.spec.ts`.
+- ✅ Documents added together keep the order they were ticked (#188, no migration). Before it, their order was a tie, and `local-review-acceptance` and `local-review-tables` failed now and then on it.
+
+### S. Site, lawyer directory and claim onboarding
+
+New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed until the owner says "Go live"**; then each slice goes to the Merge desk as its own pull request. The plan, decisions and slices are in [s-site-and-directory.md](s-site-and-directory.md).
+
+- **What's coming:**
+  - a landing page at `/`, and the workspace home moved to `/dashboard` (see "Decided Dec 22" below)
+  - a public directory of lawyers, with profiles and firm pages
+  - self-serve sign-up and an onboarding that sets up Spector for each person
+- **The two ways in:** Landing page → Open dashboard (`/try`, no account) → Sign up → Onboarding → `/dashboard`, and Claim profile → Sign up → Onboarding (claim mode) → `/dashboard`.
+- **Decided Dec 22 (owner):** these land with S1, S2 and a new slice, S8, before anything goes live.
+  - `/` is only the landing page. The workspace home moves to `/dashboard`, and a signed-in person who opens `/` is sent there. Only the home page moves: `/docs`, `/clients` and the other products keep their addresses.
+  - S8 adds `/try`, a demo dashboard for visitors without an account: the AI with a fictional demo document, no uploads, and the products locked. It stores nothing and never touches firm data.
+  - The sign-in and sign-up screens get a new look in S2: the form on one side, a motion visual on the other. The steps don't change.
+- **Status** (the S1 to S3 branches are only on the owner's computer until "Go live"):
+  - 🌿 S1: the landing page, `/claim` and "Talk to us" (`site/landing`)
+  - 🌿 S2: sign-up and onboarding (`site/signup-onboarding`, on top of S1)
+  - 🌿 S3: profiles inside the firm, with profile photos (`site/profiles`, finished, on top of S2). The S session stopped here on Dec 22; next is S5, then S4, then S8.
+  - ⬜ S4: public directory
+  - ⬜ S5: claim your profile
+  - ⬜ S6: consults and stats
+  - ⬜ S7: ad-rule checks and sharing
+  - ⬜ S8: try without an account (`/try`)
+- **Design:** the owner chose the "Open Matter" direction on Dec 22. Read "Site design" in the plan before touching a public page.
+- **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, new-account onboarding, a guest or trial mode, or a new look for the sign-in screens.
+- **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The same goes for adding a link or redirect to the workspace home: today that's `/`, and S1 changes the existing ones (the rail, the page frame, guided setup and sign-in) to `/dashboard`. The full list is in its plan.
+- **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.
 
 ### S. Site, lawyer directory and claim onboarding
 
@@ -249,7 +295,7 @@ Then start the next slice from the newest `main`. Work on one slice at a time.
 2. Connect: `supabase login`, then `supabase link --project-ref <ref> --workdir ../spector-live`.
 3. Preview: `supabase db push --dry-run --linked --workdir ../spector-live`. It must list the new files and nothing else. If it doesn't, stop and ask.
 4. Push: the same command without `--dry-run`. Preview again; it should say the database is up to date. Then delete the folder.
-5. Check: once the merge's deploy has finished, `curl -s https://spector-zeta.vercel.app/api/health` must show `"schema":"current"`. `"behind"` means the live database lacks a migration the live code was built with (the check answers 503 until it's pushed); `"unknown"` means it couldn't read the database's record of migrations.
+5. Check: once the merge's deploy has finished, `curl -s https://spector-zeta.vercel.app/api/health` must show `"schema":"current"`. `"behind"` means the live database lacks a migration the live code was built with (the check answers 503 until it's pushed); `"unknown"` means it couldn't read the database's record of migrations. Production runs with `SPECTOR_ENV=production` (owner, Dec 22), so there `/api/health` shows only `status` and `schema` and no longer lists `pendingMigrations`. To see which files are missing, run the dry run in step 3.
 
 Never use `--include-all`, and never apply a change through Supabase's website or Claude's Supabase connection. Either one leaves the live database's record of migrations out of step with the repo. Only the owner, or someone they give access to, does this.
 
@@ -359,6 +405,9 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
   - the access-code audit test in `agreement-access-codes.test.ts` (a random id can contain the letters it looks for)
   - "walled member: the same reads as Sam" in `packages/evals/src/conversation.test.ts`
   - the property tests in core's `calendar/recurrence.test.ts`, `agreements/sections.test.ts` and `docs/paginate-notes.test.ts`
+  - in a full browser-test run: `docs-chips`, `docs-comments`, `docs-styles`, `docs-editor` (save) and `docs-toolbar` (the accessibility check)
+  - `local-review-tables` beside another review spec on a second worker: its Select all also ticks the other spec's records on the same matter. Run the review specs on one worker.
+  - the "corner drag" test in `e2e/docs-images.spec.ts`, at its width check after Undo. It fails now and then on a clean `main` too.
 - **CI's Postgres was stricter than the local one.** Calling a function without permission to run it crashes its database, so check `has_function_privilege` instead. Add `collate "C"` when a test depends on text order.
 - **Next.js here is newer than most guides.** Read the matching page in `apps/web/node_modules/next/dist/docs/` before writing Next code.
 - **Next keeps a page you leave hidden and shows it again on Back.** State and refs survive; only effects run again. Reset anything that should happen once per visit in the effect's cleanup.
@@ -367,6 +416,8 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 - **Don't run Prettier over a whole existing file.** It rewrites lines you didn't change.
 - **Two migrations took the same version, twice.** One pair was renamed on `main`, and one branch was renamed before it merged (issue #143). Use your module's code, above.
 - **The first browser-test run after a fresh install can time out at sign-in** while Next compiles the pages for the first time. Run it again before you look for a bug.
+- **`; echo` hides a failed run.** A command like `playwright test …; echo done` ends with exit code 0 even when tests failed. Search the output for "failed" instead.
+- **React warns about a `describedBy` prop on a DOM element** in the browser console. It's already on `main`, not from your slice.
 - **A Playwright locator that matches two elements fails the test.** A form and its field with the same name both answer `getByLabel`. Find the field by role instead: `getByRole("textbox", { name: "…", exact: true })`.
 
 ## Questions for the owner

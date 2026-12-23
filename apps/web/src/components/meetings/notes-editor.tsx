@@ -1,58 +1,193 @@
 "use client";
 
-import { MAX_NOTE, NOTE_VISIBILITY, type NoteVisibility } from "@spector/core/meetings";
+import { MAX_NOTE, textBlocks, type NoteVisibility } from "@spector/core/meetings";
+import type { Editor, JSONContent } from "@tiptap/react";
+import { Lock } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { saveNote } from "@/app/(paper)/(app)/meetings/actions";
-import { Button, Segmented } from "@/components/ui";
+import { NotesBody } from "@/components/docs/notes-body";
+import { Button } from "@/components/ui";
+import { MakeTask } from "./make-task";
 
 /** How long typing rests before the notes save. */
 const SAVE_DELAY = 800;
 
 type Status = "saved" | "unsaved" | "saving" | "failed";
 
+/** A note as the notepad opens it. */
+export interface OpenNote {
+  id: string;
+  body: string;
+  doc: object | null;
+  visibility: NoteVisibility;
+}
+
+/** What a note opens with: its document, else its text as paragraphs. */
+export function noteContent(note: Pick<OpenNote, "body" | "doc"> | null): JSONContent | null {
+  if (!note) return null;
+  if (note.doc) return note.doc as JSONContent;
+  return note.body ? { type: "doc", content: textBlocks(note.body) as JSONContent[] } : null;
+}
+
 /**
- * The person's own notes on a meeting, as Granola's notepad: a plain page that saves itself. The first save writes
- * the note and every later one changes that same note, so reopening the meeting shows one record. Private notes
- * are the author's alone; Shared lets everyone who can open the meeting read them.
+ * The person's notes on a meeting (redesign R2), as Granola's notepad, in the Docs editor: the notepad, shared with
+ * everyone who can open the meeting and marked privileged, and a private block that's the author's alone. Each
+ * saves itself, and the first save writes the note that every later one changes, so reopening shows one record of
+ * each. Words selected in either become a task (slice 4).
  */
 export function NotesEditor({
   meetingId,
-  note,
+  shared,
+  personal,
+  members = [],
+  viewerId = "",
+  timeZone = "UTC",
+  onTaskMade,
+  onNotepad,
 }: {
   meetingId: string;
-  note: { id: string; body: string; visibility: NoteVisibility } | null;
+  /** The person's shared note, if they've written one. */
+  shared: OpenNote | null;
+  /** Their private note, if they've written one. */
+  personal: OpenNote | null;
+  /** Who a task made from the notes can be for (slice 4); none, and the notes offer no task. */
+  members?: { id: string; name: string }[];
+  viewerId?: string;
+  timeZone?: string;
+  onTaskMade?: (message: string) => void;
+  /** The notepad's editor, once it's made: for a template's headings. */
+  onNotepad?: (editor: Editor) => void;
 }) {
-  const [body, setBody] = useState(note?.body ?? "");
-  const [visibility, setVisibility] = useState<NoteVisibility>(note?.visibility ?? "private");
+  const [selected, setSelected] = useState<{ text: string; block: NoteVisibility } | null>(null);
+  const [making, setMaking] = useState<{ text: string; noteId: string | null } | null>(null);
+  const notepad = useNoteSaver(meetingId, shared, "matter");
+  const mine = useNoteSaver(meetingId, personal, "private");
+  const blocks = { matter: notepad, private: mine };
+
+  return (
+    <section aria-label="Notes" className="mt-6">
+      <div className="flex items-center justify-end gap-3">
+        <SaveState saver={notepad} />
+      </div>
+      <NotesBody
+        label="Notes"
+        placeholder="Write notes as the meeting goes…"
+        content={noteContent(shared)}
+        onChange={(doc, text) => notepad.change(doc, text)}
+        onSelect={(text) => setSelected(text ? { text, block: "matter" } : null)}
+        onBlur={() => void notepad.flush()}
+        onReady={onNotepad}
+        describedBy="notepad-hint"
+        className="min-h-[220px]"
+      />
+      <p id="notepad-hint" className="mt-2 text-xs text-muted">
+        Everyone who can open this meeting reads these notes. They&apos;re marked privileged and confidential.
+      </p>
+      <NoteError saver={notepad} id="notepad-error" />
+
+      <section aria-labelledby="private-notes" className="mt-6 rounded-lg border border-line bg-surface/50 px-4 py-3">
+        <div className="mb-1 flex items-center gap-2">
+          <Lock aria-hidden className="size-3.5 text-muted" />
+          <h2 id="private-notes" className="min-w-0 flex-1 text-xs font-medium text-ink-2">
+            Private notes · only you
+          </h2>
+          <SaveState saver={mine} />
+        </div>
+        <NotesBody
+          label="Private notes"
+          placeholder="Notes only you will see"
+          content={noteContent(personal)}
+          onChange={(doc, text) => mine.change(doc, text)}
+          onSelect={(text) => setSelected(text ? { text, block: "private" } : null)}
+          onBlur={() => void mine.flush()}
+          className="min-h-[56px]"
+        />
+        <NoteError saver={mine} id="private-error" />
+      </section>
+
+      {members.length ? (
+        <div className="mt-2 flex items-center justify-end gap-3">
+          <p className="text-xs text-muted">{selected ? null : "Select words in your notes to make them a task."}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!selected}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={async () => {
+              if (!selected) return;
+              // The note is saved first, so the task can link back to it.
+              const saver = blocks[selected.block];
+              await saver.flush();
+              setMaking({ text: selected.text, noteId: saver.noteId() });
+            }}
+          >
+            Make a task
+          </Button>
+        </div>
+      ) : null}
+      {making ? (
+        <MakeTask
+          meetingId={meetingId}
+          noteId={making.noteId}
+          text={making.text}
+          members={members}
+          viewerId={viewerId}
+          timeZone={timeZone}
+          onClose={() => setMaking(null)}
+          onMade={(message) => onTaskMade?.(message)}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+interface Saver {
+  status: Status;
+  message: string | null;
+  tooLong: boolean;
+  change: (doc: JSONContent, text: string) => void;
+  flush: () => Promise<void>;
+  noteId: () => string | null;
+}
+
+/**
+ * Keeps one note saved: a rest in typing saves it, leaving the page saves it, and one save runs at a time, in order,
+ * so a later one waits for the first's note id. Its visibility is fixed: the notepad is shared, the block private.
+ */
+function useNoteSaver(meetingId: string, note: OpenNote | null, visibility: NoteVisibility): Saver {
   const [status, setStatus] = useState<Status>("saved");
   const [message, setMessage] = useState<string | null>(null);
-  const noteId = useRef(note?.id ?? null);
-  const latest = useRef({ body, visibility });
+  const [tooLong, setTooLong] = useState(false);
+  const id = useRef(note?.id ?? null);
+  const latest = useRef<{ doc: JSONContent | null; text: string }>({ doc: null, text: note?.body ?? "" });
   const saving = useRef<Promise<void> | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const dirty = useRef(false);
 
   const flush = useCallback(async () => {
     window.clearTimeout(timer.current);
-    // One save at a time, in order: a later one waits for the first note id.
     while (saving.current) await saving.current;
     if (!dirty.current) return;
-    // Nothing typed yet and no note: nothing to write.
-    if (!noteId.current && !latest.current.body.trim()) {
+    // Nothing written yet and no note: nothing to save.
+    if (!id.current && !latest.current.text.trim()) {
       dirty.current = false;
       setStatus("saved");
+      return;
+    }
+    if (latest.current.text.length > MAX_NOTE) {
+      setStatus("failed");
       return;
     }
     dirty.current = false;
     const sent = latest.current;
     setStatus("saving");
     const run = (async () => {
-      const r = await saveNote({ meetingId, noteId: noteId.current, body: sent.body, visibility: sent.visibility }).catch(() => ({
+      const r = await saveNote({ meetingId, noteId: id.current, body: sent.text, visibility, doc: sent.doc }).catch(() => ({
         ok: false as const,
         message: "Couldn't save your notes. Check your connection and try again.",
       }));
       if (r.ok) {
-        noteId.current = r.id;
+        id.current = r.id;
         setMessage(null);
         setStatus(dirty.current ? "unsaved" : "saved");
       } else {
@@ -64,17 +199,19 @@ export function NotesEditor({
     saving.current = run;
     await run;
     saving.current = null;
-  }, [meetingId]);
+  }, [meetingId, visibility]);
 
-  const change = (next: { body?: string; visibility?: NoteVisibility }, delay = SAVE_DELAY) => {
-    if (next.body !== undefined) setBody(next.body);
-    if (next.visibility !== undefined) setVisibility(next.visibility);
-    latest.current = { ...latest.current, ...next };
-    dirty.current = true;
-    setStatus("unsaved");
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => void flush(), delay);
-  };
+  const change = useCallback(
+    (doc: JSONContent, text: string) => {
+      latest.current = { doc, text };
+      setTooLong(text.length > MAX_NOTE);
+      dirty.current = true;
+      setStatus("unsaved");
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void flush(), SAVE_DELAY);
+    },
+    [flush],
+  );
 
   // Unsaved notes: save on the way out, and ask the browser to hold the page while they do.
   useEffect(() => {
@@ -88,53 +225,27 @@ export function NotesEditor({
     };
   }, [flush]);
 
-  const tooLong = body.length > MAX_NOTE;
+  return { status, message, tooLong, change, flush, noteId: () => id.current };
+}
+
+function NoteError({ saver, id }: { saver: Saver; id: string }) {
+  if (!saver.message && !saver.tooLong) return null;
   return (
-    <section aria-labelledby="my-notes" className="mt-8">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 id="my-notes" className="min-w-0 flex-1 text-sm font-semibold text-ink">
-          My notes
-        </h2>
-        <SaveState status={status} onRetry={() => void flush()} />
-        <Segmented<NoteVisibility>
-          size="sm"
-          aria-label="Who can read these notes"
-          value={visibility}
-          onValueChange={(v) => change({ visibility: v }, 0)}
-          options={[
-            { value: "private", label: NOTE_VISIBILITY.private.label },
-            { value: "matter", label: NOTE_VISIBILITY.matter.label },
-          ]}
-        />
-      </div>
-      <p className="mt-1 text-xs text-muted">{NOTE_VISIBILITY[visibility].hint}</p>
-      <textarea
-        aria-labelledby="my-notes"
-        aria-describedby={message || tooLong ? "notes-error" : undefined}
-        className="mt-3 min-h-[320px] w-full resize-y rounded-lg border border-line bg-card px-4 py-3 text-[15px] leading-7 text-ink placeholder:text-muted focus-visible:border-cta focus-visible:outline-none"
-        placeholder="Write notes as the meeting goes…"
-        value={body}
-        onChange={(e) => change({ body: e.target.value })}
-        onBlur={() => void flush()}
-      />
-      {message || tooLong ? (
-        <p id="notes-error" role="alert" className="mt-1 text-xs text-danger">
-          {tooLong ? "These notes are too long to save. Move some into a document." : message}
-        </p>
-      ) : null}
-    </section>
+    <p id={id} role="alert" className="mt-1 text-xs text-danger">
+      {saver.tooLong ? "These notes are too long to save. Move some into a document." : saver.message}
+    </p>
   );
 }
 
-function SaveState({ status, onRetry }: { status: Status; onRetry: () => void }) {
-  if (status === "failed") {
+function SaveState({ saver }: { saver: Saver }) {
+  if (saver.status === "failed" && !saver.tooLong) {
     return (
-      <Button size="sm" variant="ghost" onClick={onRetry}>
+      <Button size="sm" variant="ghost" onClick={() => void saver.flush()}>
         Retry saving
       </Button>
     );
   }
-  const text = status === "saving" ? "Saving…" : status === "unsaved" ? "Editing" : "Saved";
+  const text = saver.status === "saving" ? "Saving…" : saver.status === "unsaved" ? "Editing" : "Saved";
   return (
     <span role="status" className="text-xs text-muted">
       {text}

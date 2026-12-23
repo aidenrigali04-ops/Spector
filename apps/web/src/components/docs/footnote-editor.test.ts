@@ -52,6 +52,13 @@ function open(content: DocJSON) {
     addComment: () => {},
     openComments: () => {},
     canComment: () => true,
+    mode: () => "editing",
+    setMode: () => undefined,
+    reviewSuggestions: () => undefined,
+    phone: () => false,
+    author: () => null,
+    openVersions: () => {},
+    nameVersion: () => {},
     clipboardRefused: () => undefined,
   } as unknown as DocUi;
   desk.configure({ ui, zoom: 1 });

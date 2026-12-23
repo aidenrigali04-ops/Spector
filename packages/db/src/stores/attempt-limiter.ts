@@ -41,10 +41,10 @@ export const CLEAR_ATTEMPTS_SQL = `delete from public.auth_attempt_counts where 
 /** Windows that ended more than a day ago. */
 export const PRUNE_ATTEMPTS_SQL = `delete from public.auth_attempt_counts where window_start < now() - interval '1 day' - make_interval(secs => $1::int)`;
 
-const BUCKET = /^[a-z_]{1,24}:(ip|email|email_ip|firm|member):[0-9a-f]{64}$/;
+const BUCKET = /^[a-z_]{1,24}:(ip|email|email_ip|firm|member|link):[0-9a-f]{64}$/;
 
 /**
- * Spector's limits on sign-in attempts in Postgres. A bucket is `<step>:<ip|email|email_ip|firm|member>:<64 hex>` (the
+ * Spector's limits on sign-in attempts in Postgres. A bucket is `<step>:<ip|email|email_ip|firm|member|link>:<64 hex>` (the
  * caller hashes the address, email, both, the firm or a person in it). Attempts that should count only when they fail are counted first (so
  * interleaved ones can never pass the limit) and given back with `refund` when they succeed. A store that cannot be reached throws: the attempt is refused by the caller, never let through.
  */

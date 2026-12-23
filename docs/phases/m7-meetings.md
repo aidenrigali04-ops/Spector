@@ -48,6 +48,8 @@ Recording, transcripts and AI summaries come later and plug into the same record
 
 **Done when:** a withdrawn consent shows as withdrawn with its time, and an invited person who didn't attend isn't counted as attended.
 
+**Built** (migration `20261224004870_meeting_people.sql`; browser test `e2e/local-meetings-people.spec.ts`): attendance starts unknown and records who marked it, how and when; consent is append-only, and a withdrawal needs consent that stands. Only the organizer changes the list; a member marks and consents for themself.
+
 ## Slice 3: Calendar and the matter
 
 - One session per real calendar occurrence (recurring series keep the occurrence key). A session can also exist without an event.
@@ -56,6 +58,13 @@ Recording, transcripts and AI summaries come later and plug into the same record
 
 **Done when:** opening one occurrence from three screens gives one record; an external guest and a busy-only colleague can't open it; and moving the event keeps the link.
 
+**Built** (migration `20261224005070_meeting_events.sql`; browser test `e2e/local-meetings-calendar.spec.ts`):
+- *One meeting per occurrence:* `meeting_sessions.event_id` and `occurrence`, unique together. A repeating event's meeting is keyed on its series and the occurrence's original start, which an exception keeps, so moving one time, or the whole event, keeps the link. A meeting still to come follows the event's new time; a held one keeps its own.
+- *`public.meeting_for_event(event, at)` finds or makes it,* race-safe (`on conflict do nothing`), for meetings, hearings, depositions and consultations. The event's organizer runs it. A time called off has none.
+- *Reading a meeting made from an event also takes reading the event* (`private.can_open_meeting_event`, in the session policy, `can_read_meeting` and `runs_meeting`), so a colleague who sees only "busy", or anyone walled off its matter, can't open it or its notes. Guests outside the firm have no membership, so they never reach it. A link is made only to an event the person can open, and never changes; an event emptied from the trash leaves its meeting unlinked.
+- *Three ways in:* "Meeting notes" on the Calendar event card; the matter's and client's timelines, which list a started meeting that wasn't canceled, under Meetings ("Open meeting notes"); and Meetings itself. From the meeting, "Open the event" opens its card on the calendar.
+- *Moving a filed meeting to another client or matter needs a fresh yes:* the server answers `confirmMove` until the person confirms in a dialog, and the database checks the new matter as before.
+
 ## Slice 4: Action items
 
 - Select note text and choose "Make a task". The person picks the owner and the due date. The task links back to the note. If a task with the same purpose already exists, offer to link it instead.
@@ -63,9 +72,64 @@ Recording, transcripts and AI summaries come later and plug into the same record
 
 **Done when:** a task made from a note appears on its owner's Calendar, and doing it twice doesn't create a duplicate.
 
+**Built** (migration `20261224005270_meeting_tasks.sql`; browser test `e2e/local-meetings-tasks.spec.ts`): selected words become a task with an owner, a due day (9:00 on the firm's clocks, as the task sheet's "Tomorrow" is) and whose it is: "Ours to do" or "Client's promise". The task keeps the meeting, the note and the words, and sits on the meeting's client and matter, so it's on its owner's calendar like any task. The database folds case and spacing into a fingerprint, so the same words of one meeting are one task (until it's deleted); trying again gives back that task. A task with the same title already open on the matter is offered to link instead, once. Only someone who can open the meeting, and read the note, makes or links one, and the link never changes; the task follows the meeting if the meeting moves, and goes nowhere else. The meeting lists its tasks under Action items, with a checkbox to mark one done.
+
 ## Slice 5: Acceptance
 
 Run the done-when lists as Playwright tests, as Dana, Sam and Priya, with axe clean, plus the phone layout.
+
+**Built** (`e2e/local-meetings-acceptance.spec.ts`, beside each slice's own spec: `local-meetings-people`, `local-meetings-calendar`, `local-meetings-tasks`):
+- Slice 1: Sam's private note saved and reopened is his one note, and neither Dana nor Priya sees it.
+- Slice 3: Priya, who sees the Ridgeway review only as Busy, gets "Page not found" from its meeting link. When Priya moves the event she organized, she and Dana both open the same meeting.
+- Phone layout: Sam and Priya get a 390-wide meeting page and task dialog with nothing running off the side.
+- Axe is clean on every page these walk, for Dana, Sam and Priya.
+
+The seven Meetings tests pass together (10/10 with sign-ins).
+
+## Redesign: Spector's take on Granola (R1 to R5)
+
+The owner turned down the slice 1–5 interface on 2026-12-22 and asked for Granola's way of working, for lawyers, in Spector's own look. The design is the canvas "Spector Meetings: Granola for lawyers" (claude.ai artifact AEveGjcwJrEA1e78i5gZAB): Home, during a call, after, Chat, the client portal, and every way in.
+
+The owner said yes to the parts that need no AI, transcription or Zoom. Those three wait for the owner (a speech-to-text provider, live AI spend, the Zoom integration). Until then no screen shows a control for them, and no control appears before it works. One PR per slice, each from a fresh `origin/main`. Migrations use code 70.
+
+| Slice | What you can do at the end |
+|---|---|
+| **R1. Home and the shell** | Open Meetings and see Coming up from your calendar, with Take notes. Below it, the meetings that have happened, by day. Use the Meetings sidebar's folders and search, start a Quick note, and ask Spector from the bar at the bottom |
+| R2. The notepad | Take notes on a meeting page built on the Docs editor: a big title, a row of chips, a private-note block, lines that become tasks, templates, and attendee roles |
+| R3. The right panel | File the meeting, open it in Docs as a memo to file, and schedule the follow-up. Post to the matter's channel and log time only once Messages and time entries exist |
+| R4. The client portal | Share a recap the lawyer picks, the client's to-dos and the next meeting to the portal. Never internal or private notes |
+| R5. Across products | A meeting chip in Chat opens the meeting in the preview. The meeting shows on the client record as well as the matter timeline. ⌘K finds meetings by title and notes |
+
+### R1: Home and the shell
+
+- **The Meetings sidebar:** search, Home, Shared with me, Ask Spector, then My notes, the matters as folders with their counts (the eight most recently met), and Not filed. Each folder is an address (`?in=shared|mine|unfiled`, `?matter=<id>`, a search is `?q=`), so Back and a shared link land on it. On a phone the folders sit in a row above the list.
+- **Coming up:** the person's own calendar for the next four weeks, read the way Calendar's Schedule reads it, repeating events included. It shows the meetings, hearings, depositions and consultations they organize or haven't declined, plus meetings they run or are in that have no event. It shows the first three days that have something. Take notes finds or makes the event's meeting (slice 3's `meeting_for_event`) and opens it. Once a meeting exists, the button says Open notes.
+- **Past meetings by day,** newest first: how each happened, its length, its first people and its matter (or Not filed). A lock marks a meeting whose readable notes are all private, and Needs review marks one whose time has passed with nobody having marked it completed. This replaces the Upcoming, Needs review and Completed tabs.
+- **Quick note** starts a meeting now, for half an hour, and opens it. Its menu starts a Phone call or an In person meeting, or plans one for later (the slice 1 form). Upload a recording appears only once transcription exists.
+- **The Ask bar** opens Chat with what was typed, ready to send. Ask Spector in the sidebar opens a new chat.
+- **How a meeting happened:** `meeting_sessions.medium` (video, phone or in person, unset by default). A meeting made from an event goes by the event's video link (named: Zoom, Google Meet, Teams, Webex) or its place.
+
+**Done when:** Take notes on a Coming up event opens one meeting, and opening it again from Home gives the same one. A Quick note phone call is listed under Today as a phone call and found under Not filed and by search. The Ask bar's question is in Chat's composer. Home passes axe at desktop and phone widths.
+
+**Built** (migration `20261224005570_meeting_medium.sql`; database test `packages/db/test/meeting-medium.test.ts`; browser test `e2e/local-meetings-home.spec.ts`; slice 3's `local-meetings-calendar` now finds the meeting on Home).
+
+### R2: The notepad
+
+- **The notes are the Docs editor** (`components/docs/notes-body.tsx`, agreed with M4, 2026-12-22). It's a pared-down set: paragraphs, headings 1–3, lists, checklists, bold, italic, underline, strike, links and highlight. There are no pages, footnotes, images, tables, suggestions or contents, and no document save, and it never imports `doc-body.tsx`. A note keeps the editor's document in `meeting_notes.doc` beside its plain text (`body`, which search, tasks and the timeline still read). A change to the document alone is a save and counts a revision. A note written before R2 opens as its text, one paragraph per line.
+- **The page:** a top bar (Back to Meetings, the matter, Open the event, Edit), a big title, and a chip row:
+  - when and how, with its length (the organizer's opens Edit)
+  - the matter (opens it), or "Not filed · File it" for the organizer
+  - the people and Consent n of m (both jump to People)
+  - Privileged
+  - the template
+- **Notes:** the notepad is shared with everyone who can open the meeting and marked privileged and confidential. A private block beneath it is the author's alone. Words selected in either become a task (slice 4's Make a task).
+- **The bottom pill:** My notes and Team notes (colleagues' shared notes, read only, shown when there are any), and Template. A template's headings go into the notepad: they fill an empty one, or are added at the end. The organizer's choice is kept on the meeting (`meeting_sessions.template`): Client intake, Settlement call, Deposition prep, Witness interview or Engagement call.
+- **Attendee roles:** Firm, Client, Opposing counsel or Other (`meeting_participants.role`). The organizer sets them in People, and everyone else sees a badge. A member reads as the firm's until someone says otherwise. Only the organizer can change a role: a member may mark their own attendance, never their own role.
+- **Waits:** the consent chip counts who agreed to transcription. Each state's recording rule (one-party or all-party) comes with recording, once transcription is approved, because Spector holds no state rule data yet.
+
+**Done when:** a template's headings and a line written under them are still there after a reload, and the template shows as a chip. A private note shows only to its author. A guest marked opposing counsel shows as opposing counsel to a colleague. A colleague's shared note is under Team notes.
+
+**Built** (migration `20261224005670_meeting_notepad.sql`; database test `packages/db/test/meeting-notepad.test.ts`; browser test `e2e/local-meetings-notepad.spec.ts`; slice 1's and slice 4's specs now write in the editor).
 
 ### Later
 

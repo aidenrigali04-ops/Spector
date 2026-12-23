@@ -49,6 +49,7 @@ function testUi(firm: DocStyles | null = null, admin = true) {
   return {
     openLink: vi.fn(),
     openPageSetup: vi.fn(),
+    download: vi.fn(),
     openFind: vi.fn(),
     openReplace: vi.fn(),
     openWordCount: vi.fn(),
@@ -85,6 +86,13 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     addComment: vi.fn(),
     openComments: vi.fn(),
     canComment: () => true,
+    mode: () => "editing",
+    setMode: () => undefined,
+    reviewSuggestions: () => undefined,
+    phone: () => false,
+    author: () => null,
+    openVersions: vi.fn(),
+    nameVersion: vi.fn(),
   } satisfies DocUi;
 }
 

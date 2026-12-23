@@ -61,6 +61,7 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
   return {
     openLink: vi.fn(),
     openPageSetup: vi.fn(),
+    download: vi.fn(),
     openFind: vi.fn(),
     openReplace: vi.fn(),
     openWordCount: vi.fn(),
@@ -99,6 +100,13 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     addComment: vi.fn(),
     openComments: vi.fn(),
     canComment: () => true,
+    mode: () => "editing",
+    setMode: () => undefined,
+    reviewSuggestions: () => undefined,
+    phone: () => false,
+    author: () => null,
+    openVersions: vi.fn(),
+    nameVersion: vi.fn(),
   } satisfies DocUi;
 }
 

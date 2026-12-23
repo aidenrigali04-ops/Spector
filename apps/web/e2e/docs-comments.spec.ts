@@ -145,6 +145,92 @@ test.describe("comments", () => {
     await expect(card(page)).toBeVisible();
   });
 
+  test("an @ lists colleagues; the one mentioned is told, and the notice opens the document at the thread", async ({
+    page,
+    browser,
+  }) => {
+    const id = await createTestDocument({
+      title: `${PREFIX} mention`,
+      matterNumber: CONTRACT.number,
+      content: doc(...PARAS),
+    });
+    await openDocument(page, id);
+    await selectText(page, "pay rent");
+    await page.keyboard.press(`${MOD}+Alt+KeyM`);
+    const box = margin(page).getByRole("textbox", { name: "Comment" });
+    await expect(box).toBeFocused();
+    await box.pressSequentially("Can @Pri");
+    const list = page.getByRole("listbox", { name: "Mention a colleague" });
+    await expect(list.getByRole("option", { name: "Priya Natarajan" })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(box).toHaveValue("Can @Priya Natarajan ");
+    await box.pressSequentially("check the amount?");
+    await expect(margin(page).getByRole("checkbox", { name: "Assign to Priya Natarajan" })).not.toBeChecked();
+    await page.keyboard.press(`${MOD}+Enter`);
+    const thread = card(page);
+    await expect(thread).toContainText("Can @Priya Natarajan check the amount?");
+    await expect(thread.getByText("@Priya Natarajan", { exact: true })).toHaveClass(/text-cta/);
+    await expectAccessible(page);
+
+    const priya = await browser.newContext({ storageState: AUTH_STATE.priya, viewport: { width: 1440, height: 900 } });
+    try {
+      const other = await priya.newPage();
+      await other.goto("/docs");
+      await other.getByRole("button", { name: /^Notifications/ }).click();
+      const notice = other
+        .getByRole("dialog", { name: "Notifications" })
+        .getByRole("link", { name: new RegExp(`Dana Okafor mentioned you in a comment on ${PREFIX} mention`) });
+      await expect(notice).toContainText("“Can @Priya Natarajan check the amount?”");
+      await notice.click();
+      await expect(other).toHaveURL(new RegExp(`/docs/${id}\\?comment=`));
+      await expect(card(other)).toHaveAttribute("data-active", "true");
+      await expect(body(other).locator("[data-comment=active]")).toHaveText("pay rent");
+    } finally {
+      await priya.close();
+    }
+  });
+
+  test("Assign to gives the thread to the one it mentions, as a task, and they mark it done", async ({
+    page,
+    browser,
+  }) => {
+    const id = await createTestDocument({
+      title: `${PREFIX} assign`,
+      matterNumber: CONTRACT.number,
+      content: doc(...PARAS),
+    });
+    await openDocument(page, id);
+    await selectText(page, "the roof");
+    await page.keyboard.press(`${MOD}+Alt+KeyM`);
+    const box = margin(page).getByRole("textbox", { name: "Comment" });
+    await box.fill("@Priya Natarajan please redline clause 4.");
+    await margin(page).getByRole("checkbox", { name: "Assign to Priya Natarajan" }).check();
+    await margin(page).getByRole("button", { name: "Assign", exact: true }).click();
+    await expect(card(page)).toContainText("Assigned to Priya Natarajan");
+
+    const priya = await browser.newContext({ storageState: AUTH_STATE.priya, viewport: { width: 1440, height: 900 } });
+    try {
+      const other = await priya.newPage();
+      await other.goto("/docs");
+      await other.getByRole("button", { name: /^Notifications/ }).click();
+      await expect(
+        other
+          .getByRole("dialog", { name: "Notifications" })
+          .getByRole("link", { name: /Dana Okafor assigned you a task: @Priya Natarajan please redline clause 4\./ }),
+      ).toBeVisible();
+      await openDocument(other, id);
+      const mine = card(other);
+      await expect(mine).toContainText("Assigned to you");
+      await mine.getByRole("button", { name: "Mark as done" }).click();
+      await expect(mine).toHaveCount(0);
+    } finally {
+      await priya.close();
+    }
+    await page.reload();
+    await expect(body(page)).toBeVisible();
+    await expect(card(page)).toHaveCount(0);
+  });
+
   test("with nothing selected it's the word at the cursor; Esc cancels and the text has the keyboard", async ({
     page,
   }) => {
@@ -205,7 +291,7 @@ test.describe("comments", () => {
     await expect(card(page)).toContainText("Which roof?");
   });
 
-  test("in a narrow window the comments are a panel: comment there, and its quote goes to the text", async ({
+  test("in a narrow window the comments are a panel: comment there, Esc closes the @ list only, and its quote goes to the text", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 820, height: 900 });
@@ -218,8 +304,17 @@ test.describe("comments", () => {
     await selectText(page, "repair");
     await page.keyboard.press(`${MOD}+Alt+KeyM`);
     const panel = page.getByRole("dialog", { name: "Comments" });
-    await expect(panel.getByRole("textbox", { name: "Comment" })).toBeFocused();
-    await panel.getByRole("textbox", { name: "Comment" }).fill("Repair or replace?");
+    const box = panel.getByRole("textbox", { name: "Comment" });
+    await expect(box).toBeFocused();
+    // Esc with the list of colleagues open closes the list, not the panel and what's typed.
+    await box.pressSequentially("@Pri");
+    const list = page.getByRole("listbox", { name: "Mention a colleague" });
+    await expect(list).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(list).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await expect(box).toHaveValue("@Pri");
+    await box.fill("Repair or replace?");
     await page.keyboard.press(`${MOD}+Enter`);
     await expect(panel.getByRole("article", { name: "Comment by Dana Okafor" })).toContainText("Repair or replace?");
     await expect(margin(page)).toHaveCount(0);

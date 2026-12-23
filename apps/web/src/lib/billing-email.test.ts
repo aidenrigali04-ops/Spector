@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { billingEmail, reminderStepText, type BillingEmailFacts } from "./billing-email";
+
+const facts = (over: Partial<BillingEmailFacts> = {}): BillingEmailFacts => ({
+  kind: "invoice",
+  firmName: "Marrow & Lisle LLP",
+  number: "ML-2026-0147",
+  matterName: "Ridgeway acquisition review",
+  totalCents: 170000,
+  amountDueCents: 170000,
+  dueOn: "2027-01-22",
+  to: [{ name: "Marcus Hale", email: "marcus.hale@example.com" }],
+  payUrl: "https://spector.example/pay/abc",
+  pdfAttached: true,
+  ...over,
+});
+
+describe("billing's emails", () => {
+  it("an invoice says who it is from, what is owed, when, and where to pay", () => {
+    const e = billingEmail(facts({ note: "Thank you for your patience." }));
+    expect(e.subject).toBe("Invoice ML-2026-0147 from Marrow & Lisle LLP: $1,700.00 due Jan 22, 2027");
+    expect(e.text).toBe(
+      [
+        "Hello Marcus Hale,",
+        "Thank you for your patience.",
+        "Marrow & Lisle LLP has sent you invoice ML-2026-0147 for Ridgeway acquisition review.",
+        "Invoice: ML-2026-0147\nAmount due: $1,700.00\nDue: Jan 22, 2027",
+        "View and pay online:\nhttps://spector.example/pay/abc",
+        "The invoice is attached as a PDF.",
+        "If you have a question about this invoice, reply to this email.",
+        "Marrow & Lisle LLP",
+      ].join("\n\n"),
+    );
+    expect(e.html).toContain("Marrow &amp; Lisle LLP");
+    expect(e.html).toContain('href="https://spector.example/pay/abc"');
+  });
+
+  it("reminders read differently before, on and after the due date, and a partly paid invoice shows both figures", () => {
+    expect(billingEmail(facts({ kind: "reminder", reminderOffset: -3 })).subject).toBe("Reminder: invoice ML-2026-0147 from Marrow & Lisle LLP is due Jan 22, 2027");
+    expect(billingEmail(facts({ kind: "reminder", reminderOffset: 0 })).subject).toBe("Reminder: invoice ML-2026-0147 from Marrow & Lisle LLP is due today");
+    const late = billingEmail(facts({ kind: "reminder", reminderOffset: 14, amountDueCents: 70000 }));
+    expect(late.subject).toBe("Past due: invoice ML-2026-0147 from Marrow & Lisle LLP was due Jan 22, 2027");
+    expect(late.text).toContain("due on Jan 22, 2027, is 14 days past due and has not been paid in full.");
+    expect(late.text).toContain("If you have already sent payment, thank you, and please disregard this message.");
+    expect(late.text).toContain("Amount due: $700.00\nInvoice total: $1,700.00");
+  });
+
+  it("a receipt thanks the client and shows what remains; a paid invoice carries no pay link", () => {
+    const e = billingEmail(facts({ kind: "receipt", amountCents: 170000, amountDueCents: 0, pdfAttached: false, paidOn: "2027-01-20", paidBy: "Card ending 4242" }));
+    expect(e.text).toContain("Payment received: $1,700.00\nReceived on: Jan 20, 2027\nPaid by: Card ending 4242\nInvoice: ML-2026-0147");
+    expect(e.subject).toBe("Receipt from Marrow & Lisle LLP: $1,700.00 received on invoice ML-2026-0147");
+    expect(e.text).toContain("Balance remaining: $0.00");
+    expect(e.text).not.toContain("pay online");
+    expect(e.html).not.toContain("href=");
+  });
+
+  it("what a person typed can't add a header or markup, and several recipients get a plain greeting", () => {
+    const e = billingEmail(facts({ firmName: "Firm\r\nBcc: someone@example.com", note: "<script>x</script>", to: [{ name: "A", email: "a@example.com" }, { name: "B", email: "b@example.com" }] }));
+    expect(e.subject).not.toMatch(/[\r\n]/);
+    expect(e.html).toContain("&lt;script&gt;x&lt;/script&gt;");
+    expect(e.text.startsWith("Hello,\n\n")).toBe(true);
+  });
+
+  it("names a schedule step in words", () => {
+    expect([-3, -1, 0, 7].map(reminderStepText)).toEqual(["3 days before the due date", "1 day before the due date", "on the due date", "7 days after the due date"]);
+  });
+});

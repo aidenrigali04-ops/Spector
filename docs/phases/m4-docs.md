@@ -627,22 +627,85 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
     - In a window with no room for the margin, the comments are that panel.
     - Others' comments arrive by a 15-second poll.
   - A document in the trash shows its comments for reading only.
-- **Task 21: @mentions and assignment (4b).**
-  - An @mention in a comment notifies the person.
-  - "Assign to" makes a task, on the document's matter or client, for the one assigned. M1's tasks trigger notifies them.
-  - A mention's notice needs a new kind in M1's `notifications`. It waits on the M1 owner's agreement.
-- **Task 22: Suggesting and Viewing (4c).**
-  - The mode menu: Editing, Suggesting and Viewing.
-  - In Suggesting, insertions and deletions become suggestion marks with their author.
-  - Each suggestion gets a card beside its text, and can be accepted or rejected one at a time or all at once.
-  - Viewing reads the document as it would be with every suggestion accepted, with no comments.
-- **Task 23: The phone layout (4d).** Read, comment, and accept or reject. Editing is limited to text.
+- **Task 21: @mentions and assignment (4b). Built (2026-12-22).**
+  - An @ in a comment, a reply or an edit lists the firm's members (M1's `MentionField`), and "@Priya Natarajan" in the text is a mention, read on the server against the members as M1's notes are (`mentionsIn`). The comment keeps whom it mentions (`document_comments.mentions`), and each name shows in the link color.
+  - Whoever is newly mentioned, other than the author, gets a notice of a new kind, `comment`, added to M1's `notifications` the way Calendar and Agreements added theirs (its own migration, `notifications.document_comment_id`). It reads "Dana Okafor mentioned you in a comment on Bellhaven demand" with the comment's first line, and opens the document with the thread active (`/docs/<id>?comment=<thread>`). It's only as readable as the comment, and honors the Mentions setting.
+  - A new comment that mentions someone offers "Assign to <first one mentioned>", as Google Docs does. It makes an M1 task for them on the document's matter (else its client), which M1's task trigger tells them about; they don't get the mention notice too. The card says "Assigned to …" ("Assigned to you", with Mark as done, for them). Resolving the thread completes the task, and reopening it opens the task again.
+- **Task 22: Suggesting and Viewing (4c). Built (2026-12-21).**
+  - The mode menu ends the menu bar's row (on the toolbar it took the room of the toolbar's own controls), and is in View > Mode: Editing (⌘⌥⇧Z), Suggesting (⌘⌥⇧X) and Viewing (⌘⌥⇧C), as in Google Docs.
+  - In Suggesting, typing, deleting, pasting and formatting become suggestion marks (`insertion`, `deletion`, `modification`) signed by their author. The engine is `@handlewithcare/prosemirror-suggest-changes` (MIT): our own plugin runs it under its key, without its decorations, which walk the whole document on every change.
+  - A change Spector makes itself (a whole-document swap, an image's id) is never a suggestion.
+  - Accept and Reject are our own, after the library's: they settle one suggestion by its id and author, so someone's edit beside another person's suggestion is a suggestion of its own, and a paragraph setting is settled on its own.
+  - Each suggestion has a card in the comment margin, in its author's color, saying what it does ("Replace: “roof” with “roof and gutters”"), with Accept and Reject for whoever is editing. The comment list shows suggestions with the threads, in order through the document.
+  - Tools > Review suggested edits counts them, steps through them and accepts or rejects them all.
+  - Viewing reads the document as it would be with every suggestion accepted, with no comments and nothing editable.
+  - `DOC_SCHEMA` is 5: an older build that opens a document with suggestions is told to reload, not shown it without them.
+- **Task 23: The phone layout (4d). Built (2026-12-22).** Read, comment, and accept or reject. Editing is limited to text.
+  - Below 640px wide (Tailwind's `sm`), the text runs the screen's width on white, with no desk, sheet, ruler, menus or toolbar. The title bar keeps the title, the save state as an icon, Mode, the comments, and a ⋮ More menu: Undo, Redo, Add comment, Review suggested edits, Find in document and Word count.
+  - A round Add comment button sits at the bottom right while the person can comment and isn't in Viewing. The comments are the panel, as in any window too narrow for the margin.
+  - Editing is the text alone: a paste keeps only its text, and formatting comes only from keys a phone's keyboard doesn't have.
+  - **A fix to Slice 4 found here:** a press on a comment or suggestion card's button no longer moves the keyboard focus, as in Safari. Focused, it made its card active at the press, and the cards moved under the finger (an open comment closing above), so Accept's click landed on the card instead.
+- **Task 25: Sharing (5b). Built.** Share in the title bar opens Google Docs' Share dialog: add people, a role for each (Viewer, Commenter, Editor, or Remove), and general access for everyone else.
+  - Sharing narrows what someone may do, never who can open the document: the matter's walls still decide that, and Add people offers only those who can open it. The owner always edits; someone with a share has its role; everyone else has the general access, Editor unless changed, so every document works as before.
+  - The database enforces it (`20261224005740_document_shares.sql`, P0001 `read_only`): triggers on documents (text, title, page setup, trash, general access), the lease and requests to edit (editors), and comments and reactions (commenters and editors). `document_move` checks too; merging clients still moves every document.
+  - A viewer or commenter opens it in Viewing, with "View only" or "Can comment" beside the title, and never takes the lease. Made a viewer while editing, an editor loses the lease at once; their next save is refused and the editor says so.
 
-**5. Versions and sharing.** Table `document_versions`: a snapshot kept for every editing session (grouped as Google Docs does), named versions, compare any two (a diff in `@spector/core/docs`, `diff.ts`), restore one as a new version. Share: the matter team by default; colleagues added as viewers, commenters or editors (table `document_shares`), enforced in the editor and in RLS for writes.
+**5. Versions and sharing.** Table `document_versions`: a snapshot kept for every editing session (grouped as Google Docs does), named versions, compare any two (a diff in `@spector/core/docs`, `diff.ts`), restore one as a new version. Share: the matter team by default; colleagues added as viewers, commenters or editors (table `document_shares`), enforced in the editor and in RLS for writes. It ships in two PRs.
+
+- **Task 24: Version history (5a). Built (2026-12-22).**
+  - Table `document_versions`, kept by a trigger on the document's text: one person's saves within 30 minutes of the version's last save are one version. Someone else's save, a longer pause, a name or a seal starts the next. A new document's first text is its first version, and existing documents got theirs from their text now. Readers are whoever can read the document, the trash included. Nobody writes the table directly.
+  - Naming (`document_version_name`, `document_version_name_current`) and sealing (`document_version_seal`) are functions that check the walls and the trash first.
+  - **A call where the blueprint is silent: a restore seals the newest version first.** That way a restore within someone's 30-minute stretch never joins it, and the text before the restore stays in the history.
+  - File > Version history has Name current version and See version history (⌘⌥⇧H, and the title bar's clock). The history covers the window: the version on its sheet, read only, and the versions down the right, grouped by day, newest first, with ↑ and ↓ to move through them.
+  - Each version has a ⋮ menu with Name this version (or Rename) and Remove name. Only show named versions keeps the named ones and the current version.
+  - Show changes compares the version with the one before it, or any other, word by word, in plain text (`diff.ts`).
+  - Restore this version asks first, then puts the text in place through the editor, so it saves as the restorer's edit, becomes the newest version, and Undo takes it back. Only the person editing, in Editing mode, may restore.
+- **Task 25: Sharing (5b).**
 
 **6. Templates and clauses.** The template gallery (Firm and Spector, by category). Merge fields (`{{client.name}}`, `{{matter.number}}`, `{{responsible_attorney.name}}`, today's date…) as inline nodes that fill from the client and matter when a document is made, and flag any they can't fill. Save as template with fields marked; a firm template is approved by an admin before others can use it. Table `clauses`: the clause library, searched and inserted with numbering intact.
 
-**7. Word, PDF and print.** .docx import with headings, numbering, tables, footnotes and headers (through the Python service's document parser, or `mammoth` if it keeps numbering), .docx export (`docx`), print with a print stylesheet that matches the page, and Download as PDF. Tracked changes in Word stay for Phase 4.
+**7. Word, PDF and print.** .docx import with headings, numbering, tables, footnotes and headers (through the Python service's document parser, or `mammoth` if it keeps numbering), .docx export (`docx`), print with a print stylesheet that matches the page, and Download as PDF. Tracked changes in Word stay for Phase 4. Started 2026-12-21; one PR.
+
+- **A call where the blueprint is silent: suggestions go out as if every one were rejected.** Word, PDF and print leave out text and nodes marked as insertions, write text marked as a deletion as plain text, and ignore suggested format changes (`asRejected` in `@spector/core/docs` `export.ts`). Only agreed text leaves Docs. A Word file's own tracked changes are read the same way. Suggestions as Word's tracked changes are Phase 4.
+- **A call where the blueprint is silent: Word files are read in TypeScript, not by the verify service or `mammoth`.** The verify service's parser (python-docx) keeps only the text. `mammoth` loses headers and footers and each list's scheme. The server reads the file's XML itself (`server/docs/word/read-docx.ts`, with `fflate` and a small XML reader that refuses document types).
+- **Task 30: Download as Word. Built (2026-12-21).**
+  - File > Download > Microsoft Word (.docx). `GET /api/docs/[id]/download?format=docx` reads the saved document as the signed-in member, so the walls apply. A document behind a wall reads as missing, and so does one gone from the trash. The answer is `private, no-store`. The file is named after the title, with the characters no computer allows taken out (`downloadName`), and an RFC 6266 header keeps a dash or an accent in the name.
+  - The editor saves first. If the latest changes can't save, the download waits and says why, so it never leaves them out.
+  - `server/docs/word/model.ts` turns the saved JSON into a model that both writers use. `write-docx.ts` writes it with `docx` 9.16.2 (pinned). The file has:
+    - Title, Subtitle and Heading 1 to 3 as Word's styles. Bold, italic, underline, strikethrough, super- and subscript, colors, highlights, sizes, fonts and links.
+    - Alignment, indents and line spacing. Page breaks. The paper, margins and orientation.
+    - Bulleted and numbered lists as Word's own lists, legal numbering included. Restarts and continued lists keep their numbers; a test checks Word's labels against the editor's.
+    - Checklists as Word's checkboxes. Tables with header rows, merged cells and column widths.
+    - Footnotes as Word's footnotes. Headers and footers with page numbers and page counts, and Different first page.
+    - The table of contents as Word's TOC field, its page numbers filled in.
+    - Images from the document's own images, read with the person's rights. One that can't be read becomes its alt text in brackets.
+    - Chips as their text. Marks the converter doesn't know are skipped.
+  - **A call where the blueprint is silent: the page's font (Source Serif 4) is Times New Roman in Word, and Instrument Sans is Arial.** Word doesn't have Docs' web fonts.
+- **Task 31: Download as PDF. Built (2026-12-21).**
+  - File > Download > PDF document (.pdf), through the same route (`format=pdf`). No browser runs on the server.
+  - `server/docs/pdf/write-pdf.ts` lays the Word model out with `docx/layout` (Word's own line breaking and pagination rules, so the PDF and the .docx break pages alike). It draws the pages with `pdf-lib` in the standard PDF fonts: Times, Helvetica and Courier.
+  - Each page has its header, footer and page numbers, and its footnotes at its foot under a rule. Numbered lists keep their labels. Tables have their borders, shaded header rows and merged cells. The table of contents has dot leaders, page numbers and links to its headings. Links stay links.
+  - A 30-page agreement makes a 34-page PDF in about 14 seconds on a loaded machine (the test's limit is 60). The route allows 60 seconds.
+- **Task 32: Open a Word file. Built (2026-12-21).**
+  - Upload on the Docs home, and Upload a Word file in File > Open. The person picks a .docx, then where to file it, and it opens as a new document named after the file.
+  - A .doc, another kind of file, an empty file or one over 20 MB is refused before anything is sent, with the reason (`wordUploadProblem`).
+  - **A call where the blueprint is silent: the browser takes the pictures out before sending.** A hosted function takes at most 4.5 MB per request, and Docs doesn't bring pictures in. The browser sends only the file's XML (`word-file.ts`), at most 4 MB.
+  - `POST /api/docs/import` makes the document, saves the text read from the file as its first revision, and sets its page setup, all in one transaction. The database decides where the person may file it, as it does for File > New.
+  - The reader keeps:
+    - Headings (by style, the styles they're based on, or outline level; Word's levels 4 to 9 become Heading 3), Title and Subtitle.
+    - Alignment, indents and line spacing.
+    - Bold (also through character styles such as Strong), italic, underline, strikethrough, colors, highlights, sizes, the fonts Docs has, links (web, mail and phone only) and super- and subscript.
+    - Lists, with each list's scheme read from Word's levels, restarts and continued lists. Numbered headings set the document's heading numbering.
+    - Checklists. Tables with header rows, merged cells down and across, and column widths.
+    - Footnotes, and endnotes as footnotes. Page breaks.
+    - Headers and footers with their page numbers, and Different first page. The paper, orientation and margins.
+    - A table of contents becomes Docs' own.
+  - Pictures, equations and comments are left out, and so are a file's tracked changes (read as if rejected). A notice after the upload says which.
+- **Task 33: Print. Built (2026-12-21).**
+  - File > Print, the toolbar's printer and ⌘P (Ctrl+P) anywhere on the page print the document. The page's ⌘P replaces the browser's.
+  - The print stylesheet (`doc-print.tsx`) prints the pages as drawn, on the document's paper with no browser margin: one sheet of paper per page. Each page keeps its header, footer, page number and footnotes, and the text stays where the layout put it. The menus, toolbar, ruler, outline, comment margin, comment and spelling highlights, and suggestions are left off, and the colors are always light.
+  - The page's gaps lose the 12px of desk between pages, so every page lines up with its sheet of paper. A test prints the document to PDF in the browser and checks it has one sheet per page.
+  - Pageless, or in a window too narrow for whole pages, the browser makes its own pages on the document's paper and margins, with the footnotes after the text.
 
 **8. AI in Docs.** New gateway features with structured outputs, versioned prompts, recordings for replay and an eval set each: Ask about the document (links to paragraphs; reads only this document unless asked to use the matter's files), Summarize (each point linked), Defined terms (findings only), List dates (each with Add to calendar once Calendar exists), Compare versions (each change linked), Translate (a new document). The selection menu (rewrite more protective, plainer, shorter or more formal; explain; tighten; expand; insert a clause; ask). Help me write on an empty line. Smart fill. Draft with AI: the dialog, an editable outline, sections arriving one at a time, each AI paragraph marked until edited or accepted, citations marked unchecked until Phase 2, any section redrafted, the draft discarded.
 

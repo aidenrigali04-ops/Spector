@@ -1,13 +1,19 @@
 "use client";
 
-import { FilePlus2, FileText, ListPlus, Pencil } from "lucide-react";
+import { Download, FilePlus2, FileText, ListPlus, MoreHorizontal, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   addReviewDocuments,
   addReviewQuestion,
+  decideReviewCell,
+  editReviewQuestion,
+  excludeReviewRow,
+  linkReviewSource,
   listAddableRecords,
+  listKeptAnswers,
+  listSourcePages,
   renameReviewTable,
   saveReviewCell,
 } from "@/app/(paper)/(app)/review-tables/actions";
@@ -18,10 +24,33 @@ import {
   answerProblem,
   formatAnswer,
   formatMoment,
+  REVIEW_STATUS_LABELS,
+  reviewStatus,
+  sourceHref,
   type AnswerType,
 } from "@/lib/review-tables";
-import type { AddableRecord, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable } from "@/server/review-tables/queries";
-import { Badge, Button, Callout, Checkbox, Dialog, EmptyState, Field, FOCUS_RING, fieldClass, Input, Select, Spinner, Textarea } from "../ui";
+import type { AddableRecord, EarlierAnswer, KeptAnswer, ReviewCell, ReviewDocument, ReviewQuestion, ReviewTable, SourcePage } from "@/server/review-tables/queries";
+import {
+  Badge,
+  Button,
+  Callout,
+  Checkbox,
+  Dialog,
+  EmptyState,
+  Field,
+  FOCUS_RING,
+  fieldClass,
+  IconButton,
+  Input,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  Select,
+  Spinner,
+  Textarea,
+} from "../ui";
 
 const cellKey = (rowId: string, columnId: string) => `${rowId}:${columnId}`;
 
@@ -42,6 +71,7 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
   const [editing, setEditing] = useState<string | null>(null);
   const loaded = useMemo(() => new Map(table.cells.map((c) => [cellKey(c.rowId, c.columnId), c])), [table.cells]);
   const cellAt = (k: string) => (saved.has(k) ? saved.get(k)! : (loaded.get(k) ?? null));
+  const earlier = useMemo(() => new Map(table.earlier.map((e) => [cellKey(e.rowId, e.columnId), e])), [table.earlier]);
   const answered = table.documents.length * table.questions.length === 0
     ? 0
     : table.documents.reduce((n, d) => n + table.questions.filter((q) => cellAt(cellKey(d.id, q.id))).length, 0);
@@ -57,6 +87,7 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
             table.questions.length === 1 ? "question" : "questions"
           } · ${answered} answered`}
         </p>
+        {table.documents.length > 0 && table.questions.length > 0 ? <ExportTable tableId={table.id} /> : null}
         {readOnly ? null : (
           <>
             <RenameTable table={table} />
@@ -94,58 +125,83 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
                 </th>
                 {table.questions.map((q) => (
                   <th key={q.id} scope="col" className="min-w-56 max-w-80 border-b border-line bg-paper px-3 py-2 text-left align-bottom font-medium">
-                    <span className="block text-sm text-ink">{q.question}</span>
-                    <span className="block text-xs font-normal text-muted">
-                      {ANSWER_TYPE_LABELS[q.answerType]}
-                      {q.choices ? `: ${q.choices.join(", ")}` : ""}
+                    <span className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm text-ink">{q.question}</span>
+                        <span className="block text-xs font-normal text-muted">
+                          {ANSWER_TYPE_LABELS[q.answerType]}
+                          {q.choices ? `: ${q.choices.join(", ")}` : ""}
+                          {q.version > 1 ? ` · Version ${q.version}` : ""}
+                        </span>
+                      </span>
+                      {readOnly && q.history.length === 0 ? null : <QuestionActions question={q} timeZone={timeZone} readOnly={readOnly} />}
                     </span>
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {table.documents.map((d) => (
-                <tr key={d.id}>
-                  <th scope="row" className="sticky left-0 z-[1] border-r border-b border-line bg-paper px-3 py-2 text-left align-top font-medium text-ink">
-                    <span className="flex items-start gap-2">
-                      <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-icon" />
-                      <span className="min-w-0">
-                        <span className="block break-words">{d.name}</span>
-                        {d.removed ? <Badge tone="neutral">Removed from the matter</Badge> : null}
+              {table.documents.map((d) => {
+                const rowReadOnly = readOnly || d.excluded !== null;
+                return (
+                  <tr key={d.id} className={d.excluded ? "bg-surface/60" : undefined}>
+                    <th scope="row" className="sticky left-0 z-[1] border-r border-b border-line bg-paper px-3 py-2 text-left align-top font-medium text-ink">
+                      <span className="flex items-start gap-2">
+                        <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-icon" />
+                        <span className="min-w-0 flex-1">
+                          <Link
+                            href={`/matters/${table.matterId}/records/${d.fileId}`}
+                            className={`block rounded-sm break-words hover:underline ${FOCUS_RING}`}
+                          >
+                            {d.name}
+                          </Link>
+                          {d.removed ? <Badge tone="neutral">Removed from the matter</Badge> : null}
+                          {d.excluded ? (
+                            <span className="mt-1 block text-xs font-normal text-muted">
+                              <Badge tone="warn">Excluded</Badge> {d.excluded.reason}{" "}
+                              <span className="block">{`${d.excluded.byName}, ${formatMoment(d.excluded.at, timeZone)}`}</span>
+                            </span>
+                          ) : null}
+                        </span>
+                        {readOnly ? null : <RowActions document={d} />}
                       </span>
-                    </span>
-                  </th>
-                  {table.questions.map((q) => {
-                    const k = cellKey(d.id, q.id);
-                    return (
-                      <td key={q.id} className="border-b border-line p-0 align-top">
-                        {editing === k ? (
-                          <CellEditor
-                            question={q}
-                            document={d}
-                            initial={cellAt(k)?.answer ?? ""}
-                            onDone={(cell) => {
-                              if (cell !== undefined) setSaved((m) => new Map(m).set(k, cell));
-                              setEditing(null);
-                              focusCell(k);
-                            }}
-                          />
-                        ) : (
-                          <CellView
-                            cellId={k}
-                            question={q}
-                            document={d}
-                            cell={cellAt(k)}
-                            timeZone={timeZone}
-                            readOnly={readOnly}
-                            onEdit={() => setEditing(k)}
-                          />
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                    </th>
+                    {table.questions.map((q) => {
+                      const k = cellKey(d.id, q.id);
+                      return (
+                        <td key={q.id} className="border-b border-line p-0 align-top">
+                          {editing === k ? (
+                            <CellEditor
+                              question={q}
+                              document={d}
+                              initial={cellAt(k)?.answer ?? ""}
+                              suggested={cellAt(k) ? null : carriedAnswer(q, earlier.get(k))}
+                              onDone={(cell) => {
+                                if (cell !== undefined) setSaved((m) => new Map(m).set(k, cell));
+                                setEditing(null);
+                                focusCell(k);
+                              }}
+                            />
+                          ) : (
+                            <CellView
+                              cellId={k}
+                              matterId={table.matterId}
+                              question={q}
+                              document={d}
+                              cell={cellAt(k)}
+                              earlier={earlier.get(k) ?? null}
+                              timeZone={timeZone}
+                              readOnly={rowReadOnly}
+                              onEdit={() => setEditing(k)}
+                              onChange={(cell) => setSaved((m) => new Map(m).set(k, cell))}
+                            />
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -156,20 +212,26 @@ export function ReviewTableGrid({ table, timeZone }: { table: ReviewTable; timeZ
 
 function CellView({
   cellId,
+  matterId,
   question,
   document,
   cell,
+  earlier,
   timeZone,
   readOnly,
   onEdit,
+  onChange,
 }: {
   cellId: string;
+  matterId: string;
   question: ReviewQuestion;
   document: ReviewDocument;
   cell: ReviewCell | null;
+  earlier: EarlierAnswer | null;
   timeZone: string;
   readOnly: boolean;
   onEdit: () => void;
+  onChange: (cell: ReviewCell) => void;
 }) {
   const shown = cell ? formatAnswer(question.answerType, cell.answer) : null;
   const by = cell ? `Answered by ${cell.answeredByName}, ${formatMoment(cell.answeredAt, timeZone)}` : null;
@@ -177,20 +239,307 @@ function CellView({
     <>
       {/* Where the cell is, for a screen reader; the name then reads on with what's shown. */}
       <span className="sr-only">{`${question.question}, ${document.name}: `}</span>
-      <span className={cn("block whitespace-pre-wrap break-words", !shown && "text-muted")}>{shown ?? (readOnly ? "No answer" : "Add answer")}</span>
+      <span className={cn("block whitespace-pre-wrap break-words", !shown && "text-muted")}>
+        {shown ?? (readOnly ? "No answer" : "Add answer")}
+      </span>
       {by ? <span className="mt-0.5 block text-xs text-muted">{by}</span> : null}
+      {/* The answer given under the question's earlier wording: shown, never counted as an answer to this one. */}
+      {!cell && earlier ? (
+        <span className="mt-0.5 block text-xs break-words text-muted">
+          {`Version ${earlier.version} answer: ${formatAnswer(earlier.answerType, earlier.answer)} (${earlier.answeredByName})`}
+        </span>
+      ) : null}
     </>
   );
-  if (readOnly) return <div className="px-3 py-2">{content}</div>;
+  const source = cell?.source ?? null;
+  const review = cell?.review ?? null;
+  const status = cell ? reviewStatus(cell) : null;
   return (
-    <button
-      type="button"
-      data-cell={cellId}
-      onClick={onEdit}
-      className={`block min-h-14 w-full px-3 py-2 text-left hover:bg-surface/70 ${FOCUS_RING} focus-visible:relative`}
-    >
-      {content}
-    </button>
+    <div className="flex min-h-14 flex-col">
+      {readOnly ? (
+        <div className="px-3 py-2">{content}</div>
+      ) : (
+        <button
+          type="button"
+          data-cell={cellId}
+          onClick={onEdit}
+          className={`block w-full flex-1 px-3 py-2 text-left hover:bg-surface/70 ${FOCUS_RING} focus-visible:relative`}
+        >
+          {content}
+        </button>
+      )}
+      {cell ? (
+        <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 text-xs">
+          {source ? (
+            <Link
+              // The reading is named while the passage still reads as linked, so the viewer marks it on a corrected page too;
+              // a changed source names none past the first, and the viewer says the text changed, marking nothing wrong.
+              href={sourceHref(matterId, document.fileId, source)}
+              title={`“${source.quote}” · linked by ${source.linkedByName}, ${formatMoment(source.linkedAt, timeZone)}`}
+              className={`rounded-sm text-cta-ink underline underline-offset-2 ${FOCUS_RING}`}
+            >
+              Source p. {source.pageNo}
+            </Link>
+          ) : null}
+          {source?.stale ? <Badge tone="warn">Source changed</Badge> : null}
+          {review ? (
+            <span title={`${review.byName}, ${formatMoment(review.at, timeZone)}${review.reason ? ` · ${review.reason}` : ""}`}>
+              {/* A review of a passage that no longer reads so is "Review again": never a green "Reviewed" beside it. */}
+              <Badge tone={status === "reviewed" ? "ok" : "warn"}>{status ? REVIEW_STATUS_LABELS[status] : null}</Badge>
+            </span>
+          ) : null}
+          {readOnly ? null : <CellActions question={question} document={document} cell={cell} onChange={onChange} />}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A cell's menu: link or unlink its source, and record a review decision. */
+function CellActions({
+  question,
+  document,
+  cell,
+  onChange,
+}: {
+  question: ReviewQuestion;
+  document: ReviewDocument;
+  cell: ReviewCell;
+  onChange: (cell: ReviewCell) => void;
+}) {
+  const [picking, setPicking] = useState(false);
+  // The record's pages, loaded when the picker opens: null while loading, or why they couldn't be.
+  const [pages, setPages] = useState<SourcePage[] | string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [, start] = useTransition();
+  const openPicker = () => {
+    setPicking(true);
+    setPages(null);
+    start(async () => {
+      const r = await listSourcePages(cell.rowId);
+      setPages(r.ok ? r.pages : r.message);
+    });
+  };
+  const where = `${question.question}, ${document.name}`;
+  const act = (run: () => Promise<{ ok: true; cell: ReviewCell } | { ok: false; message: string }>) =>
+    start(async () => {
+      setError(null);
+      const r = await run();
+      if (!r.ok) return setError(r.message);
+      onChange(r.cell);
+    });
+  return (
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <IconButton label={`Actions for ${where}`} size="sm" className="ml-auto">
+            <MoreHorizontal />
+          </IconButton>
+        </MenuTrigger>
+        <MenuContent align="end">
+          <MenuItem onSelect={openPicker}>{cell.source ? "Change source…" : "Link a source…"}</MenuItem>
+          {cell.source ? <MenuItem onSelect={() => act(() => linkReviewSource(cell.rowId, cell.columnId, null))}>Unlink source</MenuItem> : null}
+          <MenuSeparator />
+          <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "reviewed", cell.seen))}>Mark reviewed</MenuItem>
+          <MenuItem onSelect={() => act(() => decideReviewCell(cell.rowId, cell.columnId, "needs_review", cell.seen))}>Mark needs review</MenuItem>
+        </MenuContent>
+      </Menu>
+      {error ? (
+        <span role="alert" className="basis-full text-danger">
+          {error}
+        </span>
+      ) : null}
+      {picking ? (
+        <SourcePicker
+          where={where}
+          cell={cell}
+          loaded={pages}
+          onClose={() => setPicking(false)}
+          onLinked={(c) => {
+            setPicking(false);
+            onChange(c);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Links a passage: choose a page of the row's record, select the passage in its text (mouse, or Shift and the arrow
+ * keys), and link it. The span is counted as the Records viewer counts it, so the link opens on the passage.
+ */
+function SourcePicker({
+  where,
+  cell,
+  loaded,
+  onClose,
+  onLinked,
+}: {
+  where: string;
+  cell: ReviewCell;
+  loaded: SourcePage[] | string | null;
+  onClose: () => void;
+  onLinked: (cell: ReviewCell) => void;
+}) {
+  const pages = Array.isArray(loaded) ? loaded : null;
+  // The page chosen; until one is, the source's own page, else the first.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [span, setSpan] = useState<{ start: number; end: number } | null>(null);
+  const [failure, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const error = failure ?? (typeof loaded === "string" ? loaded : null);
+  const pageId = chosen ?? (pages?.find((p) => p.pageNo === cell.source?.pageNo) ?? pages?.[0])?.id ?? "";
+  const page = pages?.find((p) => p.id === pageId) ?? null;
+  const selected = page && span ? page.text.slice(span.start, span.end) : "";
+  const pick = (el: HTMLTextAreaElement) => {
+    const { selectionStart: a, selectionEnd: b } = el;
+    setSpan(b > a ? { start: a, end: b } : null);
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()} title="Link a source" description={where} width={640}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!page || !span) return setError("Select the passage on the page.");
+          start(async () => {
+            const r = await linkReviewSource(cell.rowId, cell.columnId, { pageId: page.id, ...span, quote: selected });
+            if (!r.ok) return setError(r.message);
+            onLinked(r.cell);
+          });
+        }}
+      >
+        {pages === null && !error ? (
+          <p className="flex items-center gap-2 text-sm text-muted" role="status">
+            <Spinner /> Loading the record&apos;s pages
+          </p>
+        ) : pages && pages.length === 0 ? (
+          <p className="text-sm text-ink-2">This record has no pages with text yet. Its pages are read after it is added.</p>
+        ) : pages ? (
+          <>
+            <Field label="Page">
+              {({ id, describedBy }) => (
+                <Select
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={pageId}
+                  onValueChange={(v) => {
+                    setChosen(v);
+                    setSpan(null);
+                  }}
+                  options={pages.map((p) => ({ value: p.id, label: `Page ${p.pageNo}` }))}
+                />
+              )}
+            </Field>
+            <Field label="Passage" hint="Select the words that support the answer.">
+              {({ id, describedBy }) => (
+                <Textarea
+                  id={id}
+                  aria-describedby={describedBy}
+                  readOnly
+                  rows={10}
+                  value={page?.text ?? ""}
+                  onSelect={(e) => pick(e.currentTarget)}
+                  onKeyUp={(e) => pick(e.currentTarget)}
+                  onMouseUp={(e) => pick(e.currentTarget)}
+                />
+              )}
+            </Field>
+            <p className="text-sm text-ink-2" aria-live="polite">
+              {selected ? `Selected: “${selected.length > 200 ? `${selected.slice(0, 200)}…` : selected}”` : "Nothing selected yet."}
+            </p>
+          </>
+        ) : null}
+        {error ? <Callout tone="danger">{error}</Callout> : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={pending || !span}>
+            Link passage
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** A document's menu: leave it out of the table with a reason, or bring it back. */
+function RowActions({ document }: { document: ReviewDocument }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const restore = () =>
+    start(async () => {
+      const r = await excludeReviewRow(document.id, null);
+      if (r.ok) router.refresh();
+      else setError(r.message);
+    });
+  return (
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <IconButton label={`Actions for ${document.name}`} size="sm">
+            <MoreHorizontal />
+          </IconButton>
+        </MenuTrigger>
+        <MenuContent align="end">
+          {document.excluded ? (
+            <MenuItem onSelect={restore}>Bring back into review</MenuItem>
+          ) : (
+            <MenuItem onSelect={() => setOpen(true)}>Exclude from review…</MenuItem>
+          )}
+        </MenuContent>
+      </Menu>
+      {error && !open ? (
+        <span role="alert" className="text-xs font-normal text-danger">
+          {error}
+        </span>
+      ) : null}
+      <Dialog
+        open={open}
+        onOpenChange={(o) => {
+          setOpen(o);
+          if (!o) {
+            setReason("");
+            setError(null);
+          }
+        }}
+        title="Exclude from review"
+        description={`${document.name} stays in the table, marked excluded with your reason. You can bring it back.`}
+      >
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            start(async () => {
+              const r = await excludeReviewRow(document.id, reason);
+              if (!r.ok) return setError(r.message);
+              setOpen(false);
+              setReason("");
+              router.refresh();
+            });
+          }}
+        >
+          <Field label="Reason" error={error}>
+            {({ id, describedBy, invalid }) => (
+              <Textarea id={id} aria-describedby={describedBy} invalid={invalid} rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
+            )}
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={pending || !reason.trim()}>
+              Exclude
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </>
   );
 }
 
@@ -199,14 +548,19 @@ function CellEditor({
   question,
   document,
   initial,
+  suggested,
   onDone,
 }: {
   question: ReviewQuestion;
   document: ReviewDocument;
   initial: string;
+  /** The earlier version's answer, when it still fits the question: the editor starts with it, and nothing is saved until the person confirms. */
+  suggested: string | null;
   onDone: (cell?: ReviewCell | null) => void;
 }) {
-  const [value, setValue] = useState(initial);
+  // A list has no way to confirm the option it opened on, so only a typed answer starts with the earlier one.
+  const listed = question.answerType === "yes_no" || question.answerType === "choice";
+  const [value, setValue] = useState(listed ? initial : (suggested ?? initial));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   // Enter and then leaving the cell would send the same answer twice; a refusal keeps the editor open.
@@ -214,8 +568,11 @@ function CellEditor({
   const label = `${question.question}, ${document.name}`;
   const errorId = `${question.id}-${document.id}-error`;
 
-  const save = (next: string) => {
+  // `chosen` is Enter or a pick from a list. Leaving the cell saves what was typed, but never an earlier version's
+  // answer the person didn't touch: that one is theirs only once they confirm it.
+  const save = (next: string, chosen = false) => {
     if (sending.current) return;
+    if (!chosen && suggested !== null && next === suggested) return onDone();
     if (next.trim() === initial.trim()) return onDone();
     const problem = answerProblem(question.answerType, next, question.choices);
     if (problem) return setError(problem);
@@ -233,7 +590,7 @@ function CellEditor({
       onDone();
     } else if (e.key === "Enter" && !(multiline && e.shiftKey)) {
       e.preventDefault();
-      save(value);
+      save(value, true);
     }
   };
   const common = {
@@ -254,7 +611,7 @@ function CellEditor({
         value={value}
         onChange={(e) => {
           setValue(e.target.value);
-          save(e.target.value);
+          save(e.target.value, true);
         }}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -360,6 +717,218 @@ function RenameTable({ table }: { table: ReviewTable }) {
   );
 }
 
+/** An earlier version's answer to start the editor with, when it still fits the question as asked now. */
+function carriedAnswer(question: ReviewQuestion, earlier: EarlierAnswer | undefined): string | null {
+  if (!earlier || earlier.answerType !== question.answerType) return null;
+  return answerProblem(question.answerType, earlier.answer, question.choices) === null ? earlier.answer : null;
+}
+
+/** The table as a file: CSV or Excel, with each answer's review state and source. */
+function ExportTable({ tableId }: { tableId: string }) {
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button size="sm">
+          <Download aria-hidden />
+          Export
+        </Button>
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuItem asChild>
+          <a href={`/api/review-tables/${tableId}/export?format=xlsx`} download>
+            Excel (.xlsx)
+          </a>
+        </MenuItem>
+        <MenuItem asChild>
+          <a href={`/api/review-tables/${tableId}/export?format=csv`} download>
+            CSV (.csv)
+          </a>
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/** A question's menu: change it by a new version, and read its earlier versions. */
+function QuestionActions({ question, timeZone, readOnly }: { question: ReviewQuestion; timeZone: string; readOnly: boolean }) {
+  const [open, setOpen] = useState<"edit" | "history" | null>(null);
+  return (
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <IconButton label={`Actions for the question: ${question.question}`} size="sm">
+            <MoreHorizontal />
+          </IconButton>
+        </MenuTrigger>
+        <MenuContent align="end">
+          {readOnly ? null : <MenuItem onSelect={() => setOpen("edit")}>Edit question…</MenuItem>}
+          {question.history.length > 0 ? <MenuItem onSelect={() => setOpen("history")}>Earlier versions…</MenuItem> : null}
+        </MenuContent>
+      </Menu>
+      {open === "edit" ? <EditQuestion question={question} onClose={() => setOpen(null)} /> : null}
+      {open === "history" ? <QuestionHistory question={question} timeZone={timeZone} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}
+
+/** A question's versions, newest first, each earlier one with the answers kept under it. */
+function QuestionHistory({ question, timeZone, onClose }: { question: ReviewQuestion; timeZone: string; onClose: () => void }) {
+  // The kept answers are read when the history opens: a table doesn't carry them on every load.
+  const [kept, setKept] = useState<KeptAnswer[] | string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void listKeptAnswers(question.id).then((r) => live && setKept(r.ok ? r.kept : r.message));
+    return () => {
+      live = false;
+    };
+  }, [question.id]);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Earlier versions"
+      description="Each earlier wording is kept as it was, with the answers given under it."
+      width={560}
+    >
+      <ol className="flex flex-col gap-3 text-sm">
+        {[{ ...question, answers: null }, ...question.history].map((v) => {
+          const answers = Array.isArray(kept) ? kept.filter((k) => k.versionId === v.id) : [];
+          return (
+            <li key={v.id} className="rounded-md border border-line px-3 py-2">
+              <span className="block text-xs text-muted">
+                {`Version ${v.version}${v.id === question.id ? " (asked now)" : ""} · ${v.writtenByName}, ${formatMoment(v.writtenAt, timeZone)}`}
+              </span>
+              <span className="block text-ink">{v.question}</span>
+              <span className="block text-xs text-muted">
+                {ANSWER_TYPE_LABELS[v.answerType]}
+                {v.choices ? `: ${v.choices.join(", ")}` : ""}
+                {v.answers === null ? "" : ` · ${v.answers} ${v.answers === 1 ? "answer" : "answers"} kept`}
+              </span>
+              {answers.length > 0 ? (
+                <ul className="mt-2 flex flex-col gap-1.5 border-t border-line pt-2">
+                  {answers.map((k) => {
+                    const status = reviewStatus({ review: k.review, source: null });
+                    return (
+                      <li key={k.rowId}>
+                        <span className="block text-xs text-muted">{k.document}</span>
+                        <span className="block whitespace-pre-wrap break-words text-ink">{formatAnswer(v.answerType, k.answer)}</span>
+                        <span className="block text-xs text-muted">
+                          {`Answered by ${k.answeredByName}, ${formatMoment(k.answeredAt, timeZone)} · ${status ? REVIEW_STATUS_LABELS[status] : "Not reviewed"}`}
+                          {k.sourcePageNo ? ` · Source p. ${k.sourcePageNo}` : ""}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      {kept === null ? (
+        <p role="status" className="mt-3 flex items-center gap-2 text-sm text-muted">
+          <Spinner /> Loading the earlier answers
+        </p>
+      ) : typeof kept === "string" ? (
+        <Callout tone="danger">{kept}</Callout>
+      ) : null}
+    </Dialog>
+  );
+}
+
+function EditQuestion({ question: current, onClose }: { question: ReviewQuestion; onClose: () => void }) {
+  const router = useRouter();
+  const [question, setQuestion] = useState(current.question);
+  const [answerType, setAnswerType] = useState<AnswerType>(current.answerType);
+  const [choices, setChoices] = useState((current.choices ?? []).join("\n"));
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const list = answerType === "choice" ? choices.split("\n").map((c) => c.trim()).filter(Boolean) : null;
+  const same =
+    question.trim() === current.question && answerType === current.answerType && (list ?? []).join("\n") === (current.choices ?? []).join("\n");
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Edit question"
+      description="This starts a new version of the question."
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          start(async () => {
+            const r = await editReviewQuestion(current.id, { question, answerType, choices: list });
+            if (!r.ok) return setError(r.message);
+            onClose();
+            router.refresh();
+          });
+        }}
+      >
+        <Callout tone="info">
+          Answers given so far were to the question as it reads now. They are kept under its earlier version, with their sources and reviews, and each
+          document shows its earlier answer until it is answered again.
+        </Callout>
+        <QuestionFields question={question} answerType={answerType} choices={choices} onQuestion={setQuestion} onAnswerType={setAnswerType} onChoices={setChoices} />
+        {error ? <Callout tone="danger">{error}</Callout> : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={pending || same || !question.trim() || (answerType === "choice" && !choices.trim())}>
+            Save new version
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** The fields of a question: its words, its answer type, and its choices when it has them. */
+function QuestionFields({
+  question,
+  answerType,
+  choices,
+  onQuestion,
+  onAnswerType,
+  onChoices,
+}: {
+  question: string;
+  answerType: AnswerType;
+  choices: string;
+  onQuestion: (v: string) => void;
+  onAnswerType: (v: AnswerType) => void;
+  onChoices: (v: string) => void;
+}) {
+  return (
+    <>
+      <Field label="Question">
+        {({ id, describedBy }) => (
+          <Textarea id={id} aria-describedby={describedBy} value={question} maxLength={1000} rows={2} onChange={(e) => onQuestion(e.target.value)} />
+        )}
+      </Field>
+      <Field label="Answer type">
+        {({ id, describedBy }) => (
+          <Select
+            id={id}
+            aria-describedby={describedBy}
+            value={answerType}
+            onValueChange={(v) => onAnswerType(v as AnswerType)}
+            options={ANSWER_TYPES.map((t) => ({ value: t, label: ANSWER_TYPE_LABELS[t] }))}
+          />
+        )}
+      </Field>
+      {answerType === "choice" ? (
+        <Field label="Choices" hint="One per line, up to 50.">
+          {({ id, describedBy }) => (
+            <Textarea id={id} aria-describedby={describedBy} value={choices} rows={4} onChange={(e) => onChoices(e.target.value)} />
+          )}
+        </Field>
+      ) : null}
+    </>
+  );
+}
+
 function AddQuestion({ tableId }: { tableId: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -404,29 +973,7 @@ function AddQuestion({ tableId }: { tableId: string }) {
           });
         }}
       >
-        <Field label="Question">
-          {({ id, describedBy }) => (
-            <Textarea id={id} aria-describedby={describedBy} value={question} maxLength={1000} rows={2} onChange={(e) => setQuestion(e.target.value)} />
-          )}
-        </Field>
-        <Field label="Answer type">
-          {({ id, describedBy }) => (
-            <Select
-              id={id}
-              aria-describedby={describedBy}
-              value={answerType}
-              onValueChange={(v) => setAnswerType(v as AnswerType)}
-              options={ANSWER_TYPES.map((t) => ({ value: t, label: ANSWER_TYPE_LABELS[t] }))}
-            />
-          )}
-        </Field>
-        {answerType === "choice" ? (
-          <Field label="Choices" hint="One per line, up to 50.">
-            {({ id, describedBy }) => (
-              <Textarea id={id} aria-describedby={describedBy} value={choices} rows={4} onChange={(e) => setChoices(e.target.value)} />
-            )}
-          </Field>
-        ) : null}
+        <QuestionFields question={question} answerType={answerType} choices={choices} onQuestion={setQuestion} onAnswerType={setAnswerType} onChoices={setChoices} />
         {error ? <Callout tone="danger">{error}</Callout> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
@@ -489,7 +1036,9 @@ function AddDocuments({ table }: { table: ReviewTable }) {
         onSubmit={(e) => {
           e.preventDefault();
           start(async () => {
-            const order = (records ?? []).filter((r) => chosen.has(r.id)).map((r) => r.id);
+            // Rows go in the order the records were ticked; Select all ticks them in the list's order.
+            const listed = new Set((records ?? []).map((r) => r.id));
+            const order = [...chosen].filter((id) => listed.has(id));
             const r = await addReviewDocuments(table.id, order);
             if (!r.ok) return setError(r.message);
             setOpen(false);

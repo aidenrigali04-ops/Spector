@@ -109,6 +109,18 @@ const TABLE = [
   { id: "delete", label: "Delete", keys: null, group: "Common actions" },
   { id: "paint_format", label: "Paint format", keys: null, group: "Common actions" },
   { id: "page_setup", label: "Page setup", keys: null, group: "Common actions" },
+  // File > Download (Slice 7), from the document's last save.
+  { id: "download", label: "Download", keys: null, group: "Common actions" },
+  { id: "download.docx", label: "Microsoft Word (.docx)", keys: null, group: "Common actions" },
+  { id: "download.pdf", label: "PDF document (.pdf)", keys: null, group: "Common actions" },
+  // File > Version history (Slice 5).
+  { id: "name_version", label: "Name current version", keys: null, group: "Common actions" },
+  {
+    id: "version_history",
+    label: "See version history",
+    keys: k("⌘⌥⇧H", "Ctrl+Alt+Shift+H"),
+    group: "Common actions",
+  },
   { id: "table", label: "Table", keys: null, group: "Common actions" },
   { id: "horizontal_line", label: "Horizontal line", keys: null, group: "Common actions" },
   { id: "footnote", label: "Footnote", keys: k("⌘⌥F", "Ctrl+Alt+F"), group: "Common actions" },
@@ -126,6 +138,12 @@ const TABLE = [
     keys: k("⌘⌥⇧A", "Ctrl+Alt+Shift+A"),
     group: "Common actions",
   },
+  // Suggesting (Slice 4c): View > Mode, and Tools > Review suggested edits.
+  { id: "mode", label: "Mode", keys: null, group: "View" },
+  { id: "mode.editing", label: "Editing", keys: k("⌘⌥⇧Z", "Ctrl+Alt+Shift+Z"), group: "View" },
+  { id: "mode.suggesting", label: "Suggesting", keys: k("⌘⌥⇧X", "Ctrl+Alt+Shift+X"), group: "View" },
+  { id: "mode.viewing", label: "Viewing", keys: k("⌘⌥⇧C", "Ctrl+Alt+Shift+C"), group: "View" },
+  { id: "review_suggestions", label: "Review suggested edits", keys: null, group: "Common actions" },
   // Insert > Headers & footers, and Insert > Page numbers: Google Docs' four placements and Page count.
   { id: "headers_footers", label: "Headers & footers", keys: null, group: "Common actions" },
   { id: "header", label: "Header", keys: null, group: "Common actions" },

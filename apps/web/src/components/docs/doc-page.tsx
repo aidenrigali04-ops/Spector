@@ -58,10 +58,11 @@ export function DocCanvas({
       data-doc-desk=""
       className={clsx(
         "scroll-quiet @container/doc min-h-0 min-w-0 flex-1 overflow-auto [overflow-anchor:none]",
-        pageless ? "bg-paper" : "bg-desk",
+        pageless ? "bg-paper" : "bg-desk max-sm:bg-paper",
       )}
     >
-      <div className="flex min-h-full justify-center-safe px-3 py-3 @min-[880px]/doc:px-8 @min-[880px]/doc:py-5">
+      {/* On a phone the text runs the screen's width, with no sheet around it. */}
+      <div className="flex min-h-full justify-center-safe px-3 py-3 max-sm:p-0 @min-[880px]/doc:px-8 @min-[880px]/doc:py-5">
         {children}
       </div>
     </div>
@@ -157,7 +158,7 @@ export function DocSheet({
         pageless
           ? "@min-[880px]/doc:max-w-none @min-[880px]/doc:px-12 @min-[880px]/doc:py-10 @min-[880px]/doc:[&>[data-doc-text]]:mx-auto @min-[880px]/doc:[&>[data-doc-text]]:max-w-[var(--pageless-w)]"
           : clsx(
-              "shadow-raise ring-1 ring-line",
+              "shadow-raise ring-1 ring-line max-sm:shadow-none max-sm:ring-0 max-sm:px-5 max-sm:py-5",
               // Wide enough for whole pages: each page is its own sheet, behind the text.
               "@min-[880px]/doc:bg-transparent @min-[880px]/doc:shadow-none @min-[880px]/doc:ring-0",
               "@min-[880px]/doc:min-h-[var(--page-h)] @min-[880px]/doc:w-[var(--page-w)] @min-[880px]/doc:max-w-none",
@@ -262,7 +263,8 @@ const Sheet = memo(function Sheet({
       aria-hidden
       data-page=""
       className={SHEET}
-      style={{ top, height, ...pageNumberStyle(index) }}
+      // Printed, the pages follow each other with no desk between them (doc-print.tsx).
+      style={{ top, height, ...pageNumberStyle(index), ["--print-top" as string]: `${index * height}px` }}
     >
       {header ? (
         <div
@@ -367,10 +369,12 @@ export function DocBodySkeleton() {
 }
 
 /** The title bar's height and place, shared with the real one so nothing moves when it loads. */
-export const TITLE_BAR = "flex h-14 shrink-0 items-center gap-2 bg-paper pr-3 pl-2 md:pr-4";
+// On a phone the menus and the toolbar give way (phone-menu.tsx), and the title bar takes their line under it.
+export const TITLE_BAR =
+  "flex h-14 shrink-0 items-center gap-2 bg-paper pr-3 pl-2 md:pr-4 max-sm:gap-1 max-sm:border-b max-sm:border-line max-sm:pr-1";
 
 /** The menus' band under the title bar, the menus lined up with the title, as in Google Docs. */
-export const MENUBAR = "-mt-2.5 flex h-8 shrink-0 items-center bg-paper pr-3 pl-[54px] md:pr-4";
+export const MENUBAR = "-mt-2.5 flex h-8 shrink-0 items-center bg-paper pr-3 pl-[54px] md:pr-4 max-sm:hidden";
 
 /** The menus' place while the page loads: their names, not working yet. */
 export function MenubarSkeleton() {
@@ -388,7 +392,7 @@ export function MenubarSkeleton() {
 }
 
 /** The toolbar's band under the title bar, and the rounded bar in it, as in Google Docs. */
-export const TOOLBAR_STRIP = "shrink-0 border-b border-line bg-paper px-2 pb-2 md:px-3";
+export const TOOLBAR_STRIP = "shrink-0 border-b border-line bg-paper px-2 pb-2 md:px-3 max-sm:hidden";
 export const TOOLBAR_PILL = "flex h-10 min-w-0 items-center rounded-lg bg-surface px-1.5";
 
 /** The toolbar's place while it loads. */

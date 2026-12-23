@@ -1,113 +1,320 @@
 "use client";
 
-import { meetingFields, meetingView, type MeetingState } from "@spector/core/meetings";
-import { eventWhen, exactTime } from "@spector/core";
-import { ArrowLeft, Pencil } from "lucide-react";
+import {
+  consentCount,
+  isMeetingTemplate,
+  lengthLabel,
+  MEETING_TEMPLATE,
+  MEETING_TEMPLATES,
+  meetingFields,
+  meetingView,
+  templateBlocks,
+  type MeetingState,
+  type MeetingTemplate,
+} from "@spector/core/meetings";
+import { exactTime, timeRange, zonedParts } from "@spector/core";
+import type { Editor, JSONContent } from "@tiptap/react";
+import { ArrowLeft, CalendarDays, ChevronDown, LayoutTemplate, Pencil } from "lucide-react";
 import Link from "next/link";
-import { useState, useTransition } from "react";
-import { setMeetingState, updateMeeting } from "@/app/(paper)/(app)/meetings/actions";
-import { Badge, Button, Callout } from "@/components/ui";
+import { useRef, useState, useTransition } from "react";
+import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
+import { setMeetingState, setMeetingTemplate, updateMeeting } from "@/app/(paper)/(app)/meetings/actions";
+import { useShell } from "@/components/shell/shell-context";
+import { cardHref } from "@/components/calendar/occurrence";
+import { NotesBody } from "@/components/docs/notes-body";
+import { Badge, Button, Callout, Dialog, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import type { MeetingDetail } from "@/server/meetings/queries";
 import { MeetingForm } from "./meeting-form";
-import { NotesEditor } from "./notes-editor";
+import { noteContent, NotesEditor } from "./notes-editor";
+import { PeopleSection } from "./people-section";
 
 /**
- * One meeting, as Granola opens it: its title and time, what it's filed to, and a notepad. Its organizer edits the
- * details and says whether it happened; a scheduled meeting whose time has passed asks, since time passing never
- * makes it attended. Colleagues' shared notes sit under the person's own; their private notes never reach here.
+ * One meeting, as Granola opens it (redesign R2): a big title over a row of chips (when and how, the matter, the
+ * people, their consent, Privileged, the template), then the notepad in the Docs editor and a private block. A pill
+ * at the bottom switches between the person's notes and the team's, and inserts a template's headings. Its
+ * organizer edits the details and says whether it happened; time passing never makes it attended.
  */
-export function MeetingPage({ meeting: m, now, viewerId }: { meeting: MeetingDetail; now: string; viewerId: string }) {
+export function MeetingPage({
+  meeting: m,
+  now,
+  viewerId,
+  members,
+}: {
+  meeting: MeetingDetail;
+  now: string;
+  viewerId: string;
+  members: { id: string; name: string }[];
+}) {
   const [editing, setEditing] = useState(false);
+  const { notify } = useShell();
+  // A move to another client or matter waits on this question's answer (slice 3).
+  const [asking, setAsking] = useState<((yes: boolean) => void) | null>(null);
+  const confirmMove = () => new Promise<boolean>((resolve) => setAsking(() => resolve));
+  const answer = (yes: boolean) => {
+    asking?.(yes);
+    setAsking(null);
+  };
   const view = meetingView(m, new Date(now));
-  const mine = m.notes.find((n) => n.author.id === viewerId) ?? null;
-  const shared = m.notes.filter((n) => n.author.id !== viewerId);
-  const filed = [m.client?.name, m.matter?.name].filter(Boolean).join(" · ");
+  const mine = m.notes.filter((n) => n.author.id === viewerId);
+  const team = m.notes.filter((n) => n.author.id !== viewerId && n.visibility === "matter");
+  const [showing, setShowing] = useState<"mine" | "team">("mine");
+  const notepad = useRef<Editor | null>(null);
+  const [template, setTemplate] = useState<MeetingTemplate | null>(m.template);
+
+  const useTemplate = async (t: MeetingTemplate) => {
+    setShowing("mine");
+    const editor = notepad.current;
+    if (editor) {
+      const blocks = templateBlocks(t) as JSONContent[];
+      if (editor.isEmpty) editor.chain().setContent({ type: "doc", content: blocks }, { emitUpdate: true }).focus("end").run();
+      else editor.chain().focus("end").insertContent(blocks).run();
+    }
+    if (m.mine) {
+      setTemplate(t);
+      const r = await setMeetingTemplate(m.id, t);
+      if (!r.ok) notify(r.message);
+    }
+  };
 
   return (
-    <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[760px] px-4 pt-4 pb-16 md:px-8">
-        <Link href={view === "upcoming" ? "/meetings" : `/meetings?view=${view}`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 md:px-4">
+        <Link href="/meetings" aria-label="Back to Meetings" className="grid size-8 place-items-center rounded-md text-muted hover:bg-surface hover:text-ink">
           <ArrowLeft aria-hidden className="size-4" />
-          Meetings
         </Link>
-        {editing ? (
-          <div className="mt-4 rounded-lg border border-line bg-card p-4">
-            <h1 className="mb-4 text-lg font-semibold text-ink">Edit meeting</h1>
-            <MeetingForm
-              submitLabel="Save"
-              draft={{
-                title: m.title,
-                ...meetingFields(m, m.timeZone),
-                timeZone: m.timeZone,
-                matter: m.matter && m.client ? { id: m.matter.id, name: m.matter.name, clientName: m.client.name } : null,
-                client: m.matter ? null : m.client,
-              }}
-              onCancel={() => setEditing(false)}
-              onSave={async (input) => {
-                const r = await updateMeeting(m.id, input);
-                if (r.ok) setEditing(false);
-                return r;
-              }}
-            />
-          </div>
-        ) : (
-          <header className="mt-4">
-            <div className="flex items-start gap-3">
-              <h1 className="min-w-0 flex-1 text-2xl font-semibold text-ink">{m.title}</h1>
-              {m.mine ? (
-                <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
-                  <Pencil aria-hidden className="size-4" />
-                  Edit
-                </Button>
-              ) : null}
-            </div>
-            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt className="text-muted">When</dt>
-              <dd className="text-ink">
-                {eventWhen({ allDay: false, startsAt: m.startsAt, endsAt: m.endsAt, startDate: null, endDate: null }, m.timeZone)}
-              </dd>
-              <dt className="text-muted">Filed to</dt>
-              <dd className="text-ink">
-                {m.matter ? (
-                  <Link className="hover:underline" href={`/matters/${m.matter.id}`}>
-                    {filed}
-                  </Link>
-                ) : m.client ? (
-                  <Link className="hover:underline" href={`/clients/${m.client.id}`}>
-                    {filed}
-                  </Link>
-                ) : (
-                  <span className="text-muted">Not filed to a client</span>
-                )}
-              </dd>
-              <dt className="text-muted">Organizer</dt>
-              <dd className="text-ink">{m.organizer.name}</dd>
-            </dl>
-          </header>
-        )}
-
-        <StateBar meeting={m} view={view} />
-
-        <NotesEditor meetingId={m.id} note={mine} />
-
-        {shared.length ? (
-          <section aria-labelledby="shared-notes" className="mt-10">
-            <h2 id="shared-notes" className="text-sm font-semibold text-ink">
-              Shared notes from others
-            </h2>
-            <ul className="mt-3 space-y-4">
-              {shared.map((n) => (
-                <li key={n.id} className="rounded-lg border border-line bg-card px-4 py-3">
-                  <p className="text-xs text-muted">
-                    {n.author.name} · edited {exactTime(new Date(n.updatedAt), m.timeZone)}
-                  </p>
-                  <p className="mt-2 text-[15px] leading-7 whitespace-pre-wrap text-ink">{n.body || <span className="text-muted">No notes yet.</span>}</p>
-                </li>
-              ))}
-            </ul>
-          </section>
+        <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{m.matter?.name ?? m.client?.name ?? "Meetings"}</span>
+        {m.event ? (
+          <Link
+            className="hidden text-[13px] text-cta-ink hover:underline sm:inline"
+            prefetch={false}
+            href={cardHref(
+              { id: m.event.id, seriesId: m.event.occurrence ? m.event.id : null, occurrence: m.event.occurrence },
+              zonedParts(new Date(m.startsAt), m.timeZone).date,
+              { home: "week" },
+            )}
+          >
+            Open the event
+          </Link>
+        ) : null}
+        {m.mine && !editing ? (
+          <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+            <Pencil aria-hidden className="size-4" />
+            Edit
+          </Button>
         ) : null}
       </div>
+      <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-[720px] px-4 pt-6 pb-28 md:px-8 md:pt-8">
+          {editing ? (
+            <div className="rounded-lg border border-line bg-card p-4">
+              <h1 className="mb-4 text-lg font-semibold text-ink">Edit meeting</h1>
+              <MeetingForm
+                submitLabel="Save"
+                draft={{
+                  title: m.title,
+                  ...meetingFields(m, m.timeZone),
+                  timeZone: m.timeZone,
+                  matter: m.matter && m.client ? { id: m.matter.id, name: m.matter.name, clientName: m.client.name } : null,
+                  client: m.matter ? null : m.client,
+                }}
+                onCancel={() => setEditing(false)}
+                onSave={async (input) => {
+                  let r = await updateMeeting(m.id, input);
+                  if (!r.ok && r.confirmMove) {
+                    if (!(await confirmMove())) return { ok: false, field: "link", message: "Not moved. Confirm the move, or choose where it was filed." };
+                    r = await updateMeeting(m.id, input, { moveConfirmed: true });
+                  }
+                  if (r.ok) setEditing(false);
+                  return r;
+                }}
+              />
+            </div>
+          ) : (
+            <header>
+              <h1 className="text-[28px] leading-9 font-semibold tracking-tight text-ink md:text-[32px] md:leading-10">{m.title}</h1>
+              <Chips meeting={m} template={template} onEdit={m.mine ? () => setEditing(true) : undefined} />
+            </header>
+          )}
+
+          <StateBar meeting={m} view={view} />
+
+          <Dialog
+            open={asking !== null}
+            onOpenChange={(open) => (open ? null : answer(false))}
+            title="Move this meeting?"
+            description="Its notes shared with the matter go with it. People who can't open the new client or matter lose this meeting; people who can, gain it."
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => answer(false)}>
+                  Cancel
+                </Button>
+                <Button variant="primary" onClick={() => answer(true)}>
+                  Move meeting
+                </Button>
+              </>
+            }
+          />
+
+          <div hidden={showing !== "mine"}>
+            <NotesEditor
+              meetingId={m.id}
+              shared={mine.find((n) => n.visibility === "matter") ?? null}
+              personal={mine.find((n) => n.visibility === "private") ?? null}
+              members={members}
+              viewerId={viewerId}
+              timeZone={m.timeZone}
+              onTaskMade={notify}
+              onNotepad={(e) => (notepad.current = e)}
+            />
+          </div>
+          {showing === "team" ? <TeamNotes notes={team} timeZone={m.timeZone} /> : null}
+
+          <ActionItems tasks={m.tasks} timeZone={m.timeZone} />
+
+          <PeopleSection
+            meetingId={m.id}
+            participants={m.participants}
+            organizer={m.mine}
+            viewerId={viewerId}
+            started={Date.parse(m.startsAt) <= Date.parse(now)}
+            timeZone={m.timeZone}
+            members={members}
+          />
+        </div>
+      </div>
+      <NotesPill showing={showing} onShow={setShowing} team={team.length} template={template} onTemplate={useTemplate} />
+    </div>
+  );
+}
+
+const CHIP = "inline-flex h-[30px] max-w-full items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-[13px] text-ink";
+
+/** The row under the title: when and how, the matter, the people, their consent, Privileged and the template. */
+function Chips({ meeting: m, template, onEdit }: { meeting: MeetingDetail; template: MeetingTemplate | null; onEdit?: () => void }) {
+  const today = zonedParts(new Date(), m.timeZone).date;
+  const day = zonedParts(new Date(m.startsAt), m.timeZone).date;
+  const when = [
+    day === today ? "Today" : exactTime(new Date(m.startsAt), m.timeZone).split(",").slice(0, 2).join(","),
+    timeRange(m.startsAt, m.endsAt, m.timeZone),
+    m.how,
+    lengthLabel(m.startsAt, m.endsAt),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const people = m.participants.map((p) => p.name.split(" ")[0]);
+  const shown = people.slice(0, 3).join(", ") + (people.length > 3 ? ` +${people.length - 3}` : "");
+  const agreed = consentCount(m.participants, "transcription");
+  return (
+    <div role="group" aria-label="Meeting details" className="mt-3 flex flex-wrap gap-1.5">
+      {onEdit ? (
+        <button type="button" className={cn(CHIP, "hover:bg-surface")} onClick={onEdit} aria-label={`When: ${when}. Edit`}>
+          <CalendarDays aria-hidden className="size-3.5 text-muted" />
+          <span className="truncate">{when}</span>
+        </button>
+      ) : (
+        <span className={CHIP}>
+          <CalendarDays aria-hidden className="size-3.5 text-muted" />
+          <span className="truncate">{when}</span>
+        </span>
+      )}
+      {m.matter ? (
+        <Link href={`/matters/${m.matter.id}`} className={cn(CHIP, "border-cta/30 bg-cta-soft text-cta-ink hover:underline")}>
+          <span className="truncate">{m.matter.name}</span>
+        </Link>
+      ) : m.client ? (
+        <Link href={`/clients/${m.client.id}`} className={cn(CHIP, "hover:underline")}>
+          <span className="truncate">{m.client.name}</span>
+        </Link>
+      ) : onEdit ? (
+        <button type="button" className={cn(CHIP, "text-muted hover:bg-surface")} onClick={onEdit}>
+          Not filed · File it
+        </button>
+      ) : (
+        <span className={cn(CHIP, "text-muted")}>Not filed</span>
+      )}
+      <a href="#people" className={cn(CHIP, "hover:bg-surface")}>
+        {people.length ? shown : "No one added"}
+      </a>
+      {people.length ? (
+        <a href="#people" className={cn(CHIP, "hover:bg-surface", agreed === people.length ? "text-ok" : "text-ink")}>
+          Consent · {agreed} of {people.length}
+        </a>
+      ) : null}
+      <span className={cn(CHIP, "border-ink bg-ink text-paper")} title="Shared notes are marked privileged and confidential.">
+        Privileged
+      </span>
+      {template ? <span className={cn(CHIP, "text-ink-2")}>{MEETING_TEMPLATE[template].label}</span> : null}
+    </div>
+  );
+}
+
+/** Colleagues' shared notes, read only, each with who wrote it and when. */
+function TeamNotes({ notes, timeZone }: { notes: MeetingDetail["notes"]; timeZone: string }) {
+  return (
+    <section aria-labelledby="team-notes" className="mt-6">
+      <h2 id="team-notes" className="text-sm font-semibold text-ink">
+        Team notes
+      </h2>
+      {notes.length === 0 ? <p className="mt-2 text-sm text-muted">No one else has shared notes on this meeting.</p> : null}
+      <ul className="mt-3 space-y-6">
+        {notes.map((n) => (
+          <li key={n.id}>
+            <p className="text-xs text-muted">
+              {n.author.name} · edited {exactTime(new Date(n.updatedAt), timeZone)}
+            </p>
+            <NotesBody label={`${n.author.name}'s notes`} content={noteContent(n)} editable={false} className="mt-1" />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The pill at the bottom: whose notes are showing, and a template's headings for the notepad. */
+function NotesPill({
+  showing,
+  onShow,
+  team,
+  template,
+  onTemplate,
+}: {
+  showing: "mine" | "team";
+  onShow: (v: "mine" | "team") => void;
+  team: number;
+  template: MeetingTemplate | null;
+  onTemplate: (t: MeetingTemplate) => void;
+}) {
+  const tab = (v: "mine" | "team", label: string) => (
+    <button
+      type="button"
+      aria-pressed={showing === v}
+      onClick={() => onShow(v)}
+      className={cn("h-9 rounded-full px-3 text-[13px] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-cta", showing === v ? "bg-cta-soft font-medium text-cta-ink" : "text-muted hover:text-ink")}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div role="toolbar" aria-label="Notes" className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-line bg-paper p-1 shadow-float md:bottom-5">
+      {tab("mine", "My notes")}
+      {team ? tab("team", `Team notes · ${team}`) : null}
+      <span aria-hidden className="mx-1 h-5 w-px bg-line" />
+      <Menu>
+        <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] whitespace-nowrap text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-cta">
+          <LayoutTemplate aria-hidden className="size-4" />
+          {template ? MEETING_TEMPLATE[template].label : "Template"}
+          <ChevronDown aria-hidden className="size-3.5" />
+        </MenuTrigger>
+        <MenuContent align="center" side="top">
+          <MenuLabel>Add a template&apos;s headings</MenuLabel>
+          {MEETING_TEMPLATES.map((t) => (
+            <MenuItem key={t} onSelect={() => isMeetingTemplate(t) && onTemplate(t)}>
+              {MEETING_TEMPLATE[t].label}
+            </MenuItem>
+          ))}
+        </MenuContent>
+      </Menu>
     </div>
   );
 }
@@ -189,5 +396,51 @@ function StateBar({ meeting: m, view }: { meeting: MeetingDetail; view: ReturnTy
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** Tasks made from the notes (slice 4): each with its owner, due day and the words it came from; checked off here too. */
+function ActionItems({ tasks, timeZone }: { tasks: MeetingDetail["tasks"]; timeZone: string }) {
+  const [pending, start] = useTransition();
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!tasks.length) return null;
+  return (
+    <section aria-labelledby="action-items" className="mt-10" aria-busy={pending || undefined}>
+      <h2 id="action-items" className="text-sm font-semibold text-ink">
+        Action items
+      </h2>
+      <ul className="mt-3 divide-y divide-line rounded-lg border border-line bg-card">
+        {tasks.map((t) => (
+          <li key={t.id} className="flex items-start gap-3 px-4 py-3">
+            <input
+              type="checkbox"
+              className="mt-1 size-4 accent-[var(--color-cta)]"
+              checked={t.done}
+              aria-label={`${t.done ? "Mark not done" : "Mark done"}: ${t.title}`}
+              onChange={(e) =>
+                start(async () => {
+                  const r = await setTaskDone(t.id, e.target.checked);
+                  setFailed(r.ok ? null : r.message);
+                })
+              }
+            />
+            <div className="min-w-0 flex-1">
+              <p className={t.done ? "text-sm text-muted line-through" : "text-sm text-ink"}>{t.title}</p>
+              <p className="mt-0.5 text-xs text-muted">
+                {t.owner}
+                {t.dueAt ? `, due ${exactTime(new Date(t.dueAt), timeZone)}` : ""}
+              </p>
+              <p className="mt-1 truncate text-xs text-ink-2">“{t.fromText}”</p>
+            </div>
+            {t.commitment === "client" ? <Badge tone="blue">Client&apos;s promise</Badge> : null}
+          </li>
+        ))}
+      </ul>
+      {failed ? (
+        <p role="alert" className="mt-1 text-xs text-danger">
+          {failed}
+        </p>
+      ) : null}
+    </section>
   );
 }

@@ -8,6 +8,8 @@ export { hostedSql, openHostedDb, spectorDbOverSql, type HostedDbOptions } from 
 export { findRecall, RECALL_TIE, saveRecalledFrom } from "./repo/recall";
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
 export { SEED_AGREEMENTS, SEED_CONTACTS } from "./seed-agreements";
+export { SEED_INVOICES, seedLocalInvoices, type SeedInvoice } from "./seed-invoices";
+export { SEED_TIME, seedLocalTime } from "./seed-time";
 export { firmsOf, listFirmPeople, listLocalSignUps, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
 export {
   decideBarAdmission,
@@ -318,4 +320,65 @@ export {
   type ReviewRunResult,
   type StartReviewResult,
 } from "./repo/record-reviews";
+export {
+  OFFER_CHANNELS,
+  COUNSEL_NOTE_KINDS,
+  CLIENT_INSTRUCTION_KINDS,
+  NEGOTIATION_DECISIONS,
+  OFFER_KINDS,
+  OFFER_LIMITS,
+  OFFER_MAX_CENTS,
+  OFFER_SIDES,
+  confirmClientInstruction,
+  listNegotiations,
+  logOfferEvent,
+  openNegotiation,
+  recordCounselNote,
+  type Channel,
+  type ClientInstruction,
+  type CounselNote,
+  type CounselNoteKind,
+  type Instruction,
+  type Negotiation,
+  type NegotiationDecision,
+  type OfferEvent,
+  type OfferInput,
+  type OfferKind,
+  type OfferSide,
+  type OfferWrite,
+} from "./repo/offers";
+export {
+  parseReadCursor,
+  ReadCursorError,
+  readRecordPageSpan,
+  readScoped,
+  resolveReadScopeIn,
+  type PageSpanRead,
+  type ReadPage,
+  type ResolvedScope,
+  type ScopedReadOptions,
+} from "./repo/readers";
+export {
+  createWorkflowRun,
+  decideWorkflowProposal,
+  editWorkflowProposal,
+  getWorkflowRun,
+  getWorkflowRunIn,
+  workflowProposalKind,
+  type ProposalDecided,
+  type ProposalEdited,
+  type RunCreated,
+} from "./repo/workflows";
+export {
+  askWorkflowJob,
+  checkpointWorkflowJob,
+  claimWorkflowJob,
+  emitWorkflowEvent,
+  failWorkflowJob,
+  finishWorkflowJob,
+  listRecoveryJobs,
+  retryWorkflowJob,
+  setWorkflowConsumer,
+  stopWorkflowClaims,
+} from "./repo/workflow-jobs";
 export { firmLogo, firmPageSlugs, firmRoster, publishedFirm, type FirmRosterRow, type PublishedFirm } from "./repo/firm-pages";

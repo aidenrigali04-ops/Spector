@@ -1,0 +1,250 @@
+import type { Discount, DisplayStatus, InvoiceStatus, LineKind } from "@spector/core";
+
+/*
+ * Invoices as the screens and the PDF read them (M5, slice 1). Browser-safe: types and small formatters only.
+ */
+
+export interface InvoiceLine {
+  kind: LineKind;
+  /** The day the work was done (time lines), YYYY-MM-DD. */
+  entryDate: string | null;
+  timekeeperId: string | null;
+  timekeeperName: string | null;
+  description: string;
+  /** Time lines: minutes worked, before rounding up to the firm's increment. */
+  minutes: number | null;
+  /** Other lines: how many. */
+  quantity: number | null;
+  /** Time lines: cents an hour. Other lines: cents each. */
+  rateCents: number;
+  amountCents: number;
+  /** The time entry or expense the line bills (Slice 2a), when it came from recorded work. */
+  timeEntryId?: string | null;
+  expenseId?: string | null;
+  /** Pre-bill review (Slice 2b). The line's full amount when it was written down or marked no charge, else null. */
+  listCents?: number | null;
+  /** How much was taken off; 0 on a no-charge line, which bills nothing. */
+  writeDownCents?: number;
+  noCharge?: boolean;
+  /** Why, for the firm: never printed on the invoice. */
+  adjustNote?: string | null;
+}
+
+/** What a written-down or no-charge line says under its description, on the page and on the PDF. Null for a line as recorded. */
+export function adjustmentText(line: Pick<InvoiceLine, "listCents" | "writeDownCents" | "noCharge">, money: (cents: number) => string): string | null {
+  if (line.listCents === null || line.listCents === undefined) return null;
+  if (line.noCharge) return `No charge (value ${money(line.listCents)})`;
+  return `Courtesy discount of ${money(line.writeDownCents ?? 0)} from ${money(line.listCents)}`;
+}
+
+/** How much the lines' write-downs and no-charge lines took off the bill, in cents. */
+export function writtenOffCents(lines: readonly Pick<InvoiceLine, "listCents" | "amountCents">[]): number {
+  return lines.reduce((sum, l) => (l.listCents === null || l.listCents === undefined ? sum : sum + l.listCents - l.amountCents), 0);
+}
+
+/** Where a draft stands with its approver (Slice 2b). */
+export interface InvoiceReview {
+  requestedByName: string | null;
+  requestedAt: string | null;
+  requestNote: string | null;
+  returnedByName: string | null;
+  returnedAt: string | null;
+  returnNote: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
+}
+
+export interface InvoiceRecipient {
+  kind: "to" | "cc";
+  name: string;
+  email: string;
+}
+
+export type InvoiceEventType =
+  | "created"
+  | "edited"
+  | "finalized"
+  | "voided"
+  | "marked_uncollectible"
+  | "pdf_stored"
+  | "approval_requested"
+  | "approved"
+  | "approval_returned"
+  | "line_moved"
+  | "line_split"
+  | "repriced"
+  | "sent"
+  | "reminder_sent"
+  | "receipt_sent"
+  | "email_failed"
+  | "reminders_paused"
+  | "reminders_resumed"
+  | "pay_link_created"
+  | "viewed"
+  | "payment_recorded"
+  | "payment_processing"
+  | "payment_succeeded"
+  | "payment_failed";
+
+export interface InvoiceEvent {
+  type: InvoiceEventType;
+  actorName: string | null;
+  at: string;
+  details: Record<string, unknown>;
+}
+
+export interface InvoiceDetail {
+  id: string;
+  /** Null on a draft. */
+  number: string | null;
+  status: InvoiceStatus;
+  displayStatus: DisplayStatus;
+  daysPastDue: number;
+  approval: "not_required" | "waiting" | "approved";
+  /** A draft's version: a save names the one it read. */
+  version: number;
+  clientId: string;
+  clientName: string;
+  clientAddress: string | null;
+  matterId: string;
+  matterName: string;
+  matterNumber: string | null;
+  /** The matter's lead attorney, who approves its invoices. */
+  leadName: string | null;
+  /** "on_receipt", "net_30" or "date:YYYY-MM-DD" (core's termsToText). */
+  terms: string;
+  issuedOn: string | null;
+  dueOn: string | null;
+  memo: string | null;
+  footer: string | null;
+  discount: Discount | null;
+  subtotalCents: number;
+  discountCents: number;
+  taxCents: number;
+  totalCents: number;
+  amountPaidCents: number;
+  amountDueCents: number;
+  hasPdf: boolean;
+  voidReason: string | null;
+  createdAt: string;
+  createdByName: string | null;
+  duplicateOfNumber: string | null;
+  lines: InvoiceLine[];
+  recipients: InvoiceRecipient[];
+  events: InvoiceEvent[];
+  /** Whether the reader may finalize it: the lead attorney, an admin or the owner; anyone once it is approved, or where approval is off. */
+  canFinalize: boolean;
+  /** Whether the reader is one of the people who approve it. */
+  canApprove: boolean;
+  review: InvoiceReview;
+  firm: InvoiceFirm;
+}
+
+export interface InvoiceFirm {
+  name: string;
+  timeZone: string;
+  /** Time is billed in steps of this many minutes, rounded up. */
+  timeIncrementMinutes: number;
+  paymentInstructions: string | null;
+}
+
+/** What the PDF is drawn from: the same for the editor's preview and the stored file. */
+export interface InvoiceDocData {
+  draft: boolean;
+  /** Void invoices keep their PDF; the page says VOID across it only when rendered after voiding. */
+  number: string | null;
+  issuedOn: string | null;
+  dueOn: string | null;
+  terms: string;
+  clientName: string;
+  clientAddress: string | null;
+  recipients: InvoiceRecipient[];
+  matterName: string;
+  matterNumber: string | null;
+  lines: InvoiceLine[];
+  discount: Discount | null;
+  subtotalCents: number;
+  discountCents: number;
+  taxCents: number;
+  totalCents: number;
+  memo: string | null;
+  footer: string | null;
+  firm: InvoiceFirm;
+}
+
+export function docDataOf(inv: InvoiceDetail): InvoiceDocData {
+  return {
+    draft: inv.status === "draft",
+    number: inv.number,
+    issuedOn: inv.issuedOn,
+    dueOn: inv.dueOn,
+    terms: inv.terms,
+    clientName: inv.clientName,
+    clientAddress: inv.clientAddress,
+    recipients: inv.recipients,
+    matterName: inv.matterName,
+    matterNumber: inv.matterNumber,
+    lines: inv.lines,
+    discount: inv.discount,
+    subtotalCents: inv.subtotalCents,
+    discountCents: inv.discountCents,
+    taxCents: inv.taxCents,
+    totalCents: inv.totalCents,
+    memo: inv.memo,
+    footer: inv.footer,
+    firm: inv.firm,
+  };
+}
+
+/** The pill's colour for each status. The word is always shown with it. */
+export const STATUS_TONES: Record<DisplayStatus, "neutral" | "blue" | "ok" | "warn" | "danger"> = {
+  draft: "neutral",
+  open: "blue",
+  past_due: "danger",
+  partially_paid: "warn",
+  paid: "ok",
+  void: "neutral",
+  uncollectible: "neutral",
+};
+
+const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** A calendar day (YYYY-MM-DD) as "Mar 25, 2026". */
+export function formatDay(day: string): string {
+  return DAY.format(new Date(`${day}T00:00:00Z`));
+}
+
+/** An instant as its day in the firm's time zone: "Mar 25, 2026". */
+export function formatInstantDay(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone }).format(new Date(iso));
+}
+
+/** An instant as day and time in the firm's time zone: "Mar 25, 2026, 3:04 PM". */
+export function formatInstant(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone }).format(new Date(iso));
+}
+
+/** What a draft's save sends: the fields and the lines, as typed. */
+export interface DraftInput {
+  terms: string;
+  memo: string;
+  footer: string;
+  discount: Discount | null;
+  recipients: InvoiceRecipient[];
+  lines: {
+    kind: LineKind;
+    entryDate: string | null;
+    timekeeperId: string | null;
+    description: string;
+    minutes: number | null;
+    quantity: number | null;
+    rateCents: number;
+    /** The work the line bills, if any (Slice 2a). */
+    timeEntryId?: string | null;
+    expenseId?: string | null;
+    /** Pre-bill review (Slice 2b): bill nothing, or take this much off, and why. */
+    noCharge?: boolean;
+    writeDownCents?: number;
+    adjustNote?: string;
+  }[];
+}

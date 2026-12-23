@@ -40,6 +40,25 @@
 
 **Done when:** a linked cell opens its passage, and a changed source marks it stale.
 
+### Slice 2: built (2026-12-22)
+
+| Task | Where | Test |
+|---|---|---|
+| 1. A cell links to a page and passage of its row's record; the database copies the passage when it is linked | `supabase/migrations/20261224004980_review_sources.sql` | `packages/db/test/review-sources.test.ts` |
+| 2. Review decisions are append-only: reviewed, needs review, excluded with a reason, brought back; the latest stands | the same migration (`review_decisions`) | `review-sources.test.ts` |
+| 3. The grid: "Link a source…" picks the passage on the page's text, the link opens it in the Records viewer, a row shows why it was excluded and by whom | `components/review-tables/review-table-grid.tsx`, `review-tables/actions.ts`, `server/review-tables/queries.ts` | `server/review-tables/review-tables.test.ts`, `e2e/local-review-sources.spec.ts` |
+| 4. A source whose record was removed, or whose page is gone or reads differently, shows "Source changed" | `queries.ts` | `review-sources.test.ts`, `e2e/local-review-sources.spec.ts` |
+
+**Calls made:**
+- A reviewed cell whose source has changed reads "Review again", never a green "Reviewed" beside "Source changed": the review was of the earlier passage.
+- The link names the page's current reading while the passage still reads as linked, so the viewer marks it on a corrected page too. A changed source's link marks nothing, and the viewer says the text changed.
+- An answer changed after its latest decision reads "Changed since review".
+- Anyone who can read the matter may link or unlink a source on a cell someone else answered; who answered and when changes only when the answer does.
+- A source linked, changed or unlinked after the latest decision reads "Changed since review", as a changed answer does.
+- A decision names the answer and source the reviewer's screen showed. If either changed since the screen loaded, the decision is refused and the reviewer is asked to reload.
+- A passage is linked only when the words selected are the words at those offsets in the stored page text. Where the browser and the database count characters differently, the link is refused, never copied wrong.
+- A document excluded from review takes no answer, source or cell decision until it is brought back; the database refuses them. A removed record's pages take no new link. A cell with no answer takes no decision.
+
 ## Slice 3: Versions and export
 
 - Editing a question keeps the old column version and its answers.
@@ -47,9 +66,44 @@
 
 **Done when:** an export by Priya leaves out the walled document's rows.
 
+### Slice 3: built (2026-12-22)
+
+| Task | Where | Test |
+|---|---|---|
+| 1. Editing a question adds a new version that takes the column; the earlier version keeps its answers, sources and decisions, and is closed | `supabase/migrations/20261224005180_review_question_versions.sql` | `packages/db/test/review-versions.test.ts` |
+| 2. The grid: "Edit question…", "Version 2" on the column, each document's earlier answer until it is answered again, and "Earlier versions…" with every kept answer | `components/review-tables/review-table-grid.tsx`, `review-tables/actions.ts`, `server/review-tables/queries.ts` | `server/review-tables/review-tables.test.ts`, `e2e/local-review-versions.spec.ts` |
+| 3. Export as CSV and Excel: one row per document, and for each question its answer, review state and source | `lib/review-export.ts`, `app/api/review-tables/[id]/export/route.ts` | `lib/review-export.test.ts`, `review-tables.test.ts`, `local-review-versions.spec.ts` |
+
+**Done when, as built:** a table sits on one matter, and a matter's wall covers all of it, so there is no table Priya reads in part. Her export of a table on the walled matter is "not found", the same answer as a table that was never made, and carries no document, question or answer. On a matter she can read, her export has its rows (the control).
+
+**Calls made:**
+- A new version starts with no answers. An answer to the earlier wording is not an answer to the new one, so it is shown under the empty cell as "Version 1 answer", and the editor opens on it when it still fits. It is saved only when the person presses Enter; leaving the cell saves nothing.
+- A version that changes nothing is refused, and so is a second change to a version someone else already changed.
+- An answer saved at the same moment a question is reworded either lands before the new version (and is kept under the earlier one) or is refused; a lock on the question puts the two in order.
+- The answers kept under earlier versions are read when "Earlier versions…" is opened, not with every load of the table. Each says how it was reviewed, in the grid's words.
+- Clearing an answer under an earlier version is refused with a message; it never reads as cleared.
+- An excluded document stays in the export, saying it was excluded, why and by whom. A removed record says so too.
+- The export says the review state in the grid's words (one function writes both), with who decided and when. A changed source is exported as changed, with the passage as it was linked.
+- In CSV, text that a spreadsheet could read as a formula gets a leading apostrophe. In Excel, text is stored as text and can't run. Numbers and dates are real numbers and dates in Excel.
+
 ## Slice 4: Acceptance
 
 Run the done-when lists as Playwright tests, with axe clean.
+
+### Slice 4: built (2026-12-22)
+
+`apps/web/e2e/local-review-acceptance.spec.ts` walks the three done-when lists as one piece of work on the walled Ridgeway matter, in local mode:
+
+| Who | What the walk proves |
+|---|---|
+| Dana | Four cells are filled by hand, two with the keyboard alone, and survive a reload. A linked cell opens its passage, marked, in the Records viewer. |
+| Sam, inside the wall | He reads Dana's answers, marks one as needing review, excludes a draft with a reason, and rewords a question. The new version takes the column and both earlier answers are kept. |
+| Dana | After the record is read again, the reviewed cell reads "Source changed" and "Review again", never "Reviewed". The CSV says the same, keeps the excluded draft with its reason, and the Excel file holds both rows with the same review state and reason. |
+| Priya, outside the wall | No table in the list, the same "doesn't exist" page as a made-up address, and an export that is byte for byte the answer for a table that was never made. On a matter with no wall, her own table exports with its rows (the control). |
+
+The grid, the source picker, the question history, the record's page with its marked passage, and Priya's list and not-found page are scanned with axe, menus closed. The other dialogs are scanned in the slices' own tests. Screens from the walk are in [review-acceptance/](review-acceptance/).
+
+**Not walked:** search. Review tables are not in search, so there is nothing there for Priya to find; when they are added, the wall check belongs in this walk.
 
 ### Later
 

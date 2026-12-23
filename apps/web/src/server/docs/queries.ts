@@ -16,7 +16,9 @@ import {
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import type { DocFiling } from "@/components/docs/filing";
+import type { DocRole } from "@/components/docs/roles";
 import { Where } from "@/server/crm/query";
+import { roleOn } from "@/server/docs/shares";
 import { asViewer, pgCode, row, rows } from "@/server/sql";
 
 /*
@@ -58,6 +60,8 @@ export interface EditorDoc {
    * whether this person may save them (owners and admins; the database refuses anyone else).
    */
   firmStyles: { styles: DocStyles | null; editable: boolean };
+  /** What the signed-in person may do with it: edit, comment, or only read (server/docs/shares.ts). */
+  role: DocRole;
 }
 
 /**
@@ -116,6 +120,7 @@ export async function getDocumentOn(
     firmStyles: r.firm_styles_ready
       ? await firmStylesOn(q, reader.firm.id, r.firm_styles_editable === true)
       : stylesMissing(),
+    role: await roleOn(q, r.id),
   };
 }
 

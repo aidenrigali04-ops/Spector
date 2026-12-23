@@ -156,6 +156,7 @@ export type TestDocContent = {
   type: string;
   text?: string;
   attrs?: Record<string, unknown>;
+  marks?: { type: string; attrs?: Record<string, unknown> }[];
   content?: TestDocContent[];
 };
 
@@ -298,8 +299,11 @@ export const deleteFirmWords = (words: string[]) =>
 /* ───────────────────────────── review tables ───────────────────────────── */
 
 /** Records filed on a seeded matter (by number) as Dana, with no bytes behind them: their ids, in order. */
-export const addRecords = (matter: string, names: string[]) =>
-  ask<string[]>({ op: "addRecords", matter, names });
+export const addRecords = (matter: string, names: string[], page?: string) =>
+  ask<string[]>({ op: "addRecords", matter, names, page });
+
+/** Reads a record's first page again as other text, as reprocessing would. */
+export const rewritePage = (name: string, text: string) => ask({ op: "rewritePage", name, text }).then(() => undefined);
 
 /** Deletes the review tables, and the records, whose names start with `prefix`. */
 export const deleteReviewTables = (prefix: string) =>

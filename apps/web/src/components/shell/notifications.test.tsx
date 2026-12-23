@@ -46,6 +46,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     ending: null,
     request: null,
     bar: null,
+    comment: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -195,6 +196,23 @@ describe("Notifications in the rail", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/notifications?tab=all", expect.anything());
     expect(items()).toHaveLength(3);
     expect(items()[2]!.textContent).toContain("Priya Natarajan moved Bellhaven lease renewal to Engagement");
+  });
+
+  it("a mention in a document's comment says so, quotes it, and opens the document at its thread", async () => {
+    const mention = notice({
+      actor: "u-sam",
+      kind: "comment",
+      comment: { document: "Bellhaven demand", excerpt: "@Dana Okafor is clause 4 right?" },
+      href: "/docs/d1?comment=c1",
+    });
+    expect(noticeText(mention)).toBe("mentioned you in a comment on Bellhaven demand");
+    reminders = [mention];
+    await render();
+    await click(row());
+    const [first] = items();
+    expect(first!.textContent).toContain("Sam Reyes mentioned you in a comment on Bellhaven demand");
+    expect(first!.textContent).toContain("“@Dana Okafor is clause 4 right?”");
+    expect(first!.getAttribute("href")).toBe("/docs/d1?comment=c1");
   });
 
   it("a deadline's reminder says how far off it is and on which matter, and opens its week with its card", async () => {

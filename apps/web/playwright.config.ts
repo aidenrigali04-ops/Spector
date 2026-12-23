@@ -125,6 +125,9 @@ export default defineConfig({
       // Turns on the test-data routes (Docs' /api/docs/e2e, Clients' /api/crm/e2e), which only this server serves:
       // never set it in an .env file.
       SPECTOR_E2E_DATA: "1",
+      // The workflow review panel and its routes (F track, slice 2) are off unless asked for.
+      SPECTOR_WORKFLOW_REVIEW: "true",
+      SPECTOR_WORKFLOW_EVENTS: "true",
     },
   },
 });

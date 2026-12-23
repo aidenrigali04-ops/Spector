@@ -65,6 +65,8 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/docs/[i
     if (result.error === "missing") return answer({ error: "not_found" }, 404);
     if (result.error === "invalid") return answer({ error: "bad_request" }, 400);
     if (result.error === "too_large") return answer({ error: "too_large" }, 413);
+    // Shared as a viewer or commenter (or made one since it opened): the editor stops, as for a refused save.
+    if (result.error === "read_only") return answer({ error: "read_only" }, 403);
     return answer({ error: "unavailable" }, 500);
   } catch (err) {
     unstable_rethrow(err);

@@ -12,6 +12,7 @@ import { MenuSearch } from "./menu-search";
 import { OpenDialog } from "./open-dialog";
 import { ShortcutList } from "./shortcut-list";
 import { TablePicker } from "./table-picker";
+import { useWordUpload } from "./word-upload";
 
 /*
  * The dialogs File, Insert, Format and Help open from inside a document (New document and Move, which are
@@ -105,6 +106,8 @@ export function DocDialogs({
     clientName: filing.client.name,
     matterId: filing.matter?.id ?? null,
   };
+  // File > Open > Upload: a Word file as a new document, filed here to start with.
+  const upload = useWordUpload({ defaultFiling: filedHere, onCloseAutoFocus: onReturn });
 
   return (
     <>
@@ -127,7 +130,16 @@ export function DocDialogs({
         onPick={onMove}
         onCloseAutoFocus={onReturn}
       />
-      <OpenDialog open={opened.open} onOpenChange={setOpen("open")} onCloseAutoFocus={onReturn} />
+      <OpenDialog
+        open={opened.open}
+        onOpenChange={setOpen("open")}
+        onCloseAutoFocus={onReturn}
+        onUpload={() => {
+          setOpened((s) => ({ ...s, open: false }));
+          upload.choose();
+        }}
+      />
+      {upload.dialog}
       <TablePicker
         open={opened.table}
         onOpenChange={setOpen("table")}

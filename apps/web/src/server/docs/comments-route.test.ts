@@ -129,10 +129,64 @@ afterEach(() => {
 });
 
 describe("the comments route", () => {
+  it("reads whom a comment mentions from its text, and Assign to makes the one mentioned its assignee", async () => {
+    const id = await newDoc();
+    as("dana");
+    const added = await change(id, {
+      op: "add",
+      anchor: ANCHOR,
+      body: "@Sam Reyes please check the rent, and @Priya Natarajan the dates.",
+      assignee: SEED.people.sam,
+    });
+    expect(added.status).toBe(200);
+    expect(added.body.threads![0]).toMatchObject({ assigneeId: SEED.people.sam, assigneeName: "Sam Reyes" });
+    const sent = await db.asServer((q) =>
+      q.query<{ user_id: string; kind: string }>(
+        `select user_id, kind from public.notifications
+         where (kind = 'comment' and document_comment_id = $1)
+            or (kind = 'task' and task_id = (select task_id from public.document_comments where id = $1))
+         order by kind, user_id`,
+        [added.body.made],
+      ),
+    );
+    expect(sent.rows).toEqual([
+      { user_id: SEED.people.priya, kind: "comment" },
+      { user_id: SEED.people.sam, kind: "task" },
+    ]);
+    // Only someone it mentions can be its assignee.
+    const refused = await change(id, { op: "add", anchor: ANCHOR, body: "No one named.", assignee: SEED.people.sam });
+    expect(refused).toMatchObject({ status: 400, body: { error: "invalid" } });
+
+    // Nor anyone who can't open the document: Priya, walled off Ridgeway, is listed as one who can't.
+    const walled = await newDoc(SEED.matters.ridgewayAcquisition, SEED.clients.ridgeway);
+    const listed = await read(walled);
+    expect(listed.body.members).toContainEqual({ id: SEED.people.priya, name: "Priya Natarajan", reads: false });
+    expect(listed.body.members).toContainEqual({ id: dana, name: "Dana Okafor", reads: true });
+    const behindWall = await change(walled, {
+      op: "add",
+      anchor: ANCHOR,
+      body: "@Priya Natarajan please check.",
+      assignee: SEED.people.priya,
+    });
+    expect(behindWall).toMatchObject({ status: 400, body: { error: "invalid" } });
+  });
+
   it("Dana comments, Sam replies and reacts, Priya resolves: each answer is the threads as kept", async () => {
     const id = await newDoc();
     as("dana");
-    expect(await read(id)).toEqual({ status: 200, cache: PRIVATE, body: { threads: [] } });
+    expect(await read(id)).toEqual({
+      status: 200,
+      cache: PRIVATE,
+      body: {
+        threads: [],
+        // Whom a comment can @mention: the firm's members, by name.
+        members: [
+          { id: dana, name: "Dana Okafor", reads: true },
+          { id: SEED.people.priya, name: "Priya Natarajan", reads: true },
+          { id: SEED.people.sam, name: "Sam Reyes", reads: true },
+        ],
+      },
+    });
     const added = await change(id, { op: "add", anchor: ANCHOR, body: "  Is the rent right?  " });
     expect(added.status).toBe(200);
     const thread = added.body.made!;

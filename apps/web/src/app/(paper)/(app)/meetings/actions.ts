@@ -1,6 +1,20 @@
 "use server";
 
-import { MAX_NOTE, NOTE_VISIBILITIES, parseMeetingInput, type MeetingInputField, type NoteVisibility } from "@spector/core/meetings";
+import {
+  CONSENT_DECISIONS,
+  CONSENT_NOTICE_VERSION,
+  CONSENT_PURPOSES,
+  isQuickNoteKind,
+  isMeetingTemplate,
+  isParticipantRole,
+  MAX_NOTE,
+  NOTE_VISIBILITIES,
+  parseMeetingInput,
+  QUICK_NOTES,
+  parseParticipantInput,
+  type MeetingInputField,
+  type NoteVisibility,
+} from "@spector/core/meetings";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { tryAsViewer, type DbError } from "@/server/sql";
@@ -11,7 +25,7 @@ import { tryAsViewer, type DbError } from "@/server/sql";
  * can open; a refusal comes back in the person's words.
  */
 
-export type MeetingResult = { ok: true } | { ok: false; message: string; field?: MeetingInputField };
+export type MeetingResult = { ok: true } | { ok: false; message: string; field?: MeetingInputField; confirmMove?: true };
 
 const ID = z.uuid();
 const FAILED = "Couldn't save the meeting. Try again.";
@@ -45,13 +59,50 @@ export async function createMeeting(raw: unknown): Promise<{ ok: true; id: strin
   return { ok: true, id: data };
 }
 
-/** Changes a meeting's title, time, client and matter. */
-export async function updateMeeting(id: string, raw: unknown): Promise<MeetingResult> {
+/**
+ * Quick note (redesign R1): starts a meeting the person runs, now, for half an hour, and opens it. A phone call
+ * or an in-person meeting keeps how it happens; plain notes say nothing. It's filed later, from the meeting.
+ */
+export async function startQuickNote(kind: unknown): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+  const quick = QUICK_NOTES[isQuickNoteKind(kind) ? kind : "note"];
+  const start = Math.floor(Date.now() / 60_000) * 60_000;
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query<{ id: string }>(
+      `insert into public.meeting_sessions (workspace_id, title, starts_at, ends_at, time_zone, medium)
+       values ($1, $2, $3, $4, $5, $6) returning id`,
+      [viewer.firm.id, quick.title, new Date(start).toISOString(), new Date(start + 30 * 60_000).toISOString(), viewer.firm.timezone, quick.medium],
+    );
+    return r.rows[0]!.id;
+  });
+  if (error) return said(error, "Couldn't start the note. Try again.");
+  refresh();
+  return { ok: true, id: data };
+}
+
+/** Asked before a meeting moves to another client or matter (slice 3): its notes shared with the matter go with it. */
+const MOVE_ASK = "Moving the meeting changes who can open it. Confirm the move.";
+
+/**
+ * Changes a meeting's title, time, client and matter. Moving a filed meeting to another client or matter takes a
+ * fresh yes (`moveConfirmed`): the first try answers `confirmMove`, and the database checks the new matter either way.
+ */
+export async function updateMeeting(id: string, raw: unknown, { moveConfirmed = false }: { moveConfirmed?: boolean } = {}): Promise<MeetingResult> {
   if (!ID.safeParse(id).success) return { ok: false, message: NOT_YOURS };
   const parsed = parseMeetingInput(raw);
   if (!parsed.ok) return parsed;
   const v = parsed.value;
   const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const [now] = (
+      await q.query<{ client_id: string | null; matter_id: string | null }>(
+        "select client_id, matter_id from public.meeting_sessions where id = $1 and workspace_id = $2",
+        [id, viewer.firm.id],
+      )
+    ).rows;
+    if (!now) return 0;
+    const filed = now.client_id !== null || now.matter_id !== null;
+    // A matter's client is filled in from the matter, so a move is a change of matter, or of client with none.
+    const moves = v.matterId ? v.matterId !== now.matter_id : now.matter_id !== null || v.clientId !== now.client_id;
+    if (filed && moves && !moveConfirmed) return "ask" as const;
     const r = await q.query(
       `update public.meeting_sessions set title = $3, starts_at = $4, ends_at = $5, time_zone = $6, client_id = $7, matter_id = $8
        where id = $1 and workspace_id = $2`,
@@ -60,9 +111,29 @@ export async function updateMeeting(id: string, raw: unknown): Promise<MeetingRe
     return r.affectedRows ?? 0;
   });
   if (error) return said(error);
+  if (data === "ask") return { ok: false, message: MOVE_ASK, confirmMove: true };
   if (!data) return { ok: false, message: NOT_YOURS };
   refresh();
   return { ok: true };
+}
+
+const NO_EVENT = "That event can't be found, or you can't open it.";
+
+/**
+ * The meeting for one time of a calendar event, found or made (slice 3): the same meeting from the calendar, the
+ * matter and Meetings. Only someone who can open the event gets it. `occurrence` is a repeating event's time, its key.
+ */
+export async function openMeetingForEvent(eventId: string, occurrence: unknown): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+  if (!ID.safeParse(eventId).success) return { ok: false, message: NO_EVENT };
+  const at = typeof occurrence === "string" && occurrence.length <= 40 ? occurrence : null;
+  const { data, error } = await tryAsViewer(async (q) => (await q.query<{ id: string }>("select public.meeting_for_event($1, $2) as id", [eventId, at])).rows[0]!.id);
+  if (error) {
+    if (error.code === "P0002") return { ok: false, message: NO_EVENT };
+    if (error.code === "23514") return { ok: false, message: error.message };
+    console.error("[spector] Couldn't open an event's meeting", error);
+    return { ok: false, message: "Couldn't open the meeting. Try again." };
+  }
+  return { ok: true, id: data };
 }
 
 const STATE = z.enum(["scheduled", "completed", "canceled"]);
@@ -89,7 +160,11 @@ const NOTE = z.object({
   noteId: z.uuid().nullable(),
   body: z.string().max(MAX_NOTE),
   visibility: z.enum(NOTE_VISIBILITIES as unknown as [NoteVisibility, ...NoteVisibility[]]),
+  /** The note as the editor holds it (R2); body is its text. None keeps a note written before the notepad as text. */
+  doc: z.object({ type: z.literal("doc") }).loose().nullable().optional(),
 });
+/** The most a note's document may weigh, as the database checks it. */
+const MAX_NOTE_DOC = 1_000_000;
 const NOTE_FAILED = "Couldn't save your notes. Try again.";
 
 /**
@@ -100,16 +175,18 @@ export async function saveNote(raw: unknown): Promise<NoteResult> {
   const n = NOTE.safeParse(raw);
   if (!n.success) return { ok: false, message: n.error.issues.some((i) => i.code === "too_big") ? "These notes are too long to save." : NOTE_FAILED };
   const { meetingId, noteId, body, visibility } = n.data;
+  const doc = n.data.doc ? JSON.stringify(n.data.doc) : null;
+  if (doc && doc.length > MAX_NOTE_DOC) return { ok: false, message: "These notes are too long to save." };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     const returning = `returning id, revision, to_json(updated_at) #>> '{}' as "updatedAt"`;
     const r = noteId
       ? await q.query<{ id: string; revision: number; updatedAt: string }>(
-          `update public.meeting_notes set body = $3, visibility = $4 where id = $1 and session_id = $2 ${returning}`,
-          [noteId, meetingId, body, visibility],
+          `update public.meeting_notes set body = $3, visibility = $4, doc = coalesce($5::jsonb, doc) where id = $1 and session_id = $2 ${returning}`,
+          [noteId, meetingId, body, visibility, doc],
         )
       : await q.query<{ id: string; revision: number; updatedAt: string }>(
-          `insert into public.meeting_notes (session_id, workspace_id, body, visibility) values ($1, $2, $3, $4) ${returning}`,
-          [meetingId, viewer.firm.id, body, visibility],
+          `insert into public.meeting_notes (session_id, workspace_id, body, visibility, doc) values ($1, $2, $3, $4, $5::jsonb) ${returning}`,
+          [meetingId, viewer.firm.id, body, visibility, doc],
         );
     if (r.rows[0]) return r.rows[0];
     // An unchanged save changes nothing: read the note back as it is.
@@ -130,3 +207,238 @@ export async function saveNote(raw: unknown): Promise<NoteResult> {
   if (!data) return { ok: false, message: "Only the person who wrote these notes can change them." };
   return { ok: true, ...data };
 }
+
+// ───────────────────────────── slice 2: people and consent ─────────────────────────────
+
+export type PeopleResult = { ok: true } | { ok: false; message: string };
+
+const NOT_RUNNING = "Only the person running this meeting can change who is in it.";
+
+/** Adds a firm member or a guest. Someone added once the meeting has started is a late joiner: not invited. */
+export async function addParticipant(meetingId: string, raw: unknown): Promise<PeopleResult> {
+  if (!ID.safeParse(meetingId).success) return { ok: false, message: NOT_RUNNING };
+  const parsed = parseParticipantInput(raw);
+  if (!parsed.ok) return parsed;
+  const v = parsed.value;
+  const { error } = await tryAsViewer(async (q, viewer) => {
+    if (v.kind === "member") {
+      await q.query("insert into public.meeting_participants (session_id, workspace_id, user_id, invited) values ($1, $2, $3, $4)", [meetingId, viewer.firm.id, v.userId, v.invited]);
+    } else {
+      await q.query("insert into public.meeting_participants (session_id, workspace_id, guest_name, guest_email, invited) values ($1, $2, $3, $4, $5)", [
+        meetingId,
+        viewer.firm.id,
+        v.name,
+        v.email,
+        v.invited,
+      ]);
+    }
+  });
+  if (error) {
+    if (error.code === "23505") return { ok: false, message: "They're already in this meeting." };
+    if (error.code === "23514" && /can open/.test(error.message)) return { ok: false, message: "They can't open this meeting's client or matter, so they can't be added." };
+    if (error.code === "23503") return { ok: false, message: "They aren't a member of the firm." };
+    if (error.code === "42501") return { ok: false, message: NOT_RUNNING };
+    console.error("[spector] Couldn't add a participant", error);
+    return { ok: false, message: "Couldn't add them. Try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** Takes off someone added by mistake. Once any consent is recorded for them, they stay, and so does the record. */
+export async function removeParticipant(participantId: string): Promise<PeopleResult> {
+  if (!ID.safeParse(participantId).success) return { ok: false, message: NOT_RUNNING };
+  const { data, error } = await tryAsViewer(async (q) => (await q.query("delete from public.meeting_participants where id = $1", [participantId])).affectedRows ?? 0);
+  if (error) {
+    if (error.code === "23503") return { ok: false, message: "Their consent is on record, so they stay in the meeting." };
+    console.error("[spector] Couldn't remove a participant", error);
+    return { ok: false, message: "Couldn't remove them. Try again." };
+  }
+  if (!data) return { ok: false, message: NOT_RUNNING };
+  refresh();
+  return { ok: true };
+}
+
+const ATTENDANCE_VALUE = z.enum(["unknown", "attended", "absent"]);
+
+/** Marks whether someone attended. The organizer marks anyone; a member marks only themself. */
+export async function setAttendance(participantId: string, attendance: unknown): Promise<PeopleResult> {
+  const a = ATTENDANCE_VALUE.safeParse(attendance);
+  if (!ID.safeParse(participantId).success || !a.success) return { ok: false, message: NOT_RUNNING };
+  const { data, error } = await tryAsViewer(
+    async (q) => (await q.query("update public.meeting_participants set attendance = $2 where id = $1", [participantId, a.data])).affectedRows ?? 0,
+  );
+  if (error) {
+    if (error.code === "42501") return { ok: false, message: "You can mark only your own attendance." };
+    console.error("[spector] Couldn't mark attendance", error);
+    return { ok: false, message: "Couldn't mark attendance. Try again." };
+  }
+  if (!data) return { ok: false, message: "You can mark only your own attendance." };
+  refresh();
+  return { ok: true };
+}
+
+const CONSENT = z.object({
+  participantId: z.uuid(),
+  purpose: z.enum(CONSENT_PURPOSES),
+  decision: z.enum(CONSENT_DECISIONS),
+  /** When the person decided; none is now. */
+  decidedAt: z.iso.datetime({ offset: true }).nullable(),
+});
+
+/**
+ * Records a person's decision for one purpose, as a new record: the notice they were shown is today's version.
+ * The organizer records anyone's; a member records their own. Nothing here touches a meeting app.
+ */
+export async function recordConsent(raw: unknown): Promise<PeopleResult> {
+  const c = CONSENT.safeParse(raw);
+  if (!c.success) return { ok: false, message: "Choose what they decided." };
+  const { participantId, purpose, decision, decidedAt } = c.data;
+  const { error } = await tryAsViewer(async (q, viewer) => {
+    await q.query(
+      `insert into public.meeting_consents (participant_id, workspace_id, purpose, decision, decided_at, notice_version)
+       values ($1, $2, $3, $4, coalesce($5::timestamptz, now()), $6)`,
+      [participantId, viewer.firm.id, purpose, decision, decidedAt, CONSENT_NOTICE_VERSION],
+    );
+  });
+  if (error) {
+    if (error.code === "23514" && /withdrawn/.test(error.message)) return { ok: false, message: "Only consent that was given can be withdrawn." };
+    if (error.code === "23514" && /after the last/.test(error.message)) return { ok: false, message: "That time is before their last decision. Use a later time." };
+    if (error.code === "23514" && /future/.test(error.message)) return { ok: false, message: "A decision can't be in the future." };
+    if (error.code === "42501") return { ok: false, message: "Only the person running this meeting, or the person themself, can record consent." };
+    console.error("[spector] Couldn't record consent", error);
+    return { ok: false, message: "Couldn't record that. Try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** A task as a meeting's action items list it (slice 4). */
+export interface ActionItem {
+  id: string;
+  title: string;
+  owner: string;
+  dueAt: string | null;
+  done: boolean;
+  /** Whose it is to do: the firm's, or a promise the client made. */
+  commitment: "firm" | "client";
+}
+
+export type ActionItemResult =
+  | { ok: true; id: string }
+  | { ok: false; message: string; field?: "title" | "dueAt"; existing?: ActionItem; similar?: ActionItem };
+
+const ActionInput = z.object({
+  meetingId: z.uuid(),
+  noteId: z.uuid().nullable(),
+  text: z.string().trim().min(1, "Select the words the task comes from.").max(1000, "Select fewer words: a line or two."),
+  title: z.string().trim().min(1, "Give the task a title.").max(300, "Keep the title under 300 characters."),
+  assigneeId: z.uuid(),
+  dueAt: z.iso.datetime({ offset: true }),
+  commitment: z.enum(["firm", "client"]),
+  /** Link this existing task to the words instead of making one. */
+  linkTo: z.uuid().optional(),
+  /** Make a new task even though one like it is on the matter. */
+  anyway: z.boolean().optional(),
+});
+
+const ACTION_ITEM = `t.id, t.title, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as owner, t.due_at as "dueAt",
+  t.completed_at is not null as done, t.commitment`;
+
+/**
+ * Turns words from a meeting's notes into a task with an owner and a due date, on the meeting's client and matter and
+ * so on the owner's calendar (slice 4). The same words of the same meeting give back the task already made; a task
+ * like it already on the matter is offered to link instead; and an existing task can be linked to the words.
+ */
+export async function makeTaskFromNote(raw: unknown): Promise<ActionItemResult> {
+  const parsed = ActionInput.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    const field = String(issue.path[0]);
+    return field === "title" || field === "dueAt" ? { ok: false, field, message: field === "dueAt" ? "Choose when it's due." : issue.message } : { ok: false, message: issue.message };
+  }
+  const v = parsed.data;
+  const { data, error } = await tryAsViewer(async (q, viewer): Promise<ActionItemResult> => {
+    const [meeting] = (
+      await q.query<{ client_id: string | null; matter_id: string | null }>("select client_id, matter_id from public.meeting_sessions where id = $1 and workspace_id = $2", [
+        v.meetingId,
+        viewer.firm.id,
+      ])
+    ).rows;
+    if (!meeting) return { ok: false, message: "That meeting can't be found." };
+    const item = async (where: string, params: unknown[]) =>
+      (await q.query<ActionItem>(`select ${ACTION_ITEM} from public.tasks t left join public.profiles p on p.id = t.assignee_id where ${where} limit 1`, params)).rows[0];
+
+    if (v.linkTo) {
+      const linked = await q.query(
+        `update public.tasks set meeting_id = $3, meeting_note_id = $4, from_text = $5
+         where id = $1 and workspace_id = $2 and meeting_id is null and deleted_at is null`,
+        [v.linkTo, viewer.firm.id, v.meetingId, v.noteId, v.text],
+      );
+      return linked.affectedRows ? { ok: true, id: v.linkTo } : { ok: false, message: "That task is already linked to a meeting, or was deleted." };
+    }
+    const same = await item("t.meeting_id = $1 and t.source_key = private.meeting_line_key($2) and t.deleted_at is null", [v.meetingId, v.text]);
+    if (same) return { ok: false, message: "These words are already a task.", existing: same };
+    if (!v.anyway && (meeting.matter_id || meeting.client_id)) {
+      const like = await item(
+        `t.workspace_id = $1 and t.deleted_at is null and t.completed_at is null and t.meeting_id is null
+         and (case when $2::uuid is not null then t.matter_id = $2::uuid else t.client_id = $3::uuid and t.matter_id is null end)
+         and lower(btrim(t.title)) = lower(btrim($4))`,
+        [viewer.firm.id, meeting.matter_id, meeting.client_id, v.title],
+      );
+      if (like) return { ok: false, message: "A task like this is already on the matter.", similar: like };
+    }
+    const made = await q.query<{ id: string }>(
+      `insert into public.tasks (workspace_id, title, due_at, assignee_id, client_id, matter_id, meeting_id, meeting_note_id, from_text, commitment)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       on conflict (meeting_id, source_key) where meeting_id is not null and deleted_at is null do nothing
+       returning id`,
+      [viewer.firm.id, v.title, v.dueAt, v.assigneeId, meeting.client_id, meeting.matter_id, v.meetingId, v.noteId, v.text, v.commitment],
+    );
+    if (made.rows[0]) return { ok: true, id: made.rows[0].id };
+    // Someone made it a moment ago.
+    const raced = await item("t.meeting_id = $1 and t.source_key = private.meeting_line_key($2) and t.deleted_at is null", [v.meetingId, v.text]);
+    return raced ? { ok: false, message: "These words are already a task.", existing: raced } : { ok: false, message: "Couldn't make the task. Try again." };
+  });
+  if (error) {
+    if (error.code === "23503") return { ok: false, message: "The owner, the meeting or the note was removed. Check it and try again." };
+    if (error.code === "42501") return { ok: false, message: "You can't add a task to this meeting's matter." };
+    if (error.code === "23505") return { ok: false, message: "These words are already a task." };
+    if (error.code === "23514") return { ok: false, message: "That task is on another matter. Link a task on the meeting's matter, or make a new one." };
+    console.error("[spector] Couldn't make a task from a note", error);
+    return { ok: false, message: "Couldn't make the task. Try again." };
+  }
+  if (data.ok) refresh();
+  return data;
+}
+
+// ───────────────────────────── redesign R2: the notepad ─────────────────────────────
+
+/** Sets the template a meeting's notes follow, or clears it. Only its organizer does; the database checks. */
+export async function setMeetingTemplate(id: string, template: unknown): Promise<MeetingResult> {
+  if (!ID.safeParse(id).success || (template !== null && !isMeetingTemplate(template))) return { ok: false, message: FAILED };
+  const { data, error } = await tryAsViewer(
+    async (q) => (await q.query("update public.meeting_sessions set template = $2 where id = $1", [id, template])).affectedRows ?? 0,
+  );
+  if (error) return said(error);
+  if (!data) return { ok: false, message: NOT_YOURS };
+  refresh();
+  return { ok: true };
+}
+
+/** Says who someone is in a meeting: the firm, the client, opposing counsel or someone else. Only its organizer does. */
+export async function setParticipantRole(participantId: string, role: unknown): Promise<PeopleResult> {
+  if (!ID.safeParse(participantId).success || (role !== null && !isParticipantRole(role))) return { ok: false, message: FAILED };
+  const { data, error } = await tryAsViewer(
+    async (q) => (await q.query("update public.meeting_participants set role = $2 where id = $1", [participantId, role])).affectedRows ?? 0,
+  );
+  if (error) {
+    if (error.code === "42501") return { ok: false, message: NOT_YOURS };
+    console.error("[spector] Role change refused", error);
+    return { ok: false, message: FAILED };
+  }
+  if (!data) return { ok: false, message: NOT_YOURS };
+  refresh();
+  return { ok: true };
+}
+

@@ -18,6 +18,7 @@ import {
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "@tiptap/pm/view";
 import { IMAGE_MESSAGES, prepareImage, type ImageProblem, type PreparedImage } from "../image-upload";
+import { asItIs } from "./suggestions";
 
 /*
  * Images in a document's text (Task 19): an inline atom, `image`, that keeps the id of the firm's stored image,
@@ -578,7 +579,8 @@ function applyResolved(
     } else if (UUID.test(to)) tr.setNodeMarkup(pos, undefined, { ...node.attrs, imageId: to });
   }
   if (!tr.docChanged) return;
-  view.dispatch(tr.setMeta("addToHistory", false));
+  // Pointing copied images at this document's own is no one's edit: never a suggestion.
+  view.dispatch(asItIs(tr).setMeta("addToHistory", false));
   if (removed)
     host.notify(
       removed === 1

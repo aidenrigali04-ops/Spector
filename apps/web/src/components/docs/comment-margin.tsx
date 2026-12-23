@@ -16,6 +16,8 @@ import { Segmented, Sheet } from "../ui";
 import { CommentCard, Composer } from "./comment-card";
 import type { DocComments, ThreadView } from "./comments-data";
 import { commentDraft, commentRanges, type CommentRange } from "./extensions/comments";
+import type { Suggestion } from "./extensions/suggestions";
+import { SuggestionCard } from "./suggestion-card";
 
 /*
  * Where a document's comments are read and written. Beside the page when the desk has room (CommentMargin), as
@@ -23,13 +25,17 @@ import { commentDraft, commentRanges, type CommentRange } from "./extensions/com
  * exactly level with its text and the ones above it pushed up; the card for a new comment too. With less room,
  * and always for the comment list (Open comment history), a panel from the right (CommentPanel): the open
  * threads in the order of their text, or the resolved ones, each with the text it's on. Both are reached after
- * the text, as the outline and the ruler are.
+ * the text, as the outline and the ruler are. Suggestions (Suggesting mode) have cards among the threads', in the
+ * order of their text, with Accept and Reject for whoever is editing.
  */
 
 /** The margin's width: a card and the desk either side of it, in pixels. */
 export const COMMENT_COLUMN = 280;
 const CARD_WIDTH = 256;
 const DRAFT = "draft";
+
+/** A suggestion's card's id among the threads': theirs are uuids, so the two never meet. */
+export const suggestionCardId = (s: Suggestion) => `s:${s.key}`;
 
 /** The ranges and the draft, read again as the text changes. */
 function useRanges(editor: Editor | null) {
@@ -69,13 +75,20 @@ export interface CommentSurfaceProps {
   onActivate: (id: string) => void;
   /** Writing a new comment: what it'll say goes here. */
   drafting: boolean;
-  onDraftSubmit: (body: string) => Promise<string | boolean>;
+  /** The new comment's text, and whom it's assigned to (one it mentions). */
+  onDraftSubmit: (body: string, assignee?: string) => Promise<string | boolean>;
   onDraftCancel: () => void;
   viewerId: string;
   timeZone: string;
   canComment: boolean;
   /** Back to the text, with the keyboard. */
   onReturn: () => void;
+  /** The document's suggestions, in the order of their text. */
+  suggestions: readonly Suggestion[];
+  /** Whether this person can accept or reject suggestions now. */
+  canReview: boolean;
+  onAccept: (s: Suggestion) => void;
+  onReject: (s: Suggestion) => void;
 }
 
 /** The comments beside the page. */
@@ -91,6 +104,10 @@ export function CommentMargin({
   timeZone,
   canComment,
   onReturn,
+  suggestions,
+  canReview,
+  onAccept,
+  onReject,
   zoom,
 }: CommentSurfaceProps & { zoom: number }) {
   const column = useRef<HTMLDivElement>(null);
@@ -105,14 +122,16 @@ export function CommentMargin({
 
   // The cards on text, in the text's order: a thread whose text is gone has no place beside it.
   const items = useMemo(() => {
-    const list: { id: string; from: number; thread: ThreadView | null }[] = [];
+    const list: { id: string; from: number; thread: ThreadView | null; suggestion?: Suggestion }[] = [];
     for (const thread of inTextOrder(comments.threads, ranges)) {
       const range = ranges.get(thread.id);
       if (range) list.push({ id: thread.id, from: range.from, thread });
     }
+    for (const suggestion of suggestions)
+      list.push({ id: suggestionCardId(suggestion), from: suggestion.from, thread: null, suggestion });
     if (drafting && draft) list.push({ id: DRAFT, from: draft.from, thread: null });
     return list.sort((a, b) => a.from - b.from);
-  }, [comments.threads, ranges, drafting, draft]);
+  }, [comments.threads, ranges, suggestions, drafting, draft]);
 
   // Laid out again when the page does: its size, the zoom, a card's height.
   useEffect(() => {
@@ -198,12 +217,25 @@ export function CommentMargin({
                 timeZone={timeZone}
                 canComment={canComment}
                 send={comments.send}
+                members={comments.members}
+                onActivate={() => onActivate(item.id)}
+                onReturn={onReturn}
+              />
+            ) : item.suggestion ? (
+              <SuggestionCard
+                suggestion={item.suggestion}
+                active={item.id === active && !drafting}
+                timeZone={timeZone}
+                canReview={canReview}
+                onAccept={() => onAccept(item.suggestion!)}
+                onReject={() => onReject(item.suggestion!)}
                 onActivate={() => onActivate(item.id)}
                 onReturn={onReturn}
               />
             ) : (
               // It takes the keyboard once it's placed: a hidden box can't.
               <DraftCard
+                members={comments.members}
                 onSubmit={onDraftSubmit}
                 onCancel={onDraftCancel}
                 ready={placed !== undefined}
@@ -218,11 +250,13 @@ export function CommentMargin({
 
 /** The card a new comment is written in. */
 function DraftCard({
+  members,
   onSubmit,
   onCancel,
   ready,
 }: {
-  onSubmit: (body: string) => Promise<string | boolean>;
+  members: DocComments["members"];
+  onSubmit: CommentSurfaceProps["onDraftSubmit"];
   onCancel: () => void;
   ready: boolean;
 }) {
@@ -235,6 +269,8 @@ function DraftCard({
         label="Comment"
         submit="Comment"
         autoFocus={ready}
+        members={members}
+        assign
         onSubmit={onSubmit}
         onCancel={onCancel}
       />
@@ -261,6 +297,10 @@ export function CommentPanel({
   canComment,
   onReturn,
   onJump,
+  suggestions,
+  canReview,
+  onAccept,
+  onReject,
 }: CommentSurfaceProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -273,18 +313,33 @@ export function CommentPanel({
     text: t.anchor.quote,
     gone: !t.resolvedAt && ranges.get(t.id) === null,
   });
-  const list =
+  const threads =
     showing === "open"
       ? inTextOrder(comments.threads, ranges)
       : comments.threads
           .filter((t) => t.resolvedAt)
           .sort((a, b) => b.resolvedAt!.localeCompare(a.resolvedAt!));
+  // Open: the threads and the suggestions together, in the order of their text.
+  const at = (t: ThreadView) => ranges.get(t.id)?.from ?? Number.POSITIVE_INFINITY;
+  const list: ({ thread: ThreadView } | { suggestion: Suggestion })[] =
+    showing === "open"
+      ? [
+          ...threads.map((thread) => ({ thread, from: at(thread) })),
+          ...suggestions.map((suggestion) => ({ suggestion, from: suggestion.from })),
+        ].sort((a, b) => a.from - b.from)
+      : threads.map((thread) => ({ thread }));
   return (
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
       title="Comments"
       width={400}
+      // Escape in a comment box with its list of people open closes the list only, not the panel and its draft.
+      onEscapeKeyDown={(event) => {
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (target?.getAttribute("aria-autocomplete") === "list" && target.hasAttribute("aria-controls"))
+          event.preventDefault();
+      }}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
         onReturn();
@@ -297,6 +352,8 @@ export function CommentPanel({
               label="Comment"
               submit="Comment"
               autoFocus
+              members={comments.members}
+              assign
               onSubmit={onDraftSubmit}
               onCancel={onDraftCancel}
             />
@@ -314,7 +371,26 @@ export function CommentPanel({
           ]}
         />
         {list.length ? (
-          list.map((thread) => (
+          list.map((entry) => {
+            if ("suggestion" in entry) {
+              const s = entry.suggestion;
+              const id = suggestionCardId(s);
+              return (
+                <SuggestionCard
+                  key={id}
+                  suggestion={s}
+                  active={id === active}
+                  timeZone={timeZone}
+                  canReview={canReview}
+                  onAccept={() => onAccept(s)}
+                  onReject={() => onReject(s)}
+                  onActivate={() => onActivate(id)}
+                  onJump={() => onJump(id)}
+                />
+              );
+            }
+            const { thread } = entry;
+            return (
             <CommentCard
               key={thread.id}
               thread={thread}
@@ -323,18 +399,26 @@ export function CommentPanel({
               timeZone={timeZone}
               canComment={canComment}
               send={comments.send}
+              members={comments.members}
               quote={quoteOf(thread)}
               onJump={
                 !thread.resolvedAt && ranges.get(thread.id) ? () => onJump(thread.id) : undefined
               }
               onActivate={() => onActivate(thread.id)}
             />
-          ))
+            );
+          })
         ) : (
           <p className="py-6 text-center text-sm text-muted">
             {showing === "open"
               ? comments.loaded
-                ? "No open comments. Select text and choose Insert > Comment to add one."
+                ? (
+                    <>
+                      No open comments or suggestions.{" "}
+                      <span className="max-sm:hidden">Select text and choose Insert &gt; Comment to add one.</span>
+                      <span className="sm:hidden">Select text and press Add comment to add one.</span>
+                    </>
+                  )
                 : "Loading comments…"
               : "No resolved comments."}
           </p>

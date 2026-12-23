@@ -19,6 +19,7 @@ import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
 import { canInsertContents } from "./extensions/contents";
 import { canInsertImage, selectedImage, type ImageHost } from "./extensions/image";
+import { isSuggesting, type SuggestionAuthor } from "./extensions/suggestions";
 import {
   bodyState,
   canInsertFootnote,
@@ -100,6 +101,8 @@ export interface DocUi {
   openDocument: () => void;
   /** File > Make a copy: copies this document and opens the copy. */
   makeCopy: () => void;
+  /** File > Download: the document as a Word file or a PDF, from its last save (doc-download.ts). */
+  download: (format: "docx" | "pdf") => void;
   /** File > Rename: the title takes the keyboard, selected. */
   rename: () => void;
   /** File > Move: asks where to file it. */
@@ -163,7 +166,26 @@ export interface DocUi {
   openComments: () => void;
   /** Whether this person may comment here now (not on a document in the trash). */
   canComment: () => boolean;
+  /** File > Version history > See version history (⌘⌥⇧H). */
+  openVersions: () => void;
+  /** File > Version history > Name current version. */
+  nameVersion: () => void;
+  /** View > Mode: Editing, Suggesting or Viewing, this person's, as Google Docs has it. */
+  mode: () => DocMode;
+  setMode: (mode: DocMode) => void;
+  /** Tools > Review suggested edits: the count, Accept all, Reject all, and each in turn. */
+  reviewSuggestions: () => void;
+  /** Who's editing, as a suggestion they make is signed. Read once. */
+  author: () => SuggestionAuthor | null;
+  /** Whether the window is a phone's, where editing is text only. */
+  phone: () => boolean;
 }
+
+/**
+ * How this person works on the document (View > Mode): Editing changes it, Suggesting marks each change for
+ * someone to accept or reject, Viewing reads it as it would be with every suggestion accepted.
+ */
+export type DocMode = "editing" | "suggesting" | "viewing";
 
 /**
  * A part of the page View shows or hides, and Tools > Spelling and grammar > Show spelling suggestions (the
@@ -545,6 +567,16 @@ const fileAction = (ask: (ui: DocUi) => void, inTrashToo = false): DocCommand =>
   isEnabled: (_editor, ui) => inTrashToo || !ui?.inTrash(),
 });
 
+/** View > Mode's items: a check on the one this person is in. They work while the document can't be edited. */
+const mode = (to: DocMode): DocCommand => ({
+  edits: false,
+  run: (_, ui) => {
+    ui.setMode(to);
+    return true;
+  },
+  isActive: (_, ui) => ui?.mode() === to,
+});
+
 /** One of View's toggles, kept per person. */
 const view = (part: DocView): DocCommand => ({
   edits: false,
@@ -828,6 +860,9 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   new_document: fileAction((ui) => ui.newDocument(), true),
   open: fileAction((ui) => ui.openDocument(), true),
   make_copy: fileAction((ui) => ui.makeCopy()),
+  // Download reads a document in the trash too: it can be read there.
+  "download.docx": fileAction((ui) => ui.download("docx"), true),
+  "download.pdf": fileAction((ui) => ui.download("pdf"), true),
   rename: fileAction((ui) => ui.rename()),
   move: fileAction((ui) => ui.move()),
   trash: fileAction((ui) => ui.trash()),
@@ -888,19 +923,33 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     },
   },
   page_break: { run: (editor) => editor.chain().setPageBreak().run() },
-  // On what's selected, or the word at the cursor; reading or editing, as anyone who can read it comments.
+  // On what's selected, or the word at the cursor; reading or editing, as anyone who can read it comments. Viewing
+  // shows no comments, so it has none to add.
   comment: {
     edits: false,
     run: (_, ui) => {
       ui.addComment();
       return true;
     },
-    isEnabled: (_, ui) => ui?.canComment() ?? true,
+    isEnabled: (_, ui) => (ui?.canComment() ?? true) && ui?.mode() !== "viewing",
   },
   comment_history: {
     edits: false,
     run: (_, ui) => {
       ui.openComments();
+      return true;
+    },
+  },
+  // File > Version history: anyone who can read the document; naming, not while it's in the trash.
+  version_history: fileAction((ui) => ui.openVersions(), true),
+  name_version: fileAction((ui) => ui.nameVersion()),
+  "mode.editing": mode("editing"),
+  "mode.suggesting": mode("suggesting"),
+  "mode.viewing": mode("viewing"),
+  review_suggestions: {
+    edits: false,
+    run: (_, ui) => {
+      ui.reviewSuggestions();
       return true;
     },
   },
@@ -910,8 +959,9 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       const at = insertFootnote(editor);
       return at !== null && ui.openNote(at);
     },
-    isEnabled: (editor) => canInsertFootnote(editor.state),
-    whyDisabled: () => "Not in code",
+    // A note's text takes no suggestions yet (OPEN-ITEMS), so none is added while suggesting.
+    isEnabled: (editor) => canInsertFootnote(editor.state) && !isSuggesting(editor.state),
+    whyDisabled: (editor) => (isSuggesting(editor.state) ? "Not while suggesting" : "Not in code"),
   },
   "contents.page_numbers": contents("page_numbers"),
   "contents.links": contents("links"),

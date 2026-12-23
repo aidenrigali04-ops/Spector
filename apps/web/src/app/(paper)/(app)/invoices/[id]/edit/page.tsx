@@ -1,0 +1,69 @@
+import type { Metadata } from "next";
+import { notFound, redirect, unstable_rethrow } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { InvoiceEditor } from "@/components/billing/invoice-editor";
+import { InvoicesError } from "@/components/billing/invoices-index";
+import { PageFrame } from "@/components/shell/page-frame";
+import { WithMember } from "@/components/shell/signed-in";
+import type { InvoiceDetail } from "@/lib/billing";
+import type { WorkItem } from "@/lib/billing-time";
+import { navFeatures } from "@/lib/checks-server";
+import { foundationOn } from "@/lib/member";
+import { emailOn } from "@/server/billing/email";
+import { readInvoiceOn, timekeepersOn, type Timekeeper } from "@/server/billing/invoice";
+import { billableMattersOn } from "@/server/billing/invoices";
+import { unbilledOn } from "@/server/billing/time";
+import { asViewer } from "@/server/sql";
+
+export const metadata: Metadata = { title: "Edit invoice" };
+
+/** A draft's editor. A finalized invoice has no editor: its address opens the invoice. */
+export default function EditInvoiceRoute({ params }: PageProps<"/invoices/[id]/edit">) {
+  return (
+    <Suspense fallback={null}>
+      <Loader params={params} />
+    </Suspense>
+  );
+}
+
+async function Loader({ params }: Pick<PageProps<"/invoices/[id]/edit">, "params">) {
+  await connection();
+  if (!foundationOn(process.env)) notFound();
+  const { id } = await params;
+  const nav = navFeatures(process.env);
+  let loaded: { invoice: InvoiceDetail | null; timekeepers: Timekeeper[]; today: string; me: string; unbilled: WorkItem[]; matters: { id: string; label: string }[] };
+  try {
+    loaded = await asViewer(async (q, v) => {
+      const invoice = await readInvoiceOn(q, v.firm.id, id);
+      if (!invoice) return { invoice, timekeepers: [], today: "", me: v.id, unbilled: [], matters: [] };
+      const [timekeepers, today, unbilled, matters] = await Promise.all([
+        timekeepersOn(q, v.firm.id),
+        q.query<{ d: string }>("select private.billing_today($1)::text as d", [v.firm.id]),
+        invoice.status === "draft" ? unbilledOn(q, v.firm.id, invoice.matterId) : Promise.resolve([]),
+        invoice.status === "draft" ? billableMattersOn(q, v.firm.id) : Promise.resolve([]),
+      ]);
+      return { invoice, timekeepers, today: today.rows[0]!.d, me: v.id, unbilled, matters };
+    });
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("Couldn't load a draft invoice:", err);
+    return (
+      <WithMember>
+        <PageFrame title="Edit invoice" nav={nav}>
+          <InvoicesError />
+        </PageFrame>
+      </WithMember>
+    );
+  }
+  const { invoice, timekeepers, today, me, unbilled, matters } = loaded;
+  if (!invoice) notFound();
+  if (invoice.status !== "draft") redirect(`/invoices/${invoice.id}`);
+  return (
+    <WithMember>
+      <PageFrame title="Draft invoice" nav={nav}>
+        <InvoiceEditor key={invoice.id} invoice={invoice} timekeepers={timekeepers} today={today} me={me} unbilled={unbilled} matters={matters} emailOn={emailOn(process.env)} />
+      </PageFrame>
+    </WithMember>
+  );
+}

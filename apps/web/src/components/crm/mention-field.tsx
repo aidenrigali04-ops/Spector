@@ -40,7 +40,7 @@ function queryAt(value: string, caret: number): Query | null {
 }
 
 /** Colleagues whose name starts with what was typed, or one of whose names does. */
-function suggest(members: MentionMember[], typed: string): MentionMember[] {
+function suggest(members: readonly MentionMember[], typed: string): MentionMember[] {
   const q = typed.toLocaleLowerCase();
   if (!q) return members.slice(0, SHOWN);
   if (/^\s/.test(q)) return [];
@@ -65,12 +65,17 @@ export function MentionField({
   rows = 5,
   onListOpen,
   onSubmit,
+  label,
+  maxLength,
+  className,
+  onEscape,
+  onFocusChange,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   /** Who can be mentioned, A to Z. */
-  members: MentionMember[];
+  members: readonly MentionMember[];
   placeholder?: string;
   invalid?: boolean;
   describedBy?: string;
@@ -80,6 +85,13 @@ export function MentionField({
   onListOpen?: (open: boolean) => void;
   /** Cmd/Ctrl+Enter. */
   onSubmit?: () => void;
+  /** Its name, where no label element names it (a comment box). */
+  label?: string;
+  maxLength?: number;
+  className?: string;
+  /** Esc with the list closed (a comment box cancels); with it open, Esc only closes the list. */
+  onEscape?: () => void;
+  onFocusChange?: (focused: boolean) => void;
 }) {
   const listId = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -132,7 +144,14 @@ export function MentionField({
       onSubmit?.();
       return;
     }
-    if (!open) return;
+    if (!open) {
+      if (e.key === "Escape" && onEscape) {
+        e.preventDefault();
+        e.stopPropagation();
+        onEscape();
+      }
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setActive((current + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
@@ -140,7 +159,8 @@ export function MentionField({
       e.preventDefault();
       pick(options[current]!);
     } else if (e.key === "Escape") {
-      // The sheet doesn't close on this Esc: it checks onListOpen first.
+      // The sheet doesn't close on this Esc: it checks onListOpen first. A comment box isn't cancelled by it.
+      if (onEscape) e.stopPropagation();
       setDismissed(query!.at);
     }
   };
@@ -154,6 +174,9 @@ export function MentionField({
         value={value}
         placeholder={placeholder}
         autoFocus={autoFocus}
+        aria-label={label}
+        maxLength={maxLength}
+        className={className}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         aria-autocomplete="list"
@@ -169,9 +192,13 @@ export function MentionField({
         onKeyDown={onKeyDown}
         onFocus={(e) => {
           setFocused(true);
+          onFocusChange?.(true);
           read(e.currentTarget);
         }}
-        onBlur={() => setFocused(false)}
+        onBlur={() => {
+          setFocused(false);
+          onFocusChange?.(false);
+        }}
       />
       {open ? (
         <ul

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DocumentAttributes } from "./extensions/document";
 import { Tables } from "./extensions/table";
 import { afterDrag, drawnWidths, fitWidths, setWidths } from "./extensions/table-fit";
+import { SuggestionMarks } from "./extensions/suggestions";
 
 /*
  * A table never runs wider than the text (table-fit.ts), as in Google Docs: a border dragged between
@@ -50,7 +51,7 @@ describe("the widths", () => {
 let editor: Editor | null = null;
 function open(content: JSONContent): Editor {
   editor = new Editor({
-    extensions: [StarterKit, DocumentAttributes, ...Tables],
+    extensions: [StarterKit, DocumentAttributes, ...Tables, ...SuggestionMarks],
     content,
   });
   // jsdom lays nothing out: the text is 600px wide.

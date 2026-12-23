@@ -19,6 +19,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 import { AttrStep, DocAttrStep, ReplaceAroundStep, ReplaceStep } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { setDocAttribute } from "./document";
+import { holdsSuggestions } from "./suggestions";
 
 /*
  * Legal numbering in the editor. The labels are computed by `numberTree` in @spector/core/docs from
@@ -240,6 +241,7 @@ export const Numbering = Extension.create({
  * own turns "1. …" lines into a list).
  */
 export const NumberedList = OrderedList.extend({
+  ...holdsSuggestions,
   addAttributes() {
     return {
       ...this.parent?.(),

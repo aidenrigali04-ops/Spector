@@ -12,6 +12,7 @@ import { NumberedList, Numbering, labelsOf } from "./extensions/numbering";
 import { Tables } from "./extensions/table";
 import { textIndex, toDocRange } from "./text-index";
 import { textOf } from "./word-count";
+import { SuggestionMarks } from "./extensions/suggestions";
 
 /*
  * Tables on a real editor (Task 15): text in a cell is read like any other text, each cell its own
@@ -35,6 +36,7 @@ function open(content: JSONContent | DocJSON): Editor {
       DocumentAttributes,
       NamedStyle,
       ...Tables,
+      ...SuggestionMarks,
     ],
     content: content as JSONContent,
   });
@@ -49,6 +51,7 @@ function testUi(): DocUi {
   return {
     openLink: vi.fn(),
     openPageSetup: vi.fn(),
+    download: vi.fn(),
     openFind: vi.fn(),
     openReplace: vi.fn(),
     openWordCount: vi.fn(),
@@ -85,6 +88,13 @@ function testUi(): DocUi {
     addComment: vi.fn(),
     openComments: vi.fn(),
     canComment: () => true,
+    mode: () => "editing",
+    setMode: () => undefined,
+    reviewSuggestions: () => undefined,
+    phone: () => false,
+    author: () => null,
+    openVersions: vi.fn(),
+    nameVersion: vi.fn(),
   };
 }
 

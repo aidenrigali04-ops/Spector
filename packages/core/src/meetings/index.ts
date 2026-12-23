@@ -131,3 +131,222 @@ export function nextHalfHour(now: Date, timeZone: string): { date: string; start
   const start = Math.ceil((now.getTime() + 1) / step) * step;
   return meetingFields({ startsAt: new Date(start).toISOString(), endsAt: new Date(start + step).toISOString() }, timeZone);
 }
+
+// ───────────────────────────── slice 2: people and consent ─────────────────────────────
+
+export const ATTENDANCE = ["unknown", "attended", "absent"] as const;
+export type Attendance = (typeof ATTENDANCE)[number];
+export const ATTENDANCE_LABEL: Record<Attendance, string> = { unknown: "Not marked", attended: "Attended", absent: "Didn't attend" };
+
+export const CONSENT_PURPOSES = ["transcription", "ai_use", "sharing"] as const;
+export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
+export const CONSENT_PURPOSE_LABEL: Record<ConsentPurpose, string> = { transcription: "Transcription", ai_use: "AI use", sharing: "Sharing" };
+
+export const CONSENT_DECISIONS = ["granted", "refused", "withdrawn"] as const;
+export type ConsentDecision = (typeof CONSENT_DECISIONS)[number];
+
+/** The consent notice people are shown today. A new notice gets a new version; old records keep theirs. */
+export const CONSENT_NOTICE_VERSION = "2026-12";
+
+/**
+ * What a consent record may say on the page. It records what the person decided, never what a meeting app did:
+ * Spector doesn't control another app's recording.
+ */
+export const CONSENT_SCOPE_NOTE = "This records what the person decided. It doesn't start or stop recording in your meeting app.";
+
+export interface ConsentRecord {
+  purpose: ConsentPurpose;
+  decision: ConsentDecision;
+  decidedAt: string;
+  noticeVersion: string;
+  recordedBy: string;
+}
+
+/** Where one purpose stands for a person: their latest decision, or none. An invitation is never consent. */
+export type ConsentStanding = { state: "none" } | { state: ConsentDecision; at: string; noticeVersion: string; recordedBy: string };
+
+/** Each purpose's standing for one person, from their records (any order). The latest decision wins. */
+export function consentStanding(records: readonly ConsentRecord[]): Record<ConsentPurpose, ConsentStanding> {
+  const out = Object.fromEntries(CONSENT_PURPOSES.map((p) => [p, { state: "none" }])) as Record<ConsentPurpose, ConsentStanding>;
+  const latest = new Map<ConsentPurpose, ConsentRecord>();
+  for (const r of records) {
+    const was = latest.get(r.purpose);
+    if (!was || Date.parse(r.decidedAt) >= Date.parse(was.decidedAt)) latest.set(r.purpose, r);
+  }
+  for (const [purpose, r] of latest) out[purpose] = { state: r.decision, at: r.decidedAt, noticeVersion: r.noticeVersion, recordedBy: r.recordedBy };
+  return out;
+}
+
+/** Whether a decision can be recorded on top of where a purpose stands: only given consent can be withdrawn. */
+export function canRecord(standing: ConsentStanding, decision: ConsentDecision): boolean {
+  return decision !== "withdrawn" || standing.state === "granted";
+}
+
+/** The words for a standing, with its time on `timeZone`'s clocks when it has one. */
+export function standingLabel(s: ConsentStanding, timeZone: string): string {
+  if (s.state === "none") return "No consent recorded";
+  const at = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(s.at));
+  return `${s.state === "granted" ? "Granted" : s.state === "refused" ? "Refused" : "Withdrawn"} ${at}`;
+}
+
+/** How many of `people` have given consent for `purpose` that stands. A person with no record hasn't. */
+export function consentCount(people: readonly { consent: Record<ConsentPurpose, ConsentStanding> }[], purpose: ConsentPurpose): number {
+  return people.filter((p) => p.consent[purpose].state === "granted").length;
+}
+
+export type ParticipantInput = { kind: "member"; userId: string; invited: boolean } | { kind: "guest"; name: string; email: string | null; invited: boolean };
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** A person to add, as the form sends them: a firm member, or a guest by name with an optional email. */
+export function parseParticipantInput(raw: unknown): { ok: true; value: ParticipantInput } | { ok: false; message: string } {
+  if (!raw || typeof raw !== "object") return { ok: false, message: "Choose someone to add" };
+  const r = raw as Record<string, unknown>;
+  const invited = r.invited !== false;
+  if (r.kind === "member") {
+    return typeof r.userId === "string" && UUID.test(r.userId) ? { ok: true, value: { kind: "member", userId: r.userId, invited } } : { ok: false, message: "Choose someone to add" };
+  }
+  if (r.kind === "guest") {
+    const name = typeof r.name === "string" ? r.name.trim() : "";
+    if (!name) return { ok: false, message: "Add their name" };
+    if (name.length > 200) return { ok: false, message: "Keep the name under 200 characters" };
+    const email = typeof r.email === "string" && r.email.trim() ? r.email.trim() : null;
+    if (email && (!EMAIL.test(email) || email.length > 320)) return { ok: false, message: "Check the email address" };
+    return { ok: true, value: { kind: "guest", name, email, invited } };
+  }
+  return { ok: false, message: "Choose someone to add" };
+}
+
+// ───────────────────────────── redesign R1: Home and the shell ─────────────────────────────
+
+/** How a meeting happens. Unset means nobody said; a meeting made from an event then goes by the event. */
+export const MEETING_MEDIA = ["video", "phone", "in_person"] as const;
+export type MeetingMedium = (typeof MEETING_MEDIA)[number];
+
+/** What Quick note starts: a phone call or an in-person meeting, or plain notes. Each opens on its own title. */
+export const QUICK_NOTES = {
+  note: { label: "Quick note", title: "Quick note", medium: null },
+  phone: { label: "Phone call", title: "Phone call", medium: "phone" },
+  in_person: { label: "In person", title: "In-person meeting", medium: "in_person" },
+} as const satisfies Record<string, { label: string; title: string; medium: MeetingMedium | null }>;
+export type QuickNoteKind = keyof typeof QUICK_NOTES;
+export function isQuickNoteKind(raw: unknown): raw is QuickNoteKind {
+  return typeof raw === "string" && Object.hasOwn(QUICK_NOTES, raw);
+}
+
+const VIDEO_HOSTS: [RegExp, string][] = [
+  [/(^|\.)zoom\.us$/, "Zoom"],
+  [/(^|\.)zoomgov\.com$/, "Zoom"],
+  [/^meet\.google\.com$/, "Google Meet"],
+  [/^teams\.(microsoft|live)\.com$/, "Teams"],
+  [/(^|\.)webex\.com$/, "Webex"],
+];
+
+/** The service a video link is on, by its host ("Zoom"), or "Video call" for one Spector doesn't know. */
+export function videoService(url: string): string {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return "Video call";
+  }
+  return VIDEO_HOSTS.find(([re]) => re.test(host))?.[1] ?? "Video call";
+}
+
+/**
+ * How a meeting happened, as Home says it: its own medium when someone said ("Phone", "In person", a video call
+ * named by its link), else its calendar event's video link or place. Null when nothing says.
+ */
+export function howItHappened(m: { medium: MeetingMedium | null; videoUrl: string | null; location: string | null }): string | null {
+  if (m.medium === "phone") return "Phone";
+  if (m.medium === "in_person") return "In person";
+  if (m.medium === "video" || m.videoUrl) return m.videoUrl ? videoService(m.videoUrl) : "Video call";
+  return m.location ? "In person" : null;
+}
+
+/** A meeting's length from its times: "45 min", "1 hr", "1 hr 30 min". */
+export function lengthLabel(startsAt: string, endsAt: string): string {
+  const minutes = Math.max(0, Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60_000));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} hr` : `${h} hr ${m} min`;
+}
+
+/**
+ * Which meetings Home shows, from its address: everything (Home), meetings colleagues run that the person can open
+ * (Shared with me), the ones they run or wrote in (My notes), the ones on no matter (Not filed), or one matter's.
+ */
+export type MeetingsFolder = { kind: "home" } | { kind: "shared" } | { kind: "mine" } | { kind: "unfiled" } | { kind: "matter"; matterId: string };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The longest search Home takes. */
+export const MAX_MEETING_SEARCH = 200;
+
+/** Home's folder (`?in=shared|mine|unfiled` or `?matter=<id>`) and search (`?q=`). Anything else is Home. */
+export function parseMeetingsAddress(params: Record<string, string | string[] | undefined>): { folder: MeetingsFolder; q: string } {
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+  const q = one(params.q).trim().slice(0, MAX_MEETING_SEARCH);
+  const matter = one(params.matter);
+  if (UUID_RE.test(matter)) return { folder: { kind: "matter", matterId: matter.toLowerCase() }, q };
+  const into = one(params.in);
+  if (into === "shared" || into === "mine" || into === "unfiled") return { folder: { kind: into }, q };
+  return { folder: { kind: "home" }, q };
+}
+
+/** Home's address for a folder, keeping nothing else. */
+export function meetingsHref(folder: MeetingsFolder): string {
+  if (folder.kind === "home") return "/meetings";
+  if (folder.kind === "matter") return `/meetings?matter=${folder.matterId}`;
+  return `/meetings?in=${folder.kind}`;
+}
+
+/** The day (YYYY-MM-DD) an instant falls on, on `timeZone`'s clocks. */
+export function dayIn(at: Date, timeZone: string): string {
+  return zonedParts(at, timeZone).date;
+}
+
+// ───────────────────────────── redesign R2: the notepad ─────────────────────────────
+
+/** The note templates a meeting can follow: each gives the notepad its headings. */
+export const MEETING_TEMPLATES = ["client_intake", "settlement_call", "deposition_prep", "witness_interview", "engagement_call"] as const;
+export type MeetingTemplate = (typeof MEETING_TEMPLATES)[number];
+
+export const MEETING_TEMPLATE: Record<MeetingTemplate, { label: string; headings: readonly string[] }> = {
+  client_intake: { label: "Client intake", headings: ["Who they are", "What happened", "Key dates and deadlines", "Other parties", "Conflicts to check", "Next steps"] },
+  settlement_call: { label: "Settlement call", headings: ["Where things stand", "Their position", "Our authority", "Offers and counteroffers", "Next steps"] },
+  deposition_prep: { label: "Deposition prep", headings: ["The witness", "Topics to cover", "Documents to review", "Likely objections", "Next steps"] },
+  witness_interview: { label: "Witness interview", headings: ["Who the witness is", "What they saw", "Timeline", "Documents they have", "Credibility notes", "Follow-up"] },
+  engagement_call: { label: "Engagement call", headings: ["Scope of the work", "Fees and billing", "Conflicts", "Who we'll hear from", "Next steps"] },
+};
+
+export function isMeetingTemplate(raw: unknown): raw is MeetingTemplate {
+  return typeof raw === "string" && (MEETING_TEMPLATES as readonly string[]).includes(raw);
+}
+
+/** A template's structure as editor blocks: each heading, with an empty point under it to write in. */
+export function templateBlocks(template: MeetingTemplate): object[] {
+  return MEETING_TEMPLATE[template].headings.flatMap((h) => [
+    { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: h }] },
+    { type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph" }] }] },
+  ]);
+}
+
+/** A note written before the notepad, as editor blocks: one paragraph per line. */
+export function textBlocks(text: string): object[] {
+  return text.split("\n").map((line) => (line ? { type: "paragraph", content: [{ type: "text", text: line }] } : { type: "paragraph" }));
+}
+
+/** Who someone is in a meeting. */
+export const PARTICIPANT_ROLES = ["firm", "client", "opposing_counsel", "other"] as const;
+export type ParticipantRole = (typeof PARTICIPANT_ROLES)[number];
+export const PARTICIPANT_ROLE_LABEL: Record<ParticipantRole, string> = { firm: "Firm", client: "Client", opposing_counsel: "Opposing counsel", other: "Other" };
+
+export function isParticipantRole(raw: unknown): raw is ParticipantRole {
+  return typeof raw === "string" && (PARTICIPANT_ROLES as readonly string[]).includes(raw);
+}
+
+/** Someone's role as the page shows it: what was said, else a member is the firm's and a guest says nothing. */
+export function roleOf(p: { role: ParticipantRole | null; userId: string | null }): ParticipantRole | null {
+  return p.role ?? (p.userId ? "firm" : null);
+}
