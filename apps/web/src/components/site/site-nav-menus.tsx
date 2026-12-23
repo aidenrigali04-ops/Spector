@@ -43,12 +43,13 @@ export const MENUS: Menu[] = [
     feature: "chat",
     groups: [
       {
-        label: "Research and drafting",
+        label: "Working on a case",
         items: [
           { href: PRODUCT_PAGES.verify.path, title: "Verify", body: "Check every citation", logo: logo("verify") },
           { href: PRODUCT_PAGES.docs.path, title: "Docs", body: "Draft and review", logo: logo("docs") },
           { href: PRODUCT_PAGES.agreements.path, title: "Agreements", body: "Send and sign", logo: logo("agreements") },
-          { href: PRODUCT_PAGES.portal.path, title: "Client portal", body: "Intake and booking", logo: <ProductLogo product="portal" size={22} /> },
+          { href: PRODUCT_PAGES.meetings.path, title: "Meetings", body: "Notes and promises", logo: logo("meetings") },
+          { href: PRODUCT_PAGES.messages.path, title: "Messages", body: "A channel per matter", logo: logo("messages") },
         ],
       },
       {
@@ -58,6 +59,7 @@ export const MENUS: Menu[] = [
           { href: PRODUCT_PAGES.matters.path, title: "Matters", body: "Each case in one place", logo: logo("matters") },
           { href: PRODUCT_PAGES.calendar.path, title: "Calendar", body: "Deadlines, counted", logo: logo("calendar") },
           { href: PRODUCT_PAGES.invoices.path, title: "Invoices", body: "Time into bills", logo: logo("invoices") },
+          { href: PRODUCT_PAGES.portal.path, title: "Client portal", body: "Intake and booking", logo: <ProductLogo product="portal" size={22} /> },
         ],
       },
     ],

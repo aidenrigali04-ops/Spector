@@ -111,3 +111,25 @@
 .firm-ground { background: linear-gradient(170deg, var(--firm) 20%, var(--firm-deep)); }
 @media (max-width: 767px) { .portal-slot { top: 32px; transform: translateX(calc(var(--off) * 352px)) translateY(calc(var(--far) * 18px)) scale(calc(1 - min(var(--far), 2) * 0.05)); } }
 @media (prefers-reduced-motion: reduce) { .portal-slot { transition: none; } }
+
+/* A hero that stands something in the clouds (Meetings, Messages): what stands there goes between .cloud-sky and the near bank, whatever must stay readable above them both. */
+.cloud-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  /* Not only hidden: bringing the pad or the cups into view would otherwise scroll the hero inside itself. */
+  overflow: clip;
+  --sky: max(115vw, 1500px);
+  --cloud: 190px;
+  background: linear-gradient(to bottom, #0636c4, #1a58ec 48%, #3b7cf6 78%, #8cbcfb);
+  color: #fff;
+}
+.cloud-hero::after { content: ""; position: absolute; z-index: 4; inset: auto 0 0; height: 90px; background: linear-gradient(to bottom, transparent, #fff 92%); pointer-events: none; }
+.cloud-sky, .cloud-bank { position: absolute; left: 50%; width: max(115%, 1500px); aspect-ratio: 16 / 9; transform: translateX(-50%); pointer-events: none; }
+.cloud-sky { z-index: -1; bottom: calc(var(--cloud) + 40px - 0.271 * var(--sky)); -webkit-mask-image: linear-gradient(to bottom, transparent 46%, #000 54%); mask-image: linear-gradient(to bottom, transparent 46%, #000 54%); }
+.cloud-bank { z-index: 3; bottom: calc(var(--cloud) - 66px - 0.242 * var(--sky)); }
+.cloud-sky img, .cloud-bank img { position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; }
+.cloud-bank img { height: 43.04%; }
+@media (min-width: 1024px) {
+  .cloud-hero { --cloud: clamp(96px, calc(40svh - 170px), 190px); min-height: min(100svh, 900px); }
+}

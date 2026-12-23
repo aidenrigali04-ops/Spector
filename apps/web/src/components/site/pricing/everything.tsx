@@ -20,6 +20,8 @@ const PARTS = [
   { id: "clients", name: "Clients", line: "Intake, with the conflict search done first", href: PRODUCT_PAGES.clients.path, mark: logo("clients") },
   { id: "matters", name: "Matters", line: "Each case’s people, papers and dates", href: PRODUCT_PAGES.matters.path, mark: logo("matters") },
   { id: "calendar", name: "Calendar", line: "Court deadlines, counted and confirmed", href: PRODUCT_PAGES.calendar.path, mark: logo("calendar") },
+  { id: "meetings", name: "Meetings", line: "Notes, and who promised what by when", href: PRODUCT_PAGES.meetings.path, mark: logo("meetings") },
+  { id: "messages", name: "Messages", line: "A channel for every client and matter", href: PRODUCT_PAGES.messages.path, mark: logo("messages") },
   { id: "invoices", name: "Invoices", line: "Time on a matter becomes a bill", href: PRODUCT_PAGES.invoices.path, mark: logo("invoices") },
   { id: "portal", name: "Client portal", line: "Intake, booking and signing in your firm’s name", href: PRODUCT_PAGES.portal.path, mark: <ProductLogo product="portal" size={26} /> },
 ] as const;

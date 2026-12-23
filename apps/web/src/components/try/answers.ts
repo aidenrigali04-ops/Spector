@@ -200,10 +200,10 @@ Dana Okafor`) }) },
   {
     id: "settle", ask: "What did Jordan Pike say about settling?",
     when: [/\b(settle|settling|settlement|jordan|pike)/i],
-    reply: { kind: "list", list: () => ({ lead: "Jordan would sign today for the price of the crates and half of Bellhaven’s legal fees. That’s from your last call.", rows: [
+    reply: { kind: "list", list: () => ({ lead: "Jordan would sign today for the price of the crates and half of Bellhaven’s legal fees. That’s from your notes on the last call.", rows: [
       { title: "Price of the crates", detail: "340 crates at $148 comes to $50,320", at: "Demand letter", tone: "plain", href: "/try/docs/demand" },
-      { title: "Half of the legal fees", detail: "“The price of the crates and half of what I’ve paid you.”", at: "Call, 6:12", tone: "plain", href: "/try/meetings/m-pike" },
-      { title: "Not in the ask: lost orders", detail: "Two boatyards cancelled, about $18,000. Nobody has raised this with Coastline.", at: "Call, 1:18", tone: "warn", href: "/try/meetings/m-pike" },
+      { title: "Half of the legal fees", detail: "“The price of the crates and half of our legal fees.”", at: "Your notes", tone: "plain", href: "/try/meetings/m-pike" },
+      { title: "Not in the ask: lost orders", detail: "Two boatyards cancelled, about $18,000. Nobody has raised this with Coastline.", at: "Your notes", tone: "warn", href: "/try/meetings/m-pike" },
     ] }) },
     next: ["notice", "cap", "cites"],
   },

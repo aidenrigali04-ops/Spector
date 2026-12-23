@@ -119,61 +119,80 @@ export function eventsFor(today: string): CalEvent[] {
 
 export function meetingsFor(today: string): Meeting[] {
   const on = (n: number) => workday(today, n);
-  const actions = (id: string, list: [string, string, boolean][]) => list.map(([what, who, done], i) => ({ id: `${id}-${i}`, what, who, done }));
+  /** A task from the notes: what, whose, due in how many workdays, the words it came from, and whether it's done. */
+  const task = (id: string, what: string, who: string, due: number, words: string, done = false, client = false) => ({ id, what, who, due: on(due), words, done, ...(client ? { client } : {}) });
   return [
     {
-      id: "m-pike", title: "Jordan Pike on settlement", on: on(-1), minutes: 24, client: "bellhaven", matter: "coastline", people: ["Dana Okafor", "Jordan Pike"], via: "Phone",
-      summary: ["Bellhaven would settle for the price of the crates plus half its legal fees.", "Coastline never answered the demand email. Jordan checked both inboxes.", "Two customers cancelled orders because of the bad fittings, worth about $18,000."],
-      decisions: ["Keep going with the opposition brief while the door to settlement stays open.", "No offer goes out until the motion is decided."],
-      actions: actions("m-pike", [["Send Jordan the draft opposition", "Dana Okafor", false], ["Get the two cancelled orders in writing", "Jordan Pike", false], ["Add the lost orders to the damages list", "Sam Reyes", true]]),
-      transcript: [
-        { who: "Dana Okafor", at: "0:42", said: "Before we talk numbers, did Coastline ever write back after our letter?" },
-        { who: "Jordan Pike", at: "0:51", said: "Nothing. I checked my inbox and the orders inbox. Not a word from them." },
-        { who: "Dana Okafor", at: "1:10", said: "Good, that helps us. Did the bad fittings cost you any customers?" },
-        { who: "Jordan Pike", at: "1:18", said: "Two boatyards cancelled. Call it eighteen thousand dollars between them." },
-        { who: "Dana Okafor", at: "6:03", said: "If they offered to settle tomorrow, what would you take?" },
-        { who: "Jordan Pike", at: "6:12", said: "The price of the crates and half of what I’ve paid you. I’d sign that today." },
+      id: "m-pike", title: "Jordan Pike on settlement", on: on(-1), minutes: 24, client: "bellhaven", matter: "coastline", people: ["Dana Okafor", "Jordan Pike"], via: "Phone", by: "Dana Okafor", template: "Settlement call",
+      notes: [
+        { heading: "Where things stand", text: "Coastline never answered the demand email. Jordan checked both inboxes. Two boatyards cancelled over the bad fittings, about $18,000 between them." },
+        { heading: "Their position", text: "None yet. Nobody from Coastline has called." },
+        { heading: "Our authority", text: "The price of the crates and half of our legal fees. Jordan would sign that today." },
+        { heading: "Offers and counteroffers", text: "None until the judge rules on the motion." },
+        { heading: "Next steps", text: "I send Jordan the draft opposition. Jordan gets the two cancelled orders in writing. Sam adds the lost orders to the damages list." },
       ],
+      only: "Jordan wants this over. Don’t let a quick offer undersell the lost orders.",
+      actions: [
+        task("m-pike-0", "Send Jordan the draft opposition", "Dana Okafor", 1, "I send Jordan the draft opposition"),
+        task("m-pike-1", "Get the two cancelled orders in writing", "Sam Reyes", 3, "Jordan gets the two cancelled orders in writing", false, true),
+        task("m-pike-2", "Add the lost orders to the damages list", "Sam Reyes", 0, "Sam adds the lost orders to the damages list", true),
+      ],
+      consent: { "Jordan Pike": "Agreed to transcription, 2:03 PM" },
     },
     {
-      id: "m-diligence", title: "Northgate diligence call", on: on(-3), minutes: 41, client: "ridgeway", matter: "northgate", people: ["Marcus Lisle", "Priya Natarajan", "Tess Albright", "Lena Faure"], via: "Video",
-      summary: ["The seller would rather pay off the Harbor Bank loan than ask for consent.", "Gatewise hasn’t replied about moving the software license.", "Surveys for two of the four sites are older than ten years."],
-      decisions: ["The loan is paid from the closing money.", "Ridgeway orders new surveys for the two older sites."],
-      actions: actions("m-diligence", [["Ask Harbor Bank for a payoff letter", "Lena Faure", false], ["Order two surveys", "Sam Reyes", true], ["Call Gatewise again", "Priya Natarajan", false]]),
-      transcript: [
-        { who: "Lena Faure", at: "3:20", said: "My client would rather just pay the bank off. Asking for consent takes months." },
-        { who: "Marcus Lisle", at: "3:34", said: "That works if it comes out of the purchase price. Tess, are you comfortable with that?" },
-        { who: "Tess Albright", at: "3:41", said: "Yes, as long as the payoff letter is in hand a week before we close." },
-        { who: "Priya Natarajan", at: "12:08", said: "Gatewise is the one that worries me. Their system runs every gate." },
+      id: "m-diligence", title: "Northgate diligence call", on: on(-3), minutes: 41, client: "ridgeway", matter: "northgate", people: ["Marcus Lisle", "Priya Natarajan", "Tess Albright", "Lena Faure"], via: "Video", by: "Marcus Lisle",
+      notes: [
+        { heading: "Harbor Bank", text: "The seller would rather pay off the loan than ask for consent, which takes months. Tess agrees if the payoff letter is in hand a week before closing." },
+        { heading: "Gatewise", text: "Their software runs every gate, and they haven’t answered about moving the license." },
+        { heading: "Surveys", text: "Two of the four sites have surveys more than ten years old." },
+        { heading: "Next steps", text: "Lena asks Harbor Bank for a payoff letter. Sam orders two new surveys. Priya calls Gatewise again." },
       ],
+      actions: [
+        task("m-diligence-0", "Check that the payoff letter came", "Marcus Lisle", 4, "Lena asks Harbor Bank for a payoff letter"),
+        task("m-diligence-1", "Order two surveys", "Sam Reyes", -1, "Sam orders two new surveys", true),
+        task("m-diligence-2", "Call Gatewise again", "Priya Natarajan", 0, "Priya calls Gatewise again"),
+      ],
+      consent: { "Tess Albright": "Agreed to transcription, 2:01 PM", "Lena Faure": "Said no to transcription, 2:02 PM" },
     },
     {
-      id: "m-hassan", title: "Noor Hassan, summer schedule", on: on(-6), minutes: 32, client: "hassan", matter: "parenting", people: ["Dana Okafor", "Noor Hassan"], via: "Video",
-      summary: ["Noor could accept three-week summer blocks if the children call each night.", "December matters most: her parents visit that month every other year."],
-      decisions: ["Offer three-week blocks at mediation.", "Ask for December in even years."],
-      actions: actions("m-hassan", [["Update the parenting plan with both proposals", "Dana Okafor", false], ["Send the dates of her parents’ visits", "Noor Hassan", true]]),
-      transcript: [
-        { who: "Noor Hassan", at: "4:15", said: "Two weeks is easier on the kids. But I could live with three if they call me every night." },
-        { who: "Dana Okafor", at: "4:29", said: "That gives us something to trade. What do you need most?" },
-        { who: "Noor Hassan", at: "4:36", said: "December. My parents only visit every other year." },
+      id: "m-hassan", title: "Noor Hassan, summer schedule", on: on(-6), minutes: 32, client: "hassan", matter: "parenting", people: ["Dana Okafor", "Noor Hassan"], via: "Video", by: "Dana Okafor",
+      notes: [
+        { heading: "Summer", text: "Two weeks is easier on the children. Noor could accept three if they call her every night." },
+        { heading: "Holidays", text: "December matters most. Her parents visit that month every other year." },
+        { heading: "Next steps", text: "I update the parenting plan with both proposals. Noor sends the dates of the visits." },
       ],
+      only: "Three weeks is what we trade for December. Don’t open with it.",
+      actions: [
+        task("m-hassan-0", "Update the parenting plan with both proposals", "Dana Okafor", 1, "I update the parenting plan with both proposals"),
+        task("m-hassan-1", "Get the dates of her parents’ visits", "Dana Okafor", -2, "Noor sends the dates of the visits", true, true),
+      ],
+      consent: { "Noor Hassan": "Agreed to transcription, 4:02 PM" },
     },
     {
-      id: "m-tidewater", title: "Tidewater: vesting and board seats", on: on(-8), minutes: 28, client: "tidewater", matter: "seriesa", people: ["Marcus Lisle", "Kai Lindqvist"], via: "Video",
-      summary: ["Kai accepts four-year vesting with credit for two years already worked.", "The independent board seat goes to someone both sides agree on."],
-      decisions: ["Send Fathom the vesting change this week."],
-      actions: actions("m-tidewater", [["Send the vesting change to Fathom’s counsel", "Marcus Lisle", true], ["List three people for the independent seat", "Kai Lindqvist", false]]),
-      transcript: [
-        { who: "Kai Lindqvist", at: "2:02", said: "Starting over on vesting feels unfair. I’ve been at this for two years." },
-        { who: "Marcus Lisle", at: "2:11", said: "So we ask for credit for those two years. Investors agree to that often enough." },
+      id: "m-tidewater", title: "Tidewater: vesting and board seats", on: on(-8), minutes: 28, client: "tidewater", matter: "seriesa", people: ["Marcus Lisle", "Kai Lindqvist"], via: "Video", by: "Marcus Lisle",
+      notes: [
+        { heading: "Vesting", text: "Starting over feels unfair to Kai after two years of work. Four years is fine with credit for those two, and investors often agree to that." },
+        { heading: "Board", text: "The independent seat goes to someone both sides agree on." },
+        { heading: "Next steps", text: "I send the vesting change to Fathom’s counsel. Kai lists three people for the independent seat." },
       ],
+      actions: [
+        task("m-tidewater-0", "Send the vesting change to Fathom’s counsel", "Marcus Lisle", -6, "I send the vesting change to Fathom’s counsel", true),
+        task("m-tidewater-1", "Get three names for the independent seat", "Marcus Lisle", 2, "Kai lists three people for the independent seat", false, true),
+      ],
+      consent: {},
     },
     {
-      id: "m-greer", title: "Helen Greer, the house sale", on: on(-13), minutes: 19, client: "greer", matter: "greerestate", people: ["Priya Natarajan", "Helen Greer"], via: "Phone",
-      summary: ["The buyers’ inspection found an old oil tank. Helen would rather lower the price than remove it.", "Peter Greer agrees with the sale and will confirm by email."],
-      decisions: ["Offer a $6,000 credit for the tank."],
-      actions: actions("m-greer", [["Write up the credit for the buyers’ lawyer", "Priya Natarajan", true], ["File Peter’s email", "Sam Reyes", true]]),
-      transcript: [{ who: "Helen Greer", at: "1:40", said: "I don’t want to dig up the yard. Can we just take something off the price?" }, { who: "Priya Natarajan", at: "1:49", said: "We can offer a credit. Six thousand would cover the removal estimate." }],
+      id: "m-greer", title: "Helen Greer, the house sale", on: on(-13), minutes: 19, client: "greer", matter: "greerestate", people: ["Priya Natarajan", "Helen Greer"], via: "Phone", by: "Priya Natarajan",
+      notes: [
+        { heading: "The house", text: "The buyers’ inspection found an old oil tank. Helen would rather lower the price than dig up the yard. $6,000 would cover the removal estimate." },
+        { heading: "Peter", text: "Agrees with the sale, and will say so by email." },
+        { heading: "Next steps", text: "I write up the credit for the buyers’ lawyer. Sam files Peter’s email." },
+      ],
+      actions: [
+        task("m-greer-0", "Write up the credit for the buyers’ lawyer", "Priya Natarajan", -11, "I write up the credit for the buyers’ lawyer", true),
+        task("m-greer-1", "File Peter’s email", "Sam Reyes", -10, "Sam files Peter’s email", true),
+      ],
+      consent: { "Helen Greer": "Agreed to transcription, 11:01 AM" },
     },
   ];
 }
@@ -182,25 +201,25 @@ export function channelsFor(today: string): Channel[] {
   let n = 0;
   const m = (by: string, day: number, time: string, text: string, link?: Message["link"]): Message => ({ id: `msg${(n += 1)}`, by, day: day === 0 ? today : workday(today, day), time, text, ...(link ? { link } : {}) });
   return [
-    { id: "coastline", name: "bellhaven-v-coastline", about: "The motion, discovery and settlement", kind: "channel", matter: "coastline", unread: 2, messages: [
+    { id: "coastline", name: "bellhaven-v-coastline-freight", about: "The motion, discovery and settlement", kind: "channel", matter: "coastline", unread: 2, messages: [
       m("dana", -1, "9:12 AM", "The opposition is ready for a read. I’d like it filed a day early.", { kind: "docs", id: "opposition" }),
       m("priya", -1, "10:05 AM", "Reading now. The notice section is strong. I left one comment about the lot numbers."),
       m("sam", -1, "2:40 PM", "Interrogatories are drafted. Eight questions, so we’ve plenty of room under the limit.", { kind: "docs", id: "interrogatories" }),
       m("sam", 0, "8:35 AM", "The courier receipt came in. It shows the date but no signature."),
       m("priya", 0, "8:51 AM", "Then let’s lean on the email. Jordan confirmed nobody ever answered it."),
     ] },
-    { id: "northgate", name: "northgate-acquisition", about: "Diligence and closing", kind: "channel", matter: "northgate", unread: 0, messages: [
+    { id: "northgate", name: "northgate-storage-acquisition", about: "Diligence and closing", kind: "channel", matter: "northgate", unread: 0, messages: [
       m("marcus", -3, "4:15 PM", "Seller will pay off Harbor Bank at closing. One less consent to chase."),
       m("priya", -2, "9:30 AM", "Still nothing from Gatewise. I’ll call them this afternoon."),
       m("marcus", -1, "11:20 AM", "The consent memo is ready for Tess. Can someone check the $412,000 figure against the loan statement?", { kind: "docs", id: "consentmemo" }),
       m("sam", -1, "11:48 AM", "Checked. $412,000 is right as of the first of the month."),
     ] },
-    { id: "general", name: "general", about: "Everyone at the firm", kind: "channel", matter: null, unread: 0, messages: [
+    { id: "general", name: "firm-general", about: "Everyone at the firm", kind: "channel", matter: null, unread: 0, messages: [
       m("marcus", -4, "8:58 AM", "Cobalt Street Studios filled in our intake form. Trademark work. Conflict check is clear.", { kind: "matters", id: "cobaltmark" }),
       m("sam", -2, "3:10 PM", "Conference room A is booked on deposition day."),
       m("dana", 0, "8:20 AM", "Reminder: time entries by Friday, please."),
     ] },
-    { id: "greer", name: "greer-estate", about: "Inventory and the house sale", kind: "channel", matter: "greerestate", unread: 0, messages: [
+    { id: "greer", name: "greer-estate-administration", about: "Inventory and the house sale", kind: "channel", matter: "greerestate", unread: 0, messages: [
       m("sam", -1, "1:15 PM", "The inventory adds up to $719,725. Only the boat appraisal is missing.", { kind: "docs", id: "inventory" }),
       m("priya", -1, "1:32 PM", "Thank you. I’ll go through it with Helen this week."),
     ] },

@@ -170,7 +170,7 @@ export function MatterPage({ id }: { id: string }) {
           </Block>
           {meetings.length > 0 ? (
             <Block title="Meetings" count={meetings.length}>
-              <ul className="border-t border-line">{meetings.map((x) => <RowLink key={x.id} href={`${TRY}/meetings/${x.id}`} mark={<ProductLogo product="meetings" size={20} />} title={x.title} detail={x.summary[0]} end={nearDate(x.on, d.today)} />)}</ul>
+              <ul className="border-t border-line">{meetings.map((x) => <RowLink key={x.id} href={`${TRY}/meetings/${x.id}`} mark={<ProductLogo product="meetings" size={20} />} title={x.title} detail={x.notes[0]!.text} end={nearDate(x.on, d.today)} />)}</ul>
             </Block>
           ) : null}
         </div>

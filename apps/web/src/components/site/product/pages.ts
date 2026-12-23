@@ -7,7 +7,7 @@ import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
  * footer, the sitemap and "More of Spector" all read this list, so a new page is added here once.
  */
 
-export type ProductSlug = "verify" | "docs" | "agreements" | "clients" | "calendar" | "invoices" | "matters" | "portal" | "security" | "solo" | "small-firms" | "large-firms" | PracticeSlug;
+export type ProductSlug = "verify" | "docs" | "agreements" | "clients" | "calendar" | "invoices" | "matters" | "meetings" | "messages" | "portal" | "security" | "solo" | "small-firms" | "large-firms" | PracticeSlug;
 /** The kinds of practice with a page of their own, in the order the menus list them. */
 export type PracticeSlug = "litigation" | "family-law" | "estate-planning" | "real-estate" | "business-law";
 
@@ -63,7 +63,7 @@ export const PRODUCT_PAGES: Record<ProductSlug, ProductPageInfo> = {
   calendar: {
     name: "Calendar",
     path: "/product/calendar",
-    next: ["matters", "invoices", "small-firms"],
+    next: ["meetings", "matters", "invoices"],
     title: "Legal calendar and deadline tracking for law firms | Spector",
     description:
       "Count court deadlines from the day that triggers them, move them together when it changes, and have a second attorney confirm each one. Reminders go to two lawyers, and walled matters show only as busy.",
@@ -81,11 +81,29 @@ export const PRODUCT_PAGES: Record<ProductSlug, ProductPageInfo> = {
   matters: {
     name: "Matters",
     path: "/product/matters",
-    next: ["calendar", "docs", "clients"],
+    next: ["messages", "calendar", "docs"],
     title: "Matter management software for law firms | Spector",
     description:
       "Everything about a case in one place: its people, documents, deadlines, discovery, offers and theory, with Spector ready to answer from any of it and show you the page it came from.",
     line: "Each matter’s work in one place",
+  },
+  meetings: {
+    name: "Meetings",
+    path: "/product/meetings",
+    next: ["calendar", "matters", "agreements"],
+    title: "Meeting notes for lawyers, with tasks and consent | Spector",
+    description:
+      "Take notes on a client call, an interview or deposition prep. Turn what somebody promised into a task with an owner and a due date, and keep what you really think in a block only you can read.",
+    line: "Notes, and who promised what by when",
+  },
+  messages: {
+    name: "Messages",
+    path: "/product/messages",
+    next: ["matters", "security", "meetings"],
+    title: "Law firm chat, with a channel for every matter | Spector",
+    description:
+      "Every client and matter gets its own channel, open only to the people working on it. Talk about a case where the case is, and keep a record of what was changed or taken down.",
+    line: "A channel for every client and matter",
   },
   portal: {
     name: "Client portal",

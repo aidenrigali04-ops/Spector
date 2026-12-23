@@ -172,10 +172,17 @@ export interface Meeting {
   client: string | null;
   people: string[];
   via: string;
-  summary: string[];
-  decisions: string[];
-  actions: { id: string; what: string; who: string; done: boolean }[];
-  transcript: { who: string; at: string; said: string }[];
+  /** Whose notes these are. */
+  by: string;
+  /** The template its headings came from, if one did. */
+  template?: string;
+  notes: { heading: string; text: string }[];
+  /** What the writer keeps from everyone else. */
+  only?: string;
+  /** Tasks made from the notes: `words` are the ones in `notes` each came from, and `who` is always someone at the firm. */
+  actions: { id: string; what: string; who: string; due: string | null; words: string; client?: boolean; done: boolean }[];
+  /** What each person outside the firm said about transcribing it. */
+  consent: Record<string, string>;
 }
 
 export interface Message {

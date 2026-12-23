@@ -799,3 +799,18 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - The comparison on `/for/business-law` and the one in Docs are two pieces of code. If Docs gains "changes nobody mentioned", use one.
 - The five pictures on the landing page are cut from the practice pages' heroes. After changing one of those heroes, run `node scripts/build-practice-doors.mjs <site> <page>` and `node scripts/build-site-og.mjs <site> <page>`.
+
+### From S, Slice 20 (Meetings and Messages pages; 2026-12-23)
+
+**Check before Go live. The Messages page describes M3's plan ([m3-messages.md](phases/m3-messages.md)), and none of it is on `main` yet:**
+
+- **Who can read a matter's channel.** The page says only people who can open the matter, and that a colleague walled off from it can't tell there's a channel. M3's plan lets every member read those channels until the walls from Phase 1 are wired in. If they aren't by then, change the hero's lines (`wires.ts`), its subtitle and the second question.
+- **Slice 1 of M3:** a channel for every client and matter, renamed with it, read-only while it's closed; #firm-general with every member; earlier versions and deletions kept for good.
+- **Slices 3 and 5 of M3:** the questions also promise messages to one person or a group of up to nine, and search that leaves out what you can't open.
+
+**Meetings:** `main` has no recording, transcripts or AI notes. The first question and the line under the consent panel both say so. Change them when that ships.
+
+**Pictures to retake after a change:**
+
+- Either page's hero: `node scripts/build-product-scenes.mjs <site> <page>` for the pictures other pages link with, and `node scripts/build-site-og.mjs <site> <page>` for the share picture.
+- The sample firm's Meetings or Messages screen: `public/site/try-meetings.webp` and `try-messages.webp`, which the Pricing page shows.

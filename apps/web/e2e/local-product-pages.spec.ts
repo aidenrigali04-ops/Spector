@@ -13,6 +13,8 @@ const PAGES = [
   { path: "/product/calendar", h1: "The legal calendar that’s checked twice" },
   { path: "/product/invoices", h1: "Legal time tracking that ends in an invoice" },
   { path: "/product/matters", h1: "Matter management without the digging" },
+  { path: "/product/meetings", h1: "Meeting notes that hold people to their word" },
+  { path: "/product/messages", h1: "Law firm chat with a private line for every case" },
   { path: "/product/client-portal", h1: "A client portal they’ll actually use" },
   { path: "/product/security", h1: "Law firm security you can lean on" },
   { path: "/for/solo-lawyers", h1: "Practice software for the lawyer who does it all" },
@@ -305,4 +307,76 @@ test("Business law: the redline settles, the versions are compared, and each pap
   await expect(main.getByText(/^No\. That’s 12 months more than they’ve ever agreed to\./)).toBeVisible();
   await main.getByRole("button", { name: "Sign the next paper" }).click();
   await expect(main.getByText("The founders go from 81% to 64.8%.")).toBeVisible();
+});
+
+test("Meetings: a promise gets a name and a day, a page has one reader too many, and a call has its yeses", async ({ page }) => {
+  await page.goto("/product/meetings");
+  const main = page.getByRole("main");
+  const write = main.getByRole("button", { name: "Write it down" });
+  await expectHydrated(write);
+  const field = main.getByLabel("Something somebody promised");
+  await field.fill("Sam calls the bank soon");
+  await expect(main.getByText("“Soon” isn’t a day. Which one?")).toBeVisible();
+  await field.fill("Sam calls the bank tomorrow");
+  await field.press("Enter");
+  await expect(main.getByText(/^Written down\. Sam has until /)).toBeVisible();
+  await expect(field).toHaveValue("");
+  // The private block is for its writer, and the page is for the firm.
+  await main.getByRole("radio", { name: "Client intake" }).press("Space");
+  const sheet = main.getByRole("article", { name: "First call, Maya Chen" });
+  await expect(sheet.getByText("Went quiet when I asked about the texts.")).toBeVisible();
+  await main.getByRole("radio", { name: "Priya, on the matter" }).press("Space");
+  await expect(sheet.locator(".note-only")).toHaveJSProperty("inert", true);
+  await main.getByRole("radio", { name: "Maya, the client" }).press("Space");
+  await expect(sheet.getByText("Maya can’t open this.")).toBeVisible();
+  await expect(sheet.locator(".note-page")).toHaveJSProperty("inert", true);
+  const minute = main.getByRole("slider", { name: "A minute of the call" });
+  await minute.press("Home");
+  await expect(main.getByText("The call has just begun. Nobody has agreed yet.")).toBeVisible();
+  await minute.press("End");
+  await expect(main.getByText("Marcus took it back at 2:29.")).toBeVisible();
+  // In the sample firm the notes are laid out as the product lays them out.
+  await main.getByRole("link", { name: "Open sample meetings" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Jordan Pike on settlement" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Jordan Pike on settlement");
+  await expect(page.getByRole("region", { name: "Private notes" })).toContainText("Only you can see this");
+  await expect(page.getByRole("region", { name: "Action items" })).toContainText("Client’s promise");
+});
+
+test("Messages: words reach only the people on the line, a channel follows its matter, and a deletion leaves its line", async ({ page }) => {
+  await page.goto("/product/messages");
+  const main = page.getByRole("main");
+  const send = main.getByRole("button", { name: "Send", exact: true });
+  await expectHydrated(send);
+  await main.getByLabel("Which line").selectOption({ label: "Chen custody" });
+  await expect(main.getByText("Priya and Theo are on this line. Dana and Lee aren’t, and can’t tell there is one.")).toBeVisible();
+  await main.getByLabel("What to say").fill("Maya signed it");
+  await send.click();
+  await expect(main.getByText("Priya and Theo have it. Dana and Lee don’t know there’s a line.")).toBeVisible({ timeout: 10_000 });
+  const heard = main.locator(".wire-got.is-in");
+  await expect(heard).toHaveText(["Maya signed it", "Maya signed it"]);
+
+  await main.getByLabel("Name of matter 2").fill("Chen appeal, José’s part");
+  await expect(main.getByText("#chen-appeal-jose-s-part")).toBeVisible();
+  await main.getByRole("button", { name: "Close Okafor v. Northline" }).click();
+  await expect(main.getByRole("button", { name: "Reopen Okafor v. Northline" })).toBeVisible();
+  await main.getByRole("button", { name: "Open a matter" }).click();
+  await expect(main.getByLabel("Name of matter 5")).toBeFocused();
+  await page.keyboard.type("Marsh estate");
+  // Two matters by one name: the second channel takes the matter's number.
+  await expect(main.getByText(/^#marsh-estate-\d+-001$/)).toBeVisible();
+
+  await main.getByRole("button", { name: "Edit" }).click();
+  const mine = main.getByLabel("Change your message");
+  await expect(mine).toBeFocused();
+  await mine.fill("They’ll pay $16,800.");
+  await mine.press("Enter");
+  await expect(main.getByText("(edited)")).toBeVisible();
+  await main.getByRole("button", { name: "Delete" }).click();
+  await expect(main.getByText("This message was deleted.")).toBeVisible();
+  const copy = main.locator(".tape li");
+  await expect(copy).toHaveCount(3);
+  await expect(copy.first()).toContainText("You deleted it");
+  await expect(copy.last()).toContainText("They’ll pay $18,000.");
+  await expect(main.getByRole("button", { name: "Start over" })).toBeFocused();
 });
