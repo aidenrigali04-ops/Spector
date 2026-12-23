@@ -1,7 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { articleAt, articles, documentOf, FAQ, idOf, isOut, partsOf, plain, questionsOf, SOURCES, TAKEAWAYS, type Article } from "@/components/site/blog/library";
+import { clausesIn } from "@/components/site/blog/clauses-in";
+import { articleAt, articles, documentOf, FAQ, idOf, isOut, nextOf, partsOf, plain, questionsOf, SOURCES, TAKEAWAYS, type Article } from "@/components/site/blog/library";
+import { relatedIn } from "@/components/site/blog/related";
+import { PILLARS, subjectAt, subjectHash, type Pillar } from "@/components/site/blog/sections";
 import { AI_PAGES } from "@/components/site/ai/pages";
 import { PRODUCT_PAGES } from "@/components/site/product/pages";
 import { TOOL_LIST } from "@/components/site/tools/tools";
@@ -70,7 +73,7 @@ describe.each(each)("%s", (_, a) => {
     expect(sources.match(/^\d+\. \[[^\]]+\]\(https:\/\/[^)]+\)$/gm)?.length ?? 0).toBeGreaterThanOrEqual(6);
   });
 
-  it("links only to pages that exist, and to at least two others here", () => {
+  it("links only to pages that exist, and to at least one other here", () => {
     const inside = [...a.body.matchAll(/(?<!!)\[[^\]]+\]\((\/[^)#]+)/g)].map((m) => m[1]!);
     for (const href of inside) expect(PAGES).toContain(href);
     expect(new Set(inside.filter((h) => h !== a.path)).size).toBeGreaterThanOrEqual(1);
@@ -120,6 +123,43 @@ it("holds back a page about the law until an attorney has read it", () => {
   expect(isOut({ legal: true, reviewedBy: "A. Lawyer" })).toBe(true);
   vi.unstubAllEnvs();
   expect(articleAt("blog", "no-such-article")).toBeUndefined();
+});
+
+// Once the site has a real address, only the pages that don't wait for an attorney are out.
+it.each([["everything out", all], ["legal pages waiting", all.filter((a) => !a.legal)]])("leads to every article from at least three others, with %s", (_, out) => {
+  const { next } = relatedIn(out);
+  for (const a of out) {
+    const row = next.get(a)!;
+    expect(new Set(row).size, a.path).toBe(3);
+    expect(row).not.toContain(a);
+    expect(out.filter((b) => b !== a && (next.get(b)!.includes(a) || b.body.includes(`](${a.path})`))).length, a.path).toBeGreaterThanOrEqual(3);
+  }
+});
+
+it("suggests what a reader would want next", () => {
+  const next = (section: Article["section"], slug: string) => nextOf(articleAt(section, slug)!).map((a) => a.slug);
+  expect(next("templates", "lien-waiver")).toContain("mechanics-lien");
+  expect(next("templates", "codicil-to-will")).toContain("revocable-living-trust");
+  expect(next("compare", "harvey-ai-pricing")).toContain("harvey-ai-alternatives");
+});
+
+it("finds the clauses in a document that have a guide, and the section each is in", () => {
+  const found = (slug: string) => clausesIn(slug, documentOf(slug)!).map((c) => `${c.slug} ${c.section}`);
+  expect(found("independent-contractor-agreement")).toEqual(["confidentiality 6", "integration 9.2", "limitation-of-liability 7.2", "severability 9.3"]);
+  expect(found("separation-agreement")).toEqual(["confidentiality 7", "integration 13.1", "non-disparagement 8.2", "severability 13.2"]);
+  expect(found("release-of-liability")).toEqual(["integration B.9", "severability A.8"]);
+  // A lawyer's own duty, a list of a firm's positions, and a court paper have none.
+  for (const slug of ["engagement-letter", "contract-playbook", "motion-to-dismiss"]) expect(found(slug)).toEqual([]);
+  const lines = readdirSync("content/library/documents").flatMap((f) => clausesIn(f.slice(0, -3), documentOf(f.slice(0, -3))!));
+  expect(lines.length).toBeGreaterThanOrEqual(80);
+  for (const c of lines) expect(articleAt("clauses", c.slug), c.slug).toBeTruthy();
+  for (const c of lines) expect(c.section, c.slug).toMatch(/^([A-Z]\.)?\d+(\.\d+)?$/);
+});
+
+it("gives each subject its own address in the library", () => {
+  for (const p of Object.keys(PILLARS) as Pillar[]) expect(subjectAt(subjectHash(p))).toBe(p);
+  expect(subjectHash("Legal AI")).toBe("#legal-ai");
+  for (const other of ["", "#", "#main"]) expect(subjectAt(other)).toBeNull();
 });
 
 it("every picture and document in the folders belongs to an article", () => {

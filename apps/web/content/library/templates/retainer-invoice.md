@@ -98,7 +98,7 @@ Spector turns approved time into an invoice PDF. Record the trust side in your t
 
 **Itemized bills.** California requires bills to state the [amount, rate, basis and method](https://california.public.law/codes/business_and_professions_code_section_6148) of calculating fees, and to identify costs, where the statute applies.
 
-**Matrimonial cases.** New York has special rules for domestic relations matters, including itemized bills at least every 60 days.
+**Matrimonial cases.** New York has special rules for domestic relations matters, including itemized bills [at least every 60 days](https://www.law.cornell.edu/regulations/new-york/22-NYCRR-1400.2).
 
 **Transfers.** States differ on whether you may take earned fees when you send the bill or must wait. Read your trust rule and any opinion on it.
 
@@ -138,3 +138,4 @@ Yes, in their own section. Say whether each was paid from trust or advanced by t
 4. [Rule 1.15-3, records and accountings, North Carolina State Bar](https://www.ncbar.gov/for-lawyers/ethics/rules-of-professional-conduct/rule-115-3-records-and-accountings/)
 5. [Rule 1.15, safekeeping funds, State Bar of California](https://www.calbar.ca.gov/Portals/0/documents/rules/Rule_1.15.pdf)
 6. [ABA opinion on retainers and advance fees, ABA Journal](https://www.abajournal.com/web/article/ethics-opinions-warns-about-handling-retainer-and-other-fees)
+7. [22 NYCRR § 1400.2, statement of client's rights, Cornell LII](https://www.law.cornell.edu/regulations/new-york/22-NYCRR-1400.2)

@@ -98,7 +98,7 @@ You must act in the principal's interest, follow their known wishes, avoid confl
 
 **Texas** has a [statutory durable form](https://texas.public.law/statutes/tex._est._code_section_752.051) where you initial each power.
 
-**Florida** requires two witnesses and a notary, and gives some powers only if each is signed or initialed.
+**Florida** requires [two witnesses and a notary](https://www.flsenate.gov/Laws/Statutes/2025/709.2105), and gives some powers only if each is [signed or initialed](https://www.flsenate.gov/Laws/Statutes/2025/709.2202).
 
 The person who holds this document should also know where to find any business papers, such as an [engagement letter](/templates/engagement-letter) with your lawyer. Moving to another state? Most honor a document that was valid where it was signed, but local banks are happier with a local form.
 
@@ -137,3 +137,5 @@ No. It ends when the principal dies. The executor or administrator then handles 
 5. [Estates Code § 752.051, Texas Public Law](https://texas.public.law/statutes/tex._est._code_section_752.051)
 6. [Florida Statutes § 709.2108, Florida Senate](https://www.flsenate.gov/Laws/Statutes/2025/709.2108)
 7. [Uniform Power of Attorney Act, Uniform Law Commission](https://www.uniformlaws.org/committees/community-home?CommunityKey=b1975254-8370-4a7c-947f-e5af0d6cb07c)
+8. [Florida Statutes § 709.2105, signing, Florida Senate](https://www.flsenate.gov/Laws/Statutes/2025/709.2105)
+9. [Florida Statutes § 709.2202, powers to be initialed, Florida Senate](https://www.flsenate.gov/Laws/Statutes/2025/709.2202)

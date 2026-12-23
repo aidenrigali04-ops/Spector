@@ -101,7 +101,7 @@ If you're still torn, count last month's documents that came from outside in Wor
 
 Lots of small firms keep Google for email and buy Word for a few people. That works if you set three rules:
 
-1. One place for client files. Never both.
+1. One place for client files. Never both. We compare the choices in [cloud storage for lawyers](/blog/cloud-storage-for-lawyers).
 2. One format for anything going outside: Word, plus a PDF.
 3. One owner for account setup, and for removal when people leave.
 

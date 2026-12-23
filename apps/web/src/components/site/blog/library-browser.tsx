@@ -3,10 +3,10 @@
 import { clsx } from "clsx";
 import { Search } from "lucide-react";
 import Link from "next/link";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState, useSyncExternalStore } from "react";
 import { Card } from "./card";
 import { Cover } from "./cover";
-import { drawn, PILLARS, SECTIONS, type ArticleCard, type Pillar, type Section } from "./sections";
+import { drawn, PILLARS, SECTIONS, subjectAt, subjectHash, type ArticleCard, type Pillar, type Section } from "./sections";
 
 const TABS: { section: Section; label: string }[] = [
   { section: "blog", label: "Everything" },
@@ -15,17 +15,32 @@ const TABS: { section: Section; label: string }[] = [
   { section: "compare", label: "Comparisons" },
 ];
 
+/** The subject is kept in the address, so an article can link to it and going back from one finds it again. */
+const onAddress = (heard: () => void) => {
+  window.addEventListener("hashchange", heard);
+  return () => window.removeEventListener("hashchange", heard);
+};
+function choose(p: Pillar | null) {
+  window.history.replaceState(null, "", window.location.pathname + (p ? subjectHash(p) : ""));
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
 /** Every card is in the page from the start, so search engines read them all; typing or picking a subject narrows it. */
 export function LibraryBrowser({ cards, section, open }: { cards: ArticleCard[]; section: Section; open: Section[] }) {
   const [text, setText] = useState("");
-  const [pillar, setPillar] = useState<Pillar | null>(null);
   const query = useDeferredValue(text).trim().toLowerCase();
   const pillars = (Object.keys(PILLARS) as Pillar[]).filter((p) => cards.some((c) => c.pillar === p));
+  const asked = useSyncExternalStore(onAddress, () => subjectAt(window.location.hash), () => null);
+  const pillar = asked && pillars.includes(asked) ? asked : null;
   const shown = useMemo(() => cards.filter((c) => (!pillar || c.pillar === pillar) && query.split(/\s+/).every((w) => `${c.title} ${c.standfirst} ${c.pillar}`.toLowerCase().includes(w))), [cards, pillar, query]);
   const lead = !query && !pillar && section === "blog" ? shown[0] : undefined;
   return (
     <>
       <div className="mt-10 flex flex-col gap-4 border-b border-line-strong pb-5 md:mt-14 lg:flex-row lg:items-center lg:justify-between">
+        {pillars.map((p) => (
+          // Where a link to the subject lands.
+          <span key={p} id={subjectHash(p).slice(1)} className="absolute scroll-mt-28" />
+        ))}
         <nav aria-label="Sections" className="-mx-1 flex gap-1 overflow-x-auto px-1 py-1">
           {TABS.filter((t) => open.includes(t.section)).map((t) => (
             <Link key={t.section} href={SECTIONS[t.section].hub} aria-current={t.section === section ? "page" : undefined} className={clsx("shrink-0 rounded-md px-3.5 py-2 text-[15px] font-medium focus-visible:outline-2 focus-visible:outline-cta", t.section === section ? "bg-ink text-white" : "text-ink-2 hover:bg-white hover:text-ink")}>
@@ -36,7 +51,7 @@ export function LibraryBrowser({ cards, section, open }: { cards: ArticleCard[];
         <div className="flex flex-col gap-3 sm:flex-row">
           <label className="relative block">
             <span className="sr-only">Subject</span>
-            <select value={pillar ?? ""} onChange={(e) => setPillar((e.target.value || null) as Pillar | null)} className="h-11 w-full rounded-md border border-line-strong bg-white px-3 text-[15px] text-ink focus-visible:outline-2 focus-visible:outline-cta sm:w-[210px]">
+            <select value={pillar ?? ""} onChange={(e) => choose((e.target.value || null) as Pillar | null)} className="h-11 w-full rounded-md border border-line-strong bg-white px-3 text-[15px] text-ink focus-visible:outline-2 focus-visible:outline-cta sm:w-[210px]">
               <option value="">All subjects</option>
               {pillars.map((p) => (
                 <option key={p}>{p}</option>

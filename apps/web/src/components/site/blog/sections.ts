@@ -57,6 +57,9 @@ export const PILLARS = {
   Litigation: { page: "verify", see: "See Verify", ask: "Check the citations before you file", line: "Spector looks up each case you cite, compares each quotation word by word, and shows you what needs another look." },
 } as const satisfies Record<string, { page: ProductSlug | AiSlug; see: string; ask: string; line: string }>;
 export type Pillar = keyof typeof PILLARS;
+/** A subject has its own address in the library: /blog#legal-ai opens on Legal AI. */
+export const subjectHash = (p: Pillar) => `#${p.toLowerCase().replaceAll(" ", "-")}`;
+export const subjectAt = (hash: string) => (Object.keys(PILLARS) as Pillar[]).find((p) => subjectHash(p) === hash) ?? null;
 
 export interface ArticleCard {
   section: Section;

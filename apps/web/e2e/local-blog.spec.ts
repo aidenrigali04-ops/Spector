@@ -45,6 +45,33 @@ for (const path of [TEMPLATE, "/compare/harvey-ai-pricing", "/clauses/severabili
     await expectAccessible(page);
   });
 
+test("an article leads to the rest of its subject, and going back keeps the reader's place", async ({ page }) => {
+  await page.goto(TEMPLATE);
+  const main = page.getByRole("main");
+  await main.getByRole("link", { name: "Everything on contracts and drafting" }).click();
+  await expect(page).toHaveURL("/blog#contracts-and-drafting");
+  const subject = page.getByRole("combobox", { name: "Subject" });
+  await expect(subject).toHaveValue("Contracts and drafting");
+  await expect(subject).toBeInViewport();
+
+  // Another subject goes into the address, so the list is the same when the reader comes back to it.
+  await subject.selectOption("Litigation");
+  await expect(page).toHaveURL("/blog#litigation");
+  await page.getByRole("list", { name: "Articles" }).getByRole("link").first().click();
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Litigation" })).toBeVisible();
+  await page.goBack();
+  await expect(subject).toHaveValue("Litigation");
+  await subject.selectOption("All subjects");
+  await expect(page).toHaveURL("/blog");
+});
+
+test("a template leads to the guide for each clause in it", async ({ page }) => {
+  await page.goto(TEMPLATE);
+  await expect(page.getByText(/^Read more about its/)).toHaveText("Read more about its integration clause (section 11.2) and severability clause (section 11.3).");
+  await page.getByRole("link", { name: "severability clause", exact: true }).first().click();
+  await expect(page).toHaveURL("/clauses/severability");
+});
+
 test("a template downloads for Word and as a PDF, with no sign-up", async ({ page }) => {
   await page.goto(TEMPLATE);
   for (const [name, type] of [["Download for Word", "wordprocessingml"], ["Download PDF", "pdf"]] as const) {

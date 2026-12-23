@@ -8,6 +8,12 @@ The plan is the owner's SEO blueprint (December 2026): 188 pages, released over 
 
   `cd apps/web/content/library && grep -L "^reviewedBy:" $(grep -l "^legal: yes" */*.md)`
 
+  Start with these 20. With their documents they run to about 45,000 words, and they hold 56% of the searches that are waiting:
+
+  `/templates/letter-of-intent`, `/templates/offer-letter`, `/clauses/non-disparagement`, `/templates/independent-contractor-agreement`, `/clauses/severability`, `/templates/sublease-agreement`, `/templates/service-agreement`, `/templates/separation-agreement`, `/templates/legal-memo`, `/templates/demand-letter`, `/templates/construction-contract`, `/templates/affidavit`, `/templates/release-of-liability`, `/templates/privacy-policy`, `/templates/engagement-letter`, `/templates/employment-agreement`, `/templates/commercial-lease-agreement`, `/templates/client-intake-form`, `/templates/case-brief`, `/templates/board-minutes`.
+
+  Law that changed lately, and where we cite it, is in [OPEN-ITEMS.md](OPEN-ITEMS.md) under "From S, Slice 12".
+
 - **An attorney also reads** the AI policy on `/ai-for-law-firms` (`src/components/site/ai/policy.ts`) and the table of duties on `/ai-for-lawyers`. Those pages show without it.
 - **Choose the pace.** The blueprint spreads the articles over 46 weeks. Nothing in the code does that: an article is out as soon as it's merged, unless it's waiting for an attorney.
 
@@ -18,6 +24,15 @@ The plan is the owner's SEO blueprint (December 2026): 188 pages, released over 
 3. Draw the cover: add a scene in `scripts/blog-covers/`, then run `node scripts/blog-covers/render.mjs <slug>`.
 4. With the site running, take the share picture: `node scripts/build-library-og.mjs http://127.0.0.1:3230 <slug>`.
 5. `pnpm vitest run src/components/site` checks the length, search words, questions, sources, links, pictures, and overlap with every other article.
+
+## How pages lead to each other
+
+The first three look after themselves:
+
+- **Read next** (`related.ts`) picks three: the two most alike, then one that few others lead to, on the page most like it. Every article has at least three others leading to it, besides its list page.
+- **Under a template's document**, one line names the clauses in it that have a guide, and the section each is in (`clauses-in.ts`). A new clause guide needs a line there.
+- **A subject has its own address**, such as `/blog#litigation`. The breadcrumb and "Everything on litigation" open it.
+- **In the text**, link where a reader would want it, with the other page's main phrase as the words. A comparison of software also links to a buyer's guide.
 
 ## Rules that aren't in the tests
 

@@ -71,7 +71,7 @@ Designers reuse grids. Developers reuse code. They can't sell you their whole to
 
 ### AI tools (section 5)
 
-The Copyright Office takes the view that protection needs [human authorship](https://www.copyright.gov/ai/). If a tool produced the picture on your packaging, you may not be able to stop a competitor from copying it. Ask before you pay.
+The Copyright Office takes the view that protection needs [human authorship](https://www.copyright.gov/ai/Copyright-and-Artificial-Intelligence-Part-2-Copyrightability-Report.pdf). If a tool produced the picture on your packaging, you may not be able to stop a competitor from copying it. Ask before you pay.
 
 ## Assignment and work for hire compared
 
@@ -148,5 +148,5 @@ An assignment transfers ownership. A license only gives permission to use the wo
 4. [17 U.S.C. § 204, transfers of ownership, Cornell LII](https://www.law.cornell.edu/uscode/text/17/204)
 5. [17 U.S.C. § 203, termination of transfers, Cornell LII](https://www.law.cornell.edu/uscode/text/17/203)
 6. [17 U.S.C. § 302, duration, Cornell LII](https://www.law.cornell.edu/uscode/text/17/302)
-7. [Copyright and artificial intelligence, U.S. Copyright Office](https://www.copyright.gov/ai/)
+7. [Copyright and Artificial Intelligence, Part 2: Copyrightability, U.S. Copyright Office](https://www.copyright.gov/ai/Copyright-and-Artificial-Intelligence-Part-2-Copyrightability-Report.pdf)
 8. [Labor Code § 3351.5, California Public Law](https://california.public.law/codes/labor_code_section_3351.5)

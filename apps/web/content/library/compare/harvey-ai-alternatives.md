@@ -45,7 +45,7 @@ If none of those is true, and you're a large firm with a project team, Harvey be
 | Spellbook | Contract drafting and review in Word | Transactional lawyers | Quote |
 | Spector | AI plus clients, documents, agreements, billing | Solo and small firms | $195 a month after 7 days free |
 
-Prices were checked on December 23, 2026. Vendors change them without warning.
+Prices were checked on December 23, 2026. Vendors change them without warning. For more tools, sorted by the job each one does, see our guide to the [best legal AI](/blog/best-legal-ai).
 
 ## 1. Legora
 

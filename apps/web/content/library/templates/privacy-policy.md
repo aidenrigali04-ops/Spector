@@ -75,7 +75,7 @@ You have to state how long you keep each category, or how you decide. "As long a
 
 ### Rights
 
-Access, correction, deletion, a copy, and an objection or opt-out. Give two ways to ask, and decide who answers. California allows 45 days, and the GDPR one month, with extensions.
+Access, correction, deletion, a copy, and an objection or opt-out. Give two ways to ask, and decide who answers. California allows [45 days](https://california.public.law/codes/civil_code_section_1798.130), and the GDPR [one month](https://gdpr-info.eu/art-12-gdpr/), with extensions.
 
 ### AI features
 
@@ -149,3 +149,4 @@ For visitors in the EU and UK, you need consent before non-essential cookies. In
 6. [Business and Professions Code § 22575, California Public Law](https://california.public.law/codes/business_and_professions_code_section_22575)
 7. [California Consumer Privacy Act, Office of the Attorney General](https://oag.ca.gov/privacy/ccpa)
 8. [16 C.F.R. Part 312, children's online privacy, Cornell LII](https://www.law.cornell.edu/cfr/text/16/part-312)
+9. [GDPR Article 12, answering requests](https://gdpr-info.eu/art-12-gdpr/)

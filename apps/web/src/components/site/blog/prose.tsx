@@ -5,6 +5,7 @@ import { Fragment, type ReactNode } from "react";
 import { siteButton } from "../buttons";
 import { AI_PAGES } from "../ai/pages";
 import { PRODUCT_PAGES } from "../product/pages";
+import { clausesIn } from "./clauses-in";
 import { CopyClause } from "./copy-clause";
 import { articlePathExists, documentOf, idOf, partsOf } from "./library";
 import { PILLARS, type Pillar } from "./sections";
@@ -103,7 +104,27 @@ function Document({ slug }: { slug: string }) {
           </Fragment>
         ))}
       </div>
+      <ClauseGuides slug={slug} source={source} />
     </div>
+  );
+}
+
+/** The clauses in the document that have a guide, and where each one is. */
+function ClauseGuides({ slug, source }: { slug: string; source: string }) {
+  const found = clausesIn(slug, source).filter((c) => articlePathExists(`/clauses/${c.slug}`));
+  if (!found.length) return null;
+  return (
+    <p className="lib-clauses">
+      Read more about its{" "}
+      {found.map((c, i) => (
+        <Fragment key={c.slug}>
+          {i === 0 ? "" : i < found.length - 1 ? ", " : " and "}
+          <Link href={`/clauses/${c.slug}`}>{c.name}</Link>
+          {c.section ? ` (section ${c.section})` : ""}
+        </Fragment>
+      ))}
+      .
+    </p>
   );
 }
 

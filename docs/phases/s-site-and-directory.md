@@ -81,13 +81,14 @@ Later: state and practice-area pages (only once there are enough profiles), revi
 
 ## When S12 and S18 meet
 
-S12 is the article library and the Legal AI pages (`site/blog-library`). S18 is the templates people fill in online (`site/templates`). Both start from `18416842`. Git merges them except in four files (tried Dec 23, S18 at `b28b9080`):
+S12 is the article library and the Legal AI pages (`site/blog-library`). S18 is the templates people fill in online (`site/templates`). Both start from `18416842`. Git merges them except in five files (tried Dec 23, S18 at `4a61e94a`):
 
 | File | How to settle it |
 | --- | --- |
 | `app/(paper)/(site)/blog/[slug]/page.tsx` | Keep S12's. The sample post and `blog/posts.ts` are gone. |
 | `app/sitemap.ts` | Keep both sets of lines, but drop S18's import of `blog/posts` and its two lines for `/blog` and `POSTS`. S12's `openSections()` and `articles()` lines cover them. |
 | `lib/site-url.ts` | Join the two lists in `PUBLIC_PATHS`. |
+| `docs/OPEN-ITEMS.md` | Keep both entries, "From S, Slice 12" and "From S, Slice 18". |
 | `scripts/build-site-og.mjs` | Join the page names, without `blog-check-ai-citations-before-filing`. Join the two visibility rules, and keep `animations: "disabled"`. |
 
 **Two pages for one search.** 47 templates are in both: S12 has a guide at `/templates/lien-waiver` (what it's for, what to watch, a blank to download) and S18 has the form at `/legal-templates/lien-waiver` (fill it in here). Both titles say "lien waiver template", so in a search they'd compete. Whoever merges second:

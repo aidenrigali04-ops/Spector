@@ -51,7 +51,7 @@ There are three ways to connect your payment to the owner's.
 | Pay when paid | Owner's payment sets the timing, with a time limit | Shared |
 | Pay if paid | No owner payment, no trade payment | Subcontractor |
 
-The template uses the middle one, with a long-stop date. Pay-if-paid clauses are restricted or void in a number of states, New York and California among them, so don't write one without local advice.
+The template uses the middle one, with a long-stop date. The highest courts of [New York and California](https://scocal.stanford.edu/opinion/wm-r-clarke-corp-v-safeco-ins-co-31795/) have held pay-if-paid clauses void, and other states restrict them by statute, so don't write one without local advice.
 
 ### Retainage
 
@@ -139,3 +139,4 @@ Yes, if the agreement allows it and you follow the notice steps. This template g
 4. [Civil Code § 8818, late retention payments, California Public Law](https://california.public.law/codes/civil_code_section_8818)
 5. [Civil Code § 8811, retention limits, California Public Law](https://california.public.law/codes/civil_code_section_8811)
 6. [Civil Code § 8132, conditional waiver on progress payment, California Public Law](https://california.public.law/codes/civil_code_section_8132)
+7. [Wm. R. Clarke Corp. v. Safeco Ins. Co., 15 Cal.4th 882, Stanford Law School](https://scocal.stanford.edu/opinion/wm-r-clarke-corp-v-safeco-ins-co-31795/)

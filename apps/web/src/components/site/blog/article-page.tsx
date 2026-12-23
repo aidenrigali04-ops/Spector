@@ -10,12 +10,13 @@ import { CheckedBrief } from "../product/verify";
 import { SiteFooter } from "../site-footer";
 import { SiteHeader } from "../site-header";
 import { SiteTheme } from "../site-theme";
+import { TextLink } from "../text-link";
 import { Card } from "./card";
 import { Contents } from "./contents";
 import { Hero } from "./cover";
 import { articleAt, cardOf, documentOf, FAQ, nextOf, partsOf, questionsOf, SOURCES, TAKEAWAYS } from "./library";
 import { Downloads, PAGES, Prose } from "./prose";
-import { drawn, longDate, PILLARS, SECTIONS, type Section } from "./sections";
+import { drawn, longDate, PILLARS, SECTIONS, subjectHash, type Section } from "./sections";
 import { articleJsonLd } from "./seo";
 import "../site.css";
 import "./blog.css";
@@ -27,6 +28,7 @@ export function ArticlePage({ section, slug }: { section: Section; slug: string 
   const contents = parts.filter((p) => p.title !== SOURCES && p.title !== TAKEAWAYS).map(({ id, title }) => ({ id, title }));
   const hub = SECTIONS[section];
   const { ask, page, see } = PILLARS[a.pillar];
+  const subject = `/blog${subjectHash(a.pillar)}`;
   return (
     <>
       <SiteTheme />
@@ -44,7 +46,7 @@ export function ArticlePage({ section, slug }: { section: Section; slug: string 
                 <ol>
                   <li><Link href="/blog">Blog</Link></li>
                   {section === "blog" ? null : <li><Link href={hub.hub}>{hub.name}</Link></li>}
-                  <li>{a.pillar}</li>
+                  <li><Link href={subject}>{a.pillar}</Link></li>
                 </ol>
               </nav>
               <h1 id="page-title" className={clsx(a.title.length > 74 && "lib-long")}>{drawn(a.title)}</h1>
@@ -87,7 +89,12 @@ export function ArticlePage({ section, slug }: { section: Section; slug: string 
               </div>
             </Shell>
             <Shell className="pt-16 md:pt-24">
-              <h2 className="text-[30px] leading-[1.12] font-medium tracking-[-0.035em] text-ink md:text-[40px]">Read next</h2>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
+                <h2 className="text-[30px] leading-[1.12] font-medium tracking-[-0.035em] text-ink md:text-[40px]">Read next</h2>
+                <p className="text-[16px]">
+                  <TextLink href={subject}>Everything on {a.pillar === "Legal AI" ? a.pillar : a.pillar.toLowerCase()}</TextLink>
+                </p>
+              </div>
               <ul className="mt-8 grid gap-x-7 gap-y-11 sm:grid-cols-2 lg:grid-cols-3">
                 {nextOf(a).map((n) => (
                   <Card key={n.path} card={cardOf(n)} as="h3" />

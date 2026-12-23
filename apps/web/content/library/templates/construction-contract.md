@@ -96,7 +96,7 @@ Section 7.3 covers claims "to the extent caused by" the contractor's own fault. 
 
 **California.** Besides the retainage limit, a home improvement contract must contain the items listed in [Business and Professions Code § 7159](https://california.public.law/codes/business_and_professions_code_section_7159), and this form doesn't include them. Use a California home improvement contract for that work.
 
-**New York.** The retainage rules sit in the state's prompt payment law for private construction, which also sets interest at 1% a month on late payments. A clause that allows more retainage than the statute permits is void.
+**New York.** The retainage rules sit in the state's prompt payment law for private construction, which also sets interest at [1% a month](https://newyork.public.law/laws/n.y._general_business_law_section_756-b) on late payments. A clause that allows more retainage than the statute permits is void.
 
 **Everywhere else.** Look up four things: licensing, retainage, lien waiver forms, and limits on indemnity. Some states prescribe the exact words of a lien waiver.
 
@@ -134,3 +134,4 @@ A construction contract generally doesn't need a notary to be valid. Documents r
 4. [Civil Code § 2782, California Public Law](https://california.public.law/codes/civil_code_section_2782)
 5. [General Obligations Law § 5-322.1, New York Public Law](https://newyork.public.law/laws/n.y._general_obligations_law_section_5-322.1)
 6. [Business and Professions Code § 7159, California Public Law](https://california.public.law/codes/business_and_professions_code_section_7159)
+7. [General Business Law § 756-b, late payment, New York Public Law](https://newyork.public.law/laws/n.y._general_business_law_section_756-b)

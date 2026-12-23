@@ -765,3 +765,34 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Where a quote was placed at one place and a member chose another, the support review still read the first place's surroundings.
 - Findings, events, issues and excerpts don't exist yet (Case Review); only chat quotes, the Defense Report and review pages open a passage today.
 - Observations with no location have no store of their own: a quote not found on its page stays in its answer as Unverified.
+
+### From S, Slice 12 (article library and Legal AI pages; 2026-12-23)
+
+**For the attorney who reads the library before Go live.** 140 articles stay hidden on the real address until a name and a date are on them. [content-library.md](content-library.md) has the reading order and how to sign one off. Two other pages show without it and need the same reading: the AI policy on `/ai-for-law-firms` and the table of duties on `/ai-for-lawyers`. This is the law that changed lately, or is about to:
+
+- **AI and lawyers.** California's Senate Bill 574, from January 1, 2027 (`chatgpt-for-lawyers`, `generative-ai-for-lawyers`, `how-to-use-ai-for-contract-review`, `legal-disclaimer`, and the pages `/ai-for-lawyers` and `/ai-for-law-firms`). The New York State Bar Association's October 2026 guidelines, and the February 2026 ruling on privilege and public AI tools (`chatgpt-for-lawyers`).
+- **Hiring.** The federal contractor rule from January 22, 2027, and the $2,000 threshold for Form 1099-NEC (`independent-contractor-agreement`). Washington's ban on non-competes from June 30, 2027, and Illinois's new pay limit from January 1, 2027 (`non-compete-agreement`, `employment-agreement`). The labor board's severance rule, which its general counsel asked the Board in August 2026 to overrule (`separation-agreement`, `non-disparagement`).
+- **Building.** California's 5% limit on retainage, for contracts since January 1, 2026 (`construction-contract`).
+- **Privacy.** The California revenue test, which rises on January 1, 2027 (`privacy-policy`).
+- **Companies and courts.** Delaware's 2025 change to which records count (`board-minutes`). New York's affirmations in place of affidavits, since 2024 (`affidavit`). Florida Bar filing fees since July 2026 (`lawyer-advertising-rules`).
+
+**For the owner:**
+
+- The Legal AI pages and the Privacy draft say "We don't use your work to train AI models". Confirm it against the signed Anthropic terms.
+- `hipaa-compliance-for-law-firms` tells a firm to talk to us before it puts patient information into Spector. Decide whether we sign a business associate agreement, and who answers.
+- `/try` answers "What's due in the next two weeks?" and "Who hasn't paid us?", and shows suggested edits written by Spector. The real chat can't read the calendar or invoices, and people write suggested edits. `/features/ai-legal-assistant` says so, so the two pages disagree until the product catches up.
+
+**When a feature ships, these lines change.** `grep -rn "Spector doesn" apps/web/content/library` finds most of them.
+
+- Online payment (Stripe's keys): `law-firm-credit-card-processing`, `engagement-letter-automation`, and the first question on `/product/invoices`.
+- Invoices by email and reminders (`SPECTOR_SMTP_URL`): the same question on `/product/invoices`, and the lines that say to send the PDF yourself (`law-firm-billing-guidelines`, `ledes-billing`, `retainer-invoice`).
+- Trust accounting or LEDES files: `best-legal-ai`, `law-firm-billing-software`, `ledes-billing`, `law-firm-billing-guidelines`, `iolta-accounting`, `trust-account-reconciliation`, `evergreen-retainer`, `attorney-retainer-fee`, `virtual-law-firm`, `retainer-invoice`.
+- Client sign-in: `client-portal-for-law-firms`. Live calendar sync: `google-workspace-for-lawyers`, `microsoft-365-vs-google-workspace-for-lawyers`.
+- AI drafting or AI edits in Docs: `/features/ai-contract-drafting`, `spellbook-ai-pricing`. Chat that reads the calendar or invoices: `/features/ai-legal-assistant`.
+- Single sign-on, SOC 2, retention rules: `/ai-for-law-firms`, and "Not yet" in `components/site/ai/shell.tsx`.
+
+**Smaller things left:**
+
+- Prices on 32 pages were checked on December 23, 2026. Nothing rechecks them, or the links to sources.
+- The blog page holds all 180 cards, so a search engine reads every one. Search and Subject narrow them in the browser. Without JavaScript, a link to a subject opens the whole list.
+- A number typed into the billable hours calculator in the first moment, before the page has woken up, is lost.

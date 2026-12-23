@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { lexer, type Token, type Tokens } from "marked";
 import { searchEnginesAllowed } from "@/lib/site-url";
+import { relatedIn } from "./related";
 import { isSection, PILLARS, SECTIONS, type ArticleCard, type Pillar, type Section } from "./sections";
 
 /*
@@ -120,18 +121,15 @@ export function documentOf(slug: string): string | null {
 /** What a hub needs to draw an article, and nothing more: this crosses to the browser. */
 export const cardOf = ({ section, slug, path, title, standfirst, pillar, date, minutes }: Article): ArticleCard => ({ section, slug, path, title, standfirst, pillar, date, minutes });
 
-/** Three to read next: the ones it links to least obviously matter, so same subject first, then newest. */
-export function nextOf(a: Article, count = 3, shown: readonly Article[] = [a]): Article[] {
-  const others = articles().filter((o) => !shown.some((s) => s.path === o.path));
-  const near = (o: Article) => (o.pillar === a.pillar ? 2 : 0) + (o.section === a.section ? 1 : 0);
-  return others.map((o, i) => ({ o, i })).sort((x, y) => near(y.o) - near(x.o) || x.i - y.i).slice(0, count).map(({ o }) => o);
-}
+/** Three to read next (related.ts). */
+export const nextOf = (a: Article): Article[] => relatedIn(articles()).next.get(a) ?? [];
 
-/** The articles a page recommends. One still waiting for its attorney gives up its place to the next on the subject, so the row stays three or six. */
+/** The articles a page recommends. One still waiting for its attorney gives up its place to the nearest on the subject, so the row stays three or six. */
 export function rowOf(paths: readonly string[]): Article[] {
   const all = articles();
   const out = paths.flatMap((p) => all.find((a) => a.path === p) ?? []);
-  return out[0] ? [...out, ...nextOf(out[0], (3 - (out.length % 3)) % 3, out)] : [];
+  const spare = out[0] ? relatedIn(all).ranked.get(out[0])!.filter((a) => !out.includes(a)) : [];
+  return [...out, ...spare.slice(0, (3 - (out.length % 3)) % 3)];
 }
 
 /* ---- reading the Markdown ---- */
