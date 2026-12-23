@@ -19,8 +19,15 @@ const nextConfig: NextConfig = {
   // side sheet. Compile errors, runtime errors and issues still show theirs.
   devIndicators: false,
   partialPrefetching: true,
-  // The library is read from Markdown. Its pages are built ahead; the sitemap and llms.txt read it when asked.
-  outputFileTracingIncludes: { "/sitemap.xml": ["./content/library/**/*.md"], "/llms.txt": ["./content/library/**/*.md"], "/library/[[]file[]]": ["./content/library/**/*"], "/{blog,compare,clauses,templates}/**": ["./content/library/**/*.md"] },
+  // The library is read from Markdown, and a page that names an article is made again when the day turns (lib/release.ts),
+  // so each of those needs the files where it runs.
+  outputFileTracingIncludes: {
+    "/{blog,compare,clauses,templates,features,tools}/**": ["./content/library/**/*.md"],
+    "/{blog,compare,clauses,ai-for-lawyers,ai-for-law-firms,sitemap.xml,llms.txt}": ["./content/library/**/*.md"],
+    "/library/[[]file[]]": ["./content/library/**/*"],
+  },
+  // An address that matches nothing gets src/app/global-not-found.tsx, one still page, not Next's plain "404".
+  experimental: { globalNotFound: true },
   async redirects() {
     return REDIRECTS;
   },

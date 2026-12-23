@@ -45,6 +45,8 @@ describe("site inquiries", () => {
     const rows = await db.query<{ plan: string | null; topic: string | null; email: string }>("select plan, topic, email from public.site_inquiries_recent(50) where email = 'sam@lisle.example'");
     expect(rows.rows).toEqual([{ plan: null, topic: "problem", email: "sam@lisle.example" }]);
     await expect(letter("gossip", "sam@lisle.example")).rejects.toThrow();
+    // Someone who came to sign up before it opened is in the list too.
+    expect((await letter("access", "sam@lisle.example")).rows[0]!.id).toBeTruthy();
     // Every row is a request about a plan or a letter about something, never both or neither.
     await expect(db.query("insert into public.site_inquiries (plan, topic, name, email) values ('Firm', 'price', 'x', 'x@y.example')")).rejects.toThrow();
     await expect(db.query("insert into public.site_inquiries (name, email) values ('x', 'x@y.example')")).rejects.toThrow();
@@ -56,6 +58,7 @@ describe("site inquiries", () => {
     expect((await letter("how", "pat@lisle.example")).rows[0]!.id).toBeNull();
     await db.query("insert into public.site_inquiries (topic, name, email) select 'other', 'Bot', 'bot' || n || '@flood.example' from generate_series(1, 100) n");
     await expect(letter("how", "one.more@lisle.example")).rejects.toThrow(/too many letters/);
+    await expect(submit("one.more@lisle.example")).rejects.toThrow(/too many requests/);
     await db.query("delete from public.site_inquiries where email like '%@flood.example'");
     expect((await letter("how", "one.more@lisle.example")).rows[0]!.id).toBeTruthy();
   });

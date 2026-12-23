@@ -139,12 +139,13 @@ export async function countDirectory(db: SpectorDb, kind: "lawyer" | "student", 
   });
 }
 
-/** The areas and languages of the lawyers listed now, so the page never offers a choice nobody answers to. */
-export async function lawyerChoices(db: SpectorDb): Promise<{ areas: string[]; languages: string[] }> {
+/** How many lawyers are listed now, and their areas and languages, so the page never offers a choice nobody answers to. */
+export async function lawyerChoices(db: SpectorDb): Promise<{ listed: number; areas: string[]; languages: string[] }> {
   const of = (key: string) => `coalesce((select json_agg(distinct x) ${FROM} cross join lateral jsonb_array_elements_text(coalesce(v.content -> '${key}', '[]'::jsonb)) x
     where ${LISTED} and v.content ->> 'kind' = 'lawyer'), '[]'::json)`;
-  const r = await db.asServer((q) => q.query<{ areas: string[]; languages: string[] }>(`select ${of("practiceAreas")} as areas, ${of("languages")} as languages`));
-  return r.rows[0] ?? { areas: [], languages: [] };
+  const listed = `(select count(*)::int ${FROM} where ${LISTED} and v.content ->> 'kind' = 'lawyer')`;
+  const r = await db.asServer((q) => q.query<{ listed: number; areas: string[]; languages: string[] }>(`select ${listed} as listed, ${of("practiceAreas")} as areas, ${of("languages")} as languages`));
+  return r.rows[0] ?? { listed: 0, areas: [], languages: [] };
 }
 
 export interface PublishedProfile extends DirectoryEntry {

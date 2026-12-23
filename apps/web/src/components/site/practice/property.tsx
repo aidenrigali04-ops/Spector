@@ -8,7 +8,6 @@ import type { PageQuestion } from "../product/pages";
 import { H1, HERO_LEDE, MoreOfSpector, ProductPage, Turn } from "../product/shell";
 import { FaqSection } from "../sections";
 import { Clouds } from "../sky";
-import { TEMPLATES } from "../templates/catalog";
 import { Building } from "./building";
 import { ClosingKey } from "./closing-key";
 import { DeedCheck } from "./deed-check";
@@ -38,8 +37,6 @@ const QUESTIONS: PageQuestion[] = [
     a: "Plan on signing a deed in person. It needs a notary or witnesses, and the county has to accept it. The agreements you send from Spector, like your engagement letter, can be signed on a phone.",
   },
 ];
-
-const HOMES = TEMPLATES.filter((t) => t.shelf.slug === "homes-land").length;
 
 function Hero() {
   return (
@@ -80,7 +77,7 @@ function TheCheck() {
           <SampleNote>It&rsquo;s worked out in your browser, and nothing you paste is sent to us. 3 Orchard Lane and the farm are made up.</SampleNote>
           <p className="mt-4 text-[15px] leading-6">
             <Link href="/legal-templates/homes-land" className="font-medium text-cta-ink underline decoration-cta-ink/35 underline-offset-4 hover:decoration-current">
-              See all {HOMES} free deeds, leases and notices
+              See all the free deeds, leases and notices
             </Link>
           </p>
         </div>

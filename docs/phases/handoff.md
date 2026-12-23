@@ -38,7 +38,24 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on Dec 22, after #188 merged, when the newest migration on `main` was `20261224005740_document_shares.sql` (M4 Slice 5b, #178). That evening the owner closed every build session. Each stopped at a safe point, and the unfinished work is on the 🌿 branches below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migration on `main` was `20261224010340_document_template_library.sql` (M4 Slice 6a). The public site went in after that, and its newest is `20261224011890_site_letters.sql`. The build sessions closed on the evening of Dec 22, each at a safe point; since then one session finished M0's F track and M5's Slices 2b to 3b, and started M3. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+
+**At a glance (Dec 23):**
+
+| Module | Status | Next |
+| --- | --- | --- |
+| **M0. Chat and Verify** | ✅ D1 to D8 and F1 to F3 merged | Nothing open. AI slices wait for the owner. |
+| **M1. Clients and matters** | Mostly merged. 🌿 Firm setup Slice 4 | Finish Firm setup Slice 4; then O5 and Firm setup Slice 5 |
+| **M2. Calendar** | ✅ Every slice merged | Nothing open |
+| **M3. Messages** | 🌿 Slice 1 rebuilt on main, browser tests not green | Get Slice 1's browser tests green, then Slice 2 |
+| **M4. Docs** | Slices 1 to 6a and 7 merged | Slice 6b, then Slice 9 |
+| **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
+| **M6. Agreements and the portal** | Slices 1 to 24 and 26 merged. 🌿 Slice 27 | Slice 25 and Slice 27; then the portal's Slices 3 to 5 |
+| **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R4 and R5 |
+| **M8. Review Tables** | ✅ Every slice merged | Nothing open |
+| **S. Site and directory** | ✅ S1 to S21 and S23 merged. 🌿 S12 (articles) and S22 (help center) | S12, two articles a week; then S22. About waits for the owner. |
+
+Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #184, #151, #145.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
@@ -55,7 +72,8 @@ Last brought up to date on Dec 22, after #188 merged, when the newest migration 
 - ✅ D8: acceptance (#157, no migration): the five review-focus cases as release tests, and the walk as Dana, Sam and Priya in [d-defensible-core.md](d-defensible-core.md). Its open items are in OPEN-ITEMS under "From D, Slice 8".
 - ✅ F1: scoped readers (#190, no migration). Off unless `SPECTOR_WORKFLOW_READERS=true`; nothing calls them until F2. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 1: built"; its open items are in OPEN-ITEMS under "From F, Slice 1".
 - ✅ F2: review once, commit once (#191, migration `20261224005800_workflow_review.sql`). Off unless `SPECTOR_WORKFLOW_REVIEW=true`. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 2: built"; its open items are in OPEN-ITEMS under "From F, Slice 2".
-- ✅ F3: durable events and resume (migration `20261224005900_workflow_events.sql`). The recovery list is off unless `SPECTOR_WORKFLOW_EVENTS=true`; no product has a consumer or a schedule yet. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 3: built"; its open items are in OPEN-ITEMS under "From F, Slice 3".
+- ✅ F3: durable events and resume (#193, migration `20261224005900_workflow_events.sql`). The recovery list is off unless `SPECTOR_WORKFLOW_EVENTS=true`; no product has a consumer or a schedule yet. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 3: built"; its open items are in OPEN-ITEMS under "From F, Slice 3".
+- Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
 ### M1. Clients and matters, firm operations, intake and firm setup
 
@@ -87,10 +105,15 @@ Last brought up to date on Dec 22, after #188 merged, when the newest migration 
 
 ### M3. Messages
 
-The owner meant to restart M3 on Dec 22, but no session had picked it up when the build sessions closed. Slice 1 comes first, then Slice 2 is rebased on it.
+Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 
-- 🌿 Slice 1: the frame and live channels (`messages/slice1-frame-live`, 11 commits). Built, but its browser test wasn't green yet. The branch was cut on Dec 20 and is far behind main. Its two migrations (`003700_messages_core`, `003800_messages_live`) sort before main's newest, so the rebase gives them new versions ending in `30` and `31`.
-- 🌿 Slice 2: the composer (`messages/slice2-composer`: core markup, emoji, migration and db test). It started from an earlier copy of Slice 1 and lacks Slice 1's last fix, so rebase it on Slice 1.
+- 🌿 Slice 1: the frame and live channels (`messages/slice1-frame-live-2`, one `wip` commit, no PR). This is the old `messages/slice1-frame-live` brought onto main as it stood after #196; use it and leave the old branch alone. Its migrations are now `20261224010330_messages_core.sql` and `20261224010331_messages_live.sql`, and both sort before the public site's newest, `20261224011890_site_letters.sql`: rename them after it (`20261224011930`, `20261224011931`) unless main has something newer still. Typecheck and its database tests pass.
+  - **Not green:** the browser tests (`pnpm e2e:messages` in `apps/web`). 8 of 26 failed on the last full run.
+  - **Fixed on the branch, not yet confirmed by a full run:** the live stream (`/api/messages/live`) kept reading the database after its tab closed; two tests reloaded the page before a send was saved; the tests' sidebar name checks didn't allow for the screen-reader text.
+  - **Still open:** clicking a channel sometimes doesn't navigate, and the 10,000-message channel took about 2.4 s to open against the test's 300 ms. The suspect, not confirmed, is the live stream: every open tab reads the database every 0.7 s, which is heavy on the local database.
+  - **Why it stopped:** the computer it ran on ran out of memory, and the browser runs could no longer finish. Run the specs one file at a time on a quiet machine.
+  - Left to do after the tests are green: the lawyer's walkthrough with screens, the full checks, one review, docs, then a PR.
+- 🌿 Slice 2: the composer (`messages/slice2-composer`: core markup, emoji, migration and db test). It started from an earlier copy of Slice 1, so rebase it on `messages/slice1-frame-live-2` once Slice 1 merges, and give its migration a new version.
 - ⬜ Slice 3: threads, direct messages and Activity
 - ⬜ Slice 4: channels and the sidebar
 - ⬜ Slice 5: search, history and holds
@@ -108,7 +131,7 @@ The owner meant to restart M3 on Dec 22, but no session had picked it up when th
 - ✅ Slice 4, the phone layout (4d) (#172, no migration). Its open items are in OPEN-ITEMS under "From Docs, the phone layout".
 - ✅ Slice 5, version history (5a) (#175, migration `20261224005640_document_versions.sql`)
 - ✅ Slice 5, sharing with viewers, commenters and editors (5b) (#178, migration `20261224005740_document_shares.sql`)
-- 🌿 Slice 6a: merge fields, Save as template, approval and the gallery (`docs/templates`, migration `20261224005840_document_template_library.sql`, no PR). It shares the Agreements' variable keys and values ([m4-docs.md](m4-docs.md), Task 26). It was built on 5b's branch: rebase it on `origin/main` now that #178 has merged, re-check main's newest migration, then open a PR.
+- ✅ Slice 6a: merge fields, Save as template, approval and the gallery (#198, migration `20261224010340_document_template_library.sql`). Its open items are in OPEN-ITEMS under "From Docs templates (M4 Slice 6a)". It shares the Agreements' variable keys and values ([m4-docs.md](m4-docs.md), Task 26).
 - ⬜ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses` (one library for both, [phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ⬜ Slice 9: acceptance
@@ -118,11 +141,11 @@ The owner meant to restart M3 on Dec 22, but no session had picked it up when th
 
 - ✅ Slice 1: the list, the editor, the invoice page and its PDF (#170, migration `20261224005350_invoices_core.sql`). What was built and what differs from the plan is in [m5-invoicing.md](m5-invoicing.md), "Slice 1: built". Its open items are in OPEN-ITEMS under "From M5, Slice 1".
 - ✅ Slice 2a: time, expenses and rates (#183, migration `20261224005450_time_entries.sql`): Time (weekly timesheet, quick entry, entries), the timer in the top bar, Expenses with receipts, Rates (matter, then client, then standard, from a date), "Add unbilled work" on a draft (work on an invoice is locked, and can't be billed twice), the money bar on Invoices, Invoice on the matter record's quick actions. Paralegals' Invoices opens on Time. Open items: OPEN-ITEMS, "From M5, Slice 2a".
-- ✅ Slice 2b: pre-bill review and the approval request (migration `20261224010150_prebill_review.sql`): write down, no charge, split, move to another matter and reprice on a draft's lines; ask for approval, approve or send back; an approved draft finalizes for whoever prepared it. Built and parked items are in [m5-invoicing.md](m5-invoicing.md), "Slice 2b: built", and OPEN-ITEMS under "From M5, Slice 2b". UTBMS pickers were not built.
-- ✅ Slice 3a: getting paid (migration `20261224010050_payments.sql`): payments, the simulated processor (Stripe's shape, until test keys arrive), the pay page, Record payment, the Payments tab and its test clock. Every billing screen now scrolls. What was built is in [m5-invoicing.md](m5-invoicing.md), "Slice 3a: built"; open items are in OPEN-ITEMS under "From M5, Slice 3a".
+- ✅ Slice 2b: pre-bill review and the approval request (#195, migration `20261224010150_prebill_review.sql`): write down, no charge, split, move to another matter and reprice on a draft's lines; ask for approval, approve or send back; an approved draft finalizes for whoever prepared it. Built and parked items are in [m5-invoicing.md](m5-invoicing.md), "Slice 2b: built", and OPEN-ITEMS under "From M5, Slice 2b". UTBMS pickers were not built.
+- ✅ Slice 3a: getting paid (#194, migration `20261224010050_payments.sql`): payments, the simulated processor (Stripe's shape, until test keys arrive), the pay page, Record payment, the Payments tab and its test clock. Every billing screen now scrolls. What was built is in [m5-invoicing.md](m5-invoicing.md), "Slice 3a: built"; open items are in OPEN-ITEMS under "From M5, Slice 3a".
+- ✅ Slice 3b: send by email, reminders and receipts (#196, migration `20261224010250_invoice_email.sql`): Send invoice with a preview and the PDF attached, "Finalize and send", the firm's reminder schedule and a per-invoice pause, receipts for online payments. Email is off on the hosted site until `SPECTOR_SMTP_URL` and `SPECTOR_EMAIL_FROM` are set, and nothing runs `/api/cron/billing` on a schedule yet: see OPEN-ITEMS, "From M5, Slice 3b". Built: [m5-invoicing.md](m5-invoicing.md), "Slice 3b: built".
 - Ignore `invoices/slice1-list-editor` if you find it on the owner's computer: it's a stale local copy of Slice 1. Never push it; delete it.
-- ✅ Slice 3b: send by email, reminders and receipts (migration `20261224010250_invoice_email.sql`): Send invoice with a preview and the PDF attached, "Finalize and send", the firm's reminder schedule and a per-invoice pause, receipts for online payments. Email is off on the hosted site until `SPECTOR_SMTP_URL` and `SPECTOR_EMAIL_FROM` are set, and nothing runs `/api/cron/billing` on a schedule yet: see OPEN-ITEMS, "From M5, Slice 3b". Built: [m5-invoicing.md](m5-invoicing.md), "Slice 3b: built".
-- ⬜ Slices 4, 5 and 7 (corrections, billing runs, acceptance): held. The owner asked for Slices 1 to 3 first.
+- ⬜ Slices 4, 5 and 7 (corrections, billing runs, acceptance): held. The owner asked for Slices 1 to 3 first, and those have all merged.
 - ⬜ Slice 6 (AI) waits for the owner's yes.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
@@ -146,7 +169,7 @@ The owner meant to restart M3 on Dec 22, but no session had picked it up when th
 - Redesign, Spector's take on Granola (owner, 2026-12-22): the "M7 owner" session builds the parts that need no AI first, R1 to R5 under "Redesign" in [m7-meetings.md](m7-meetings.md). Transcription, live AI and Zoom wait for the owner.
   - ✅ R1: Home and the shell: the Meetings sidebar, Coming up from Calendar with Take notes, past meetings by day, Quick note, and the Ask bar that opens Chat (#180, migration `20261224005570_meeting_medium.sql`)
   - ✅ R2: the notepad on the Docs editor: chips, a private block, templates, attendee roles, Team notes (#186, migration `20261224005670_meeting_notepad.sql`). Adds `components/docs/notes-body.tsx` (M4 reviews).
-  - 🌿 R3: the right panel (file, Open in Docs, schedule the follow-up) (`meetings/r3-right-panel`, `wip`, no migration, no PR). Its checks were green when it stopped. It was built on R2's branch: rebase it on `origin/main` now that #186 has merged, then open a PR. Post to the channel waits on M3; Log time can now use M5's time entries (#183).
+  - ✅ R3: the right panel: file it, Open in Docs as a memo to file, schedule the follow-up (#197, no migration). Post to the channel waits on M3; Log time can now use M5's time entries (#183); Ask Spector waits on live AI.
   - ⬜ R4: the client portal's meeting view. Check with whoever holds the portal (phase-3 portal, M6's portal Slices 3–5).
   - ⬜ R5: across products: the meeting preview from Chat, the client record, and ⌘K search.
 
@@ -160,69 +183,53 @@ The owner meant to restart M3 on Dec 22, but no session had picked it up when th
 
 ### S. Site, lawyer directory and claim onboarding
 
-New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed until the owner says "Go live"**; then each slice goes to the Merge desk as its own pull request. The plan, decisions and slices are in [s-site-and-directory.md](s-site-and-directory.md).
+The public site: the landing page, sign-up, lawyer and intern profiles, the directory, a sample firm anyone can open, and the pages around them. The plan, the decisions and each page's notes are in [s-site-and-directory.md](s-site-and-directory.md). On Dec 23 the owner asked for it to go live in pieces, through Merge desk:
 
-- **What's coming:**
-  - a landing page at `/`, and the workspace home moved to `/dashboard` (see "Decided Dec 22" below)
-  - a public directory of lawyers, with profiles and firm pages
-  - self-serve sign-up and an onboarding that sets up Spector for each person
-- **The two ways in:** Landing page → Open dashboard (`/try`, no account) → Sign up → Onboarding → `/dashboard`, and Claim profile → Sign up → Onboarding (claim mode) → `/dashboard`.
-- **Decided Dec 22 (owner):** these land with S1, S2 and a new slice, S8, before anything goes live.
-  - `/` is only the landing page. The workspace home moves to `/dashboard`, and a signed-in person who opens `/` is sent there. Only the home page moves: `/docs`, `/clients` and the other products keep their addresses.
-  - S8 adds `/try`, a demo dashboard for visitors without an account: the AI with a fictional demo document, no uploads, and the products locked. It stores nothing and never touches firm data.
-  - The sign-in and sign-up screens get a new look in S2: the form on one side, a motion visual on the other. The steps don't change.
-- **Status** (the S1 to S3 branches are only on the owner's computer until "Go live"):
-  - 🌿 S1: the landing page, `/claim` and "Talk to us" (`site/landing`)
-  - 🌿 S2: sign-up and onboarding (`site/signup-onboarding`, on top of S1)
-  - 🌿 S3: profiles inside the firm, with profile photos (`site/profiles`, finished, on top of S2). The S session stopped here on Dec 22; next is S5, then S4, then S8.
-  - ⬜ S4: public directory
-  - ⬜ S5: claim your profile
-  - ⬜ S6: consults and stats
-  - ⬜ S7: ad-rule checks and sharing
-  - ⬜ S8: try without an account (`/try`)
-- **Design:** the owner chose the "Open Matter" direction on Dec 22. Read "Site design" in the plan before touching a public page.
-- **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, new-account onboarding, a guest or trial mode, or a new look for the sign-in screens.
-- **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The same goes for adding a link or redirect to the workspace home: today that's `/`, and S1 changes the existing ones (the rail, the page frame, guided setup and sign-in) to `/dashboard`. The full list is in its plan.
-- **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.
+- ✅ **The site** (`site/public`): S1 to S21, and S23, which decides what comes out when.
+- 🌿 **The article library and the Legal AI pages** (S12, `site/blog-library`, joined with the site on `site/launch`; both still on the owner's computer): 180 articles and 8 more pages. They come out two a week, and an article that states law waits for an attorney to read it.
+- 🌿 **Help center** (S22, `site/help-center`, still on the owner's computer): started. Two of about 38 articles are written.
+- ⬜ **About**: waits for the owner's story and names.
+- ⬜ **S7** (ad-rule checks and sharing), and the statistics for lawyers from S6.
 
-### S. Site, lawyer directory and claim onboarding
+**What changed for everyone:**
 
-New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed until the owner says "Go live"**; then each slice goes to the Merge desk as its own pull request. The plan, decisions and slices are in [s-site-and-directory.md](s-site-and-directory.md).
+- **`/` is the landing page. The workspace's home is `/dashboard`.** Link to it with `HOME_PATH` from `lib/site-routing.ts`; a test fails on a link to `/`. A signed-in person who opens `/` is sent to `/dashboard`.
+- **Sign-up exists, and it's closed on the live site.** Until the owner opens it, `/sign-up` says so, takes an email, and points at the sample firm. Invites work as before. The steps to open it are in the plan, "Going live with S2".
+- **There are three ways in (owner, Dec 23).** Start free trial → sign up → 3 questions → the workspace, with 7 days free. Create free profile → sign up → 5 questions → a public page and its link → the trial. Create intern profile → sign up → 3 questions → a public page and its link.
+- **Not every workspace has a trial running.** An account made only for a public page has `workspaces.profile_only` set until its owner starts the trial.
+- **The price is $195 a month after the trial, and nothing charges anyone yet.** Only the trial's start is recorded (`workspaces.trial_started_at`). **M5:** billing starts from that column and from `PRICE` and `TRIAL_DAYS` in `components/site/links.ts`. The owner shouldn't open sign-up before it exists.
+- **There are two "not found" pages.** The app's, `(app)/not-found.tsx`, sits in the app's frame. The other, `components/site/not-found-page.tsx`, is for everywhere else, and for addresses that match nothing (`app/global-not-found.tsx`). **Never draw anything that needs the visitor's request in `(paper)/not-found.tsx`:** Next sends that file along with every page, and the app's frame in it had made every public page run a function on each visit.
+- **A public page that's the same for everyone says `ensureStatic = "navigation"`** and is served as a finished file. If your change makes the build stop on one, move what needs the request into the browser or onto another page.
+- **Nine migrations**, `20261224011090_site_inquiries.sql` to `20261224011890_site_letters.sql`. They replace nothing of yours.
 
-- **What's coming:**
-  - a landing page at `/`; the workspace's home moves to `/dashboard`, where a signed-in person opening `/` is sent (link to it with `HOME_PATH`, never `/`)
-  - a public directory of lawyers, with profiles and firm pages
-  - self-serve sign-up and an onboarding that sets up Spector for each person
-- **The ways in (owner, Dec 23):**
-  - Start free trial → sign up → 3 questions → the workspace, with 7 days free
-  - Create free profile → sign up → 5 questions → a public page and its link → the trial
-  - Create intern profile → sign up → 3 questions → a public page and its link
-- **The price is $195 a month after the trial.** Only the start of a trial is recorded so far (`workspaces.trial_started_at`). Nothing charges or closes a workspace. **Whoever builds billing (M5):** start from that column and from `PRICE` and `TRIAL_DAYS` in `components/site/links.ts`, and tell the S owner, because the site waits for it before it goes live.
-- **Status:**
-  - ⬜ S1: landing page
-  - ⬜ S2: sign-up and onboarding
-  - ⬜ S3: profiles inside the firm
-  - ⬜ S4: public directory
-  - ⬜ S5: claim your profile
-  - ⬜ S6: consults and stats
-  - ⬜ S7: ad-rule checks and sharing
-  - ⬜ S8: `/try`, a full sample firm open to anyone, in the visitor's own tab. It copies the look of each product, so when you change how yours looks, tell the S owner
-  - 🌿 S9: public product pages, twelve of them, on the owner's computer (`site/product-pages`): one for each product, Security, and solo, small and larger firms. They state what each product does and what it doesn't do yet, so when you ship something they list as missing, tell the S owner
-  - 🌿 S10: Terms and Privacy, as drafts (`site/legal-pages`). The Privacy policy states what the code does, so if your slice collects, keeps, sends out or stores something new, change `components/site/legal/documents.ts` in the same PR
-  - 🌿 S11: firm pages at `/firms/[slug]`, edited at `/settings/firm/page` (`site/firm-pages`). Adds the `firm_pages` table; which lawyers show comes from the directory's own `LISTED` rule in `repo/directory.ts`, so change it there and both follow
-  - 🌿 S12: the article library and the Legal AI pages (`site/blog-library`): all 188 pages of the owner's SEO plan, 180 of them articles with covers, share pictures and Word and PDF templates. It replaces the sample post. **140 articles are about the law and need an attorney's review before the real address shows them.** The pages say what Spector does and doesn't do yet, so when you ship something they list as missing, tell the S owner. Everything is in [content-library.md](../content-library.md)
-  - 🌿 S13: the site's menu, sign-up steps, "your page is live" screen and trial record (`site/flows`). What the menus hold is in `components/site/site-nav-menus.tsx`. An account made only for a public page has `workspaces.profile_only` set until its owner starts the trial, so don't assume every workspace has one running
-  - 🌿 S14: `/pricing` (`site/pricing`). The price, trial length and offer are constants in `components/site/links.ts`; the page and the landing page's plans both read them
-  - 🌿 S15: `/contact` (`site/contact`), with `submit_site_letter`. **For any form with `useActionState`:** send it from `onSubmit` with `startTransition` (or use `components/firm/guarded-form.ts`). Passed as the form's `action` alone, React clears what was typed, dropdowns included, even when the answer is an error
-  - 🌿 S16: `/check-a-lawyer` (`site/check-a-lawyer`): every state's own record of who may practice law, and how Spector checks. For any link to a state's lawyer record use `barLookup(state)` from `lib/bar-lookup.ts`, and read its `as`: two states can only be asked. **For anything laid out with `preserve-3d`:** give the container `pointer-events: none` and its parts `auto`, or the browser hands some of their clicks to the container
-  - 🌿 S17: `/find-a-lawyer/<area>` and `/find-a-lawyer/<area>/<state>` (`site/find-pages`). To link to a practice area's public page use `findPath(area, state?)` from `components/site/find/areas.ts`. **A practice area added to `PRACTICE_AREAS` needs an entry there** (`find.test.ts` fails without one) and a share picture (`scripts/build-site-og.mjs`). `listedPlaces` in `packages/db` says which areas have a listed lawyer in which states
-  - 🌿 S18: `/legal-templates`, 425 legal templates to fill in, download, print or carry into Spector (`site/templates`). They live in `components/site/templates/library/`, outside the database, and a firm's own templates in Agreements are separate. A filled-in one becomes a firm template through `firmTemplate()` and the ordinary `create_agreement_template` action, so **if you change what that action accepts, or the markup in `@spector/core/agreements`, run `firm-template.test.ts`** (it carries all of them across). The dashboard sends someone who signed up from a template to `/agreements/templates/from-library` first (`FIRST_TEMPLATE_KEY`, read in `components/site/first-question.tsx`)
-  - 🌿 S19: a page for each of five kinds of practice, under `/for/` (`site/practice-pages`). Their tools (court dates from the day of service, nights per parent, a deed checker, a version compare, an ownership table) run in the visitor's browser and are **not in the product**. If your slice builds one for real, start from the tested file in `components/site/practice/` and tell the S owner, because the page's questions say Spector doesn't do it yet
-  - 🌿 S20: `/product/meetings` and `/product/messages` (`site/meetings-messages`). **M7:** the page says Spector doesn't record or transcribe yet, and shows the five templates' headings word for word (`meeting-kinds.ts`). If you ship recording, transcripts or AI notes, or change a heading in `packages/core/src/meetings`, tell the S owner. **M3:** the page promises what your plan says: a channel opens with every client and matter, takes its name, and is read-only while the matter is closed; someone who can't open a matter can't tell its channel exists; edits and deletions stay on record. If a slice of yours does one of these differently, tell the S owner before Go live
-  - 🌿 S21: `/citation-checker` (`site/citation-checker`), free and without an account. **Three things moved, and the old imports still work.** The cite check's name rule (`names.ts`, `name-anchor.ts`) is now in `packages/core/src/case-names/`, because the free checker runs it in the browser: import it from `@spector/core/case-names`, and if you change it, run the tests in `packages/brain` and in `apps/web/src/components/site/cites`. `openZip` left the Excel import for `@spector/core/zip`. `@spector/sources` has a second reader of Harvard's volumes, `getVolumeIndex`, for the public page only: it answers "whose case is on this page?", and the product's cite check keeps `getCapVolume`
+**What's out, and when (S23).** The owner doesn't want templates and articles released all at once, and Google treats a flood of pages made for search as spam.
+
+- 425 legal templates are written. **101 come out with the site, 265 more come out eight at a time each Monday from January 4 to August 23, 2027, and 59 wait** until someone reads a point of law at its source. Each one's day, and what to check for the 59, is in `components/site/templates/releases.ts`.
+- On the live site, a page whose day hasn't come can't be opened, isn't in the sitemap, and is named but not linked by other pages. It comes out at midnight in New York, with no deployment.
+- On your computer and on previews everything shows. To see the site as it will be on some day, start it with `SPECTOR_RELEASE_DAY=2027-01-15`.
+- **If you add pages in numbers, give each one a day the same way.** `lib/release.ts` is all it takes: `await release()`, then `isOut(day, r)`.
+- **Search engines are kept out of everything** until `SPECTOR_SITE_URL` is a real domain. An address on `vercel.app` doesn't count.
+
+**What each page promises, and who has to know:**
+
+- **S8, `/try`:** a full sample firm in the visitor's own tab, with recorded answers and no server. It copies the look of each product, so when you change how yours looks, tell the S owner.
+- **S9, the product pages:** they state what each product does and doesn't do yet. When you ship something they list as missing, tell the S owner.
+- **S10, Terms and Privacy:** written, not in effect. The Privacy policy states what the code does, so if your slice collects, keeps, sends out or stores something new, change `components/site/legal/documents.ts` in the same PR.
+- **S11, `/firms/[slug]`:** edited at `/settings/firm/page`. Which lawyers show comes from the directory's own `LISTED` rule in `repo/directory.ts`, so change it there and both follow.
+- **S13, the menus and the sign-up steps:** what the menus hold is in `components/site/site-nav-menus.tsx`.
+- **S15, `/contact`:** letters are read at `/internal/inquiries` and answered by hand. **For any form with `useActionState`:** send it from `onSubmit` with `startTransition` (or use `components/firm/guarded-form.ts`). Passed as the form's `action` alone, React clears what was typed, dropdowns included, even when the answer is an error.
+- **S16, `/check-a-lawyer`:** for any link to a state's lawyer record use `barLookup(state)` from `lib/bar-lookup.ts`, and read its `as`: two states can only be asked. **For anything laid out with `preserve-3d`:** give the container `pointer-events: none` and its parts `auto`, or the browser hands some of their clicks to the container.
+- **S17, `/find-a-lawyer/<area>`:** link to a practice area's public page with `findPath(area, state?)` from `components/site/find/areas.ts`. **A practice area added to `PRACTICE_AREAS` needs an entry there** (`find.test.ts` fails without one) and a share picture (`scripts/build-site-og.mjs`). `listedPlaces` in `packages/db` says which areas have a listed lawyer in which states.
+- **S18, `/legal-templates`:** the templates live in `components/site/templates/library/`, outside the database; a firm's own templates in Agreements are separate. A filled-in one becomes a firm template through `firmTemplate()` and the ordinary `create_agreement_template` action, so **if you change what that action accepts, or the markup in `@spector/core/agreements`, run `firm-template.test.ts`** (it carries all of them across). The dashboard sends someone who signed up from a template to `/agreements/templates/from-library` first (`FIRST_TEMPLATE_KEY`, read in `components/site/first-question.tsx`).
+- **S19, five kinds of practice under `/for/`:** their tools (court dates from the day of service, nights per parent, a deed checker, a version compare, an ownership table) run in the visitor's browser and are **not in the product**. If your slice builds one for real, start from the tested file in `components/site/practice/` and tell the S owner, because the page's questions say Spector doesn't do it yet.
+- **S20, `/product/meetings` and `/product/messages`.** **M7:** the page says Spector doesn't record or transcribe yet, and shows the five templates' headings word for word (`meeting-kinds.ts`). If you ship recording, transcripts or AI notes, or change a heading in `packages/core/src/meetings`, tell the S owner. **M3:** Messages isn't on `main` yet, and its page says it's on its way. The page promises what your plan says: a channel opens with every client and matter, takes its name, and is read-only while the matter is closed; someone who can't open a matter can't tell its channel exists; edits and deletions stay on record. If a slice of yours does one of these differently, tell the S owner before it merges.
+- **S21, `/citation-checker`:** free, without an account. **Three things moved, and the old imports still work.** The cite check's name rule (`names.ts`, `name-anchor.ts`) is now in `packages/core/src/case-names/`, because the free checker runs it in the browser: import it from `@spector/core/case-names`, and if you change it, run the tests in `packages/brain` and in `apps/web/src/components/site/cites`. `openZip` left the Excel import for `@spector/core/zip`. `@spector/sources` has a second reader of Harvard's volumes, `getVolumeIndex`, for the public page only: it answers "whose case is on this page?", and the product's cite check keeps `getCapVolume`.
+
+**Working on it:**
+
+- **Design:** the owner chose the "Open Matter" direction on Dec 22. Read "Site design" in the plan before touching a public page. No page draws a phone, tablet or laptop around a screen.
 - **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, or new-account onboarding.
 - **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The full list is in its plan.
-- **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.
 
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.
 
@@ -425,6 +432,12 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 1. **Is live chat meant to be on?** It's switched on for the live site, so signed-in people's questions go to the paid model.
 2. **Who reads the e-signature consent?** A lawyer should approve the wording before a firm relies on it.
 3. **Slice 24's signed-copy links: keep what it chose?** A link lasts as long as a signer's link to the signed copy: while the agreement is kept, and moving it to the trash closes it. Agreements completed before Slice 24 got their links when its migration ran.
+4. **Which mail provider sends invoices?** Invoice email, reminders and receipts (M5 Slice 3b) are off on the hosted site until `SPECTOR_SMTP_URL`, `SPECTOR_EMAIL_FROM` and `SPECTOR_SITE_URL` are set in Vercel, and the from-address's domain has SPF and DKIM records.
+5. **When does billing's schedule start?** Nothing calls `/api/cron/billing` yet, so reminders, retries of a failed email and a bank transfer's receipt wait for it.
+6. **Who may record a payment?** Today an attorney who can read a matter can record one on its invoices, into trust included. Say if that should be owners, admins and billing only.
+7. **When does sign-up open?** Four things come first: billing (nothing charges $195 yet), `SPECTOR_STAFF_EMAILS` in Vercel (without it nobody can read letters, requests or bar admissions), "Allow new users to sign up" in Supabase, then `SPECTOR_SIGN_UP=open` in Vercel. Until then people can leave an email, and someone has to write to them when it opens.
+8. **What's the site's own domain?** Search engines are kept out until `SPECTOR_SITE_URL` is one.
+9. **Who reads the 59 held templates, and the 140 articles that state law?** Neither goes out until someone has.
 
 ## Your first message to Claude Code
 

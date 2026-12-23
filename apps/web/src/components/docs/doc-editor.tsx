@@ -25,9 +25,11 @@ import {
   markDocumentOpened,
   renameDocument,
   restoreDocument,
+  saveAsTemplate,
   saveFirmStyles,
   setDocumentPageSetup,
   starDocument,
+  type TemplateError,
 } from "@/app/(paper)/(app)/docs/actions";
 import {
   finishImageUpload,
@@ -89,6 +91,7 @@ import type { SpellingHost } from "./extensions/spelling";
 import { FirmDictionaryDialog, SpellCheckCard, SpellMenu, useSpelling } from "./spelling";
 import { downloadDocument } from "./doc-download";
 import { DocPrint } from "./doc-print";
+import type { TemplateDraft } from "./template-dialogs";
 import { WordCountChip, WordCountDialog } from "./word-count";
 import { useZoom } from "./zoom";
 
@@ -127,6 +130,17 @@ const tidyTitle = (title: string) => title.trim().slice(0, 200).trimEnd() || UNT
  * browser and saves when the connection is back; kept text from a visit that never saved is offered
  * back (doc-notices.tsx).
  */
+
+/** Why Save as template didn't, as its dialog says it. */
+const TEMPLATE_PROBLEMS: Record<TemplateError, string> = {
+  name_taken: "The firm already has a template with that name. Pick another.",
+  has_images: "Templates can't hold images yet. Take them out, then save it as a template.",
+  has_suggestions: "Accept or reject the suggestions first: a template holds the firm's text.",
+  missing: "This document isn't there any more.",
+  invalid: "Check the name, category and description.",
+  failed: "Couldn't save the template. Try again.",
+};
+
 export function DocEditor({ doc }: { doc: EditorDoc }) {
   const { openRecord, notify } = useShell();
   const viewer = useViewer();
@@ -358,6 +372,30 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     },
     [notify],
   );
+  // File > Save as template: from the last save, so what's on screen saves first.
+  const saveTemplate = useCallback(
+    async (draft: TemplateDraft): Promise<string | null> => {
+      await saves.flush();
+      if (saves.getStatus() !== "saved")
+        return "Your latest changes haven't saved yet. Try again once they save.";
+      let result: Awaited<ReturnType<typeof saveAsTemplate>>;
+      try {
+        result = await saveAsTemplate(doc.id, draft);
+      } catch {
+        result = { error: "failed" };
+      }
+      if ("id" in result) {
+        notify(
+          result.approved
+            ? `Saved as a template: “${draft.name}”`
+            : `Saved as a template: “${draft.name}”. An admin approves it before others can use it.`,
+        );
+        return null;
+      }
+      return TEMPLATE_PROBLEMS[result.error];
+    },
+    [doc.id, notify, saves],
+  );
   const ui = useMemo<DocUi>(
     () => ({
       // The link box hangs from the toolbar: full screen gives way to it.
@@ -456,6 +494,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       },
       openImageAlt: () => dialogs.current?.open("imageAlt"),
       openImageSize: () => dialogs.current?.open("imageSize"),
+      openMergeField: () => dialogs.current?.open("mergeField"),
+      saveAsTemplate: () => dialogs.current?.open("saveTemplate"),
       images: {
         upload: (image) =>
           uploadImage(image, {
@@ -1317,6 +1357,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         filing={filedAs}
         onCreate={files.create}
         onMove={files.move}
+        approvedAtOnce={mayEditFirmStyles}
+        onSaveTemplate={saveTemplate}
         editor={liveEditor}
         ui={ui}
         onRun={(id) => runCommand(id, editor.current, ui)}

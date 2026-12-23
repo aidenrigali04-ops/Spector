@@ -27,7 +27,7 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
   const env = process.env;
   const state = await onboardingState(env);
   if (state.kind === "member") redirect(HOME_PATH);
-  if (state.kind === "signed-out") redirect("/sign-up");
+  if (state.kind !== "person") redirect("/sign-up");
 
   const parsed = parseOnboarding({
     name: form.get("name"),

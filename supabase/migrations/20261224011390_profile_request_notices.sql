@@ -30,7 +30,7 @@ revoke all on function private.set_request_workspace() from public, anon, authen
 create trigger profile_requests_set_workspace before insert on public.profile_requests
   for each row execute function private.set_request_workspace();
 
--- As 20261224005290's, with the other people named.
+-- As 20261224011290's, with the other people named.
 drop function public.request_consultation(text, text, text, text, text);
 create function public.request_consultation(p_slug text, p_name text, p_email text, p_phone text, p_message text, p_others text[] default '{}')
 returns uuid language plpgsql security definer set search_path = '' as $$

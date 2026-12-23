@@ -664,6 +664,21 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
 
 **6. Templates and clauses.** The template gallery (Firm and Spector, by category). Merge fields (`{{client.name}}`, `{{matter.number}}`, `{{responsible_attorney.name}}`, today's date…) as inline nodes that fill from the client and matter when a document is made, and flag any they can't fill. Save as template with fields marked; a firm template is approved by an admin before others can use it. Table `clauses`: the clause library, searched and inserted with numbering intact.
 
+- **One library with Agreements (decided 2026-12-22, with no M6 owner running).** Docs keeps `document_templates` and Agreements keeps `agreement_templates`; the two never get a third table ([phase-4-templates.md](phase-4-templates.md)). What they share:
+  - Merge fields use the Agreements' variable keys (`Client.Name`, `Matter.Number`, `Lawyer.Name`, `Agreement.Date`…, `VARIABLES` in `@spector/core/agreements`).
+  - The record's values come from the same `recordVariables`, so the same key means the same value in a letter and in an agreement.
+  - Clauses (6b) are one library: Agreements' `agreement_clauses`, whose clauses are already editor JSON.
+- **Task 26: Merge fields, Save as template, approval and the gallery (6a). Built (2026-12-22).** Migration `20261224010340_document_template_library.sql`.
+  - `mergeField`: an inline atom `{ key }`, drawn as a chip `[Client name]`. `DOC_SCHEMA` is 6. Insert > Merge field picks one; Word and PDF write an unfilled field as its name in brackets.
+  - A document made from a template has the fields the client, the matter, the firm and the lawyer fill replaced by their values, as its first save (`fillNewDocument`, `server/docs/templates.ts`). The rest stay chips, and the home says which ("Fill in Other party: the record doesn't have it.").
+  - Spector's five starters now hold merge fields where they had bracketed blanks. Each has a category and a description.
+  - File > Save as template saves the document as last saved, with a name, a category and a description (`document_template_save`).
+    - An owner's or admin's template is approved at once. Anyone else's waits: only its maker and the admins see it or start from it, which the select policy enforces, so `document_create` refuses it for anyone else.
+    - A document with images or open suggestions is refused, with the reason.
+    - Names are unique within the firm, case aside.
+  - The gallery filters by category. A waiting template says so. Admins approve it there (`document_template_approve`), and its maker or an admin removes a firm template (`document_template_remove`), with a second click to confirm. The home's strip shows approved templates only.
+  - Tests: `document-templates.test.ts` (db), `writes.test.ts` and `file-calls.test.ts` (web), and `e2e/docs-templates.spec.ts`.
+
 **7. Word, PDF and print.** .docx import with headings, numbering, tables, footnotes and headers (through the Python service's document parser, or `mammoth` if it keeps numbering), .docx export (`docx`), print with a print stylesheet that matches the page, and Download as PDF. Tracked changes in Word stay for Phase 4. Started 2026-12-21; one PR.
 
 - **A call where the blueprint is silent: suggestions go out as if every one were rejected.** Word, PDF and print leave out text and nodes marked as insertions, write text marked as a deletion as plain text, and ignore suggested format changes (`asRejected` in `@spector/core/docs` `export.ts`). Only agreed text leaves Docs. A Word file's own tracked changes are read the same way. Suggestions as Word's tracked changes are Phase 4.

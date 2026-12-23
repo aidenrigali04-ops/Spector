@@ -1,14 +1,15 @@
 import { Plus } from "lucide-react";
 import Link from "next/link";
 import { H2, LEDE, SECTION_Y, Shell, Soft } from "../heading";
-import { findTemplate, templatePath } from "./catalog";
+import { openLibrary, templatePath } from "./catalog";
 import type { Shelf } from "./library";
 import { Linked, LINK } from "./linked";
 
 /** For someone who doesn't know what the paper is called: questions people bring, each answered by one on this shelf. */
-export function Asked({ shelf }: { shelf: Shelf }) {
+export async function Asked({ shelf }: { shelf: Shelf }) {
+  const library = await openLibrary();
   const asks = shelf.asks.flatMap(([slug, n]) => {
-    const t = findTemplate(slug);
+    const t = library.find(slug);
     const question = t?.questions[n];
     return t && question ? [{ t, ...question }] : [];
   });

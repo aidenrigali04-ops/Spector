@@ -5,6 +5,7 @@ import { firmDbFromEnv } from "./db";
 import { localDataDir, localDbFromEnv } from "./local-db";
 import { currentMember, localSignInAllowed, signedIn } from "./member";
 import { openToken, sessionSecret, signToken } from "./session";
+import { signUpOpen } from "./sign-up";
 import { signedInUserId, supabaseAuthOn } from "./supabase-auth";
 
 /*
@@ -22,10 +23,15 @@ export const ONBOARDING_COOKIE = "spector_onboarding";
 const ONBOARDING_SECONDS = 24 * 60 * 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Where onboarding stands for this browser: nobody, someone already in a firm, or a person to onboard. */
+/**
+ * Where onboarding stands for this browser: nobody, someone already in a firm, a person to onboard, or closed. Closed
+ * is anyone else while sign-up is (`signUpOpen`): onboarding makes a new workspace, which is what's closed, so an
+ * account with no firm waits for its firm to add it, as /sign-in and /sign-up tell them.
+ */
 export type OnboardingState =
   | { kind: "signed-out" }
   | { kind: "member" }
+  | { kind: "closed" }
   | { kind: "person"; person: NewPerson; mode: "hosted" | "local" };
 
 /** Local only: remembers the account just made on this computer until onboarding finishes. */
@@ -53,6 +59,7 @@ export async function onboardingState(env: Env = process.env): Promise<Onboardin
     const state = await signedIn(env);
     if (state.kind === "member") return { kind: "member" };
     if (state.kind === "signed-out") return { kind: "signed-out" };
+    if (!signUpOpen(env)) return { kind: "closed" };
     const userId = await signedInUserId(env);
     const db = await firmDbFromEnv(env);
     const person = userId && db ? await personWithoutFirm(db, userId) : null;
@@ -60,6 +67,7 @@ export async function onboardingState(env: Env = process.env): Promise<Onboardin
   }
   if (!localSignInAllowed(env, (await headers()).get("host"))) return { kind: "signed-out" };
   if (await currentMember()) return { kind: "member" };
+  if (!signUpOpen(env)) return { kind: "closed" };
   const userId = await localOnboardingUserId(env);
   const db = userId ? await localDbFromEnv(env) : null;
   const person = userId && db ? await personWithoutFirm(db, userId) : null;

@@ -18,8 +18,9 @@ create index site_inquiries_email_idx on public.site_inquiries (lower(email), cr
 alter table public.site_inquiries enable row level security;
 revoke all on table public.site_inquiries from anon, authenticated;
 
--- Saves one request. A sixth request from the same address within a day is dropped quietly (null), so a script can't
--- fill the table; the visitor sees the same thanks either way.
+-- Saves one request. A sixth request from the same address within a day is dropped quietly (null); the visitor sees the
+-- same thanks either way. More than 100 from everyone in ten minutes is a script: those are refused, so the visitor is
+-- told to try again rather than thanked for a request nobody has.
 create or replace function public.submit_site_inquiry(
   p_plan text, p_name text, p_email text, p_firm text, p_team_size text, p_message text
 ) returns uuid language plpgsql security definer set search_path = '' as $$
@@ -29,6 +30,9 @@ begin
   -- Only the server: members may execute every function (rls.test.ts), so each refuses inside.
   if coalesce(current_setting('role', true), 'none') not in ('none', 'service_role') then
     raise exception 'only the server saves requests' using errcode = 'insufficient_privilege';
+  end if;
+  if (select count(*) from public.site_inquiries where created_at > now() - interval '10 minutes') >= 100 then
+    raise exception 'too many requests just now' using errcode = 'program_limit_exceeded';
   end if;
   if (select count(*) from public.site_inquiries
       where lower(email) = lower(btrim(p_email)) and created_at > now() - interval '1 day') >= 5 then

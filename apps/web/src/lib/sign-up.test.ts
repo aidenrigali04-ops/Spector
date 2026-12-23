@@ -12,6 +12,7 @@ describe("signUpOpen", () => {
 
   it("is open on this computer's development server, and closed on any production server without real sign-in", () => {
     expect(signUpOpen({ NODE_ENV: "development" })).toBe(true);
+    expect(signUpOpen({ NODE_ENV: "development", SPECTOR_SIGN_UP: "closed" })).toBe(false);
     expect(signUpOpen({ NODE_ENV: "production" })).toBe(false);
     expect(signUpOpen({ NODE_ENV: "development", VERCEL: "1" })).toBe(false);
   });

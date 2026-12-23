@@ -7,17 +7,22 @@ import { FIND_AREAS, FIND_STATES, findPath } from "@/components/site/find/areas"
 import { EFFECTIVE } from "@/components/site/legal/facts";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
 import { SITE_PAGE_LIST } from "@/components/site/site-pages";
-import { templatePath, TEMPLATES } from "@/components/site/templates/catalog";
+import { openLibrary, templatePath, type Template } from "@/components/site/templates/catalog";
 import { SHELVES } from "@/components/site/templates/library";
+import { RELEASES } from "@/components/site/templates/releases";
 import { TOOL_LIST } from "@/components/site/tools/tools";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { lawyerSlugs, listedAreasAndStates } from "@/server/directory";
 import { publicFirmSlugs } from "@/server/firm-page";
 
+/** The day the newest of these came out: a search engine learns from it which shelves to read again. */
+const lastDay = (templates: Template[]) => templates.flatMap((t) => RELEASES.get(t.slug) ?? []).sort().at(-1);
+
 /** The public pages, and every lawyer in the directory once search engines are let in. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   await connection();
   const base = siteUrl();
+  const library = await openLibrary();
   const [lawyers, firms, places] = searchEnginesAllowed() ? await Promise.all([lawyerSlugs(), publicFirmSlugs(), listedAreasAndStates()]) : [[], [], []];
   // A state's page is worth finding once someone is listed on it.
   const inState = places.flatMap((p) => {
@@ -36,8 +41,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: new URL("/lawyers", base).toString(), changeFrequency: "daily", priority: 0.9 },
     ...FIND_AREAS.map((a) => ({ url: new URL(findPath(a), base).toString(), changeFrequency: "monthly" as const, priority: 0.9 })),
     ...inState.map((path) => ({ url: new URL(path, base).toString(), changeFrequency: "weekly" as const, priority: 0.7 })),
-    ...SHELVES.map((s) => ({ url: new URL(templatePath(s), base).toString(), changeFrequency: "monthly" as const, priority: 0.8 })),
-    ...TEMPLATES.map((t) => ({ url: new URL(templatePath(t), base).toString(), changeFrequency: "monthly" as const, priority: 0.7 })),
+    ...SHELVES.map((s) => ({ url: new URL(templatePath(s), base).toString(), lastModified: lastDay(library.on(s)), changeFrequency: "weekly" as const, priority: 0.8 })),
+    ...library.all.map((t) => ({ url: new URL(templatePath(t), base).toString(), lastModified: lastDay([t]), changeFrequency: "monthly" as const, priority: 0.7 })),
     ...openSections().map((s) => ({ url: new URL(SECTIONS[s].hub, base).toString(), changeFrequency: "weekly" as const, priority: 0.8 })),
     ...articles().map((a) => ({ url: new URL(a.path, base).toString(), lastModified: changedOn(a), changeFrequency: "monthly" as const, priority: 0.7, images: [new URL(`/site/blog/${a.slug}-1280.webp`, base).toString()] })),
     // Drafts stay out until they take effect.

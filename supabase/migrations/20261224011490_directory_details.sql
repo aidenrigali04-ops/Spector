@@ -12,7 +12,7 @@ alter table public.member_profiles
 grant insert (consult_fee, consult_minutes, fee_models, meets) on public.member_profiles to authenticated;
 grant update (consult_fee, consult_minutes, fee_models, meets) on public.member_profiles to authenticated;
 
--- As 20261224005290's, with these four on a lawyer's copy.
+-- As 20261224011290's, with these four on a lawyer's copy.
 create or replace function private.member_profile_copy(p public.member_profiles, ws uuid)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 begin

@@ -13,6 +13,8 @@ import { SiteTheme } from "@/components/site/site-theme";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import "@/components/site/site.css";
 
+export const ensureStatic = "navigation";
+
 const TITLE = "Claim your free intern profile | Spector";
 const DESCRIPTION =
   "A free profile for law students: your studies, your interests and when you can start, where law firms can find you and invite you to interview.";

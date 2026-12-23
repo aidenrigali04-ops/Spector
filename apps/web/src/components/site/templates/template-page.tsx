@@ -7,7 +7,7 @@ import { H2, LEDE, SECTION_Y, Shell, Soft } from "../heading";
 import { HeroPage } from "../hero-page";
 import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 import { Clouds } from "../sky";
-import { exampleOf, findTemplate, pagesOf, sheetOf, signable, templatePath, textOf, type Template } from "./catalog";
+import { exampleOf, openLibrary, pagesOf, sheetOf, signable, templatePath, textOf, type Template } from "./catalog";
 import { firstPage } from "./first-pages";
 import { Linked, LINK } from "./linked";
 import { templateData } from "./meta";
@@ -27,13 +27,14 @@ function Fact({ name, children }: { name: string; children: ReactNode }) {
 }
 
 /** One template (S18): the document to fill in, what to know before signing it, and what goes with it. */
-export function TemplatePage({ template: t }: { template: Template }) {
+export async function TemplatePage({ template: t }: { template: Template }) {
+  const library = await openLibrary();
   const { fields, words } = textOf(t);
   const sheet = sheetOf(t);
   const pages = pagesOf(t);
   const area = findArea(t.area);
   const lawyer = area ? aLawyer(area) : "a lawyer";
-  const others = t.with.map(findTemplate).filter((x): x is Template => Boolean(x));
+  const others = t.with.map(library.find).filter((x): x is Template => Boolean(x));
   const sends = signable(t, sheet);
   // A lawyer's own paperwork: the reader is the lawyer.
   const own = t.shelf.slug === "law-office";

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { HubPage } from "@/components/site/blog/hub-page";
 import { hubMetadata } from "@/components/site/blog/seo";
 
+export const ensureStatic = "navigation";
+
 export const generateMetadata = (): Metadata => hubMetadata("blog");
 
 export default function Page() {

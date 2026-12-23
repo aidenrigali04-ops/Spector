@@ -7,7 +7,7 @@ import { SignUpGate } from "./screens";
 
 export const metadata: Metadata = { title: "Create account", robots: { index: false } };
 
-/** Create account (standalone, no sidebar), then onboarding (S2). Not found where sign-up isn't open. */
+/** Create account (standalone, no sidebar), then onboarding (S2). Until sign-up is open, the page says so. */
 export default function SignUpPage({ searchParams }: PageProps<"/sign-up">) {
   return (
     <AuthPage

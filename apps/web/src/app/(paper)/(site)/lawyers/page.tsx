@@ -8,6 +8,7 @@ import { isSearching, LawyerSearch, Situations } from "@/components/directory/la
 import { SitePage } from "@/components/directory/site-page";
 import { FIND_AREAS } from "@/components/site/find/areas";
 import { Drawer } from "@/components/site/find/drawer";
+import { NobodyYet } from "@/components/site/find/nobody-yet";
 import { siteButton } from "@/components/site/buttons";
 import { H2, LEDE, Shell, Soft } from "@/components/site/heading";
 import { SITE_LINKS } from "@/components/site/links";
@@ -45,7 +46,7 @@ export default function LawyersPage({ searchParams }: PageProps<"/lawyers">) {
           </p>
         </div>
         <p className={`${LEDE} mt-4 mb-8 max-w-[56ch]`}>
-          Say what happened in your own words. We check every lawyer&rsquo;s bar admission against the state&rsquo;s records before they&rsquo;re listed.{" "}
+          We check every lawyer&rsquo;s bar admission against the state&rsquo;s records before they&rsquo;re listed.{" "}
           <Link href={SITE_LINKS.howWeCheck} className="font-medium text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-cta">
             See how
           </Link>
@@ -77,6 +78,7 @@ async function Results({ searchParams }: Pick<PageProps<"/lawyers">, "searchPara
   await connection();
   const query = parseDirectoryQuery(await searchParams, "lawyer");
   const [{ entries, total }, choices] = await Promise.all([searchDirectory("lawyer", query), directoryChoices()]);
+  if (choices.listed === 0) return <NobodyYet />;
   const changes = total === 0 ? await searchChanges(query) : [];
   return (
     <>

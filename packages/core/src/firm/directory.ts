@@ -4,7 +4,7 @@ import { FEE_MODELS, PRACTICE_AREAS, US_STATES, type FeeModelId } from "./profil
 
 /*
  * S4: the lawyer directory and student profiles (docs/phases/s-site-and-directory.md). The lists and checks shared by
- * the forms and the server. The database holds the same limits (20261224005290_lawyer_directory).
+ * the forms and the server. The database holds the same limits (20261224011290_lawyer_directory).
  */
 
 export const SCHOOL_YEARS = [

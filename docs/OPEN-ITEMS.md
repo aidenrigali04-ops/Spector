@@ -963,18 +963,22 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **For the owner:** an attorney who can read a matter can record a payment on its invoices, into trust included. Say if that should be owners, admins and billing staff only.
 - Refunds and chargebacks are not modelled. A wrong payment is corrected by the firm outside Spector for now.
 
+### From Docs templates (M4 Slice 6a, 2026-12-22)
+
+- Templates can't hold images yet: Save as template refuses a document with one. A template's own images, copied into each document made from it, are a follow-up.
+- A firm template's text can't be edited in place. Make a document from it, change that, save it as a new template, and remove the old one.
+- The fields a document's record couldn't fill are chips the writer types over, one at a time. There's no Variables panel as Agreements has, and no "ask once" for a missing value (phase-4-templates.md, Slice 3).
+- Docs reads the record's values with its own copy of the queries `createAgreementOn` runs (`server/docs/templates.ts`). Move both onto one shared reader when M6 next touches it.
+- A pending template's name blocks the same name for others, who can't see it ("The firm already has a template with that name").
+- Spector's starters use three Terms fields of their own (`Terms.Amount`, `Terms.Days`, `Terms.Term`), named from their keys ("Amount", "Days", "Term"), not from Agreements' list.
+- Remove's second click is a 4-second inline "Remove for good?". A dialog may suit it better once the gallery has more actions.
+
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
-**For the lawyer who reads the library before Go live.** Every template is at `/legal-templates/<slug>`; the slugs are below. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text. What follows is stated on a page but wasn't confirmed at its source, so start here:
+**For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
 
-- **Wills, health and family.** Colorado and North Dakota accept a notary in place of will witnesses (`last-will`). How New York powers of attorney are signed (`power-of-attorney`). Required forms in Ohio, Texas and Wisconsin (`health-care-proxy`). California: 14-point type (`hipaa-authorization`), and 60 days to tell heirs about a trust (`living-trust`). Oklahoma's heirship rule (`affidavit-of-heirship`). Who is a legal parent when a donor is known (`known-donor-agreement`).
-- **Homes and land.** Florida stopped taxing commercial rent on October 1, 2025 (`commercial-lease`). The $20 application fee and late-fee limits in New York, and the bans in Massachusetts and Vermont (`rental-application`). Rent-control buyout rules (`lease-termination-agreement`). Rent receipts in Washington and Maryland (`rent-receipt`). 2026 rent limits in Oregon and Washington (`rent-increase-notice`). New Jersey's three-day attorney review (`home-purchase-agreement`). Co-host licensing (`cohost-agreement`). New York's grievance day (`property-tax-appeal`). When a lease ends under the Servicemembers Civil Relief Act (`military-lease-termination`).
-- **Hiring and work.** WARN versions in New York, New Jersey and California (`layoff-notice`). Leave for any reason in Illinois, Maine and Nevada, "about a dozen" paid-leave states, and Montana's rule on firing (`employee-handbook`, `offer-letter`). "About 20 states" on personnel files (`personnel-file-request`). Freelancer pay laws (`independent-contractor-agreement`). Pay-history bans, and Massachusetts and Maryland's lie-detector lines (`job-application`). Massachusetts's one-year limit (`non-compete-agreement`). EEOC deadlines of 300 and 180 days, and the states where everyone must agree to a recording (`workplace-complaint`). Texas employers without work insurance (`work-injury-notice`). Booth-rental bans (`booth-rental`).
-- **Letters and money.** Interest limits of 6, 10 and 16 percent (`promissory-note`). Private car sales at 8 percent or less (`vehicle-payment-agreement`). California's $12,500 small-claims limit (`small-claims-statement`). Massachusetts's 30-day demand letter and airline refund days (`refund-demand`). Injury deadlines of one year in Tennessee and Kentucky and two in Louisiana, and the 60 to 180 days for claims against a government (`injury-demand-letter`, `claim-notice-letter`). Days insurers have to pay (`insurance-claim-dispute`). One year to sue over a lie, and about 40 anti-SLAPP states (`cease-desist-letter`). Cancellation days in Nevada and Mexico (`timeshare-cancellation`). Four years under the TCPA (`robocall-letter`). States that refuse out-of-state requests (`public-records-request`). FOIA's free hours and pages, and its 90-day appeal (`foia-request`). School testing clocks in Texas, California and New York (`special-education-request`).
-- **Court.** The December 2025 change to Rule 26(f) (`discovery-plan`, `privilege-log`). The appeal fee and the 14 days to order a transcript (`notice-of-appeal`). Time limits to reopen a default in California and Texas (`set-aside-default`). The page cited in _Nixon v. Warner_ (`motion-to-seal`). How New York, Texas and Delaware treat a shared legal interest (`common-interest-agreement`).
-- **A lawyer's own papers.** Florida's contingency-fee statement, and fee caps in New York, New Jersey and Connecticut (`contingency-fee-agreement`). California's written consent to a conflict (`conflict-waiver`). How long to keep trust records (`file-retention-policy`).
-- **Companies, nonprofits, software, ideas.** Delaware sections 145, 218 and the others on its code site (24 links). Form 1023 within 27 months (`nonprofit-bylaws`, `nonprofit-articles`). When directors owe payroll taxes (`board-member-agreement`). Florida and Pennsylvania receipt wording (`donor-receipt`). Texas health-privacy training (`business-associate-agreement`). Refund posting in New York and Florida (`refund-policy`). Massachusetts's breach letter, and the credit bureaus' phone numbers (`data-breach-notice`). Royalties after a patent ends, licensing by co-owners, and the royalty ranges (`patent-license`, `trademark-license`, `book-publishing-agreement`).
-- **Services, animals, sport.** States that void injury waivers (Louisiana, Virginia) and where a parent can sign for a child (`activity-waiver`). Handyman limits in Arizona and Florida (`handyman-agreement`). Pool licenses (`pool-service`). San Francisco's dog-walker permit (`dog-walking`). Connecticut's grooming license (`dog-grooming-release`). California and Kentucky's horse-sale agents (`horse-sale`). Brand inspection (`livestock-sale`). Hunting-lease prices (`hunting-lease`). Who may use a laser or a needle (`aesthetic-consent`). When a minor can agree to therapy (`counseling-consent`). "About 18 states" where every adult must report abuse, and Texas's hotline (`child-protection-policy`). Gun sales between friends (`bill-of-sale`).
+- **59 are held back** because something they say wasn't confirmed at its source. `WAITING` in `components/site/templates/releases.ts` names each one and what to check. None of them is on the live site.
+- **These eleven were held for the same reason and confirmed on Dec 23:** `last-will`, `power-of-attorney`, `health-care-proxy`, `hipaa-authorization`, `offer-letter`, `independent-contractor-agreement`, `promissory-note`, `bill-of-sale`, `commercial-lease`, `discovery-plan` and `privilege-log`. Four were corrected on the way. `commercial-lease` had said Florida asks for witnesses on a long lease; nothing supports that, so it's gone.
 
 **Smaller things left:**
 
@@ -984,7 +988,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From S, Slice 19 (practice pages; 2026-12-23)
 
-**For the lawyer who reads the site before Go live:**
+**For the lawyer who reads the site:**
 
 - **Family law.** The nights at which child support is worked out another way: Florida 73, New Jersey 104, North Carolina 123 (its 2027 worksheet, in force January 1, 2027) and Illinois 146 (`nights.ts`). Read at each state's own page in December 2026. North Carolina's changes with its worksheets, so check it again each January.
 - **Estate planning.** Who has to be there to sign a will, a power of attorney, a health care proxy and a living trust in California, Florida, New York and Texas (`signing.ts`). California and New York were read on public.law, a private copy of the codes, because the states' own sites refuse automatic checks.
@@ -999,7 +1003,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From S, Slice 20 (Meetings and Messages pages; 2026-12-23)
 
-**Check before Go live. The Messages page describes M3's plan ([m3-messages.md](phases/m3-messages.md)), and none of it is on `main` yet:**
+**Check before M3 merges. The Messages page describes M3's plan ([m3-messages.md](phases/m3-messages.md)), and none of it is on `main` yet:**
 
 - **Who can read a matter's channel.** The page says only people who can open the matter, and that a colleague walled off from it can't tell there's a channel. M3's plan lets every member read those channels until the walls from Phase 1 are wired in. If they aren't by then, change the hero's lines (`wires.ts`), its subtitle and the second question.
 - **Slice 1 of M3:** a channel for every client and matter, renamed with it, read-only while it's closed; #firm-general with every member; earlier versions and deletions kept for good.
@@ -1022,7 +1026,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **PDFs.** The page asks people to paste the text. Reading them needs a new library.
 - **The example case.** *Quill* and *Wayfair* are used because Spector's own list of overruled decisions has them (`packages/sources/data/loc-overruled.json`). Keep the example on that list.
 - **Privacy** (section 2, "What we keep") says how the checker works and what we count. Change it with the code.
-- **At Go live:** `components/site/blog/check-ai-citations.tsx` gained a paragraph that links here. The blog library branch (`site/blog-library`) may carry its own version of that file, so keep the paragraph when the two meet.
 
 ### From S, Slice 12 (article library and Legal AI pages; 2026-12-23)
 
@@ -1056,3 +1059,11 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Clio's price page refuses automated visits, so its prices and plans come from a November 2026 review by Solo Practice University. A person should open <https://www.clio.com/pricing/> and confirm them. `grep -rln "coop/clio-manage" apps/web/content/library` lists the pages.
 - The blog page holds all 180 cards, so a search engine reads every one. Search and Subject narrow them in the browser. Without JavaScript, a link to a subject opens the whole list.
 - A number typed into the billable hours calculator in the first moment, before the page has woken up, is lost.
+
+### From S, Slice 23 (what comes out, and when; 2026-12-23)
+
+- **Sign-up is closed on the live site.** What the owner does to open it is in [s-site-and-directory.md](phases/s-site-and-directory.md), "Going live with S2". People who leave an email are answered by hand.
+- **Once there's a real domain,** add it to Google Search Console and send it the sitemap. Look at Page indexing each week: if "Crawled, currently not indexed" grows faster than pages come out, slow the Mondays down and improve what's there before adding more.
+- **`/try` shows Invoices as they looked before M5's Slices 2b to 3b:** no Payments tab, approval request or Send invoice.
+- **Invoices by email (M5, Slice 3b) will go through a mail provider.** Once the owner chooses one, name it in the Privacy policy (`components/site/legal/documents.ts`).
+- **When card payment is on for real firms,** change the first question on `/product/invoices`.

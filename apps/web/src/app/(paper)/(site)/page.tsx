@@ -16,6 +16,8 @@ import "@/components/site/site.css";
 import { OFFER, SITE_LINKS } from "@/components/site/links";
 import { jsonLd } from "@/components/site/site-pages";
 
+export const ensureStatic = "navigation";
+
 const TITLE = "Legal AI Workspace for Lawyers and Law Firms | Spector";
 const DESCRIPTION =
   "Legal AI that answers from your matters, documents and case law, and checks every citation against its source. Clients, drafting, signing and billing included.";

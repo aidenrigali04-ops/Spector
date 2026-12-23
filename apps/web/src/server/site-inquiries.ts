@@ -1,5 +1,5 @@
 import "server-only";
-import type { TopicId } from "@/components/site/contact/topics";
+import type { LetterTopic } from "@/components/site/contact/topics";
 import { firmDbFromEnv } from "@/lib/db";
 
 interface Sender {
@@ -15,16 +15,16 @@ export interface SiteInquiry extends Sender {
   plan: "Practice" | "Firm";
 }
 
-/** A letter from the Contact page (S15). */
+/** A letter from the Contact page (S15), or someone asking to hear when sign-up opens. */
 export interface SiteLetter extends Sender {
-  topic: TopicId;
+  topic: LetterTopic;
 }
 
 /** Either one, as Spector's staff read them: a request has a plan, a letter has a topic. */
 export interface SiteInquiryRow extends Sender {
   id: string;
   plan: SiteInquiry["plan"] | null;
-  topic: TopicId | null;
+  topic: LetterTopic | null;
   createdAt: string;
 }
 
@@ -54,7 +54,7 @@ export async function recentSiteInquiries(limit = 200): Promise<SiteInquiryRow[]
     q.query<{
       id: string;
       plan: SiteInquiry["plan"] | null;
-      topic: TopicId | null;
+      topic: LetterTopic | null;
       name: string;
       email: string;
       firm: string | null;

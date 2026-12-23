@@ -29,6 +29,13 @@ describe("Spector's staff pages (/internal/inquiries)", () => {
     expect(staffPagesOpen({ NODE_ENV: "production", VERCEL_ENV: "preview" }, null)).toBe(true);
   });
 
+  it("is closed on a preview that reads the hosted database, whose letters are real people's", () => {
+    const env = { NODE_ENV: "production", VERCEL_ENV: "preview", SPECTOR_DATABASE_URL: "postgres://db.example/spector", SPECTOR_STAFF_EMAILS: "staff@spector.example" };
+    expect(staffPagesOpen(env, null)).toBe(false);
+    expect(staffPagesOpen(env, person("owner@firm.example"))).toBe(false);
+    expect(staffPagesOpen(env, person("staff@spector.example"))).toBe(true);
+  });
+
   it("in production, only an email in SPECTOR_STAFF_EMAILS sees it; a firm's owner is not Spector staff", () => {
     const env = { ...PROD, SPECTOR_STAFF_EMAILS: " Staff@Spector.example , other@spector.example" };
     expect(staffPagesOpen(env, null)).toBe(false);

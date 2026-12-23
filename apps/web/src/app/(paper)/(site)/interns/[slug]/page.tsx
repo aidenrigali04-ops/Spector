@@ -9,6 +9,7 @@ import { SitePage } from "@/components/directory/site-page";
 import { siteButton } from "@/components/site/buttons";
 import { Shell } from "@/components/site/heading";
 import { SITE_LINKS } from "@/components/site/links";
+import { NO_PAGE } from "@/components/site/site-pages";
 import { internViewer, profileAt } from "@/server/directory";
 
 type Props = PageProps<"/interns/[slug]">;
@@ -17,7 +18,7 @@ type Props = PageProps<"/interns/[slug]">;
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
   const p = await profileAt("student", (await params).slug);
-  return { title: { absolute: p ? `${p.content.name}, law student | Spector` : "Page not found | Spector" }, robots: { index: false, follow: false } };
+  return p ? { title: { absolute: `${p.content.name}, law student | Spector` }, robots: { index: false, follow: false } } : NO_PAGE;
 }
 
 /** A law student's page (S4). Anyone with the link reads it; someone signed in at a firm can invite them to interview. */

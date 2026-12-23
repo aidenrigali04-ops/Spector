@@ -208,9 +208,11 @@ interface InquiryRow {
 /** The inquiry that created this lead, or null when it didn't come from the form (or the reader can't read it). */
 export async function inquiryForClient(clientId: string): Promise<InquiryView | null> {
   return asViewer(async (q) => {
+    // `source` is read off the row as JSON, so a client's record still opens on a database without the column yet
+    // (20261224011390): a merge is live before its migrations.
     const inq = await row<InquiryRow>(
       q,
-      `select i.id, i.source, i.kind, i.name, i.email, i.phone, i.summary, i.other_parties, i.possible_conflict, i.matches_client,
+      `select i.id, coalesce(to_jsonb(i) ->> 'source', 'form') as source, i.kind, i.name, i.email, i.phone, i.summary, i.other_parties, i.possible_conflict, i.matches_client,
               i.review, coalesce(nullif(p.display_name, ''), p.email) as reviewed_by, i.reviewed_at, i.created_at,
               public.intake_hidden_hits(i.id) as hidden,
               e.starts_at as booked_starts_at, e.ends_at as booked_ends_at, e.time_zone as booked_zone

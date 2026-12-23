@@ -1,6 +1,7 @@
 export * from "./build";
 export * from "./comments";
 export * from "./suggestions";
+export * from "./templates";
 export * from "./compare";
 export * from "./diff";
 export * from "./contents";
@@ -16,6 +17,7 @@ export * from "./indent";
 export * from "./locks";
 export * from "./long-agreement";
 export * from "./menus";
+export * from "./merge-fields";
 export * from "./numbering";
 export * from "./outline";
 export * from "./page";

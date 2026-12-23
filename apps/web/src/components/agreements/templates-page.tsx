@@ -98,7 +98,7 @@ export function TemplatesPage({ templates, canSend = false }: { templates: Agree
             Spector&apos;s starters
           </h2>
           <p className="mt-0.5 text-sm text-muted">
-            Hundreds more, from leases to term sheets, are in the{" "}
+            Many more, from leases to term sheets, are in the{" "}
             <Link href={SITE_LINKS.templates} className="text-cta-ink underline underline-offset-2 hover:text-ink">
               legal template library
             </Link>

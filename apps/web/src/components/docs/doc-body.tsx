@@ -18,6 +18,7 @@ import { runFromKeys, type DocMode, type DocUi } from "./commands";
 import { DocumentAttributes } from "./extensions/document";
 import { FindHighlight } from "./extensions/find-highlight";
 import { Image, ImageUploads } from "./extensions/image";
+import { MergeField } from "./extensions/merge-field";
 import { bodyKit, Footnote, MarksOutsideNotes, textOf } from "./extensions/footnote";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
 import { LastEscape } from "./extensions/last-escape";
@@ -92,6 +93,7 @@ export const DOC_EXTENSIONS = [
   TableOfContents,
   ContentsKeys,
   Image,
+  MergeField,
   ...Tables,
   // Suggesting mode's marks (extensions/suggestions.ts): on text, and on a whole paragraph.
   ...SuggestionMarks,

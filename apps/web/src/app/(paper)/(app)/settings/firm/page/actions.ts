@@ -6,7 +6,7 @@ import { tryAsViewer } from "@/server/sql";
 
 /*
  * Settings, Firm, Public page (S11). Runs as the signed-in person; the database decides who may write it (owners and
- * admins, 20261224005690_firm_pages) and this explains a refusal in words.
+ * admins, 20261224011690_firm_pages) and this explains a refusal in words.
  */
 export type FirmPageSaved =
   | { ok: true; page: FirmPage; slug: string; published: boolean }
