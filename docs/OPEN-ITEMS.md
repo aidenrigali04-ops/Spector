@@ -786,7 +786,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 **When a feature ships, these lines change.** `grep -rn "Spector doesn" apps/web/content/library` finds most of them.
 
 - Online payment (Stripe's keys): `law-firm-credit-card-processing`, `engagement-letter-automation`, and the first question on `/product/invoices`.
-- Invoices by email and reminders (`SPECTOR_SMTP_URL`): the same question on `/product/invoices`, and the lines that say to send the PDF yourself (`law-firm-billing-guidelines`, `ledes-billing`, `retainer-invoice`).
+- Email (`SPECTOR_SMTP_URL`): the same question on `/product/invoices`, the lines that say to send the PDF yourself (`law-firm-billing-guidelines`, `ledes-billing`, `retainer-invoice`), and the lines that say the firm sends the signing link itself (`docusign-for-lawyers`, `legal-client-onboarding`, `offer-letter`, `independent-contractor-agreement`).
 - Trust accounting or LEDES files: `best-legal-ai`, `law-firm-billing-software`, `ledes-billing`, `law-firm-billing-guidelines`, `iolta-accounting`, `trust-account-reconciliation`, `evergreen-retainer`, `attorney-retainer-fee`, `virtual-law-firm`, `retainer-invoice`.
 - Client sign-in: `client-portal-for-law-firms`. Live calendar sync: `google-workspace-for-lawyers`, `microsoft-365-vs-google-workspace-for-lawyers`.
 - AI drafting or AI edits in Docs: `/features/ai-contract-drafting`, `spellbook-ai-pricing`. Chat that reads the calendar or invoices: `/features/ai-legal-assistant`.
@@ -795,5 +795,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 **Smaller things left:**
 
 - Prices on 32 pages were checked on December 23, 2026. Nothing rechecks them, or the links to sources.
+- Clio's price page refuses automated visits, so its prices and plans come from a November 2026 review by Solo Practice University. A person should open <https://www.clio.com/pricing/> and confirm them. `grep -rln "coop/clio-manage" apps/web/content/library` lists the pages.
 - The blog page holds all 180 cards, so a search engine reads every one. Search and Subject narrow them in the browser. Without JavaScript, a link to a subject opens the whole list.
 - A number typed into the billable hours calculator in the first moment, before the page has woken up, is lost.

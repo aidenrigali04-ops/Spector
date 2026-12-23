@@ -72,7 +72,7 @@ If you attach a confidentiality agreement, include the whistleblower notice from
 Three terms deserve care. **Equity** should be described as a recommendation to the board, since the board grants it. **Bonus** should say whether it's guaranteed for the first year, who sets the targets, and whether the executive must be employed on the payment date. **Severance** needs definitions of "cause" and "good reason", a release in exchange, and a tax lawyer's review for Section 409A.
 
 ```next
-Send the letter for signature from Spector. The candidate signs from an email link with an access code, and the signed copy is filed for you.
+Prepare the letter for signature in Spector. You send the candidate a private link, with an access code if you want one, and the signed copy is filed for you.
 ```
 
 ## How to send an offer letter

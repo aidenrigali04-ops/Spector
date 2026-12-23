@@ -98,16 +98,19 @@ The first seven are cheap to fix with a checklist. The last is a conversation, a
 
 ## Which billing software exports LEDES
 
-Support is common, and often starts at a middle plan. From vendor pages in December 2026:
+Support is common, and often starts at a middle plan. Prices are per user a month from vendors' pages in December 2026, at the yearly rate where a page lists one. Clio's page refuses automated visits, so its line comes from a [November 2026 review by Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/).
 
-| Product | LEDES export |
-| --- | --- |
-| MyCase | From the Pro plan, $100 per user a month billed annually |
-| PracticePanther | From the Business plan, $89 per user a month billed annually |
-| CosmoLex | Listed |
-| LeanLaw | On the Pro plan |
-| TimeSolv | Listed as standard |
-| Spector | Not available |
+| Product | Where LEDES starts | Price |
+| --- | --- | --- |
+| Clio | Every plan | $49 |
+| LeanLaw | Pro | $75 |
+| CARET Legal | Every plan | $79 |
+| PracticePanther | Business | $89 |
+| Rocket Matter | Pro | $95 |
+| CosmoLex | Core | $99 |
+| MyCase | Pro | $100 |
+| TimeSolv | Its standard plan | See its page |
+| Spector | Not available | |
 
 Spector prepares invoices as PDFs with time in tenths, and doesn't create LEDES files. If a major client requires them, choose one of the others. Our comparison of [law firm billing software](/blog/law-firm-billing-software) has the full table.
 
@@ -151,3 +154,9 @@ Correct files move through review sooner, since the first check is automatic. A 
 6. [ABA Expense Codes, UTBMS.com](https://utbms.com/aba-expense-codes/)
 7. [Pricing, MyCase](https://www.mycase.com/pricing/)
 8. [Pricing, PracticePanther](https://www.practicepanther.com/pricing/)
+9. [Pricing, LeanLaw](https://leanlaw.co/pricing/)
+10. [Pricing, CARET Legal](https://caretlegal.com/pricing/)
+11. [Pricing, Rocket Matter](https://www.rocketmatter.com/pricing/)
+12. [Pricing, CosmoLex](https://www.cosmolex.com/pricing/)
+13. [Pricing, TimeSolv](https://www.timesolv.com/pricing/)
+14. [Clio Manage review, Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/)

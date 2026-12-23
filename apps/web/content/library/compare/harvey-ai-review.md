@@ -34,13 +34,13 @@ Harvey is an AI platform for legal and professional work. Its [product page](htt
 | Spaces | Shared areas with clients and outside counsel |
 | Word and other integrations | Working where lawyers already are |
 
-One independent review puts it at [more than 1,000 customer organizations](https://thelegalprompts.com/blog/harvey-ai-reviews) in 60 countries, including most of the largest US firms. That page is written by a company that also sells legal prompts, so weigh it accordingly.
+Harvey says [more than 3,500 organizations](https://www.harvey.ai/customers) in over 85 countries use it, including firms in the Am Law 100. That's the company's own count, and it doesn't say how many of their lawyers open it each week.
 
 ## What it appears to do well
 
 **Volume.** Vault is built for reading hundreds or thousands of documents and answering in a table with links to the source. For due diligence, that's the job.
 
-**Breadth.** Cross-border research and tax come up often in buyers' accounts. Few tools aimed at small firms try to cover either.
+**Breadth.** Cross-border research and tax come up often in [buyers' accounts](https://thelegalprompts.com/blog/harvey-ai-reviews), though the company that collected these also sells legal prompts. Few tools aimed at small firms try to cover either.
 
 **Fit with a firm's own know-how.** Large firms can connect their documents and build workflows around how they work.
 
@@ -54,7 +54,7 @@ There's no self-serve trial. You ask for a demo, then receive a quote. That's no
 
 ### The price is hard to find
 
-Harvey's [help center](https://help.harvey.ai/articles/harvey-faq) gives only a broad description per user. Third-party reports range between $1,000 and $2,000 a seat each month, with minimums of 20 to 50 seats. We go through the numbers in [Harvey AI pricing](/compare/harvey-ai-pricing).
+Harvey's [help center](https://help.harvey.ai/articles/harvey-faq) gives only a broad description per user. Third-party reports run from about $400 to $2,400 a seat each month, most of them near $1,200, with a minimum of about 20 seats. We go through the numbers in [Harvey AI pricing](/compare/harvey-ai-pricing).
 
 ### Seats go unused
 

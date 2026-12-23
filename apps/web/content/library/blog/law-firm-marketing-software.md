@@ -51,12 +51,12 @@ For each inquiry: source, date, matter type, booked, signed, fee. That's enough 
 
 | Kind | Examples | Published price |
 | --- | --- | --- |
-| Legal intake and marketing platform | [Lawmatics](https://www.lawmatics.com/pricing), Law Ruler, Clio Grow | Lawmatics by demo; others vary |
-| CRM included in practice software | PracticePanther, Rocket Matter (CRM extra) | From $49 a user |
+| Legal intake and marketing platform | [Lawmatics](https://www.lawmatics.com/pricing), Law Ruler, Clio Grow | By quote |
+| Intake inside practice software | [PracticePanther Business](https://www.practicepanther.com/pricing/), [MyCase Pro](https://www.mycase.com/pricing/) | $89 and $100 a user a month, billed annually |
 | Booking | [Calendly](https://calendly.com/pricing) | From $10 a seat a month |
 | Email newsletters | [Mailchimp](https://mailchimp.com/pricing/marketing/) | Standard plan from $20 a month |
 | Call tracking | CallRail | See vendor |
-| Answering | Smith.ai, Ruby, Abby | From about $164 a month |
+| Answering | Smith.ai, Ruby, Abby | People from $164 a month, AI from $50 |
 | Local ads | [Google Local Services Ads](https://support.google.com/localservices/answer/6224841) | Pay per lead |
 
 Prices were checked in December 2026 and change often.
@@ -152,10 +152,12 @@ No. Paying for positive reviews or posting fake ones violates federal rules and 
 
 1. [Firms' first response to clients, 2Civility](https://www.2civility.org/2024-clio-legal-trends-report-fixing-the-first-impression-problem-for-law-firms/)
 2. [Pricing, Lawmatics](https://www.lawmatics.com/pricing)
-3. [Pricing, Calendly](https://calendly.com/pricing)
-4. [Marketing plans, Mailchimp](https://mailchimp.com/pricing/marketing/)
-5. [Local Services Ads, Google](https://support.google.com/localservices/answer/6224841)
-6. [Rule 7.1, communications about services, North Carolina State Bar](https://www.ncbar.gov/for-lawyers/ethics/rules-of-professional-conduct/rule-71-communications-concerning-a-lawyers-services/)
-7. [15 U.S.C. § 7704, commercial email, Cornell LII](https://www.law.cornell.edu/uscode/text/15/7704)
-8. [47 U.S.C. § 227, telephone consumer protection, Cornell LII](https://www.law.cornell.edu/uscode/text/47/227)
-9. [16 CFR § 465.2, fake reviews, Cornell LII](https://www.law.cornell.edu/cfr/text/16/465.2)
+3. [Pricing, PracticePanther](https://www.practicepanther.com/pricing/)
+4. [Pricing, MyCase](https://www.mycase.com/pricing/)
+5. [Pricing, Calendly](https://calendly.com/pricing)
+6. [Marketing plans, Mailchimp](https://mailchimp.com/pricing/marketing/)
+7. [Local Services Ads, Google](https://support.google.com/localservices/answer/6224841)
+8. [Rule 7.1, communications about services, North Carolina State Bar](https://www.ncbar.gov/for-lawyers/ethics/rules-of-professional-conduct/rule-71-communications-concerning-a-lawyers-services/)
+9. [15 U.S.C. § 7704, commercial email, Cornell LII](https://www.law.cornell.edu/uscode/text/15/7704)
+10. [47 U.S.C. § 227, telephone consumer protection, Cornell LII](https://www.law.cornell.edu/uscode/text/47/227)
+11. [16 CFR § 465.2, fake reviews, Cornell LII](https://www.law.cornell.edu/cfr/text/16/465.2)

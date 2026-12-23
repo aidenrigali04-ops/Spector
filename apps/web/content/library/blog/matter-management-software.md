@@ -59,7 +59,7 @@ None of the four products below shows a price on the pages we read in December 2
 
 | Product | Published price | A good fit for |
 | --- | --- | --- |
-| [Clio](https://www.clio.com/pricing/) | From $49 per user a month | Firms that want many integrations |
+| [Clio](https://www.clio.com/pricing/) | $49 per user a month for its first plan, the rest by quote | Firms that want many integrations |
 | [MyCase](https://www.mycase.com/pricing/) | $50 to $130 per user a month, billed annually | Small firms that want payments and a client portal |
 | [Filevine](https://www.filevine.com/) | By quote | Litigation teams with heavy case data |
 | [Centerbase](https://centerbase.com/) | By quote | Midsize firms with detailed billing |
@@ -144,7 +144,7 @@ For a while. It fails when two people need it at once, or when a deadline depend
 2. [SimpleLegal, Onit](https://www.simplelegal.com/)
 3. [Brightflag](https://brightflag.com/)
 4. [TeamConnect, Mitratech](https://mitratech.com/products/teamconnect/)
-5. [Pricing, Clio](https://www.clio.com/pricing/)
+5. [Clio Manage review, Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/)
 6. [Pricing, MyCase](https://www.mycase.com/pricing/)
 7. [Filevine](https://www.filevine.com/)
 8. [Centerbase](https://centerbase.com/)

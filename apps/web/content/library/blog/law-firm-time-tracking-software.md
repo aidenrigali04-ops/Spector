@@ -17,7 +17,7 @@ Law firm time tracking software records what you worked on and turns it into bil
 
 - **Same-day entry beats every feature.** Memory is the thing you're replacing.
 - **Three kinds of tool exist:** timers, activity logs, and AI that drafts the entry.
-- **Published prices run from $14 to $169 per user a month** for standalone passive tools.
+- **Published prices run from $12 to $169 per user a month** for standalone passive tools.
 - **A computer log misses phone calls, hallways and thinking.** Add those by hand.
 - **You bill for work, so review every entry.** The software only knows a window was open.
 
@@ -35,7 +35,7 @@ Prices were on the vendors' pages in December 2026.
 
 | Product | Kind | Published price |
 | --- | --- | --- |
-| [Memtime](https://www.memtime.com/pricing) | Activity log | From $14 per user a month billed yearly, $18 monthly |
+| [Memtime](https://www.memtime.com/pricing) | Activity log | $18 per user a month billed quarterly, $14 yearly, $12 for two years |
 | [Billables AI](https://www.billables.ai/pricing) | AI entries | $47, $109 or $169 per user a month, less 15% billed yearly |
 | [Laurel](https://www.laurel.ai/) | AI entries, larger firms | By quote |
 | [Smokeball AutoTime](https://www.smokeball.com/pricing) | Activity log inside practice software | By quote; included in the top plan, an add-on for the one below |

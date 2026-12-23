@@ -75,7 +75,7 @@ Section 6 covers both sides and includes the whistleblower notice from [18 U.S.C
 Either side can leave on written notice, and the business pays for work done to that date. If a project has a large deposit, say what happens to it.
 
 ```next
-Keep the agreement, each statement of work and the invoices on one matter, and collect both signatures from an email link.
+Keep the agreement, each statement of work and the invoices on one matter, and collect both signatures through private links.
 ```
 
 ## Drafting checklist

@@ -37,7 +37,7 @@ Prices are per user per month, from each company in December 2026.
 | --- | --- | --- | --- |
 | Google Drive (in Workspace) | $7 / $14 / $22 yearly plans | Firms on Gmail | Retention tools (Vault) start at the $22 plan |
 | OneDrive and SharePoint | Included with Microsoft 365 business plans | Firms that live in Word and Outlook | Two products with overlapping sharing settings |
-| Dropbox | Standard $15 monthly or $12 yearly; Advanced $24 or $19.20 | Large files and outside collaborators | It's an extra bill on top of email |
+| Dropbox | Standard $15, Advanced $24, billed yearly | Large files and outside collaborators | It's an extra bill on top of email |
 | Box | See its page | Firms with strict compliance needs | More administration |
 
 ### If you use Microsoft 365
@@ -50,7 +50,7 @@ Use shared drives rather than "My Drive", for the same reason. Word files open a
 
 ### If you exchange huge files
 
-Dropbox still syncs large video and imaging files smoothly, and clients know it.
+Dropbox still syncs large video and imaging files smoothly, and clients know it. In December 2026 its page showed $12 and $19.20 a month, because an offer spread three free months across the first term. Compare on the regular price, since that's what you'll renew at.
 
 ### Storage inside legal software
 

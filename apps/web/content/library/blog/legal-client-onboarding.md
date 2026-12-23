@@ -121,7 +121,7 @@ That last paragraph is new for many firms, and there's a reason for it. A federa
 
 Checklists fail on busy days, which is when they matter. The strongest version is one the system enforces.
 
-In Spector, a matter can't open until a lawyer has cleared conflicts and the engagement letter has been signed. The client signs from an email link, with no account to create, and the signed copy is filed for you. It won't take the deposit, though: advance fees still go through your bank and your trust records.
+In Spector, a matter can't open until a lawyer has cleared conflicts and the engagement letter has been signed. The client signs from a private link you send, with no account to create, and the signed copy is filed for you. It won't take the deposit, though: advance fees still go through your bank and your trust records.
 
 ```next
 Send the engagement letter from the client’s record, and the matter opens when conflicts are cleared and the letter is signed.

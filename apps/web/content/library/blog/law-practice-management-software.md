@@ -16,9 +16,9 @@ The best law practice management software for most small firms is the one that c
 
 ## Key takeaways
 
-- **Published prices run from $49 to $150 per user a month.** Four of the ten vendors here only quote.
+- **Published prices run from $49 to $150 per user a month**, apart from Spector, which is ours, at $195. Three of the ten vendors only quote, and Clio publishes just its first plan.
 - **Trust accounting is the first filter.** If you hold client money, start with products that keep trust ledgers.
-- **Read the plan, not the product.** Conflict checks, LEDES and e-signature often sit one or two plans up.
+- **Read the plan, not the product.** Intake forms, LEDES and e-signature often sit one or two plans up.
 - **Annual billing saves money and costs freedom.** Go monthly until you've closed one month's books.
 - **Data migration decides the first 90 days.** Ask what comes across, and see it in a trial.
 
@@ -32,20 +32,20 @@ The best law practice management software for most small firms is the one that c
 
 ## Law practice management software prices
 
-Prices are per user each month, as shown on the vendors' own pages in December 2026. The annual figure is what you pay per month when you commit for a year.
+Prices are per user each month, from the vendors' own pages in December 2026. The annual figure is what you pay per month when you commit for a year. Clio is the exception: its page refuses automated visits, so its line comes from a [November 2026 review by Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/).
 
 | Product | Entry plan | Middle plan | Top published plan |
 | --- | --- | --- | --- |
 | [MyCase](https://www.mycase.com/pricing/) | $50 annual, $60 monthly | $100 annual, $120 monthly | $130 annual, $150 monthly |
 | [PracticePanther](https://www.practicepanther.com/pricing/) | $49 annual, $59 monthly | $69 to $89 annual | $114 annual, $124 monthly |
-| [CosmoLex](https://www.cosmolex.com/pricing/) | $49 | $99 | $129 |
+| [CosmoLex](https://www.cosmolex.com/pricing/) | $49 annual, $59 monthly | $99 annual, $109 monthly | $129 annual, $139 monthly |
 | [Rocket Matter](https://www.rocketmatter.com/pricing/) | $59 annual | $95 to $115 annual | $145 annual |
 | [CARET Legal](https://caretlegal.com/pricing/) | $79 annual | $99 annual | $119 annual, plus implementation |
-| [Clio](https://www.clio.com/pricing/) | From $49 | Varies by bundle | By quote |
+| [Clio](https://www.clio.com/pricing/) | $49 | By quote | By quote |
 | [Smokeball](https://www.smokeball.com/pricing) | By quote | By quote | By quote |
 | [Actionstep](https://www.actionstep.com/pricing/) | By quote | By quote | By quote |
 | [Centerbase](https://centerbase.com/) | By quote | By quote | By quote |
-| [Spector](/pricing) | $195 a month | | |
+| [Spector](/pricing) | $195, one plan | | Firm plans by quote |
 
 ![MyCase pricing page with Basic at $50, Pro at $100 and Advanced at $130 per user a month when billed annually](/site/blog/figures/mycase-pricing.webp#1440x833 "MyCase’s published plans, captured December 23, 2026. Annual prices are shown, with monthly prices struck through.")
 
@@ -55,19 +55,19 @@ Multiply before you compare. Five users on a $100 plan cost $6,000 a year, and a
 
 ### MyCase: the straightforward all-rounder
 
-The $50 Basic plan already has invoicing, trust accounting and online payments. Intake forms, CRM and unlimited e-signature arrive with Pro, and conflict check tracking is listed under Advanced, so a firm that wants conflicts handled in the software should price that plan. Full accounting is another $39 a user on Pro and Advanced.
+The $50 Basic plan already has invoicing, trust accounting and online payments. Intake forms, CRM, texting and unlimited e-signature arrive with Pro. The pricing page contradicts itself on conflict checks: its comparison table ticks them for all three plans, while the plan summaries mention them only under Advanced. Look for the tool during your trial. Full accounting is another $39 a user on Pro and Advanced.
 
 ### PracticePanther: broad features at a low entry price
 
-Every plan includes contacts, matters, time tracking and a client portal. Texting, intake forms, e-signature and LEDES billing start with Business at $89. The top plan adds operating and trust accounting.
+Every plan includes contacts, matters, time tracking, a client portal and a trust ledger with three-way reconciliation. A second bank account starts with Essential at $69. Texting, intake forms, e-signature and LEDES billing start with Business at $89. The top plan, at $114, adds a general ledger and operating accounting.
 
 ### CosmoLex: accounting inside
 
-CosmoLex began as legal accounting software and grew practice management around it. If you want one ledger for trust and operating money and no QuickBooks, look here early.
+CosmoLex keeps legal accounting in the same product as the matters. Trust ledgers and a client portal come with every plan. LEDES and intake forms start with Core at $99, and the general ledger and bank feeds are in Pro at $129. If you want one ledger for trust and operating money and no QuickBooks, price Pro first.
 
 ### Rocket Matter: billing detail
 
-Batch billing, evergreen retainers, split billing and LEDES are spread across its plans, and the Elite plan has built-in business accounting. The Essentials plan includes 25 GB of storage, which a firm with scanned files can fill.
+Trust accounting, batch billing and evergreen retainers are in every plan. LEDES starts with Pro at $95, split billing with Premier at $115, and built-in business accounting comes with Elite at $145. The Essentials plan includes 25 GB of storage, which a firm with scanned files can fill.
 
 ### CARET Legal: email and accounting together
 
@@ -75,7 +75,7 @@ Built-in email, document management, accounting and LEDES invoicing are in the f
 
 ### Clio: the integrations
 
-Clio connects with more outside products than most, which matters if you already pay for ones you like. It sells several bundles, and its AI and intake products add to the base price.
+Clio connects with more outside products than most, which matters if you already pay for ones you like. It publishes one price, $49 for Starter. The client portal, the AI features and the QuickBooks connection begin with the next plan, Core, which is sold by quote. Its intake product, Clio Grow, comes with the top plan, or as an add-on to the two in the middle.
 
 ### Smokeball: forms and automatic time
 
@@ -103,7 +103,7 @@ Clients, matters, documents, signing, deadlines and invoices on one record, with
 | Two to ten lawyers holding client funds | MyCase or CosmoLex | Trust ledgers on the plan you'd buy |
 | Estates, family or real estate, heavy on forms | Smokeball | Form libraries tied to matter data |
 | Litigation boutique | Spector or Clio | Drafting and citations, or research integrations |
-| Billing insurers or corporations | Rocket Matter, CARET Legal or PracticePanther Business | LEDES on listed plans |
+| Billing insurers or corporations | CARET Legal, PracticePanther Business or Clio | LEDES on a plan with a published price |
 | Twenty lawyers or more | Actionstep or Centerbase | Workflow and billing rules |
 
 ## Run the trial like a month of work
@@ -132,7 +132,7 @@ It's software that runs the business side of a law firm in one place: contacts, 
 
 ### How much does legal practice management software cost?
 
-Vendors that publish prices charge about $49 to $150 per user a month as of December 2026. Onboarding, accounting add-ons and payment processing are often separate.
+Most vendors that publish prices charge about $49 to $150 per user a month as of December 2026. Onboarding, accounting add-ons and payment processing are often separate.
 
 ### What's the best practice management software for a solo lawyer?
 
@@ -157,7 +157,8 @@ It can be. Ask about encryption, two-factor sign-in, who at the vendor can open 
 3. [Pricing, CosmoLex](https://www.cosmolex.com/pricing/)
 4. [Pricing, Rocket Matter](https://www.rocketmatter.com/pricing/)
 5. [Pricing, CARET Legal](https://caretlegal.com/pricing/)
-6. [Pricing, Clio](https://www.clio.com/pricing/)
-7. [Pricing, Smokeball](https://www.smokeball.com/pricing)
-8. [Pricing, Actionstep](https://www.actionstep.com/pricing/)
-9. [Centerbase](https://centerbase.com/)
+6. [Clio Manage review, Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/)
+7. [Pricing, Clio](https://www.clio.com/pricing/)
+8. [Pricing, Smokeball](https://www.smokeball.com/pricing)
+9. [Pricing, Actionstep](https://www.actionstep.com/pricing/)
+10. [Centerbase](https://centerbase.com/)

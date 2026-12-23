@@ -38,19 +38,19 @@ You probably don't need a contact center plan, sentiment scoring or an auto-dial
 
 ## VoIP services compared
 
-These are per user per month from each company's page in December 2026.
+These are per user per month from each company's page in December 2026. The yearly figure is the monthly cost when you pay for a year.
 
 | Service | Starting price | Next plan | Suits |
 | --- | --- | --- | --- |
-| Quo | $19 | Business $33 | Solo and small firms that text a lot |
+| Quo | $15 yearly, $19 monthly | Business $23 yearly, $33 monthly | Solo and small firms that text a lot |
 | RingCentral | $20 yearly, $30 monthly | Advanced $25 yearly, $35 monthly | Firms wanting depth and integrations |
-| Nextiva | $10 | $25 | Tight budgets and simple needs |
+| Nextiva | $10 yearly, $15 monthly | Business $25 yearly, $35 monthly | Tight budgets and simple needs |
 | Zoom Phone | Ask or check your account | | Firms already on Zoom |
-| Dialpad | See its page | | Teams that want live transcripts |
+| Dialpad | $15 yearly | Pro $25 yearly | Teams that want live transcripts |
 
 ### Quo
 
-[Quo](https://www.quo.com/pricing), formerly OpenPhone, is built around shared numbers. Several people can see the same call and text history with a client, and leave notes for each other. That suits a paralegal and lawyer sharing a caseload. Call recording and other controls vary by plan.
+[Quo](https://www.quo.com/pricing), formerly OpenPhone, is built around shared numbers. Several people can see the same call and text history with a client, and leave notes for each other. That suits a paralegal and lawyer sharing a caseload. Automatic call recording starts with the Business plan.
 
 ### RingCentral
 
@@ -58,7 +58,7 @@ These are per user per month from each company's page in December 2026.
 
 ### Nextiva
 
-[Nextiva's](https://www.nextiva.com/pricing) entry price is the lowest here. Check which plan includes texting and recording, since the first is basic.
+[Nextiva's](https://www.nextiva.com/pricing) entry price is the lowest here, and that plan lists texting as well as voice. Ask which plan records calls, and price the AI and messaging add-ons.
 
 ### Zoom Phone and Dialpad
 

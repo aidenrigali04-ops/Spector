@@ -15,9 +15,9 @@ The seven Clio alternatives worth a look in 2026 are MyCase, PracticePanther, Co
 
 ## Key takeaways
 
-- **Price the plan you'd really use.** Intake, texting and AI often sit two levels above the advertised one.
+- **Price the plan you'd really use.** Intake, texting and AI usually start one or two plans above the advertised one.
 - **For five people, the gap between plans is bigger than the gap between vendors.**
-- **CosmoLex and CARET build in accounting.** With most others, you keep QuickBooks.
+- **All of them but Spector track trust money.** Full accounting comes with every CARET plan, with the top plan at CosmoLex, PracticePanther and Rocket Matter, or as a $39 extra at MyCase.
 - **AI means different things here:** a writing helper, a file summarizer, or research with checked citations.
 - **Leaving takes a month.** Run both systems through one billing cycle.
 
@@ -25,7 +25,7 @@ The seven Clio alternatives worth a look in 2026 are MyCase, PracticePanther, Co
 
 Clio is the default choice for good reasons. It's mature, it connects to a great many other products, and plenty of paralegals already know it. The reasons for leaving are just as consistent.
 
-**The bill grows by layers.** You start on one plan, then need intake, then a feature on a higher plan, and each is charged per person.
+**The bill grows by layers.** Clio publishes one price, $49 a user for Starter. The client portal, AI, document templates and the QuickBooks connection [begin with the next plan](https://solopracticeuniversity.com/coop/clio-manage/), Core. Client intake is a separate product, added to Core or included at the top. Everything above Starter is by quote.
 
 **You want one thing done better.** Firms that hold a lot of client money want real accounting. Hourly firms want time caught without timers. Litigators want research and drafting that know the case.
 
@@ -37,21 +37,21 @@ These are list prices per user per month from each vendor's page, checked in Dec
 
 | Product | Plans | Intake included from | Accounting | Five users, middle plan, per year |
 | --- | --- | --- | --- | --- |
-| MyCase | $50 / $100 / $130 | Middle plan | $39 add-on | $6,000 |
-| PracticePanther | $49 / $69 / $89 / $114 | $89 plan | Through QuickBooks | $5,340 ($89 plan) |
-| CosmoLex | $49 / $99 / $129 | Check by plan | Built in | $5,940 |
-| Rocket Matter | $59 / $95 / $115 / $145 | $39 add-on | Through QuickBooks | $5,700 ($95 plan) |
-| CARET Legal | $79 / $99 / $119 | Check by plan | Built in | $5,940 |
-| Smokeball | By quote | By plan | Trust, plus QuickBooks | Ask |
+| MyCase | $50 / $100 / $130 | $100 plan | Trust included; full accounting $39 more | $6,000 |
+| PracticePanther | $49 / $69 / $89 / $114 | $89 plan | Trust included; full accounting at $114 | $5,340 ($89 plan) |
+| CosmoLex | $49 / $99 / $129 | $99 plan | Trust included; full accounting at $129 | $5,940 |
+| Rocket Matter | $59 / $95 / $115 / $145 | $39 add-on | Trust included; full accounting at $145 | $5,700 ($95 plan) |
+| CARET Legal | $79 / $99 / $119 | Not listed | Full accounting on every plan | $5,940 |
+| Smokeball | By quote | Top plan, or an add-on | Trust accounting; links to accounting software | Ask |
 | Spector | $195 a month; firm plans by quote | Included | None | Ask |
 
-Clio advertises a starting price of $49. Its own page blocked our automated check, so look at [Clio's pricing page](https://www.clio.com/pricing/) for the higher plans rather than trusting a table, including this one.
+Clio isn't in the table, because only one of its four plans has a published price. Its own page refuses automated visits, so the $49 above comes from a November 2026 review by Solo Practice University. Look at [Clio's pricing page](https://www.clio.com/pricing/) yourself before you compare.
 
 ## The seven alternatives
 
 ### 1. MyCase: the closest swap
 
-Cases, calendar, billing, payments, texting and a client portal, with a gentle learning curve. Its AI features increase with the plan. Look closely at which plan has conflict checks and the case assistant. We've also covered [alternatives to MyCase](/compare/mycase-alternatives) itself.
+Cases, calendar, billing, payments, texting and a client portal, with a gentle learning curve. Intake forms, texting and e-signature begin with the $100 plan, and the AI case assistant is on the $130 one. We've also covered [alternatives to MyCase](/compare/mycase-alternatives) itself.
 
 **You give up:** some integrations and reporting depth.
 
@@ -59,11 +59,11 @@ Cases, calendar, billing, payments, texting and a client portal, with a gentle l
 
 The $89 plan includes intake, texting and LEDES invoices, which corporate clients may require. The workflow automation is good for small teams.
 
-**You give up:** much in the way of AI.
+**You give up:** AI features. Its price list doesn't mention any.
 
 ### 3. CosmoLex: accounting inside
 
-Trust, operating and general ledger accounting live in the same system as the matters, so there's no sync to break. If your bookkeeper spends hours reconciling two products, this alone can justify a move.
+Trust, operating and general ledger accounting live in the same system as the matters, so there's no sync to break. The general ledger and bank feeds are on the $129 plan, so price that one. If your bookkeeper spends hours reconciling two products, this alone can justify a move.
 
 **You give up:** the familiarity of QuickBooks, which your accountant may prefer.
 
@@ -75,13 +75,13 @@ It watches the work done in Word and email and turns it into draft time entries,
 
 ### 5. Rocket Matter: billing detail
 
-It's good at the awkward parts of billing: split invoices, payment plans, batch runs. Client intake is sold separately.
+It's good at the awkward parts of billing: batch runs, evergreen retainers and, from the $115 plan, split invoices. Client intake is sold separately for the two middle plans, with a three-user minimum.
 
-**You give up:** a modern feel in places, and intake in the base price.
+**You give up:** intake in the base price.
 
 ### 6. CARET Legal: for growing firms
 
-Formerly Zola Suite. It has email built in along with accounting, and is aimed at firms of ten or more that have outgrown starter systems.
+Formerly Zola Suite. Email, accounting and LEDES invoices are built into its first plan, which suits small and midsize firms that have outgrown a starter system. Every plan has a one-time implementation fee, so ask for that number too.
 
 **You give up:** a low entry price.
 
@@ -98,7 +98,7 @@ This is our product, so weigh that. Spector does legal research and runs six che
 | If this describes you | Start with |
 | --- | --- |
 | Personal injury or family, client texting matters | MyCase |
-| Corporate clients that demand LEDES | PracticePanther or Rocket Matter |
+| Corporate clients that demand LEDES | CARET Legal or PracticePanther |
 | Trust-heavy practice, no bookkeeper | CosmoLex |
 | Hourly firm losing time | Smokeball |
 | Fifteen people and growing | CARET Legal |
@@ -128,11 +128,11 @@ For most small firms wanting a similar product, MyCase. For built-in accounting,
 
 ### Is there a cheaper alternative to Clio?
 
-Entry prices are nearly identical, around $49 to $59 a user. Savings come from the middle plans, where one vendor includes intake and another charges extra for it.
+At the entry level, no. MyCase, PracticePanther and CosmoLex start at $49 or $50 a user, the same as Clio. Above that Clio quotes, so get its number in writing and set it beside the published middle plans, which run from $89 to $100.
 
 ### Is MyCase better than Clio?
 
-It's simpler and includes payments and a portal early on. Clio is stronger on integrations and breadth. Firms under ten people often prefer the first, and larger ones the second.
+It's simpler to price, since every plan is published, and a basic client portal comes with the first one. Clio is stronger on integrations and breadth. If your firm runs on several connected products, that usually decides it.
 
 ### Can I export my data from Clio?
 
@@ -148,11 +148,12 @@ A small firm should allow four to six weeks, mostly to clean data and run one fu
 
 ## Sources
 
-1. [Clio pricing, Clio](https://www.clio.com/pricing/)
-2. [MyCase pricing, MyCase](https://www.mycase.com/pricing/)
-3. [PracticePanther pricing, PracticePanther](https://www.practicepanther.com/pricing/)
-4. [CosmoLex pricing, CosmoLex](https://www.cosmolex.com/pricing/)
-5. [Rocket Matter pricing, Rocket Matter](https://www.rocketmatter.com/pricing/)
-6. [CARET Legal pricing, CARET](https://caretlegal.com/pricing/)
-7. [Smokeball pricing, Smokeball](https://www.smokeball.com/pricing)
-8. [Rule 1.15, safekeeping property, D.C. Bar](https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct/client-lawyer-relationship/safekeeping-property)
+1. [Clio Manage review, Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/)
+2. [Clio pricing, Clio](https://www.clio.com/pricing/)
+3. [MyCase pricing, MyCase](https://www.mycase.com/pricing/)
+4. [PracticePanther pricing, PracticePanther](https://www.practicepanther.com/pricing/)
+5. [CosmoLex pricing, CosmoLex](https://www.cosmolex.com/pricing/)
+6. [Rocket Matter pricing, Rocket Matter](https://www.rocketmatter.com/pricing/)
+7. [CARET Legal pricing, CARET](https://caretlegal.com/pricing/)
+8. [Smokeball pricing, Smokeball](https://www.smokeball.com/pricing)
+9. [Rule 1.15, safekeeping property, D.C. Bar](https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct/client-lawyer-relationship/safekeeping-property)

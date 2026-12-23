@@ -42,7 +42,7 @@ Prices are from the vendors' own pages in December 2026.
 | [Smith.ai AI Receptionist](https://smith.ai/pricing/ai-receptionist) | AI | $50 a month | 25 calls | $2 a call |
 | [Abby](https://www.abby.com/pricing) | People, AI or both | $329 a month | 100 minutes, doubled if you choose AI | $3.29 a minute |
 
-Abby lists a smaller starter plan too. Ruby showed two sets of prices on its page, and we've quoted the lower.
+Abby lists a smaller starter plan too, at $164 a month. Ruby showed two sets of prices on its page, and we've quoted the lower.
 
 Minutes and calls don't convert neatly. If your average call lasts two and a half minutes, Ruby's entry plan comes to about $12.50 a call and its 200-minute plan to $9. Ask what counts: whether time is rounded up, whether spam and wrong numbers are charged, and what the overage rate is.
 

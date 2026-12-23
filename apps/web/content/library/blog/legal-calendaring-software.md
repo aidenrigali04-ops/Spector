@@ -16,7 +16,7 @@ Legal calendaring software falls into two groups. Rules-based products, such as 
 ## Key takeaways
 
 - **Ask one question in every demo:** "Whose rules, for which courts, and who updates them?"
-- **LawToolBox publishes prices**, from $39 per user a month for 2 to 9 users, billed yearly.
+- **LawToolBox publishes prices:** $39 per user a month for 2 to 9 users, and less for larger firms, billed yearly.
 - **Administrative errors make up nearly a quarter of malpractice claims**, and failing to calendar or react to the calendar is among them.
 - **Two-way sync is where duplicates come from.** Choose one calendar as the source.
 - **Software calculates and people confirm.** Have a second person check every trigger date.
@@ -40,21 +40,22 @@ Neither replaces reading the scheduling order. A judge's order beats the default
 
 ## Legal calendaring software compared
 
-Prices came from vendors' pages in December 2026.
+Prices came from vendors' pages in December 2026. Clio's page refuses automated visits, so its line comes from a [November 2026 review by Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/).
 
 | Product | Court rules | Price | Best for |
 | --- | --- | --- | --- |
 | LawToolBox | Yes, state and federal | $39 per user a month for 2–9 users, billed yearly; $25 for 20–79 | Microsoft 365 firms |
 | CompuLaw (Aderant) | Yes | By quote | Large firms with a docketing department |
 | CalendarRules | Yes, supplied through other software | Through partners | Firms whose practice software already connects to it |
-| Clio | Court rules on some plans | From $49 per user a month for the base plan; ask which plan includes rules | Firms already on Clio |
+| Clio | From its second plan, Core | By quote; the $49 Starter plan has no court rules | Firms already on Clio |
 | Smokeball | Through LawToolBox | By quote | Small firms that live in Outlook and Word |
-| MyCase | Ask for current court-rules options | $50 to $130 per user a month, billed annually | Small litigation firms |
+| MyCase | From the Pro plan, with a separate subscription | $100 per user a month, billed annually, plus that subscription | Small litigation firms |
+| PracticePanther | From the Business plan, with a separate LawToolBox subscription | $89 per user a month, billed annually, plus that subscription | Small firms that want intake and billing too |
 | Spector | No | $195 a month | Deadlines you count and two lawyers confirm |
 
 ### LawToolBox
 
-[LawToolBox](https://lawtoolbox.com/pricing/) calculates deadlines for thousands of courts and puts them in Outlook, Teams or another calendar. It publishes a price, which is rare here, and the price falls with size. It's also the engine behind several other products.
+[LawToolBox](https://lawtoolbox.com/pricing/) calculates deadlines for thousands of courts and puts them in Outlook, Teams or another calendar. It publishes a price, which is rare here, and the price falls with size. You commit for a year and buy a license for every Microsoft 365 mailbox in the firm, so count the assistants too. It's also the engine behind several other products.
 
 ### CompuLaw
 
@@ -67,6 +68,10 @@ Prices came from vendors' pages in December 2026.
 ### Smokeball
 
 [Smokeball's calendar](https://www.smokeball.com/features/legal-calendaring-software) syncs with Outlook and uses LawToolBox for court deadlines. When a rule changes, it shows you which matters are affected and lets you accept or reject each new date. That's a good design.
+
+### Clio, MyCase and PracticePanther
+
+All three offer court rules, on a higher plan than the one they advertise. Clio's Core plan covers three jurisdictions, and each extra one is $10 a month for the whole firm. MyCase and PracticePanther connect to a rules service that you pay for separately, so add the two prices before you compare.
 
 ### Spector
 
@@ -146,3 +151,5 @@ At least three. The first should leave enough time to do the work, the second sh
 7. [Bowles v. Russell, 551 U.S. 205 (2007), Cornell LII](https://www.law.cornell.edu/supct/html/06-5306.ZO.html)
 8. [What current malpractice trends are telling us, ALPS](https://www.alpsinsurance.com/blog/safeguarding-your-practice-what-current-malpractice-trends-are-telling-us-about-managing-risk)
 9. [Pricing, MyCase](https://www.mycase.com/pricing/)
+10. [Pricing, PracticePanther](https://www.practicepanther.com/pricing/)
+11. [Clio Manage review, Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/)

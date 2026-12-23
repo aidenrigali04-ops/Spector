@@ -48,15 +48,15 @@ So a legal CRM should do five things a general one won't:
 
 ## Legal CRM software compared
 
-These prices were on the vendors' own pages in December 2026.
+These prices were on the vendors' own pages in December 2026. Clio's page refuses automated visits, so its line comes from a [November 2026 review by Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/).
 
 | Product | Published price | Kind | Notes |
 | --- | --- | --- | --- |
 | Lawmatics | By quote | Dedicated | Minimum of 3 users on Essential and Premium, 5 on Enterprise |
 | Law Ruler | By quote | Dedicated | Enterprise plan has a 10-user minimum |
-| Clio Grow | Sold with Clio | Add-on to practice software | Clio's page starts at $49 per user a month for the base product |
+| Clio Grow | By quote | Add-on to practice software | In Clio's top plan, or an add-on to the two below it |
 | MyCase Pro | $100 per user a month, billed annually | Built in | Intake forms and CRM included from this plan |
-| Rocket Matter CRM | $39 per user a month, billed annually, for the Core add-on | Add-on | $399 onboarding listed |
+| Rocket Matter CRM | $39 per user a month, billed annually, for the Core add-on | Add-on | For its Pro and Premier plans; 3-user minimum and $399 onboarding |
 | PracticePanther Business | $89 per user a month, billed annually | Built in | Intake forms and two-way texting from this plan |
 | Spector | $195 a month | Built in | Conflict search on each new lead |
 
@@ -70,7 +70,7 @@ These prices were on the vendors' own pages in December 2026.
 
 ### Clio Grow
 
-Clio Grow handles leads and intake in front of Clio Manage. If you run on Clio, the handoff from lead to matter is its best argument. Clio sells it with its other products, so ask for the combined price.
+Clio Grow handles leads and intake in front of Clio Manage. If you run on Clio, the handoff from lead to matter is its best argument. It comes with the top plan, Elite, or as an add-on to Core and Signature, and you can't add it to the $49 Starter plan. None of those has a published price, so ask for the total.
 
 ### MyCase, PracticePanther and Rocket Matter
 
@@ -135,7 +135,7 @@ Something does, and before you hear the details. If your CRM doesn't, write down
 
 1. [Pricing, Lawmatics](https://www.lawmatics.com/pricing/)
 2. [Pricing, Law Ruler](https://www.lawruler.com/pricing/)
-3. [Pricing, Clio](https://www.clio.com/pricing/)
+3. [Clio Manage review, Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/)
 4. [Pricing, MyCase](https://www.mycase.com/pricing/)
 5. [Pricing, PracticePanther](https://www.practicepanther.com/pricing/)
 6. [Pricing, Rocket Matter](https://www.rocketmatter.com/pricing/)

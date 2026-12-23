@@ -71,6 +71,7 @@ A public price tells you something on its own: the vendor expects you to buy wit
 | Product | Published price | Best suited to |
 | --- | --- | --- |
 | [Spector](/pricing) | $195 a month, 7 days free | Small firms that want AI with its sources, plus clients, matters, documents and billing in one place |
+| [Paxton](https://www.paxton.ai/pricing) | $499 per user a month, or $2,999 a year | Solos who mostly research and draft |
 | [MyCase Advanced](https://www.mycase.com/pricing/) | $130 per user a month, billed annually | Firms that want practice management with an AI assistant on their cases |
 | [CARET Legal](https://caretlegal.com/pricing/) | From $79 per user a month, billed annually, plus implementation | Firms that need built-in accounting, with AI summaries on higher plans |
 | [ChatGPT Business](/blog/chatgpt-for-lawyers) | Set by OpenAI per seat | General drafting without legal sources, under strict rules on client information |
@@ -131,5 +132,6 @@ No. Harvey is a legal product built on top of large AI models, with its own work
 3. [Harvey AI pricing, CloudZero](https://www.cloudzero.com/blog/harvey-ai-pricing/)
 4. [Harvey company profile, Sacra](https://sacra.com/c/harvey/)
 5. [Harvey AI pricing, Spellbook](https://www.spellbook.legal/learn/harvey-ai-pricing)
-6. [Pricing, MyCase](https://www.mycase.com/pricing/)
-7. [Pricing, CARET Legal](https://caretlegal.com/pricing/)
+6. [Pricing, Paxton](https://www.paxton.ai/pricing)
+7. [Pricing, MyCase](https://www.mycase.com/pricing/)
+8. [Pricing, CARET Legal](https://caretlegal.com/pricing/)

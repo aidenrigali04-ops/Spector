@@ -56,22 +56,23 @@ Trust features are worth having only if they prevent mistakes. Look for a separa
 
 ## Law firm billing software compared
 
-Published per-user monthly prices from vendors' own pages, December 2026.
+Published per-user monthly prices from vendors' own pages, December 2026. Clio's page refuses automated visits, so its line comes from a [November 2026 review by Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/).
 
 | Product | Price | LEDES | Trust accounting |
 | --- | --- | --- | --- |
 | [LeanLaw](https://leanlaw.co/pricing/) | Core $55, Pro $75 | On Pro | Yes, with QuickBooks Online |
-| [PracticePanther](https://www.practicepanther.com/pricing/) | $49 to $114, billed annually | From Business, $89 | Fullest on Business Pro |
-| [CARET Legal](https://caretlegal.com/pricing/) | $79 to $119, billed annually | From the first plan | Yes, with accounting |
-| [Rocket Matter](https://www.rocketmatter.com/pricing/) | $59 to $145, billed annually | On some plans | Yes |
-| [MyCase](https://www.mycase.com/pricing/) | $50 to $130, billed annually | From Pro, $100 | Yes; full accounting is $39 more |
-| [CosmoLex](https://www.cosmolex.com/pricing/) | $49 to $129 | Yes | Yes, with accounting |
+| [PracticePanther](https://www.practicepanther.com/pricing/) | $49 to $114, billed annually | From Business, $89 | Every plan; full accounting at $114 |
+| [CARET Legal](https://caretlegal.com/pricing/) | $79 to $119, billed annually | Every plan | Yes, with full accounting |
+| [Rocket Matter](https://www.rocketmatter.com/pricing/) | $59 to $145, billed annually | From Pro, $95 | Every plan; full accounting at $145 |
+| [MyCase](https://www.mycase.com/pricing/) | $50 to $130, billed annually | From Pro, $100 | Every plan; full accounting $39 more |
+| [CosmoLex](https://www.cosmolex.com/pricing/) | $49 to $129, billed annually | From Core, $99 | Every plan; full accounting at $129 |
+| [Clio](https://www.clio.com/pricing/) | $49, then by quote | Every plan | Every plan |
 | [TimeSolv](https://www.timesolv.com/pricing/) | See its page | Yes | Yes |
 | [Spector](/product/invoices) | $195 a month | No | No |
 
 **If you live in QuickBooks**, LeanLaw is made around a two-way sync with QuickBooks Online, so your bookkeeper keeps the tool they know.
 
-**If you want no QuickBooks at all**, CosmoLex and CARET Legal have the books inside.
+**If you want no QuickBooks at all**, CosmoLex Pro and every CARET Legal plan have the books inside.
 
 **If insurers are your clients**, TimeSolv lists LEDES, split billing and budgets on its standard plan. Send a sample file to your largest client's system during the trial.
 
@@ -141,7 +142,7 @@ A monthly check that three figures match: the trust bank balance, the balance in
 
 ### How much does legal billing software cost?
 
-The products here with published prices charge about $49 to $150 per user a month, as of December 2026. Payment processing is charged separately, as a percentage.
+Most of the products here charge about $49 to $150 per user a month, as of December 2026. Spector is $195. Payment processing is charged separately, as a percentage.
 
 ## Sources
 
@@ -151,5 +152,8 @@ The products here with published prices charge about $49 to $150 per user a mont
 4. [Pricing, PracticePanther](https://www.practicepanther.com/pricing/)
 5. [Pricing, CARET Legal](https://caretlegal.com/pricing/)
 6. [Pricing, Rocket Matter](https://www.rocketmatter.com/pricing/)
-7. [Pricing, TimeSolv](https://www.timesolv.com/pricing/)
-8. [Business and Professions Code § 6148, California Public Law](https://california.public.law/codes/business_and_professions_code_section_6148)
+7. [Pricing, MyCase](https://www.mycase.com/pricing/)
+8. [Pricing, CosmoLex](https://www.cosmolex.com/pricing/)
+9. [Clio Manage review, Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/)
+10. [Pricing, TimeSolv](https://www.timesolv.com/pricing/)
+11. [Business and Professions Code § 6148, California Public Law](https://california.public.law/codes/business_and_professions_code_section_6148)

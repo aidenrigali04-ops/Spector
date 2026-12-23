@@ -79,7 +79,9 @@ Number eight prevents the worst accidents. An internal note shown to a client ca
 
 ## What it costs
 
-Portals usually come with practice management software, not as a separate purchase. MyCase and Clio, for example, include client access in paid plans, starting from [about $49 or $50 a user each month](/blog/law-practice-management-software). Stand-alone portals exist, but they create a second place to update, and second places get forgotten.
+Portals usually come with practice management software, so the question is which plan has one. PracticePanther and CosmoLex include a portal on every plan, from $49 a user each month. MyCase limits it on the $50 plan and opens it fully at $100. Clio's starts with [its second plan](https://solopracticeuniversity.com/coop/clio-manage/), which is sold by quote. Our guide to [law practice management software](/blog/law-practice-management-software) has the full prices.
+
+Stand-alone portals exist, but they create a second place to update, and second places get forgotten.
 
 ### Where Spector stands
 
@@ -147,3 +149,6 @@ Only if matters run for months and clients often ask for updates. For short matt
 4. [Rule 1.6, confidentiality, D.C. Bar](https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct/client-lawyer-relationship/confidentiality-of-information)
 5. [ABA Formal Opinion 498, virtual practice (PDF)](https://www.lawnext.com/wp-content/uploads/2021/03/aba-formal-opinion-498.pdf)
 6. [Pricing, MyCase](https://www.mycase.com/pricing/)
+7. [Pricing, PracticePanther](https://www.practicepanther.com/pricing/)
+8. [Pricing, CosmoLex](https://www.cosmolex.com/pricing/)
+9. [Clio Manage review, Solo Practice University](https://solopracticeuniversity.com/coop/clio-manage/)
