@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { connection } from "next/server";
 import { AI_PAGES, AI_SLUGS } from "@/components/site/ai/pages";
-import { articles, openSections } from "@/components/site/blog/library";
+import { articles, changedOn, openSections } from "@/components/site/blog/library";
 import { SECTIONS } from "@/components/site/blog/sections";
 import { EFFECTIVE } from "@/components/site/legal/facts";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
@@ -26,7 +26,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: new URL("/claim/interns", base).toString(), changeFrequency: "monthly", priority: 0.7 },
     { url: new URL("/lawyers", base).toString(), changeFrequency: "daily", priority: 0.9 },
     ...openSections().map((s) => ({ url: new URL(SECTIONS[s].hub, base).toString(), changeFrequency: "weekly" as const, priority: 0.8 })),
-    ...articles().map((a) => ({ url: new URL(a.path, base).toString(), lastModified: a.updated, changeFrequency: "monthly" as const, priority: 0.7, images: [new URL(`/site/blog/${a.slug}-1280.webp`, base).toString()] })),
+    ...articles().map((a) => ({ url: new URL(a.path, base).toString(), lastModified: changedOn(a), changeFrequency: "monthly" as const, priority: 0.7, images: [new URL(`/site/blog/${a.slug}-1280.webp`, base).toString()] })),
     // Drafts stay out until they take effect.
     ...(EFFECTIVE ? ["/terms", "/privacy"] : []).map((path) => ({ url: new URL(path, base).toString(), changeFrequency: "yearly" as const, priority: 0.2 })),
     ...lawyers.map((slug) => ({ url: new URL(`/lawyers/${slug}`, base).toString(), changeFrequency: "weekly" as const, priority: 0.6 })),

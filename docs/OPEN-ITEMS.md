@@ -781,6 +781,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The Legal AI pages and the Privacy draft say "We don't use your work to train AI models". Confirm it against the signed Anthropic terms.
 - `hipaa-compliance-for-law-firms` tells a firm to talk to us before it puts patient information into Spector. Decide whether we sign a business associate agreement, and who answers.
 - `/try` answers "What's due in the next two weeks?" and "Who hasn't paid us?", and shows suggested edits written by Spector. The real chat can't read the calendar or invoices, and people write suggested edits. `/features/ai-legal-assistant` says so, so the two pages disagree until the product catches up.
+- Nothing counts visits, template downloads or sign-ups from an article. The blueprint asks for Vercel Analytics and Google Search Console, and without them nobody can tell which pages work. Adding them needs a yes, and a line in the Privacy draft, which says we use no analytics cookies.
 
 **When a feature ships, these lines change.** `grep -rn "Spector doesn" apps/web/content/library` finds most of them.
 

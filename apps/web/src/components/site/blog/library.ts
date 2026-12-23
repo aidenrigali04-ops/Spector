@@ -91,6 +91,9 @@ function fail(message: string): never {
 /** Whether a reader may have it. Until there's a real domain everything shows; after, a legal page waits for its review. */
 export const isOut = (a: Pick<Article, "legal" | "reviewedBy">) => !a.legal || Boolean(a.reviewedBy) || !searchEnginesAllowed();
 
+/** The last day it changed, for search engines: new words, or an attorney's review. */
+export const changedOn = (a: Pick<Article, "updated" | "reviewedAt">) => (a.reviewedAt && a.reviewedAt > a.updated ? a.reviewedAt : a.updated);
+
 const slugsIn = (section: Section) => (existsSync(join(ROOT, section)) ? readdirSync(join(ROOT, section)).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)) : []);
 
 /** Every address in a section, out or not: one that isn't yet is built as "not found". */
