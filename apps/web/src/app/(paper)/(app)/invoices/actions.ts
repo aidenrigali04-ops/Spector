@@ -4,6 +4,7 @@ import { LINE_KINDS, MAX_CENTS, parseTerms } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { DraftInput } from "@/lib/billing";
+import { deliverDueEmail, emailOn } from "@/server/billing/email";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { storedInvoicePdf } from "@/server/billing/pdf";
 import { row, tryAsViewer, type DbError } from "@/server/sql";
@@ -66,7 +67,12 @@ function refusal(error: DbError, what: string): { ok: false; message: string; st
     if (/does not change|keeps its|never deleted/.test(said)) return { ok: false, message: "This invoice was finalized and can't be changed. Reload to see it." };
     if (/payment on it/.test(said)) return { ok: false, message: "An invoice with a payment on it can't be voided." };
     if (/still processing/.test(said)) return { ok: false, message: "A payment on this invoice is still processing, so it can't be voided now." };
+    if (/only an open invoice is sent/.test(said)) return { ok: false, message: "Only an open invoice can be sent. Reload to see its status." };
     if (/only an open/.test(said)) return { ok: false, message: "This invoice's status changed. Reload to see it." };
+    if (/at least one recipient/.test(said)) return { ok: false, message: "This invoice names nobody under Bill to, so there is nobody to send it to." };
+    if (/already on its way/.test(said)) return { ok: false, message: "This invoice is already on its way." };
+    if (/up to 1,000 characters/.test(said)) return { ok: false, message: "Keep the note to 1,000 characters." };
+    if (/up to eight steps/.test(said)) return { ok: false, message: "Choose up to eight reminder steps." };
     if (/reason/.test(said)) return { ok: false, message: "Say why, in up to 500 characters." };
     if (/does not need approval/.test(said)) return { ok: false, message: "This draft doesn't need approval now. Reload to see it." };
     if (/takes a note/.test(said)) return { ok: false, message: "Add a note, in up to 500 characters." };
@@ -274,4 +280,52 @@ export async function repriceInvoice(id: string, version: number): Promise<Done<
   const { data, error } = await tryAsViewer((q) => row<{ v: number }>(q, "select public.invoice_reprice($1, $2) as v", [id, version]));
   if (error) return refusal(error, "reprice an invoice");
   return { ok: true, changed: Number(data!.v) !== version };
+}
+
+/* Sending (M5, slice 3b). */
+
+const EMAIL_OFF = "Email isn't set up for Spector yet, so nothing was sent. Copy the payment link or download the PDF and send it from your own mail.";
+
+/**
+ * Emails an open invoice to its recipients, with the PDF and the pay link, and an optional note from the sender.
+ * It is queued by the database (who may, and one at a time) and sent straight away; `sent` is false when the mail
+ * server didn't take it, in which case it is tried again and the invoice's history says how it went.
+ */
+export async function sendInvoice(id: string, note: string): Promise<Done<{ sent: boolean }>> {
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  if (!emailOn(process.env)) return { ok: false, message: EMAIL_OFF };
+  const { data, error } = await tryAsViewer(async (q, v) => {
+    const made = await row<{ id: string }>(q, "select public.invoice_send($1, $2)::text as id", [id, note.trim() || null]);
+    return { outboxId: made!.id, firmId: v.firm.id };
+  });
+  if (error) return refusal(error, "send an invoice");
+  let sent = false;
+  try {
+    await deliverDueEmail(data.firmId);
+    const after = await tryAsViewer((q) => row<{ status: string }>(q, "select o.status from public.email_outbox o where o.id = $1", [data.outboxId]));
+    sent = after.data?.status === "sent";
+  } catch (err) {
+    console.error("[spector] An invoice was queued but not sent yet", err);
+  }
+  revalidatePath("/invoices");
+  return { ok: true, sent };
+}
+
+/** Holds back, or lets go again, the reminders for one open invoice. */
+export async function pauseInvoiceReminders(id: string, paused: boolean): Promise<Done> {
+  if (!Id.safeParse(id).success || typeof paused !== "boolean") return { ok: false, message: GONE };
+  const { error } = await tryAsViewer((q) => row(q, "select 1 as one from public.invoice_pause_reminders($1, $2)", [id, paused]));
+  if (error) return refusal(error, "pause an invoice's reminders");
+  revalidatePath("/invoices");
+  return { ok: true };
+}
+
+/** Turns the firm's payment reminders on or off and sets their days from the due date. An owner's or admin's. */
+export async function setInvoiceReminders(on: boolean, offsets: number[]): Promise<Done> {
+  const read = z.object({ on: z.boolean(), offsets: z.array(z.number().int().min(-60).max(180)).max(8) }).safeParse({ on, offsets });
+  if (!read.success) return { ok: false, message: "Choose up to eight reminder steps." };
+  const { error } = await tryAsViewer((q, v) => row(q, "select 1 as one from public.billing_set_reminders($1, $2, $3::int[])", [v.firm.id, read.data.on, read.data.offsets]));
+  if (error) return error.code === "SP403" ? { ok: false, message: "Only an owner or an admin sets reminders." } : refusal(error, "set invoice reminders");
+  revalidatePath("/invoices");
+  return { ok: true };
 }

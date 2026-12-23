@@ -1,0 +1,275 @@
+import "server-only";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Queryable } from "@spector/db";
+import { billingEmail, type BillingEmailKind, type EmailRecipient } from "@/lib/billing-email";
+import { firmDbFromEnv } from "@/lib/db";
+import { siteUrl } from "@/lib/env";
+import { localDataDir, localDbOn } from "@/lib/local-db";
+import { row, rows } from "@/server/sql";
+import { readInvoiceOn } from "./invoice";
+import { payLinkHash, payLinkToken } from "./pay-link";
+import { storedInvoicePdf } from "./pdf";
+
+/*
+ * Sending billing's email (M5, slice 3b). A member queues an email (`invoice_send`), the scheduled job queues
+ * reminders, and a payment queues its receipt; this takes what is queued, writes each one (the words, the pay link,
+ * the PDF) and hands it to the mail server. The database keeps who and what, never the words or the link.
+ *
+ * Where mail goes: to the SMTP server in `SPECTOR_SMTP_URL`, from `SPECTOR_EMAIL_FROM`. On this computer's local
+ * database, with neither set, each email is written to `<data dir>/sent-email` and nothing leaves the machine.
+ * Hosted with neither set, email is off: nothing is queued, and the screens say so.
+ */
+
+type Env = Record<string, string | undefined>;
+
+export interface OutgoingEmail {
+  from: { name: string; address: string };
+  to: { name: string; address: string }[];
+  cc: { name: string; address: string }[];
+  replyTo: string | null;
+  subject: string;
+  text: string;
+  html: string;
+  attachments: { filename: string; content: Buffer; contentType: string }[];
+}
+
+/** A local email as kept on disk: the PDF's bytes are counted, not kept. */
+export interface LocalEmail extends Omit<OutgoingEmail, "attachments"> {
+  id: string;
+  kind: BillingEmailKind;
+  at: string;
+  attachments: { filename: string; bytes: number }[];
+}
+
+const ADDRESS = /^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/;
+
+function smtp(env: Env): { url: string; from: string } | null {
+  const url = env.SPECTOR_SMTP_URL?.trim();
+  const from = env.SPECTOR_EMAIL_FROM?.trim();
+  if (!url || !from || !/^smtps?:\/\//.test(url) || !ADDRESS.test(from)) return null;
+  return { url, from };
+}
+
+/** Whether billing can send email here: a mail server is set, or this is the local database (mail stays on disk). */
+export const emailOn = (env: Env = process.env) => (smtp(env) !== null && Boolean(siteUrl(env))) || localDbOn(env);
+
+const localDir = (env: Env) => join(localDataDir(env), "sent-email");
+
+/** The emails written on this computer, oldest first. Empty anywhere else. */
+export function readLocalEmails(env: Env = process.env): LocalEmail[] {
+  if (!localDbOn(env)) return [];
+  let names: string[];
+  try {
+    names = readdirSync(localDir(env)).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  return names
+    .map((n) => JSON.parse(readFileSync(join(localDir(env), n), "utf8")) as LocalEmail)
+    .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+}
+
+async function hand(mail: OutgoingEmail, id: string, kind: BillingEmailKind, env: Env): Promise<void> {
+  const server = smtp(env);
+  if (server) {
+    const { createTransport } = await import("nodemailer");
+    // Short waits: a mail server that hangs fails this try, long before the claim on the row lapses.
+    const transport = createTransport({ url: server.url, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 });
+    try {
+      await transport.sendMail({
+        from: { name: mail.from.name, address: server.from },
+        to: mail.to,
+        cc: mail.cc.length ? mail.cc : undefined,
+        replyTo: mail.replyTo ?? undefined,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+        attachments: mail.attachments,
+      });
+    } finally {
+      transport.close();
+    }
+    return;
+  }
+  if (!localDbOn(env)) throw new Error("no mail server is set");
+  mkdirSync(localDir(env), { recursive: true });
+  const kept: LocalEmail = { ...mail, id, kind, at: new Date().toISOString(), attachments: mail.attachments.map((a) => ({ filename: a.filename, bytes: a.content.length })) };
+  writeFileSync(join(localDir(env), `${kept.at.replace(/[:.]/g, "-")}-${id}.json`), JSON.stringify(kept, null, 2));
+}
+
+interface Claimed {
+  id: string;
+  firmId: string;
+  invoiceId: string;
+  kind: BillingEmailKind;
+  reminderOffset: number | null;
+  amountCents: number | null;
+  to: EmailRecipient[];
+  cc: EmailRecipient[];
+  note: string | null;
+  requestedBy: string | null;
+  paymentId: string | null;
+}
+
+/** Where the pay page lives: the site's address, or this computer's on a local database. */
+function baseUrl(env: Env): string | null {
+  return siteUrl(env) ?? (localDbOn(env) ? `http://localhost:${env.PORT?.trim() || "3000"}` : null);
+}
+
+const METHODS: Record<string, string> = { card: "Card", bank_transfer: "Bank transfer", check: "Check", wire: "Wire", cash: "Cash", trust_transfer: "Transfer from trust", other: "Other" };
+const paidBy = (method: string, last4: string | null) => (method === "card" && last4 ? `Card ending ${last4}` : (METHODS[method] ?? null));
+
+const named = (r: EmailRecipient) => ({ name: r.name.replace(/[\r\n"<>]/g, " ").trim(), address: r.email });
+
+/** Writes one claimed email: the invoice as it stands now, its pay link, and its PDF. */
+async function write(q: Queryable, c: Claimed, env: Env): Promise<OutgoingEmail> {
+  const invoice = await readInvoiceOn(q, c.firmId, c.invoiceId);
+  if (!invoice || !invoice.number) throw new Error("the invoice is gone");
+  const base = baseUrl(env);
+  let payUrl: string | null = null;
+  if (invoice.status === "open" && invoice.amountDueCents > 0) {
+    if (!base) throw new Error("the site's address is not set");
+    const token = payLinkToken(invoice.id, env);
+    await q.query("select public.invoice_pay_link_ensure($1, $2)", [invoice.id, payLinkHash(token)]);
+    payUrl = `${base.replace(/\/$/, "")}/pay/${token}`;
+  }
+  // A receipt says when and how its payment was made.
+  const payment =
+    c.kind === "receipt" && c.paymentId
+      ? await row<{ on: string; method: string; last4: string | null }>(
+          q,
+          `select p.received_on::text as "on", p.method::text as method, p.card_last4 as last4 from public.payments p
+           where p.invoice_id = $1 and p.id = $2`,
+          [invoice.id, c.paymentId],
+        )
+      : null;
+  // A reminder is worded for the day it goes, which can be days after its step came up.
+  const days =
+    c.kind === "reminder" && invoice.dueOn
+      ? ((await row<{ d: number }>(q, "select (private.billing_today($1) - $2::date)::int as d", [c.firmId, invoice.dueOn]))?.d ?? null)
+      : null;
+  const withPdf = c.kind !== "receipt";
+  const pdf = withPdf ? await storedInvoicePdf(q, c.firmId, invoice, env) : null;
+  const words = billingEmail({
+    kind: c.kind,
+    firmName: invoice.firm.name,
+    number: invoice.number,
+    matterName: invoice.matterName,
+    totalCents: invoice.totalCents,
+    amountDueCents: invoice.amountDueCents,
+    dueOn: invoice.dueOn,
+    to: c.to,
+    payUrl,
+    note: c.note,
+    reminderOffset: c.kind === "reminder" ? (days ?? c.reminderOffset) : null,
+    amountCents: c.amountCents,
+    paidOn: payment?.on ?? null,
+    paidBy: payment ? paidBy(payment.method, payment.last4) : null,
+    pdfAttached: withPdf,
+  });
+  // A reply goes to whoever sent it; a reminder's or a receipt's, to whoever last sent this invoice.
+  const sender = await row<{ email: string | null }>(
+    q,
+    `select p.email from public.profiles p
+     where p.id = coalesce($1::uuid, (select o.requested_by from public.email_outbox o
+                                      where o.invoice_id = $2 and o.requested_by is not null order by o.created_at desc limit 1))`,
+    [c.requestedBy, invoice.id],
+  );
+  return {
+    from: { name: invoice.firm.name.replace(/[\r\n"<>]/g, " ").trim(), address: smtp(env)?.from ?? "billing@spector.local" },
+    to: c.to.map(named),
+    cc: c.cc.map(named),
+    replyTo: sender?.email && ADDRESS.test(sender.email) ? sender.email : null,
+    ...words,
+    attachments: pdf ? [{ filename: `Invoice ${invoice.number.replace(/[^A-Za-z0-9-]/g, "-")}.pdf`, content: pdf, contentType: "application/pdf" }] : [],
+  };
+}
+
+/** Why an email wasn't sent, in a few words safe to keep: never the mail server's address or its reply in full. */
+function reason(error: unknown): string {
+  const e = error as { code?: unknown; responseCode?: unknown; message?: unknown };
+  if (typeof e.responseCode === "number") return `The mail server answered ${e.responseCode}`;
+  if (typeof e.code === "string" && /^[A-Z_]{3,30}$/.test(e.code)) return `The mail server could not be reached (${e.code})`;
+  const said = typeof e.message === "string" ? e.message : "";
+  return /^(the invoice is gone|the site's address is not set|no mail server is set)$/.test(said) ? said : "The email could not be sent";
+}
+
+/**
+ * Sends what is queued and due, for one firm or all of them: up to twenty emails a run. One that fails is tried
+ * again later by the database's count; it never holds up the rest. With email off, nothing is taken.
+ */
+export async function deliverDueEmail(firmId: string | null, env: Env = process.env): Promise<{ sent: number; failed: number }> {
+  if (!emailOn(env)) return { sent: 0, failed: 0 };
+  const db = await firmDbFromEnv(env);
+  if (!db) throw new Error("There is no firm database (set SPECTOR_DATABASE_URL).");
+  let sent = 0;
+  let failed = 0;
+  // One at a time: a row is claimed only when it is about to be sent, so a slow run never holds the rest.
+  for (let n = 0; n < 20; n++) {
+    const [c] = await db.asServer((q) =>
+      rows<Claimed>(
+        q,
+        `select o.id::text as id, o.workspace_id::text as "firmId", o.invoice_id::text as "invoiceId", o.kind, o.reminder_offset as "reminderOffset",
+                o.amount_cents::float8 as "amountCents", o.to_recipients as "to", o.cc_recipients as cc, o.note, o.requested_by::text as "requestedBy",
+                o.payment_id::text as "paymentId"
+         from public.email_outbox_claim(1, $1) o`,
+        [firmId],
+      ),
+    );
+    if (!c) break;
+    let error: string | null = null;
+    try {
+      const mail = await db.asServer((q) => write(q, c, env));
+      await hand(mail, c.id, c.kind, env);
+    } catch (err) {
+      error = reason(err);
+      console.error("[spector] A billing email was not sent:", error);
+    }
+    try {
+      await db.asServer((q) => q.query("select public.email_outbox_finish($1, $2, $3)", [c.id, error === null, error]));
+    } catch (err) {
+      // The row stays as sending and is taken up again in ten minutes; the rest still go.
+      console.error("[spector] A billing email's outcome was not recorded", err);
+    }
+    if (error === null) sent++;
+    else failed++;
+  }
+  return { sent, failed };
+}
+
+/** The scheduled job's part: queue the reminders that are due, then send what is queued. */
+export async function runBillingEmail(firmId: string | null, env: Env = process.env): Promise<{ queued: number; sent: number; failed: number }> {
+  if (!emailOn(env)) return { queued: 0, sent: 0, failed: 0 };
+  const db = await firmDbFromEnv(env);
+  if (!db) throw new Error("There is no firm database (set SPECTOR_DATABASE_URL).");
+  const queued = (await db.asServer((q) => row<{ n: number }>(q, "select public.invoice_reminders_queue($1) as n", [firmId])))?.n ?? 0;
+  return { queued: Number(queued), ...(await deliverDueEmail(firmId, env)) };
+}
+
+export interface InvoiceEmailRow {
+  id: string;
+  kind: BillingEmailKind;
+  status: "queued" | "sending" | "sent" | "failed" | "skipped";
+  createdAt: string;
+}
+
+/** An invoice's emails as the member sees them, newest first. */
+export async function readInvoiceEmailsOn(q: Queryable, invoiceId: string): Promise<InvoiceEmailRow[]> {
+  const found = await rows<InvoiceEmailRow>(
+    q,
+    `select o.id::text as id, o.kind, o.status, o.created_at as "createdAt" from public.email_outbox o where o.invoice_id = $1 order by o.created_at desc, o.id limit 50`,
+    [invoiceId],
+  );
+  return found.map((e) => ({ ...e, createdAt: new Date(e.createdAt).toISOString() }));
+}
+
+export interface ReminderSettings {
+  on: boolean;
+  offsets: number[];
+}
+
+export async function readReminderSettingsOn(q: Queryable, firmId: string): Promise<ReminderSettings> {
+  const s = await row<{ on: boolean; offsets: number[] }>(q, `select b.reminders_on as "on", b.reminder_offsets as offsets from public.billing_settings b where b.workspace_id = $1`, [firmId]);
+  return { on: s?.on ?? false, offsets: (s?.offsets ?? []).map(Number) };
+}

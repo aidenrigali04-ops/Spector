@@ -690,7 +690,10 @@ export function InvoiceEditor({
   me,
   unbilled = [],
   matters = [],
+  emailOn = false,
 }: {
+  /** Whether Spector can send email here, so the review can offer "Finalize and send". */
+  emailOn?: boolean;
   invoice: InvoiceDetail;
   timekeepers: Timekeeper[];
   today: string;
@@ -893,7 +896,7 @@ export function InvoiceEditor({
     setReview(null);
   };
 
-  const finalize = async () => {
+  const finalize = async (thenSend = false) => {
     if (!review || finalizingRef.current) return;
     finalizingRef.current = true;
     setFinalizing(true);
@@ -905,7 +908,8 @@ export function InvoiceEditor({
       result = { ok: false, message: FAILED };
     }
     if (result.ok) {
-      router.push(`/invoices/${id}`);
+      // "Finalize and send" opens the invoice with its email ready to read and send.
+      router.push(thenSend ? `/invoices/${id}?send=1` : `/invoices/${id}`);
       return;
     }
     finalizingRef.current = false;
@@ -1268,9 +1272,16 @@ export function InvoiceEditor({
               Keep editing
             </Button>
             {invoice.canFinalize ? (
-              <Button variant="primary" disabled={state.lines.length === 0 || finalizing} onClick={() => void finalize()}>
-                Finalize invoice
-              </Button>
+              <>
+                <Button variant={emailOn && toAndCc.some((r) => r.kind === "to") ? "secondary" : "primary"} disabled={state.lines.length === 0 || finalizing} onClick={() => void finalize()}>
+                  Finalize invoice
+                </Button>
+                {emailOn && toAndCc.some((r) => r.kind === "to") ? (
+                  <Button variant="primary" disabled={state.lines.length === 0 || finalizing} onClick={() => void finalize(true)}>
+                    Finalize and send…
+                  </Button>
+                ) : null}
+              </>
             ) : requested ? null : (
               <Button variant="primary" disabled={state.lines.length === 0 || asking} onClick={() => void ask()}>
                 Request approval
