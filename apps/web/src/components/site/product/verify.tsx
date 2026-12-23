@@ -9,6 +9,7 @@ import type { PageQuestion } from "./pages";
 import { MoreOfSpector, ProductPage } from "./shell";
 import { VerifyAnatomy } from "./verify-anatomy";
 import { VerifyHero } from "./verify-hero";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 
 const QUESTIONS: PageQuestion[] = [
   {
@@ -170,7 +171,7 @@ export function VerifyPage() {
           </>
         }
         lead="What Spector checks, what it can’t, and who decides."
-        prompt={{ title: "Have a brief open?", body: "Bring it and see what comes back", href: "/sign-up", action: "Check a brief free" }}
+        prompt={{ title: "Have a brief open?", body: "Bring it and see what comes back", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="verify" />
       <ClosingCard
@@ -181,11 +182,11 @@ export function VerifyPage() {
           </>
         }
         lead="Bring the brief you’re filing next. Spector checks its citations and shows you each passage."
-        note="Free to start, no card needed. The brief shown is a sample."
+        note={`${TRIAL_NOTE} The brief shown is a sample.`}
         picture={<CheckedBrief />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Check a brief free
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

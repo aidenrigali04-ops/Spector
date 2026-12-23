@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { FIRST_STEP_KEY, FIRST_STEPS, SITE_LINKS, type FirstStep } from "@/components/site/links";
+import { FIRST_STEPS, FIRST_STEP_KEY, SITE_LINKS, START_TRIAL, TRIAL_NOTE, type FirstStep } from "@/components/site/links";
 import { Button, buttonClass, Dialog } from "@/components/ui";
 import { useDemoShell } from "./ui";
 
@@ -53,20 +53,20 @@ export function OwnWorkDialog({ step, onClose }: { step: FirstStep; onClose: () 
               signUp();
             }}
           >
-            Create account
+            {START_TRIAL}
           </Button>
         </>
       }
     >
-      <p className="text-ink-2">Free to start, no card needed.</p>
+      <p className="text-ink-2">{TRIAL_NOTE}</p>
       <p className="mt-4 text-muted">
         Already have an account?{" "}
         <Link href={SITE_LINKS.signIn} className="font-medium text-cta-ink hover:underline">
           Sign in
         </Link>
         . Not ready for a workspace?{" "}
-        <Link href={SITE_LINKS.claim} className="font-medium text-cta-ink hover:underline">
-          Claim a free lawyer profile
+        <Link href={SITE_LINKS.claimSignUp} className="font-medium text-cta-ink hover:underline">
+          Create a free lawyer profile
         </Link>
         .
       </p>

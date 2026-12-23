@@ -167,7 +167,7 @@ describe("/sign-in and /sign-in/password", () => {
     expect(html).toContain("Continue");
     expect(html).toMatch(/<a[^>]*href="\/sign-in\/password"[^>]*>Set or reset password<\/a>/);
     expect(html).not.toContain("Local testing");
-    expect(html).not.toContain("Create account");
+    expect(html).not.toContain("/sign-up");
     expect(html).toContain(ACCESS_COPY.replace("'", "&#x27;"));
     expect(html).toMatch(/<a[^>]*href="\/"[^>]*>Back to Spector<\/a>/);
   });
@@ -759,10 +759,10 @@ describe("open sign-up (S2)", () => {
     await expect(SignUpGate()).rejects.toThrow("not-found");
     vi.stubEnv("SPECTOR_SIGN_UP", "open");
     const html = renderToString(await SignUpGate());
-    expect(html).toContain("Create your Spector account</h1>");
+    expect(html).toContain("Start your free trial</h1>");
     expect(html).toMatch(/<input[^>]*name="name"/);
     const claim = renderToString(await SignUpGate({ searchParams: Promise.resolve({ intent: "claim" }) }));
-    expect(claim).toContain("Claim your free profile</h1>");
+    expect(claim).toContain("Create your free profile</h1>");
     expect(claim).toMatch(/<input[^>]*type="hidden"[^>]*name="mode"[^>]*value="claim"/);
   });
 

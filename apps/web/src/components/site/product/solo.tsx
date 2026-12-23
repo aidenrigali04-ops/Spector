@@ -3,7 +3,7 @@ import Link from "next/link";
 import { siteButton } from "../buttons";
 import { ClosingCard } from "../closing";
 import { H2, LEDE, SampleNote, SECTION_Y, Shell, Soft } from "../heading";
-import { SITE_LINKS } from "../links";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 import { FaqSection } from "../sections";
 import type { PageQuestion } from "./pages";
 import { HeroScene } from "./scene";
@@ -13,7 +13,7 @@ import { OrgChart } from "./solo-parts";
 const QUESTIONS: PageQuestion[] = [
   {
     q: "What does it cost?",
-    a: "You can start free, with no card. The free plan includes the workspace and your public lawyer profile. If you need more, talk to us and we’ll work it out with you.",
+    a: "The workspace is $195 a month after a 7-day free trial, and you don’t need a card to start. Your public lawyer profile is free either way.",
   },
   {
     q: "How long does it take to set up?",
@@ -43,7 +43,7 @@ function Hero() {
             Practice software for the lawyer who does it <Turn>all</Turn>
           </h1>
           <p className={clsx(HERO_LEDE, "mt-6 max-w-[30rem]")}>Intake, conflicts, drafting, deadlines and billing, in one workspace built so that one person can run it.</p>
-          <HeroActions className="mt-8" start="Start free" sample="Look around a sample firm" sampleHref={SITE_LINKS.demo} />
+          <HeroActions className="mt-8" sample="Look around a sample firm" sampleHref={SITE_LINKS.demo} />
         </div>
       </Shell>
     </section>
@@ -105,8 +105,8 @@ function BeFound() {
               No marketing department? Have a page.
             </h2>
             <p className="mt-5 max-w-[42ch] text-[17px] leading-7">Your free lawyer profile says what you do and where, and lets people ask for a consultation. The request arrives in your workspace with conflicts already searched.</p>
-            <Link href={SITE_LINKS.claim} className={siteButton("onBlue", "mt-8")}>
-              Claim your profile
+            <Link href={SITE_LINKS.claimSignUp} className={siteButton("onBlue", "mt-8")}>
+              Create free profile
             </Link>
           </div>
           <div className="flex items-end px-6 sm:px-14 md:pt-14 md:pl-0">
@@ -157,7 +157,7 @@ export function SoloPage() {
           </>
         }
         lead="Cost, setup, and what happens when you’re the only lawyer."
-        prompt={{ title: "Have half an hour?", body: "Set up your first matter, free", href: "/sign-up", action: "Start free" }}
+        prompt={{ title: "Have half an hour?", body: "Set up your first matter", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="solo" />
       <ClosingCard
@@ -168,11 +168,11 @@ export function SoloPage() {
           </>
         }
         lead="Set up your practice this evening, and start tomorrow with one list instead of six apps."
-        note="Free to start, no card needed. The day shown is a sample."
+        note={`${TRIAL_NOTE} The day shown is a sample.`}
         picture={<Evening />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Start free
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

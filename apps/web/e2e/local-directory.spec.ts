@@ -114,9 +114,9 @@ test("a lawyer isn't listed until the staff have checked their bar admission", a
   await expect(page.getByRole("link", { name: "Omar Haddad" })).toBeVisible();
 });
 
-test("a law student signs up from the claim page and publishes", async ({ page }) => {
-  await page.goto("/claim/interns");
-  await page.getByRole("main").getByRole("link", { name: "Claim your profile" }).first().click();
+test("a law student creates a page in three steps, and it's live", async ({ page }) => {
+  await page.goto("/interns");
+  await page.getByRole("main").getByRole("link", { name: "Create intern profile" }).first().click();
   const create = page.getByRole("button", { name: "Create account" });
   await expect(create).toBeVisible({ timeout: 60_000 });
   await expectHydrated(create);
@@ -126,15 +126,14 @@ test("a law student signs up from the claim page and publishes", async ({ page }
   await page.waitForURL(/\/onboarding\?intent=intern$/, { timeout: 120_000 });
   const next = page.getByRole("button", { name: "Continue" });
   await expectHydrated(next);
-  await expect(page.getByRole("radio", { name: /^Law student/ })).toBeChecked();
+  await expect(page.getByText("Step 1 of 3")).toBeVisible();
   await next.click();
   await expect(page.getByText("Add your school")).toBeVisible();
+  await expect(page.getByLabel("School")).toBeFocused();
   await page.getByLabel("School").fill("Eastmoor School of Law");
   await expectAccessible(page);
   await next.click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Tell us what you're looking for");
-  await expect(page.getByRole("radio", { name: /^My firm You/ })).toHaveCount(0);
-  await page.getByRole("radio", { name: /^Just me/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("What are you looking for?");
   const states = page.getByRole("combobox", { name: "States" });
   await states.click();
   await states.fill("New York");
@@ -144,27 +143,30 @@ test("a law student signs up from the claim page and publishes", async ({ page }
   await page.getByRole("option", { name: /^Summer/ }).first().click();
   await expect(page.locator("[data-live-page]").getByText(/^Available summer/)).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Continue to my profile" }).click();
-  await page.waitForURL(/\/settings\/profile$/, { timeout: 120_000 });
-
-  await expect(page.getByLabel("School")).toHaveValue("Eastmoor School of Law");
-  const save = page.getByRole("button", { name: "Save profile" });
-  await expectHydrated(save);
-  await page.getByLabel("Skills").fill("Tax research, Portuguese");
-  await page.getByRole("radio", { name: /^Firms on Spector/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("What have you done so far?");
+  const skills = page.getByRole("textbox", { name: /^Skills/ });
+  await skills.fill("Tax research, Portuguese");
+  // Enter never decides between publishing and saving for later.
+  await skills.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("What have you done so far?");
   await expectAccessible(page);
-  await save.click();
-  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Publish profile" }).click();
-  await expect(page.getByText("Published.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Publish my page" }).click();
+  await page.waitForURL(/\/onboarding\/done$/, { timeout: 120_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your page is live, Ines.");
+  // A student is shown the link, not a trial.
+  await expect(page.getByRole("button", { name: "Start free trial" })).toHaveCount(0);
+  await expectAccessible(page);
+  await page.goto("/settings/profile");
+  await expect(page.getByLabel("School")).toHaveValue("Eastmoor School of Law");
+  await expect(page.getByLabel("Skills")).toHaveValue("Tax research, Portuguese");
   // Students don't browse each other.
   await page.goto("/interns");
-  await expect(page.getByRole("heading", { name: "This list is for firms" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Firms find you by your page" })).toBeVisible();
 });
 
 test("the students' list is closed to visitors, and a firm invites one to interview", async ({ browser, page }) => {
   await page.goto("/interns");
-  await expect(page.getByRole("heading", { name: "Sign in to search" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Is your firm hiring?" })).toBeVisible();
   expect(await page.content()).not.toContain("Ines Duarte");
 
   const context = await browser.newContext({ storageState: AUTH_STATE.dana });

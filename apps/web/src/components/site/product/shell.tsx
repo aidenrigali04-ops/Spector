@@ -10,6 +10,7 @@ import { PRODUCT_PAGES, productJsonLd, type PageQuestion, type ProductSlug } fro
 import { ScenePicture } from "./scene";
 import "../site.css";
 import "./product.css";
+import { SITE_LINKS, START_TRIAL } from "../links";
 
 /** What every product page shares: the bar, the footer and what search engines read. The rest is each page's own. */
 export function ProductPage({ slug, questions, hero, children }: { slug: ProductSlug; questions: PageQuestion[]; hero: ReactNode; children: ReactNode }) {
@@ -20,7 +21,7 @@ export function ProductPage({ slug, questions, hero, children }: { slug: Product
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
         Skip to content
       </a>
-      <SiteHeader at={slug} />
+      <SiteHeader />
       <main id="main">
         {hero}
         <div className="site-body">{children}</div>
@@ -35,12 +36,12 @@ export const HERO_LEDE = "text-pretty text-[17px] leading-7 text-white md:text-[
 export const Turn = ({ children }: { children: ReactNode }) => <em className="font-serif font-normal tracking-[-0.02em]">{children}</em>;
 
 /** The two things to do on a hero: start with your own, or open the same product in the sample firm. */
-export function HeroActions({ start, sample, sampleHref, center = false, className }: { start: string; sample: string; sampleHref: string; center?: boolean; className?: string }) {
+export function HeroActions({ sample, sampleHref, center = false, className }: { sample: string; sampleHref: string; center?: boolean; className?: string }) {
   return (
     <div className={className}>
       <div className={clsx("flex flex-wrap items-center gap-3", center && "justify-center")}>
-        <Link href="/sign-up" className={siteButton("white")}>
-          {start}
+        <Link href={SITE_LINKS.startFree} className={siteButton("white")}>
+          {START_TRIAL}
         </Link>
         <Link href={sampleHref} className={siteButton("glass")}>
           {sample}

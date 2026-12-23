@@ -69,9 +69,9 @@ test("their own client asks for an account, and the new workspace opens on Clien
   const dialog = page.getByRole("dialog", { name: "Add your own client" });
   await expect(dialog).toBeVisible();
   await expectAccessible(page);
-  await dialog.getByRole("button", { name: "Create account" }).click();
+  await dialog.getByRole("button", { name: "Start free trial" }).click();
   await page.waitForURL(/\/sign-up$/);
-  const submit = page.getByRole("button", { name: "Create account" });
+  const submit = page.getByRole("main").getByRole("button", { name: "Start free trial" });
   await expectHydrated(submit);
   await page.getByLabel("Your name").fill("Robin Vale");
   await page.getByLabel("Work email").fill(`robin.${Date.now()}@vale.example`);
@@ -109,7 +109,7 @@ test("a file of their own is never read, and a question it can't answer goes wit
   await box.fill("Can my landlord raise the rent in Vermont?");
   await main.getByRole("button", { name: /^Send/ }).click();
   await page.waitForURL(/\/try\/chats\//);
-  await main.getByRole("button", { name: /account/i }).first().click();
+  await main.getByRole("button", { name: "Start free trial" }).first().click();
   await page.waitForURL(/\/sign-up$/);
   expect(await page.evaluate(() => sessionStorage.getItem("spector:first-question"))).toBe("Can my landlord raise the rent in Vermont?");
   await context.close();

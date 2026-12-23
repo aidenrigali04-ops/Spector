@@ -11,6 +11,7 @@ import { ConflictCheck, Gate } from "./clients-parts";
 import type { PageQuestion } from "./pages";
 import { HeroScene } from "./scene";
 import { H1, HERO_LEDE, HeroActions, MoreOfSpector, ProductPage, Turn } from "./shell";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 
 const QUESTIONS: PageQuestion[] = [
   {
@@ -45,7 +46,7 @@ function Hero() {
             Client intake that checks conflicts <Turn>first</Turn>
           </h1>
           <p className={clsx(HERO_LEDE, "mt-6 max-w-[30rem]")}>Know who&rsquo;s at the door, and who they&rsquo;re up against, before you let the matter in.</p>
-          <HeroActions className="mt-8" start="Add your first client" sample="Open sample clients" sampleHref="/try/clients" />
+          <HeroActions className="mt-8" sample="Open sample clients" sampleHref="/try/clients" />
         </div>
       </Shell>
     </section>
@@ -188,7 +189,7 @@ export function ClientsPage() {
           </>
         }
         lead="What’s searched, who decides, and how your list gets here."
-        prompt={{ title: "Someone waiting?", body: "Check them now, free", href: "/sign-up", action: "Add your first client" }}
+        prompt={{ title: "Someone waiting?", body: "Check them now", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="clients" />
       <ClosingCard
@@ -199,11 +200,11 @@ export function ClientsPage() {
           </>
         }
         lead="Add your next client and see what the conflict check finds."
-        note="Free to start, no card needed. The people shown are samples."
+        note={`${TRIAL_NOTE} The people shown are samples.`}
         picture={<Request />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Add your first client
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

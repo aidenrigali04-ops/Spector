@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 /**
  * A visitor finds sign-in from any framed page: the sidebar's foot (full, collapsed and the phone drawer) and
- * a firm area's prompt. With real sign-in (the hosted database) there is no open sign-up: no "Create account"
+ * a firm area's prompt. With real sign-in (the hosted database) there is no open sign-up: no "Start free trial"
  * (its /sign-up is not found there), and the prompt says how to get access instead.
  */
 
@@ -72,7 +72,7 @@ afterEach(() => {
 });
 
 describe("a firm area's ways in", () => {
-  it("real sign-in: Sign in and how to get access, never Create account", () => {
+  it("real sign-in: Sign in and how to get access, never a trial", () => {
     const html = renderToString(
       <MemberProvider member={null} signUp={false}>
         <SignInActions />
@@ -83,7 +83,7 @@ describe("a firm area's ways in", () => {
     expect(html).toContain(ACCESS_COPY.replace("'", "&#x27;"));
   });
 
-  it("with no provider, or a provider that doesn't say, Create account is never offered", () => {
+  it("with no provider, or a provider that doesn't say, a trial is never offered", () => {
     for (const html of [
       renderToString(<SignInActions />),
       renderToString(
@@ -102,11 +102,11 @@ describe("a firm area's ways in", () => {
     expect(signUpOn({})).toBe(true);
     const prompt = renderToString(<VisitorPrompt area="Chats" env={HOSTED} />);
     expect(prompt).toContain("Sign in to use Chats.");
-    expect(prompt).not.toContain("Create account");
+    expect(prompt).not.toContain("/sign-up");
     const area = renderToString(
       (await SignedIn({ env: HOSTED, area: "Clients", children: <p>secret</p> })) as ReactElement,
     );
-    expect(area).not.toContain("Create account");
+    expect(area).not.toContain("/sign-up");
     expect(area).not.toContain("secret");
   });
 });

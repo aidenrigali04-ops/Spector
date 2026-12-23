@@ -1,3 +1,4 @@
+import { OFFER } from "../links";
 import type { Metadata } from "next";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 
@@ -108,7 +109,7 @@ export const PRODUCT_PAGES: Record<ProductSlug, ProductPageInfo> = {
     next: ["verify", "clients", "invoices"],
     title: "Practice management software for solo lawyers | Spector",
     description:
-      "Run your whole practice from one workspace: intake and conflicts, engagement letters, documents, deadlines, time and invoices, with every citation checked before you file. Free to start.",
+      "Run your whole practice from one workspace: intake and conflicts, engagement letters, documents, deadlines, time and invoices, with every citation checked before you file. Free for 7 days.",
     line: "Your whole practice in one workspace",
   },
   "small-firms": {
@@ -174,7 +175,7 @@ export function productJsonLd(slug: ProductSlug, questions: PageQuestion[]): str
         applicationCategory: "BusinessApplication",
         operatingSystem: "Web",
         audience: { "@type": "Audience", audienceType: "Lawyers and law firms" },
-        offers: { "@type": "Offer", price: "0", priceCurrency: "USD", description: "Free plan" },
+        offers: OFFER,
         isPartOf: { "@type": "WebSite", name: "Spector", url: home },
       },
       {

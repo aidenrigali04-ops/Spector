@@ -59,6 +59,26 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
             <p className="mt-2 max-w-[65ch] text-[16px] leading-[1.7] whitespace-pre-line text-ink-2">{c.bio}</p>
           </section>
         ) : null}
+        {c.experience && c.experience.length > 0 ? (
+          <section aria-labelledby="experience-title" className="mt-9 border-t border-line pt-7">
+            <h2 id="experience-title" className="text-[13px] font-medium text-muted">
+              Experience
+            </h2>
+            <ul className="mt-3 flex flex-col gap-6">
+              {c.experience.map((e, i) => (
+                <li key={i} className="grid gap-x-6 gap-y-1 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+                  <p className="text-[14.5px] leading-6 text-muted">{e.years}</p>
+                  <div>
+                    <h3 className="text-[16.5px] leading-6 font-medium text-ink">{e.title}</h3>
+                    {e.place ? <p className="text-[15px] leading-6 text-ink-2">{e.place}</p> : null}
+                    {e.detail ? <p className="mt-1.5 max-w-[60ch] text-[15.5px] leading-[1.65] text-ink-2">{e.detail}</p> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {student ? null : <p className="mt-5 text-[13px] text-muted">Past results don&rsquo;t mean another case will end the same way.</p>}
+          </section>
+        ) : null}
         {c.practiceAreas ? (
           <section aria-labelledby="areas-title" className="mt-8">
             <h2 id="areas-title" className="mb-2.5 text-[13px] font-medium text-muted">

@@ -46,7 +46,7 @@ export default function ClaimInternPage() {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
         Skip to content
       </a>
-      <SiteHeader at="profiles" />
+      <SiteHeader />
       <main id="main">
         <InternHero />
         <div className="site-body">
@@ -60,7 +60,7 @@ export default function ClaimInternPage() {
               </>
             }
             lead="The short version: it’s free, it’s yours, and nothing is public until you say so."
-            prompt={{ title: "Ready when you are", body: "It takes about two minutes", href: SITE_LINKS.internSignUp, action: "Claim your profile" }}
+            prompt={{ title: "Ready when you are", body: "It takes about two minutes", href: SITE_LINKS.internSignUp, action: "Create intern profile" }}
           />
           <ClosingCard
             titleId="claim-end-title"
@@ -69,12 +69,12 @@ export default function ClaimInternPage() {
                 Your first firm <Soft>is looking.</Soft>
               </>
             }
-            lead="Claim your free profile in about two minutes. Publish it when it’s ready."
+            lead="It takes about two minutes. Publish it when it’s ready."
             note="No card, and no fee when you’re hired."
             picture={<ProfilePage person={INTERN_PROFILE} compact />}
           >
             <Link href={SITE_LINKS.internSignUp} className={siteButton("primary", "mt-8")}>
-              Claim your profile
+              Create intern profile
             </Link>
           </ClosingCard>
         </div>

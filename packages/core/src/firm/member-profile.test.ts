@@ -32,6 +32,7 @@ describe("parseMemberProfile", () => {
         openToRequests: true,
         headline: "Employment lawyer",
         bio: "Ten years.\n\nAdvising employers.",
+        experience: [],
         practiceAreas: ["employment", "litigation"],
         consultFee: 0,
         consultMinutes: 30,

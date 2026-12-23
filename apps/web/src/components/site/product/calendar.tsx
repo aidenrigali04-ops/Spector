@@ -8,6 +8,7 @@ import { BusyWeek, CountIt, SecondLawyer } from "./calendar-parts";
 import type { PageQuestion } from "./pages";
 import { HeroScene } from "./scene";
 import { H1, HERO_LEDE, HeroActions, MoreOfSpector, ProductPage, Turn } from "./shell";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 
 const QUESTIONS: PageQuestion[] = [
   {
@@ -42,7 +43,7 @@ function Hero() {
             The legal calendar that&rsquo;s checked <Turn>twice</Turn>
           </h1>
           <p className={clsx(HERO_LEDE, "mt-6 max-w-[27rem]")}>Deadlines are counted from the day that starts the clock. Then a second lawyer confirms each one.</p>
-          <HeroActions className="mt-8" start="Start your calendar" sample="Open a sample week" sampleHref="/try/calendar" />
+          <HeroActions className="mt-8" sample="Open a sample week" sampleHref="/try/calendar" />
         </div>
       </Shell>
     </section>
@@ -120,7 +121,7 @@ export function CalendarPage() {
           </>
         }
         lead="What it counts, who hears about it, and what it leaves to you."
-        prompt={{ title: "Have a date to track?", body: "Count it now, free", href: "/sign-up", action: "Add your first deadline" }}
+        prompt={{ title: "Have a date to track?", body: "Count it now", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="calendar" />
       <ClosingCard
@@ -131,11 +132,11 @@ export function CalendarPage() {
           </>
         }
         lead="Add the next deadline on your desk, and name the lawyer who’ll check it."
-        note="Free to start, no card needed. The dates shown are samples."
+        note={`${TRIAL_NOTE} The dates shown are samples.`}
         picture={<Today />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Add your first deadline
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

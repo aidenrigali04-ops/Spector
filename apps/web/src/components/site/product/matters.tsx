@@ -8,6 +8,7 @@ import { AskIt, Drawer } from "./matters-parts";
 import type { PageQuestion } from "./pages";
 import { HeroScene } from "./scene";
 import { H1, HERO_LEDE, HeroActions, MoreOfSpector, ProductPage, Turn } from "./shell";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 
 const QUESTIONS: PageQuestion[] = [
   {
@@ -42,7 +43,7 @@ function Hero() {
             Matter management without the <Turn>digging</Turn>
           </h1>
           <p className={clsx(HERO_LEDE, "mt-6 max-w-[29rem]")}>The people, the papers, the dates and the theory of the case, all in one place. Ask it a question and it shows you the page.</p>
-          <HeroActions className="mt-8" start="Open your first matter" sample="Look through a sample" sampleHref="/try/matters" />
+          <HeroActions className="mt-8" sample="Look through a sample" sampleHref="/try/matters" />
         </div>
       </Shell>
     </section>
@@ -140,7 +141,7 @@ export function MattersPage() {
           </>
         }
         lead="What goes in, who can look, and where answers come from."
-        prompt={{ title: "Have a case in mind?", body: "Set it up in minutes, free", href: "/sign-up", action: "Open your first matter" }}
+        prompt={{ title: "Have a case in mind?", body: "Set it up in minutes", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="matters" />
       <ClosingCard
@@ -151,11 +152,11 @@ export function MattersPage() {
           </>
         }
         lead="Start with that one. Add its papers and dates, and see what needs you first."
-        note="Free to start, no card needed. The matter shown is a sample."
+        note={`${TRIAL_NOTE} The matter shown is a sample.`}
         picture={<Morning />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Open your first matter
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

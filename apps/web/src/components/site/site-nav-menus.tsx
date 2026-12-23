@@ -1,63 +1,182 @@
+import { BadgeCheck } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { ProductLogo as BrandLogo, type Product } from "@/components/brand/logos";
+import { ProductLogo as BrandLogo, SpectorMark, type Product } from "@/components/brand/logos";
 import { ProductLogo } from "./demo/marks";
 import { SITE_LINKS } from "./links";
-import { AUDIENCES, PRODUCT_PAGES, type ProductSlug } from "./product/pages";
+import { PRODUCT_PAGES } from "./product/pages";
 
 /*
- * What the site's bar holds. The site has two kinds of visitor, and each has a bar of their own:
- *  - "software": lawyers choosing Spector. Product, Who it's for, Lawyer profiles, Pricing.
- *  - "clients": people who need a lawyer (the directory, a lawyer's page, a firm's page). No software menus.
- * Each place is linked once. A page says where it is with `at`, and the bar marks it.
+ * What the site's top menus hold. Solution lists the products by their own logos with a few words each; every other
+ * menu is titles alone, so it reads at a glance (owner, 2026-12-23). Every link goes somewhere that exists today.
  */
-export type Side = "software" | "clients";
-/** Where a page is: a product or audience page, or one of the bar's plain links. */
-export type Place = ProductSlug | "profiles" | "directory";
 
 export interface MenuItem {
-  at: ProductSlug;
   href: string;
   title: string;
-  body: string;
+  body?: string;
   /** A product's logo, shown in a tile beside the words. */
   logo?: ReactNode;
 }
 
-export interface Menu {
-  id: "product" | "for";
+export interface MenuGroup {
   label: string;
   items: MenuItem[];
-  /** The panel's width and columns on wide screens. */
-  layout: string;
-  /** Under the list: the way to look around instead of reading. */
-  foot?: { text: string; href: string; action: string };
+}
+
+export interface Menu {
+  id: "solution" | "use-cases" | "directory" | "resources";
+  label: string;
+  groups: MenuGroup[];
+  /** The panel's width on wide screens. */
+  width: string;
+  feature?: "chat" | "profile";
 }
 
 const logo = (product: Product) => <BrandLogo product={product} size={22} />;
-const page = (at: ProductSlug, mark?: ReactNode): MenuItem => ({ at, href: PRODUCT_PAGES[at].path, title: PRODUCT_PAGES[at].name, body: PRODUCT_PAGES[at].line, logo: mark });
 
-export const MENUS: readonly [Menu, Menu] = [
+export const MENUS: Menu[] = [
   {
-    id: "product",
-    label: "Product",
-    layout: "w-[640px] sm:grid-cols-2",
-    // In the order a matter uses them, reading across.
-    items: [
-      page("clients", logo("clients")),
-      page("portal", <ProductLogo product="portal" size={22} />),
-      page("agreements", logo("agreements")),
-      page("matters", logo("matters")),
-      page("docs", logo("docs")),
-      page("verify", logo("verify")),
-      page("calendar", logo("calendar")),
-      page("invoices", logo("invoices")),
+    id: "solution",
+    label: "Solution",
+    width: "w-[820px]",
+    feature: "chat",
+    groups: [
+      {
+        label: "Research and drafting",
+        items: [
+          { href: PRODUCT_PAGES.verify.path, title: "Verify", body: "Check every citation", logo: logo("verify") },
+          { href: PRODUCT_PAGES.docs.path, title: "Docs", body: "Draft and review", logo: logo("docs") },
+          { href: PRODUCT_PAGES.agreements.path, title: "Agreements", body: "Send and sign", logo: logo("agreements") },
+          { href: PRODUCT_PAGES.portal.path, title: "Client portal", body: "Intake and booking", logo: <ProductLogo product="portal" size={22} /> },
+        ],
+      },
+      {
+        label: "Running the practice",
+        items: [
+          { href: PRODUCT_PAGES.clients.path, title: "Clients", body: "Intake and conflicts", logo: logo("clients") },
+          { href: PRODUCT_PAGES.matters.path, title: "Matters", body: "Each case in one place", logo: logo("matters") },
+          { href: PRODUCT_PAGES.calendar.path, title: "Calendar", body: "Deadlines, counted", logo: logo("calendar") },
+          { href: PRODUCT_PAGES.invoices.path, title: "Invoices", body: "Time into bills", logo: logo("invoices") },
+        ],
+      },
     ],
-    foot: { text: "Rather look around?", href: SITE_LINKS.demo, action: "Open the sample firm" },
   },
-  { id: "for", label: "Who it’s for", layout: "w-[340px]", items: AUDIENCES.map((s) => page(s)) },
+  {
+    id: "use-cases",
+    label: "Use cases",
+    width: "w-[420px]",
+    groups: [
+      {
+        label: "Who it’s for",
+        items: [
+          { href: PRODUCT_PAGES.solo.path, title: "Solo lawyers" },
+          { href: PRODUCT_PAGES["small-firms"].path, title: "Small firms" },
+          { href: PRODUCT_PAGES["large-firms"].path, title: "Larger firms" },
+        ],
+      },
+      {
+        label: "What you’ll do",
+        items: [
+          { href: PRODUCT_PAGES.verify.path, title: "Check a brief" },
+          { href: PRODUCT_PAGES.docs.path, title: "Review a contract" },
+          { href: PRODUCT_PAGES.clients.path, title: "Take on a client" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "directory",
+    label: "Directory",
+    width: "w-[720px]",
+    feature: "profile",
+    groups: [
+      {
+        label: "Lawyers",
+        items: [
+          { href: SITE_LINKS.directory, title: "Find a lawyer" },
+          { href: SITE_LINKS.claimSignUp, title: "Create free profile" },
+        ],
+      },
+      {
+        label: "Interns",
+        items: [
+          { href: SITE_LINKS.interns, title: "Find an intern" },
+          { href: SITE_LINKS.internSignUp, title: "Create intern profile" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "resources",
+    label: "Resources",
+    width: "w-[220px]",
+    groups: [
+      {
+        label: "Learn",
+        items: [
+          { href: SITE_LINKS.demo, title: "Sample firm" },
+          { href: SITE_LINKS.blog, title: "Blog" },
+          { href: PRODUCT_PAGES.security.path, title: "Security" },
+          { href: "/#faq", title: "Questions" },
+        ],
+      },
+    ],
+  },
 ];
 
-export const PLAIN = [
-  { at: "profiles", href: SITE_LINKS.claim, label: "Lawyer profiles" },
-  { at: null, href: "/#plans", label: "Pricing" },
-] as const;
+/** Solution's feature card: the chat itself, answering from a matter with its sources. */
+export function ChatFeature({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <Link
+      href="/#demo"
+      onClick={onNavigate}
+      className="group/feature flex h-full flex-col justify-between gap-5 rounded-xl bg-desk p-5 ring-1 ring-[rgb(14_20_34/0.05)] transition-colors hover:bg-[#eceef3]"
+    >
+      <span>
+        <span className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+          <SpectorMark size={20} /> Spector
+        </span>
+        <span className="mt-1 block text-[13px] leading-5 text-ink-2">One chat that knows your cases.</span>
+      </span>
+      <span aria-hidden="true" className="flex flex-col gap-2 rounded-lg bg-paper p-3 text-[12px] shadow-[0_1px_2px_rgb(10_20_50/0.06)] ring-1 ring-line">
+        <span className="ml-auto max-w-[85%] rounded-lg bg-surface px-2.5 py-1.5 text-ink">What&rsquo;s still open on Ellis?</span>
+        <span className="text-ink">
+          <b className="font-semibold">The reply brief is due Monday.</b> Three of its four citations need you.
+        </span>
+        <span className="flex w-fit items-center gap-1 rounded-md bg-surface px-1.5 py-0.5 text-[11px] text-ink-2">
+          <BrandLogo product="docs" size={12} /> Reply brief, draft 3
+        </span>
+      </span>
+      <span className="text-[13px] font-medium text-cta-ink group-hover/feature:underline">See it work</span>
+    </Link>
+  );
+}
+
+/** Directory's feature card: a profile in it, verified. */
+export function ProfileFeature({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <Link
+      href={SITE_LINKS.claim}
+      onClick={onNavigate}
+      className="group/feature flex h-full flex-col justify-between gap-5 rounded-xl bg-desk p-5 ring-1 ring-[rgb(14_20_34/0.05)] transition-colors hover:bg-[#eceef3]"
+    >
+      <span>
+        <span className="block text-[15px] font-semibold text-ink">Are you a lawyer?</span>
+        <span className="mt-1 block text-[13px] leading-5 text-ink-2">Be found by clients, free.</span>
+      </span>
+      <span aria-hidden="true" className="flex items-center gap-3.5 rounded-lg bg-paper p-3.5 shadow-[0_1px_2px_rgb(10_20_50/0.06)] ring-1 ring-line">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a small portrait, already sized. */}
+        <img src="/site/elena-park.webp" alt="" width={48} height={48} loading="lazy" className="size-12 shrink-0 rounded-lg object-cover" />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5 text-[14px] font-semibold text-ink">
+            <span className="truncate">Elena Park</span>
+            <BadgeCheck className="size-4 shrink-0 text-cta" />
+          </span>
+          <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">Housing lawyer, Boston</span>
+        </span>
+      </span>
+      <span className="text-[13px] font-medium text-cta-ink group-hover/feature:underline">See how it works</span>
+    </Link>
+  );
+}

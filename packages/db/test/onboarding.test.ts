@@ -105,6 +105,29 @@ describe("onboarding a new firm", () => {
     ]);
     expect((await pg.query("select 1 from public.member_profile_versions where user_id = $1", [claimer])).rows).toEqual([]);
 
+    // An account made for a page has no trial running until its owner starts it, and starting it twice changes nothing.
+    const trialOf = async (who: string) => {
+      const [m] = await firmsOf(db, who);
+      const w = await pg.query<{ only: boolean; began: string | null }>("select profile_only as only, trial_started_at::text as began from public.workspaces where id = $1", [m!.firmId]);
+      return { firmId: m!.firmId, ...w.rows[0]! };
+    };
+    const before = await trialOf(claimer);
+    expect(before).toMatchObject({ only: true, began: null });
+    const start = (who: string, ws: string) => db.asMember(who, (q) => q.query("select public.start_trial($1)", [ws]));
+    await expect(start(clerk, before.firmId)).rejects.toMatchObject({ code: "42501" });
+    await start(claimer, before.firmId);
+    const running = await trialOf(claimer);
+    expect(running.only).toBe(false);
+    expect(running.began).not.toBeNull();
+    await start(claimer, before.firmId);
+    expect(await trialOf(claimer)).toEqual(running);
+    expect((await pg.query("select 1 from public.audit_events where workspace_id = $1 and action = 'firm.trial_started'", [before.firmId])).rows).toHaveLength(1);
+    // Everyone else's starts with the workspace, and no member can move it.
+    const other = await trialOf(NEW_PERSON);
+    expect(other).toMatchObject({ only: false });
+    expect(other.began).not.toBeNull();
+    await expect(asUser(pg, NEW_PERSON, (q) => q.query("update public.workspaces set trial_started_at = now() where id = $1", [other.firmId]))).rejects.toMatchObject({ code: "42501" });
+
     // Someone who isn't a lawyer or a student has no page to publish and no admissions, whatever was sent.
     await onboardNewFirm(db, clerk, answers({ name: "Bo Clerk", title: "Paralegal", practicingLawyer: false, claiming: true, bars, ...clients }));
     expect((await pg.query("select visibility, headline, meets from public.member_profiles where user_id = $1", [clerk])).rows[0]).toEqual({ visibility: "firm", headline: null, meets: [] });
@@ -114,6 +137,22 @@ describe("onboarding a new firm", () => {
     const close = (as: string, whose: string) => asUser(pg, as, (q) => q.query("update public.profiles set claim_prompt_closed_at = now() where id = $1 returning id", [whose]));
     expect((await close(clerk, claimer)).rows).toEqual([]);
     expect((await close(claimer, claimer)).rows).toHaveLength(1);
+  });
+
+  it("starts a student's page with what they've done, and publishes it as written", async () => {
+    const student = "5e2a0000-0000-4000-8000-0000000000b5";
+    await createUser(pg, student, "noa@school.example");
+    const experience = [{ title: "Housing clinic", place: "Rutgers Law", years: "2026", detail: "Drafted answers for tenants." }, { title: "Moot court" }];
+    const { firmId } = await onboardNewFirm(db, student, answers({ name: "Noa Reed", title: null, persona: "student", practicingLawyer: false, school: "Rutgers Law", claiming: true, headline: "Second-year drawn to housing", bio: "One.\n\nTwo.", experience, skills: ["Legal research"], consultFee: 0 }));
+    const saved = await pg.query("select headline, bio, experience, skills, consult_fee from public.member_profiles where user_id = $1", [student]);
+    expect(saved.rows[0]).toEqual({ headline: "Second-year drawn to housing", bio: "One.\n\nTwo.", experience, skills: ["Legal research"], consult_fee: null });
+    await db.asMember(student, (q) => q.query("select * from public.publish_member_profile($1)", [firmId]));
+    const copy = await pg.query<{ content: Record<string, unknown> }>("select content from public.member_profile_versions where user_id = $1", [student]);
+    expect(copy.rows[0]!.content).toMatchObject({ kind: "student", school: "Rutgers Law", experience });
+    // The database holds the entry's shape whatever is sent.
+    const set = (value: unknown) => asUser(pg, student, (q) => q.query("update public.member_profiles set experience = $2::jsonb where user_id = $1", [student, JSON.stringify(value)]));
+    for (const bad of [[{ place: "No title" }], [{ title: "x", link: "https://x.example" }], [{ title: "x".repeat(101) }], Array(7).fill({ title: "x" }), { title: "x" }, ["x"]])
+      await expect(set(bad)).rejects.toMatchObject({ code: "23514" });
   });
 
   it("refuses an account that doesn't exist", async () => {

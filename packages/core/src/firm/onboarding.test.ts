@@ -41,11 +41,32 @@ describe("parseOnboarding", () => {
         bars: [],
         internTerm: null,
         headline: null,
+        bio: null,
+        experience: [],
+        skills: [],
         consultFee: null,
         consultMinutes: null,
         meets: [],
       },
     });
+  });
+
+  it("takes a page's words and experience from a lawyer or a student, and reports what's wrong with them", () => {
+    const page = { bio: " One.\n\nTwo. ", experience: [{ title: " Housing  clinic ", place: "Rutgers", years: "", link: "x" }, { title: "", place: "" }], skills: "Research, research, Moot court" };
+    const student = parseOnboarding({ ...valid, role: "student", school: "Eastmoor", setup: "solo", ...page });
+    expect(student.ok && student.value).toMatchObject({ bio: "One.\n\nTwo.", experience: [{ title: "Housing clinic", place: "Rutgers" }], skills: ["Research", "Moot court"] });
+    const lawyer = parseOnboarding({ ...valid, ...page });
+    expect(lawyer.ok && lawyer.value).toMatchObject({ bio: "One.\n\nTwo.", experience: [{ title: "Housing clinic", place: "Rutgers" }], skills: [] });
+    const staff = parseOnboarding({ ...valid, role: "paralegal", ...page });
+    expect(staff.ok && staff.value).toMatchObject({ bio: null, experience: [], skills: [] });
+    const errors = (over: object) => {
+      const r = parseOnboarding({ ...valid, ...over });
+      return r.ok ? {} : r.errors;
+    };
+    expect(errors({ experience: [{ place: "Rutgers" }] })).toEqual({ experience: "Give each one a title" });
+    expect(errors({ experience: [{ title: "x".repeat(101) }] })).toEqual({ experience: "Keep each title to 100 characters" });
+    expect(errors({ experience: Array(7).fill({ title: "x" }) })).toEqual({ experience: "List up to 6" });
+    expect(errors({ bio: "x".repeat(2001) })).toHaveProperty("bio");
   });
 
   it("takes what clients ask first from a lawyer, and nobody else", () => {
@@ -56,7 +77,7 @@ describe("parseOnboarding", () => {
     const staff = parseOnboarding({ ...valid, role: "paralegal", ...page });
     expect(staff.ok && staff.value).toMatchObject({ headline: null, consultFee: null, consultMinutes: null, meets: [] });
     const student = parseOnboarding({ ...valid, role: "student", school: "Eastmoor", setup: "solo", ...page });
-    expect(student.ok && student.value).toMatchObject({ headline: null, internTerm: "summer-2027" });
+    expect(student.ok && student.value).toMatchObject({ headline: "I help people.", consultFee: null, meets: [], internTerm: "summer-2027" });
     // A length with no price says nothing, and a price that isn't whole dollars is refused.
     const lengthOnly = parseOnboarding({ ...valid, consultMinutes: "30" });
     expect(lengthOnly.ok && lengthOnly.value.consultMinutes).toBeNull();

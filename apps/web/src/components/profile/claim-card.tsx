@@ -23,13 +23,13 @@ export function ClaimCard({ kind }: { kind: ClaimKind }) {
       // The button goes with the card: the composer takes the keyboard before it does.
       focusComposer();
       setClosed(true);
-      notify("Closed. You can claim your page any time in Settings → Your profile.");
+      notify("Closed. You can create your page any time in Settings → Your profile.");
     });
   return (
     <section aria-labelledby="claim-card-title" className="mt-4 flex items-start gap-3 rounded-lg border border-line bg-paper px-4 py-3.5 text-left">
       <div className="min-w-0 flex-1">
         <h2 id="claim-card-title" className="text-sm font-semibold text-ink">
-          Claim your free profile
+          Create your free profile
         </h2>
         <p className="mt-0.5 text-sm text-muted">
           {kind === "student"

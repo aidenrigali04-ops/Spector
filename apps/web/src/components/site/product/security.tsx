@@ -8,6 +8,7 @@ import type { PageQuestion } from "./pages";
 import { HeroScene } from "./scene";
 import { Ledger, TheWall } from "./security-parts";
 import { H1, HERO_LEDE, HeroActions, MoreOfSpector, ProductPage, Turn } from "./shell";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 
 const QUESTIONS: PageQuestion[] = [
   {
@@ -42,7 +43,7 @@ function Hero() {
             Law firm security you can lean <Turn>on</Turn>
           </h1>
           <p className={clsx(HERO_LEDE, "mt-6 max-w-[28rem]")}>Ethical walls that hold everywhere. Approval before anything leaves. A record of who did what, the AI included.</p>
-          <HeroActions className="mt-8" start="Start free" sample="Read what’s not ready" sampleHref="#not-yet" />
+          <HeroActions className="mt-8" sample="Read what’s not ready" sampleHref="#not-yet" />
         </div>
       </Shell>
     </section>
@@ -153,7 +154,7 @@ export function SecurityPage() {
           </>
         }
         lead="Where text goes, who can see it, and how to leave."
-        prompt={{ title: "Want to see it hold?", body: "Wall someone off, free", href: "/sign-up", action: "Start free" }}
+        prompt={{ title: "Want to see it hold?", body: "Wall someone off", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="security" />
       <ClosingCard
@@ -164,11 +165,11 @@ export function SecurityPage() {
           </>
         }
         lead="If that takes more than a minute to answer, set one up here and check again."
-        note="Free to start, no card needed. The firm shown is a sample."
+        note={`${TRIAL_NOTE} The firm shown is a sample.`}
         picture={<WhoCan />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Start free
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

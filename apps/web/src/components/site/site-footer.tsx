@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Shell } from "./heading";
-import { SITE_LINKS } from "./links";
+import { SITE_LINKS, START_TRIAL } from "./links";
 import { AUDIENCES, PRODUCT_PAGES, PRODUCTS, type ProductSlug } from "./product/pages";
 
 const page = (s: ProductSlug) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name });
 
-/** The bar's places, then the few the bar leaves out. Each link once. */
+/** Every public page, each once. */
 const COLUMNS = [
   { title: "Product", links: PRODUCTS.map(page) },
   { title: "Who it’s for", links: [...AUDIENCES.map(page), { href: "/#plans", label: "Pricing" }, { href: SITE_LINKS.demo, label: "Sample firm" }] },
@@ -14,8 +14,8 @@ const COLUMNS = [
     links: [
       { href: SITE_LINKS.directory, label: "Find a lawyer" },
       { href: SITE_LINKS.claim, label: "Lawyer profiles" },
-      { href: SITE_LINKS.claimIntern, label: "Law student profiles" },
       { href: SITE_LINKS.interns, label: "Find an intern" },
+      { href: SITE_LINKS.claimIntern, label: "Intern profiles" },
     ],
   },
   {
@@ -23,7 +23,7 @@ const COLUMNS = [
     links: [
       { href: SITE_LINKS.blog, label: "Blog" },
       { href: "/#faq", label: "Questions" },
-      { href: SITE_LINKS.startFree, label: "Start free" },
+      { href: SITE_LINKS.startFree, label: START_TRIAL },
       { href: SITE_LINKS.signIn, label: "Sign in" },
     ],
   },

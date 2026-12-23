@@ -19,6 +19,7 @@ import {
 import { finishSignUp, resendSignUpCode, startSignUp, type SignUpState } from "../sign-in/real-actions";
 import type { SignUpIntent } from "@/lib/sign-up";
 import { PASSWORD_RULE_COPY } from "../sign-in/sign-in-copy";
+import { signUpSubmit } from "./sign-up-copy";
 
 function step(prev: SignUpState, form: FormData): Promise<SignUpState> | SignUpState {
   const intent = form.get("intent");
@@ -63,7 +64,7 @@ export function SignUpForm({ intent }: { intent: SignUpIntent }) {
         <FormError message={state.error} />
         {state.error ? null : <FormNotice message={state.notice} />}
         <Button variant="primary" type="submit" size="lg" disabled={pending} onClick={press("main")}>
-          {working("main") ? "Creating your account…" : "Create account"}
+          {working("main") ? "Creating your account…" : signUpSubmit(intent)}
         </Button>
         <CodeStepButtons wait={wait} pending={pending} onPress={press} back="Use another email" />
         <p className="text-xs text-muted">{SPAM_HINT}</p>

@@ -1,5 +1,8 @@
-/** Where the public site's calls to action go. The flows: landing → sign up → onboarding → dashboard, and
- * claim profile → sign up → onboarding (claim mode) → dashboard (owner, 2026-12-21). */
+/*
+ * Where the public site's buttons go (owner, 2026-12-23). "Start free trial": sign up, onboarding, the workspace.
+ * "Create free profile": sign up, the profile's questions, its public link, then the workspace's trial. A button that
+ * says Create goes straight to sign-up; `claim` and `claimIntern` are the pages that say what a profile is.
+ */
 export const SITE_LINKS = {
   startFree: "/sign-up",
   /** The sample firm, open to anyone (S8). */
@@ -14,6 +17,20 @@ export const SITE_LINKS = {
   blog: "/blog",
   terms: "/terms",
   privacy: "/privacy",
+} as const;
+
+/** The workspace's price and trial (owner, 2026-12-23). Lawyer and intern profiles stay free. */
+export const TRIAL_DAYS = 7;
+export const PRICE = 195;
+export const START_TRIAL = "Start free trial";
+export const TRIAL_NOTE = `${TRIAL_DAYS} days free, then $${PRICE} a month. No card needed to start.`;
+
+/** The same offer, as search engines read it. */
+export const OFFER = {
+  "@type": "Offer",
+  price: String(PRICE),
+  priceCurrency: "USD",
+  description: `A month, after a ${TRIAL_DAYS}-day free trial`,
 } as const;
 
 /** A question typed on the landing page waits here (this tab only) until the composer can use it after onboarding. */

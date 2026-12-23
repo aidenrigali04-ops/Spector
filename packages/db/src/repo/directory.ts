@@ -19,6 +19,7 @@ export interface PublishedContent {
   photo?: string;
   headline?: string;
   bio?: string;
+  experience?: { title: string; place?: string; years?: string; detail?: string }[];
   practiceAreas?: string[];
   /** Whole dollars; 0 is free. */
   consultFee?: number;

@@ -1,6 +1,6 @@
-import { isTerm, parseBarAdmission, SCHOOL_MAX, SCHOOL_YEARS, type BarAdmissionInput, type SchoolYear } from "./directory";
+import { isTerm, parseBarAdmission, SCHOOL_MAX, SCHOOL_YEARS, SKILL_MAX, SKILLS_MAX, type BarAdmissionInput, type SchoolYear } from "./directory";
 import { CONSULT_FEE_MAX, CONSULT_LENGTHS, MEETS, type MeetId } from "./legal-needs";
-import { HEADLINE_MAX } from "./member-profile";
+import { BIO_MAX, HEADLINE_MAX, parseExperience, splitLanguages, type Experience } from "./member-profile";
 import { FIRM_NAME_MAX, FIRM_SIZES, isTimeZone, PRACTICE_AREAS, US_STATES, type PracticeAreaId } from "./profile";
 
 /*
@@ -63,8 +63,13 @@ export interface Onboarding {
   timezone: string | null;
   /** A lawyer's bar admissions, when they came to claim a page (S5): checked by Spector's staff before it is listed. */
   bars: BarAdmissionInput[];
-  /** What clients ask first, for a lawyer's page: one line on what they do, the first consultation, how they meet. */
+  /** What a lawyer's or a student's page says: one line, a few more, and what they've done. */
   headline: string | null;
+  bio: string | null;
+  experience: Experience[];
+  /** A student's, from a typed list. */
+  skills: string[];
+  /** What clients ask first, for a lawyer's page: the first consultation, how they meet. */
   consultFee: number | null;
   consultMinutes: number | null;
   meets: MeetId[];
@@ -103,7 +108,7 @@ function barRows(raw: unknown): BarRow[] {
   });
 }
 
-export type OnboardingField = "name" | "role" | "school" | "setup" | "firmName" | "size" | "states" | "practiceAreas" | "bars" | "headline" | "consultFee" | "answerLength" | "citationStyle";
+export type OnboardingField = "name" | "role" | "school" | "setup" | "firmName" | "size" | "states" | "practiceAreas" | "bars" | "headline" | "bio" | "experience" | "skills" | "consultFee" | "answerLength" | "citationStyle";
 
 const STATE_CODES: readonly string[] = US_STATES.map((s) => s.code);
 const PRACTICE_IDS: readonly string[] = PRACTICE_AREAS.map((p) => p.id);
@@ -202,10 +207,18 @@ export function parseOnboarding(
   const bar = parseBarRows(role?.id === "attorney" ? barRows(r.bars) : [], now);
   if (!bar.ok) errors.bars = "Check your bar admissions";
 
-  // Only a lawyer's page has clients to tell. All of it is optional.
+  // Only a lawyer or a student has a page, and only a lawyer's has clients to tell. All of it is optional.
   const lawyer = role?.id === "attorney";
-  const headline = lawyer ? text(r.headline) : "";
+  const headline = lawyer || student ? text(r.headline) : "";
   if ([...headline].length > HEADLINE_MAX) errors.headline = `Keep the headline to ${HEADLINE_MAX} characters`;
+  // The bio keeps its line breaks.
+  const bio = (lawyer || student) && typeof r.bio === "string" ? r.bio.trim() : "";
+  if ([...bio].length > BIO_MAX) errors.bio = `Keep it to ${BIO_MAX.toLocaleString("en-US")} characters`;
+  const experience = parseExperience(lawyer || student ? r.experience : []);
+  if (!experience.ok) errors.experience = experience.error;
+  const skills = student && typeof r.skills === "string" ? splitLanguages(r.skills) : [];
+  if (skills.length > SKILLS_MAX) errors.skills = `List up to ${SKILLS_MAX} skills`;
+  else if (skills.some((s) => [...s].length > SKILL_MAX)) errors.skills = `Keep each skill to ${SKILL_MAX} characters`;
   const fee = lawyer ? text(r.consultFee) : "";
   const consultFee = fee === "" ? null : Number(fee);
   if (consultFee !== null && !(Number.isInteger(consultFee) && consultFee >= 0 && consultFee <= CONSULT_FEE_MAX)) errors.consultFee = `Enter whole dollars, up to $${CONSULT_FEE_MAX.toLocaleString("en-US")}`;
@@ -243,6 +256,9 @@ export function parseOnboarding(
       timezone,
       bars: bar.bars,
       headline: headline || null,
+      bio: bio || null,
+      experience: experience.ok ? experience.value : [],
+      skills,
       consultFee,
       consultMinutes,
       meets,

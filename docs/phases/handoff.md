@@ -147,7 +147,11 @@ New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed
   - a landing page at `/`; the workspace's home moves to `/dashboard`, where a signed-in person opening `/` is sent (link to it with `HOME_PATH`, never `/`)
   - a public directory of lawyers, with profiles and firm pages
   - self-serve sign-up and an onboarding that sets up Spector for each person
-- **The two ways in:** Landing page → Sign up → Onboarding → Dashboard, and Claim profile → Sign up → Onboarding (claim mode) → Dashboard.
+- **The ways in (owner, Dec 23):**
+  - Start free trial → sign up → 3 questions → the workspace, with 7 days free
+  - Create free profile → sign up → 5 questions → a public page and its link → the trial
+  - Create intern profile → sign up → 3 questions → a public page and its link
+- **The price is $195 a month after the trial.** Only the start of a trial is recorded so far (`workspaces.trial_started_at`). Nothing charges or closes a workspace. **Whoever builds billing (M5):** start from that column and from `PRICE` and `TRIAL_DAYS` in `components/site/links.ts`, and tell the S owner, because the site waits for it before it goes live.
 - **Status:**
   - ⬜ S1: landing page
   - ⬜ S2: sign-up and onboarding
@@ -161,7 +165,7 @@ New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed
   - 🌿 S10: Terms and Privacy, as drafts (`site/legal-pages`). The Privacy policy states what the code does, so if your slice collects, keeps, sends out or stores something new, change `components/site/legal/documents.ts` in the same PR
   - 🌿 S11: firm pages at `/firms/[slug]`, edited at `/settings/firm/page` (`site/firm-pages`). Adds the `firm_pages` table; which lawyers show comes from the directory's own `LISTED` rule in `repo/directory.ts`, so change it there and both follow
   - 🌿 S12: the blog at `/blog`, with one post to set the design (`site/blog`). Posts are data plus a component in `components/site/blog/`; no database or CMS
-  - 🌿 S13: the site's navigation (`site/navigation`). Two bars, one for lawyers and one for people who need a lawyer; what each holds is in `components/site/site-nav-menus.tsx`
+  - 🌿 S13: the site's menu, sign-up steps, "your page is live" screen and trial record (`site/flows`). What the menus hold is in `components/site/site-nav-menus.tsx`. An account made only for a public page has `workspaces.profile_only` set until its owner starts the trial, so don't assume every workspace has one running
 - **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, or new-account onboarding.
 - **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The full list is in its plan.
 - **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.

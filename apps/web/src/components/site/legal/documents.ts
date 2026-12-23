@@ -132,8 +132,8 @@ export const TERMS: LegalDocument = {
       title: "Price",
       short: "No charge without your say-so.",
       body: [
-        "Spector has a free plan, and you don’t need a card to use it. We may set limits on it, such as the number of questions in a day.",
-        "If we offer a paid plan, we’ll show you its price and terms first. You’ll be charged only if you choose it.",
+        "The Spector workspace starts with a 7-day free trial, and you don’t need a card to begin. After that it costs $195 a month. Public profiles for lawyers and law students are free. We may set limits, such as the number of questions in a day.",
+        "We’ll show you the price and terms before you pay. You’ll be charged only if you choose to subscribe.",
       ],
     },
     {

@@ -13,6 +13,7 @@ import { Cover } from "./cover";
 import { postDate, postJsonLd, type Post } from "./posts";
 import "../site.css";
 import "./blog.css";
+import { START_TRIAL, TRIAL_NOTE } from "../links";
 
 const WORDS: Record<string, ComponentType> = { "check-ai-citations-before-filing": CheckAiCitations };
 
@@ -67,11 +68,11 @@ export function PostPage({ post }: { post: Post }) {
               </>
             }
             lead="Bring a draft. Spector looks up each case, compares each quotation, and shows you what needs another look."
-            note="Free to start, no card needed. The brief shown is a sample."
+            note={`${TRIAL_NOTE} The brief shown is a sample.`}
             picture={<CheckedBrief />}
           >
             <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-              Check a brief free
+              {START_TRIAL}
             </Link>
           </ClosingCard>
         </div>

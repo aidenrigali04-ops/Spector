@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { workflows, type Mode } from "./demo/matter";
 import { Workspace } from "./demo/Workspace";
-import { SITE_LINKS } from "./links";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "./links";
 import { HeroSky } from "./sky";
 import "./site.css";
 
@@ -48,7 +48,7 @@ export function Hero() {
             href={SITE_LINKS.startFree}
             className="inline-flex h-12 items-center gap-2 rounded-md bg-white px-6 text-[15px] font-medium text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12),0_8px_24px_-8px_rgb(10_30_90/0.45)] transition-colors hover:bg-white/90"
           >
-            Start free <ArrowUpRight className="size-4" />
+            {START_TRIAL} <ArrowUpRight className="size-4" />
           </Link>
           <Link
             href={SITE_LINKS.demo}
@@ -57,7 +57,8 @@ export function Hero() {
             Try the sample firm
           </Link>
         </div>
-        <p className="mt-5 text-[14px] text-white/85">
+        <p className="mt-5 text-[14px] text-white/85">{TRIAL_NOTE}</p>
+        <p className="mt-1.5 text-[14px] text-white/85">
           Need a lawyer instead?{" "}
           <Link href={SITE_LINKS.directory} className="font-medium text-white underline decoration-white/50 underline-offset-4 hover:decoration-white">
             Search the directory

@@ -4,7 +4,7 @@ import { siteButton } from "../buttons";
 import { ClosingCard } from "../closing";
 import { Face } from "../frame";
 import { H2, LEDE, SECTION_Y, Shell, Soft } from "../heading";
-import { SITE_LINKS } from "../links";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 import { FaqSection } from "../sections";
 import type { PageQuestion } from "./pages";
 import { HeroScene } from "./scene";
@@ -26,7 +26,7 @@ const QUESTIONS: PageQuestion[] = [
   },
   {
     q: "What does it cost for a team?",
-    a: "You can start free. For a firm, talk to us and we’ll set up a plan together. We haven’t published team prices yet.",
+    a: "Start with a 7-day free trial, then $195 a month. For a whole firm, talk to us and we’ll set up a plan together.",
   },
   {
     q: "Do we have to replace our accounting software?",
@@ -44,7 +44,7 @@ function Hero() {
             Law firm software that seats <Turn>everyone</Turn>
           </h1>
           <p className={clsx(HERO_LEDE, "mx-auto mt-6 max-w-[37rem]")}>One place for a small firm&rsquo;s clients, matters, documents and billing, where each person sees what their role needs.</p>
-          <HeroActions center className="mt-8" start="Bring your firm" sample="Look around a sample firm" sampleHref={SITE_LINKS.demo} />
+          <HeroActions center className="mt-8" sample="Look around a sample firm" sampleHref={SITE_LINKS.demo} />
         </div>
       </Shell>
     </section>
@@ -169,7 +169,7 @@ export function SmallFirmsPage() {
           </>
         }
         lead="Adding people, trying it small, and what it won’t replace."
-        prompt={{ title: "Two of you on a case?", body: "Try it on that one, free", href: "/sign-up", action: "Bring your firm" }}
+        prompt={{ title: "Two of you on a case?", body: "Try it on that one", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="small-firms" />
       <ClosingCard
@@ -180,11 +180,11 @@ export function SmallFirmsPage() {
           </>
         }
         lead="Start with one matter and the people on it. Add the rest of the firm when it’s earned it."
-        note="Free to start, no card needed. The firm shown is a sample."
+        note={`${TRIAL_NOTE} The firm shown is a sample.`}
         picture={<Everyone />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Bring your firm
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

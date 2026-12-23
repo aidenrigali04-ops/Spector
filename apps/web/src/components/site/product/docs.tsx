@@ -8,6 +8,7 @@ import { DocsHero } from "./docs-hero";
 import { Numbering, Versions } from "./docs-parts";
 import type { PageQuestion } from "./pages";
 import { MoreOfSpector, ProductPage } from "./shell";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 
 const QUESTIONS: PageQuestion[] = [
   {
@@ -162,7 +163,7 @@ export function DocsPage() {
           </>
         }
         lead="Word files, court formatting, and who sees what."
-        prompt={{ title: "Have a draft in Word?", body: "Open it here and keep going", href: "/sign-up", action: "Start a document" }}
+        prompt={{ title: "Have a draft in Word?", body: "Open it here and keep going", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="docs" />
       <ClosingCard
@@ -173,11 +174,11 @@ export function DocsPage() {
           </>
         }
         lead="Open the draft you’re working on, or start on a blank page."
-        note="Free to start, no card needed."
+        note={TRIAL_NOTE}
         picture={<BlankPage />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Start a document
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

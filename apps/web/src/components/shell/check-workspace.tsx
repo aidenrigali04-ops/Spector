@@ -239,7 +239,7 @@ export function CheckWorkspace({
   const checksOff = (
     <p className="text-xs text-muted">
       {CHECKS_OFF_COPY}{" "}
-      <Link href="/coverage" className="text-cta-ink underline-offset-4 hover:underline">
+      <Link href="/coverage" className="text-cta-ink underline underline-offset-4 hover:text-ink">
         See what Spector checks
       </Link>
       .

@@ -170,9 +170,9 @@ export function InternOutcomes() {
 
 const STEPS = [
   ["Sign up with your email", "Free, with a code sent to your inbox. No card."],
-  ["Add your studies", "Your school, your year, and the work you’re proud of."],
+  ["Add your studies", "Your school and your year."],
   ["Say what you’re looking for", "Practice areas, city, and when you can start."],
-  ["Choose who sees it", "Only you, anyone with the link, or firms searching Spector."],
+  ["Add your experience", "Jobs, clinics and moot court. Then press Publish and share your link."],
 ] as const;
 
 export function HowToClaimIntern() {
@@ -184,7 +184,7 @@ export function HowToClaimIntern() {
         <>
           Already admitted to the bar?{" "}
           <Link href={SITE_LINKS.claim} className={STEP_LINK}>
-            Claim a lawyer profile
+            See lawyer profiles
           </Link>
         </>
       }

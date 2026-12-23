@@ -12,6 +12,7 @@ import { SiteTheme } from "@/components/site/site-theme";
 import { VerifySection } from "@/components/site/verify-section";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import "@/components/site/site.css";
+import { OFFER } from "@/components/site/links";
 
 const TITLE = "Spector: the AI workspace for lawyers";
 const DESCRIPTION =
@@ -40,7 +41,7 @@ const jsonLd = {
   applicationCategory: "BusinessApplication",
   operatingSystem: "Web",
   description: DESCRIPTION,
-  offers: { "@type": "Offer", price: "0", priceCurrency: "USD", description: "Free plan" },
+  offers: OFFER,
 };
 
 export default function LandingPage() {

@@ -7,7 +7,7 @@ import { useState, type ReactNode } from "react";
 import { siteButton } from "./buttons";
 import { Bar, Bezel, Tag } from "./frame";
 import { SampleNote, SECTION_Y, SectionHead, Shell, Soft } from "./heading";
-import { SITE_LINKS } from "./links";
+import { SITE_LINKS, START_TRIAL } from "./links";
 
 /*
  * Verify, shown working. A brief with all four citations already checked: pick one in the brief or in
@@ -182,7 +182,7 @@ export function VerifySection() {
         >
           <p>Spector looks up each case you cite and compares every quotation and pin cite with the opinion. Pick a citation below and fix it.</p>
           <Link href={SITE_LINKS.startFree} className={siteButton("primary", "mt-5")}>
-            Check a brief free
+            {START_TRIAL}
           </Link>
           <Link href="/product/verify" className="ml-5 text-[15px] font-medium text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-cta">
             See all six checks

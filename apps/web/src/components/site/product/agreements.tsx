@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { CircleCheck, Lock } from "lucide-react";
+import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { siteButton } from "../buttons";
 import { ClosingCard } from "../closing";
@@ -9,6 +9,7 @@ import { SignIt } from "./agreements-sign";
 import type { PageQuestion } from "./pages";
 import { HeroScene } from "./scene";
 import { H1, HERO_LEDE, HeroActions, MoreOfSpector, ProductPage, Turn } from "./shell";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 
 const QUESTIONS: PageQuestion[] = [
   {
@@ -33,31 +34,30 @@ const QUESTIONS: PageQuestion[] = [
   },
 ];
 
-function Phone() {
+/** The letter as the client signs it: the page alone, with nothing drawn around it. */
+function Letter() {
   return (
-    <div role="img" aria-label="An engagement letter being signed on a phone" className="mx-auto w-[312px] rounded-[46px] bg-[#0c1526] p-[9px] shadow-[0_50px_90px_-30px_rgb(4_24_100/0.75),0_0_0_1px_rgb(255_255_255/0.18)] sm:w-[336px]">
-      <div className="overflow-hidden rounded-[38px] bg-white text-[#0f2036]">
-        <div className="flex h-12 items-center justify-center gap-1.5 bg-[#f3f6fb] pt-1 text-[12px] text-[#46566c]">
-          <Lock className="size-3" /> Hale &amp; Ortiz
-        </div>
-        <div className="px-6 pt-6 pb-5">
-          <p className="font-serif text-[20px] font-semibold tracking-[-0.02em]">Engagement letter</p>
-          <p className="mt-4 font-serif text-[14px] leading-[1.7]">Dear Jordan Ellis,</p>
-          <p className="mt-2.5 font-serif text-[14px] leading-[1.7]">
-            Thank you for asking us to help. Hale &amp; Ortiz will represent you in the dispute with Harbor Point Properties over the lease at 14 Quay Street.
-          </p>
-          <p className="mt-2.5 font-serif text-[14px] leading-[1.7]">The advance fee is $4,500. It&rsquo;s held in trust until it&rsquo;s earned.</p>
-          <div className="mt-6 flex h-[60px] items-end border-b border-[#0f2036]/40">
-            <span className="font-signature-formal text-[34px] leading-[1.2] text-[#14284a]">Dana Hale</span>
-          </div>
-          <p className="mt-1.5 text-[11.5px] text-[#5f6c80]">Dana Hale, for the firm</p>
-          <div className="mt-4 flex h-[64px] items-end border-b-2 border-[#2457f5] bg-[#eef3ff] px-1">
-            <span className="ink-on font-signature text-[38px] leading-[1.2] text-[#14284a] [animation-delay:0.5s]">Jordan Ellis</span>
-          </div>
-          <p className="mt-1.5 text-[11.5px] text-[#5f6c80]">Jordan Ellis, client</p>
-          <span className="mt-5 grid h-12 place-items-center rounded-md bg-[#2457f5] text-[15px] font-medium text-white">Finish signing</span>
-        </div>
+    <div
+      role="img"
+      aria-label="An engagement letter from Hale and Ortiz, signed by Dana Hale for the firm and by the client, Jordan Ellis"
+      className="mx-auto w-full max-w-[400px] rounded-[20px] bg-white px-7 pt-8 pb-7 text-[#0f2036] shadow-[0_28px_56px_-22px_rgb(4_24_100/0.6)] sm:px-9 sm:pt-9 sm:pb-8"
+    >
+      <p className="text-[13px] text-[#5f6c80]">Hale &amp; Ortiz</p>
+      <p className="mt-1 font-serif text-[25px] leading-[1.2] font-semibold tracking-[-0.025em]">Engagement letter</p>
+      <p className="mt-5 font-serif text-[15px] leading-[1.7]">Dear Jordan Ellis,</p>
+      <p className="mt-2.5 font-serif text-[15px] leading-[1.7]">
+        Thank you for asking us to help. Hale &amp; Ortiz will represent you in the dispute with Harbor Point Properties over the lease at 14 Quay Street.
+      </p>
+      <p className="mt-2.5 font-serif text-[15px] leading-[1.7]">The advance fee is $4,500. It&rsquo;s held in trust until it&rsquo;s earned.</p>
+      <div className="mt-6 flex h-[58px] items-end border-b border-[#0f2036]/40 px-1">
+        <span className="font-signature-formal text-[36px] leading-[1.2] text-[#14284a]">Dana Hale</span>
       </div>
+      <p className="mt-1.5 text-[12px] text-[#5f6c80]">Dana Hale, for the firm</p>
+      <div className="mt-4 flex h-[64px] items-end border-b-2 border-[#2457f5] bg-[#eef3ff] px-2">
+        <span className="ink-on font-signature text-[40px] leading-[1.2] text-[#14284a] [animation-delay:0.5s]">Jordan Ellis</span>
+      </div>
+      <p className="mt-1.5 text-[12px] text-[#5f6c80]">Jordan Ellis, client</p>
+      <span className="mt-6 grid h-12 place-items-center rounded-md bg-[#2457f5] text-[15px] font-medium text-white">Finish signing</span>
     </div>
   );
 }
@@ -74,9 +74,9 @@ function Hero() {
           <p className={clsx(HERO_LEDE, "mt-6 max-w-[33rem]")}>
             E-signatures built for law firms. Your client reads the letter and signs it on their phone, and you keep proof of who signed, when, and exactly what.
           </p>
-          <HeroActions className="mt-8" start="Send your first letter" sample="Open sample agreements" sampleHref="/try/agreements" />
+          <HeroActions className="mt-8" sample="Open sample agreements" sampleHref="/try/agreements" />
         </div>
-        <Phone />
+        <Letter />
       </Shell>
       <Shell>
         <SampleNote>A sample letter. The firm and the client are fictional.</SampleNote>
@@ -182,7 +182,7 @@ export function AgreementsPage() {
           </>
         }
         lead="How it holds up, who can send, and what your client sees."
-        prompt={{ title: "Have a client waiting?", body: "Start from a template, free", href: "/sign-up", action: "Send your first letter" }}
+        prompt={{ title: "Have a client waiting?", body: "Start from a template", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="agreements" />
       <ClosingCard
@@ -193,11 +193,11 @@ export function AgreementsPage() {
           </>
         }
         lead="Start from Spector’s engagement letter or write your own. Your client needs only the link."
-        note="Free to start, no card needed. The letter shown is a sample."
+        note={`${TRIAL_NOTE} The letter shown is a sample.`}
         picture={<SignedCopy />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Send your first letter
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

@@ -9,6 +9,7 @@ import type { PageQuestion } from "./pages";
 import { YourName } from "./portal-parts";
 import { HeroScene } from "./scene";
 import { H1, HERO_LEDE, HeroActions, MoreOfSpector, ProductPage, Turn } from "./shell";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 
 const QUESTIONS: PageQuestion[] = [
   {
@@ -43,7 +44,7 @@ function Hero() {
             A client portal they&rsquo;ll actually <Turn>use</Turn>
           </h1>
           <p className={clsx(HERO_LEDE, "mx-auto mt-6 max-w-[36rem]")}>Clients ask for help, book a call and sign their letter in your firm&rsquo;s name. No account, no password, no app.</p>
-          <HeroActions center className="mt-8" start="Set up your page" sample="See what clients sign" sampleHref="/product/agreements" />
+          <HeroActions center className="mt-8" sample="See what clients sign" sampleHref="/product/agreements" />
         </div>
       </Shell>
     </section>
@@ -144,7 +145,7 @@ export function PortalPage() {
           </>
         }
         lead="What clients can do today, and what’s still to come."
-        prompt={{ title: "Have a website?", body: "Add your form to it, free", href: "/sign-up", action: "Set up your page" }}
+        prompt={{ title: "Have a website?", body: "Add your form to it", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="portal" />
       <ClosingCard
@@ -155,11 +156,11 @@ export function PortalPage() {
           </>
         }
         lead="Give them a way to reach you before Monday, and wake up to a lead you can act on."
-        note="Free to start, no card needed. The person shown is fictional."
+        note={`${TRIAL_NOTE} The person shown is fictional.`}
         picture={<Lead />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Set up your page
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

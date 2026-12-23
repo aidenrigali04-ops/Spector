@@ -17,42 +17,55 @@ test("a visitor at / gets the landing page, closed to search engines", async ({ 
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /^https?:\/\/[^/]+\/?$/);
   const header = page.getByRole("banner");
-  await expect(header.getByRole("link", { name: "Start free" })).toHaveAttribute("href", "/sign-up");
-  await expect(header.getByRole("link", { name: "Lawyer profiles" })).toHaveAttribute("href", "/claim");
-  await expect(header.getByRole("link", { name: "Find a lawyer" })).toHaveAttribute("href", "/lawyers");
+  await expect(header.getByRole("link", { name: "Start free trial" })).toHaveAttribute("href", "/sign-up");
+  await expect(header.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/#plans");
   // The menus open below the bar, and Escape closes them again.
-  await header.getByRole("button", { name: "Who it’s for" }).click();
-  const solo = header.getByRole("link", { name: /^Solo lawyers/ });
+  const useCases = header.getByRole("button", { name: "Use cases" });
+  await expectHydrated(useCases);
+  await useCases.click();
+  const solo = header.getByRole("link", { name: "Solo lawyers" });
   await expect(solo).toHaveAttribute("href", "/for/solo-lawyers");
   await page.keyboard.press("Escape");
   await expect(solo).toBeHidden();
-  await expect(header.getByRole("button", { name: "Who it’s for" })).toBeFocused();
+  await expect(useCases).toBeFocused();
   // The demo plays in the hero.
   await expect(page.getByRole("region", { name: "Interactive Spector demo" })).toBeVisible();
   await expectAccessible(page);
-  // Product lists the products by their logos, and stays accessible while open.
-  await header.getByRole("button", { name: "Product" }).click();
+  // Solution lists the products by their logos, and stays accessible while open.
+  await header.getByRole("button", { name: "Solution" }).click();
   await expect(header.getByRole("link", { name: /^Verify/ })).toHaveAttribute("href", "/product/verify");
   await expectAccessible(page);
   await context.close();
 });
 
-test("the bar says where you are, and people looking for a lawyer get their own", async ({ page }) => {
-  await page.goto("/product/verify");
-  const header = page.getByRole("banner");
-  await header.getByRole("button", { name: "Product" }).click();
-  await expect(header.getByRole("link", { name: /^Verify/ })).toHaveAttribute("aria-current", "page");
-  // Each place in the bar is linked once.
-  const links = await header.getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href")));
-  expect(new Set(links).size).toBe(links.length);
-
+test("Directory finds people and starts a profile in one click, on a computer and a phone", async ({ page }) => {
   await page.goto("/lawyers");
-  await expect(header.getByRole("link", { name: "Find a lawyer" })).toHaveAttribute("aria-current", "page");
-  await expect(header.getByRole("button", { name: "Product" })).toHaveCount(0);
-  await expect(header.getByRole("link", { name: "I’m a lawyer" })).toHaveAttribute("href", "/");
+  const header = page.getByRole("banner");
+  const directory = header.getByRole("button", { name: "Directory" });
+  await expectHydrated(directory);
+  await directory.click();
+  const places = [
+    ["Find a lawyer", "/lawyers"],
+    ["Create free profile", "/sign-up?intent=claim"],
+    ["Find an intern", "/interns"],
+    ["Create intern profile", "/sign-up?intent=intern"],
+  ] as const;
+  for (const [name, href] of places) await expect(header.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  // Everything in the panel stays inside it: the sample profile once ran past its card.
+  const spill = await header.locator("#site-menu-directory").evaluate((panel) => {
+    const edge = panel.firstElementChild!.getBoundingClientRect();
+    return [...panel.querySelectorAll("*")].filter((el) => {
+      const box = el.getBoundingClientRect();
+      return box.right > edge.right + 1 || box.bottom > edge.bottom + 1 || (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow === "visible" && el.clientWidth > 0);
+    }).length;
+  });
+  expect(spill).toBe(0);
+  await expectAccessible(page);
+
   await page.setViewportSize({ width: 390, height: 844 });
   await header.getByRole("button", { name: "Open menu" }).click();
-  await expect(header.getByRole("link", { name: "I’m a lawyer" })).toBeVisible();
+  await header.locator("#site-sheet summary", { hasText: "Directory" }).click();
+  await expect(header.getByRole("link", { name: "Create free profile" })).toBeVisible();
   await expectAccessible(page);
 });
 
@@ -108,7 +121,7 @@ test("/claim pitches the profile and starts sign-up in claim mode", async ({ bro
   const page = await context.newPage();
   await page.goto("/claim");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Claim your free lawyer profile");
-  await expect(page.getByRole("main").getByRole("link", { name: "Claim your profile" }).first()).toHaveAttribute("href", "/sign-up?intent=claim");
+  await expect(page.getByRole("main").getByRole("link", { name: "Create free profile" }).first()).toHaveAttribute("href", "/sign-up?intent=claim");
   await expectAccessible(page);
   await context.close();
 });
@@ -120,12 +133,12 @@ test("/claim/interns pitches the same page to law students", async ({ browser })
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Claim your free intern profile");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/claim\/interns$/);
   const main = page.getByRole("main");
-  await expect(main.getByRole("link", { name: "Claim your profile" }).first()).toHaveAttribute("href", "/sign-up?intent=intern");
+  await expect(main.getByRole("link", { name: "Create intern profile" }).first()).toHaveAttribute("href", "/sign-up?intent=intern");
   await expectAccessible(page);
   // Each page points at the other, for someone on the wrong one.
-  await main.getByRole("link", { name: "Claim a lawyer profile" }).click();
+  await main.getByRole("link", { name: "See lawyer profiles" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Claim your free lawyer profile");
-  await expect(page.getByRole("main").getByRole("link", { name: "Claim an intern profile" })).toHaveAttribute("href", "/claim/interns");
+  await expect(page.getByRole("main").getByRole("link", { name: "See intern profiles" })).toHaveAttribute("href", "/claim/interns");
   await context.close();
 });
 

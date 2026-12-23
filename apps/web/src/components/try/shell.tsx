@@ -9,7 +9,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import { ProductLogo, SpectorMark, type Product } from "@/components/brand/logos";
 import { RAIL_ROW } from "@/components/shell/rail-row";
 import { Toasts, type Toast } from "@/components/shell/toasts";
-import { FIRST_QUESTION_KEY, SITE_LINKS, type FirstStep } from "@/components/site/links";
+import { FIRST_QUESTION_KEY, SITE_LINKS, START_TRIAL, TRIAL_NOTE, type FirstStep } from "@/components/site/links";
 import { Avatar, Button, Dialog, IconButton, Kbd, Monogram, TooltipProvider } from "@/components/ui";
 import { MODULES } from "@/lib/modules";
 import { useDayOfMonth } from "@/lib/use-day-of-month";
@@ -107,7 +107,7 @@ export function DemoShell({ children }: { children: ReactNode }) {
                 <RotateCcw aria-hidden /> <span className="hidden sm:inline">Start over</span>
               </Button>
               <Button variant="primary" size="sm" onClick={() => api.signUp()}>
-                Create account
+                {START_TRIAL}
               </Button>
             </header>
             <main className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto">{children}</main>
@@ -184,9 +184,9 @@ function Rail({ onFind, onNavigate, close }: { onFind: () => void; onNavigate?: 
       </div>
       <div className="mx-2 rounded-lg bg-paper p-3 shadow-xs ring-1 ring-line">
         <p className="font-medium">Ready for your own work?</p>
-        <p className="mt-0.5 text-muted">Free to start, no card needed.</p>
+        <p className="mt-0.5 text-muted">{TRIAL_NOTE}</p>
         <Button variant="primary" className="mt-3 w-full" onClick={() => signUp()}>
-          Create account
+          {START_TRIAL}
         </Button>
         <p className="mt-2 text-center text-xs text-muted">
           Have one?{" "}

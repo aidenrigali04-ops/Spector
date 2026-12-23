@@ -84,7 +84,7 @@ const previewOf = (html: string) =>
   html.slice(html.indexOf("data-preview-form"), html.indexOf("</fieldset>"));
 
 describe("sign-in screen", () => {
-  it("has the heading, the banner above the email and password form, and a link to create an account", () => {
+  it("has the heading, the banner above the email and password form, and a link to start a trial", () => {
     const html = renderToString(<SignInScreen members={members} />);
     expect(html).toContain("Sign in</h1>");
     expect(html.indexOf(BANNER)).toBeGreaterThan(-1);
@@ -93,7 +93,9 @@ describe("sign-in screen", () => {
     expect(previewOf(html)).toMatch(
       /<button[^>]*type="button"[^>]*aria-disabled="true"[^>]*>Sign in<\/button>/,
     );
-    expect(html).toMatch(/<a[^>]*href="\/sign-up"[^>]*>Create account<\/a>/);
+    expect(html).toMatch(/<a[^>]*href="\/sign-up"[^>]*>Start free trial<\/a>/);
+    // Someone who came to make a page keeps going there.
+    expect(renderToString(<SignInScreen members={members} intent="claim" />)).toMatch(/<a[^>]*href="\/sign-up\?intent=claim"[^>]*>Create your free profile<\/a>/);
   });
 
   it("keeps the working local sign-in in its own Local testing section, under the form", () => {
@@ -150,7 +152,7 @@ describe("where sign-in and create account open", () => {
 
   it("create account opens on this computer, as the working local form (S2)", async () => {
     const html = renderToString((await SignUpGate()) as React.ReactElement);
-    expect(html).toContain("Create your Spector account</h1>");
+    expect(html).toContain("Start your free trial</h1>");
     expect(html).toMatch(/<input[^>]*name="email"/);
   });
 });

@@ -12,7 +12,7 @@ import { administers, ROLE_LABELS, type FirmRole } from "@/server/viewer";
  */
 
 const PROFILE_COLUMNS = `practicing_lawyer as "practicingLawyer", law_student as "lawStudent", coalesce(school, '') as school,
-  school_year as "schoolYear", intern_term as "internTerm", skills, open_to_requests as "openToRequests", coalesce(headline, '') as headline, coalesce(bio, '') as bio,
+  school_year as "schoolYear", intern_term as "internTerm", skills, open_to_requests as "openToRequests", coalesce(headline, '') as headline, coalesce(bio, '') as bio, experience,
   practice_areas as "practiceAreas", languages, coalesce(city, '') as city, state, visibility, hidden,
   consult_fee as "consultFee", consult_minutes as "consultMinutes", fee_models as "feeModels", meets`;
 
@@ -96,20 +96,20 @@ export const ownProfile = cache(
 /** Saves the whole profile as its person (made on first save; the database makes the slug). */
 export async function writeOwnProfile(q: Queryable, userId: string, p: MemberProfile): Promise<void> {
   const values = [userId, p.practicingLawyer, p.headline || null, p.bio || null, p.practiceAreas, p.languages, p.city || null, p.state, p.visibility, p.hidden,
-    p.lawStudent, p.school || null, p.schoolYear, p.internTerm, p.skills, p.openToRequests, p.consultFee, p.consultMinutes, p.feeModels, p.meets];
+    p.lawStudent, p.school || null, p.schoolYear, p.internTerm, p.skills, p.openToRequests, p.consultFee, p.consultMinutes, p.feeModels, p.meets, JSON.stringify(p.experience)];
   const changed = await q.query(
     `update public.member_profiles set practicing_lawyer = $2, headline = $3, bio = $4, practice_areas = $5::text[], languages = $6::text[],
        city = $7, state = $8, visibility = $9, hidden = $10::text[],
        law_student = $11, school = $12, school_year = $13, intern_term = $14, skills = $15::text[], open_to_requests = $16,
-       consult_fee = $17, consult_minutes = $18, fee_models = $19::text[], meets = $20::text[]
+       consult_fee = $17, consult_minutes = $18, fee_models = $19::text[], meets = $20::text[], experience = $21::jsonb
      where user_id = $1`,
     values,
   );
   if ((changed.affectedRows ?? 0) > 0) return;
   await q.query(
     `insert into public.member_profiles (user_id, practicing_lawyer, headline, bio, practice_areas, languages, city, state, visibility, hidden,
-       law_student, school, school_year, intern_term, skills, open_to_requests, consult_fee, consult_minutes, fee_models, meets)
-     values ($1, $2, $3, $4, $5::text[], $6::text[], $7, $8, $9, $10::text[], $11, $12, $13, $14, $15::text[], $16, $17, $18, $19::text[], $20::text[])`,
+       law_student, school, school_year, intern_term, skills, open_to_requests, consult_fee, consult_minutes, fee_models, meets, experience)
+     values ($1, $2, $3, $4, $5::text[], $6::text[], $7, $8, $9, $10::text[], $11, $12, $13, $14, $15::text[], $16, $17, $18, $19::text[], $20::text[], $21::jsonb)`,
     values,
   );
 }

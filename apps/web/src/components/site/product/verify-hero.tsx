@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Shell } from "../heading";
 import { HeroScene } from "./scene";
 import { H1, HERO_LEDE, HeroActions, Turn } from "./shell";
+import {  } from "../links";
 
 const SMALL = "font-serif text-[13px] leading-[1.75] text-[#5f6c80]";
 const QUOTE = "my-4 font-serif text-[22px] leading-[1.42] tracking-[-0.01em] text-[#0f2036] sm:text-[27px]";
@@ -56,7 +57,7 @@ export function VerifyHero() {
           <p className={clsx(HERO_LEDE, "mt-6 max-w-[35rem]")}>
             Spector opens every case in your brief and compares your words with the court&rsquo;s. It finds the case that doesn&rsquo;t exist, the wrong page, and the one wrong word.
           </p>
-          <HeroActions className="mt-8" center start="Check a brief free" sample="Open a sample case" sampleHref="/try" />
+          <HeroActions className="mt-8" center sample="Open a sample case" sampleHref="/try" />
         </div>
 
         <div ref={box} className="relative mx-auto mt-14 max-w-[1120px] md:mt-16">

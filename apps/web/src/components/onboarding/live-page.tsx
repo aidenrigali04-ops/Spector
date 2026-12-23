@@ -1,6 +1,6 @@
 "use client";
 
-import { consultLine, practiceLabel, studentLine, suggestedHeadline, termLabel, type MeetId, type OnboardingRole, type PracticeAreaId } from "@spector/core";
+import { consultLine, practiceLabel, studentLine, suggestedHeadline, termLabel, type Experience, type MeetId, type OnboardingRole, type PracticeAreaId } from "@spector/core";
 import { clsx } from "clsx";
 import { ChevronUp, CircleDashed, Clock } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
@@ -30,7 +30,11 @@ export interface LivePageProps {
   barStates: string[];
   /** The bar step is behind them. */
   barAsked: boolean;
+  /** Their photo, still only in this browser. */
+  photo: string | null;
   headline: string;
+  bio: string;
+  experience: readonly Experience[];
   consultFee: number | null;
   consultMinutes: number | null;
   meets: readonly MeetId[];
@@ -63,7 +67,8 @@ export function LiveDrawer({ caption, name, line, children }: { caption: string;
   const id = useId();
   return (
     <aside aria-label={caption} className="sticky bottom-0 z-10 -mx-5 mt-8 border-t border-line bg-paper sm:-mx-10 lg:hidden">
-      <div id={id} hidden={!open} className="max-h-[60dvh] overflow-y-auto bg-cta p-4">
+      {/* Longer than the screen once there's a page to show, so the arrow keys can scroll it too. */}
+      <div id={id} hidden={!open} role="group" aria-label={caption} tabIndex={0} className="max-h-[60dvh] overflow-y-auto bg-cta p-4 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white">
         {children}
       </div>
       <button
@@ -103,11 +108,17 @@ export function LivePage(p: LivePageProps) {
   const student = p.role === "student";
   const forClients = p.claims && p.role === "attorney";
   const line = liveLine(p);
-  const headline = forClients ? p.headline.trim() : "";
+  const headline = p.claims ? p.headline.trim() : "";
+  const done = p.claims ? p.experience.filter((e) => e.title.trim()) : [];
   return (
     <div className="flex flex-col gap-6 rounded-2xl bg-white p-6 shadow-[0_24px_60px_-24px_rgb(8_26_90/0.55)] sm:p-8">
       <div className="flex items-center gap-4 sm:gap-5">
-        <Initials name={p.name} className="size-16 text-[21px] sm:size-20 sm:text-[26px]" />
+        {p.photo ? (
+          // eslint-disable-next-line @next/next/no-img-element -- the person's own photo, still only in this browser
+          <img src={p.photo} alt="" className="auth-arrive size-16 shrink-0 rounded-full object-cover sm:size-20" />
+        ) : (
+          <Initials name={p.name} className="size-16 text-[21px] sm:size-20 sm:text-[26px]" />
+        )}
         <div className="min-w-0 flex-1">
           <Slot filled={Boolean(p.name.trim())} blank="h-7 w-44">
             <p className="text-[24px] leading-[1.15] font-medium tracking-[-0.03em] break-words text-ink sm:text-[30px]">{p.name}</p>
@@ -118,11 +129,13 @@ export function LivePage(p: LivePageProps) {
         </div>
       </div>
 
-      {forClients ? (
+      {forClients || headline ? (
         <Slot filled={Boolean(headline)} blank="h-6 w-4/5">
           <p className="text-[20px] leading-[1.35] tracking-[-0.015em] text-pretty break-words text-ink">{headline}</p>
         </Slot>
       ) : null}
+
+      {p.claims && p.bio.trim() ? <p className="auth-arrive line-clamp-3 text-[15px] leading-[1.6] whitespace-pre-line text-ink-2">{p.bio.trim()}</p> : null}
 
       {student ? <p className="text-[15px] font-medium text-ink">{p.internTerm ? `Available ${termLabel(p.internTerm).toLowerCase()}` : "Looking for an internship or a first job"}</p> : null}
 
@@ -144,6 +157,21 @@ export function LivePage(p: LivePageProps) {
           </div>
         )}
       </div>
+
+      {done.length > 0 ? (
+        <div className="auth-arrive border-t border-line pt-5">
+          <p className="mb-2 text-[13px] text-muted">Experience</p>
+          <ul className="flex flex-col gap-2.5">
+            {done.slice(0, 2).map((e, i) => (
+              <li key={i} className="leading-[1.4]">
+                <p className="text-[15px] font-medium break-words text-ink">{e.title}</p>
+                {e.place || e.years ? <p className="text-[14px] break-words text-ink-2">{[e.place, e.years].filter((x) => x?.trim()).join(", ")}</p> : null}
+              </li>
+            ))}
+          </ul>
+          {done.length > 2 ? <p className="mt-2 text-[13px] text-muted">and {done.length - 2} more</p> : null}
+        </div>
+      ) : null}
 
       {forClients ? (
         <>

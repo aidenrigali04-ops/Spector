@@ -8,6 +8,7 @@ import { ProductLogo, SpectorMark, WorkingMark } from "@/components/brand/logos"
 import { ChatAnswerCard } from "@/components/results/chat-answer-card";
 import { SentLine } from "@/components/results/sent-line";
 import { ChatColumn } from "@/components/shell/chat-column";
+import { START_TRIAL } from "@/components/site/links";
 import { PreviewContext, usePreviewState } from "@/components/shell/preview-state";
 import { useIsWide } from "@/components/shell/use-layout";
 import { Button, IconButton, Sheet, StatusBadge, buttonClass } from "@/components/ui";
@@ -334,10 +335,10 @@ function ReplyView({ found, turn, checked, final, onOpen }: { found: Recorded | 
   if (!found) {
     return (
       <div className="flex flex-col gap-4">
-        <p className="text-md">The demo only has answers about its sample firm, and this question isn’t one it knows. Create an account and your question will be waiting in your own workspace.</p>
+        <p className="text-md">The demo only has answers about its sample firm, and this question isn’t one it knows. Start a free trial and your question will be waiting in your own workspace.</p>
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" onClick={() => signUp(turn.question)}>
-            Create account
+            {START_TRIAL}
           </Button>
           <Button onClick={() => ask(recorded("lease")!.ask)}>Try a sample question</Button>
         </div>

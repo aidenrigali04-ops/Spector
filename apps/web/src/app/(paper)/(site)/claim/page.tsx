@@ -32,7 +32,7 @@ const QUESTIONS: Question[] = [
   { q: "Is it really free?", a: "Yes. Profiles are free for every lawyer. Spector never charges per lead or takes a share of fees." },
   {
     q: "Do I have to use Spector for my practice?",
-    a: "No. Your profile comes with a free Spector workspace, and consultation requests arrive there, but you can use as much or as little of it as you like.",
+    a: "No. The profile is free on its own, and consultation requests reach you either way. If you want the workspace too, it’s free for 7 days.",
   },
   {
     q: "How is my bar admission verified?",
@@ -53,7 +53,7 @@ export default function ClaimPage() {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
         Skip to content
       </a>
-      <SiteHeader at="profiles" />
+      <SiteHeader />
       <main id="main">
         <ClaimHero />
         <div className="site-body">
@@ -67,7 +67,7 @@ export default function ClaimPage() {
               </>
             }
             lead="The short version: it’s free, it’s yours, and nothing is public until you say so."
-            prompt={{ title: "Ready when you are", body: "It takes about two minutes", href: SITE_LINKS.claimSignUp, action: "Claim your profile" }}
+            prompt={{ title: "Ready when you are", body: "It takes about two minutes", href: SITE_LINKS.claimSignUp, action: "Create free profile" }}
           />
           <ClosingCard
             titleId="claim-end-title"
@@ -76,12 +76,12 @@ export default function ClaimPage() {
                 Your next client <Soft>is searching.</Soft>
               </>
             }
-            lead="Claim your free profile in about two minutes. Publish it when it’s ready."
+            lead="It takes about two minutes. Publish it when it’s ready."
             note="No card, no fee per lead, and it’s yours if you change firms."
             picture={<ProfilePage compact />}
           >
             <Link href={SITE_LINKS.claimSignUp} className={siteButton("primary", "mt-8")}>
-              Claim your profile
+              Create free profile
             </Link>
           </ClosingCard>
         </div>

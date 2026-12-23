@@ -1,4 +1,4 @@
-import { placeLine, practiceLabel, studentLine, termLabel } from "@spector/core";
+import { placeLine, practiceLabel, studentLine, termLabel, type Experience } from "@spector/core";
 import { clsx } from "clsx";
 import { Languages, Mail, MapPin } from "lucide-react";
 
@@ -16,6 +16,7 @@ export interface ProfileCardData {
   photo?: string | null;
   headline?: string | null;
   bio?: string | null;
+  experience?: readonly Experience[] | null;
   practiceAreas?: readonly string[] | null;
   languages?: readonly string[] | null;
   city?: string | null;
@@ -84,6 +85,16 @@ export function ProfileCard({ data, compact = false, className }: { data: Profil
       ) : null}
       {data.skills && data.skills.length > 0 ? <p className="text-sm text-muted">{data.skills.join(", ")}</p> : null}
       {!compact && data.bio ? <p className="text-sm leading-relaxed whitespace-pre-line text-ink">{data.bio}</p> : null}
+      {!compact && data.experience && data.experience.length > 0 ? (
+        <ul aria-label="Experience" className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
+          {data.experience.map((e, i) => (
+            <li key={i}>
+              <p className="font-medium text-ink">{e.title}</p>
+              {e.place || e.years ? <p className="text-muted">{[e.place, e.years].filter(Boolean).join(", ")}</p> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {!compact && ((data.languages && data.languages.length > 0) || data.email) ? (
         <dl className="flex flex-col gap-1.5 border-t border-line pt-3 text-sm">
           {data.languages && data.languages.length > 0 ? (

@@ -222,43 +222,35 @@ function CalendarPicture() {
   );
 }
 
-/** The engagement letter on the client's phone. */
-function PhonePicture() {
+/** The engagement letter as the client signs it: the firm's signature on it already, and theirs going on. */
+function LetterPicture() {
   return (
-    <>
-      <div className="absolute top-6 left-1/2 w-[246px] -translate-x-1/2 rounded-t-[36px] bg-[#0f2036] px-[7px] pt-[7px] shadow-[0_24px_60px_-20px_rgb(16_34_80/0.55)]">
-        <div className="h-[300px] overflow-hidden rounded-t-[29px] bg-paper">
-          <p className="flex items-center justify-between px-5 pt-2.5 text-[11px] font-semibold">
-            4:12
-            <span className="h-[15px] w-[58px] rounded-full bg-[#0f2036]" />
-            <span className="flex h-[9px] w-[18px] items-center rounded-[3px] p-px ring-1 ring-[rgb(16_34_54/0.4)]">
-              <span className="h-full w-3/4 rounded-[1.5px] bg-ink" />
-            </span>
-          </p>
-          <div className="px-4 pt-4">
-            <p className="text-[11px] text-muted">Hale &amp; Ortiz LLP</p>
-            <p className="mt-0.5 font-serif text-[18px] leading-[1.25]">Engagement letter</p>
-            <div className="mt-3 rounded-xl bg-cta-soft/70 px-3 pt-1.5 pb-1 ring-1 ring-cta-line ring-inset">
-              <p className="text-[10.5px] text-cta-ink">Sign here</p>
-              <p className="font-serif text-[23px] leading-[34px] italic">Jordan Ellis</p>
-            </div>
-            <span className="site-blue mt-3 grid h-10 place-items-center rounded-md text-[13px] font-medium text-white">Sign and finish</span>
+    <div className="absolute inset-0 grid place-items-center p-4">
+      <div className="w-full max-w-[432px] rounded-2xl bg-paper px-5 pt-4 pb-4 shadow-[0_0_0_1px_rgb(16_34_54/0.05),0_24px_50px_-22px_rgb(24_48_120/0.45)] sm:px-7 sm:pb-5">
+        <p className="flex items-baseline justify-between gap-3 whitespace-nowrap">
+          <span className="font-serif text-[18px] font-semibold tracking-[-0.02em] sm:text-[19px]">Engagement letter</span>
+          <span className="text-[12px] text-muted">Hale &amp; Ortiz</span>
+        </p>
+        <p className="mt-2 font-serif text-[13px] leading-[1.55] text-ink-2">We&rsquo;ll represent you in the dispute with your landlord over 14 Quay Street.</p>
+        <div className="mt-2.5 grid grid-cols-2 gap-5">
+          <div>
+            <p className="flex h-[46px] items-end border-b border-ink/40 px-1 pb-1">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a small drawing of a signature, already sized. */}
+              <img src="/site/signature-dana.webp" alt="" width={132} height={28} loading="lazy" />
+            </p>
+            <p className="mt-1.5 truncate text-[11.5px] text-muted">Dana Hale, for the firm</p>
+          </div>
+          <div>
+            <p className="flex h-[46px] items-end border-b-2 border-cta bg-cta-soft px-1.5 pb-1">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a small drawing of a signature, already sized. */}
+              <img src="/site/signature-jordan.webp" alt="" width={132} height={24} loading="lazy" />
+            </p>
+            <p className="mt-1.5 truncate text-[11.5px] text-muted">Jordan Ellis, client</p>
           </div>
         </div>
+        <span className="site-blue mt-3 grid h-9 place-items-center rounded-md text-[13px] font-medium text-white">Finish signing</span>
       </div>
-      <div className="site-float absolute bottom-8 left-[5%] rounded-xl bg-paper px-3 py-2.5 max-sm:hidden lg:max-xl:hidden">
-        <p className="flex items-center gap-1.5 text-[12px] font-semibold">
-          <Face initials="DH" tint="navy" className="size-6! text-[9.5px]!" /> Dana Hale
-        </p>
-        <p className="mt-1 flex items-center gap-1 text-[11px] text-ok">
-          <Check className="size-3" strokeWidth={2.5} /> Signed for the firm
-        </p>
-      </div>
-      <div className="site-float absolute top-14 right-[5%] rounded-xl bg-paper px-3 py-2.5 max-sm:hidden lg:max-xl:hidden">
-        <p className="text-[12px] font-semibold">Signing record</p>
-        <p className="mt-0.5 text-[11px] text-muted">Kept on the matter</p>
-      </div>
-    </>
+    </div>
   );
 }
 
@@ -363,8 +355,8 @@ export function PracticeSection() {
             page="agreements"
             title="Signed before they’ve left the building"
             body="Send an engagement letter and your client signs it on any phone. The signing record stays with the matter."
-            alt="An engagement letter being signed on a phone by Jordan Ellis, after Dana Hale signed for the firm."
-            picture={<PhonePicture />}
+            alt="An engagement letter from Hale and Ortiz. Dana Hale has signed for the firm, and the client, Jordan Ellis, is signing."
+            picture={<LetterPicture />}
           />
           <Feature
             className="lg:col-span-6"

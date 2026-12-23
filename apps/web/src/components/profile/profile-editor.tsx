@@ -28,6 +28,8 @@ import { ToggleGroup } from "@/components/settings/firm-profile-form";
 import { Section } from "@/components/settings/settings-form";
 import { Button, Callout, Checkbox, Field, Input, Segmented, Select, Switch, Textarea } from "@/components/ui";
 import type { CopyState, OwnProfileView } from "@/server/member-profiles";
+import { ExperienceFields } from "./experience-fields";
+import { PhotoProblem, squarePhoto } from "./square-photo";
 import { BarAdmissions } from "./bar-admissions";
 import { PersonAvatar, ProfileCard } from "./profile-card";
 
@@ -145,6 +147,12 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
             </Field>
           </div>
         </Section>
+
+        {draft.practicingLawyer || draft.lawStudent ? (
+          <Section title="Experience" description={draft.lawStudent ? "Jobs, clinics, moot court or anything you've written." : "Roles, cases and writing you'd like clients to know about. Leave out client names and anything confidential."}>
+            <ExperienceFields student={draft.lawStudent} value={draft.experience} onChange={(v) => change("experience", v)} error={errors.experience} />
+          </Section>
+        ) : null}
 
         <Section title={draft.lawStudent ? "Interests" : "Practice"}>
           <div className="flex flex-col gap-5">
@@ -429,40 +437,6 @@ function StudentFields({
         )}
       </Field>
     </>
-  );
-}
-
-const PHOTO_SIDE = 512;
-
-class PhotoProblem extends Error {}
-
-/**
- * The photo as it is stored: a square JPEG, at most 512 pixels a side, cut from the middle of a landscape photo and
- * from a little above the middle of a portrait one, where a face usually is. A transparent PNG gets a white ground.
- */
-async function squarePhoto(file: File): Promise<Blob> {
-  let bitmap: ImageBitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-  } catch {
-    throw new PhotoProblem("That file isn't a photo this browser can read. Choose a JPEG, PNG or WebP.");
-  }
-  const side = Math.min(bitmap.width, bitmap.height);
-  if (side < 128) {
-    bitmap.close();
-    throw new PhotoProblem("That photo is too small. Use one at least 128 pixels wide.");
-  }
-  const out = Math.min(PHOTO_SIDE, side);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = out;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, out, out);
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) * 0.3, side, side, 0, 0, out, out);
-  bitmap.close();
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new PhotoProblem("Couldn't prepare that photo. Try another."))), "image/jpeg", 0.88),
   );
 }
 

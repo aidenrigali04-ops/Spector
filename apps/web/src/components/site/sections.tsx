@@ -6,7 +6,7 @@ import { ProductLogo } from "@/components/brand/logos";
 import { siteButton } from "./buttons";
 import { Bezel, Face } from "./frame";
 import { H2, Label, LEDE, SampleNote, SECTION_Y, SectionHead, Shell, Soft } from "./heading";
-import { SITE_LINKS } from "./links";
+import { PRICE, SITE_LINKS, START_TRIAL, TRIAL_DAYS } from "./links";
 import { LawyerPhoto, ProfilePage } from "./profile-page";
 import { TalkToUs } from "./talk-to-us";
 
@@ -31,8 +31,8 @@ export function ClaimSection() {
                 </li>
               ))}
             </ul>
-            <Link href={SITE_LINKS.claim} className={siteButton("primary", "mt-9 lg:mt-auto")}>
-              Claim your profile
+            <Link href={SITE_LINKS.claimSignUp} className={siteButton("primary", "mt-9 lg:mt-auto")}>
+              Create free profile
             </Link>
           </div>
           <div className="site-well relative m-2 mt-0 overflow-hidden rounded-[14px] px-4 pt-6 sm:px-10 sm:pt-10 lg:mt-2 lg:ml-0">
@@ -76,9 +76,9 @@ export function ClaimSection() {
   );
 }
 
-const WORKSPACE = ["Chat, Docs and Clients", "Citation checks on your drafts", "Matters with their own calendar", "Requests from your profile", "Bring your firm in later"];
+const WORKSPACE = ["Chat, Docs and Clients", "Citation checks on your drafts", "Matters with their own calendar", "Your free lawyer profile", "Bring your firm in later"];
 const FIRM = [
-  "Everything in Free, for the whole firm",
+  "Everything in Workspace, for the whole firm",
   "Your own intake form and client portal",
   "Agreements, e-signature and invoicing",
   "Ethical walls, approvals and an audit log",
@@ -122,7 +122,7 @@ function Plan({ name, tag, body, big, unit, items, action, featured = false }: {
   );
 }
 
-/** Plans, without numbers until the owner sets them (owner, 2026-12-21): Free is real today; a firm plan starts a conversation. */
+/** The three ways in: a free profile, the workspace at its price after a trial (owner, 2026-12-23), and a firm's own plan. */
 export function PlansSection() {
   return (
     <section id="plans" aria-labelledby="plans-title" className={clsx("scroll-mt-20", SECTION_Y)}>
@@ -130,38 +130,16 @@ export function PlansSection() {
         <SectionHead
           center
           id="plans-title"
-          label="Plans"
+          label="Pricing"
           title={
             <>
-              Start free. <Soft>Bring your firm when it&rsquo;s ready.</Soft>
+              Try it for {TRIAL_DAYS} days. <Soft>Then decide.</Soft>
             </>
           }
         >
-          Every lawyer gets a workspace and a profile. When your firm wants to work in Spector together, we set the plan up with you.
+          No card to start, and nothing is charged unless you subscribe.
         </SectionHead>
         <div className="mt-12 grid grid-cols-1 gap-4 lg:mt-16 lg:grid-cols-3">
-          <Plan
-            name="Workspace"
-            tag="Free"
-            body="For a lawyer who wants the work in one place."
-            big="$0"
-            unit="no card needed"
-            items={WORKSPACE}
-            action={
-              <Link href={SITE_LINKS.startFree} className={siteButton("primary", "w-full")}>
-                Start free
-              </Link>
-            }
-          />
-          <Plan
-            featured
-            name="Firm"
-            tag="For your whole team"
-            body="For firms sharing clients, matters and a calendar."
-            big="Let’s talk"
-            items={FIRM}
-            action={<TalkToUs plan="Firm" featured />}
-          />
           <Plan
             name="Lawyer profile"
             tag="Free"
@@ -170,10 +148,32 @@ export function PlansSection() {
             unit="for every lawyer"
             items={PROFILE}
             action={
-              <Link href={SITE_LINKS.claim} className={siteButton("secondary", "w-full")}>
-                Claim your profile
+              <Link href={SITE_LINKS.claimSignUp} className={siteButton("secondary", "w-full")}>
+                Create free profile
               </Link>
             }
+          />
+          <Plan
+            featured
+            name="Workspace"
+            tag={`${TRIAL_DAYS} days free`}
+            body="For a lawyer who wants the work in one place."
+            big={`$${PRICE}`}
+            unit="a month, after the trial"
+            items={WORKSPACE}
+            action={
+              <Link href={SITE_LINKS.startFree} className={siteButton("onBlue", "w-full")}>
+                {START_TRIAL}
+              </Link>
+            }
+          />
+          <Plan
+            name="Firm"
+            tag="For your whole team"
+            body="For firms sharing clients, matters and a calendar."
+            big="Let’s talk"
+            items={FIRM}
+            action={<TalkToUs plan="Firm" featured={false} />}
           />
         </div>
         <p className="site-label mx-auto mt-8 flex w-fit items-center gap-2.5 rounded-[14px] bg-paper px-4 py-2.5 text-[13.5px] text-ink-2">
@@ -201,8 +201,8 @@ const LANDING_QUESTIONS: Question[] = [
     a: "Only people at your firm who have access. Ethical walls are enforced in the database itself, so a walled colleague gets nothing back anywhere in Spector.",
   },
   {
-    q: "What does a lawyer profile cost?",
-    a: "Nothing. Profiles are free for every lawyer, and Spector never charges per lead or takes a share of fees.",
+    q: "What does it cost?",
+    a: "The workspace is free for 7 days, then $195 a month. You don't need a card to start. Lawyer and intern profiles are free, and Spector never charges per lead or takes a share of fees.",
   },
   {
     q: "Can I bring my team later?",
@@ -219,7 +219,7 @@ export function FaqSection({
     </>
   ),
   lead = "The short version: it’s software, not a law firm. It checks its sources, and it asks before anything leaves.",
-  prompt = { title: "Still deciding?", body: "Start on your own, free", href: SITE_LINKS.startFree, action: "Start free" },
+  prompt = { title: "Still deciding?", body: "Start on your own", href: SITE_LINKS.startFree, action: START_TRIAL },
 }: {
   questions?: Question[];
   title?: ReactNode;

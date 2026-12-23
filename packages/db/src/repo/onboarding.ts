@@ -34,14 +34,21 @@ export interface OnboardingAnswers {
   jurisdiction: string | null;
   /** The browser's time zone, already checked; null keeps the firm's default. */
   timezone: string | null;
-  /** They came to claim a page (S5): the profile starts set to publish. Nothing is on the web until they publish it. */
+  /**
+   * They came for a public page (S5): the profile starts set to publish (nothing is on the web until they publish it),
+   * and the workspace's free trial waits until they ask for it. Everyone else's trial starts now.
+   */
   claiming?: boolean;
   /** A lawyer's bar admissions, for Spector's staff to check. */
   bars?: { state: string; barNumber: string; admittedYear: number | null }[];
   /** When a student wants to start. */
   internTerm?: string | null;
-  /** What clients ask first, for the page a lawyer is claiming. */
+  /** What a lawyer's or a student's page says. */
   headline?: string | null;
+  bio?: string | null;
+  experience?: { title: string; place?: string; years?: string; detail?: string }[];
+  skills?: string[];
+  /** What clients ask first, for the page a lawyer is claiming. */
   consultFee?: number | null;
   consultMinutes?: number | null;
   meets?: string[];
@@ -103,6 +110,8 @@ export async function createLocalPerson(
  * never makes a second firm.
  */
 export async function onboardNewFirm(db: SpectorDb, userId: string, a: OnboardingAnswers): Promise<{ firmId: string; created: boolean }> {
+  const student = a.persona === "student";
+  const page = Boolean(a.claiming) && (a.practicingLawyer || student);
   return db.asServer(async (q) => {
     // One onboarding at a time per person: a second tab waits here, then finds the firm the first one made.
     await q.query("select pg_advisory_xact_lock(hashtextextended('spector:onboarding:' || $1::text, 0))", [userId]);
@@ -122,10 +131,10 @@ export async function onboardNewFirm(db: SpectorDb, userId: string, a: Onboardin
       [userId, a.name, a.title, a.persona],
     );
     const firm = await q.query<{ id: string }>(
-      `insert into public.workspaces (kind, name, created_by, size, states, practice_areas, setup_started_at, timezone)
-       values ('org', $1, $2::uuid, $3, $4::text[], $5::text[], now(), coalesce($6::text, 'America/New_York'))
+      `insert into public.workspaces (kind, name, created_by, size, states, practice_areas, setup_started_at, timezone, profile_only, trial_started_at)
+       values ('org', $1, $2::uuid, $3, $4::text[], $5::text[], now(), coalesce($6::text, 'America/New_York'), $7, case when $7 then null else now() end)
        returning id::text as id`,
-      [a.firmName, userId, a.size, a.states, a.practiceAreas, a.timezone],
+      [a.firmName, userId, a.size, a.states, a.practiceAreas, a.timezone, page],
     );
     const firmId = firm.rows[0]!.id;
     await q.query(
@@ -139,13 +148,15 @@ export async function onboardNewFirm(db: SpectorDb, userId: string, a: Onboardin
     );
     // The person's profile (S3) starts from what onboarding knows: inside the firm until they choose otherwise.
     await q.query(
-      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas, law_student, school, school_year, visibility, intern_term, headline, consult_fee, consult_minutes, meets)
-       values ($1::uuid, $2, $3::text[], $4, $5, $6, $7, $8, $9, $10, $11, $12::text[])
+      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas, law_student, school, school_year, visibility, intern_term, headline, bio, experience, skills, consult_fee, consult_minutes, meets)
+       values ($1::uuid, $2, $3::text[], $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::text[], $13, $14, $15::text[])
        on conflict (user_id) do nothing`,
       [userId, a.practicingLawyer, a.practiceAreas, a.persona === "student", a.school ?? null, a.schoolYear ?? null,
-        a.claiming && (a.practicingLawyer || a.persona === "student") ? "public" : "firm",
-        a.persona === "student" ? (a.internTerm ?? null) : null,
-        ...(a.practicingLawyer ? [a.headline ?? null, a.consultFee ?? null, a.consultMinutes ?? null, a.meets ?? []] : [null, null, null, []])],
+        page ? "public" : "firm",
+        student ? (a.internTerm ?? null) : null,
+        ...(a.practicingLawyer || student ? [a.headline ?? null, a.bio ?? null, JSON.stringify(a.experience ?? [])] : [null, null, "[]"]),
+        student ? (a.skills ?? []) : [],
+        ...(a.practicingLawyer ? [a.consultFee ?? null, a.consultMinutes ?? null, a.meets ?? []] : [null, null, []])],
     );
     for (const b of a.practicingLawyer ? (a.bars ?? []) : []) {
       await q.query(

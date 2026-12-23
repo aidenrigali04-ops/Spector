@@ -39,6 +39,34 @@ export const LANGUAGE_MAX = 40;
 export const LANGUAGES_MAX = 10;
 export const CITY_MAX = 80;
 
+/** One thing on a page's "Experience": a job, a case, a clinic, an article. */
+export interface Experience {
+  title: string;
+  place?: string;
+  /** As typed: "2019 to now". */
+  years?: string;
+  detail?: string;
+}
+/** The database holds the same limits (20261224005790_experience_and_trial). */
+export const EXPERIENCE_MAX = 6;
+export const EXPERIENCE_LIMITS = { title: 100, place: 100, years: 30, detail: 300 } as const satisfies Record<keyof Experience, number>;
+
+/** Tidies typed entries: empty ones are left out. An entry that says something but has no title, or runs long, is an error. */
+export function parseExperience(raw: unknown): { ok: true; value: Experience[] } | { ok: false; error: string } {
+  const out: Experience[] = [];
+  for (const r of Array.isArray(raw) ? raw : []) {
+    const entry = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+    const said = (Object.keys(EXPERIENCE_LIMITS) as (keyof Experience)[]).map((k) => [k, tidy(entry[k])] as const).filter(([, v]) => v);
+    if (said.length === 0) continue;
+    const long = said.find(([k, v]) => chars(v) > EXPERIENCE_LIMITS[k]);
+    if (long) return { ok: false, error: `Keep each ${long[0]} to ${EXPERIENCE_LIMITS[long[0]]} characters` };
+    const value = Object.fromEntries(said) as Partial<Experience>;
+    if (!value.title) return { ok: false, error: "Give each one a title" };
+    out.push(value as Experience);
+  }
+  return out.length > EXPERIENCE_MAX ? { ok: false, error: `List up to ${EXPERIENCE_MAX}` } : { ok: true, value: out };
+}
+
 /** A person's profile as they edit it. */
 export interface MemberProfile {
   practicingLawyer: boolean;
@@ -53,6 +81,7 @@ export interface MemberProfile {
   openToRequests: boolean;
   headline: string;
   bio: string;
+  experience: Experience[];
   practiceAreas: PracticeAreaId[];
   /** What a first consultation costs, in dollars: 0 is free, null isn't said. */
   consultFee: number | null;
@@ -79,6 +108,7 @@ export const EMPTY_MEMBER_PROFILE: MemberProfile = {
   openToRequests: true,
   headline: "",
   bio: "",
+  experience: [],
   practiceAreas: [],
   consultFee: null,
   consultMinutes: null,
@@ -137,6 +167,9 @@ export function parseMemberProfile(
   const bio = typeof r.bio === "string" ? r.bio.trim() : "";
   if (chars(bio) > BIO_MAX) errors.bio = `Keep it to ${BIO_MAX} characters`;
 
+  const experience = parseExperience(r.experience);
+  if (!experience.ok) errors.experience = experience.error;
+
   const areas = Array.isArray(r.practiceAreas) ? r.practiceAreas : null;
   if (!areas || !areas.every((a) => typeof a === "string" && PRACTICE_IDS.includes(a))) errors.practiceAreas = "Choose practice areas from the list";
 
@@ -176,6 +209,7 @@ export function parseMemberProfile(
       openToRequests: r.openToRequests !== false,
       headline,
       bio,
+      experience: experience.ok ? experience.value : [],
       practiceAreas: PRACTICE_IDS.filter((id) => areas!.includes(id)) as PracticeAreaId[],
       consultFee,
       consultMinutes,
@@ -205,6 +239,7 @@ export interface ProfileCopy {
   photo?: string;
   headline?: string;
   bio?: string;
+  experience?: Experience[];
   practiceAreas?: string[];
   consultFee?: number;
   consultMinutes?: number;
@@ -239,6 +274,7 @@ export function profileCopy(
   if (shown("photo") && person.photo) copy.photo = person.photo;
   if (shown("headline") && p.headline) copy.headline = p.headline;
   if (shown("bio") && p.bio) copy.bio = p.bio;
+  if (p.experience.length > 0) copy.experience = p.experience;
   if (shown("practice_areas") && p.practiceAreas.length > 0) copy.practiceAreas = p.practiceAreas;
   if (shown("languages") && p.languages.length > 0) copy.languages = p.languages;
   if (shown("location")) {

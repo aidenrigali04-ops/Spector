@@ -12,6 +12,7 @@ import { localDbFromEnv } from "@/lib/local-db";
 import { localSignInAllowed, signedIn } from "@/lib/member";
 import { memberPath, onboardingPath, signUpIntent, signUpOpen, type SignUpIntent } from "@/lib/sign-up";
 import { supabaseAuthOn } from "@/lib/supabase-auth";
+import { signUpLink } from "../sign-up/sign-up-copy";
 import { signOut } from "./actions";
 import { PasswordForm } from "./password-form";
 import { SignInForm } from "./sign-in-form";
@@ -19,10 +20,10 @@ import { LINK_RETIRED_COPY } from "./sign-in-copy";
 import { SignInList } from "./sign-in-list";
 
 /*
- * Sign in and Create account: the form beside a picture (AuthSplit, no rail). The email and password forms
+ * Sign in and sign up: the form beside a picture (AuthSplit, no rail). The email and password forms
  * show the planned layout only (real accounts arrive with the later database phase): inert, read-only, no
  * <form>, no field names, so nothing typed is kept or sent. The working path is "Sign in as" under Local
- * testing. Not found wherever local sign-in isn't allowed (production, another host). Create account is sign-up/screens.tsx.
+ * testing. Not found wherever local sign-in isn't allowed (production, another host). Signing up is sign-up/screens.tsx.
  */
 
 /**
@@ -124,9 +125,7 @@ export function SignInScreen({ members, others = [], intent }: { members: Member
       </PreviewForm>
       <p className="text-sm text-muted">
         {"New to Spector? "}
-        <Link href="/sign-up" className={LINK}>
-          Create account
-        </Link>
+        <SignUpLink intent={intent} />
       </p>
       <section
         aria-labelledby="local-testing"
@@ -154,7 +153,7 @@ export function RealSignInScreen({ linkRetired = false, intent }: { linkRetired?
         </p>
       ) : null}
       <SignInForm intent={intent} />
-      <AccessFoot />
+      <AccessFoot intent={intent} />
     </AuthCard>
   );
 }
@@ -176,16 +175,23 @@ export function PasswordScreen() {
   );
 }
 
+function SignUpLink({ intent }: { intent?: SignUpIntent }) {
+  const { href, label } = signUpLink(intent);
+  return (
+    <Link href={href} className={LINK}>
+      {label}
+    </Link>
+  );
+}
+
 /** Under both real forms: how to get an account, and the way back to the site. */
-function AccessFoot() {
+function AccessFoot({ intent }: { intent?: SignUpIntent }) {
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-4 text-sm text-muted">
       {signUpOpen(process.env) ? (
         <p>
           {"New to Spector? "}
-          <Link href="/sign-up" className={LINK}>
-            Create an account
-          </Link>
+          <SignUpLink intent={intent} />
         </p>
       ) : (
         <p>{ACCESS_COPY}</p>

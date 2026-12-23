@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { SpectorMark } from "@/components/brand/logos";
 import { H2, LEDE, Shell, Soft } from "./heading";
-import { FIRST_QUESTION_KEY, SITE_LINKS } from "./links";
+import { FIRST_QUESTION_KEY, SITE_LINKS, TRIAL_NOTE } from "./links";
 
 /**
  * The last card on a site page: white, lying half on the page's ground and half on the footer's blue. The words and the
@@ -136,7 +136,7 @@ export function Closing() {
         </>
       }
       lead="Type it here. It’ll be waiting in your workspace when you’ve signed up."
-      note="Free to start, no card needed. The answers shown are samples."
+      note={`${TRIAL_NOTE} The answers shown are samples.`}
       picture={<Answer example={EXAMPLES[shown]!} />}
     >
       <form onSubmit={submit} className="mt-7 w-full max-w-[500px]">
@@ -160,7 +160,7 @@ export function Closing() {
           />
           <button
             type="submit"
-            aria-label="Start free with this question"
+            aria-label="Start a free trial with this question"
             className="site-blue grid size-11 shrink-0 place-items-center rounded-md text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cta"
           >
             <ArrowUp className="size-5" />

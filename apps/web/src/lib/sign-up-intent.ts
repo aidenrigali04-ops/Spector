@@ -20,6 +20,9 @@ export function memberPath(intent: SignUpIntent): string {
   return intent ? "/settings/profile?claim=1" : HOME_PATH;
 }
 
+/** Where a new page's link is, once onboarding made it (S13). */
+export const PAGE_DONE_PATH = "/onboarding/done";
+
 /** Where a new person goes after sign-up: onboarding, which remembers what they came for. */
 export function onboardingPath(intent: SignUpIntent): string {
   return intent ? `/onboarding?intent=${intent}` : "/onboarding";

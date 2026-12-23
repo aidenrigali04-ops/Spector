@@ -8,6 +8,7 @@ import { Face } from "../frame";
 import { SampleNote, Shell } from "../heading";
 import { HeroScene } from "./scene";
 import { H1, HERO_LEDE, HeroActions, Turn } from "./shell";
+import {  } from "../links";
 
 type Choice = "open" | "accepted" | "rejected";
 
@@ -73,7 +74,7 @@ export function DocsHero() {
           <p className={clsx(HERO_LEDE, "mt-6 max-w-[31rem]")}>
             Numbering that corrects itself, footnotes that stay put, redlines you can settle one by one. It opens your Word files and gives them back.
           </p>
-          <HeroActions className="mt-8" start="Start a document" sample="Open sample documents" sampleHref="/try/docs" />
+          <HeroActions className="mt-8" sample="Open sample documents" sampleHref="/try/docs" />
         </div>
 
         <div className="mt-14 overflow-hidden rounded-[14px] bg-[#eef2f9] text-[#0f2036] shadow-[0_0_0_1px_rgb(16_34_54/0.06),0_50px_100px_-40px_rgb(6_30_120/0.6)] lg:mt-16">

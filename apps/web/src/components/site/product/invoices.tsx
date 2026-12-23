@@ -9,6 +9,7 @@ import { MakeInvoice, Tenths } from "./invoices-parts";
 import type { PageQuestion } from "./pages";
 import { HeroScene } from "./scene";
 import { H1, HERO_LEDE, HeroActions, MoreOfSpector, ProductPage, Turn } from "./shell";
+import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 
 const QUESTIONS: PageQuestion[] = [
   {
@@ -43,7 +44,7 @@ function Hero() {
             Legal time tracking that ends in an <Turn>invoice</Turn>
           </h1>
           <p className={clsx(HERO_LEDE, "mt-6 max-w-[30rem]")}>Track the call while you&rsquo;re on it. When it&rsquo;s time to bill, every hour and expense goes onto the draft at the right rate.</p>
-          <HeroActions className="mt-8" start="Track your first hour" sample="Open sample invoices" sampleHref="/try/invoices" />
+          <HeroActions className="mt-8" sample="Open sample invoices" sampleHref="/try/invoices" />
         </div>
       </Shell>
     </section>
@@ -166,7 +167,7 @@ export function InvoicesPage() {
           </>
         }
         lead="Payments, trust money, and who sees the numbers."
-        prompt={{ title: "On a call soon?", body: "Time it, free", href: "/sign-up", action: "Track your first hour" }}
+        prompt={{ title: "On a call soon?", body: "Time it", href: SITE_LINKS.startFree, action: START_TRIAL }}
       />
       <MoreOfSpector current="invoices" />
       <ClosingCard
@@ -177,11 +178,11 @@ export function InvoicesPage() {
           </>
         }
         lead="Start a timer on your next call and see it on a draft by the end of the day."
-        note="Free to start, no card needed. The entries shown are samples."
+        note={`${TRIAL_NOTE} The entries shown are samples.`}
         picture={<Timer />}
       >
         <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
-          Track your first hour
+          {START_TRIAL}
         </Link>
       </ClosingCard>
     </ProductPage>

@@ -43,7 +43,7 @@ export function ProfileHero({ word, lead, aside, path, person, card, note, signU
           <p className="mt-6 max-w-[30rem] text-pretty text-[17px] leading-7 text-white/90 md:text-[19px] md:leading-8">{lead}</p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <Link href={signUp} className={siteButton("white")}>
-              Claim your profile
+              {word === "intern" ? "Create intern profile" : "Create free profile"}
             </Link>
             <a href="#how" className={siteButton("glass")}>
               How it works
@@ -463,9 +463,9 @@ export function ClaimOutcomes() {
 
 const STEPS = [
   ["Sign up with your email", "Free, with a code sent to your inbox. No card."],
-  ["Describe your practice", "Practice areas, where you work, languages and a few lines about you."],
+  ["Describe your practice", "Your firm, practice areas and where you work, with work you’re proud of."],
   ["Add your bar number", "We check it against the state bar's records before you're listed."],
-  ["Choose who sees it", "Your firm, anyone with the link, or everyone in the directory."],
+  ["Press Publish", "You get a link to share right away, and can take it down any time."],
 ] as const;
 
 export function HowToClaim() {
@@ -477,7 +477,7 @@ export function HowToClaim() {
         <>
           Until your bar admission is checked, your page works by link and says so. Still in law school?{" "}
           <Link href={SITE_LINKS.claimIntern} className={STEP_LINK}>
-            Claim an intern profile
+            See intern profiles
           </Link>
         </>
       }
@@ -497,13 +497,13 @@ export function ClaimSteps({ steps, note, signUp }: { steps: readonly (readonly 
           label="How it works"
           title={
             <>
-              Claimed <Soft>in about two minutes.</Soft>
+              Live <Soft>in about two minutes.</Soft>
             </>
           }
         >
           <p>Four steps, and nothing is public until you say so.</p>
           <Link href={signUp} className={siteButton("primary", "mt-5")}>
-            Claim your profile
+            Create your profile
           </Link>
         </SectionHead>
         <ol className="mt-10 grid gap-4 sm:grid-cols-2 md:mt-12 lg:grid-cols-4">

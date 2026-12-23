@@ -2,9 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectAccessible, expectHydrated } from "./docs-support";
 
 /*
- * Sign-up and onboarding (S2), on the local-mode server: Start free → sign up → three onboarding steps → the
- * dashboard, set up, with the landing page's question waiting in the composer. Someone whose firm already uses Spector
- * is told how to join and nothing is made. Motion is off where contrast is checked, so nothing is measured mid-fade. A new person can sign out and back in from "Sign in as".
+ * Sign-up and onboarding (S2, S14), on the local-mode server. Start free trial → sign up → three steps → the dashboard,
+ * set up, the trial running, with the landing page's question waiting in the composer. Create free profile → sign up →
+ * five light steps → the page is live, with its link, then the workspace's trial. Someone whose firm already uses Spector
+ * is told how to join and nothing is made. A new person can sign out and back in from "Sign in as". Motion is off where
+ * contrast is checked, so nothing is measured mid-fade.
  */
 
 test.describe.configure({ mode: "serial" });
@@ -14,8 +16,8 @@ const email = `jo.${Date.now()}@park.example`;
 
 async function signUp(page: Page, name: string, address: string) {
   await page.goto("/sign-up");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your Spector account");
-  const submit = page.getByRole("button", { name: "Create account" });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Start your free trial");
+  const submit = page.getByRole("button", { name: "Start free trial" });
   await expectHydrated(submit);
   await page.getByLabel("Your name").fill(name);
   await page.getByLabel("Work email").fill(address);
@@ -73,6 +75,7 @@ test("a new lawyer signs up, answers three questions and lands in a workspace se
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await expect(page.getByText("Set up Park & Lane LLP")).toBeVisible();
   await expect(page.getByText("1 of 4 done")).toBeVisible();
+  await expect(page.getByText("Free trial: 7 days left")).toBeVisible();
   await expect(page.getByLabel("Message Spector")).toHaveValue(QUESTION);
   expect(await page.evaluate(() => sessionStorage.getItem("spector:first-question"))).toBeNull();
   await context.close();
@@ -109,35 +112,50 @@ test("a new person comes back later from Sign in as", async ({ browser }) => {
   await context.close();
 });
 
-test("a lawyer claims a page: the bar step, what's left, and publishing in one press", async ({ browser }) => {
+test("a lawyer creates a page in five steps, publishes it, gets its link, then starts the trial", async ({ browser }) => {
+  test.setTimeout(240_000);
   const context = await browser.newContext({ reducedMotion: "reduce" });
   const page = await context.newPage();
   await page.goto("/sign-up?intent=claim");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Create your free profile");
   const create = page.getByRole("button", { name: "Create account" });
   await expectHydrated(create);
   await page.getByLabel("Your name").fill("Ada Quill");
   await page.getByLabel("Work email").fill(`ada.${Date.now()}@quill.example`);
   await create.click();
   await page.waitForURL(/\/onboarding\?intent=claim$/, { timeout: 120_000 });
+  const heading = page.getByRole("heading", { level: 1 });
   const next = page.getByRole("button", { name: "Continue" });
   await expectHydrated(next);
-  await expect(page.getByText("Step 1 of 4")).toBeVisible();
-  await expect(page.getByRole("radio", { name: /^Lawyer/ })).toBeChecked();
   const live = page.locator("[data-live-page]");
-  await expect(live.getByText("Ada Quill", { exact: true })).toBeVisible();
+
+  // Enter continues, and stops at the answer that's missing.
+  await expect(page.getByText("Step 1 of 5")).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  const name = page.getByRole("textbox", { name: "Your name" });
+  await expect(name).toHaveValue("Ada Quill");
+  await name.press("Enter");
+  const firm = page.getByRole("textbox", { name: "Your firm" });
+  await expect(firm).toBeFocused();
+  await expect(heading).toHaveText("Welcome to Spector, Ada.");
+  await expectAccessible(page);
+  await firm.fill("Quill & Rowe LLP");
+  await expect(live.getByText("Attorney at Quill & Rowe LLP")).toBeVisible();
+  await firm.press("Enter");
+
+  await expect(heading).toHaveText("What do you practice?");
   await next.click();
-  await page.getByRole("radio", { name: /^Just me/ }).click();
   const states = page.getByRole("combobox", { name: "States" });
-  await states.click();
+  await expect(states).toBeFocused();
   await states.fill("New York");
   await page.getByRole("option", { name: "New York" }).click();
   await page.getByRole("button", { name: "Family law" }).click();
-  await expect(live.getByText("Attorney at Ada Quill Law")).toBeVisible();
   await expect(live.getByText("I help people with divorce and custody.")).toBeVisible();
+  await expectAccessible(page);
   await next.click();
 
   // The bar step starts from the state they gave; an empty number is said where it is.
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Where are you admitted?");
+  await expect(heading).toHaveText("Where are you admitted?");
   await expect(page.getByRole("combobox", { name: "State admitted" })).toContainText("New York");
   await next.click();
   await expect(page.getByText("Add your bar number")).toBeVisible();
@@ -147,15 +165,33 @@ test("a lawyer claims a page: the bar step, what's left, and publishing in one p
   await expectAccessible(page);
   await next.click();
 
-  // What clients ask first: the headline is theirs to edit, and a paid consultation needs its price.
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("What do clients ask first?");
-  await page.getByLabel("What you do, in one line").fill("I help parents settle custody without a trial.");
+  // Their work: a line that's theirs to edit, and experience only once they ask for it.
+  await expect(heading).toHaveText("What should people know about you?");
+  await page.getByRole("textbox", { name: /^One line about you/ }).fill("I help parents settle custody without a trial.");
   await expect(live.getByText("I help parents settle custody without a trial.")).toBeVisible();
-  const finish = page.getByRole("button", { name: "Continue to my profile" });
+  const role = page.getByRole("textbox", { name: "Role or matter" });
+  await expect(role).toHaveCount(0);
+  await page.getByRole("button", { name: "Add experience" }).click();
+  await expect(role).toBeFocused();
+  await page.getByRole("textbox", { name: /^Where/ }).fill("Quill & Rowe LLP");
+  await next.click();
+  await expect(role).toBeFocused();
+  await role.fill("Partner, family law");
+  await expect(live.getByText("Partner, family law")).toBeVisible();
+  await expectAccessible(page);
+  await next.click();
+
+  // What clients ask first: a paid consultation needs its price, and Enter never publishes.
+  await expect(heading).toHaveText("What do clients ask first?");
+  const publish = page.getByRole("button", { name: "Publish my page" });
   await page.getByRole("radio", { name: "Paid" }).click();
-  await finish.click();
+  await publish.click();
   await expect(page.getByText("Add a price, or choose Decide later")).toBeVisible();
-  await page.getByLabel("Price in dollars").fill("150");
+  const price = page.getByLabel("Price in dollars");
+  await expect(price).toBeFocused();
+  await price.fill("150");
+  await price.press("Enter");
+  await expect(heading).toHaveText("What do clients ask first?");
   await page.getByRole("button", { name: "Video" }).click();
   await expect(live.getByText("$150, 30 minutes")).toBeVisible();
   await expectAccessible(page);
@@ -170,22 +206,40 @@ test("a lawyer claims a page: the bar step, what's left, and publishing in one p
   await expectAccessible(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await drawer.getByRole("button").click();
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await finish.click();
-  await page.waitForURL(/\/settings\/profile$/, { timeout: 120_000 });
-
-  const guide = page.getByRole("region", { name: "Finish your page" });
-  await expect(guide.getByRole("listitem").filter({ hasText: "Add your bar admission" })).toContainText("done");
-  await expect(page.getByText("Bar number 5550123")).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Headline" })).toHaveValue("I help parents settle custody without a trial.");
-  await expect(page.getByLabel("Price in dollars")).toHaveValue("150");
-  await expect(page.getByText("Waiting to be checked")).toBeVisible();
-  await expectAccessible(page);
-  const publish = page.getByRole("button", { name: "Publish profile" });
-  await expectHydrated(publish);
   await publish.click();
-  await expect(page.getByText("Not in the directory yet")).toBeVisible();
-  await expect(guide).toHaveCount(0);
+  await page.waitForURL(/\/onboarding\/done$/, { timeout: 120_000 });
+
+  // The link first, on a phone and a computer.
+  await expect(heading).toHaveText("Your page is live, Ada.");
+  await expect(page.getByText("It joins the directory once we’ve checked your bar admission.")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expectAccessible(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expectAccessible(page);
+  const view = page.getByRole("link", { name: "View my page" });
+  const path = (await view.getAttribute("href"))!;
+  expect(path).toMatch(/^\/lawyers\/ada-quill/);
+
+  // Anyone can open it, and it says what isn't checked yet.
+  const visitor = await (await browser.newContext({ reducedMotion: "reduce" })).newPage();
+  await visitor.goto(path);
+  await expect(visitor.getByRole("heading", { level: 1, name: "Ada Quill" })).toBeVisible();
+  await expect(visitor.getByText("Partner, family law")).toBeVisible();
+  await expect(visitor.getByText("Past results don’t mean another case will end the same way.")).toBeVisible();
+  await expect(visitor.getByText(/Bar admission not verified yet/)).toBeVisible();
+  await visitor.context().close();
+
+  // The account is only a page until they start the trial, from here or from home.
+  await page.goto("/dashboard");
+  const card = page.getByRole("region", { name: "Use Spector for your cases" });
+  await expect(card).toBeVisible();
+  await expect(page.getByText(/Free trial: /)).toHaveCount(0);
+  await expectAccessible(page);
+  const trial = card.getByRole("button", { name: "Start free trial" });
+  await expectHydrated(trial);
+  await trial.click();
+  await expect(page.getByText("Free trial: 7 days left")).toBeVisible();
+  await expect(card).toHaveCount(0);
   await context.close();
 });
 
@@ -200,7 +254,7 @@ test("a lawyer already on Spector is offered a page once, and claiming from sign
   await expect(page.getByRole("region", { name: "Finish your page" })).toBeVisible();
 
   await page.goto("/dashboard");
-  const card = page.getByRole("region", { name: "Claim your free profile" });
+  const card = page.getByRole("region", { name: "Create your free profile" });
   await expect(card.getByRole("link", { name: "Start" })).toHaveAttribute("href", "/settings/profile?claim=1");
   const close = card.getByRole("button", { name: "Close this card for good" });
   await expectHydrated(close);
@@ -229,7 +283,7 @@ test("signing in and up show the form beside a picture, and the form alone on a 
     await expectAccessible(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(visual).toBeHidden();
-    await expect(page.getByRole("button", { name: /^(Create account|Sign in)$/ }).first()).toBeInViewport();
+    await expect(page.getByRole("button", { name: /^(Start free trial|Create account|Sign in)$/ }).first()).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
   await context.close();

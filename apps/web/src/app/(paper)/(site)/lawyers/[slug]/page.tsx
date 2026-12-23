@@ -52,7 +52,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 /** A lawyer's public page (S4), from their live published copy. By link it works unlisted and unindexed. */
 export default function LawyerPage({ params }: Props) {
   return (
-    <SitePage side="clients">
+    <SitePage>
       <Shell className="pt-8">
         <Link href={SITE_LINKS.directory} className="text-[14px] font-medium text-ink-2 underline-offset-4 hover:text-ink hover:underline">
           All lawyers
