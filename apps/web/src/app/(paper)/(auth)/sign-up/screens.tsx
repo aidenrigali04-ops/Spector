@@ -13,8 +13,8 @@ import { signUpClosed, signUpHeading } from "./sign-up-copy";
 /**
  * /sign-up's content (S2). With real sign-in: the emailed-code form once the owner has opened sign-up (`signUpOpen`),
  * and until then a page that says so, because every "Start free trial" on the site leads here. On this computer's
- * development server: the local form. Anywhere else, not found. Someone already in a firm goes to the app; someone
- * signed in with no firm yet goes on to onboarding.
+ * development server: the local form, or that same page. Anywhere else, not found. Someone already in a firm goes to
+ * the app; someone signed in with no firm yet goes on to onboarding.
  */
 export async function SignUpGate({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   await connection();
@@ -26,9 +26,9 @@ export async function SignUpGate({ searchParams }: { searchParams?: Promise<Reco
     if (state.kind === "no-firm") redirect(onboardingPath(intent));
     return signUpOpen(env) ? <SignUpScreen intent={intent} local={false} /> : <SignUpClosedScreen intent={intent} />;
   }
-  if (!signUpOpen(env) || !localSignInAllowed(env, (await headers()).get("host"))) notFound();
+  if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
   if (await currentMember()) redirect(memberPath(intent));
-  return <SignUpScreen intent={intent} local />;
+  return signUpOpen(env) ? <SignUpScreen intent={intent} local /> : <SignUpClosedScreen intent={intent} />;
 }
 
 export function SignUpClosedScreen({ intent }: { intent: SignUpIntent }) {

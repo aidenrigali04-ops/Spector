@@ -79,7 +79,7 @@ export async function SignedIn({
 
 /**
  * "Create account" is offered wherever sign-up is open (S2): local testing always; real sign-in once the owner opens
- * it (`signUpOpen`). Until then /sign-up is not found there, and the line under Sign in says how to get access.
+ * it (`signUpOpen`). Until then /sign-up says it isn't open, and the line under Sign in says how to get access.
  */
 export function signUpOn(env: Env): boolean {
   return signUpOpen(env);
