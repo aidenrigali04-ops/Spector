@@ -4,6 +4,7 @@ import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { InvoicesClosed, InvoicesError, InvoicesIndex } from "@/components/billing/invoices-index";
+import { BillingScroll } from "@/components/billing/billing-scroll";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
@@ -59,7 +60,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices">, "searchPara
   return (
     <WithMember>
       <PageFrame title="Invoices" nav={nav}>
-        {loaded ? <InvoicesIndex query={query} {...loaded} /> : <InvoicesClosed />}
+        <BillingScroll>{loaded ? <InvoicesIndex query={query} {...loaded} /> : <InvoicesClosed />}</BillingScroll>
       </PageFrame>
     </WithMember>
   );

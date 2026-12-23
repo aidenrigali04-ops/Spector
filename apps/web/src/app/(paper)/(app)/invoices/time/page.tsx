@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { InvoicesError } from "@/components/billing/invoices-index";
 import { TimeClosed, TimeSheet } from "@/components/billing/time-sheet";
+import { BillingScroll } from "@/components/billing/billing-scroll";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
@@ -80,7 +81,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/time">, "searc
   return (
     <WithMember>
       <PageFrame title="Time" nav={nav}>
-        {loaded ? <TimeSheet {...loaded} /> : <TimeClosed />}
+        <BillingScroll>{loaded ? <TimeSheet {...loaded} /> : <TimeClosed />}</BillingScroll>
       </PageFrame>
     </WithMember>
   );

@@ -248,7 +248,7 @@ function CardForm({ token, payable }: { token: string; payable: number }) {
           <button
             key={c.number}
             type="button"
-            className={`flex justify-between gap-3 rounded-sm text-left hover:text-ink ${FOCUS_RING}`}
+            className={`flex min-h-6 items-center justify-between gap-3 rounded-sm text-left hover:text-ink ${FOCUS_RING}`}
             onClick={() => {
               setNumber(c.number);
               setExpiry("12 / 34");

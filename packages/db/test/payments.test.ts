@@ -60,7 +60,7 @@ const events = async (id: string) =>
   (await pg.query<{ type: string }>("select type from public.invoice_events where invoice_id = $1 order by id", [id])).rows.map((r) => r.type);
 
 /** An open invoice for `cents` on a matter, finalized by Dana. */
-async function openInvoice(matter = dispute, cents = 100000): Promise<Inv> {
+async function openInvoice(matter: string = dispute, cents = 100000): Promise<Inv> {
   const d = await one<{ id: string; version: number }>(dana, "select id::text, version from public.invoice_create_draft($1)", [matter]);
   const saved = await one<{ version: number }>(dana, "select version from public.invoice_save_draft($1, $2, null, $3::jsonb)", [
     d.id,

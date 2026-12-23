@@ -169,6 +169,18 @@ describe("paying by card", () => {
   });
 });
 
+describe("the pay page's attempt limits", () => {
+  it("count each attempt on a link, and stop the eleventh in an hour", async () => {
+    const { countPayAttempt, countPayView } = await import("./payments");
+    const token = await linkFor(await openInvoice(1000));
+    expect(await countPayView("local")).toBe("ok");
+    for (let i = 0; i < 10; i++) expect(await countPayAttempt(token, "local")).toBe("ok");
+    expect(await countPayAttempt(token, "local")).toBe("limited");
+    // Another invoice's link is not held up by it.
+    expect(await countPayAttempt(await linkFor(await openInvoice(1000)), "local")).toBe("ok");
+  });
+});
+
 describe("paying by bank transfer", () => {
   it("processes for three business days on the firm's clock, holds the invoice, then settles", async () => {
     const id = await openInvoice(70000);

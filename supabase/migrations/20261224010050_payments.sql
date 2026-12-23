@@ -570,3 +570,10 @@ begin
 end;
 $$;
 revoke all on function private.audit_invoice_event() from public;
+
+-- ───────────────────────────── attempt limits for a pay link ─────────────────────────────
+-- The pay page counts payment attempts per address and per link. A link's bucket is `pay:link:<hash>`: one more
+-- kind beside the sign-in ones.
+alter table public.auth_attempt_counts drop constraint auth_attempt_counts_bucket_check;
+alter table public.auth_attempt_counts
+  add constraint auth_attempt_counts_bucket_check check (bucket ~ '^[a-z_]{1,24}:(ip|email|email_ip|firm|member|link):[0-9a-f]{64}$');

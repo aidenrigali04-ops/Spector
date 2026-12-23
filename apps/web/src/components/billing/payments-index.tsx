@@ -7,6 +7,7 @@ import { formatDay } from "@/lib/billing";
 import { paymentLabel, type PaymentListRow, type PaymentsSummary } from "@/lib/billing-pay";
 import { PageBody } from "../shell/page-body";
 import { Badge, EmptyState, FOCUS_RING, Segmented, Table, TBody, TD, TH, THead } from "../ui";
+import { BillingNav } from "./billing-nav";
 import { ClockControls, PaymentStatusBadge } from "./invoice-payments";
 
 /*
@@ -29,9 +30,7 @@ export function PaymentsIndex({ rows, summary, today, canMoveClock }: { rows: Pa
   const shown = filter === "all" ? rows : rows.filter((p) => p.status === filter);
   return (
     <PageBody>
-      <Link href="/invoices" className={`self-start text-sm text-ink-2 ${LINK}`}>
-        ← Invoices
-      </Link>
+      <BillingNav current="payments" seesBilling />
       {canMoveClock ? <ClockControls today={today} /> : null}
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line md:grid-cols-4" aria-label="This month">
         <Figure label="Received this month" cents={summary.receivedThisMonthCents} />

@@ -195,7 +195,9 @@ async function countAll(env: Env, buckets: [string, AttemptLimit][]): Promise<Pa
     const limiter = new PostgresAttemptLimiter(serverQueryable(() => firmDbFromEnv(env)));
     for (const [bucket, limit] of buckets) if (!(await limiter.tryAttempt(bucket, limit))) return "limited";
     return "ok";
-  } catch {
+  } catch (error) {
+    // Refused, never let through; and said, so a limiter that can't count doesn't fail in silence.
+    console.error("[spector] The pay page's attempt limit could not be counted", error);
     return "unavailable";
   }
 }

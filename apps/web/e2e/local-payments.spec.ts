@@ -14,7 +14,7 @@ const payments = (page: Page) => page.getByRole("table", { name: "Payments" });
 
 async function openInvoice(page: Page, number: string) {
   // Straight to the search's address: typing into the box navigates again once it settles, racing the click.
-  await page.goto(`/invoices?search=${number}`);
+  await page.goto(`/invoices?q=${number}`);
   await expect(page.getByRole("table", { name: "Invoices" }).locator("tbody tr")).toHaveCount(1);
   await page.getByRole("link", { name: number, exact: true }).click();
   await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible();
