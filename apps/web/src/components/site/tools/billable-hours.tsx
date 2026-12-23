@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import Link from "next/link";
-import { GuideRow, SitePage, WhenOut } from "../ai/shell";
+import { ArticleLink, GuideRow, SitePage, WhenOut } from "../ai/shell";
 import { Stage } from "../ai/stage";
 import { siteButton } from "../buttons";
 import { ClosingCard } from "../closing";
@@ -175,7 +175,7 @@ export function BillableHoursPage() {
         }
       >
         <Sooner />
-        <Worth />
+        <Worth rate={<ArticleLink href="/blog/law-firm-realization-rate">realization rate</ArticleLink>} />
         <OnPace />
         <CommonTargets />
         <GuideRow

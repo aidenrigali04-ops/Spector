@@ -96,7 +96,7 @@ These are our judgments, not survey results.
 
 - **Fewer, broader tools.** Firms are tired of paying for overlap.
 - **Client pressure on fees.** Corporate clients who use AI themselves will ask why a review took nine hours.
-- **More rules, some of them statutes.** California's [law on lawyers' use of AI](https://www.wilmerhale.com/en/insights/blogs/wilmerhale-privacy-and-cybersecurity-law/20261020-california-adopts-law-to-impose-new-guardrails-on-attorneys-and-arbitrators-use-of-ai) starts on January 1, 2027, and it's the first of its kind. We expect others to follow.
+- **More rules, some of them statutes.** California's [law on lawyers' use of AI](https://www.wilmerhale.com/en/insights/blogs/wilmerhale-privacy-and-cybersecurity-law/20261020-california-adopts-law-to-impose-new-guardrails-on-attorneys-and-arbitrators-use-of-ai) applies from January 1, 2027, and it's the first of its kind. We expect others to follow.
 - **Rules inside contracts.** Engagement letters and outside counsel guidelines will say what's allowed.
 - **Agents with limits.** Software that takes steps by itself will need approval points before lawyers trust it.
 

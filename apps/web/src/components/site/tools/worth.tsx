@@ -1,16 +1,17 @@
 "use client";
 
 import { clsx } from "clsx";
+import type { ReactNode } from "react";
 import { H2, LEDE, SECTION_Y, Shell, Soft } from "../heading";
-import { SourceLink, TextLink } from "../text-link";
+import { SourceLink } from "../text-link";
 import { NumberBox, Slide } from "./controls";
 import { clock, whole, workOut } from "./hours";
 import { useHoursPlan } from "./plan";
 
 const CLIO = "https://clio.com/wp-content/uploads/2024/04/Legal-Trends-for-Solo-and-Small-Law-Firms-2024.pdf";
 
-/** From the hours on a timesheet to the ones on an invoice, and which of the two a target counts. */
-export function Worth() {
+/** From the hours on a timesheet to the ones on an invoice, and which of the two a target counts. The page passes in `rate`, a link when its article is out. */
+export function Worth({ rate }: { rate: ReactNode }) {
   const [p, set] = useHoursPlan();
   const d = workOut(p);
   const lost = d.record - d.invoiced;
@@ -22,7 +23,7 @@ export function Worth() {
             Some hours never <Soft>reach an invoice.</Soft>
           </h2>
           <p className={clsx(LEDE, "max-w-[44ch] lg:pb-1")}>
-            Write-downs come off before the client sees them. What&rsquo;s left is your <TextLink href="/blog/law-firm-realization-rate">realization rate</TextLink>, and some firms count only that toward a target.
+            Write-downs come off before the client sees them. What&rsquo;s left is your {rate}, and some firms count only that toward a target.
           </p>
         </div>
         <div className="mt-10 grid gap-x-16 gap-y-10 md:mt-12 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]">

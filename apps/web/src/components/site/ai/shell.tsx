@@ -66,8 +66,10 @@ export function BeforeYouAttach() {
   );
 }
 
-/** Words that send a reader to an article: left out while the article waits for its attorney. */
+/** Words that send a reader to an article: left out while the article isn't out. */
 export const WhenOut = ({ href, children }: { href: string; children: ReactNode }) => (articlePathExists(href) ? children : null);
+/** A link to an article, inside a sentence that reads without it: only its words while the article isn't out. */
+export const ArticleLink = ({ href, children }: { href: string; children: ReactNode }) => (articlePathExists(href) ? <TextLink href={href}>{children}</TextLink> : children);
 
 /** The six articles nearest to a page, with their covers. */
 export function Guides({ slug, ...rest }: { slug: AiSlug; title: ReactNode; more?: { href: string; label: string } }) {

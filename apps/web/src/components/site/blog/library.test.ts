@@ -124,9 +124,11 @@ it("no two articles repeat each other", () => {
 });
 
 it("holds back a page about the law until an attorney has read it", () => {
-  vi.stubEnv("SPECTOR_ENV", "production");
+  vi.stubEnv("SPECTOR_SITE_URL", "https://www.a-real-address.com");
   expect(isOut({ legal: false })).toBe(true);
   expect(isOut({ legal: true, reviewedBy: "A. Lawyer" })).toBe(true);
+  // Nothing on the page says it's waiting, so this is all that keeps an unread one off the real address.
+  expect(isOut({ legal: true })).toBe(false);
   vi.unstubAllEnvs();
   expect(articleAt("blog", "no-such-article")).toBeUndefined();
 });

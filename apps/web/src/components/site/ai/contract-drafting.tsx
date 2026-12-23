@@ -13,7 +13,7 @@ import { FaqSection } from "../sections";
 import { TextLink } from "../text-link";
 import { ClauseAsk } from "./clause-ask";
 import { DraftDemo } from "./draft-demo";
-import { AiPage, BeforeYouAttach, Guides, PRICE_ANSWER } from "./shell";
+import { AiPage, ArticleLink, BeforeYouAttach, Guides, PRICE_ANSWER } from "./shell";
 import { Stage } from "./stage";
 
 const QUESTIONS: PageQuestion[] = [
@@ -87,7 +87,7 @@ const ASK: { q: string; why: string; us: ReactNode }[] = [
     why: "Many tools do this inside Word, and it’s worth paying for if you do it daily.",
     us: (
       <>
-        No. You make suggested edits yourself. For AI redlines in Word, start with <TextLink href="/compare/spellbook-ai-pricing">Spellbook</TextLink>.
+        No. You make suggested edits yourself. For AI redlines in Word, start with <ArticleLink href="/compare/spellbook-ai-pricing">Spellbook</ArticleLink>.
       </>
     ),
   },

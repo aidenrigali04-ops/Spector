@@ -11,7 +11,7 @@ import { Turn } from "../product/shell";
 import { FaqSection } from "../sections";
 import { SourceLink, TextLink } from "../text-link";
 import { PromptShelf } from "./prompt-shelf";
-import { AiPage, BeforeYouAttach, Guides, PRICE_ANSWER } from "./shell";
+import { AiPage, BeforeYouAttach, Guides, PRICE_ANSWER, WhenOut } from "./shell";
 import { SpotTheFake } from "./spot-the-fake";
 import { Stage } from "./stage";
 
@@ -100,9 +100,11 @@ function NinePrompts() {
           </p>
         </div>
         <PromptShelf />
-        <p className="mt-6 text-[16px] text-ink-2">
-          There are more in <TextLink href="/blog/ai-prompts-for-lawyers">25 AI prompts for lawyers</TextLink>, with a formula for writing your own.
-        </p>
+        <WhenOut href="/blog/ai-prompts-for-lawyers">
+          <p className="mt-6 text-[16px] text-ink-2">
+            There are more in <TextLink href="/blog/ai-prompts-for-lawyers">25 AI prompts for lawyers</TextLink>, with a formula for writing your own.
+          </p>
+        </WhenOut>
       </Shell>
     </section>
   );

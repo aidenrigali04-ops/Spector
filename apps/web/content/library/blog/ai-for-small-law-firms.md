@@ -66,7 +66,7 @@ Copy this and change the names.
 
 That's around 90 words, and it covers what the ABA's [guidance on generative AI](https://businesslawtoday.org/2024/10/aba-ethics-opinion-generative-ai-offers-useful-framework/) cares about most. Add your state's requirements if it has them.
 
-California firms should add two sentences before January 1, 2027, when [a new statute](https://www.freshfields.com/en/our-thinking/blogs/a-fresh-take/sb-574-california-enacts-new-statutory-requirements-for-attorneys-and-arbitrato-102ob0t) takes effect: "If AI helped with a paper we file, we tell the court. The lawyer who files it has personally checked every citation, however it was found."
+California firms should add two sentences, because [a new statute](https://www.freshfields.com/en/our-thinking/blogs/a-fresh-take/sb-574-california-enacts-new-statutory-requirements-for-attorneys-and-arbitrato-102ob0t) applies from January 1, 2027: "If AI helped with a paper we file, we tell the court. The lawyer who files it has personally checked every citation, however it was found."
 
 ## A trial that tells you something
 
