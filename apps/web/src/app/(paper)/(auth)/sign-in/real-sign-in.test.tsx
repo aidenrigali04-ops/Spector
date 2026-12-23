@@ -755,8 +755,16 @@ describe("open sign-up (S2)", () => {
   const signUpCode = (email: string, intent?: "claim") => ({ step: "code" as const, name: "Robin Vale", email, sent: 1, intent });
   const NEW = "a long new pass phrase";
 
-  it("/sign-up is not found with real sign-in until the owner opens it, then shows the form", async () => {
-    await expect(SignUpGate()).rejects.toThrow("not-found");
+  it("/sign-up says it isn't open until the owner opens it, then shows the form", async () => {
+    const closed = renderToString(await SignUpGate());
+    expect(closed).toContain("Sign-up isn’t open yet</h1>");
+    expect(closed).toContain("Tell me when it opens");
+    // Only an email to write to: nothing here asks for a code or a password, or makes an account.
+    expect(closed).not.toMatch(/name="(code|password)"/);
+    expect(closed).toContain('href="/try"');
+    const closedIntern = renderToString(await SignUpGate({ searchParams: Promise.resolve({ intent: "intern" }) }));
+    expect(closedIntern).toContain("when you can create your intern profile");
+    expect(closedIntern).toContain('href="/sign-in?intent=intern"');
     vi.stubEnv("SPECTOR_SIGN_UP", "open");
     const html = renderToString(await SignUpGate());
     expect(html).toContain("Start your free trial</h1>");
@@ -766,8 +774,8 @@ describe("open sign-up (S2)", () => {
     expect(claim).toMatch(/<input[^>]*type="hidden"[^>]*name="mode"[^>]*value="claim"/);
   });
 
-  it("/sign-up sends a member to the app and someone with no firm to onboarding", async () => {
-    vi.stubEnv("SPECTOR_SIGN_UP", "open");
+  it.each(["open", ""])("/sign-up sends a member to the app and someone with no firm to onboarding (SPECTOR_SIGN_UP=%j)", async (open) => {
+    vi.stubEnv("SPECTOR_SIGN_UP", open);
     browser.userId = SEED.people.dana;
     await expect(SignUpGate()).rejects.toThrow("redirect:/");
     browser.userId = NOBODY;

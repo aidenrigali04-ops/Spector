@@ -12,7 +12,10 @@ export const TOPICS = [
 
 export type TopicId = (typeof TOPICS)[number]["id"];
 export const TOPIC_IDS = TOPICS.map((t) => t.id) as [TopicId, ...TopicId[]];
-export const topicLabel = (id: TopicId) => TOPICS.find((t) => t.id === id)!.label;
+/** Someone who came to sign up before it opened (sign-up/closed-sign-up.tsx). In the same list, and not a choice on the letter. */
+export const ACCESS = "access";
+export type LetterTopic = TopicId | typeof ACCESS;
+export const topicLabel = (id: LetterTopic) => (id === ACCESS ? "sign-up, once it opens" : TOPICS.find((t) => t.id === id)!.label);
 export const isTopic = (id: string | null): id is TopicId => TOPICS.some((t) => t.id === id);
 
 /** A firm asking for a price or a move says how big it is; that's enough to answer, so its message can be empty. */
