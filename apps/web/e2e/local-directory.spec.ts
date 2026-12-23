@@ -46,7 +46,7 @@ test("a visitor finds a lawyer, reads their page and asks for a consultation", a
   await page.goto("/lawyers?q=haddad");
   await expect(page.getByRole("heading", { name: "Nobody here fits all of that yet" })).toBeVisible();
   await page.getByRole("link", { name: "Start over" }).click();
-  await expect(page.getByRole("heading", { name: "6 lawyers", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "8 lawyers", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Elena Park" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Elena Park" })).toBeVisible({ timeout: 60_000 });
   // The list stays mounted, hidden, after the move (Next keeps the last page): read inside the profile itself.

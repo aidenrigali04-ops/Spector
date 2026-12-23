@@ -18,9 +18,14 @@ export default function FirmSettingsPage() {
       <SettingsHeader
         title="Firm"
         action={
-          <Suspense fallback={null}>
-            <SetupGuideLink />
-          </Suspense>
+          <div className="flex flex-wrap gap-2">
+            <Suspense fallback={null}>
+              <SetupGuideLink />
+            </Suspense>
+            <Button asChild>
+              <Link href="/settings/firm/page">Public page</Link>
+            </Button>
+          </div>
         }
       >
         Who the firm is, where it practices and how it bills. Owners and admins change it for everyone.

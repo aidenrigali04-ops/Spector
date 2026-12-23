@@ -263,10 +263,11 @@ export const PRIVACY: LegalDocument = {
     {
       id: "public",
       title: "What the public can see",
-      short: "Only a profile you publish.",
+      short: "Only what you or your firm publishes.",
       body: [
         "Colleagues at your firm can see your profile. Nobody outside it can until you publish. A lawyer chooses between the public directory and a private link, and search engines and AI assistants can read a profile in the directory. A law student’s profile is shown only to firms signed in to Spector, or to people with the link.",
-        "You can take it down in Settings at any time. Copies that a search engine has already made can take a while to disappear, and that’s up to the search engine.",
+        "A firm’s owners and admins can publish a page for the firm. It shows what they write there and the lawyers whose own profiles are in the directory.",
+        "You can take either down in Settings at any time. Copies that a search engine has already made can take a while to disappear, and that’s up to the search engine.",
       ],
     },
     {

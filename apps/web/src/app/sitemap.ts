@@ -4,12 +4,13 @@ import { EFFECTIVE } from "@/components/site/legal/facts";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { lawyerSlugs } from "@/server/directory";
+import { publicFirmSlugs } from "@/server/firm-page";
 
 /** The public pages, and every lawyer in the directory once search engines are let in. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   await connection();
   const base = siteUrl();
-  const lawyers = searchEnginesAllowed() ? await lawyerSlugs() : [];
+  const [lawyers, firms] = searchEnginesAllowed() ? await Promise.all([lawyerSlugs(), publicFirmSlugs()]) : [[], []];
   return [
     { url: new URL("/", base).toString(), changeFrequency: "weekly", priority: 1 },
     ...PRODUCT_SLUGS.map((s) => ({ url: new URL(PRODUCT_PAGES[s].path, base).toString(), changeFrequency: "monthly" as const, priority: 0.9 })),
@@ -19,5 +20,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // Drafts stay out until they take effect.
     ...(EFFECTIVE ? ["/terms", "/privacy"] : []).map((path) => ({ url: new URL(path, base).toString(), changeFrequency: "yearly" as const, priority: 0.2 })),
     ...lawyers.map((slug) => ({ url: new URL(`/lawyers/${slug}`, base).toString(), changeFrequency: "weekly" as const, priority: 0.6 })),
+    ...firms.map((slug) => ({ url: new URL(`/firms/${slug}`, base).toString(), changeFrequency: "weekly" as const, priority: 0.6 })),
   ];
 }

@@ -69,13 +69,19 @@ const ADMISSIONS = `coalesce((
   from public.bar_admissions b
   where b.user_id = v.user_id and b.status = 'verified' and v.content ->> 'kind' = 'lawyer'
     and lower(btrim(b.verified_name)) = lower(btrim(v.content ->> 'name'))), '[]'::json)`;
-const ENTRY = `v.slug, v.content, m.open_to_requests as open, ${ADMISSIONS} as admissions`;
-const FROM = `from public.member_profile_versions v join public.member_profiles m on m.user_id = v.user_id`;
+export const ENTRY = `v.slug, v.content, m.open_to_requests as open, ${ADMISSIONS} as admissions`;
+export const FROM = `from public.member_profile_versions v join public.member_profiles m on m.user_id = v.user_id`;
 /** On a list: public, and for a lawyer a checked admission in the name they publish under. */
-const LISTED = `v.status = 'published' and v.visibility = 'public'
+export const LISTED = `v.status = 'published' and v.visibility = 'public'
   and (v.content ->> 'kind' = 'student' or exists (
     select 1 from public.bar_admissions b where b.user_id = v.user_id and b.status = 'verified'
       and lower(btrim(b.verified_name)) = lower(btrim(v.content ->> 'name'))))`;
+
+/** A firm's page is public while it's published and one of its lawyers is on the list. */
+export const firmIsPublic = (f: string) => `(${f}.published and exists (
+  select 1 from public.member_profile_versions l join public.bar_admissions lb on lb.user_id = l.user_id
+  where l.workspace_id = ${f}.workspace_id and l.status = 'published' and l.visibility = 'public' and l.content ->> 'kind' = 'lawyer'
+    and lb.status = 'verified' and lower(btrim(lb.verified_name)) = lower(btrim(l.content ->> 'name'))))`;
 
 /** Everything a search reads, in lower case: "estate_planning" is found by "estate". */
 const WORDS = `lower(replace(concat_ws(' ', v.content ->> 'name', v.content ->> 'headline', v.content ->> 'firm', v.content ->> 'school',
@@ -143,13 +149,16 @@ export async function lawyerChoices(db: SpectorDb): Promise<{ areas: string[]; l
 export interface PublishedProfile extends DirectoryEntry {
   /** On the list for everyone (a lawyer) or for firms (a student), not only by link. */
   listed: boolean;
+  /** The address of their firm's own page, while that is public. */
+  firmSlug: string | null;
 }
 
 /** The published page at an address, or null: never published, taken down, or the other kind. */
 export async function publishedProfile(db: SpectorDb, kind: "lawyer" | "student", slug: string): Promise<PublishedProfile | null> {
   const r = await db.asServer((q) =>
     q.query<PublishedProfile>(
-      `select ${ENTRY}, (${LISTED}) as listed ${FROM} where v.slug = $1 and v.status = 'published' and v.content ->> 'kind' = $2`,
+      `select ${ENTRY}, (${LISTED}) as listed,
+         case when $2 = 'lawyer' then (select f.slug from public.firm_pages f where f.workspace_id = v.workspace_id and ${firmIsPublic("f")}) end as "firmSlug" ${FROM} where v.slug = $1 and v.status = 'published' and v.content ->> 'kind' = $2`,
       [slug, kind],
     ),
   );

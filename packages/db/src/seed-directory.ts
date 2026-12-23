@@ -21,6 +21,8 @@ interface SeedListing {
   /** What a first consultation costs (0 is free) and its length, how they charge, how they meet. */
   clients?: { fee: number; minutes: number; fees: string[]; meets: string[] };
   bar?: { state: string; number: string; year: number; checked: boolean }[];
+  /** Joins the firm of another person here instead of having one. */
+  at?: number;
   student?: { school: string; year: string; term: string | null; skills: string[] };
 }
 
@@ -40,7 +42,7 @@ const PEOPLE: SeedListing[] = [
     bar: [{ state: "NJ", number: "0000201", year: 2011, checked: true }],
   },
   {
-    n: 3, name: "Hana Lee", firm: "Lee & Moran LLP", practiceAreas: ["estate_planning", "tax"], languages: ["English"], city: "Newark", state: "NJ",
+    n: 3, name: "Hana Lee", firm: "Lee & Moran LLP", practiceAreas: ["estate_planning", "tax"], languages: ["English"], city: "Newark", state: "NJ", photo: "hana",
     headline: "Wills, trusts and the taxes that go with them",
     bio: "I write estate plans people can read, and keep them up to date as life changes.",
     clients: { fee: 0, minutes: 15, fees: ["flat", "hourly"], meets: ["video", "phone"] },
@@ -75,6 +77,20 @@ const PEOPLE: SeedListing[] = [
     bar: [{ state: "NY", number: "0000701", year: 2017, checked: true }],
   },
   {
+    n: 8, name: "Thomas Moran", at: 3, firm: "Lee & Moran LLP", practiceAreas: ["business", "real_estate"], languages: ["English"], city: "Newark", state: "NJ", photo: "thomas",
+    headline: "Shops, restaurants and the leases they sign",
+    bio: "I help people open, buy and sell small businesses. Bring me the lease before you sign it, not after.",
+    clients: { fee: 0, minutes: 30, fees: ["flat", "hourly"], meets: ["office", "video"] },
+    bar: [{ state: "NJ", number: "0000801", year: 2003, checked: true }],
+  },
+  {
+    n: 9, name: "Grace Okafor", at: 3, firm: "Lee & Moran LLP", practiceAreas: ["estate_planning", "family"], languages: ["English", "French"], city: "Newark", state: "NJ", photo: "grace",
+    headline: "Probate, guardianship and families who disagree",
+    bio: "When someone dies or can't decide for themselves, I help the family through what the court needs.",
+    clients: { fee: 75, minutes: 45, fees: ["hourly"], meets: ["office", "phone"] },
+    bar: [{ state: "NJ", number: "0000901", year: 2015, checked: true }],
+  },
+  {
     n: 11, name: "Noah Reyes", firm: "Noah Reyes's workspace", practiceAreas: ["family", "litigation"], languages: ["English", "Spanish"], city: "Brooklyn", state: "NY", photo: "noah",
     headline: "Second-year student drawn to family law",
     bio: "I spent last summer at a legal aid clinic helping tenants and parents prepare for hearings, often in Spanish.\n\nI'm looking for a firm where I can write, sit in on client meetings and get to court.",
@@ -96,14 +112,14 @@ const PEOPLE: SeedListing[] = [
 
 const idOf = (kind: "c" | "f", n: number) => `5eed0000-0000-4000-8000-0000000d1${kind}${String(n).padStart(2, "0")}`;
 
-/** Seeds the directory, once: skipped when its first person is there. */
+/** Seeds the directory: each person once, so a database made before someone joined this list gets them too. */
 export async function seedLocalDirectory(db: SpectorDb): Promise<void> {
   await db.asServer(async (q) => {
-    const first = await q.query("select 1 from auth.users where id = $1", [idOf("c", PEOPLE[0]!.n)]);
-    if (first.rows.length > 0) return;
+    const there = new Set((await q.query<{ id: string }>("select id::text as id from auth.users where id = any ($1::uuid[])", [PEOPLE.map((p) => idOf("c", p.n))])).rows.map((r) => r.id));
     for (const p of PEOPLE) {
+      if (there.has(idOf("c", p.n))) continue;
       const user = idOf("c", p.n);
-      const firm = idOf("f", p.n);
+      const firm = idOf("f", p.at ?? p.n);
       const student = p.student;
       await q.query("insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, jsonb_build_object('display_name', $3::text))", [
         user,
@@ -111,7 +127,8 @@ export async function seedLocalDirectory(db: SpectorDb): Promise<void> {
         p.name,
       ]);
       await q.query("update public.profiles set title = $2, persona = $3::public.persona where id = $1", [user, student ? null : "Attorney", student ? "student" : "lawyer"]);
-      await q.query(
+      if (p.at) await q.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firm, user]);
+      else await q.query(
         `insert into public.workspaces (id, kind, name, created_by, size, states, practice_areas, setup_started_at)
          values ($1, 'org', $2, $3, 'solo', $4, $5, now())`,
         [firm, p.firm, user, [p.state], p.practiceAreas],
@@ -142,5 +159,12 @@ export async function seedLocalDirectory(db: SpectorDb): Promise<void> {
       await q.query("select public.publish_member_profile($1)", [firm]);
       await q.query("select set_config('request.jwt.claim.sub', '', true)");
     }
+    // Three lawyers at one firm, with a page of its own.
+    await q.query(
+      `insert into public.firm_pages (workspace_id, headline, about, founded, phone, website, street, city, state, published)
+       values ($1, $2, $3, 2009, '(973) 555-0142', 'https://lee-moran.example', '40 Lantern Street, Suite 3', 'Newark', 'NJ', true)
+       on conflict (workspace_id) do nothing`,
+      [idOf("f", 3), "Family businesses, and the families behind them", "Hana Lee and Thomas Moran met across the table: she was writing a will for the owner of a bakery he was helping to sell. They have shared an office in Newark since 2009.\n\nPeople come to us to open a business, buy a building or decide who gets what. Often it's all three, so we plan them together."],
+    );
   });
 }

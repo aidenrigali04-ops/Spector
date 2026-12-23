@@ -80,7 +80,7 @@ function structuredData(p: PublishedProfile) {
       jobTitle: c.title ?? "Attorney",
       description: c.headline ?? undefined,
       image: c.photo ? new URL(publicPhotoSrc(c.photo), siteUrl()).toString() : undefined,
-      worksFor: c.firm ? { "@type": "LegalService", name: c.firm } : undefined,
+      worksFor: c.firm ? { "@type": "LegalService", name: c.firm, url: p.firmSlug ? new URL(`/firms/${p.firmSlug}`, siteUrl()).toString() : undefined } : undefined,
       address: c.city || c.state ? { "@type": "PostalAddress", addressLocality: c.city, addressRegion: c.state, addressCountry: "US" } : undefined,
       knowsAbout: c.practiceAreas?.map(practiceLabel),
       knowsLanguage: c.languages,

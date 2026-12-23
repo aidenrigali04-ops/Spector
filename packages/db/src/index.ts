@@ -317,3 +317,4 @@ export {
   type ReviewRunResult,
   type StartReviewResult,
 } from "./repo/record-reviews";
+export { firmLogo, firmPageSlugs, firmRoster, publishedFirm, type FirmRosterRow, type PublishedFirm } from "./repo/firm-pages";

@@ -1,5 +1,6 @@
 import { consultLine, FEE_MEANS, FEE_MODELS } from "@spector/core";
 import { BadgeCheck } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { siteButton } from "@/components/site/buttons";
 import { Shell } from "@/components/site/heading";
@@ -28,6 +29,13 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
             <h1 className="text-[32px] leading-[1.05] font-medium tracking-[-0.04em] text-ink sm:text-[40px]">{c.name}</h1>
             <p className="mt-2 text-[16px] text-ink-2">{whoLine(c)}</p>
             <Marks entry={profile} className="mt-2.5" />
+            {profile.firmSlug && c.firm ? (
+              <p className="mt-2.5 text-[14.5px]">
+                <Link href={`/firms/${profile.firmSlug}`} className="font-medium text-cta-ink underline decoration-cta-line underline-offset-4 hover:decoration-current">
+                  Everyone at {c.firm}
+                </Link>
+              </p>
+            ) : null}
           </div>
         </header>
         {notice}
