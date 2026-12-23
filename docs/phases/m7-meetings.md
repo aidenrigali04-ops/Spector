@@ -131,6 +131,27 @@ The owner said yes to the parts that need no AI, transcription or Zoom. Those th
 
 **Built** (migration `20261224005670_meeting_notepad.sql`; database test `packages/db/test/meeting-notepad.test.ts`; browser test `e2e/local-meetings-notepad.spec.ts`; slice 1's and slice 4's specs now write in the editor).
 
+### R3: The right panel
+
+- **Where it sits:** beside the notes on a wide screen (from 1024px), and under People on a narrower one. Its label is "File and share".
+- **Filed:** the matter (or client), with a check. It says where the meeting shows: on the matter's timeline and the client's record, once it starts. The organizer gets Change, or File it when it isn't filed. That picks a matter (the matter brings its client). Moving a meeting that's already filed asks the same question as Edit, since it changes who can open it.
+- **Open in Docs:** the meeting becomes a memo to file, a new document filed with the meeting's client and matter. It's made the way Docs' Word upload is: `document_create`, then `document_save` as the first revision, in one transaction, with body text from `bodyText` (M4 agreed, 2026-12-22). The memo carries:
+  - the privilege line, To/From/Re and the meeting's time and medium
+  - the people, with their roles
+  - the person's shared notes, then each colleague's under their name
+  - the action items
+  Private notes never go in. A meeting that isn't filed can't make one yet, and the panel says so.
+- **Schedule the follow-up:** the meeting form, filled with "Follow-up: title", a week later at the same time, and the same matter. It makes the event with Calendar's own `createEvent`, so Calendar's rules hold: the firm's people are invited, behind the matter's wall. It then makes the event's meeting (`meeting_for_event`) and copies everyone onto it: guests from outside the firm, their roles, and the medium. It opens on the new meeting.
+- **Not offered yet:**
+  - Share a recap with the client comes with R4.
+  - Post to the matter's channel waits for Messages channels (M3).
+  - Log time waits for time entries (M5).
+  - The canvas's Ask Spector chips need Chat to read a meeting, which is live AI.
+
+**Done when:** an unfiled meeting is filed from the panel and the panel says where it shows. The follow-up opens with the same matter, people and medium, and with its event. The memo opens in Docs with the notes and the privilege line.
+
+**Built** (no migration; core test `packages/core/src/meetings/panel.test.ts`; browser test `e2e/local-meetings-panel.spec.ts`).
+
 ### Later
 
 Zoom transcripts, recording consent capture, the AI summary, proposed tasks and follow-up drafts (edition 3, I07 and W19). These need integrations and live AI.
