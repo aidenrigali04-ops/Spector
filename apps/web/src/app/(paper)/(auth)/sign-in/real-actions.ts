@@ -1,5 +1,6 @@
 "use server";
 
+import { onboardingPath, signUpIntent, type SignUpIntent } from "@/lib/sign-up";
 import { firmsOf, recordSession } from "@spector/db";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
@@ -69,8 +70,7 @@ export type PasswordState =
   | { step: "email"; email?: string; error?: string }
   | { step: "code"; email: string; sent: number; notice?: string; error?: string };
 
-/** Sign-up: a name and an email, then the code with a new password. `intent` "claim" carries claim mode to onboarding. */
-export type SignUpIntent = "claim" | undefined;
+/** Sign-up: a name and an email, then the code with a new password. `intent` is carried to onboarding. */
 export type SignUpState =
   | { step: "details"; name?: string; email?: string; intent?: SignUpIntent; error?: string }
   | { step: "code"; name: string; email: string; intent?: SignUpIntent; sent: number; notice?: string; error?: string };
@@ -78,7 +78,7 @@ export type SignUpState =
 const NAME_MAX = 120;
 const nameOf = (form: FormData) => String(form.get("name") ?? "").trim().replace(/\s+/g, " ");
 // "mode", not "intent": the code step's buttons already use "intent" (resend, back).
-const intentOf = (form: FormData): SignUpIntent => (form.get("mode") === "claim" ? "claim" : undefined);
+const intentOf = (form: FormData): SignUpIntent => signUpIntent(form.get("mode"));
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Supabase Auth's code length is set per project: 6 digits by default, up to 10. */
@@ -245,7 +245,7 @@ async function signInWith(env: Env, checked: SupabaseClient, session: Session, i
     // The session is made; the app's own pages decide what a person without a readable firm sees.
     member = true;
   }
-  redirect(member ? "/" : intent === "claim" ? "/onboarding?intent=claim" : "/onboarding");
+  redirect(member ? "/" : onboardingPath(intent));
 }
 
 // --- Sign in -------------------------------------------------------------------------------------

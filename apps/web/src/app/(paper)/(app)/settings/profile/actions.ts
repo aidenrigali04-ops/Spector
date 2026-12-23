@@ -1,6 +1,6 @@
 "use server";
 
-import { parseMemberProfile, type MemberProfile, type MemberProfileField } from "@spector/core";
+import { parseBarAdmission, parseMemberProfile, type BarAdmissionInput, type MemberProfile, type MemberProfileField } from "@spector/core";
 import { refresh } from "next/cache";
 import { checkPhoto } from "@/lib/member-photo";
 import { clearOwnPhoto, setOwnPhoto, writeOwnProfile } from "@/server/member-profiles";
@@ -15,6 +15,7 @@ export type ProfileSaved =
   | { ok: true; profile: MemberProfile }
   | { ok: false; message: string; errors?: Partial<Record<MemberProfileField, string>> };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FAILED = "Couldn't save your profile. Try again.";
 
 /** Saves the whole profile. A practicing lawyer's choice and the visibility are checked again by the database. */
@@ -24,7 +25,7 @@ export async function saveOwnProfile(input: unknown): Promise<ProfileSaved> {
   const { error } = await tryAsViewer((q, viewer) => writeOwnProfile(q, viewer.id, parsed.profile));
   if (error) {
     if (error.constraint === "member_profiles_lawyers_only_leave_the_firm")
-      return { ok: false, message: "Only a practicing lawyer's profile can leave the firm.", errors: { visibility: "Choose Firm only, or say you're a practicing lawyer" } };
+      return { ok: false, message: "Only a lawyer's or a law student's profile can be published.", errors: { visibility: "Say you're a practicing lawyer or a law student first" } };
     console.error("[spector] Couldn't save a profile", error);
     return { ok: false, message: FAILED };
   }
@@ -59,6 +60,52 @@ export async function removeOwnPhoto(): Promise<PhotoAnswer> {
   }
   refresh();
   return { ok: true, photo: null };
+}
+
+export type BarAnswer = { ok: true } | { ok: false; message?: string; errors?: Partial<Record<keyof BarAdmissionInput, string>> };
+
+/** Adds a bar admission for Spector's staff to check. */
+export async function addBarAdmission(input: Record<string, unknown>): Promise<BarAnswer> {
+  const parsed = parseBarAdmission(input ?? {}, new Date());
+  if (!parsed.ok) return { ok: false, errors: parsed.errors };
+  const a = parsed.value;
+  const { error } = await tryAsViewer((q, viewer) =>
+    q.query("insert into public.bar_admissions (user_id, state, bar_number, admitted_year) values ($1, $2, $3, $4)", [viewer.id, a.state, a.barNumber, a.admittedYear]),
+  );
+  if (error) {
+    if (error.code === "23505") return { ok: false, errors: { state: "You already added this state. Remove it first to change it." } };
+    console.error("[spector] Couldn't add a bar admission", error);
+    return { ok: false, message: "Couldn't add that. Try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** Removes one of the person's own bar admissions, checked or not. */
+export async function removeBarAdmission(id: string): Promise<{ ok: boolean; message?: string }> {
+  if (!UUID.test(String(id))) return { ok: false, message: FAILED };
+  const { error } = await tryAsViewer((q, viewer) => q.query("delete from public.bar_admissions where id = $1 and user_id = $2", [id, viewer.id]));
+  if (error) {
+    console.error("[spector] Couldn't remove a bar admission", error);
+    return { ok: false, message: "Couldn't remove that. Try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** Answers a request that came through the person's page: an interview's time or a no, or a consultation marked done. */
+export async function answerRequest(input: { id: string; answer: "accepted" | "declined" | "done"; time?: string; reply?: string }): Promise<{ ok: boolean; message?: string }> {
+  const time = input?.time && !Number.isNaN(Date.parse(input.time)) ? input.time : null;
+  if (!input || !UUID.test(String(input.id)) || !["accepted", "declined", "done"].includes(input.answer)) return { ok: false, message: "Couldn't send that. Try again." };
+  const reply = typeof input.reply === "string" ? input.reply.trim().slice(0, 1000) : "";
+  const { error } = await tryAsViewer((q) => q.query("select public.answer_profile_request($1, $2, $3::timestamptz, $4)", [input.id, input.answer, time, reply || null]));
+  if (error) {
+    if (error.code === "22023") return { ok: false, message: error.message };
+    if (error.code !== "42501") console.error("[spector] Couldn't answer a profile request", error);
+    return { ok: false, message: "Couldn't send that. Try again." };
+  }
+  refresh();
+  return { ok: true };
 }
 
 export type PublishAnswer = { ok: true; status: "published" | "pending" } | { ok: false; message: string };
@@ -106,7 +153,6 @@ export async function setProfilesNeedApproval(on: boolean): Promise<{ ok: boolea
   return { ok: true };
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Owners and admins: approves or turns down a colleague's waiting copy, with a reason when turning it down. */
 export async function decideCopy(input: { id: string; approve: boolean; note?: string }): Promise<{ ok: boolean; message?: string }> {

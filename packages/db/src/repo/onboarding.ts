@@ -22,6 +22,9 @@ export interface OnboardingAnswers {
   persona: "lawyer" | "student";
   /** Starts the person's profile (S3) as a practicing lawyer's, so it may later leave the firm. */
   practicingLawyer: boolean;
+  /** A law student's school and year start their profile as a student's instead (S4). */
+  school?: string | null;
+  schoolYear?: string | null;
   firmName: string;
   size: string;
   states: string[];
@@ -125,10 +128,10 @@ export async function onboardNewFirm(db: SpectorDb, userId: string, a: Onboardin
     );
     // The person's profile (S3) starts from what onboarding knows: inside the firm until they choose otherwise.
     await q.query(
-      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas)
-       values ($1::uuid, $2, $3::text[])
+      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas, law_student, school, school_year)
+       values ($1::uuid, $2, $3::text[], $4, $5, $6)
        on conflict (user_id) do nothing`,
-      [userId, a.practicingLawyer, a.practiceAreas],
+      [userId, a.practicingLawyer, a.practiceAreas, a.persona === "student", a.school ?? null, a.schoolYear ?? null],
     );
     return { firmId, created: true };
   });

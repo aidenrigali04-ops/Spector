@@ -86,9 +86,9 @@ export const MENUS: Menu[] = [
         label: "Get found",
         items: [
           { href: SITE_LINKS.claim, title: "Claim your profile", body: "A free page clients can find you by" },
-          { href: `${SITE_LINKS.claim}#found`, title: "Show up in search", body: "On Google and in AI answers" },
           { href: `${SITE_LINKS.claim}#requests`, title: "Get consultation requests", body: "Straight to your workspace" },
           { href: SITE_LINKS.claimIntern, title: "Claim an intern profile", body: "For law students firms can hire" },
+          { href: SITE_LINKS.directory, title: "Find a lawyer", body: "The directory, by practice and place" },
         ],
       },
     ],

@@ -14,7 +14,15 @@ export function signUpOpen(env: Env): boolean {
   return localDbOn(env);
 }
 
-/** Where a new person goes after sign-up: onboarding, in claim mode when they came to claim a profile. */
-export function onboardingPath(intent: "claim" | undefined): string {
-  return intent === "claim" ? "/onboarding?intent=claim" : "/onboarding";
+/** Why someone is signing up: to claim a lawyer's page or a law student's, or just to use Spector. */
+export type SignUpIntent = "claim" | "intern" | undefined;
+
+/** The intent in a query or a form field; anything unknown is none. */
+export function signUpIntent(raw: unknown): SignUpIntent {
+  return raw === "claim" || raw === "intern" ? raw : undefined;
+}
+
+/** Where a new person goes after sign-up: onboarding, which remembers what they came for. */
+export function onboardingPath(intent: SignUpIntent): string {
+  return intent ? `/onboarding?intent=${intent}` : "/onboarding";
 }

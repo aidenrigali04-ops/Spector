@@ -6,6 +6,8 @@ import {
   ONBOARDING_ROLES,
   ONBOARDING_SETUPS,
   PRACTICE_AREAS,
+  SCHOOL_MAX,
+  SCHOOL_YEARS,
   TEAM_SIZES,
   US_STATES,
   parseOnboarding,
@@ -18,6 +20,7 @@ import {
 import { ArrowLeft } from "lucide-react";
 import { useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { finishOnboarding, type OnboardingResult } from "@/app/(paper)/(onboarding)/onboarding/actions";
+import type { SignUpIntent } from "@/lib/sign-up";
 import { StatesField, ToggleGroup } from "@/components/settings/firm-profile-form";
 import { Button, Field, Input, Select } from "@/components/ui";
 import { ChoiceCards } from "./choice-cards";
@@ -31,7 +34,7 @@ import { ChoiceCards } from "./choice-cards";
 type Step = "you" | "practice" | "answers" | "joining";
 const STEPS: Step[] = ["you", "practice", "answers"];
 const STEP_FIELDS: Record<Exclude<Step, "joining">, OnboardingField[]> = {
-  you: ["name", "role"],
+  you: ["name", "role", "school"],
   practice: ["setup", "firmName", "size", "states", "practiceAreas"],
   answers: ["answerLength", "citationStyle"],
 };
@@ -44,6 +47,9 @@ const STEP_TITLES: Record<Exclude<Step, "joining">, string> = {
 interface Draft {
   name: string;
   role: OnboardingRole | null;
+  /** A law student's only. */
+  school: string;
+  schoolYear: string | null;
   setup: OnboardingSetup | null;
   firmName: string;
   /** True once the person edits the firm name, so the solo suggestion stops following their name. */
@@ -57,6 +63,8 @@ interface Draft {
 }
 
 const PRACTICE_IDS = PRACTICE_AREAS.map((p) => p.id);
+/** A student's workspace is their own, or their firm adds them. */
+const STUDENT_SETUPS = ONBOARDING_SETUPS.filter((s) => s.id !== "firm").map((s) => (s.id === "solo" ? { ...s, hint: "A workspace of your own." } : s));
 const STATE_NAME = new Map(US_STATES.map((s) => [s.code, s.name]));
 const noSubscribe = () => () => {};
 
@@ -74,11 +82,14 @@ function stepErrors(draft: Draft, step: Exclude<Step, "joining">): Partial<Recor
   return Object.fromEntries(Object.entries(r.errors).filter(([k]) => STEP_FIELDS[step].includes(k as OnboardingField)));
 }
 
-export function OnboardingFlow({ person }: { person: { name: string; email: string } }) {
+export function OnboardingFlow({ person, intent }: { person: { name: string; email: string }; intent?: SignUpIntent }) {
   const [step, setStep] = useState<Step>("you");
   const [draft, setDraft] = useState<Draft>({
     name: person.name,
-    role: null,
+    // Whoever came to claim a page has already said which.
+    role: intent === "intern" ? "student" : intent === "claim" ? "attorney" : null,
+    school: "",
+    schoolYear: null,
     setup: null,
     firmName: "",
     firmNameTouched: false,
@@ -116,11 +127,21 @@ export function OnboardingFlow({ person }: { person: { name: string; email: stri
     setShown((s) => (key in s ? without(s, key as OnboardingField) : s));
   };
 
+  const chooseRole = (role: OnboardingRole) => {
+    setDraft((d) => {
+      // "My firm" isn't a student's to make.
+      const setup = role === "student" && d.setup === "firm" ? null : d.setup;
+      return { ...d, role, setup, firmName: d.firmNameTouched || !setup ? d.firmName : suggestedFirmName(d.name, setup, role) };
+    });
+    setShown((s) => without(s, "role", "school"));
+  };
+  const student = draft.role === "student";
+
   const chooseSetup = (setup: OnboardingSetup) => {
     setDraft((d) => ({
       ...d,
       setup,
-      firmName: d.firmNameTouched ? d.firmName : suggestedFirmName(d.name, setup),
+      firmName: d.firmNameTouched ? d.firmName : suggestedFirmName(d.name, setup, d.role),
     }));
     setShown((s) => without(s, "setup", "firmName", "size"));
   };
@@ -162,29 +183,49 @@ export function OnboardingFlow({ person }: { person: { name: string; email: stri
           <ChoiceCards
             label="What do you do?"
             value={draft.role}
-            onChange={(v) => change("role", v)}
+            onChange={chooseRole}
             options={ONBOARDING_ROLES}
             columns={2}
             error={shown.role}
             errorId="onboarding-role-error"
           />
+          {student ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="School" error={shown.school}>
+                {(ids) => (
+                  <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={draft.school} maxLength={SCHOOL_MAX} onChange={(e) => change("school", e.target.value)} />
+                )}
+              </Field>
+              <Field label="Year" optional>
+                {(ids) => (
+                  <Select
+                    id={ids.id}
+                    aria-describedby={ids.describedBy}
+                    value={draft.schoolYear ?? "none"}
+                    onValueChange={(v) => change("schoolYear", v === "none" ? null : v)}
+                    options={[{ value: "none", label: "Choose" }, ...SCHOOL_YEARS.map((y) => ({ value: y.id, label: y.label }))]}
+                  />
+                )}
+              </Field>
+            </div>
+          ) : null}
           <StepButtons onNext={() => next("you")} />
         </StepFrame>
       ) : null}
 
       {step === "practice" ? (
-        <StepFrame headingRef={heading} title="Tell us about your practice" lead="Spector uses this to set up your workspace and your research.">
+        <StepFrame headingRef={heading} title={student ? "Tell us what you're looking for" : "Tell us about your practice"} lead={student ? "This sets up your workspace and starts your profile." : "Spector uses this to set up your workspace and your research."}>
           <ChoiceCards
             label="Who is this workspace for?"
             value={draft.setup}
             onChange={chooseSetup}
-            options={ONBOARDING_SETUPS}
+            options={student ? STUDENT_SETUPS : ONBOARDING_SETUPS}
             error={shown.setup}
             errorId="onboarding-setup-error"
           />
           {draft.setup === "solo" || draft.setup === "firm" ? (
             <>
-              <Field
+              {student ? null : <Field
                 label={draft.setup === "solo" ? "Practice name" : "Firm name"}
                 error={shown.firmName}
                 hint={draft.setup === "solo" ? "As it appears on your letterhead. You can change it later." : undefined}
@@ -203,7 +244,7 @@ export function OnboardingFlow({ person }: { person: { name: string; email: stri
                     }}
                   />
                 )}
-              </Field>
+              </Field>}
               {draft.setup === "firm" ? (
                 <ChoiceCards
                   label="How many people work there?"
@@ -216,7 +257,7 @@ export function OnboardingFlow({ person }: { person: { name: string; email: stri
                 />
               ) : null}
               <StatesField
-                hint={draft.setup === "solo" ? "Where you're admitted to practice." : undefined}
+                hint={student ? "Where you study or want to work." : draft.setup === "solo" ? "Where you're admitted to practice." : undefined}
                 value={draft.states}
                 error={shown.states}
                 inputRef={() => {}}
@@ -226,7 +267,7 @@ export function OnboardingFlow({ person }: { person: { name: string; email: stri
                 }}
               />
               <ToggleGroup
-                label="Practice areas"
+                label={student ? "Areas you're interested in" : "Practice areas"}
                 options={PRACTICE_AREAS}
                 value={draft.practiceAreas}
                 error={shown.practiceAreas}
@@ -311,6 +352,7 @@ export function OnboardingFlow({ person }: { person: { name: string; email: stri
             ) : null}
 
             <Hidden draft={draft} timezone={timezone} />
+            {intent ? <input type="hidden" name="intent" value={intent} /> : null}
             {result.failed ? (
               <p role="alert" className="text-sm text-danger">
                 {result.failed}
@@ -322,7 +364,7 @@ export function OnboardingFlow({ person }: { person: { name: string; email: stri
                 Back
               </Button>
               <Button type="submit" variant="primary" size="lg" disabled={pending} className="px-5">
-                {pending ? "Setting up your workspace…" : "Open my workspace"}
+                {pending ? "Setting up your workspace…" : intent ? "Continue to my profile" : "Open my workspace"}
               </Button>
             </div>
           </StepFrame>
@@ -338,6 +380,8 @@ function Hidden({ draft, timezone }: { draft: Draft; timezone: string }) {
     <>
       <input type="hidden" name="name" value={draft.name} />
       <input type="hidden" name="role" value={draft.role ?? ""} />
+      <input type="hidden" name="school" value={draft.school} />
+      <input type="hidden" name="schoolYear" value={draft.schoolYear ?? ""} />
       <input type="hidden" name="setup" value={draft.setup ?? ""} />
       <input type="hidden" name="firmName" value={draft.firmName} />
       <input type="hidden" name="size" value={draft.size ?? ""} />

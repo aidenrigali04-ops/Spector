@@ -20,7 +20,7 @@ import "./site.css";
 const FLOAT_SHADOW = "shadow-[0_1px_2px_rgb(10_20_50/0.06),0_22px_48px_-20px_rgb(20_44_120/0.42)]";
 
 /** The sky, the words and the page being claimed. Both claim pages open with it. */
-export function ProfileHero({ word, lead, aside, path, person, card, note }: {
+export function ProfileHero({ word, lead, aside, path, person, card, note, signUp }: {
   /** Whose profile: "Claim your free lawyer profile". */
   word: string;
   lead: string;
@@ -30,6 +30,7 @@ export function ProfileHero({ word, lead, aside, path, person, card, note }: {
   /** What arrives because of the page, over the picture's lower corner. */
   card: ReactNode;
   note: string;
+  signUp: string;
 }) {
   return (
     <section className="relative isolate overflow-hidden bg-white pb-16 md:pb-24" aria-labelledby="claim-title">
@@ -41,7 +42,7 @@ export function ProfileHero({ word, lead, aside, path, person, card, note }: {
           </h1>
           <p className="mt-6 max-w-[30rem] text-pretty text-[17px] leading-7 text-white/90 md:text-[19px] md:leading-8">{lead}</p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
-            <Link href={SITE_LINKS.claimSignUp} className={siteButton("white")}>
+            <Link href={signUp} className={siteButton("white")}>
               Claim your profile
             </Link>
             <a href="#how" className={siteButton("glass")}>
@@ -105,6 +106,7 @@ export function ClaimHero() {
         </>
       }
       note="A sample profile. Elena Park and her firm are fictional."
+      signUp={SITE_LINKS.claimSignUp}
     />
   );
 }
@@ -470,6 +472,7 @@ export function HowToClaim() {
   return (
     <ClaimSteps
       steps={STEPS}
+      signUp={SITE_LINKS.claimSignUp}
       note={
         <>
           Until your bar admission is checked, your page works by link and says so. Still in law school?{" "}
@@ -485,7 +488,7 @@ export function HowToClaim() {
 export const STEP_LINK = "font-medium text-cta-ink underline decoration-cta-line underline-offset-4 hover:decoration-current";
 
 /** How claiming works: a real sequence, so the steps are numbered. */
-export function ClaimSteps({ steps, note }: { steps: readonly (readonly [title: string, body: string])[]; note: ReactNode }) {
+export function ClaimSteps({ steps, note, signUp }: { steps: readonly (readonly [title: string, body: string])[]; note: ReactNode; signUp: string }) {
   return (
     <section id="how" aria-labelledby="how-title" className={clsx("scroll-mt-20", SECTION_Y)}>
       <Shell>
@@ -499,7 +502,7 @@ export function ClaimSteps({ steps, note }: { steps: readonly (readonly [title: 
           }
         >
           <p>Four steps, and nothing is public until you say so.</p>
-          <Link href={SITE_LINKS.claimSignUp} className={siteButton("primary", "mt-5")}>
+          <Link href={signUp} className={siteButton("primary", "mt-5")}>
             Claim your profile
           </Link>
         </SectionHead>

@@ -20,6 +20,12 @@ describe("parseMemberProfile", () => {
       ok: true,
       profile: {
         practicingLawyer: true,
+        lawStudent: false,
+        school: "",
+        schoolYear: null,
+        internTerm: null,
+        skills: [],
+        openToRequests: true,
         headline: "Employment lawyer",
         bio: "Ten years.\n\nAdvising employers.",
         practiceAreas: ["employment", "litigation"],
@@ -34,7 +40,7 @@ describe("parseMemberProfile", () => {
 
   it("keeps someone who isn't a practicing lawyer inside the firm", () => {
     const r = parseMemberProfile({ ...EMPTY_MEMBER_PROFILE, visibility: "link" });
-    expect(!r.ok && r.errors.visibility).toMatch(/practicing lawyer/);
+    expect(!r.ok && r.errors.visibility).toMatch(/lawyer's or a law student's/);
   });
 
   it("reports every problem at once", () => {
@@ -48,7 +54,7 @@ describe("profileCopy", () => {
     const p = { ...lawyer, headline: "Employment lawyer", languages: ["English"], city: "Newark", state: "NJ", hidden: ["languages", "email"] as const };
     const person = { name: "Ari Lane", title: "Attorney", email: "ari@park.example" };
     expect(profileCopy({ ...p, hidden: [...p.hidden] }, person, "Park & Lane LLP")).toEqual({
-      name: "Ari Lane", title: "Attorney", firm: "Park & Lane LLP", headline: "Employment lawyer", city: "Newark", state: "NJ",
+      kind: "lawyer", name: "Ari Lane", title: "Attorney", firm: "Park & Lane LLP", headline: "Employment lawyer", city: "Newark", state: "NJ",
     });
     expect(profileCopy({ ...p, hidden: [] }, person, "Park & Lane LLP")).toMatchObject({ email: "ari@park.example", languages: ["English"] });
     const withPhoto = { ...person, photo: "5d0c2c1e-8f5a-4f39-9a37-2b3c4d5e6f70" };

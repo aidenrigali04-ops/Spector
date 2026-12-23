@@ -1,3 +1,4 @@
+import { isTerm, SCHOOL_MAX, SCHOOL_YEARS, SKILL_MAX, SKILLS_MAX, type SchoolYear } from "./directory";
 import { PRACTICE_AREAS, US_STATES, type PracticeAreaId } from "./profile";
 
 /*
@@ -11,6 +12,12 @@ export const PROFILE_VISIBILITIES = [
   { id: "link", label: "Link only", hint: "Anyone with its link can open it. Search engines are kept out." },
   { id: "public", label: "Public", hint: "Listed in Spector's lawyer directory once your bar admission is verified." },
 ] as const;
+/** The same three levels, as a law student reads them: their listing is for firms, not the open web. */
+export const STUDENT_VISIBILITIES = [
+  { id: "firm", label: "Only you", hint: "Nothing is published. Colleagues, if you have any here, still see it." },
+  { id: "link", label: "Link only", hint: "Anyone with its link can open it. Search engines are kept out." },
+  { id: "public", label: "Firms on Spector", hint: "Listed for people signed in at a firm. Anyone with the link can open it too." },
+] as const satisfies readonly { id: ProfileVisibility; label: string; hint: string }[];
 export type ProfileVisibility = (typeof PROFILE_VISIBILITIES)[number]["id"];
 
 /** Fields a person can leave out of what they publish. Colleagues inside the firm still see them. */
@@ -34,6 +41,15 @@ export const CITY_MAX = 80;
 /** A person's profile as they edit it. */
 export interface MemberProfile {
   practicingLawyer: boolean;
+  /** A law student or recent graduate looking for work. Never both. */
+  lawStudent: boolean;
+  school: string;
+  schoolYear: SchoolYear | null;
+  /** When they want to start ("summer-2027"); null is any time. */
+  internTerm: string | null;
+  skills: string[];
+  /** Taking new clients, or open to offers. */
+  openToRequests: boolean;
   headline: string;
   bio: string;
   practiceAreas: PracticeAreaId[];
@@ -48,6 +64,12 @@ export type MemberProfileField = keyof MemberProfile;
 
 export const EMPTY_MEMBER_PROFILE: MemberProfile = {
   practicingLawyer: false,
+  lawStudent: false,
+  school: "",
+  schoolYear: null,
+  internTerm: null,
+  skills: [],
+  openToRequests: true,
   headline: "",
   bio: "",
   practiceAreas: [],
@@ -65,7 +87,7 @@ const STATE_CODES: readonly string[] = US_STATES.map((s) => s.code);
 const tidy = (v: unknown) => (typeof v === "string" ? v.trim().replace(/[ \t]+/g, " ") : "");
 const chars = (s: string) => [...s].length;
 
-/** Languages from a typed list ("English, Spanish"), tidied and each once (case ignored), in the order typed. */
+/** Languages, or a student's skills, from a typed list ("English, Spanish"), tidied and each once (case ignored), in the order typed. */
 export function splitLanguages(raw: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -87,6 +109,17 @@ export function parseMemberProfile(
   const errors: Partial<Record<MemberProfileField, string>> = {};
 
   const practicingLawyer = r.practicingLawyer === true;
+  const lawStudent = r.lawStudent === true && !practicingLawyer;
+  const school = tidy(r.school);
+  if (chars(school) > SCHOOL_MAX) errors.school = `Keep the school to ${SCHOOL_MAX} characters`;
+  const schoolYear = SCHOOL_YEARS.find((y) => y.id === r.schoolYear)?.id ?? null;
+  if (r.schoolYear && !schoolYear) errors.schoolYear = "Choose a year from the list";
+  const internTerm = isTerm(r.internTerm) ? r.internTerm : null;
+  if (r.internTerm && !internTerm) errors.internTerm = "Choose a time from the list";
+  const skills = Array.isArray(r.skills) ? r.skills.map(tidy).filter(Boolean) : [];
+  if (skills.length > SKILLS_MAX) errors.skills = `List up to ${SKILLS_MAX} skills`;
+  else if (skills.some((s) => chars(s) > SKILL_MAX)) errors.skills = `Keep each skill to ${SKILL_MAX} characters`;
+
   const headline = tidy(r.headline);
   if (chars(headline) > HEADLINE_MAX) errors.headline = `Keep the headline to ${HEADLINE_MAX} characters`;
   // The bio keeps its line breaks; only the ends are trimmed.
@@ -107,7 +140,8 @@ export function parseMemberProfile(
 
   const visibility = PROFILE_VISIBILITIES.find((v) => v.id === r.visibility)?.id;
   if (!visibility) errors.visibility = "Choose who can see your profile";
-  else if (visibility !== "firm" && !practicingLawyer) errors.visibility = "Only a practicing lawyer's profile can leave the firm";
+  else if (visibility !== "firm" && !practicingLawyer && !lawStudent) errors.visibility = "Only a lawyer's or a law student's profile can be published";
+  else if (visibility !== "firm" && lawStudent && !school && !errors.school) errors.school = "Add your school before you publish";
 
   const hidden = Array.isArray(r.hidden) ? r.hidden : null;
   if (!hidden || !hidden.every((h) => typeof h === "string" && HIDEABLE_IDS.includes(h))) errors.hidden = "Choose fields from the list";
@@ -117,6 +151,12 @@ export function parseMemberProfile(
     ok: true,
     profile: {
       practicingLawyer,
+      lawStudent,
+      school,
+      schoolYear,
+      internTerm,
+      skills: splitLanguages(skills.join(",")),
+      openToRequests: r.openToRequests !== false,
       headline,
       bio,
       practiceAreas: PRACTICE_IDS.filter((id) => areas!.includes(id)) as PracticeAreaId[],
@@ -131,9 +171,15 @@ export function parseMemberProfile(
 
 /** What a published copy shows: the same shape the database saves (member_profile_copy), for the live preview. */
 export interface ProfileCopy {
+  kind: "lawyer" | "student";
   name: string;
   title?: string;
-  firm: string;
+  /** A lawyer's firm. A student's copy names their school instead. */
+  firm?: string;
+  school?: string;
+  schoolYear?: string;
+  term?: string;
+  skills?: string[];
   /** The photo's id (member_photos). */
   photo?: string;
   headline?: string;
@@ -151,8 +197,16 @@ export function profileCopy(
   firm: string,
 ): ProfileCopy {
   const shown = (field: ProfileHideable) => !p.hidden.includes(field);
-  const copy: ProfileCopy = { name: person.name, firm };
-  if (person.title) copy.title = person.title;
+  const copy: ProfileCopy = { kind: p.lawStudent ? "student" : "lawyer", name: person.name };
+  if (p.lawStudent) {
+    if (p.school) copy.school = p.school;
+    if (p.schoolYear) copy.schoolYear = p.schoolYear;
+    if (p.internTerm) copy.term = p.internTerm;
+    if (p.skills.length > 0) copy.skills = p.skills;
+  } else {
+    copy.firm = firm;
+    if (person.title) copy.title = person.title;
+  }
   if (shown("photo") && person.photo) copy.photo = person.photo;
   if (shown("headline") && p.headline) copy.headline = p.headline;
   if (shown("bio") && p.bio) copy.bio = p.bio;

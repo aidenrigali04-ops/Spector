@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Shell } from "./heading";
 import { SITE_LINKS } from "./links";
 
-/* "Find a lawyer" joins Lawyers when the public directory exists (S4). */
 const COLUMNS = [
   {
     title: "Product",
@@ -17,10 +16,11 @@ const COLUMNS = [
   {
     title: "Lawyers",
     links: [
+      { href: SITE_LINKS.directory, label: "Find a lawyer" },
       { href: SITE_LINKS.claim, label: "Claim your profile" },
-      { href: `${SITE_LINKS.claim}#found`, label: "Show up in search" },
       { href: `${SITE_LINKS.claim}#requests`, label: "Consultation requests" },
-      { href: SITE_LINKS.claimIntern, label: "Intern profiles" },
+      { href: SITE_LINKS.claimIntern, label: "Claim an intern profile" },
+      { href: SITE_LINKS.interns, label: "Find an intern" },
     ],
   },
   {
@@ -41,7 +41,7 @@ const COLUMNS = [
 ];
 
 /** The footer: the closing card's blue carried to the end of the page, under the name set as wide as the column. */
-export function SiteFooter() {
+export function SiteFooter({ samples = true }: { /** The page shows invented people; the directory shows real ones. */ samples?: boolean }) {
   return (
     <footer className="site-foot overflow-hidden pt-16 text-white md:pt-20">
       <Shell>
@@ -83,7 +83,7 @@ export function SiteFooter() {
         </svg>
         <div className="-mt-3 flex flex-col gap-2 border-t border-white/20 py-6 text-[13px] text-white/90 md:-mt-5 md:flex-row md:justify-between md:gap-8">
           <p>© 2026 Spector</p>
-          <p>Spector is software for lawyers, not a law firm, and doesn&rsquo;t give legal advice. People and matters shown are samples.</p>
+          <p>Spector is software for lawyers, not a law firm, and doesn&rsquo;t give legal advice.{samples ? " People and matters shown are samples." : null}</p>
         </div>
       </Shell>
     </footer>

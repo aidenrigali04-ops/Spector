@@ -99,7 +99,7 @@ test("/claim/interns pitches the same page to law students", async ({ browser })
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Claim your free intern profile");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/claim\/interns$/);
   const main = page.getByRole("main");
-  await expect(main.getByRole("link", { name: "Claim your profile" }).first()).toHaveAttribute("href", "/sign-up?intent=claim");
+  await expect(main.getByRole("link", { name: "Claim your profile" }).first()).toHaveAttribute("href", "/sign-up?intent=intern");
   await expectAccessible(page);
   // Each page points at the other, for someone on the wrong one.
   await main.getByRole("link", { name: "Claim a lawyer profile" }).click();

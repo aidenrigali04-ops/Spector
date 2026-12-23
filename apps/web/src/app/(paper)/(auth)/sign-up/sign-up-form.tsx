@@ -15,7 +15,8 @@ import {
   usePressed,
   useResendWait,
 } from "../sign-in/form-parts";
-import { finishSignUp, resendSignUpCode, startSignUp, type SignUpIntent, type SignUpState } from "../sign-in/real-actions";
+import { finishSignUp, resendSignUpCode, startSignUp, type SignUpState } from "../sign-in/real-actions";
+import type { SignUpIntent } from "@/lib/sign-up";
 import { PASSWORD_RULE_COPY } from "../sign-in/sign-in-copy";
 
 function step(prev: SignUpState, form: FormData): Promise<SignUpState> | SignUpState {
@@ -71,7 +72,7 @@ export function SignUpForm({ intent }: { intent: SignUpIntent }) {
 
   return (
     <form action={action} className="flex flex-col gap-4">
-      {state.intent === "claim" ? <input type="hidden" name="mode" value="claim" /> : null}
+      {state.intent ? <input type="hidden" name="mode" value={state.intent} /> : null}
       <div className="flex flex-col gap-2">
         <FieldLabel htmlFor="sign-up-name">Your name</FieldLabel>
         <Input

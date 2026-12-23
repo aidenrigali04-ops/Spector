@@ -38,7 +38,7 @@ const QUESTIONS: Question[] = [
   { q: "Will I get an internship?", a: "We can’t promise one. Your page helps firms find you and makes it easy to reach you. The interview is yours." },
 ];
 
-/** /claim/interns: the claim page for law students. Sign-up is the same claim mode until interns have their own steps (S5). */
+/** /claim/interns: the claim page for law students. Its buttons start sign-up as a law student. */
 export default function ClaimInternPage() {
   return (
     <>
@@ -60,7 +60,7 @@ export default function ClaimInternPage() {
               </>
             }
             lead="The short version: it’s free, it’s yours, and nothing is public until you say so."
-            prompt={{ title: "Ready when you are", body: "It takes about two minutes", href: SITE_LINKS.claimSignUp, action: "Claim your profile" }}
+            prompt={{ title: "Ready when you are", body: "It takes about two minutes", href: SITE_LINKS.internSignUp, action: "Claim your profile" }}
           />
           <ClosingCard
             titleId="claim-end-title"
@@ -73,7 +73,7 @@ export default function ClaimInternPage() {
             note="No card, and no fee when you’re hired."
             picture={<ProfilePage person={INTERN_PROFILE} compact />}
           >
-            <Link href={SITE_LINKS.claimSignUp} className={siteButton("primary", "mt-8")}>
+            <Link href={SITE_LINKS.internSignUp} className={siteButton("primary", "mt-8")}>
               Claim your profile
             </Link>
           </ClosingCard>

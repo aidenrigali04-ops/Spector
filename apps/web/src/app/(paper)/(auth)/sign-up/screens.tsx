@@ -3,9 +3,8 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { currentMember, localSignInAllowed, signedIn } from "@/lib/member";
-import { onboardingPath, signUpOpen } from "@/lib/sign-up";
+import { onboardingPath, signUpIntent, signUpOpen, type SignUpIntent } from "@/lib/sign-up";
 import { supabaseAuthOn } from "@/lib/supabase-auth";
-import type { SignUpIntent } from "../sign-in/real-actions";
 import { LocalSignUpForm } from "./local-sign-up-form";
 import { SignUpForm } from "./sign-up-form";
 import { signUpHeading } from "./sign-up-copy";
@@ -18,7 +17,7 @@ import { signUpHeading } from "./sign-up-copy";
 export async function SignUpGate({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   await connection();
   const env = process.env;
-  const intent: SignUpIntent = (await searchParams)?.intent === "claim" ? "claim" : undefined;
+  const intent = signUpIntent((await searchParams)?.intent);
   if (supabaseAuthOn(env)) {
     if (!signUpOpen(env)) notFound();
     const state = await signedIn(env);

@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { firmDbFromEnv } from "@/lib/db";
 import { localDataDir, localDbFromEnv } from "@/lib/local-db";
 import { endLocalOnboarding, onboardingState } from "@/lib/onboarding";
+import { signUpIntent } from "@/lib/sign-up";
 import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_MAX_AGE_SECONDS, sessionSecret, signSession } from "@/lib/session";
 
 export type OnboardingResult = { errors?: Partial<Record<OnboardingField, string>>; failed?: string };
@@ -27,6 +28,8 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
   const parsed = parseOnboarding({
     name: form.get("name"),
     role: form.get("role"),
+    school: form.get("school"),
+    schoolYear: form.get("schoolYear"),
     setup: form.get("setup"),
     firmName: form.get("firmName"),
     size: form.get("size"),
@@ -49,6 +52,8 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
       title: a.title,
       persona: a.persona,
       practicingLawyer: a.practicingLawyer,
+      school: a.school,
+      schoolYear: a.schoolYear,
       firmName: a.firmName,
       size: a.size,
       states: a.states,
@@ -71,5 +76,6 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
     console.error("[spector] Onboarding couldn't make the firm", error);
     return { failed: FAILED_COPY };
   }
-  redirect("/");
+  // Someone who came to claim a page goes on to fill it in.
+  redirect(signUpIntent(form.get("intent")) ? "/settings/profile" : "/");
 }

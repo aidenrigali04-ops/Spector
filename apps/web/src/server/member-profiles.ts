@@ -11,8 +11,20 @@ import { administers, ROLE_LABELS, type FirmRole } from "@/server/viewer";
  * publish and decide functions only.
  */
 
-const PROFILE_COLUMNS = `practicing_lawyer as "practicingLawyer", coalesce(headline, '') as headline, coalesce(bio, '') as bio,
+const PROFILE_COLUMNS = `practicing_lawyer as "practicingLawyer", law_student as "lawStudent", coalesce(school, '') as school,
+  school_year as "schoolYear", intern_term as "internTerm", skills, open_to_requests as "openToRequests", coalesce(headline, '') as headline, coalesce(bio, '') as bio,
   practice_areas as "practiceAreas", languages, coalesce(city, '') as city, state, visibility, hidden`;
+
+/** One of the person's bar admissions, and what Spector's check said. */
+export interface OwnBarAdmission {
+  id: string;
+  state: string;
+  barNumber: string;
+  admittedYear: number | null;
+  status: "pending" | "verified" | "rejected";
+  verifiedName: string | null;
+  note: string | null;
+}
 
 /** A copy's state, as the editor shows it. */
 export interface CopyState {
@@ -35,6 +47,7 @@ export interface OwnProfileView {
   live: CopyState | null;
   /** The newest copy that isn't live: waiting, or turned down (with the reason). */
   latest: CopyState | null;
+  admissions: OwnBarAdmission[];
   /** The firm asks owners and admins to approve copies first. */
   needsApproval: boolean;
   /** Owners and admins: they set the firm's rule and decide its waiting copies. */
@@ -55,6 +68,12 @@ export const ownProfile = cache(
       );
       const live = await row<CopyState>(q, `${COPY_SELECT} and status = 'published'`, [viewer.id]);
       const latest = await row<CopyState>(q, `${COPY_SELECT} and status in ('pending', 'rejected') order by submitted_at desc limit 1`, [viewer.id]);
+      const admissions = await rows<OwnBarAdmission>(
+        q,
+        `select id::text as id, state, bar_number as "barNumber", admitted_year as "admittedYear", status, verified_name as "verifiedName", note
+         from public.bar_admissions where user_id = $1 order by submitted_at`,
+        [viewer.id],
+      );
       const rule = await row<{ needs: boolean }>(q, `select profiles_need_approval as needs from public.workspaces where id = $1`, [viewer.firm.id]);
       const { slug, photo, ...profile } = saved ?? { ...EMPTY_MEMBER_PROFILE, slug: null, photo: null };
       return {
@@ -66,6 +85,7 @@ export const ownProfile = cache(
         live,
         // A turned-down copy older than the live one is history, not news.
         latest: latest && (!live || latest.submittedAt > live.submittedAt) ? latest : null,
+        admissions,
         needsApproval: rule?.needs ?? false,
         administers: administers(viewer.role),
       };
@@ -74,17 +94,20 @@ export const ownProfile = cache(
 
 /** Saves the whole profile as its person (made on first save; the database makes the slug). */
 export async function writeOwnProfile(q: Queryable, userId: string, p: MemberProfile): Promise<void> {
-  const values = [userId, p.practicingLawyer, p.headline || null, p.bio || null, p.practiceAreas, p.languages, p.city || null, p.state, p.visibility, p.hidden];
+  const values = [userId, p.practicingLawyer, p.headline || null, p.bio || null, p.practiceAreas, p.languages, p.city || null, p.state, p.visibility, p.hidden,
+    p.lawStudent, p.school || null, p.schoolYear, p.internTerm, p.skills, p.openToRequests];
   const changed = await q.query(
     `update public.member_profiles set practicing_lawyer = $2, headline = $3, bio = $4, practice_areas = $5::text[], languages = $6::text[],
-       city = $7, state = $8, visibility = $9, hidden = $10::text[]
+       city = $7, state = $8, visibility = $9, hidden = $10::text[],
+       law_student = $11, school = $12, school_year = $13, intern_term = $14, skills = $15::text[], open_to_requests = $16
      where user_id = $1`,
     values,
   );
   if ((changed.affectedRows ?? 0) > 0) return;
   await q.query(
-    `insert into public.member_profiles (user_id, practicing_lawyer, headline, bio, practice_areas, languages, city, state, visibility, hidden)
-     values ($1, $2, $3, $4, $5::text[], $6::text[], $7, $8, $9, $10::text[])`,
+    `insert into public.member_profiles (user_id, practicing_lawyer, headline, bio, practice_areas, languages, city, state, visibility, hidden,
+       law_student, school, school_year, intern_term, skills, open_to_requests)
+     values ($1, $2, $3, $4, $5::text[], $6::text[], $7, $8, $9, $10::text[], $11, $12, $13, $14, $15::text[], $16)`,
     values,
   );
 }

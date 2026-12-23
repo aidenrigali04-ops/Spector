@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { signOut } from "@/app/(paper)/(auth)/sign-in/actions";
 import { OnboardingFlow } from "@/components/onboarding/onboarding-flow";
+import { signUpIntent } from "@/lib/sign-up";
 import { onboardingState } from "@/lib/onboarding";
 import { OnboardingTop } from "@/components/onboarding/onboarding-top";
 
@@ -13,15 +14,15 @@ export const metadata: Metadata = { title: "Set up Spector", robots: { index: fa
  * Onboarding (S2): between sign-up and the dashboard. Only for a person with an account and no firm yet: a member goes
  * to the app, anyone else to sign-up.
  */
-export default function OnboardingPage() {
+export default function OnboardingPage({ searchParams }: PageProps<"/onboarding">) {
   return (
     <Suspense fallback={null}>
-      <OnboardingGate />
+      <OnboardingGate searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function OnboardingGate() {
+async function OnboardingGate({ searchParams }: Pick<PageProps<"/onboarding">, "searchParams">) {
   await connection();
   const state = await onboardingState();
   if (state.kind === "member") redirect("/");
@@ -38,7 +39,7 @@ async function OnboardingGate() {
         }
       />
       <main className="mx-auto w-full max-w-[40rem] px-5 pt-6 pb-16 sm:pt-10">
-        <OnboardingFlow person={{ name: state.person.name, email: state.person.email }} />
+        <OnboardingFlow intent={signUpIntent((await searchParams).intent)} person={{ name: state.person.name, email: state.person.email }} />
       </main>
     </>
   );

@@ -6,9 +6,14 @@ import {
   PRACTICE_AREAS,
   PROFILE_HIDEABLE,
   PROFILE_VISIBILITIES,
+  SCHOOL_MAX,
+  SCHOOL_YEARS,
+  STUDENT_VISIBILITIES,
   US_STATES,
   profileCopy,
   splitLanguages,
+  termLabel,
+  upcomingTerms,
   type MemberProfile,
   type MemberProfileField,
   type ProfileHideable,
@@ -20,6 +25,7 @@ import { ToggleGroup } from "@/components/settings/firm-profile-form";
 import { Section } from "@/components/settings/settings-form";
 import { Button, Callout, Checkbox, Field, Input, Segmented, Select, Switch, Textarea } from "@/components/ui";
 import type { CopyState, OwnProfileView } from "@/server/member-profiles";
+import { BarAdmissions } from "./bar-admissions";
 import { PersonAvatar, ProfileCard } from "./profile-card";
 
 /*
@@ -37,6 +43,7 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
   const [draft, setDraft] = useState(view.profile);
   // Languages as typed, so a trailing comma survives until the field is left.
   const [languagesText, setLanguagesText] = useState(view.profile.languages.join(", "));
+  const [skillsText, setSkillsText] = useState(view.profile.skills.join(", "));
   const [errors, setErrors] = useState<Partial<Record<MemberProfileField, string>>>({});
   const [message, setMessage] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
   const [preview, setPreview] = useState<"firm" | "published">("firm");
@@ -47,8 +54,9 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
   const change = <K extends keyof MemberProfile>(key: K, value: MemberProfile[K]) => {
     setDraft((d) => {
       const next = { ...d, [key]: value };
-      // Saying you aren't a practicing lawyer brings the profile back inside the firm.
-      if (key === "practicingLawyer" && value === false) next.visibility = "firm";
+      if (key === "practicingLawyer" && value === true) next.lawStudent = false;
+      // Only a lawyer's or a student's profile leaves the firm.
+      if (!next.practicingLawyer && !next.lawStudent) next.visibility = "firm";
       return next;
     });
     setErrors((e) => {
@@ -66,6 +74,7 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
         setSaved(answer.profile);
         setDraft(answer.profile);
         setLanguagesText(answer.profile.languages.join(", "));
+        setSkillsText(answer.profile.skills.join(", "));
         setErrors({});
         setMessage({ tone: "ok", text: "Saved." });
       } else {
@@ -88,10 +97,22 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
             <label className="flex items-start justify-between gap-4">
               <span className="flex flex-col gap-0.5">
                 <span className="text-sm font-medium text-ink">I&apos;m a practicing lawyer</span>
-                <span className="text-xs text-muted">Only a lawyer&apos;s profile can be shared outside the firm.</span>
+                <span className="text-xs text-muted">Publish a page clients can find you by.</span>
               </span>
               <Switch checked={draft.practicingLawyer} onCheckedChange={(on) => change("practicingLawyer", on)} aria-label="I'm a practicing lawyer" />
             </label>
+            {draft.practicingLawyer ? null : (
+              <label className="flex items-start justify-between gap-4">
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium text-ink">I&apos;m a law student or recent graduate</span>
+                  <span className="text-xs text-muted">Publish a page firms can find you by.</span>
+                </span>
+                <Switch checked={draft.lawStudent} onCheckedChange={(on) => change("lawStudent", on)} aria-label="I'm a law student or recent graduate" />
+              </label>
+            )}
+            {draft.lawStudent ? (
+              <StudentFields draft={draft} errors={errors} skillsText={skillsText} onSkillsText={setSkillsText} change={change} />
+            ) : null}
             <Field label="Headline" error={errors.headline} hint={`One line on what you do. ${HEADLINE_MAX - [...draft.headline].length} characters left.`} optional>
               {(ids) => (
                 <Input
@@ -100,7 +121,7 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
                   invalid={ids.invalid}
                   value={draft.headline}
                   maxLength={HEADLINE_MAX}
-                  placeholder="Employment lawyer for growing companies"
+                  placeholder={draft.lawStudent ? "Second-year student drawn to family law" : "Employment lawyer for growing companies"}
                   onChange={(e) => change("headline", e.target.value)}
                 />
               )}
@@ -114,7 +135,7 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
                   value={draft.bio}
                   maxLength={BIO_MAX}
                   rows={5}
-                  placeholder="Who you help, how you work, and what clients can expect."
+                  placeholder={draft.lawStudent ? "What you study, work you're proud of, and what you want to learn." : "Who you help, how you work, and what clients can expect."}
                   onChange={(e) => change("bio", e.target.value)}
                 />
               )}
@@ -122,7 +143,7 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
           </div>
         </Section>
 
-        <Section title="Practice">
+        <Section title={draft.lawStudent ? "Interests" : "Practice"}>
           <div className="flex flex-col gap-5">
             <ToggleGroup
               label="Practice areas"
@@ -178,13 +199,28 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
               label="Visibility"
               value={draft.visibility}
               onChange={(v) => change("visibility", v)}
-              options={PROFILE_VISIBILITIES.map((v) => ({
+              options={(draft.lawStudent ? STUDENT_VISIBILITIES : PROFILE_VISIBILITIES).map((v) => ({
                 ...v,
-                hint: v.id !== "firm" && !draft.practicingLawyer ? "For practicing lawyers only." : v.hint,
+                hint: v.id !== "firm" && !draft.practicingLawyer && !draft.lawStudent ? "For lawyers and law students." : v.hint,
               }))}
               error={errors.visibility}
               errorId="profile-visibility-error"
             />
+            {draft.visibility !== "firm" ? (
+              <label className="flex items-start justify-between gap-4">
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium text-ink">{draft.lawStudent ? "Open to offers" : "Taking new clients"}</span>
+                  <span className="text-xs text-muted">
+                    {draft.lawStudent ? "Firms can invite you to interview from your page." : "Clients can request a consultation from your page."}
+                  </span>
+                </span>
+                <Switch
+                  checked={draft.openToRequests}
+                  onCheckedChange={(on) => change("openToRequests", on)}
+                  aria-label={draft.lawStudent ? "Open to offers" : "Taking new clients"}
+                />
+              </label>
+            ) : null}
             {draft.visibility !== "firm" ? (
               <fieldset className="flex flex-col gap-2">
                 <legend className="mb-1 text-sm font-medium text-ink">Leave out of what you publish</legend>
@@ -214,7 +250,7 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
             {message?.text ?? (dirty ? "You have changes that aren't saved." : "All changes saved.")}
           </p>
           <div className="flex gap-2">
-            <Button type="button" variant="ghost" disabled={!dirty || pending} onClick={() => { setDraft(saved); setLanguagesText(saved.languages.join(", ")); setErrors({}); setMessage(null); }}>
+            <Button type="button" variant="ghost" disabled={!dirty || pending} onClick={() => { setDraft(saved); setLanguagesText(saved.languages.join(", ")); setSkillsText(saved.skills.join(", ")); setErrors({}); setMessage(null); }}>
               Undo changes
             </Button>
             <Button type="button" variant="primary" disabled={!dirty || pending} onClick={save}>
@@ -223,6 +259,7 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
           </div>
         </div>
 
+        {saved.practicingLawyer ? <BarAdmissions admissions={view.admissions} name={person.name} /> : null}
         <PublishPanel view={view} saved={saved} dirty={dirty} />
       </div>
 
@@ -242,10 +279,83 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
         </div>
         <ProfileCard data={card} />
         <p className="text-xs text-muted">
-          {preview === "firm" ? "What your colleagues see in the team directory." : draft.visibility === "firm" ? "Firm only: nothing is published." : "What a published copy would show."}
+          {preview === "firm" ? "What your colleagues see in the team directory." : draft.visibility === "firm" ? "Nothing is published yet." : "What a published copy would show."}
         </p>
       </aside>
     </div>
+  );
+}
+
+/** What a law student adds: where they study, when they're free and what they're good at. */
+function StudentFields({
+  draft,
+  errors,
+  skillsText,
+  onSkillsText,
+  change,
+}: {
+  draft: MemberProfile;
+  errors: Partial<Record<MemberProfileField, string>>;
+  skillsText: string;
+  onSkillsText: (text: string) => void;
+  change: <K extends keyof MemberProfile>(key: K, value: MemberProfile[K]) => void;
+}) {
+  const [terms] = useState(() => {
+    const next = upcomingTerms(new Date()).map((t) => ({ value: t.id, label: t.label }));
+    // A term that has passed stays on the list while it's the one saved.
+    const kept = draft.internTerm && !next.some((t) => t.value === draft.internTerm) ? [{ value: draft.internTerm, label: termLabel(draft.internTerm) }] : [];
+    return [{ value: "any", label: "Any time" }, ...kept, ...next];
+  });
+  return (
+    <>
+      <Field label="School" error={errors.school} hint="Shown as you enter it. We don't check it.">
+        {(ids) => (
+          <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={draft.school} maxLength={SCHOOL_MAX} onChange={(e) => change("school", e.target.value)} />
+        )}
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Year" error={errors.schoolYear} optional>
+          {(ids) => (
+            <Select
+              id={ids.id}
+              aria-describedby={ids.describedBy}
+              invalid={ids.invalid}
+              value={draft.schoolYear ?? "none"}
+              onValueChange={(v) => change("schoolYear", v === "none" ? null : (v as MemberProfile["schoolYear"]))}
+              options={[{ value: "none", label: "Not shown" }, ...SCHOOL_YEARS.map((y) => ({ value: y.id, label: y.label }))]}
+            />
+          )}
+        </Field>
+        <Field label="Available" error={errors.internTerm}>
+          {(ids) => (
+            <Select
+              id={ids.id}
+              aria-describedby={ids.describedBy}
+              invalid={ids.invalid}
+              value={draft.internTerm ?? "any"}
+              onValueChange={(v) => change("internTerm", v === "any" ? null : v)}
+              options={terms}
+            />
+          )}
+        </Field>
+      </div>
+      <Field label="Skills" error={errors.skills} hint="Separate them with commas." optional>
+        {(ids) => (
+          <Input
+            id={ids.id}
+            aria-describedby={ids.describedBy}
+            invalid={ids.invalid}
+            value={skillsText}
+            placeholder="Legal research, moot court"
+            onChange={(e) => {
+              onSkillsText(e.target.value);
+              change("skills", splitLanguages(e.target.value));
+            }}
+            onBlur={() => onSkillsText(draft.skills.join(", "))}
+          />
+        )}
+      </Field>
+    </>
   );
 }
 
@@ -358,6 +468,9 @@ const STATUS_WORDS: Record<CopyState["status"], string> = {
 function PublishPanel({ view, saved, dirty }: { view: OwnProfileView; saved: MemberProfile; dirty: boolean }) {
   const [pending, start] = useTransition();
   const [answer, setAnswer] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
+  const student = saved.lawStudent;
+  const path = view.slug ? `/${student ? "interns" : "lawyers"}/${view.slug}` : null;
+  const checked = view.admissions.some((a) => a.status === "verified");
   const firmOnly = saved.visibility === "firm";
   const live = view.live;
   const latest = view.latest;
@@ -383,13 +496,26 @@ function PublishPanel({ view, saved, dirty }: { view: OwnProfileView; saved: Mem
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div className="flex flex-col gap-0.5">
             <dt className="text-xs text-muted">On the web</dt>
-            <dd className="text-ink">{live ? `${STATUS_WORDS.published} · ${live.visibility === "public" ? "Public" : "Link only"}` : "Not published"}</dd>
+            <dd className="text-ink">{live ? `${STATUS_WORDS.published} · ${live.visibility === "link" ? "Link only" : student ? "Firms on Spector" : "Public"}` : "Not published"}</dd>
           </div>
           <div className="flex flex-col gap-0.5">
             <dt className="text-xs text-muted">Address</dt>
-            <dd className="truncate font-mono text-[13px] text-ink">{view.slug ? `/lawyers/${view.slug}` : "Made when you first save"}</dd>
+            <dd className="truncate text-ink">
+              {path && live ? (
+                <a href={path} target="_blank" rel="noopener" className="text-cta-ink underline-offset-4 hover:underline">
+                  {path}
+                </a>
+              ) : (
+                (path ?? "Made when you first save")
+              )}
+            </dd>
           </div>
         </dl>
+        {live?.visibility === "public" && !student && !checked ? (
+          <Callout tone="info" title="Not in the directory yet">
+            Your page works by link. It joins the directory once a bar admission of yours has been checked.
+          </Callout>
+        ) : null}
         {latest ? (
           <Callout tone={latest.status === "rejected" ? "warn" : "info"} title={STATUS_WORDS[latest.status]}>
             {latest.status === "rejected"
@@ -414,7 +540,7 @@ function PublishPanel({ view, saved, dirty }: { view: OwnProfileView; saved: Mem
             </Button>
           ) : null}
         </div>
-        {firmOnly ? <p className="text-xs text-muted">Choose Link only or Public and save before publishing.</p> : dirty ? <p className="text-xs text-muted">Save your changes first.</p> : null}
+        {firmOnly ? <p className="text-xs text-muted">Choose who can see it and save before publishing.</p> : dirty ? <p className="text-xs text-muted">Save your changes first.</p> : null}
       </div>
     </Section>
   );

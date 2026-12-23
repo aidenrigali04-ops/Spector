@@ -1,12 +1,18 @@
 import type { MetadataRoute } from "next";
-import { siteUrl } from "@/lib/site-url";
+import { connection } from "next/server";
+import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
+import { lawyerSlugs } from "@/server/directory";
 
-/** The public pages. Lawyer and firm profiles join it with the directory (S4). */
-export default function sitemap(): MetadataRoute.Sitemap {
+/** The public pages, and every lawyer in the directory once search engines are let in. */
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  await connection();
   const base = siteUrl();
+  const lawyers = searchEnginesAllowed() ? await lawyerSlugs() : [];
   return [
     { url: new URL("/", base).toString(), changeFrequency: "weekly", priority: 1 },
     { url: new URL("/claim", base).toString(), changeFrequency: "monthly", priority: 0.8 },
     { url: new URL("/claim/interns", base).toString(), changeFrequency: "monthly", priority: 0.7 },
+    { url: new URL("/lawyers", base).toString(), changeFrequency: "daily", priority: 0.9 },
+    ...lawyers.map((slug) => ({ url: new URL(`/lawyers/${slug}`, base).toString(), changeFrequency: "weekly" as const, priority: 0.6 })),
   ];
 }

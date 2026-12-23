@@ -25,6 +25,8 @@ describe("parseOnboarding", () => {
         title: "Attorney",
         persona: "lawyer",
         practicingLawyer: true,
+        school: null,
+        schoolYear: null,
         firmName: "Vale & Ortiz LLP",
         size: "2_10",
         // The lists' own order, whatever order they were picked in.
@@ -51,8 +53,9 @@ describe("parseOnboarding", () => {
   });
 
   it("gives a student no firm title", () => {
-    const r = parseOnboarding({ ...valid, role: "student" });
-    expect(r.ok && [r.value.title, r.value.persona]).toEqual([null, "student"]);
+    const r = parseOnboarding({ ...valid, role: "student", school: " Kingsbridge  Law School ", schoolYear: "2l" });
+    expect(r.ok && [r.value.title, r.value.persona, r.value.school, r.value.schoolYear]).toEqual([null, "student", "Kingsbridge Law School", "2l"]);
+    expect(parseOnboarding({ ...valid, role: "student" })).toMatchObject({ ok: false, errors: { school: "Add your school" } });
   });
 
   it("reports every problem at once, and never saves 'joining'", () => {

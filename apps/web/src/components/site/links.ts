@@ -5,8 +5,10 @@ export const SITE_LINKS = {
   claim: "/claim",
   claimIntern: "/claim/interns",
   claimSignUp: "/sign-up?intent=claim",
+  internSignUp: "/sign-up?intent=intern",
   signIn: "/sign-in",
   directory: "/lawyers",
+  interns: "/interns",
 } as const;
 
 /** A question typed on the landing page waits here (this tab only) until the composer can use it after onboarding. */

@@ -163,6 +163,7 @@ describe("publishing", () => {
     expect(r.rows[0]!.status).toBe("published");
     const [copy] = (await versions(LAWYER)).rows;
     expect(copy!.content).toEqual({
+      kind: "lawyer",
       name: "Ari Lane",
       title: "Attorney",
       firm: "Park & Lane LLP",

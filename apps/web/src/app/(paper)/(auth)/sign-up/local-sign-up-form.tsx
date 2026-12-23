@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { Button, Input } from "@/components/ui";
 import { FieldLabel, FormError, LINK } from "../sign-in/form-parts";
-import type { SignUpIntent } from "../sign-in/real-actions";
+import type { SignUpIntent } from "@/lib/sign-up";
 import { signUpLocal, type LocalSignUpState } from "./local-actions";
 import { LOCAL_SIGN_UP_NOTE } from "./sign-up-copy";
 
@@ -14,7 +14,7 @@ export function LocalSignUpForm({ intent }: { intent: SignUpIntent }) {
   const described = state.error ? "sign-in-error" : undefined;
   return (
     <form action={action} className="flex flex-col gap-4">
-      {intent === "claim" ? <input type="hidden" name="mode" value="claim" /> : null}
+      {intent ? <input type="hidden" name="mode" value={intent} /> : null}
       <div className="flex flex-col gap-2">
         <FieldLabel htmlFor="sign-up-name">Your name</FieldLabel>
         <Input id="sign-up-name" name="name" autoComplete="name" required maxLength={120} autoFocus defaultValue={state.name ?? ""} key={`n:${state.name ?? ""}`} aria-describedby={described} />

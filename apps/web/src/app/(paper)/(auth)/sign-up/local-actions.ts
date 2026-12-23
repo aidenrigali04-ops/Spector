@@ -6,7 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { localDbFromEnv } from "@/lib/local-db";
 import { localSignInAllowed } from "@/lib/member";
 import { startLocalOnboarding } from "@/lib/onboarding";
-import { onboardingPath } from "@/lib/sign-up";
+import { onboardingPath, signUpIntent } from "@/lib/sign-up";
 import { EMAIL_COPY, NAME_LONG_COPY, NAME_MISSING_COPY } from "../sign-in/sign-in-copy";
 import { LOCAL_TAKEN_COPY } from "./sign-up-copy";
 
@@ -31,5 +31,5 @@ export async function signUpLocal(_prev: LocalSignUpState, form: FormData): Prom
   const made = await createLocalPerson(db, { email, name });
   if (made === "has-firm") return { name, email, error: LOCAL_TAKEN_COPY, taken: true };
   await startLocalOnboarding(env, made.userId);
-  redirect(onboardingPath(form.get("mode") === "claim" ? "claim" : undefined));
+  redirect(onboardingPath(signUpIntent(form.get("mode"))));
 }

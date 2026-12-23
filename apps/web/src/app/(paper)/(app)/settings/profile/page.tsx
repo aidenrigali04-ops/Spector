@@ -2,6 +2,7 @@ import { ago } from "@spector/core/agreements";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ProfileApprovals } from "@/components/profile/profile-approvals";
+import { ProfileTabs } from "@/components/profile/profile-tabs";
 import { ProfileEditor } from "@/components/profile/profile-editor";
 import { Button, Callout, Skeleton } from "@/components/ui";
 import { ownProfile, waitingCopies } from "@/server/member-profiles";
@@ -13,8 +14,9 @@ export default function YourProfilePage() {
   return (
     <>
       <SettingsHeader title="Your profile">
-        What your colleagues see in the team directory. If you practice law, you can also publish a copy for clients to find.
+        What your colleagues see in the team directory. Lawyers can publish a page for clients to find, and law students one for firms.
       </SettingsHeader>
+      <ProfileTabs current="profile" />
       <Suspense fallback={null}>
         <WaitingNotice />
       </Suspense>

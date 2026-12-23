@@ -42,6 +42,7 @@ export function InternHero() {
         </>
       }
       note="A sample profile. Noah Reyes, his school and the firm are fictional."
+      signUp={SITE_LINKS.internSignUp}
     />
   );
 }
@@ -178,6 +179,7 @@ export function HowToClaimIntern() {
   return (
     <ClaimSteps
       steps={STEPS}
+      signUp={SITE_LINKS.internSignUp}
       note={
         <>
           Already admitted to the bar?{" "}

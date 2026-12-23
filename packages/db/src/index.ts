@@ -9,6 +9,20 @@ export { findRecall, RECALL_TIE, saveRecalledFrom } from "./repo/recall";
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
 export { SEED_AGREEMENTS, SEED_CONTACTS } from "./seed-agreements";
 export { firmsOf, listFirmPeople, listLocalSignUps, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
+export {
+  decideBarAdmission,
+  directoryPhoto,
+  listDirectory,
+  listedSlugs,
+  pendingBarAdmissions,
+  publishedProfile,
+  requestConsultation,
+  type BarAdmissionCheck,
+  type DirectoryEntry,
+  type DirectorySearch,
+  type PublishedContent,
+  type PublishedProfile,
+} from "./repo/directory";
 export { createLocalPerson, onboardNewFirm, personWithoutFirm, type NewPerson, type OnboardingAnswers } from "./repo/onboarding";
 export {
   ASSIGNABLE_ROLES,

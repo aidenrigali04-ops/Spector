@@ -1,8 +1,8 @@
-import type { SignUpIntent } from "../sign-in/real-actions";
+import type { SignUpIntent } from "@/lib/sign-up";
 
 /** Sign-up's heading and the line under it (S2), for a new workspace or for claiming a profile (S5 adds its steps). */
 export function signUpHeading(intent: SignUpIntent): { title: string; lead: string } {
-  return intent === "claim"
+  return intent
     ? { title: "Claim your free profile", lead: "Start with your account. Your profile and Spector are set up next, in about two minutes." }
     : { title: "Create your Spector account", lead: "Free to start. Next, a few questions set Spector up for your practice." };
 }

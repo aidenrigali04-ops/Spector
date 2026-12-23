@@ -1,3 +1,4 @@
+import { SCHOOL_MAX, SCHOOL_YEARS, type SchoolYear } from "./directory";
 import { FIRM_NAME_MAX, FIRM_SIZES, isTimeZone, PRACTICE_AREAS, US_STATES } from "./profile";
 
 /*
@@ -45,6 +46,9 @@ export interface Onboarding {
   persona: "lawyer" | "student";
   /** A lawyer starts as a practicing lawyer on their profile (S3); anyone else's profile stays inside the firm. */
   practicingLawyer: boolean;
+  /** A law student's school and year start their profile (S4); null for anyone else. */
+  school: string | null;
+  schoolYear: SchoolYear | null;
   firmName: string;
   size: string;
   states: string[];
@@ -55,7 +59,7 @@ export interface Onboarding {
   timezone: string | null;
 }
 
-export type OnboardingField = "name" | "role" | "setup" | "firmName" | "size" | "states" | "practiceAreas" | "answerLength" | "citationStyle";
+export type OnboardingField = "name" | "role" | "school" | "setup" | "firmName" | "size" | "states" | "practiceAreas" | "answerLength" | "citationStyle";
 
 const STATE_CODES: readonly string[] = US_STATES.map((s) => s.code);
 const PRACTICE_IDS: readonly string[] = PRACTICE_AREAS.map((p) => p.id);
@@ -71,8 +75,10 @@ function pick(raw: unknown, list: readonly string[]): string[] | null {
 }
 
 /** A firm name to start from: "Dana Okafor Law" for a solo lawyer, empty for a firm (they type its real name). */
-export function suggestedFirmName(name: string, setup: OnboardingSetup): string {
+export function suggestedFirmName(name: string, setup: OnboardingSetup, role?: OnboardingRole | null): string {
   const n = text(name);
+  // A student isn't a law practice, so their workspace never sounds like one.
+  if (role === "student") return setup === "solo" && n ? `${n}'s workspace`.slice(0, FIRM_NAME_MAX) : "";
   return setup === "solo" && n ? `${n} Law`.slice(0, FIRM_NAME_MAX) : "";
 }
 
@@ -98,6 +104,12 @@ export function parseOnboarding(
 
   const role = ONBOARDING_ROLES.find((x) => x.id === r.role);
   if (!role) errors.role = "Choose what you do";
+
+  const student = role?.id === "student";
+  const school = student ? text(r.school) : "";
+  if (student && !school) errors.school = "Add your school";
+  else if ([...school].length > SCHOOL_MAX) errors.school = `Keep the school to ${SCHOOL_MAX} characters`;
+  const schoolYear = student ? (SCHOOL_YEARS.find((y) => y.id === r.schoolYear)?.id ?? null) : null;
 
   const setup = r.setup;
   if (setup !== "solo" && setup !== "firm") errors.setup = "Choose who the workspace is for";
@@ -133,6 +145,8 @@ export function parseOnboarding(
       title: role!.title,
       persona: role!.persona,
       practicingLawyer: role!.id === "attorney",
+      school: school || null,
+      schoolYear,
       firmName,
       size,
       states: states!,

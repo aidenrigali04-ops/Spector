@@ -1,12 +1,17 @@
-import { placeLine, practiceLabel } from "@spector/core";
+import { placeLine, practiceLabel, studentLine, termLabel } from "@spector/core";
 import { clsx } from "clsx";
 import { Languages, Mail, MapPin } from "lucide-react";
 
 /** What a profile card shows: a published copy, or the whole profile as colleagues see it. */
 export interface ProfileCardData {
+  kind?: "lawyer" | "student";
   name: string;
   title?: string | null;
   firm?: string | null;
+  school?: string | null;
+  schoolYear?: string | null;
+  term?: string | null;
+  skills?: readonly string[] | null;
   /** The photo's id (member_photos); initials stand in without one. */
   photo?: string | null;
   headline?: string | null;
@@ -50,17 +55,18 @@ export function PersonAvatar({ name, photo, size = 48 }: { name: string; photo?:
  */
 export function ProfileCard({ data, compact = false, className }: { data: ProfileCardData; compact?: boolean; className?: string }) {
   const place = placeLine(data.city, data.state);
-  const role = [data.title, data.firm].filter(Boolean).join(" · ");
+  const role = data.kind === "student" ? studentLine(data.school, data.schoolYear) : [data.title, data.firm].filter(Boolean).join(" · ");
   return (
     <article className={clsx("flex flex-col gap-4 rounded-xl border border-line bg-paper p-5 shadow-xs", className)}>
       <header className="flex items-start gap-3.5">
         <PersonAvatar name={data.name} photo={data.photo} />
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="truncate text-base font-medium text-ink">{data.name || "Your name"}</h3>
-          {role ? <p className="truncate text-sm text-muted">{role}</p> : null}
+          {role ? <p className={clsx("text-sm text-muted", data.kind !== "student" && "truncate")}>{role}</p> : null}
         </div>
       </header>
       {data.headline ? <p className="font-serif text-[17px] leading-snug text-ink">{data.headline}</p> : null}
+      {data.kind === "student" ? <p className="text-sm text-ink">{data.term ? `Available ${termLabel(data.term).toLowerCase()}` : "Looking for an internship or a first job"}</p> : null}
       {place ? (
         <p className="flex items-center gap-1.5 text-sm text-muted">
           <MapPin aria-hidden className="size-4 text-icon" />
@@ -76,6 +82,7 @@ export function ProfileCard({ data, compact = false, className }: { data: Profil
           ))}
         </ul>
       ) : null}
+      {data.skills && data.skills.length > 0 ? <p className="text-sm text-muted">{data.skills.join(", ")}</p> : null}
       {!compact && data.bio ? <p className="text-sm leading-relaxed whitespace-pre-line text-ink">{data.bio}</p> : null}
       {!compact && ((data.languages && data.languages.length > 0) || data.email) ? (
         <dl className="flex flex-col gap-1.5 border-t border-line pt-3 text-sm">
