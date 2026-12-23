@@ -72,6 +72,8 @@ So a seller who wants protection needs the third sample, and a buyer who relied 
 
 ## Red flags
 
+Most of these can be fixed with one added line before signing, and none of them can be fixed as cheaply afterward.
+
 - **A key promise that's only in a proposal or slide deck.** Attach it, or it's gone.
 - **"Supersedes all prior agreements between the parties"**, without "on this subject". It could wipe out unrelated contracts.
 - **Terms on a website** pulled in by a link, which can change.
@@ -88,7 +90,7 @@ If you're closing a sale, check that side letters are mentioned. Our [asset purc
 Keep the proposal, NDA and signed contract on the same Spector matter, then check the final draft for promises that were left out.
 ```
 
-If the parties have dealt with each other for years, add a line on which old purchase orders and side agreements continue. Those are the documents people forget, and the ones a later dispute depends on.
+If the parties have dealt with each other for years, add a line on which old purchase orders and side agreements continue. Those are the documents people forget, and the ones a later dispute usually depends on. Ask both sides to check the list.
 
 ## Before you sign: a two-minute test
 
