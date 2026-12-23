@@ -50,6 +50,7 @@ describe("the menus", () => {
       "new_document",
       "open",
       "make_copy",
+      "save_as_template",
       "—",
       { Download: ["download.docx", "download.pdf"] },
       "—",
