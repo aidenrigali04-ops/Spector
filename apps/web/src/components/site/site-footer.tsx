@@ -82,7 +82,15 @@ export function SiteFooter({ samples = true }: { /** The page shows invented peo
           </text>
         </svg>
         <div className="-mt-3 flex flex-col gap-2 border-t border-white/20 py-6 text-[13px] text-white/90 md:-mt-5 md:flex-row md:justify-between md:gap-8">
-          <p>© 2026 Spector</p>
+          <p className="flex flex-wrap gap-x-5 gap-y-1">
+            <span>© 2026 Spector</span>
+            <Link href={SITE_LINKS.terms} className="underline-offset-4 hover:underline">
+              Terms
+            </Link>
+            <Link href={SITE_LINKS.privacy} className="underline-offset-4 hover:underline">
+              Privacy
+            </Link>
+          </p>
           <p>Spector is software for lawyers, not a law firm, and doesn&rsquo;t give legal advice.{samples ? " People and matters shown are samples." : null}</p>
         </div>
       </Shell>

@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { connection } from "next/server";
+import { EFFECTIVE } from "@/components/site/legal/facts";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { lawyerSlugs } from "@/server/directory";
@@ -15,6 +16,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: new URL("/claim", base).toString(), changeFrequency: "monthly", priority: 0.8 },
     { url: new URL("/claim/interns", base).toString(), changeFrequency: "monthly", priority: 0.7 },
     { url: new URL("/lawyers", base).toString(), changeFrequency: "daily", priority: 0.9 },
+    // Drafts stay out until they take effect.
+    ...(EFFECTIVE ? ["/terms", "/privacy"] : []).map((path) => ({ url: new URL(path, base).toString(), changeFrequency: "yearly" as const, priority: 0.2 })),
     ...lawyers.map((slug) => ({ url: new URL(`/lawyers/${slug}`, base).toString(), changeFrequency: "weekly" as const, priority: 0.6 })),
   ];
 }

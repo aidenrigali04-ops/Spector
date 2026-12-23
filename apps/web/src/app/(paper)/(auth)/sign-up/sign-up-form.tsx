@@ -1,5 +1,6 @@
 "use client";
 
+import { EFFECTIVE } from "@/components/site/legal/facts";
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Button, Input } from "@/components/ui";
@@ -108,6 +109,20 @@ export function SignUpForm({ intent }: { intent: SignUpIntent }) {
       <Button variant="primary" type="submit" size="lg" disabled={pending} onClick={press("main")}>
         {working("main") ? "Sending…" : "Email me a code"}
       </Button>
+      {/* Nobody is asked to agree to a draft (components/site/legal/facts.ts). */}
+      {EFFECTIVE ? (
+        <p className="text-sm text-muted">
+          {"By creating an account, you agree to the "}
+          <Link href="/terms" target="_blank" className={LINK}>
+            Terms
+          </Link>
+          {". The "}
+          <Link href="/privacy" target="_blank" className={LINK}>
+            Privacy policy
+          </Link>
+          {" says how we handle your information."}
+        </p>
+      ) : null}
       <p className="text-sm text-muted">
         {"Already have an account? "}
         <Link href={intent ? `/sign-in?intent=${intent}` : "/sign-in"} className={LINK}>

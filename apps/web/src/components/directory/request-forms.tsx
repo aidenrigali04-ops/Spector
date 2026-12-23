@@ -1,5 +1,6 @@
 "use client";
 
+import { EFFECTIVE } from "@/components/site/legal/facts";
 import { clsx } from "clsx";
 import { CircleCheck } from "lucide-react";
 import Link from "next/link";
@@ -81,7 +82,13 @@ export function ConsultationForm({ slug, name }: { slug: string; name: string })
         <button type="submit" disabled={pending} className={siteButton("primary", "disabled:opacity-60")}>
           {pending ? "Sending…" : "Send request"}
         </button>
-        <p className="text-[12.5px] leading-5 text-muted">Sending this doesn&rsquo;t make you a client. That starts when you and the lawyer agree to it.</p>
+        <p className="text-[12.5px] leading-5 text-muted">Sending this doesn&rsquo;t make you a client. That starts when you and the lawyer agree to it.{" "}
+          {EFFECTIVE ? (
+            <Link href="/privacy" target="_blank" className="underline underline-offset-2">
+              How we handle what you send
+            </Link>
+          ) : null}
+        </p>
       </form>
     </section>
   );

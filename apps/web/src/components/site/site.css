@@ -126,3 +126,11 @@ button.site-blue:hover, a.site-blue:hover { background-color: var(--cta-hover); 
 /* The footer: one blue that deepens, continuing up behind the closing card. */
 .site-foot { background: linear-gradient(to bottom, #2856ec, #2450e4 45%, #1a3dbd); }
 .site-foot-rise { background: linear-gradient(to bottom, transparent calc(100% - var(--rise)), #2856ec calc(100% - var(--rise))); --rise: 250px; }
+
+/* The Terms and the Privacy policy: one white sheet under the words, with the notes in the margin outside it. On a phone
+   the notes come onto the sheet, above the part they sum up. */
+.legal-sheet { position: relative; isolation: isolate; padding-bottom: 72px; }
+.legal-sheet::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.05), 0 2px 5px rgb(10 25 70 / 0.08), 0 40px 80px -30px rgb(10 34 120 / 0.3); }
+@media (min-width: 1024px) { .legal-sheet::before { left: 364px; } }
+@media (max-width: 1023px) { .legal-sheet { padding-bottom: 12px; } .legal-sheet section + section { border-top: 1px solid var(--line); } }
+@media print { .site-foot, header.fixed { display: none; } .legal-sheet::before { box-shadow: none; } }
