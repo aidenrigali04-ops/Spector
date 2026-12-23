@@ -115,6 +115,9 @@ describe("the document schema", () => {
             "kind",
             "label",
           ],
+          "mergeField": [
+            "key",
+          ],
           "orderedList": [
             "continues",
             "scheme",
@@ -153,7 +156,7 @@ describe("the document schema", () => {
           "taskList": [],
           "text": [],
         },
-        "schema": 5,
+        "schema": 6,
         "settings": [
           "differentFirstPage",
           "firstFooter",

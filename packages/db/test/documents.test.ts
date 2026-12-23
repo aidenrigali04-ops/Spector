@@ -474,7 +474,8 @@ describe("documents", () => {
       }>(
         `select t.name, t.workspace_id, t.content -> 'content' -> 0 ->> 'type' as first,
               t.content -> 'content' -> 0 -> 'content' -> 0 ->> 'text' as heading, t.body_text,
-              replace(t.body_text, E'\\n', '') = (select string_agg(x.v #>> '{}', '' order by x.n)
+              -- Its merge fields read as their names in brackets: the text nodes are the rest.
+              regexp_replace(replace(t.body_text, E'\\n', ''), '\\[[^]]*\\]', '', 'g') = (select string_agg(x.v #>> '{}', '' order by x.n)
                 from jsonb_path_query(t.content, 'strict $.**.text') with ordinality x (v, n)) as same_text
        from public.document_templates t where t.source = 'spector' order by t.name`,
       );
@@ -878,6 +879,9 @@ describe("documents", () => {
       "document_star(uuid,boolean)",
       "document_style_defaults_clear(uuid)",
       "document_style_defaults_save(uuid,jsonb)",
+      "document_template_approve(uuid)",
+      "document_template_remove(uuid)",
+      "document_template_save(uuid,text,text,text)",
       "document_version_name(uuid,text)",
       "document_version_name_current(uuid,text)",
       "document_version_seal(uuid)",

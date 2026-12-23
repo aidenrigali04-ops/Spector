@@ -10,7 +10,7 @@ import {
   type LocalDb,
   type MemberRow,
 } from "@spector/db";
-import { DOC_SCHEMA, parseStyles } from "@spector/core/docs";
+import { bodyText, DOC_SCHEMA, mergeFieldsIn, parseStyles, type DocJSON } from "@spector/core/docs";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -141,26 +141,37 @@ describe("starting a document", () => {
     expect((await docRow(id))?.owner_id).toBe(dana);
   });
 
-  it("from a template: its name, its text and its plain text, so search finds it", async () => {
+  it("from a template: its name and its text, its merge fields filled from the client, so search finds it", async () => {
     as("priya");
     const made = await actions.createDocument({
       clientId: bellhaven,
       matterId: null,
       templateId: NDA,
     });
-    expect(made).toEqual({ id: expect.any(String) });
-    const id = (made as { id: string }).id;
-    const [starter] = await server<{ content: unknown; body_text: string }>(
-      "select content, body_text from public.document_templates where id = $1",
-      [NDA],
-    );
-    expect(await getDocument(id)).toMatchObject({
-      title: "Mutual NDA",
-      content: starter!.content,
-      matter: null,
-    });
-    expect((await docRow(id))?.body_text).toBe(starter!.body_text);
+    // Filed under the client alone: the other party and the matter are left for the writer, flagged.
+    expect(made).toMatchObject({ id: expect.any(String), missing: expect.arrayContaining(["Counterparty.Name", "Matter.Name"]) });
+    const { id, missing } = made as { id: string; missing: string[] };
+    expect(missing).not.toContain("Client.Name");
+    expect(missing).not.toContain("Firm.Name");
+    const [client] = await server<{ name: string }>("select name from public.clients where id = $1", [bellhaven]);
+    const opened = await getDocument(id);
+    expect(opened).toMatchObject({ title: "Mutual NDA", matter: null, revision: 1 });
+    const content = opened!.content as DocJSON;
+    expect(mergeFieldsIn(content)).toEqual(missing);
+    const row = await docRow(id);
+    expect(row?.body_text).toBe(bodyText(content));
+    expect(row?.body_text).toContain(client!.name);
+    expect(row?.body_text).not.toContain("[Client name]");
+    expect(row?.body_text).toContain("[Other party]");
     expect((await searchDocuments("mutual nda")).map((d) => d.id)).toContain(id);
+  });
+
+  it("from a template on a matter: the matter fills its fields too; a blank document has none to fill", async () => {
+    as("dana");
+    const made = await actions.createDocument({ clientId: bellhaven, matterId: contractDispute, templateId: NDA });
+    expect((made as { missing: string[] }).missing).not.toContain("Matter.Name");
+    const blank = await actions.createDocument({ clientId: bellhaven, matterId: contractDispute, templateId: null });
+    expect(blank).toEqual({ id: expect.any(String), missing: [] });
   });
 
   it("is refused as invalid where the person can't file: behind a wall, another client's matter, a malformed id", async () => {

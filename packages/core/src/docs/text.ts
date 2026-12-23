@@ -1,6 +1,7 @@
 import { fold } from "../crm/search";
 import type { DocJSON } from "./build";
 import { FOOTNOTE, footnoteText } from "./footnotes";
+import { MERGE_FIELD, mergeFieldText } from "./merge-fields";
 
 /** A document's text is searched and previewed, never kept whole past this many characters. */
 const MAX_LENGTH = 200_000;
@@ -10,6 +11,8 @@ export function inlineText(node: DocJSON): string {
   if (typeof node.text === "string") return node.text;
   if (node.type === FOOTNOTE) return "";
   if (node.type === "hardBreak") return "\n";
+  // An unfilled merge field reads as its name in brackets: "[Retainer]".
+  if (node.type === MERGE_FIELD) return mergeFieldText(String(node.attrs?.key ?? ""));
   if (node.content) return node.content.map(inlineText).join("");
   const label = node.attrs?.label;
   return typeof label === "string" ? label : "";
