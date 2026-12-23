@@ -2,6 +2,7 @@ import "server-only";
 import { calendarDaysBetween, exactTime, fold, yearDate } from "@spector/core";
 import {
   bodyText,
+  isTemplateCategory,
   clockTime,
   parsePageSetup,
   parseStyles,
@@ -12,6 +13,7 @@ import {
   type DocsHomeQuery,
   type PageSetup,
   type RecentGroup,
+  type TemplateCategory,
 } from "@spector/core/docs";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
@@ -201,6 +203,12 @@ export interface HomeTemplate {
   name: string;
   source: "firm" | "spector";
   preview: PreviewLine[];
+  category: TemplateCategory;
+  description: string;
+  /** A firm template someone who isn't an admin saved, waiting for an admin; only they and the admins see it. */
+  status: "pending" | "approved";
+  /** Saved by the reader: theirs to remove. */
+  mine: boolean;
 }
 
 /** The most the recents list shows at once; past it, the page says so. */
@@ -380,9 +388,13 @@ export async function listRecentDocuments(
  * shows the first few; the gallery shows them all.
  */
 export async function listTemplatesOn(q: Queryable, reader: DocsReader): Promise<HomeTemplate[]> {
-  const found = await rows<{ id: string; name: string; source: string } & PreviewBlocks>(
+  // The gallery's columns read through to_jsonb, so the home still loads in the minutes before their migration.
+  const found = await rows<
+    { id: string; name: string; source: string; category: string | null; description: string | null; status: string | null; created_by: string | null } & PreviewBlocks
+  >(
     q,
-    `select t.id, t.name, t.source, ${previewColumns("t")}
+    `select t.id, t.name, t.source, to_jsonb(t) ->> 'category' as category, to_jsonb(t) ->> 'description' as description,
+            to_jsonb(t) ->> 'status' as status, to_jsonb(t) ->> 'created_by' as created_by, ${previewColumns("t")}
      from public.document_templates t
      left join public.document_template_uses u on u.template_id = t.id and u.workspace_id = $1
      where t.workspace_id is null or t.workspace_id = $1
@@ -394,6 +406,10 @@ export async function listTemplatesOn(q: Queryable, reader: DocsReader): Promise
     name: t.name,
     source: t.source === "firm" ? "firm" : "spector",
     preview: previewOf(t),
+    category: isTemplateCategory(t.category) ? t.category : "other",
+    description: t.description ?? "",
+    status: t.status === "pending" ? "pending" : "approved",
+    mine: t.created_by === reader.id,
   }));
 }
 

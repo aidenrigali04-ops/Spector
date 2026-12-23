@@ -963,6 +963,16 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **For the owner:** an attorney who can read a matter can record a payment on its invoices, into trust included. Say if that should be owners, admins and billing staff only.
 - Refunds and chargebacks are not modelled. A wrong payment is corrected by the firm outside Spector for now.
 
+### From Docs templates (M4 Slice 6a, 2026-12-22)
+
+- Templates can't hold images yet: Save as template refuses a document with one. A template's own images, copied into each document made from it, are a follow-up.
+- A firm template's text can't be edited in place. Make a document from it, change that, save it as a new template, and remove the old one.
+- The fields a document's record couldn't fill are chips the writer types over, one at a time. There's no Variables panel as Agreements has, and no "ask once" for a missing value (phase-4-templates.md, Slice 3).
+- Docs reads the record's values with its own copy of the queries `createAgreementOn` runs (`server/docs/templates.ts`). Move both onto one shared reader when M6 next touches it.
+- A pending template's name blocks the same name for others, who can't see it ("The firm already has a template with that name").
+- Spector's starters use three Terms fields of their own (`Terms.Amount`, `Terms.Days`, `Terms.Term`), named from their keys ("Amount", "Days", "Term"), not from Agreements' list.
+- Remove's second click is a 4-second inline "Remove for good?". A dialog may suit it better once the gallery has more actions.
+
 ### From S, Slice 18 (legal templates; 2026-12-23)
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.

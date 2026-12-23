@@ -40,6 +40,7 @@ export const MENUS: readonly Menu[] = [
       c("new_document"),
       c("open"),
       c("make_copy"),
+      c("save_as_template"),
       SEPARATOR,
       sub(shortcut("download").label, c("download.docx"), c("download.pdf")),
       SEPARATOR,
@@ -114,6 +115,7 @@ export const MENUS: readonly Menu[] = [
       SEPARATOR,
       c("insert_date"),
       c("smart_chips"),
+      c("merge_field"),
       SEPARATOR,
       sub(
         shortcut("special_characters").label,

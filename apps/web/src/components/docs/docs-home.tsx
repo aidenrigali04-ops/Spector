@@ -53,11 +53,14 @@ export function useDocsStart(): Start {
 export function DocsHome({
   viewerId,
   templates,
+  mayApprove,
   hasClients,
   children,
 }: {
   viewerId: string;
   templates: HomeTemplate[];
+  /** Owners and admins: they approve the firm's waiting templates in the gallery. */
+  mayApprove: boolean;
   /** Whether the firm has a client yet. Without one, starting a document offers Create client first. */
   hasClients: boolean;
   children: React.ReactNode;
@@ -70,6 +73,7 @@ export function DocsHome({
   // A client added here counts at once, before the page is read again.
   const [created, setCreated] = useState(false);
   const noClients = !hasClients && !created;
+  const approved = useMemo(() => templates.filter((t) => t.status === "approved"), [templates]);
 
   // The new document's dialog keeps its template while it closes, so its title doesn't change. Started
   // from a client just added, it starts filed under that client.
@@ -159,7 +163,8 @@ export function DocsHome({
           {searching ? null : (
             <TemplateStrip
               viewerId={viewerId}
-              templates={templates}
+              // The strip is the firm's usual starts: a template waiting for approval is only in the gallery.
+              templates={approved}
               onBlank={start.blank}
               onDraft={start.draft}
               onTemplate={start.template}
@@ -224,6 +229,7 @@ export function DocsHome({
         open={browsing}
         onOpenChange={setBrowsing}
         templates={templates}
+        mayApprove={mayApprove}
         onPick={(template) => {
           handOn.current = { template };
           setBrowsing(false);
