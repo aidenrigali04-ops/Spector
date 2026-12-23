@@ -1,6 +1,6 @@
 # The article library
 
-The plan is the owner's SEO blueprint (Dec 2026): 180 articles, released over 46 weeks. **127 are written, 53 are left.** Volumes are the blueprint's monthly searches for the main phrase.
+The plan is the owner's SEO blueprint (Dec 2026): 180 articles, released over 46 weeks. **145 are written, 35 are left.** Volumes are the blueprint's monthly searches for the main phrase.
 
 ## Adding one
 
@@ -147,7 +147,7 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/templates/revocable-living-trust` | Revocable Living Trust Template: Funding, Trustee Duties, and Pour-Over Wills | revocable living trust template | Written |
 | `/templates/shareholders-agreement` | Shareholders Agreement Template: Drag-Along, Tag-Along, and Buy-Sell Provisions | shareholders agreement template | Written |
 | `/templates/asset-purchase-agreement` | Asset Purchase Agreement (APA) Template: Assumed Liabilities & Bill of Sale Carveouts | asset purchase agreement template | Written |
-| `/templates/codicil-to-will` | Codicil to Will Template: How to Amend a Last Will and Testament Validly | codicil to will template | 390 |  |
+| `/templates/codicil-to-will` | Codicil to Will Template: How to Amend a Last Will and Testament Validly | codicil to will template | Written |
 | `/templates/contract-amendment` | Contract Amendment Template: How to Modify an Existing Agreement Without Invalidation | contract amendment template | Written |
 | `/templates/contract-review-checklist` | The 15-Point Commercial Contract Review Checklist for In-House Counsel | contract review checklist | Written |
 | `/templates/non-compete-agreement` | Non-Compete Agreement Template: State Enforceability Limits & FTC Compliance Rules | non compete agreement template | Written |
@@ -163,41 +163,41 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/templates/llc-resolution` | LLC Member & Manager Resolution Template (With Free Downloadable Sample) | llc resolution template | Written |
 | `/templates/software-license-agreement` | Software License Agreement (EULA) Template: Seat Limits, Warranty, & IP Rights | software license agreement template | Written |
 | `/templates/trademark-assignment-agreement` | Trademark Assignment Agreement Template: Goodwill Transfer & USPTO Requirements | trademark assignment agreement | Written |
-| `/templates/warranty-deed` | General vs. Special Warranty Deed Template: Covenants of Title & Grantee Language | warranty deed template | 260 |  |
+| `/templates/warranty-deed` | General vs. Special Warranty Deed Template: Covenants of Title & Grantee Language | warranty deed template | Written |
 | `/templates/data-processing-agreement` | Data Processing Agreement (DPA) Template: Standard Contractual Clauses (SCCs) | data processing agreement template | Written |
 | `/templates/saas-agreement` | SaaS Master Subscription Agreement (MSA) Template: SLA, Uptime, & IP Carveouts | saas agreement template | Written |
 | `/templates/stock-purchase-agreement` | Stock Purchase Agreement (SPA) Template: Reps & Warranties, Escrow, and Indemnity | stock purchase agreement template | Written |
-| `/templates/addendum` | Contract Addendum Template: Proper Numbering, Incorporation, and Execution | addendum template | 170 |  |
+| `/templates/addendum` | Contract Addendum Template: Proper Numbering, Incorporation, and Execution | addendum template | Written |
 | `/templates/declaration-under-penalty-of-perjury` | Declaration Under Penalty of Perjury Template: 28 U.S.C. § 1746 Formatting Rules | declaration under penalty of perjury | 170 |  |
-| `/templates/eula` | End User License Agreement (EULA) Template: Protecting Proprietary Software | eula template | 170 |  |
-| `/templates/indemnity-agreement` | Hold Harmless & Indemnity Agreement Template: Unilateral vs. Mutual Protections | indemnity agreement template | 170 |  |
+| `/templates/eula` | End User License Agreement (EULA) Template: Protecting Proprietary Software | eula template | Written |
+| `/templates/indemnity-agreement` | Hold Harmless & Indemnity Agreement Template: Unilateral vs. Mutual Protections | indemnity agreement template | Written |
 | `/templates/legal-due-diligence-checklist` | M&A Legal Due Diligence Checklist: Document Requests for In-House & Outside Counsel | legal due diligence checklist | 140 |  |
 | `/templates/letter-of-representation` | Letter of Representation Template: Formal Notice of Appearance to Insurers & Opposing Counsel | letter of representation template | Written |
 | `/templates/medical-records-release-form` | HIPAA Compliant Medical Records Release Form Template for Personal Injury Cases | medical records release form template | 140 |  |
-| `/templates/escrow-agreement` | Commercial Escrow Agreement Template: Release Conditions & Escrow Agent Duties | escrow agreement template | 110 |  |
+| `/templates/escrow-agreement` | Commercial Escrow Agreement Template: Release Conditions & Escrow Agent Duties | escrow agreement template | Written |
 | `/templates/internship-agreement` | Unpaid vs. Paid Internship Agreement Template: FLSA Primary Beneficiary Test | internship agreement template | 110 |  |
 | `/templates/law-firm-business-plan` | Law Firm Business Plan Template: Financial Projections, Overhead, & Client Acquisition | law firm business plan template | Written |
 | `/templates/nda-for-software-development` | NDA for Software Development: IP Ownership, Source Code Secrecy, & Non-Solicit | nda for software development | Written |
 | `/templates/notice-of-deposition` | Notice of Deposition Template (FRCP Rule 30(b)(6)): Corporate Representative Topics | notice of deposition template | 110 |  |
-| `/templates/proposed-order` | Proposed Order Template for Federal and State Courts: Caption & Ruling Language | proposed order template | 110 |  |
-| `/templates/remote-work-agreement` | Remote Work Policy & Telecommuting Agreement Template for Employers | remote work agreement template | 110 |  |
+| `/templates/proposed-order` | Proposed Order Template for Federal and State Courts: Caption & Ruling Language | proposed order template | Written |
+| `/templates/remote-work-agreement` | Remote Work Policy & Telecommuting Agreement Template for Employers | remote work agreement template | Written |
 | `/templates/reseller-agreement` | SaaS & Hardware Reseller Agreement Template: Margins, Support, and IP Licensing | reseller agreement template | Written |
-| `/templates/closing-binder` | How to Assemble a Digital Closing Binder: Indexing, Executed Copies, & Exhibits | closing binder | 90 |  |
+| `/templates/closing-binder` | How to Assemble a Digital Closing Binder: Indexing, Executed Copies, & Exhibits | closing binder | Written |
 | `/templates/closing-statement` | Real Estate Closing Statement Template: Escrow Accounting, Prorations, and Debits | closing statement template | 90 |  |
 | `/templates/contract-playbook` | How to Create a Contract Negotiation Playbook (With Free Legal Ops Template) | contract playbook template | Written |
-| `/templates/convertible-note` | Convertible Promissory Note Template: Interest Accrual, Maturity, & Qualified Financing | convertible note template | 90 |  |
+| `/templates/convertible-note` | Convertible Promissory Note Template: Interest Accrual, Maturity, & Qualified Financing | convertible note template | Written |
 | `/templates/deposition-summary` | Deposition Summary Template: Page-Line Format & AI-Assisted Summarization | deposition summary template | Written |
-| `/templates/due-diligence-questionnaire` | Legal Due Diligence Questionnaire (DDQ) Template for Corporate Acquisitions | due diligence questionnaire template | 90 |  |
+| `/templates/due-diligence-questionnaire` | Legal Due Diligence Questionnaire (DDQ) Template for Corporate Acquisitions | due diligence questionnaire template | Written |
 | `/templates/notice-of-appearance` | Notice of Appearance Template: Federal and State Court Pleading Formats | notice of appearance template | Written |
 | `/templates/safe-agreement` | Y Combinator SAFE Agreement Template Explained: Valuation Caps & Discount Rules | safe agreement template | Written |
-| `/templates/security-agreement` | UCC Security Agreement Template: Perfecting Security Interests Under Article 9 | security agreement template | 90 |  |
+| `/templates/security-agreement` | UCC Security Agreement Template: Perfecting Security Interests Under Article 9 | security agreement template | Written |
 | `/templates/subordination-agreement` | Debt & Lien Subordination Agreement Template: Standstill Periods & Priority Rights | subordination agreement template | 90 |  |
 | `/templates/work-made-for-hire-agreement` | Work Made for Hire Agreement Template: Section 101 Copyright Assignment Carveouts | work made for hire agreement template | 90 |  |
 | `/templates/attorney-timesheet` | Attorney Timesheet Template & Billing Code Cheat Sheet | attorney timesheet template | Written |
 | `/templates/debt-settlement-agreement` | Debt Settlement and Mutual Release Agreement Template: Lump-Sum Discharge | debt settlement agreement template | 70 |  |
-| `/templates/law-firm-partnership-agreement` | Law Firm Partnership Agreement Template: Equity Distribution & Partner Departures | law firm partnership agreement | 70 |  |
-| `/templates/legal-fee-agreement` | Drafting an Ethical Legal Fee Agreement: Clear Hourly, Retainer, and Contingency Terms | legal fee agreement | 70 |  |
-| `/templates/motion-in-limine` | Motion in Limine Template: Excluding Prejudicial Evidence Before Trial | motion in limine template | 70 |  |
+| `/templates/law-firm-partnership-agreement` | Law Firm Partnership Agreement Template: Equity Distribution & Partner Departures | law firm partnership agreement | Written |
+| `/templates/legal-fee-agreement` | Drafting an Ethical Legal Fee Agreement: Clear Hourly, Retainer, and Contingency Terms | legal fee agreement | Written |
+| `/templates/motion-in-limine` | Motion in Limine Template: Excluding Prejudicial Evidence Before Trial | motion in limine template | Written |
 | `/templates/retainer-invoice` | Retainer Invoice Template for Law Firms (How to Bill Replenishments Safely) | retainer invoice template | Written |
 | `/templates/trademark-license-agreement` | Trademark License Agreement Template: Quality Control Clauses to Prevent Naked Licensing | trademark license agreement template | 70 |  |
 | `/templates/non-engagement-letter` | Non-Engagement Letter Template: Declining Representation and Running Deadlines | non engagement letter | 50 |  |
@@ -207,7 +207,7 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/templates/settlement-agreement-and-release` | Mutual Settlement and Release Agreement Template: Dismissal with Prejudice Terms | settlement agreement and release template | 40 |  |
 | `/templates/tolling-agreement` | Tolling Agreement Template: Pausing the Statute of Limitations During Negotiations | tolling agreement template | 40 |  |
 | `/templates/criminal-defense-intake-form` | Criminal Defense Client Intake Questionnaire: Charges, Prior Record, & Arrest Facts | criminal defense intake form | 30 |  |
-| `/templates/law-firm-employee-handbook` | Law Firm Employee Handbook Template: Social Media, Confidentiality, & Remote Work | law firm employee handbook | 30 |  |
+| `/templates/law-firm-employee-handbook` | Law Firm Employee Handbook Template: Social Media, Confidentiality, & Remote Work | law firm employee handbook | Written |
 | `/templates/limited-scope-representation-agreement` | Limited Scope Representation Agreement Template: Unbundled Legal Services & Ethics | limited scope representation agreement | 30 |  |
 | `/templates/mechanics-lien` | Mechanic's Lien Form & Notice of Intent Template: Statutory Deadlines by State | mechanics lien template | 30 |  |
 | `/templates/preservation-letter` | Spoliation & Evidence Preservation Letter Template for Opposing Counsel | preservation letter template | 30 |  |
