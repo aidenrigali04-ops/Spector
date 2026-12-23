@@ -1,6 +1,6 @@
 # The article library
 
-The plan is the owner's SEO blueprint (Dec 2026): 180 articles, released over 46 weeks. **32 are written, 148 are left.** Volumes are the blueprint's monthly searches for the main phrase.
+The plan is the owner's SEO blueprint (Dec 2026): 180 articles, released over 46 weeks. **86 are written, 94 are left.** Volumes are the blueprint's monthly searches for the main phrase.
 
 ## Adding one
 
@@ -39,15 +39,15 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/blog/confession-of-judgment` | Confession of Judgment Explained: Enforceability, State Bans, and Commercial Loans | confession of judgment | 880 |  |
 | `/blog/how-to-redline-a-contract` | How to Redline a Contract: Attorney Etiquette, Best Practices, and AI Tools | how to redline a contract | 880 |  |
 | `/blog/unbundled-legal-services` | How to Offer Unbundled Legal Services Profitably (Without Malpractice Risks) | unbundled legal services | Written |
-| `/blog/attorney-retainer-fee` | Attorney Retainer Fees Explained: Trust Accounting, Agreements, and Best Practices | attorney retainer fee | 720 |  |
+| `/blog/attorney-retainer-fee` | Attorney Retainer Fees Explained: Trust Accounting, Agreements, and Best Practices | attorney retainer fee | Written |
 | `/blog/best-legal-ai` | Best Legal AI Tools in 2026: An Honest Comparison for Law Firms | best legal ai | Written |
 | `/blog/legal-workflow-automation` | Legal Workflow Automation: 7 Manual Tasks Law Firms Should Automate First | legal workflow automation | Written |
-| `/blog/attorney-lien` | Attorney Charging Liens and Retaining Liens: Enforceability and Ethical Limitations | attorney lien | 480 |  |
-| `/blog/how-to-start-a-law-firm` | How to Start a Modern Law Firm in 2026: Tech Stack, Budget, & Ethics Checklist | how to start a law firm | 480 |  |
+| `/blog/attorney-lien` | Attorney Charging Liens and Retaining Liens: Enforceability and Ethical Limitations | attorney lien | Written |
+| `/blog/how-to-start-a-law-firm` | How to Start a Modern Law Firm in 2026: Tech Stack, Budget, & Ethics Checklist | how to start a law firm | Written |
 | `/blog/legal-calendaring-software` | Best Legal Calendaring Software: Court Rules, Deadlines, & Outlook/Google Sync | legal calendaring software | Written |
 | `/blog/legal-document-automation` | Legal Document Automation 101: Streamlining Contracts, Retainers, and Briefs | legal document automation | Written |
 | `/blog/request-for-production-of-documents` | Drafting Requests for Production of Documents (RFP): Standard Definitions & Instructions | request for production of documents | 480 |  |
-| `/blog/law-firm-kpis` | 12 Essential Law Firm KPIs Every Managing Partner Should Track | law firm kpis | 390 |  |
+| `/blog/law-firm-kpis` | 12 Essential Law Firm KPIs Every Managing Partner Should Track | law firm kpis | Written |
 | `/blog/law-firm-cybersecurity` | Law Firm Cybersecurity Checklist: Protecting Client Data & Passing Bar Audits | law firm cybersecurity | Written |
 | `/blog/ledes-billing` | LEDES Billing 101: Understanding UTBMS Codes and Electronic Legal Invoicing | ledes billing | Written |
 | `/blog/generative-ai-for-lawyers` | Generative AI for Lawyers: Where It Helps, Where It Fails, and How to Use It Safely | generative ai for lawyers | Written |
@@ -60,7 +60,7 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/blog/law-firm-succession-planning` | Law Firm Succession Planning Checklist: Selling or Transitioning an Active Practice | law firm succession planning | 210 |  |
 | `/blog/legal-tech-ai` | Legal Tech AI in 2026: What Firms Are Actually Using | legal tech ai | Written |
 | `/blog/hipaa-compliance-for-law-firms` | HIPAA Compliance for Law Firms: Are Attorneys Considered Business Associates? | hipaa compliance for law firms | 140 |  |
-| `/blog/law-firm-marketing-software` | Law Firm Marketing Software: Lead Capture, Automated Nurture, and Conversion | law firm marketing software | 140 |  |
+| `/blog/law-firm-marketing-software` | Law Firm Marketing Software: Lead Capture, Automated Nurture, and Conversion | law firm marketing software | Written |
 | `/blog/voip-for-law-firms` | Best VoIP Phone Systems for Law Firms: Call Recording, Privilege, & Case Logging | voip for law firms | Written |
 | `/blog/client-portal-for-law-firms` | Why Every Law Firm Needs a Secure Client Portal (And What Clients Expect) | client portal for law firms | 110 |  |
 | `/blog/how-to-draft-a-contract` | How to Draft a Contract from Scratch: Essential Clauses, Structure, & Checklist | how to draft a contract | 110 |  |
@@ -73,16 +73,16 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/blog/law-firm-onboarding` | Law Firm Associate & Staff Onboarding Checklist: Fast-Tracking Productivity | law firm onboarding | 90 |  |
 | `/blog/trust-account-reconciliation` | Monthly Trust Account Reconciliation for Law Firms: 3-Way Audit Checklist | trust account reconciliation | Written |
 | `/blog/ai-prompts-for-lawyers` | 25 Battle-Tested AI Prompts for Contract Review, Drafting, and Case Research | ai prompts for lawyers | Written |
-| `/blog/cloud-storage-for-lawyers` | Cloud Storage for Lawyers: Ethics, Security, and ABA Compliance Checklist | cloud storage for lawyers | 70 |  |
-| `/blog/document-management-for-lawyers` | Document Management for Law Firms: Organizing Files, Versions, and Privileged Docs | document management for lawyers | 70 |  |
+| `/blog/cloud-storage-for-lawyers` | Cloud Storage for Lawyers: Ethics, Security, and ABA Compliance Checklist | cloud storage for lawyers | Written |
+| `/blog/document-management-for-lawyers` | Document Management for Law Firms: Organizing Files, Versions, and Privileged Docs | document management for lawyers | Written |
 | `/blog/law-firm-realization-rate` | What is a Good Law Firm Realization Rate? (And How to Fix Leaked Time) | law firm realization rate | 70 |  |
 | `/blog/lawyer-advertising-rules` | ABA Model Rule 7.1: Lawyer Advertising Rules, Testimonials, and Social Media Guidelines | lawyer advertising rules | 70 |  |
 | `/blog/ai-for-small-law-firms` | The Small Law Firm's Guide to Legal AI: Leveling the Playing Field Without Big Tech Budgets | ai for small law firms | Written |
-| `/blog/law-firm-billing-guidelines` | Standard Law Firm Billing Guidelines: What Corporate In-House Teams Reject | law firm billing guidelines | 40 |  |
-| `/blog/ai-tools-for-paralegals` | Top AI Tools for Paralegals: Automating Drafting, Summaries, and Redlining | ai tools for paralegals | 30 |  |
+| `/blog/law-firm-billing-guidelines` | Standard Law Firm Billing Guidelines: What Corporate In-House Teams Reject | law firm billing guidelines | Written |
+| `/blog/ai-tools-for-paralegals` | Top AI Tools for Paralegals: Automating Drafting, Summaries, and Redlining | ai tools for paralegals | Written |
 | `/blog/docusign-for-lawyers` | DocuSign for Lawyers vs. Dedicated Legal E-Signature Suites: What's Missing? | docusign for lawyers | Written |
-| `/blog/engagement-letter-automation` | How to Automate Engagement Letters & Fee Agreements (With E-Sign) | engagement letter automation | 20 |  |
-| `/blog/google-workspace-for-lawyers` | Is Google Workspace Ethical for Lawyers? ABA Compliance & Security Setup | google workspace for lawyers | 20 |  |
+| `/blog/engagement-letter-automation` | How to Automate Engagement Letters & Fee Agreements (With E-Sign) | engagement letter automation | Written |
+| `/blog/google-workspace-for-lawyers` | Is Google Workspace Ethical for Lawyers? ABA Compliance & Security Setup | google workspace for lawyers | Written |
 | `/blog/how-to-use-ai-for-contract-review` | Step-by-Step Guide: How to Review a 20-Page Contract with AI in 5 Minutes | how to use ai for contract review | 10 |  |
 
 ## Comparisons (9)
@@ -93,9 +93,9 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/compare/operating-agreement-vs-bylaws` | Operating Agreement vs. Bylaws: Differences, Filing Requirements, and Governance | operating agreement vs bylaws | 170 |  |
 | `/compare/clio-alternatives` | Top 7 Clio Alternatives for Law Firms in 2026: Comparing Pricing, Intake, & AI | clio alternatives | Written |
 | `/compare/harvey-ai-alternatives` | Top 5 Harvey AI Alternatives for Law Firms in 2026 | harvey ai alternatives | 50 |  |
-| `/compare/harvey-ai-review` | Harvey AI Review: Features, Limitations, and Who It's Actually For | harvey ai review | 50 |  |
+| `/compare/harvey-ai-review` | Harvey AI Review: Features, Limitations, and Who It's Actually For | harvey ai review | Written |
 | `/compare/mycase-alternatives` | Best MyCase Alternatives: Modern Law Practice Management with Built-in AI | mycase alternatives | Written |
-| `/compare/spellbook-ai-pricing` | Spellbook AI Pricing Breakdown: What Lawyers Need to Know | spellbook ai pricing | 50 |  |
+| `/compare/spellbook-ai-pricing` | Spellbook AI Pricing Breakdown: What Lawyers Need to Know | spellbook ai pricing | Written |
 | `/compare/engagement-letter-vs-retainer-agreement` | Engagement Letter vs. Retainer Agreement: Differences, Fee Clauses, and Bar Rules | engagement letter vs retainer agreement | 20 |  |
 | `/compare/microsoft-365-vs-google-workspace-for-lawyers` | Microsoft 365 vs. Google Workspace for Law Firms: Security, Redlining, & Legal Tech Fit | microsoft 365 vs google workspace for lawyers | 0 |  |
 
@@ -104,9 +104,9 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | Address | Title | Main phrase | Searches | Status |
 | --- | --- | --- | --- | --- |
 | `/clauses/severability` | Severability Clause Explained: Enforceability, Standard Phrasing, & Red Flags | severability clause | 2,400 | Written |
-| `/clauses/non-disparagement` | Non-Disparagement Clauses: Scope, Exceptions, & Drafting Pitfalls | non disparagement clause | 2,900 |  |
+| `/clauses/non-disparagement` | Non-Disparagement Clauses: Scope, Exceptions, & Drafting Pitfalls | non disparagement clause | Written |
 | `/clauses/limitation-of-liability` | Limitation of Liability Clauses: Cap Types, Carve-Outs, and Risk Review | limitation of liability clause | Written |
-| `/clauses/integration` | Integration Clauses (Merger Clauses): Why Boilerplate Matters in Litigation | integration clause | 720 |  |
+| `/clauses/integration` | Integration Clauses (Merger Clauses): Why Boilerplate Matters in Litigation | integration clause | Written |
 | `/clauses/liquidated-damages` | Liquidated Damages Clauses: Enforceability Rules & Penalty Doctrines | liquidated damages clause | 590 |  |
 | `/clauses/confidentiality` | Drafting a Strong Confidentiality Clause: Key Elements & Common Exceptions | confidentiality clause | 390 |  |
 
@@ -119,22 +119,22 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/templates/construction-contract` | General Contractor & Construction Contract Template: Scope, Retainage, & Delay Penalties | construction contract template | 1,600 | Written |
 | `/templates/letter-of-intent` | Letter of Intent (LOI) Template: Binding vs. Non-Binding Clauses & Term Sheet Checklist | letter of intent template | Written |
 | `/templates/sublease-agreement` | Commercial Sublease Agreement Template: Landlord Consent & Indemnity | sublease agreement template | Written |
-| `/templates/affidavit` | General Affidavit Template: Sworn Statement Formatting & Jurat Language | affidavit template | 1,600 |  |
-| `/templates/demand-letter` | Formal Demand Letter Template: Structure, Language, and Legal Standards | demand letter template | 1,600 |  |
+| `/templates/affidavit` | General Affidavit Template: Sworn Statement Formatting & Jurat Language | affidavit template | Written |
+| `/templates/demand-letter` | Formal Demand Letter Template: Structure, Language, and Legal Standards | demand letter template | Written |
 | `/templates/legal-memo` | How to Write a Legal Memorandum: Structure, IRAC Method, and Free Template | legal memo template | Written |
-| `/templates/separation-agreement` | Employee Separation Agreement Template: General Release, Severance, & Non-Disparagement | separation agreement template | 1,600 |  |
+| `/templates/separation-agreement` | Employee Separation Agreement Template: General Release, Severance, & Non-Disparagement | separation agreement template | Written |
 | `/templates/service-agreement` | Master Services Agreement Template: Standard Clauses & Scope of Work | service agreement template | Written |
-| `/templates/board-minutes` | Corporate Board Minutes Template: Quorum, Resolutions, and Fiduciary Duty Records | board minutes template | 1,300 |  |
+| `/templates/board-minutes` | Corporate Board Minutes Template: Quorum, Resolutions, and Fiduciary Duty Records | board minutes template | Written |
 | `/templates/case-brief` | Case Brief Template: How to Brief Legal Cases in Half the Time with AI | case brief template | Written |
 | `/templates/client-intake-form` | Client Intake Form Templates for Law Firms (How to Digitize Client Intake) | client intake form | Written |
 | `/templates/commercial-lease-agreement` | Commercial Lease Agreement Template: Key Terms Tenants & Landlords Miss | commercial lease agreement template | Written |
 | `/templates/employment-agreement` | Executive Employment Agreement Template: Compensation, Equity, & Restrictive Covenants | employment agreement template | Written |
 | `/templates/engagement-letter` | How to Draft a Bulletproof Attorney Engagement Letter (With Free Sample) | engagement letter | Written |
-| `/templates/privacy-policy` | GDPR & CCPA Compliant Privacy Policy Template for Tech Companies | privacy policy template | 1,300 |  |
-| `/templates/release-of-liability` | Release of Liability & Waiver Template: Essential Enforceability Protections | release of liability template | 1,300 |  |
+| `/templates/privacy-policy` | GDPR & CCPA Compliant Privacy Policy Template for Tech Companies | privacy policy template | Written |
+| `/templates/release-of-liability` | Release of Liability & Waiver Template: Essential Enforceability Protections | release of liability template | Written |
 | `/templates/durable-power-of-attorney` | Durable Financial Power of Attorney Template: Incapacity Clauses & Agent Powers | durable power of attorney template | 1,000 |  |
-| `/templates/property-management-agreement` | Property Management Agreement Template: Leasing Authority, Fees, and Indemnity | property management agreement template | 1,000 |  |
-| `/templates/consulting-agreement` | Standard Consulting Agreement Template: IP Assignment & Retainer Rules | consulting agreement template | 880 |  |
+| `/templates/property-management-agreement` | Property Management Agreement Template: Leasing Authority, Fees, and Indemnity | property management agreement template | Written |
+| `/templates/consulting-agreement` | Standard Consulting Agreement Template: IP Assignment & Retainer Rules | consulting agreement template | Written |
 | `/templates/subcontractor-agreement` | Subcontractor Agreement Template: Indemnity, Payment Terms, & Scope | subcontractor agreement template | Written |
 | `/templates/corporate-resolution` | Corporate Resolution Template: Authorizing Banking, Contracts, & Officer Powers | corporate resolution template | 720 |  |
 | `/templates/bylaws` | Corporate Bylaws Template: Shareholder Meetings, Voting Rights, & Director Rules | bylaws template | 590 |  |
@@ -149,15 +149,15 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/templates/asset-purchase-agreement` | Asset Purchase Agreement (APA) Template: Assumed Liabilities & Bill of Sale Carveouts | asset purchase agreement template | Written |
 | `/templates/codicil-to-will` | Codicil to Will Template: How to Amend a Last Will and Testament Validly | codicil to will template | 390 |  |
 | `/templates/contract-amendment` | Contract Amendment Template: How to Modify an Existing Agreement Without Invalidation | contract amendment template | 390 |  |
-| `/templates/contract-review-checklist` | The 15-Point Commercial Contract Review Checklist for In-House Counsel | contract review checklist | 390 |  |
-| `/templates/non-compete-agreement` | Non-Compete Agreement Template: State Enforceability Limits & FTC Compliance Rules | non compete agreement template | 390 |  |
+| `/templates/contract-review-checklist` | The 15-Point Commercial Contract Review Checklist for In-House Counsel | contract review checklist | Written |
+| `/templates/non-compete-agreement` | Non-Compete Agreement Template: State Enforceability Limits & FTC Compliance Rules | non compete agreement template | Written |
 | `/templates/term-sheet` | Venture Capital Term Sheet Template: Liquidation Preferences, Dilution, & Governance | term sheet template | 390 |  |
 | `/templates/vendor-agreement` | Standard Vendor Agreement Template: SOW, SLA, and Indemnification Terms | vendor agreement template | Written |
 | `/templates/business-associate-agreement` | HIPAA Business Associate Agreement (BAA) Template: Mandatory Provisions & Breach Notice | business associate agreement template | 320 |  |
 | `/templates/joint-defense-agreement` | Joint Defense Agreement (JDA) Template: Common Interest Privilege & Waivers | joint defense agreement | 320 |  |
-| `/templates/lien-waiver` | Construction Lien Waiver Template: Protecting Owners & Contractors Against Liens | lien waiver template | 320 |  |
+| `/templates/lien-waiver` | Construction Lien Waiver Template: Protecting Owners & Contractors Against Liens | lien waiver template | Written |
 | `/templates/sponsorship-agreement` | Corporate Sponsorship Agreement Template: Exclusivity, IP Usage, & Cancellation Rights | sponsorship agreement template | 320 |  |
-| `/templates/distribution-agreement` | Exclusive Distribution Agreement Template: Territory, Quotas, & Termination | distribution agreement template | 260 |  |
+| `/templates/distribution-agreement` | Exclusive Distribution Agreement Template: Territory, Quotas, & Termination | distribution agreement template | Written |
 | `/templates/intellectual-property-assignment-agreement` | IP Assignment Agreement Template: Work-for-Hire Rules & Patent Carve-Outs | intellectual property assignment agreement | 260 |  |
 | `/templates/litigation-hold-letter` | Litigation Hold Letter Template: How to Preserve ESI & Prevent Spoliation Claims | litigation hold letter | 260 |  |
 | `/templates/llc-resolution` | LLC Member & Manager Resolution Template (With Free Downloadable Sample) | llc resolution template | 260 |  |
@@ -184,9 +184,9 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/templates/reseller-agreement` | SaaS & Hardware Reseller Agreement Template: Margins, Support, and IP Licensing | reseller agreement template | 110 |  |
 | `/templates/closing-binder` | How to Assemble a Digital Closing Binder: Indexing, Executed Copies, & Exhibits | closing binder | 90 |  |
 | `/templates/closing-statement` | Real Estate Closing Statement Template: Escrow Accounting, Prorations, and Debits | closing statement template | 90 |  |
-| `/templates/contract-playbook` | How to Create a Contract Negotiation Playbook (With Free Legal Ops Template) | contract playbook template | 90 |  |
+| `/templates/contract-playbook` | How to Create a Contract Negotiation Playbook (With Free Legal Ops Template) | contract playbook template | Written |
 | `/templates/convertible-note` | Convertible Promissory Note Template: Interest Accrual, Maturity, & Qualified Financing | convertible note template | 90 |  |
-| `/templates/deposition-summary` | Deposition Summary Template: Page-Line Format & AI-Assisted Summarization | deposition summary template | 90 |  |
+| `/templates/deposition-summary` | Deposition Summary Template: Page-Line Format & AI-Assisted Summarization | deposition summary template | Written |
 | `/templates/due-diligence-questionnaire` | Legal Due Diligence Questionnaire (DDQ) Template for Corporate Acquisitions | due diligence questionnaire template | 90 |  |
 | `/templates/notice-of-appearance` | Notice of Appearance Template: Federal and State Court Pleading Formats | notice of appearance template | 90 |  |
 | `/templates/safe-agreement` | Y Combinator SAFE Agreement Template Explained: Valuation Caps & Discount Rules | safe agreement template | 90 |  |
@@ -212,11 +212,11 @@ client-intake-form, legal-calendaring-software, motion-for-summary-judgment, vir
 | `/templates/mechanics-lien` | Mechanic's Lien Form & Notice of Intent Template: Statutory Deadlines by State | mechanics lien template | 30 |  |
 | `/templates/preservation-letter` | Spoliation & Evidence Preservation Letter Template for Opposing Counsel | preservation letter template | 30 |  |
 | `/templates/client-disengagement-letter` | Client Disengagement & Termination Letter Template: Mitigating Malpractice Risk | client disengagement letter | 20 |  |
-| `/templates/conflict-check` | Law Firm Conflict of Interest Check Template & Automated Conflict Checking SOP | conflict check template | 20 |  |
+| `/templates/conflict-check` | Law Firm Conflict of Interest Check Template & Automated Conflict Checking SOP | conflict check template | Written |
 | `/templates/conflict-waiver-letter` | Law Firm Conflict Waiver Letter Template: Informed Consent Under ABA Model Rule 1.7 | conflict waiver letter | 20 |  |
 | `/templates/estate-planning-intake-questionnaire` | Comprehensive Estate Planning Intake Questionnaire: Assets, Beneficiaries, & Trust Goals | estate planning intake questionnaire | 20 |  |
 | `/templates/expert-witness-agreement` | Expert Witness Retainer Agreement Template: Deposition Rates & Non-Refundable Retainers | expert witness agreement template | 20 |  |
 | `/templates/family-law-intake-questionnaire` | Family Law Client Intake Form: Custody, Assets, and Marital History Checklist | family law intake questionnaire | 20 |  |
-| `/templates/law-firm-intake-script` | The High-Converting Law Firm Intake Script: Qualifying Legal Leads in 5 Minutes | law firm intake script | 20 |  |
+| `/templates/law-firm-intake-script` | The High-Converting Law Firm Intake Script: Qualifying Legal Leads in 5 Minutes | law firm intake script | Written |
 | `/templates/legal-disclaimer` | Legal Disclaimer Template for Law Firm Websites, Newsletters, and Chatbots | disclaimer of legal advice | 20 |  |
 | `/templates/of-counsel-agreement` | Of Counsel Agreement Template: Compensation, Malpractice Insurance, & Supervision | of counsel agreement template | 20 |  |
