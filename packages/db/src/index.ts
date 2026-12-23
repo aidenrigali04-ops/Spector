@@ -329,3 +329,14 @@ export {
   type OfferSide,
   type OfferWrite,
 } from "./repo/offers";
+export {
+  parseReadCursor,
+  ReadCursorError,
+  readRecordPageSpan,
+  readScoped,
+  resolveReadScopeIn,
+  type PageSpanRead,
+  type ReadPage,
+  type ResolvedScope,
+  type ScopedReadOptions,
+} from "./repo/readers";
