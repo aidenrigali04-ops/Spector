@@ -25,10 +25,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 /** One kind of lawyer in one state (S17). It works for every state, and search engines are shown the ones with someone listed. */
 export default function Page({ params }: Props) {
   return (
-    <Suspense fallback={<div className="min-h-dvh bg-[#0a52ec]" />}>
-      <Place params={params} />
-    </Suspense>
+    <>
+      <Suspense fallback={<div className="min-h-dvh bg-[#0a52ec]" />}>
+        <Place params={params} />
+      </Suspense>
+      <Suspense>
+        <Today />
+      </Suspense>
+    </>
   );
+}
+
+/** What search engines are told depends on who's listed today, so the page is marked as having a part that waits too. */
+async function Today() {
+  await connection();
+  return null;
 }
 
 async function Place({ params }: Pick<Props, "params">) {

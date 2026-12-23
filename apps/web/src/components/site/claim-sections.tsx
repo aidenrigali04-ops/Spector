@@ -54,11 +54,11 @@ export function ProfileHero({ word, lead, aside, path, person, card, note, signU
           </p>
         </div>
 
-        <div className="relative pb-14 lg:-mr-10 lg:pb-16">
+        <div className="relative pb-24 lg:-mr-10 lg:pb-16">
           <BrowserFrame path={path}>
             <ProfilePage person={person} compact />
           </BrowserFrame>
-          <div className={clsx("absolute bottom-0 left-4 w-[300px] rounded-xl border border-line bg-paper p-4 sm:-left-8", FLOAT_SHADOW)}>{card}</div>
+          <div className={clsx("absolute bottom-0 left-4 w-[300px] rounded-xl border border-line bg-paper p-4 sm:-left-3 lg:-left-8", FLOAT_SHADOW)}>{card}</div>
         </div>
       </Shell>
       <Shell>

@@ -1,13 +1,12 @@
 /*
- * The sky and courthouse photograph behind the hero and the closing band. Pre-sized copies live in public/site
- * (made once from sky.webp with sharp: AVIF at 828, 1280 and 1672px, WebP at 828 and 1280 for browsers without AVIF),
- * served with a plain <picture> because next/image's optimizer 404s on our production setup. The hero's copy is fetched
- * at high priority since it's the largest thing in the first view; the closing band's loads lazily. Phones get the
- * 828 or 1280 copy whatever their pixel density: behind a blue wash, the difference doesn't show. The framing lives in
- * site.css (.site-sky, .site-sky-end).
+ * The sky and courthouse photograph behind the hero. Pre-sized copies live in public/site (made once from sky.webp with
+ * sharp: AVIF at 828, 1280 and 1672px, WebP at 828 and 1280 for browsers without AVIF), served with a plain <picture>
+ * because next/image's optimizer 404s on our production setup. It's fetched at high priority since it's the largest
+ * thing in the first view. Phones get the 828 or 1280 copy whatever their pixel density: behind a blue wash, the
+ * difference doesn't show. The framing lives in site.css (.site-sky).
  */
 
-function SkyPicture({ priority }: { priority: boolean }) {
+function SkyPicture() {
   return (
     <picture>
       <source media="(max-width: 640px)" type="image/avif" srcSet="/site/sky-828.avif 1x, /site/sky-1280.avif 2x" />
@@ -20,9 +19,8 @@ function SkyPicture({ priority }: { priority: boolean }) {
         alt=""
         width={1672}
         height={941}
-        decoding={priority ? "sync" : "async"}
-        loading={priority ? "eager" : "lazy"}
-        fetchPriority={priority ? "high" : "low"}
+        decoding="sync"
+        fetchPriority="high"
       />
     </picture>
   );
@@ -36,17 +34,8 @@ export function HeroSky({ scrim = false }: { scrim?: boolean }) {
   return (
     <div aria-hidden="true" className={scrim ? "site-sky site-sky-scrim" : "site-sky"}>
       <div className="site-sky-photo">
-        <SkyPicture priority />
+        <SkyPicture />
       </div>
-    </div>
-  );
-}
-
-/** The closing band's sky, rising out of the white page above it. */
-export function EndSky() {
-  return (
-    <div aria-hidden="true" className="site-sky-end">
-      <SkyPicture priority={false} />
     </div>
   );
 }

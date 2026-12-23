@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Shell } from "./heading";
 import { SITE_LINKS, START_TRIAL } from "./links";
-import { AUDIENCES, PRODUCT_PAGES, PRODUCTS, type ProductSlug } from "./product/pages";
+import { AUDIENCES, PRACTICES, PRODUCT_PAGES, PRODUCTS, type ProductSlug } from "./product/pages";
 
 const page = (s: ProductSlug) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name });
 
@@ -9,6 +9,7 @@ const page = (s: ProductSlug) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_
 const COLUMNS = [
   { title: "Product", links: PRODUCTS.map(page) },
   { title: "Who it’s for", links: [...AUDIENCES.map(page), { href: SITE_LINKS.pricing, label: "Pricing" }, { href: SITE_LINKS.demo, label: "Sample firm" }] },
+  { title: "Practice areas", links: PRACTICES.map(page) },
   {
     title: "Directory",
     links: [
@@ -37,7 +38,7 @@ export function SiteFooter({ samples = true }: { /** The page shows invented peo
   return (
     <footer className="site-foot overflow-hidden pt-16 text-white md:pt-20">
       <Shell>
-        <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-[2.1fr_repeat(4,1fr)]">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-[1.9fr_repeat(5,1fr)]">
           <div className="col-span-2 lg:col-span-1">
             <Link href="/" className="inline-flex items-center gap-2.5 text-[19px] font-semibold tracking-[-0.025em]">
               {/* eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed. */}

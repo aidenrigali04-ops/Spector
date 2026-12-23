@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { ProductLogo as BrandLogo, SpectorMark, type Product } from "@/components/brand/logos";
 import { ProductLogo } from "./demo/marks";
 import { SITE_LINKS } from "./links";
-import { PRODUCT_PAGES } from "./product/pages";
+import { PRACTICES, PRODUCT_PAGES } from "./product/pages";
 
 /*
  * What the site's top menus hold. Solution lists the products by their own logos with a few words each; every other
@@ -76,12 +76,8 @@ export const MENUS: Menu[] = [
         ],
       },
       {
-        label: "What you’ll do",
-        items: [
-          { href: PRODUCT_PAGES.verify.path, title: "Check a brief" },
-          { href: PRODUCT_PAGES.docs.path, title: "Review a contract" },
-          { href: PRODUCT_PAGES.clients.path, title: "Take on a client" },
-        ],
+        label: "Practice areas",
+        items: PRACTICES.map((s) => ({ href: PRODUCT_PAGES[s].path, title: PRODUCT_PAGES[s].name })),
       },
     ],
   },

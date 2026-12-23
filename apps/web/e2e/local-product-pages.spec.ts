@@ -18,6 +18,11 @@ const PAGES = [
   { path: "/for/solo-lawyers", h1: "Practice software for the lawyer who does it all" },
   { path: "/for/small-firms", h1: "Law firm software that seats everyone" },
   { path: "/for/large-firms", h1: "Legal AI that knows its place" },
+  { path: "/for/litigation", h1: "Litigation software that counts the days" },
+  { path: "/for/family-law", h1: "Family law software for every other weekend" },
+  { path: "/for/estate-planning", h1: "Estate planning software that knows who gets the piano" },
+  { path: "/for/real-estate", h1: "Real estate law software, from the point of beginning" },
+  { path: "/for/business-law", h1: "Business law software that closes the deal" },
 ];
 
 for (const { path, h1 } of PAGES) {
@@ -36,7 +41,7 @@ for (const { path, h1 } of PAGES) {
     for (const q of faq) await expect(page.locator("#faq summary").filter({ hasText: q.name })).toHaveCount(1);
     await expectAccessible(page);
     await page.setViewportSize({ width: 390, height: 844 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     await expectAccessible(page);
     await context.close();
   });
@@ -193,4 +198,111 @@ test("The firm pages: each job, seat and viewer changes what's shown", async ({ 
   await expect(main.getByText("442")).toBeVisible();
   await partner.click();
   await expect(main.getByText("Every matter answers.", { exact: false })).toBeVisible();
+});
+
+test("The landing page's doors and the menu lead to each kind of practice", async ({ page }) => {
+  await page.goto("/");
+  const doors = page.getByRole("region", { name: "One workspace, whatever you practice" });
+  await expect(doors.getByRole("link")).toHaveText(["Estate planning", "Litigation", "Real estate", "Business law", "Family law"]);
+  const menu = page.getByRole("button", { name: "Use cases" });
+  await expectHydrated(menu);
+  await menu.click();
+  await page.getByRole("banner").getByRole("link", { name: "Family law" }).click();
+  await expect(page).toHaveURL(/\/for\/family-law$/);
+});
+
+test("Litigation: every date follows the day of service", async ({ page }) => {
+  await page.goto("/for/litigation");
+  const main = page.getByRole("main");
+  const served = main.getByLabel("Client served on");
+  await expectHydrated(served);
+  await served.fill("2027-03-01");
+  await expect(main.getByRole("status").first()).toHaveText("Answer due: Monday, March 22. Plan discovery: Friday, April 30. First disclosures: Friday, May 14. Scheduling order: Friday, May 21.");
+  const file = page.waitForEvent("download");
+  await main.getByRole("button", { name: "Add to my calendar" }).click();
+  expect((await file).suggestedFilename()).toBe("first-90-days-from-2027-03-01.ics");
+  await main.getByRole("radio", { name: "9 , requested, late" }).press("Space");
+  await expect(main.getByText("Question 9", { exact: true })).toBeVisible();
+  // The caption is typed once and stands on every paper.
+  const papers = main.getByRole("region", { name: "Type the caption once. It’s on all five papers." });
+  await papers.getByLabel("Plaintiff").fill("Marsh Bakery, Inc.");
+  await expect(papers.getByText(/Marsh Bakery, Inc\./i)).not.toHaveCount(0);
+  await expect(papers.getByText(/Harborline Foods, Inc\./i)).toHaveCount(0);
+});
+
+test("Family law: a night changes hands, and the schedule goes into the plan", async ({ page }) => {
+  await page.goto("/for/family-law");
+  const main = page.getByRole("main");
+  const count = main.getByRole("status").first();
+  const night = main.getByRole("button", { name: "Thursday, January 7, Noor" });
+  await expectHydrated(night);
+  await expect(count).toHaveText("255 nights with Noor, 110 with Adil.");
+  await night.click();
+  await expect(count).toHaveText("254 nights with Noor, 111 with Adil.");
+  await main.getByRole("heading", { level: 1 }).hover();
+  await main.getByRole("button", { name: "Undo" }).click();
+  await expect(count).toHaveText("255 nights with Noor, 110 with Adil.");
+  await main.getByLabel("The usual schedule").first().selectOption({ label: "Week on, week off" });
+  await expect(count).not.toHaveText("255 nights with Noor, 110 with Adil.");
+  await main.getByRole("link", { name: "Fill in the whole plan" }).click();
+  await expect(page).toHaveURL(/\/legal-templates\/parenting-plan$/);
+});
+
+test("Estate planning: the will follows the tag, and every paper is searched for a name", async ({ page }) => {
+  await page.goto("/for/estate-planning");
+  const main = page.getByRole("main");
+  const piano = main.getByRole("button", { name: /^The piano: June/ });
+  await expectHydrated(piano);
+  await piano.click();
+  await expect(main.getByText("The will gives my piano to Theo Greer.")).toBeAttached();
+  await main.getByLabel("Who gets my piano").selectOption({ label: "my brother, Peter Greer" });
+  await expect(main.getByRole("button", { name: /^The piano: Peter/ })).toBeAttached();
+  await main.getByRole("radio", { name: "Peter" }).press("Space");
+  await expect(main.getByText("Yes, once, in the will.")).toBeVisible();
+  await main.getByLabel("The state").selectOption({ label: "Texas" });
+  await expect(main.getByLabel("The state")).toHaveValue(/.+/);
+});
+
+test("Real estate: a line that's too long misses the beginning, and the deed checker finds it", async ({ page }) => {
+  await page.goto("/for/real-estate");
+  const main = page.getByRole("main");
+  const longer = main.getByRole("button", { name: "5 feet longer" });
+  await expectHydrated(longer);
+  await longer.click();
+  await expect(main.getByText("It misses the beginning by 5.00 feet.")).toBeVisible();
+  await main.getByRole("button", { name: "Put it back" }).click();
+  await expect(main.getByText("It closes, with 1.11 acres inside.")).toBeVisible();
+  const words = main.getByLabel("Legal description");
+  await words.fill((await words.inputValue()).replace("213.83", "218.83"));
+  await main.getByRole("button", { name: "Try 213.83 feet" }).click();
+  await expect(main.getByText("It closes.", { exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "It came in" }).click();
+  await expect(main.getByText("Two to go before the closing.")).toBeVisible();
+  await main.getByRole("radio", { name: "How long is left?" }).press("Space");
+  await expect(main.getByText("Tully Print and Northlight Yoga are both out within the year.")).toBeVisible();
+  await main.getByRole("link", { name: "Put it in a deed" }).click();
+  await expect(page).toHaveURL(/\/legal-templates\/warranty-deed$/);
+});
+
+test("Business law: the redline settles, the versions are compared, and each paper cuts the shares", async ({ page }) => {
+  await page.goto("/for/business-law");
+  const main = page.getByRole("main");
+  const accept = main.getByRole("button", { name: "Accept" });
+  await expectHydrated(accept);
+  await main.getByLabel("Change “kills” to").fill("saves");
+  await accept.click();
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText("Business law software that saves the deal");
+  // The button that accepted now undoes, and keeps the keyboard.
+  await expect(main.getByRole("button", { name: "Undo" })).toBeFocused();
+  await main.getByRole("button", { name: "Next change" }).click();
+  await expect(main.getByText("A promise became a choice.")).toBeVisible();
+  await main.getByRole("button", { name: "Compare your own" }).click();
+  await main.getByLabel("What you sent").fill("The tenant shall pay rent on the first day of each month.");
+  await main.getByLabel("What came back").fill("The tenant shall pay rent on the fifth day of each month.");
+  await expect(main.getByText("1 change", { exact: false }).first()).toBeVisible();
+  const cap = main.getByRole("slider", { name: "The new draft caps Tidewater’s liability at" });
+  await cap.press("End");
+  await expect(main.getByText(/^No\. That’s 12 months more than they’ve ever agreed to\./)).toBeVisible();
+  await main.getByRole("button", { name: "Sign the next paper" }).click();
+  await expect(main.getByText("The founders go from 81% to 64.8%.")).toBeVisible();
 });

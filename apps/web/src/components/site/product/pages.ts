@@ -7,7 +7,9 @@ import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
  * footer, the sitemap and "More of Spector" all read this list, so a new page is added here once.
  */
 
-export type ProductSlug = "verify" | "docs" | "agreements" | "clients" | "calendar" | "invoices" | "matters" | "portal" | "security" | "solo" | "small-firms" | "large-firms";
+export type ProductSlug = "verify" | "docs" | "agreements" | "clients" | "calendar" | "invoices" | "matters" | "portal" | "security" | "solo" | "small-firms" | "large-firms" | PracticeSlug;
+/** The kinds of practice with a page of their own, in the order the menus list them. */
+export type PracticeSlug = "litigation" | "family-law" | "estate-planning" | "real-estate" | "business-law";
 
 export interface ProductPageInfo {
   name: string;
@@ -130,13 +132,59 @@ export const PRODUCT_PAGES: Record<ProductSlug, ProductPageInfo> = {
       "Conflict checks across every client and party, ethical walls that hold in search, chat and reports, approvals, and an audit log of people and AI. Bring your client list in and try it on one practice group.",
     line: "Walls and conflicts that hold across hundreds of matters",
   },
+  litigation: {
+    name: "Litigation",
+    path: "/for/litigation",
+    next: ["calendar", "verify", "matters"],
+    title: "Litigation software: deadlines, discovery and briefs | Spector",
+    description:
+      "Say when your client was served and see the first 90 days of a federal case, with the rule behind each date. Then track discovery, draft and check your briefs in one workspace.",
+    line: "Deadlines, discovery and briefs",
+  },
+  "family-law": {
+    name: "Family law",
+    path: "/for/family-law",
+    next: ["portal", "agreements", "calendar"],
+    title: "Family law software: parenting time, papers and clients | Spector",
+    description:
+      "Count the nights each parent has in a year, see where the count changes child support, and put the schedule in a parenting plan. One workspace for family lawyers and their clients.",
+    line: "Parenting time, papers and clients",
+  },
+  "estate-planning": {
+    name: "Estate planning",
+    path: "/for/estate-planning",
+    next: ["docs", "agreements", "clients"],
+    title: "Estate planning software: wills, trusts and who signs | Spector",
+    description:
+      "Draft the will, the trust and the powers of attorney, find every paper that still names someone who has died, and see who has to be in the room to sign in CA, FL, NY and TX.",
+    line: "Wills, trusts and who signs them",
+  },
+  "real-estate": {
+    name: "Real estate",
+    path: "/for/real-estate",
+    next: ["docs", "matters", "agreements"],
+    title: "Real estate law software: legal descriptions and closings | Spector",
+    description:
+      "Paste a legal description, see it drawn and find out whether it closes. Then keep the closing list, the leases and the deed in one workspace, each item with the person you're waiting for.",
+    line: "Legal descriptions, leases and closings",
+  },
+  "business-law": {
+    name: "Business law",
+    path: "/for/business-law",
+    next: ["docs", "agreements", "invoices"],
+    title: "Business law software: contracts and redlines | Spector",
+    description:
+      "Redline a contract, compare any two versions, see what your client agreed to last time and what a SAFE does to who owns the company. One workspace for business lawyers.",
+    line: "Contracts, redlines and company papers",
+  },
 };
 
 export const PRODUCT_SLUGS = Object.keys(PRODUCT_PAGES) as ProductSlug[];
 
-/** The parts of Spector, and the pages for a kind of firm. */
+/** The parts of Spector, the pages for a kind of firm, and the ones for a kind of practice. */
 export const PRODUCTS = PRODUCT_SLUGS.filter((s) => PRODUCT_PAGES[s].path.startsWith("/product/"));
-export const AUDIENCES = PRODUCT_SLUGS.filter((s) => PRODUCT_PAGES[s].path.startsWith("/for/"));
+export const PRACTICES: PracticeSlug[] = ["litigation", "family-law", "estate-planning", "real-estate", "business-law"];
+export const AUDIENCES = PRODUCT_SLUGS.filter((s) => PRODUCT_PAGES[s].path.startsWith("/for/") && !PRACTICES.some((p) => p === s));
 
 export interface PageQuestion {
   q: string;

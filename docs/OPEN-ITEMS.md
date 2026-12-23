@@ -784,3 +784,18 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The library is in English only.
 - A new template needs its file, a line in `library/index.ts`, a law link that opens, and `node scripts/build-site-og.mjs <site> templates templates-<shelf>` if it becomes one of a shelf's first seven.
 - Law links go out of date. Nothing checks them on a schedule yet.
+
+### From S, Slice 19 (practice pages; 2026-12-23)
+
+**For the lawyer who reads the site before Go live:**
+
+- **Family law.** The nights at which child support is worked out another way: Florida 73, New Jersey 104, North Carolina 123 (its 2027 worksheet, in force January 1, 2027) and Illinois 146 (`nights.ts`). Read at each state's own page in December 2026. North Carolina's changes with its worksheets, so check it again each January.
+- **Estate planning.** Who has to be there to sign a will, a power of attorney, a health care proxy and a living trust in California, Florida, New York and Texas (`signing.ts`). California and New York were read on public.law, a private copy of the codes, because the states' own sites refuse automatic checks.
+- **Litigation.** The dates assume a private defendant served in the United States, in federal court, with no waiver and no judge's order (`served.ts`). The page says a judge, a local rule or a waiver can change them, and that the federal government has 60 days.
+- **Business law.** The ownership table treats a SAFE as post-money: the money divided by the cap, counted before the round. It leaves out an option pool made larger in the round, interest, discounts and side letters. The exact words of Y Combinator's form on the unissued pool weren't confirmed.
+- **Real estate.** The deed checker reads bearings, feet, rods, chains and Texas varas. It draws a curve as the straight line across it, and the page says so. It isn't a survey.
+
+**Smaller things left:**
+
+- The comparison on `/for/business-law` and the one in Docs are two pieces of code. If Docs gains "changes nobody mentioned", use one.
+- The five pictures on the landing page are cut from the practice pages' heroes. After changing one of those heroes, run `node scripts/build-practice-doors.mjs <site> <page>` and `node scripts/build-site-og.mjs <site> <page>`.

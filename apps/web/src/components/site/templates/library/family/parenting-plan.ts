@@ -24,8 +24,10 @@ kids: Children, with birth dates | Claire, May 2, 2014, and Benjamin, November 1
 date: Date | 2027-04-26 | date
 state: State where the children live | Virginia
 @ The week
-week? The usual schedule | *even: Two weeks, shared equally | main: One main home, with weekends at the other
+week? The usual schedule | *even: Half each, with the same weekdays (5-2-2-5) | mix: Half each, never more than three nights (2-2-3) | turns: Week on, week off | main: One main home, with every second weekend at the other
 home: The main home, if there's one | Alicia Drummond's
+till? With one main home, the weekend ends | *sun: On Sunday at 6 p.m. | mon: On Monday morning, at school
+mid? With one main home, Wednesdays | no: Like any other day | *dinner: After school to 8 p.m. | night: Overnight
 swap: Where and when the children change homes | at school when it's open, and otherwise at 5 p.m. at the home they're leaving | long
 @ Decisions
 who? Big decisions | *both: Made together | one: Made by one parent after asking the other
@@ -49,12 +51,18 @@ We'll be on time. We'll speak well of each other in front of the children. We wo
 [week=even] || Week | Mon and Tue | Wed and Thu | Fri to Sun
 [week=even] | First | {one} | {two} | {one}
 [week=even] | Second | {one} | {two} | {two}
+[week=mix] The children live with each of us half the time, over two weeks that repeat:
+[week=mix] || Week | Mon and Tue | Wed and Thu | Fri to Sun
+[week=mix] | First | {one} | {two} | {one}
+[week=mix] | Second | {two} | {one} | {two}
+[week=turns] The children live with each of us in turn, a week at a time. They change homes on Fridays.
 [week=main] a) The children live mostly at {home} home.
-[week=main] b) They're with the other parent every second weekend, from Friday after school to Sunday at 6 p.m., and every Wednesday from after school to 8 p.m.
+[week=main] b) Every second weekend they're with the other parent, from Friday after school to {till=sun:6 p.m. on Sunday}{till=mon:Monday morning at school}{mid=dinner:, and every Wednesday from after school to 8 in the evening}{mid=night:, and every Wednesday night, from after school until school on Thursday}.
 **Changing homes:** {swap}. A parent who's running late sends a message. After 45 minutes without word, the time is lost.
+**Summer:** each of us also has {summer} weeks of vacation with the children. We tell each other the dates by April 1. In odd years {one} chooses first, and in even years {two} does.
 > Handovers at school are easier on everyone. The child leaves one parent in the morning and meets the other in the afternoon.
-## Holidays and vacations {#holidays}
-Holidays come before the usual week.
+## Holidays {#holidays}
+Holidays come before the usual week, and before summer weeks.
 || Holiday | Odd years | Even years
 | Thanksgiving, Wednesday to Sunday | {odd} | {even_y}
 | First half of winter break | {even_y} | {odd}
@@ -62,7 +70,6 @@ Holidays come before the usual week.
 | Spring break | {even_y} | {odd}
 | Mother's Day and Father's Day | The parent it's for | The parent it's for
 | Each child's birthday | Whoever has them; the other visits or calls | The same
-Each of us also has {summer} weeks of vacation with the children in summer. We tell each other the dates by April 1. In odd years {one} chooses first, and in even years {two} does.
 > Add the days that matter in your family, such as Eid, Passover, Lunar New Year or a grandparent's birthday.
 ## Decisions {#decisions}
 a) The parent the children are with makes the everyday decisions.

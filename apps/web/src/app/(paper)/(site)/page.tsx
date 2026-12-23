@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Closing } from "@/components/site/closing";
 import { Hero } from "@/components/site/hero";
 import { MatterSection } from "@/components/site/matter-section";
-import { PracticeMarquee } from "@/components/site/practice-marquee";
+import { PracticeDoors } from "@/components/site/practice-doors";
 import { PracticeSection } from "@/components/site/practice-section";
 import { ClaimSection, FaqSection, PlansSection } from "@/components/site/sections";
 import { SecuritySection } from "@/components/site/security-section";
@@ -56,7 +56,7 @@ export default function LandingPage() {
       <main id="main">
         <Hero />
         <div className="site-body">
-          <PracticeMarquee />
+          <PracticeDoors />
           <MatterSection />
           <VerifySection />
           <PracticeSection />
