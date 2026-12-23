@@ -308,7 +308,7 @@ function Identity({
 
       {/* As HubSpot's record: Follow, Copy link and Delete, above what the matter is. */}
       {readOnly ? null : (
-        <div className="-mt-1.5 mb-1.5 flex items-center justify-end gap-2">
+        <div className="-mt-1.5 mb-1.5 flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
           {/* The matter file (checks, team, access) is the record's second page. */}
           <Button asChild variant="ghost" size="sm">
             <Link href={`/matters/${matter.id}/file`}>Matter file</Link>
