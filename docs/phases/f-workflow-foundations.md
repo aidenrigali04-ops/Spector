@@ -71,6 +71,27 @@ No migration. Nothing shows on screen: the readers are for Slice 2's proposals a
 
 **Done when:** two tabs clicking at once create one task; a retry after a timeout returns the same task ID; an edited proposal needs a new decision; and a revoked user is denied without learning anything.
 
+### Slice 2: built (2026-12-22)
+
+Migration `20261224005800_workflow_review.sql`. Off unless `SPECTOR_WORKFLOW_REVIEW=true`.
+
+- **Tables.** `workflow_runs` (a set of proposed changes about one client or one matter), `workflow_proposals`, `workflow_proposal_revisions` (what each revision proposes and what it was drawn from; never changed), `workflow_decisions` (one per revision, with the caller's request id), `workflow_receipts` (one per proposal, ever) and `workflow_outbox` (the server's alone). Members read the first five behind the client's or matter's wall and write none of them.
+- **Writes are three database functions.** `workflow_run_create`, `workflow_proposal_edit` and `workflow_decide`. Each checks access as row-level security would and answers nothing for a client, matter or proposal the member cannot see, the same as for one that isn't there.
+- **One decision, one transaction.** `workflow_decide` locks the proposal, checks the revision, the request id, the member's role and every source, rebuilds the task or note from the stored revision (the request carries no content), and writes the record, the decision, the receipt, the audit line and the outbox row together. The same request id again, a second tab, or a colleague approving later all get the first receipt back.
+- **An edit** writes the next revision and puts the proposal back to pending. A decision that names the old revision is refused (409). A saved proposal is closed.
+- **What stops a save.** A source that changed or can no longer be opened (`source_changed`, nothing written); a record the tables refuse, such as a colleague who left (`failed`, with words, and an edit lets it through); a proposal that asks for an attorney (403 for anyone else, for approve and skip alike).
+- **Kinds.** `task.create` and `note.create` (a marked note stays on its matter). Both add; neither changes an existing record.
+- **Routes.** `POST /api/workflows/runs`, `GET /api/workflows/runs/:id`, `PATCH /api/workflows/proposals/:id`, `POST /api/workflows/proposals/:id/decisions`. 400 malformed, 401 no session, 404 no access (and while off), 409 stale or a request id reused for something else, 503 to retry. One code the plan did not list: 403, when the proposal asks for an attorney.
+- **The panel.** `apps/web/src/components/workflows/review-panel.tsx`, shown at `/workflows/runs/:id`: each item with what it adds, who it is for, its due time, what it was drawn from and who may approve it, under To review, Couldn't be saved, Saved and Skipped. A click keeps its request id, so pressing again after a dropped connection can't save twice.
+- **Review (one round).** No escalation and no double save found. Fixed: a cover refusal looping as "try again" (now a failure with words); a source check looser than the tables' own for a person-only task or note; mention ids dropped when written in capitals; a member able to label a run a fixture; the row lock taken before the access check; tests that never called the functions directly.
+- **Tests.** `packages/db/test/workflows.test.ts` (17), `apps/web/src/server/workflows/review.test.ts` (7), `apps/web/e2e/local-workflow-review.spec.ts` (3, with two tabs approving at once). Screens in [workflow-review-acceptance/](workflow-review-acceptance/).
+
+**Differs from the plan:**
+- The task and note are written by the database function, not by handlers shared with the task and note forms. The forms are M1's and were not changed. Both paths end in the same table rules; the form's own extras (a reminder counted back from the due time, @mentions read from the text) are not worked out for a proposal.
+- Approving saves at once: there is no approved-but-not-saved state for an edit to clear. An edit reopens a skipped or failed proposal instead.
+- The panel has its own page. It is not yet in Chat or on the matter page: those are other owners' screens.
+- A run table was added (the plan names the route, not the table).
+
 ## Slice 3: Durable events and resume
 
 - Write an event in the same transaction as the source change. For existing SQL-driven transitions, use a trigger on the authoritative state change. The event stores IDs, the previous and current revision, the actor and the cause. Medical text and document bodies never go in it.
