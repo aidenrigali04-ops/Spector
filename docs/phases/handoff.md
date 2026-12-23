@@ -160,69 +160,53 @@ The owner meant to restart M3 on Dec 22, but no session had picked it up when th
 
 ### S. Site, lawyer directory and claim onboarding
 
-New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed until the owner says "Go live"**; then each slice goes to the Merge desk as its own pull request. The plan, decisions and slices are in [s-site-and-directory.md](s-site-and-directory.md).
+The public site: the landing page, sign-up, lawyer and intern profiles, the directory, a sample firm anyone can open, and the pages around them. The plan, the decisions and each page's notes are in [s-site-and-directory.md](s-site-and-directory.md). On Dec 23 the owner asked for it to go live in pieces, through Merge desk:
 
-- **What's coming:**
-  - a landing page at `/`, and the workspace home moved to `/dashboard` (see "Decided Dec 22" below)
-  - a public directory of lawyers, with profiles and firm pages
-  - self-serve sign-up and an onboarding that sets up Spector for each person
-- **The two ways in:** Landing page → Open dashboard (`/try`, no account) → Sign up → Onboarding → `/dashboard`, and Claim profile → Sign up → Onboarding (claim mode) → `/dashboard`.
-- **Decided Dec 22 (owner):** these land with S1, S2 and a new slice, S8, before anything goes live.
-  - `/` is only the landing page. The workspace home moves to `/dashboard`, and a signed-in person who opens `/` is sent there. Only the home page moves: `/docs`, `/clients` and the other products keep their addresses.
-  - S8 adds `/try`, a demo dashboard for visitors without an account: the AI with a fictional demo document, no uploads, and the products locked. It stores nothing and never touches firm data.
-  - The sign-in and sign-up screens get a new look in S2: the form on one side, a motion visual on the other. The steps don't change.
-- **Status** (the S1 to S3 branches are only on the owner's computer until "Go live"):
-  - 🌿 S1: the landing page, `/claim` and "Talk to us" (`site/landing`)
-  - 🌿 S2: sign-up and onboarding (`site/signup-onboarding`, on top of S1)
-  - 🌿 S3: profiles inside the firm, with profile photos (`site/profiles`, finished, on top of S2). The S session stopped here on Dec 22; next is S5, then S4, then S8.
-  - ⬜ S4: public directory
-  - ⬜ S5: claim your profile
-  - ⬜ S6: consults and stats
-  - ⬜ S7: ad-rule checks and sharing
-  - ⬜ S8: try without an account (`/try`)
-- **Design:** the owner chose the "Open Matter" direction on Dec 22. Read "Site design" in the plan before touching a public page.
-- **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, new-account onboarding, a guest or trial mode, or a new look for the sign-in screens.
-- **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The same goes for adding a link or redirect to the workspace home: today that's `/`, and S1 changes the existing ones (the rail, the page frame, guided setup and sign-in) to `/dashboard`. The full list is in its plan.
-- **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.
+- ✅ **The site** (`site/public`): S1 to S21, and S23, which decides what comes out when.
+- 🌿 **The article library and the Legal AI pages** (S12, `site/blog-library`, joined with the site on `site/launch`; both still on the owner's computer): 180 articles and 8 more pages. They come out two a week, and an article that states law waits for an attorney to read it.
+- 🌿 **Help center** (S22, `site/help-center`, still on the owner's computer): started. Two of about 38 articles are written.
+- ⬜ **About**: waits for the owner's story and names.
+- ⬜ **S7** (ad-rule checks and sharing), and the statistics for lawyers from S6.
 
-### S. Site, lawyer directory and claim onboarding
+**What changed for everyone:**
 
-New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed until the owner says "Go live"**; then each slice goes to the Merge desk as its own pull request. The plan, decisions and slices are in [s-site-and-directory.md](s-site-and-directory.md).
+- **`/` is the landing page. The workspace's home is `/dashboard`.** Link to it with `HOME_PATH` from `lib/site-routing.ts`; a test fails on a link to `/`. A signed-in person who opens `/` is sent to `/dashboard`.
+- **Sign-up exists, and it's closed on the live site.** Until the owner opens it, `/sign-up` says so, takes an email, and points at the sample firm. Invites work as before. The steps to open it are in the plan, "Going live with S2".
+- **There are three ways in (owner, Dec 23).** Start free trial → sign up → 3 questions → the workspace, with 7 days free. Create free profile → sign up → 5 questions → a public page and its link → the trial. Create intern profile → sign up → 3 questions → a public page and its link.
+- **Not every workspace has a trial running.** An account made only for a public page has `workspaces.profile_only` set until its owner starts the trial.
+- **The price is $195 a month after the trial, and nothing charges anyone yet.** Only the trial's start is recorded (`workspaces.trial_started_at`). **M5:** billing starts from that column and from `PRICE` and `TRIAL_DAYS` in `components/site/links.ts`. The owner shouldn't open sign-up before it exists.
+- **There are two "not found" pages.** The app's, `(app)/not-found.tsx`, sits in the app's frame. The other, `components/site/not-found-page.tsx`, is for everywhere else, and for addresses that match nothing (`app/global-not-found.tsx`). **Never draw anything that needs the visitor's request in `(paper)/not-found.tsx`:** Next sends that file along with every page, and the app's frame in it had made every public page run a function on each visit.
+- **A public page that's the same for everyone says `ensureStatic = "navigation"`** and is served as a finished file. If your change makes the build stop on one, move what needs the request into the browser or onto another page.
+- **Nine migrations**, `20261224011090_site_inquiries.sql` to `20261224011890_site_letters.sql`. They replace nothing of yours.
 
-- **What's coming:**
-  - a landing page at `/`; the workspace's home moves to `/dashboard`, where a signed-in person opening `/` is sent (link to it with `HOME_PATH`, never `/`)
-  - a public directory of lawyers, with profiles and firm pages
-  - self-serve sign-up and an onboarding that sets up Spector for each person
-- **The ways in (owner, Dec 23):**
-  - Start free trial → sign up → 3 questions → the workspace, with 7 days free
-  - Create free profile → sign up → 5 questions → a public page and its link → the trial
-  - Create intern profile → sign up → 3 questions → a public page and its link
-- **The price is $195 a month after the trial.** Only the start of a trial is recorded so far (`workspaces.trial_started_at`). Nothing charges or closes a workspace. **Whoever builds billing (M5):** start from that column and from `PRICE` and `TRIAL_DAYS` in `components/site/links.ts`, and tell the S owner, because the site waits for it before it goes live.
-- **Status:**
-  - ⬜ S1: landing page
-  - ⬜ S2: sign-up and onboarding
-  - ⬜ S3: profiles inside the firm
-  - ⬜ S4: public directory
-  - ⬜ S5: claim your profile
-  - ⬜ S6: consults and stats
-  - ⬜ S7: ad-rule checks and sharing
-  - ⬜ S8: `/try`, a full sample firm open to anyone, in the visitor's own tab. It copies the look of each product, so when you change how yours looks, tell the S owner
-  - 🌿 S9: public product pages, twelve of them, on the owner's computer (`site/product-pages`): one for each product, Security, and solo, small and larger firms. They state what each product does and what it doesn't do yet, so when you ship something they list as missing, tell the S owner
-  - 🌿 S10: Terms and Privacy, as drafts (`site/legal-pages`). The Privacy policy states what the code does, so if your slice collects, keeps, sends out or stores something new, change `components/site/legal/documents.ts` in the same PR
-  - 🌿 S11: firm pages at `/firms/[slug]`, edited at `/settings/firm/page` (`site/firm-pages`). Adds the `firm_pages` table; which lawyers show comes from the directory's own `LISTED` rule in `repo/directory.ts`, so change it there and both follow
-  - 🌿 S12: the blog at `/blog`, with one post to set the design (`site/blog`). Posts are data plus a component in `components/site/blog/`; no database or CMS
-  - 🌿 S13: the site's menu, sign-up steps, "your page is live" screen and trial record (`site/flows`). What the menus hold is in `components/site/site-nav-menus.tsx`. An account made only for a public page has `workspaces.profile_only` set until its owner starts the trial, so don't assume every workspace has one running
-  - 🌿 S14: `/pricing` (`site/pricing`). The price, trial length and offer are constants in `components/site/links.ts`; the page and the landing page's plans both read them
-  - 🌿 S15: `/contact` (`site/contact`), with `submit_site_letter`. **For any form with `useActionState`:** send it from `onSubmit` with `startTransition` (or use `components/firm/guarded-form.ts`). Passed as the form's `action` alone, React clears what was typed, dropdowns included, even when the answer is an error
-  - 🌿 S16: `/check-a-lawyer` (`site/check-a-lawyer`): every state's own record of who may practice law, and how Spector checks. For any link to a state's lawyer record use `barLookup(state)` from `lib/bar-lookup.ts`, and read its `as`: two states can only be asked. **For anything laid out with `preserve-3d`:** give the container `pointer-events: none` and its parts `auto`, or the browser hands some of their clicks to the container
-  - 🌿 S17: `/find-a-lawyer/<area>` and `/find-a-lawyer/<area>/<state>` (`site/find-pages`). To link to a practice area's public page use `findPath(area, state?)` from `components/site/find/areas.ts`. **A practice area added to `PRACTICE_AREAS` needs an entry there** (`find.test.ts` fails without one) and a share picture (`scripts/build-site-og.mjs`). `listedPlaces` in `packages/db` says which areas have a listed lawyer in which states
-  - 🌿 S18: `/legal-templates`, 425 legal templates to fill in, download, print or carry into Spector (`site/templates`). They live in `components/site/templates/library/`, outside the database, and a firm's own templates in Agreements are separate. A filled-in one becomes a firm template through `firmTemplate()` and the ordinary `create_agreement_template` action, so **if you change what that action accepts, or the markup in `@spector/core/agreements`, run `firm-template.test.ts`** (it carries all of them across). The dashboard sends someone who signed up from a template to `/agreements/templates/from-library` first (`FIRST_TEMPLATE_KEY`, read in `components/site/first-question.tsx`)
-  - 🌿 S19: a page for each of five kinds of practice, under `/for/` (`site/practice-pages`). Their tools (court dates from the day of service, nights per parent, a deed checker, a version compare, an ownership table) run in the visitor's browser and are **not in the product**. If your slice builds one for real, start from the tested file in `components/site/practice/` and tell the S owner, because the page's questions say Spector doesn't do it yet
-  - 🌿 S20: `/product/meetings` and `/product/messages` (`site/meetings-messages`). **M7:** the page says Spector doesn't record or transcribe yet, and shows the five templates' headings word for word (`meeting-kinds.ts`). If you ship recording, transcripts or AI notes, or change a heading in `packages/core/src/meetings`, tell the S owner. **M3:** the page promises what your plan says: a channel opens with every client and matter, takes its name, and is read-only while the matter is closed; someone who can't open a matter can't tell its channel exists; edits and deletions stay on record. If a slice of yours does one of these differently, tell the S owner before Go live
-  - 🌿 S21: `/citation-checker` (`site/citation-checker`), free and without an account. **Three things moved, and the old imports still work.** The cite check's name rule (`names.ts`, `name-anchor.ts`) is now in `packages/core/src/case-names/`, because the free checker runs it in the browser: import it from `@spector/core/case-names`, and if you change it, run the tests in `packages/brain` and in `apps/web/src/components/site/cites`. `openZip` left the Excel import for `@spector/core/zip`. `@spector/sources` has a second reader of Harvard's volumes, `getVolumeIndex`, for the public page only: it answers "whose case is on this page?", and the product's cite check keeps `getCapVolume`
+**What's out, and when (S23).** The owner doesn't want templates and articles released all at once, and Google treats a flood of pages made for search as spam.
+
+- 425 legal templates are written. **101 come out with the site, 265 more come out eight at a time each Monday from January 4 to August 23, 2027, and 59 wait** until someone reads a point of law at its source. Each one's day, and what to check for the 59, is in `components/site/templates/releases.ts`.
+- On the live site, a page whose day hasn't come can't be opened, isn't in the sitemap, and is named but not linked by other pages. It comes out at midnight in New York, with no deployment.
+- On your computer and on previews everything shows. To see the site as it will be on some day, start it with `SPECTOR_RELEASE_DAY=2027-01-15`.
+- **If you add pages in numbers, give each one a day the same way.** `lib/release.ts` is all it takes: `await release()`, then `isOut(day, r)`.
+- **Search engines are kept out of everything** until `SPECTOR_SITE_URL` is a real domain. An address on `vercel.app` doesn't count.
+
+**What each page promises, and who has to know:**
+
+- **S8, `/try`:** a full sample firm in the visitor's own tab, with recorded answers and no server. It copies the look of each product, so when you change how yours looks, tell the S owner.
+- **S9, the product pages:** they state what each product does and doesn't do yet. When you ship something they list as missing, tell the S owner.
+- **S10, Terms and Privacy:** written, not in effect. The Privacy policy states what the code does, so if your slice collects, keeps, sends out or stores something new, change `components/site/legal/documents.ts` in the same PR.
+- **S11, `/firms/[slug]`:** edited at `/settings/firm/page`. Which lawyers show comes from the directory's own `LISTED` rule in `repo/directory.ts`, so change it there and both follow.
+- **S13, the menus and the sign-up steps:** what the menus hold is in `components/site/site-nav-menus.tsx`.
+- **S15, `/contact`:** letters are read at `/internal/inquiries` and answered by hand. **For any form with `useActionState`:** send it from `onSubmit` with `startTransition` (or use `components/firm/guarded-form.ts`). Passed as the form's `action` alone, React clears what was typed, dropdowns included, even when the answer is an error.
+- **S16, `/check-a-lawyer`:** for any link to a state's lawyer record use `barLookup(state)` from `lib/bar-lookup.ts`, and read its `as`: two states can only be asked. **For anything laid out with `preserve-3d`:** give the container `pointer-events: none` and its parts `auto`, or the browser hands some of their clicks to the container.
+- **S17, `/find-a-lawyer/<area>`:** link to a practice area's public page with `findPath(area, state?)` from `components/site/find/areas.ts`. **A practice area added to `PRACTICE_AREAS` needs an entry there** (`find.test.ts` fails without one) and a share picture (`scripts/build-site-og.mjs`). `listedPlaces` in `packages/db` says which areas have a listed lawyer in which states.
+- **S18, `/legal-templates`:** the templates live in `components/site/templates/library/`, outside the database; a firm's own templates in Agreements are separate. A filled-in one becomes a firm template through `firmTemplate()` and the ordinary `create_agreement_template` action, so **if you change what that action accepts, or the markup in `@spector/core/agreements`, run `firm-template.test.ts`** (it carries all of them across). The dashboard sends someone who signed up from a template to `/agreements/templates/from-library` first (`FIRST_TEMPLATE_KEY`, read in `components/site/first-question.tsx`).
+- **S19, five kinds of practice under `/for/`:** their tools (court dates from the day of service, nights per parent, a deed checker, a version compare, an ownership table) run in the visitor's browser and are **not in the product**. If your slice builds one for real, start from the tested file in `components/site/practice/` and tell the S owner, because the page's questions say Spector doesn't do it yet.
+- **S20, `/product/meetings` and `/product/messages`.** **M7:** the page says Spector doesn't record or transcribe yet, and shows the five templates' headings word for word (`meeting-kinds.ts`). If you ship recording, transcripts or AI notes, or change a heading in `packages/core/src/meetings`, tell the S owner. **M3:** Messages isn't on `main` yet, and its page says it's on its way. The page promises what your plan says: a channel opens with every client and matter, takes its name, and is read-only while the matter is closed; someone who can't open a matter can't tell its channel exists; edits and deletions stay on record. If a slice of yours does one of these differently, tell the S owner before it merges.
+- **S21, `/citation-checker`:** free, without an account. **Three things moved, and the old imports still work.** The cite check's name rule (`names.ts`, `name-anchor.ts`) is now in `packages/core/src/case-names/`, because the free checker runs it in the browser: import it from `@spector/core/case-names`, and if you change it, run the tests in `packages/brain` and in `apps/web/src/components/site/cites`. `openZip` left the Excel import for `@spector/core/zip`. `@spector/sources` has a second reader of Harvard's volumes, `getVolumeIndex`, for the public page only: it answers "whose case is on this page?", and the product's cite check keeps `getCapVolume`.
+
+**Working on it:**
+
+- **Design:** the owner chose the "Open Matter" direction on Dec 22. Read "Site design" in the plan before touching a public page. No page draws a phone, tablet or laptop around a screen.
 - **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, or new-account onboarding.
 - **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The full list is in its plan.
-- **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.
 
 **Picking up a 🌿 branch or a 🔄 draft.** Read its commits and its plan's slice first, and finish it rather than starting over. `wip` in a commit's title means the slice is unfinished. A branch that was cut before newer work merged needs `git rebase origin/main` (and the migration rename below) before you continue.
 
@@ -425,6 +409,9 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 1. **Is live chat meant to be on?** It's switched on for the live site, so signed-in people's questions go to the paid model.
 2. **Who reads the e-signature consent?** A lawyer should approve the wording before a firm relies on it.
 3. **Slice 24's signed-copy links: keep what it chose?** A link lasts as long as a signer's link to the signed copy: while the agreement is kept, and moving it to the trash closes it. Agreements completed before Slice 24 got their links when its migration ran.
+4. **When does sign-up open?** Four things come first: billing (nothing charges $195 yet), `SPECTOR_STAFF_EMAILS` in Vercel (without it nobody can read letters, requests or bar admissions), "Allow new users to sign up" in Supabase, then `SPECTOR_SIGN_UP=open` in Vercel. Until then people can leave an email, and someone has to write to them when it opens.
+5. **What's the site's own domain?** Search engines are kept out until `SPECTOR_SITE_URL` is one.
+6. **Who reads the 59 held templates, and the 140 articles that state law?** Neither goes out until someone has.
 
 ## Your first message to Claude Code
 
