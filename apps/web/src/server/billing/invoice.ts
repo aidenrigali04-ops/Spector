@@ -1,7 +1,7 @@
 import "server-only";
 import type { Discount, DisplayStatus, InvoiceStatus } from "@spector/core";
 import type { Queryable } from "@spector/db";
-import type { InvoiceDetail, InvoiceEvent, InvoiceLine, InvoiceRecipient } from "@/lib/billing";
+import type { InvoiceDetail, InvoiceEvent, InvoiceLine, InvoiceRecipient, InvoiceReview } from "@/lib/billing";
 import { row, rows } from "@/server/sql";
 
 /*
@@ -45,6 +45,14 @@ interface Head {
   duplicateOfNumber: string | null;
   canApprove: boolean;
   approvalRequired: boolean;
+  requestedByName: string | null;
+  requestedAt: string | null;
+  requestNote: string | null;
+  returnedByName: string | null;
+  returnedAt: string | null;
+  returnNote: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
   firmName: string;
   timeZone: string;
   timeIncrementMinutes: number;
@@ -71,6 +79,12 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
             (select e.details ->> 'duplicate_of_number' from public.invoice_events e
               where e.invoice_id = i.id and e.type = 'created' limit 1) as "duplicateOfNumber",
             private.can_approve(i.id) as "canApprove", s.approval_required as "approvalRequired",
+            (select p.display_name from public.profiles p where p.id = i.approval_requested_by) as "requestedByName",
+            i.approval_requested_at as "requestedAt", i.approval_request_note as "requestNote",
+            (select p.display_name from public.profiles p where p.id = i.approval_returned_by) as "returnedByName",
+            i.approval_returned_at as "returnedAt", i.approval_return_note as "returnNote",
+            (select p.display_name from public.profiles p where p.id = i.approved_by) as "approvedByName",
+            i.approved_at as "approvedAt",
             w.name as "firmName", w.timezone as "timeZone", s.time_increment_minutes as "timeIncrementMinutes",
             s.payment_instructions as "paymentInstructions"
      from public.invoices i
@@ -88,7 +102,8 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
       q,
       `select l.kind::text as kind, l.entry_date::text as "entryDate", l.timekeeper_id::text as "timekeeperId",
               l.timekeeper_name as "timekeeperName", l.description, l.minutes, l.quantity, l.rate_cents as "rateCents",
-              l.amount_cents as "amountCents", l.time_entry_id::text as "timeEntryId", l.expense_id::text as "expenseId"
+              l.amount_cents as "amountCents", l.time_entry_id::text as "timeEntryId", l.expense_id::text as "expenseId",
+              l.list_cents as "listCents", l.write_down_cents as "writeDownCents", l.no_charge as "noCharge", l.adjust_note as "adjustNote"
        from public.invoice_lines l where l.invoice_id = $1 order by l.position`,
       [id],
     ),
@@ -107,6 +122,17 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
         ? { kind: "amount", cents: Number(h.discountValue) }
         : null;
   const finalized = h.status !== "draft";
+  const iso = (at: string | null) => (at ? new Date(at).toISOString() : null);
+  const review: InvoiceReview = {
+    requestedByName: h.requestedByName,
+    requestedAt: iso(h.requestedAt),
+    requestNote: h.requestNote,
+    returnedByName: h.returnedByName,
+    returnedAt: iso(h.returnedAt),
+    returnNote: h.returnNote,
+    approvedByName: h.approvedByName,
+    approvedAt: iso(h.approvedAt),
+  };
   return {
     id: h.id,
     number: h.number,
@@ -140,10 +166,18 @@ export async function readInvoiceOn(q: Queryable, firmId: string, id: string): P
     createdAt: new Date(h.createdAt).toISOString(),
     createdByName: h.createdByName,
     duplicateOfNumber: h.duplicateOfNumber,
-    lines: lines.map((l) => ({ ...l, rateCents: Number(l.rateCents), amountCents: Number(l.amountCents) })),
+    lines: lines.map((l) => ({
+      ...l,
+      rateCents: Number(l.rateCents),
+      amountCents: Number(l.amountCents),
+      listCents: l.listCents === null || l.listCents === undefined ? null : Number(l.listCents),
+      writeDownCents: Number(l.writeDownCents ?? 0),
+    })),
     recipients,
     events: events.map((e) => ({ ...e, at: new Date(e.at).toISOString() })),
-    canFinalize: !h.approvalRequired || h.canApprove,
+    canFinalize: !h.approvalRequired || h.canApprove || h.approval === "approved",
+    canApprove: h.canApprove,
+    review,
     firm: { name: h.firmName, timeZone: h.timeZone, timeIncrementMinutes: h.timeIncrementMinutes, paymentInstructions: h.paymentInstructions },
   };
 }

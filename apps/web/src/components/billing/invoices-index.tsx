@@ -20,7 +20,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { createInvoiceDraft } from "@/app/(paper)/(app)/invoices/actions";
 import { STATUS_TONES, formatDay, formatInstantDay } from "@/lib/billing";
-import type { Choice, InvoiceList, InvoiceRow } from "@/server/billing/invoices";
+import type { AwaitingApproval, Choice, InvoiceList, InvoiceRow } from "@/server/billing/invoices";
 import { Pagination } from "../crm/pagination";
 import { BillingNav } from "./billing-nav";
 import { MoneyBar } from "./money-bar";
@@ -52,12 +52,15 @@ export function InvoicesIndex({
   list,
   choices,
   matters,
+  awaiting = [],
   timeZone,
 }: {
   query: InvoiceQuery;
   list: InvoiceList;
   choices: { clients: Choice[]; matters: (Choice & { clientId: string })[] };
   matters: Choice[];
+  /** Drafts whose approval was asked of the reader. */
+  awaiting?: AwaitingApproval[];
   timeZone: string;
 }) {
   const router = useRouter();
@@ -120,6 +123,24 @@ export function InvoicesIndex({
         <CreateInvoice matters={matters} />
       </div>
 
+      {awaiting.length ? (
+        <Callout tone="info" title={awaiting.length === 1 ? "1 draft is waiting for your approval" : `${awaiting.length} drafts are waiting for your approval`}>
+          <ul className="flex flex-col gap-1">
+            {awaiting.map((a) => (
+              <li key={a.id}>
+                <Link href={`/invoices/${a.id}`} className={`rounded-sm font-medium underline ${FOCUS_RING}`}>
+                  {a.label}
+                </Link>
+                <span className="text-ink-2">
+                  {" "}
+                  · {formatMoney(a.totalCents)}
+                  {a.requestedByName ? ` · asked by ${a.requestedByName}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Callout>
+      ) : null}
       <MoneyBar bar={list.bar} hrefOf={(tab) => addressOf({ ...query, ...NO_FILTERS, search: "", tab, page: 1 })} />
 
       <nav aria-label="Invoice status" className="flex flex-wrap gap-2">

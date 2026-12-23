@@ -916,8 +916,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M5, Slice 2a (time, expenses and rates; 2026-12-22)
 
-- Pre-bill review waits for Slice 2b: write down or mark no charge in bulk, move or split an entry, reprice, and the approval request. Today a line taken from work can be edited on the draft (a write-down), and the entry keeps its own figures.
-- UTBMS task and activity codes have columns on `time_entries` but no picker yet (2b).
+- UTBMS task and activity codes have columns on `time_entries` and `invoice_lines` but no picker yet. Slice 2b did not add one.
 - The seeded invoices' time lines aren't linked to entries: only unbilled work is seeded.
 - Time that was on an invoice since voided can't be deleted: it stays on the record. Mark it non-billable instead. The message says so.
 - The timer isn't shown in the tab title, and there's no reminder for a timer left running overnight.
@@ -926,6 +925,18 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A paralegal opens Rates by its address and sees only their own rate; the tab is hidden from them.
 - Receipts are stored but not attached to the invoice PDF (Slice 3 may send them with the invoice).
 - A timer left running on a matter its owner can no longer open (taken off the team, or the matter walled) can't be stopped into an entry, and starting another fails the same way: only Discard works. Refusing time on a matter they can't see is right, but the timer should say why and offer to keep the minutes as a note.
+
+### From M5, Slice 2b (pre-bill review and approval; 2026-12-23)
+
+- Write-downs and no charge are set one line at a time. There is no bulk action across lines, and no percentage write-down.
+- The approver learns of a request from the invoices list ("waiting for your approval"), not from a notification or an email. Wire it to notifications when Slice 3b adds invoice email.
+- A split, a move or a reprice saves the draft and reloads the editor, so the scroll position is lost.
+- Repricing changes the lines, not the time entries behind them: an entry taken back off the draft keeps the rate it was recorded at.
+- A draft started while the firm did not require approval reads "not required". If the firm then turns approval on, billing staff can neither ask for approval on that draft nor finalize it: an approver finalizes it, or it is duplicated.
+- Finalizing adds the lines up at the firm's time increment that day. If the increment changed after a draft was approved, the total finalized can differ from the total approved, with no new approval asked.
+- A split is refused off the billing increment (the two parts would round up to more than the line) and when the line's hours were edited away from the recorded time. The editor says so after the attempt, not before.
+- Moving work needs the mover to be able to bill on the other matter. Someone outside that matter's team has to ask a person on it.
+- If the firm's time increment changes while a draft holds a write-down larger than the line's new amount, finalizing is refused until the write-down is lowered.
 
 ### From M5, Slice 3a (getting paid; 2026-12-23)
 
