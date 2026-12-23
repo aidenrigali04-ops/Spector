@@ -9,7 +9,7 @@ area: business
 when: You're lending or borrowing real money and want one clear paper that a court will enforce.
 not: The loan is within the family. Use the [family-loan-agreement]. For an investor's loan to a start-up, use the [convertible-note].
 sign: Only the borrower, and a co-signer if there is one. Sign one original, and keep it safe.
-state: Every state | caps interest, and some punish a lender who goes over by wiping out the interest or even the loan. It's 6 percent for many private loans in Pennsylvania, 10 in California and 16 in New York.
+state: Every state | caps interest, and some punish a lender who goes over by wiping out the interest or even the loan. It's 6 percent for most private loans of $50,000 or less in Pennsylvania, 10 for a personal loan in California and 16 in New York.
 state: People who lend often | may need a license, and have to follow consumer lending rules.
 state: A loan against someone's home | also needs a mortgage or a deed of trust, and brings in many more rules. Get a lawyer.
 law: What makes a paper a note | UCC § 3-104 | https://www.law.cornell.edu/ucc/3/3-104

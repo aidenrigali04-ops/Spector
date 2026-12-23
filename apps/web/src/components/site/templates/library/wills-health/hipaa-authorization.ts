@@ -11,7 +11,7 @@ when: A lawyer or an insurer needs your records for a claim.
 not: You want your own records. You don't need anyone's permission. Use the [medical-records-request].
 not: You want someone to make decisions. Use the [health-care-proxy].
 sign: The patient. No witness or notary is needed under federal law.
-state: California | wants print of 14 points or larger on a form like this.
+state: California | wants print of 14 points or larger on a form like this, unless you write it out by hand.
 state: Many states | give more protection to HIV, mental health and genetic records, and want them named one by one.
 law: What a valid form has to say | 45 C.F.R. § 164.508(c) | https://www.law.cornell.edu/cfr/text/45/164.508
 law: Drug and alcohol treatment records | 42 U.S.C. § 290dd-2 | https://www.law.cornell.edu/uscode/text/42/290dd-2

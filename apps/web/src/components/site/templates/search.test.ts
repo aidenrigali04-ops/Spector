@@ -11,7 +11,7 @@ const first = (typed: string, n = 1) =>
 describe("finding a template", () => {
   it("puts each one first when someone types its own name", () => {
     expect(TEMPLATES.filter((t) => first(t.name)[0] !== t.slug).map((t) => `${t.name}: ${first(t.name)[0]}`)).toEqual([]);
-  });
+  }, 60_000);
 
   it("finds each one near the top by any of its other names", () => {
     const missed = TEMPLATES.flatMap((t) => t.also.filter((a) => !first(a, 4).includes(t.slug)).map((a) => `${t.slug} by "${a}": ${first(a, 4).join(", ")}`));

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { SITE_LINKS } from "../links";
 import { breadcrumbs, faqPage, jsonLd } from "../site-pages";
-import { findTemplate, TEMPLATES, templatePath, type Template } from "./catalog";
+import { findTemplate, templatePath, type Library, type Template } from "./catalog";
 import { inSentence } from "./format";
 import type { Shelf } from "./library";
 
@@ -43,11 +43,11 @@ export function templateMetadata(t: Template): Metadata {
   });
 }
 
-export function shelfMetadata(s: Shelf): Metadata {
+export function shelfMetadata(library: Library, s: Shelf): Metadata {
   const name = s.title.replaceAll("*", "");
-  const names = TEMPLATES.filter((t) => t.shelf === s).map((t) => t.name);
+  const names = library.on(s).map((t) => t.name);
   return metadata({
-    title: `${name}: ${names.length} free templates | Spector`,
+    title: `${name}: free templates | Spector`,
     description: cut(`${s.lead} ${names.slice(0, 6).join(", ")}${names.length > 6 ? " and more" : ""}.`, 170),
     path: templatePath(s),
     picture: `templates-${s.slug}`,
@@ -81,8 +81,8 @@ export function templateData(t: Template): string {
 }
 
 /** The library, or one shelf of it: where it sits and everything on it. */
-export function libraryData(shelf?: Shelf): string {
-  const list = shelf ? TEMPLATES.filter((t) => t.shelf === shelf) : TEMPLATES;
+export function libraryData(library: Library, shelf?: Shelf): string {
+  const list = shelf ? library.on(shelf) : library.all;
   const path = shelf ? templatePath(shelf) : SITE_LINKS.templates;
   return jsonLd([
     {
