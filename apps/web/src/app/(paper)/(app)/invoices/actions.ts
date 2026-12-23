@@ -73,6 +73,9 @@ function refusal(error: DbError, what: string): { ok: false; message: string; st
     if (/only recorded time or an expense/.test(said)) return { ok: false, message: "Only recorded time or an expense can move to another matter." };
     if (/already on this matter/.test(said)) return { ok: false, message: "That work is already on this matter. Choose another." };
     if (/no write-down splits/.test(said)) return { ok: false, message: "Take the write-down off this line before splitting it." };
+    if (/differ from its recorded time/.test(said)) return { ok: false, message: "This line's hours differ from the time recorded for it. Set the hours back to the recorded time, then split." };
+    if (/bill more than the line/.test(said)) return { ok: false, message: "Those parts would bill more than the line does. Split on the firm's billing increment." };
+    if (/up to 500 lines/.test(said)) return { ok: false, message: "An invoice has up to 500 lines." };
     if (/shorter than the line/.test(said)) return { ok: false, message: "The first part must be shorter than the whole line." };
     if (/invoice_lines_adjustment/.test(said)) return { ok: false, message: "A write-down can't be more than the line's amount." };
     return { ok: false, message: "Something on this invoice isn't valid. Check the lines, the discount and the recipients." };

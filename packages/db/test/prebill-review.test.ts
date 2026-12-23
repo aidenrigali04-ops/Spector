@@ -169,7 +169,10 @@ describe("write-downs and no charge", () => {
 describe("moving, splitting and repricing", () => {
   it("moving a line takes the work to the other matter, off this draft, with the note on the timeline", async () => {
     // 45 minutes bill as 48 at the firm's six-minute increment.
+    await one(dana, "select id::text from public.billing_set_rate($1, $2, null, $3, 35000, '2026-01-01')", [firmId, sam, lease]);
     const { e, id } = await draftWithTime(45, "Lease research filed under the wrong matter");
+    const keep = await record(sam, { matter_id: dispute, minutes: 60, narrative: "Stays on the dispute", work_date: "2026-03-09" });
+    await saveLines(bea, id, [lineFor(e), lineFor(keep)]);
     const [l] = await lines(id);
     expect(await codeOf(act(bea, "invoice_line_move", id, [l!.id, lease, " "]))).toBe("23514");
     expect(await codeOf(act(bea, "invoice_line_move", id, [l!.id, dispute, "Same matter"]))).toBe("23514");
@@ -178,15 +181,19 @@ describe("moving, splitting and repricing", () => {
     expect(await codeOf(act(bea, "invoice_line_move", id, [l!.id, lease, "Belongs to the lease renewal"]))).toBe("23503");
     const { v } = await act(dana, "invoice_line_move", id, [l!.id, lease, "Belongs to the lease renewal"]);
     expect(v).toBe(before + 1);
-    expect(await lines(id)).toHaveLength(0);
+    // The line after it takes its place, so the next action on "line 1" finds it.
+    expect((await lines(id)).map((x) => [x.position, x.time_entry_id])).toEqual([[0, keep.id]]);
     expect((await entry(e.id)).matter_id).toBe(lease);
-    expect((await inv(id)).subtotal_cents).toBe(0);
+    expect((await inv(id)).subtotal_cents).toBe(40000);
     const moved = (await events(id)).find((x) => x.type === "line_moved");
     expect(moved?.details).toMatchObject({ note: "Belongs to the lease renewal", to_matter: lease, amount_cents: 32000 });
+    // The time took Sam's rate on the lease, and the audit log says what happened in words.
+    expect((await entry(e.id)).rate_cents).toBe(35000);
+    expect((await pg.query<{ row: string }>("select to_jsonb(a)::text as row from public.audit_events a where a.action = 'invoice.line_moved'")).rows[0]?.row).toMatch(/Moved work off /);
     // The work can be billed on the lease now.
     const onLease = await draftOn(dana, lease);
     const moved2 = await entry(e.id);
-    expect((await saveLines(dana, onLease.id, [lineFor(moved2)])).subtotal_cents).toBe(32000);
+    expect((await saveLines(dana, onLease.id, [lineFor(moved2)])).subtotal_cents).toBe(28000);
   });
 
   it("a typed line does not move, and a matter the member cannot see is not found", async () => {
@@ -204,7 +211,15 @@ describe("moving, splitting and repricing", () => {
     const [first] = await lines(id);
     expect(await codeOf(act(bea, "invoice_line_split", id, [first!.id, 90]))).toBe("23514");
     expect(await codeOf(act(bea, "invoice_line_split", id, [first!.id, 0]))).toBe("23514");
-    await act(bea, "invoice_line_split", id, [first!.id, 30]);
+    // Off the six-minute increment the two parts would round up to more than the line: refused.
+    expect(await codeOf(act(bea, "invoice_line_split", id, [first!.id, 1]))).toBe("23514");
+    // Hours edited on the line are not the entry's: the split would rewrite recorded time, so it is refused.
+    await saveLines(bea, id, [lineFor(e, { minutes: 60 }), lineFor(more)]);
+    expect(await codeOf(act(bea, "invoice_line_split", id, [(await lines(id))[0]!.id, 30]))).toBe("23514");
+    expect((await entry(e.id)).minutes).toBe(90);
+    await saveLines(bea, id, [lineFor(e), lineFor(more)]);
+    const [first2] = await lines(id);
+    await act(bea, "invoice_line_split", id, [first2!.id, 30]);
     const after = await lines(id);
     expect(after.map((l) => [l.position, l.minutes, l.amount_cents])).toEqual([
       [0, 30, 20000],
@@ -263,6 +278,19 @@ describe("approval", () => {
       [20000, 0, true, 0],
     ]);
     expect(await pg.query("select subtotal_cents::int as s, total_cents::int as t from public.invoices where id = $1", [id]).then((r) => r.rows[0])).toEqual({ s: 60000, t: 60000 });
+  });
+
+  it("a duplicate of a written-down invoice bills what the first did", async () => {
+    const { e, id } = await draftWithTime(60, "Settlement conference");
+    const call = await record(sam, { matter_id: dispute, minutes: 30, narrative: "Courtesy update", work_date: "2026-03-09" });
+    await saveLines(sam, id, [lineFor(e, { write_down_cents: 10000, adjust_note: "Agreed cap" }), lineFor(call, { no_charge: true })]);
+    await finalize(sam, id, 5);
+    const copy = await one<{ id: string }>(sam, "select id::text from public.invoice_duplicate($1)", [id]);
+    expect((await lines(copy.id)).map((l) => [l.list_cents, l.write_down_cents, l.no_charge, l.amount_cents, l.adjust_note])).toEqual([
+      [40000, 10000, false, 30000, "Agreed cap"],
+      [20000, 0, true, 0, null],
+    ]);
+    expect((await inv(copy.id)).subtotal_cents).toBe(30000);
   });
 
   it("a draft changed after approval needs approval again", async () => {

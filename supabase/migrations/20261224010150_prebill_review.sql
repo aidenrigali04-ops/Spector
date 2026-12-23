@@ -440,8 +440,13 @@ begin
     raise exception 'the work is already on this matter' using errcode = 'check_violation';
   end if;
   delete from public.invoice_lines x where x.id = l.id;
+  -- The lines after it close the gap (in two steps, past the unique position), so a line's place is its number.
+  update public.invoice_lines x set position = x.position + 100000 where x.invoice_id = inv.id and x.position > l.position;
+  update public.invoice_lines x set position = x.position - 100001 where x.invoice_id = inv.id and x.position >= 100000;
   if l.time_entry_id is not null then
+    -- The time takes the timekeeper's rate on its new matter, as changing an entry's matter does; with none, it keeps its own.
     update public.time_entries e set matter_id = target.id, client_id = target.client_id, version = e.version + 1,
+      rate_cents = coalesce(private.rate_for(e.workspace_id, e.timekeeper_id, target.id, e.work_date), e.rate_cents),
       updated_at = private.billing_now(e.workspace_id) where e.id = l.time_entry_id;
   else
     update public.expenses e set matter_id = target.id, client_id = target.client_id, version = e.version + 1,
@@ -479,6 +484,19 @@ begin
   end if;
   rest := l.minutes - p_minutes;
   select b.time_increment_minutes into step from public.billing_settings b where b.workspace_id = inv.workspace_id;
+  if (select count(*) from public.invoice_lines x where x.invoice_id = inv.id) >= 500 then
+    raise exception 'an invoice has up to 500 lines' using errcode = 'check_violation';
+  end if;
+  -- The recorded time is split with the line, so the two must agree first: hours edited on the line are not the entry's.
+  if l.time_entry_id is not null
+     and (select e.minutes from public.time_entries e where e.id = l.time_entry_id) is distinct from l.minutes then
+    raise exception 'the line''s hours differ from its recorded time' using errcode = 'check_violation';
+  end if;
+  -- Each part is rounded up to the billing increment by itself: a split never bills more than the line did.
+  if private.line_amount_cents('time', p_minutes, null, l.rate_cents, step) + private.line_amount_cents('time', rest, null, l.rate_cents, step)
+     > private.line_amount_cents('time', l.minutes, null, l.rate_cents, step) then
+    raise exception 'the parts would bill more than the line' using errcode = 'check_violation';
+  end if;
   if l.time_entry_id is not null then
     update public.time_entries e set minutes = p_minutes, version = e.version + 1, updated_at = private.billing_now(e.workspace_id)
     where e.id = l.time_entry_id;
@@ -541,3 +559,98 @@ end;
 $$;
 revoke all on function public.invoice_reprice(uuid, integer) from public, anon;
 grant execute on function public.invoice_reprice(uuid, integer) to authenticated, service_role;
+
+-- ───────────────────────────── a duplicate keeps its adjustments ─────────────────────────────
+-- As 20261224005450_time_entries.sql, and a written-down or no-charge line is copied as one, so a void invoice
+-- reissued from its duplicate bills what the first did. A write-down larger than the line now comes to is dropped.
+create or replace function public.invoice_duplicate(p_invoice uuid)
+returns public.invoices language plpgsql security definer set search_path = '' as $$
+declare
+  src public.invoices;
+  s public.billing_settings;
+  inv public.invoices;
+begin
+  select * into src from public.invoices i where i.id = p_invoice;
+  if src.id is null or not private.can_see_invoice_on(src.workspace_id, src.matter_id) then
+    raise exception 'invoice not found' using errcode = 'foreign_key_violation';
+  end if;
+  select * into s from public.billing_settings b where b.workspace_id = src.workspace_id;
+  perform 1 from public.time_entries t
+    where t.id in (select l.time_entry_id from public.invoice_lines l where l.invoice_id = src.id) order by t.id for update;
+  perform 1 from public.expenses x
+    where x.id in (select l.expense_id from public.invoice_lines l where l.invoice_id = src.id) order by x.id for update;
+  insert into public.invoices (workspace_id, client_id, matter_id, approval, terms, memo, footer, discount_kind, discount_value,
+                               duplicate_of, created_by, created_at, updated_at)
+  values (src.workspace_id, src.client_id, src.matter_id,
+          case when s.approval_required then 'waiting'::public.invoice_approval else 'not_required'::public.invoice_approval end,
+          src.terms, src.memo, src.footer, src.discount_kind, src.discount_value, src.id, (select auth.uid()),
+          private.billing_now(src.workspace_id), private.billing_now(src.workspace_id))
+  returning * into inv;
+  insert into public.invoice_recipients (invoice_id, workspace_id, position, kind, name, email)
+  select inv.id, inv.workspace_id, r.position, r.kind, r.name, r.email from public.invoice_recipients r where r.invoice_id = src.id;
+  insert into public.invoice_lines (invoice_id, workspace_id, position, kind, entry_date, timekeeper_id, timekeeper_name, description,
+                                    minutes, quantity, rate_cents, amount_cents, list_cents, write_down_cents, no_charge, adjust_note,
+                                    task_code, activity_code, time_entry_id, expense_id)
+  select inv.id, inv.workspace_id, l.position, l.kind, l.entry_date, l.timekeeper_id, l.timekeeper_name, l.description,
+         l.minutes, l.quantity, l.rate_cents,
+         case when not k.kept then f.full_cents when l.no_charge then 0 else f.full_cents - l.write_down_cents end,
+         case when k.kept then f.full_cents end,
+         case when k.kept and not l.no_charge then l.write_down_cents else 0 end,
+         k.kept and l.no_charge,
+         case when k.kept then l.adjust_note end,
+         l.task_code, l.activity_code,
+         case when l.time_entry_id is not null and not exists (select 1 from private.work_invoice(l.time_entry_id, null)) then l.time_entry_id end,
+         case when l.expense_id is not null and not exists (select 1 from private.work_invoice(null, l.expense_id)) then l.expense_id end
+  from public.invoice_lines l
+  cross join lateral (select private.line_amount_cents(l.kind, l.minutes, l.quantity, l.rate_cents, s.time_increment_minutes) as full_cents) f
+  cross join lateral (select l.list_cents is not null and (l.no_charge or l.write_down_cents <= f.full_cents) as kept) k
+  where l.invoice_id = src.id;
+  perform private.total_invoice(inv.id);
+  insert into public.invoice_events (invoice_id, workspace_id, type, actor_id, at, details)
+  values (inv.id, inv.workspace_id, 'created', (select auth.uid()), private.billing_now(inv.workspace_id),
+          jsonb_build_object('duplicate_of', src.id, 'duplicate_of_number', src.number));
+  select * into inv from public.invoices i where i.id = inv.id;
+  return inv;
+end;
+$$;
+revoke all on function public.invoice_duplicate(uuid) from public, anon;
+grant execute on function public.invoice_duplicate(uuid) to authenticated, service_role;
+
+-- ───────────────────────────── the audit log names the new events ─────────────────────────────
+create or replace function private.audit_invoice_event()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  inv public.invoices;
+  label text;
+begin
+  select * into inv from public.invoices i where i.id = new.invoice_id;
+  label := coalesce(inv.number, 'a draft invoice');
+  perform private.audit(
+    new.workspace_id,
+    'invoice.' || new.type,
+    case new.type
+      when 'created' then 'Started ' || label
+      when 'edited' then 'Edited ' || label
+      when 'finalized' then 'Finalized invoice ' || label
+      when 'voided' then 'Voided invoice ' || label
+      when 'marked_uncollectible' then 'Marked invoice ' || label || ' uncollectible'
+      when 'payment_recorded' then 'Recorded a payment on invoice ' || label
+      when 'payment_processing' then 'A bank transfer started on invoice ' || label
+      when 'payment_succeeded' then 'Received a payment on invoice ' || label
+      when 'payment_failed' then 'A payment failed on invoice ' || label
+      when 'viewed' then 'The client opened invoice ' || label
+      when 'pay_link_created' then 'Made a payment link for invoice ' || label
+      when 'approval_requested' then 'Asked for approval of ' || label
+      when 'approved' then 'Approved ' || label
+      when 'approval_returned' then 'Sent ' || label || ' back to be changed'
+      when 'line_moved' then 'Moved work off ' || label || ' to another matter'
+      when 'line_split' then 'Split a line on ' || label
+      when 'repriced' then 'Updated the rates on ' || label
+      else 'Stored the PDF of invoice ' || label
+    end,
+    'invoice', new.invoice_id::text, '{}'::jsonb, new.actor_id, inv.matter_id, inv.client_id
+  );
+  return new;
+end;
+$$;
+revoke all on function private.audit_invoice_event() from public;

@@ -932,7 +932,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The approver learns of a request from the invoices list ("waiting for your approval"), not from a notification or an email. Wire it to notifications when Slice 3b adds invoice email.
 - A split, a move or a reprice saves the draft and reloads the editor, so the scroll position is lost.
 - Repricing changes the lines, not the time entries behind them: an entry taken back off the draft keeps the rate it was recorded at.
-- A duplicated invoice bills every line in full: write-downs and no-charge marks are not copied.
+- A draft started while the firm did not require approval reads "not required". If the firm then turns approval on, billing staff can neither ask for approval on that draft nor finalize it: an approver finalizes it, or it is duplicated.
+- Finalizing adds the lines up at the firm's time increment that day. If the increment changed after a draft was approved, the total finalized can differ from the total approved, with no new approval asked.
+- A split is refused off the billing increment (the two parts would round up to more than the line) and when the line's hours were edited away from the recorded time. The editor says so after the attempt, not before.
 - Moving work needs the mover to be able to bill on the other matter. Someone outside that matter's team has to ask a person on it.
 - If the firm's time increment changes while a draft holds a write-down larger than the line's new amount, finalizing is refused until the write-down is lowered.
 
