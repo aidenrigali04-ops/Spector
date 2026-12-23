@@ -1,0 +1,71 @@
+/*
+ * The help center (S22). A picture of the product is 1280 by 800; --hx --hy --hw --hh say where on it to look, and --hz
+ * how close to come. They're registered as numbers so the browser can glide between two places by itself.
+ */
+@property --hx { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --hy { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --hw { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --hh { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --hz { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --hopen { syntax: "<number>"; inherits: true; initial-value: 1; }
+
+.help-view { container-type: size; position: relative; overflow: hidden; overflow: clip; background: #fff; }
+.help-cam {
+  --hu: calc(var(--hz) * 1px);
+  --hcx: calc((var(--hx) + var(--hw) / 2) * var(--hu));
+  --hcy: calc((var(--hy) + var(--hh) / 2) * var(--hu));
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(1280 * var(--hu));
+  height: calc(800 * var(--hu));
+  /* The place to look goes to the middle, but never so far that the picture's edge comes in. */
+  transform: translate(clamp(min(100cqw - 1280 * var(--hu), 0px), 50cqw - var(--hcx), 0px), clamp(min(100cqh - 800 * var(--hu), 0px), 50cqh - var(--hcy), 0px));
+  transition: --hx 0.75s, --hy 0.75s, --hw 0.75s, --hh 0.75s, --hz 0.75s;
+  transition-timing-function: cubic-bezier(0.4, 0.05, 0.15, 1);
+}
+.help-shot { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
+.help-over { animation: help-over 0.4s both; }
+@keyframes help-over { from { opacity: 0; } }
+
+/* The cloud, and the clearing in it: open where both the across and the down gradients are. */
+.help-cloud {
+  --hf: calc(var(--hopen) * 96px);
+  --hpx: calc((var(--hw) / 2 + 20) * var(--hopen) * var(--hu));
+  --hpy: calc((var(--hh) / 2 + 18) * var(--hopen) * var(--hu));
+  --hl: calc(var(--hcx) - var(--hpx));
+  --hr: calc(var(--hcx) + var(--hpx));
+  --ht: calc(var(--hcy) - var(--hpy));
+  --hb: calc(var(--hcy) + var(--hpy));
+  position: absolute;
+  inset: 0;
+  background: rgb(226 236 254 / 0.82);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--hl) - var(--hf)), rgb(0 0 0 / 0.86) calc(var(--hl) - var(--hf) * 0.75), rgb(0 0 0 / 0.5) calc(var(--hl) - var(--hf) * 0.45), rgb(0 0 0 / 0.14) calc(var(--hl) - var(--hf) * 0.18), transparent var(--hl) var(--hr), rgb(0 0 0 / 0.14) calc(var(--hr) + var(--hf) * 0.18), rgb(0 0 0 / 0.5) calc(var(--hr) + var(--hf) * 0.45), rgb(0 0 0 / 0.86) calc(var(--hr) + var(--hf) * 0.75), #000 calc(var(--hr) + var(--hf))), linear-gradient(180deg, #000 calc(var(--ht) - var(--hf)), rgb(0 0 0 / 0.86) calc(var(--ht) - var(--hf) * 0.75), rgb(0 0 0 / 0.5) calc(var(--ht) - var(--hf) * 0.45), rgb(0 0 0 / 0.14) calc(var(--ht) - var(--hf) * 0.18), transparent var(--ht) var(--hb), rgb(0 0 0 / 0.14) calc(var(--hb) + var(--hf) * 0.18), rgb(0 0 0 / 0.5) calc(var(--hb) + var(--hf) * 0.45), rgb(0 0 0 / 0.86) calc(var(--hb) + var(--hf) * 0.75), #000 calc(var(--hb) + var(--hf)));
+  mask-image: linear-gradient(90deg, #000 calc(var(--hl) - var(--hf)), rgb(0 0 0 / 0.86) calc(var(--hl) - var(--hf) * 0.75), rgb(0 0 0 / 0.5) calc(var(--hl) - var(--hf) * 0.45), rgb(0 0 0 / 0.14) calc(var(--hl) - var(--hf) * 0.18), transparent var(--hl) var(--hr), rgb(0 0 0 / 0.14) calc(var(--hr) + var(--hf) * 0.18), rgb(0 0 0 / 0.5) calc(var(--hr) + var(--hf) * 0.45), rgb(0 0 0 / 0.86) calc(var(--hr) + var(--hf) * 0.75), #000 calc(var(--hr) + var(--hf))), linear-gradient(180deg, #000 calc(var(--ht) - var(--hf)), rgb(0 0 0 / 0.86) calc(var(--ht) - var(--hf) * 0.75), rgb(0 0 0 / 0.5) calc(var(--ht) - var(--hf) * 0.45), rgb(0 0 0 / 0.14) calc(var(--ht) - var(--hf) * 0.18), transparent var(--ht) var(--hb), rgb(0 0 0 / 0.14) calc(var(--hb) + var(--hf) * 0.18), rgb(0 0 0 / 0.5) calc(var(--hb) + var(--hf) * 0.45), rgb(0 0 0 / 0.86) calc(var(--hb) + var(--hf) * 0.75), #000 calc(var(--hb) + var(--hf)));
+}
+
+/* Around the thing to press. On a page you can press, it's a real button and goes on to the next step. */
+.help-ring {
+  position: absolute;
+  left: calc(var(--hx) * var(--hu) - 7px);
+  top: calc(var(--hy) * var(--hu) - 7px);
+  width: calc(var(--hw) * var(--hu) + 14px);
+  height: calc(var(--hh) * var(--hu) + 14px);
+  border: 3px solid #2457f5;
+  border-radius: 12px;
+  box-shadow: 0 0 0 5px rgb(36 87 245 / 0.18);
+  opacity: var(--hopen);
+}
+button.help-ring { cursor: pointer; transition: box-shadow 0.15s; }
+button.help-ring:hover { box-shadow: 0 0 0 9px rgb(36 87 245 / 0.22); }
+button.help-ring:focus-visible { outline: 3px solid #0b1f66; outline-offset: 3px; }
+
+/* It opens once, when the page does. */
+.help-first .help-cam { animation: help-open 1s 0.35s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+@keyframes help-open { from { --hopen: 0; } }
+/* Nothing matches: the cloud closes over the screen. */
+.help-view[data-lost] .help-cam { --hopen: 0; transition: --hopen 0.5s; }
+@media (prefers-reduced-motion: reduce) {
+  .help-cam { transition: none; }
+  .help-over, .help-first .help-cam { animation: none; }
+}

@@ -66,7 +66,7 @@ export default defineConfig({
     },
     {
       name: "chromium",
-      testIgnore: /\/(docs|acceptance|local)-[^/]*$/,
+      testIgnore: /\/(docs|acceptance|local|help)-[^/]*$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["setup"],
     },
@@ -88,6 +88,14 @@ export default defineConfig({
     {
       name: "docs-perf",
       testMatch: /\/docs-performance\.spec\.ts$/,
+      use: { ...devices["Desktop Chrome"] },
+      dependencies: ["docs-setup"],
+    },
+    // The help center's steps (S22), done in the product as each article says: `pnpm e2e:help`, and `pnpm help:pictures`
+    // to take their pictures again. Alone, because they add clients and send agreements the other specs would trip on.
+    {
+      name: "help",
+      testMatch: /\/help-[^/]*\.spec\.ts$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["docs-setup"],
     },

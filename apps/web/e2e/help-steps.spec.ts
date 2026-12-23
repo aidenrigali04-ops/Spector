@@ -1,0 +1,144 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename, join } from "node:path";
+import { ARTICLES } from "../src/components/site/help/articles";
+import type { Act, Control, HelpArticle, Pictures, Shot } from "../src/components/site/help/types";
+import { AUTH_STATE } from "./docs-support";
+
+/*
+ * The help center's steps, carried out in the product (S22). `pnpm e2e:help` does what every article says, as Dana at
+ * the seeded firm, and fails when a control is gone, renamed, or not where the article says it is.
+ *
+ * `pnpm help:pictures` does the same and takes the articles' pictures again: one for each step, with the place to look
+ * at, into public/site/help and components/site/help/pictures.json. Add `-g "add a client"` for one article alone.
+ */
+
+const RECORD = process.env.SPECTOR_HELP_RECORD === "1";
+const WINDOW = { width: 1280, height: 800 };
+const FILES = join(__dirname, "help-files");
+const OUT = join(__dirname, "../public/site/help");
+const LIST = join(__dirname, "../src/components/site/help/pictures.json");
+
+test.describe.configure({ mode: "default", timeout: 180_000 });
+test.use({ storageState: AUTH_STATE.dana, viewport: WINDOW, deviceScaleFactor: 2, reducedMotion: "reduce" } as never);
+
+const pictures = (): Record<string, Pictures> => JSON.parse(readFileSync(LIST, "utf8")) as Record<string, Pictures>;
+/** Pictures already saved in this run, by what's in them: the same screen is kept once. */
+const saved = new Map<string, string>();
+
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function find(page: Page, c: Control): Locator {
+  const within = c.inside ? find(page, c.inside) : page;
+  const name = c.begins ? new RegExp(`^${escaped(c.name)}`, "i") : c.name;
+  return within.getByRole(c.role, { name, exact: !c.begins }).filter({ visible: true }).nth(c.nth ?? 0);
+}
+
+/** Waits until it's there, whole and still: drawers slide in, and next dev builds a page the first time it's opened. */
+async function settled(at: Locator): Promise<[number, number, number, number]> {
+  await expect(at).toBeVisible({ timeout: 60_000 });
+  await at.scrollIntoViewIfNeeded();
+  let last = "";
+  let box: [number, number, number, number] = [0, 0, 0, 0];
+  await expect
+    .poll(
+      async () => {
+        const b = await at.boundingBox();
+        box = b ? [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)] : [0, 0, 0, 0];
+        const same = box.join() === last;
+        last = box.join();
+        return same && box[2] > 0;
+      },
+      { intervals: [120], timeout: 20_000 },
+    )
+    .toBe(true);
+  return box;
+}
+
+/** Types or chooses. Pressing is apart, because a picture comes between finding a button and pressing it. */
+async function put(page: Page, act: Act): Promise<boolean> {
+  const at = find(page, act.at);
+  if (act.type !== undefined) {
+    await settled(at);
+    await at.click();
+    await at.fill(act.type);
+  } else if (act.choose !== undefined) await at.selectOption({ label: act.choose });
+  else if (act.attach !== undefined) {
+    const chooser = page.waitForEvent("filechooser");
+    await at.click();
+    await (await chooser).setFiles(join(FILES, act.attach));
+  } else return false;
+  return true;
+}
+
+async function press(page: Page, act: Act): Promise<void> {
+  const at = find(page, act.at);
+  if (act.key) await at.press(act.key);
+  else await at.click();
+}
+
+/** The words a step puts in bold are what the reader looks for: each is on the screen, as text or as a control's name. */
+async function wordsAreThere(page: Page, say: string): Promise<void> {
+  for (const [, words] of say.matchAll(/\*\*(.+?)\*\*/g)) {
+    const text = page.getByText(words!, { exact: false }).filter({ visible: true });
+    const named = page.locator(`[aria-label*=${JSON.stringify(words)} i]`).filter({ visible: true });
+    const placeholder = page.getByPlaceholder(words!).filter({ visible: true });
+    await expect(text.or(named).or(placeholder).first(), `“${words}” is on the screen`).toBeVisible();
+  }
+}
+
+/** Only this computer has these: a visitor's Spector never shows them, so neither does a picture. */
+const LOCAL_ONLY = `[data-local-only], nextjs-portal { display: none !important; }`;
+
+async function shoot(page: Page, article: HelpArticle, n: number, box: Shot["box"]): Promise<Shot> {
+  await page.addStyleTag({ content: LOCAL_ONLY });
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => document.fonts.ready);
+  const png = await page.screenshot({ animations: "disabled", caret: "hide", scale: "device" });
+  const key = createHash("sha256").update(png).digest("hex");
+  let src = saved.get(key);
+  if (!src) {
+    // sharp comes with Next, which uses it for its own images.
+    const sharp = createRequire(require.resolve("next/package.json"))("sharp") as (b: Buffer) => {
+      avif(o: object): { toBuffer(): Promise<Buffer> };
+    };
+    const name = `${article.slug}-${n}.avif`;
+    mkdirSync(OUT, { recursive: true });
+    writeFileSync(join(OUT, name), await sharp(png).avif({ quality: 48, effort: 6 }).toBuffer());
+    src = `/site/help/${name}`;
+    saved.set(key, src);
+  }
+  return { src, box };
+}
+
+for (const article of ARTICLES) {
+  test(`How do I ${article.ask}?`, async ({ page }) => {
+    const shots: Shot[] = [];
+    await page.goto(article.from);
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible({ timeout: 60_000 });
+    for (const [i, step] of [...article.steps, article.done].entries()) {
+      const last = i === article.steps.length;
+      for (const act of step.first ?? []) if (!(await put(page, act))) await settled(find(page, act.at)).then(() => press(page, act));
+      const filled = last ? false : await put(page, step);
+      const at = find(page, step.at);
+      const box = await settled(at);
+      await wordsAreThere(page, step.say);
+      if (RECORD) shots.push(await shoot(page, article, i + 1, box));
+      if (!last && !filled && !("look" in step && step.look)) await press(page, step);
+      else if (!last && filled && "key" in step && step.key) await at.press(step.key);
+    }
+    if (RECORD) {
+      const taken = new Date().toISOString().slice(0, 10);
+      writeFileSync(LIST, `${JSON.stringify({ ...pictures(), [article.slug]: { taken, shots } }, null, 1)}\n`);
+    } else expect(pictures()[article.slug]?.shots ?? [], "Take this article's pictures with pnpm help:pictures").toHaveLength(article.steps.length + 1);
+  });
+}
+
+test.afterAll(() => {
+  // A full recording leaves behind only what the articles use.
+  if (!RECORD || test.info().config.grep.toString() !== "/.*/" || !existsSync(OUT)) return;
+  const used = new Set(Object.values(pictures()).flatMap((p) => p.shots.map((s) => basename(s.src))));
+  for (const f of readdirSync(OUT)) if (f.endsWith(".avif") && !used.has(f)) rmSync(join(OUT, f));
+});

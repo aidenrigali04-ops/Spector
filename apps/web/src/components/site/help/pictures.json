@@ -1,0 +1,60 @@
+{
+ "add-a-client": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/add-a-client-1.avif",
+    "box": [1155, 64, 101, 32]
+   },
+   {
+    "src": "/site/help/add-a-client-2.avif",
+    "box": [852, 209, 400, 32]
+   },
+   {
+    "src": "/site/help/add-a-client-3.avif",
+    "box": [1151, 748, 101, 32]
+   },
+   {
+    "src": "/site/help/add-a-client-4.avif",
+    "box": [790, 68, 470, 23]
+   }
+  ]
+ },
+ "get-an-agreement-signed": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/get-an-agreement-signed-1.avif",
+    "box": [409, 173, 124, 188]
+   },
+   {
+    "src": "/site/help/get-an-agreement-signed-2.avif",
+    "box": [404, 436, 472, 48]
+   },
+   {
+    "src": "/site/help/get-an-agreement-signed-3.avif",
+    "box": [746, 579, 134, 32]
+   },
+   {
+    "src": "/site/help/get-an-agreement-signed-4.avif",
+    "box": [937, 742, 327, 32]
+   },
+   {
+    "src": "/site/help/get-an-agreement-signed-5.avif",
+    "box": [1133, 62, 77, 32]
+   },
+   {
+    "src": "/site/help/get-an-agreement-signed-6.avif",
+    "box": [855, 204, 32, 18]
+   },
+   {
+    "src": "/site/help/get-an-agreement-signed-7.avif",
+    "box": [845, 686, 55, 32]
+   },
+   {
+    "src": "/site/help/get-an-agreement-signed-8.avif",
+    "box": [634, 403, 98, 28]
+   }
+  ]
+ }
+}
