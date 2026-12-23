@@ -351,3 +351,15 @@ export {
   type ProposalEdited,
   type RunCreated,
 } from "./repo/workflows";
+export {
+  askWorkflowJob,
+  checkpointWorkflowJob,
+  claimWorkflowJob,
+  emitWorkflowEvent,
+  failWorkflowJob,
+  finishWorkflowJob,
+  listRecoveryJobs,
+  retryWorkflowJob,
+  setWorkflowConsumer,
+  stopWorkflowClaims,
+} from "./repo/workflow-jobs";

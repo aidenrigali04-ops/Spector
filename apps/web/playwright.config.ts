@@ -127,6 +127,7 @@ export default defineConfig({
       SPECTOR_E2E_DATA: "1",
       // The workflow review panel and its routes (F track, slice 2) are off unless asked for.
       SPECTOR_WORKFLOW_REVIEW: "true",
+      SPECTOR_WORKFLOW_EVENTS: "true",
     },
   },
 });
