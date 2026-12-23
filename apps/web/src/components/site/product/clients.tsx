@@ -9,7 +9,7 @@ import { H2, LEDE, SampleNote, SECTION_Y, Shell, Soft } from "../heading";
 import { FaqSection } from "../sections";
 import { ConflictCheck, Gate } from "./clients-parts";
 import type { PageQuestion } from "./pages";
-import { ScenePicture } from "./scene";
+import { HeroScene } from "./scene";
 import { H1, HERO_LEDE, HeroActions, MoreOfSpector, ProductPage, Turn } from "./shell";
 
 const QUESTIONS: PageQuestion[] = [
@@ -35,41 +35,16 @@ const QUESTIONS: PageQuestion[] = [
   },
 ];
 
-/* Tied to the picture: the frame holds the photograph and the notes at the same proportions, so a note stays on what it
- * names at any width (product.css .door). */
-function Note({ className, icon, children }: { className: string; icon: ReactNode; children: ReactNode }) {
-  return (
-    <span className={clsx("absolute flex items-center gap-2 rounded-md bg-white py-2 pr-3.5 pl-2.5 text-[14px] font-medium whitespace-nowrap text-[#0f2036] shadow-[0_0_0_1px_rgb(16_34_54/0.05),0_14px_30px_-12px_rgb(4_24_100/0.6)]", className)}>
-      {icon}
-      {children}
-    </span>
-  );
-}
-
 function Hero() {
-  const ok = <CircleCheck className="size-4.5 text-ok-mark" aria-hidden="true" />;
   return (
     <section aria-labelledby="page-title" className="relative isolate overflow-hidden bg-white">
-      <div className="scene scene-clients" aria-hidden="true">
-        <div className="door">
-          <ScenePicture name="clients" priority sizes="(max-width: 1023px) 1160px, 100vw" />
-          <Note className="door-left" icon={ok}>
-            Conflicts cleared
-          </Note>
-          <Note className="door-right" icon={ok}>
-            Engagement signed
-          </Note>
-          <Note className="door-person" icon={<Face initials="JE" tint="blue" className="size-6! text-[9.5px]!" />}>
-            Jordan Ellis, new client
-          </Note>
-        </div>
-      </div>
-      <Shell className="door-room pt-32 md:pt-44">
+      <HeroScene name="clients" />
+      <Shell className="door-room pt-32 pb-16 lg:pt-24 lg:pb-10">
         <div className="text-white [text-shadow:0_1px_18px_rgb(6_40_150/0.4)]">
           <h1 id="page-title" className={clsx(H1, "max-w-[11ch]")}>
             Client intake that checks conflicts <Turn>first</Turn>
           </h1>
-          <p className={clsx(HERO_LEDE, "mt-6 max-w-[30rem] lg:max-w-[23rem] xl:max-w-[30rem]")}>Know who&rsquo;s at the door, and who they&rsquo;re up against, before you let the matter in. Then keep everything about them in one place.</p>
+          <p className={clsx(HERO_LEDE, "mt-6 max-w-[30rem]")}>Know who&rsquo;s at the door, and who they&rsquo;re up against, before you let the matter in.</p>
           <HeroActions className="mt-8" start="Add your first client" sample="Open sample clients" sampleHref="/try/clients" />
         </div>
       </Shell>
@@ -82,7 +57,7 @@ const HISTORY: { when: string; icon: ReactNode; what: string; more: string }[] =
   { when: "Dec 1", icon: <Phone />, what: "Call with Dana, 24 minutes", more: "Rent up 40 percent, no notice before entry." },
   { when: "Dec 2", icon: <FileSignature />, what: "Engagement letter signed", more: "The matter opened the same afternoon." },
   { when: "Dec 9", icon: <Receipt />, what: "Invoice sent, $1,840", more: "4.6 hours, with each entry on it." },
-  { when: "Dec 18", icon: <FileText />, what: "Reply brief, draft 3", more: "Priya and Dana are both in it." },
+  { when: "Dec 18", icon: <FileText />, what: "Reply brief, draft 3", more: "Priya is writing. Dana has commented." },
   { when: "Jan 12", icon: <CalendarDays />, what: "Hearing, 9:30 AM", more: "On both lawyers’ calendars." },
 ];
 

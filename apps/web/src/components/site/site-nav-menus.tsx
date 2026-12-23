@@ -48,16 +48,16 @@ export const MENUS: Menu[] = [
           { href: PRODUCT_PAGES.verify.path, title: "Verify", body: "Every citation checked against the opinion", logo: logo("verify") },
           { href: PRODUCT_PAGES.docs.path, title: "Docs", body: "Draft and review with Spector beside you", logo: logo("docs") },
           { href: PRODUCT_PAGES.agreements.path, title: "Agreements", body: "Engagement letters signed on any phone", logo: logo("agreements") },
-          { href: "/#product", title: "Client portal", body: "Messages and signatures in your firm's name", logo: <ProductLogo product="portal" size={22} /> },
+          { href: PRODUCT_PAGES.portal.path, title: "Client portal", body: "Intake, booking and signing in your name", logo: <ProductLogo product="portal" size={22} /> },
         ],
       },
       {
         label: "Running the practice",
         items: [
           { href: PRODUCT_PAGES.clients.path, title: "Clients", body: "Intake and a conflict check on every request", logo: logo("clients") },
-          { href: "/#product", title: "Matters", body: "Each matter's work in one place", logo: logo("matters") },
-          { href: "/#product", title: "Calendar", body: "Deadlines, hearings and calls by matter", logo: logo("calendar") },
-          { href: "/#product", title: "Invoices", body: "Time on a matter becomes an invoice", logo: logo("invoices") },
+          { href: PRODUCT_PAGES.matters.path, title: "Matters", body: "Each matter's work in one place", logo: logo("matters") },
+          { href: PRODUCT_PAGES.calendar.path, title: "Calendar", body: "Deadlines counted, then confirmed", logo: logo("calendar") },
+          { href: PRODUCT_PAGES.invoices.path, title: "Invoices", body: "Time on a matter becomes an invoice", logo: logo("invoices") },
         ],
       },
     ],
@@ -70,9 +70,9 @@ export const MENUS: Menu[] = [
       {
         label: "Who it's for",
         items: [
-          { href: "/#product", title: "Solo lawyers", body: "Your whole practice in one workspace" },
-          { href: "/#security", title: "Small firms", body: "Shared matters with walls and approvals" },
-          { href: "/#plans", title: "Growing firms", body: "Bring everyone in when you're ready" },
+          { href: PRODUCT_PAGES.solo.path, title: "Solo lawyers", body: "Your whole practice in one workspace" },
+          { href: PRODUCT_PAGES["small-firms"].path, title: "Small firms", body: "Shared matters, each in their own role" },
+          { href: PRODUCT_PAGES["large-firms"].path, title: "Larger firms", body: "Walls and conflicts across every matter" },
         ],
       },
       {
@@ -104,7 +104,7 @@ export const MENUS: Menu[] = [
         label: "Learn",
         items: [
           { href: "/#demo", title: "Product tour", body: "Watch the workspace play through a matter" },
-          { href: "/#security", title: "Security", body: "How Spector keeps client work confidential" },
+          { href: PRODUCT_PAGES.security.path, title: "Security", body: "How Spector keeps client work confidential" },
           { href: "/#faq", title: "Questions lawyers ask", body: "Answers about Spector and profiles" },
         ],
       },

@@ -6,11 +6,14 @@ import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
  * footer, the sitemap and "More of Spector" all read this list, so a new page is added here once.
  */
 
-export type ProductSlug = "verify" | "docs" | "agreements" | "clients";
+export type ProductSlug = "verify" | "docs" | "agreements" | "clients" | "calendar" | "invoices" | "matters" | "portal" | "security" | "solo" | "small-firms" | "large-firms";
 
 export interface ProductPageInfo {
   name: string;
-  path: `/product/${ProductSlug}`;
+  /** Products are under /product, and pages for a kind of firm under /for. */
+  path: `/product/${string}` | `/for/${string}`;
+  /** The three pages a reader of this one would want next. */
+  next: [ProductSlug, ProductSlug, ProductSlug];
   title: string;
   description: string;
   /** What it does, in the words of a link to it. */
@@ -21,6 +24,7 @@ export const PRODUCT_PAGES: Record<ProductSlug, ProductPageInfo> = {
   verify: {
     name: "Verify",
     path: "/product/verify",
+    next: ["docs", "matters", "security"],
     title: "Legal citation checker: check a brief before you file | Spector",
     description:
       "Spector runs six checks on every case you cite: that it exists, its name and court, the pin cite, the quotation word by word, whether it supports your point, and later treatment.",
@@ -29,6 +33,7 @@ export const PRODUCT_PAGES: Record<ProductSlug, ProductPageInfo> = {
   docs: {
     name: "Docs",
     path: "/product/docs",
+    next: ["verify", "agreements", "matters"],
     title: "Legal document editor with redlines and automatic numbering | Spector",
     description:
       "Write briefs and contracts in an editor built for law firms: legal numbering that renumbers itself, footnotes, a table of contents, suggested edits, version history, and Word files in and out.",
@@ -37,6 +42,7 @@ export const PRODUCT_PAGES: Record<ProductSlug, ProductPageInfo> = {
   agreements: {
     name: "Agreements",
     path: "/product/agreements",
+    next: ["clients", "portal", "invoices"],
     title: "E-signatures for law firms: engagement letters and fee agreements | Spector",
     description:
       "Send an engagement letter your client can read and sign on a phone. Every signed copy comes with a certificate: who signed, when, from where, and a fingerprint of exactly what they signed.",
@@ -45,14 +51,91 @@ export const PRODUCT_PAGES: Record<ProductSlug, ProductPageInfo> = {
   clients: {
     name: "Clients",
     path: "/product/clients",
+    next: ["matters", "agreements", "calendar"],
     title: "Client intake and conflict checks for law firms | Spector",
     description:
       "Search every client, former client and opposing party before you take someone on. In Spector a matter can't open until its conflicts are cleared and its engagement letter is signed.",
     line: "Intake with the conflict check done first",
   },
+  calendar: {
+    name: "Calendar",
+    path: "/product/calendar",
+    next: ["matters", "invoices", "small-firms"],
+    title: "Legal calendar and deadline tracking for law firms | Spector",
+    description:
+      "Count court deadlines from the day that triggers them, move them together when it changes, and have a second attorney confirm each one. Reminders go to two lawyers, and walled matters show only as busy.",
+    line: "Deadlines counted, then confirmed by a second lawyer",
+  },
+  invoices: {
+    name: "Invoices",
+    path: "/product/invoices",
+    next: ["matters", "calendar", "agreements"],
+    title: "Legal time tracking and billing software | Spector",
+    description:
+      "Track time in tenths of an hour, set rates by matter, client or lawyer, and turn unbilled work into an invoice the lead attorney approves. No work is billed twice, and a final invoice can’t be changed.",
+    line: "Time on a matter becomes an invoice",
+  },
+  matters: {
+    name: "Matters",
+    path: "/product/matters",
+    next: ["calendar", "docs", "clients"],
+    title: "Matter management software for law firms | Spector",
+    description:
+      "Everything about a case in one place: its people, documents, deadlines, discovery, offers and theory, with Spector ready to answer from any of it and show you the page it came from.",
+    line: "Each matter’s work in one place",
+  },
+  portal: {
+    name: "Client portal",
+    path: "/product/client-portal",
+    next: ["agreements", "clients", "calendar"],
+    title: "Client intake, booking and signing in your firm’s name | Spector",
+    description:
+      "Clients ask for help, book a consultation, and read and sign their engagement letter on a phone, on pages that carry your firm’s name and color. No account, no password, nothing to install.",
+    line: "Intake, booking and signing in your firm’s name",
+  },
+  security: {
+    name: "Security",
+    path: "/product/security",
+    next: ["matters", "verify", "large-firms"],
+    title: "Law firm security: ethical walls, approvals and an audit log | Spector",
+    description:
+      "Ethical walls enforced in the database, approval before anything leaves the firm, two-step sign-in, and a record of who did what. What Spector does to protect client confidences, and what it doesn’t do yet.",
+    line: "Walls, approvals and a record of who did what",
+  },
+  solo: {
+    name: "Solo lawyers",
+    path: "/for/solo-lawyers",
+    next: ["verify", "clients", "invoices"],
+    title: "Practice management software for solo lawyers | Spector",
+    description:
+      "Run your whole practice from one workspace: intake and conflicts, engagement letters, documents, deadlines, time and invoices, with every citation checked before you file. Free to start.",
+    line: "Your whole practice in one workspace",
+  },
+  "small-firms": {
+    name: "Small firms",
+    path: "/for/small-firms",
+    next: ["matters", "calendar", "invoices"],
+    title: "Law firm software for small firms | Spector",
+    description:
+      "One place for a small firm’s clients, matters, documents, calendar and billing. Everyone sees what their role needs, a colleague can cover a matter until a set date, and nothing goes out unapproved.",
+    line: "Shared matters, with everyone in their own role",
+  },
+  "large-firms": {
+    name: "Larger firms",
+    path: "/for/large-firms",
+    next: ["security", "clients", "matters"],
+    title: "Ethical walls, conflicts and AI for larger law firms | Spector",
+    description:
+      "Conflict checks across every client and party, ethical walls that hold in search, chat and reports, approvals, and an audit log of people and AI. Bring your client list in and try it on one practice group.",
+    line: "Walls and conflicts that hold across hundreds of matters",
+  },
 };
 
 export const PRODUCT_SLUGS = Object.keys(PRODUCT_PAGES) as ProductSlug[];
+
+/** The parts of Spector, and the pages for a kind of firm. */
+export const PRODUCTS = PRODUCT_SLUGS.filter((s) => PRODUCT_PAGES[s].path.startsWith("/product/"));
+export const AUDIENCES = PRODUCT_SLUGS.filter((s) => PRODUCT_PAGES[s].path.startsWith("/for/"));
 
 export interface PageQuestion {
   q: string;
@@ -61,7 +144,7 @@ export interface PageQuestion {
 
 export function productMetadata(slug: ProductSlug): Metadata {
   const { title, description, path, name } = PRODUCT_PAGES[slug];
-  const image = { url: `/site/og/${slug}.jpg`, width: 1200, height: 630, alt: `Spector ${name}` };
+  const image = { url: `/site/og/${slug}.jpg`, width: 1200, height: 630, alt: `Spector: ${name}` };
   return {
     metadataBase: siteUrl(),
     title: { absolute: title },
@@ -85,7 +168,7 @@ export function productJsonLd(slug: ProductSlug, questions: PageQuestion[]): str
       {
         "@type": "SoftwareApplication",
         "@id": `${url}#app`,
-        name: `Spector ${name}`,
+        name: path.startsWith("/for/") ? "Spector" : `Spector ${name}`,
         url,
         description,
         applicationCategory: "BusinessApplication",

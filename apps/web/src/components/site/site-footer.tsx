@@ -1,15 +1,14 @@
 import Link from "next/link";
 import { Shell } from "./heading";
 import { SITE_LINKS } from "./links";
-import { PRODUCT_PAGES, PRODUCT_SLUGS } from "./product/pages";
+import { AUDIENCES, PRODUCT_PAGES, PRODUCTS } from "./product/pages";
 
 const COLUMNS = [
   {
     title: "Product",
     links: [
       { href: "/#product", label: "Workspace" },
-      ...PRODUCT_SLUGS.map((s) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name })),
-      { href: "/#security", label: "Security" },
+      ...PRODUCTS.map((s) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name })),
       { href: "/#plans", label: "Plans" },
     ],
   },
@@ -24,8 +23,9 @@ const COLUMNS = [
     ],
   },
   {
-    title: "Learn",
+    title: "Explore",
     links: [
+      ...AUDIENCES.map((s) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name })),
       { href: "/#demo", label: "Product tour" },
       { href: "/#areas", label: "By practice" },
       { href: "/#faq", label: "Questions" },

@@ -5,16 +5,24 @@
 import { mkdirSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
+/** Each page's key in components/site/product/pages.ts, and its address. */
+const PAGES = {
+  ...Object.fromEntries(["verify", "docs", "agreements", "clients", "calendar", "invoices", "matters", "security"].map((s) => [s, `/product/${s}`])),
+  portal: "/product/client-portal",
+  solo: "/for/solo-lawyers",
+  "small-firms": "/for/small-firms",
+  "large-firms": "/for/large-firms",
+};
 const base = process.argv[2] ?? "http://127.0.0.1:3000";
 const out = new URL("../public/site/og/", import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 await Promise.all(
-  ["verify", "docs", "agreements", "clients"].map(async (slug) => {
+  Object.entries(PAGES).map(async ([slug, path]) => {
     const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, reducedMotion: "reduce" });
-    await page.goto(`${base}/product/${slug}`, { waitUntil: "networkidle" });
+    await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
     // The name stays; the menus and buttons mean nothing in a picture.
-    await page.addStyleTag({ content: `header nav, header a[href="/sign-in"], header a[href="/sign-up"], main section:first-of-type a, nextjs-portal { visibility: hidden !important; }` });
+    await page.addStyleTag({ content: `header nav, header a[href="/sign-in"], header a[href="/sign-up"], main section:first-of-type a, main section:first-of-type button, nextjs-portal { visibility: hidden !important; }` });
     await page.screenshot({ path: `${out}${slug}.jpg`, type: "jpeg", quality: 84 });
   }),
 );

@@ -9,7 +9,7 @@ import { talkToUs, type TalkResult } from "./actions";
 import { siteButton } from "./buttons";
 
 /** The Practice and Firm plans' button: a short form, saved for Spector's staff to answer. */
-export function TalkToUs({ plan, featured }: { plan: string; featured: boolean }) {
+export function TalkToUs({ plan, featured, primary = false, className }: { plan: string; featured: boolean; /** Blue, where it's the one thing to do. */ primary?: boolean; className?: string }) {
   const [open, setOpen] = useState(false);
   const [state, send, pending] = useActionState<TalkResult | null, FormData>(talkToUs, null);
   const done = state?.ok === true;
@@ -22,7 +22,7 @@ export function TalkToUs({ plan, featured }: { plan: string; featured: boolean }
       title={done ? "Thanks, we'll be in touch" : `Talk to us about the ${plan} plan`}
       description={done ? undefined : "Tell us a little about your firm. We reply by email, usually within a working day."}
       trigger={
-        <button type="button" className={siteButton(featured ? "onBlue" : "secondary", "w-full")}>
+        <button type="button" className={siteButton(primary ? "primary" : featured ? "onBlue" : "secondary", clsx("w-full", className))}>
           Talk to us
         </button>
       }
