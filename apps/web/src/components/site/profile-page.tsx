@@ -73,7 +73,7 @@ export function ProfileHeader({ person = LAWYER_PROFILE, size = "lg" }: { person
     <div className="flex items-start gap-4 sm:gap-5">
       <ProfilePhoto src={person.photo} className={size === "lg" ? "size-16 sm:size-[76px]" : "size-14"} />
       <div className="min-w-0">
-        <p className={clsx("font-semibold tracking-[-0.025em] text-ink", size === "lg" ? "text-[24px] sm:text-[28px]" : "text-[22px]")}>{person.name}</p>
+        <p className={clsx("leading-[1.2] font-semibold tracking-[-0.025em] text-ink", size === "lg" ? "text-[24px] sm:text-[28px]" : "text-[22px]")}>{person.name}</p>
         <p className="mt-0.5 text-[15px] text-ink-2">{person.line}</p>
         <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
           <span className="flex items-center gap-1 text-muted">

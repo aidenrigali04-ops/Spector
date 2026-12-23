@@ -121,7 +121,7 @@ test("a law student signs up from the claim page and publishes", async ({ page }
   await expect(create).toBeVisible({ timeout: 60_000 });
   await expectHydrated(create);
   await page.getByLabel("Your name").fill("Ines Duarte");
-  await page.getByLabel("Work email").fill(`ines.${Date.now()}@example.com`);
+  await page.getByLabel("Email").fill(`ines.${Date.now()}@example.com`);
   await create.click();
   await page.waitForURL(/\/onboarding\?intent=intern$/, { timeout: 120_000 });
   const next = page.getByRole("button", { name: "Continue" });

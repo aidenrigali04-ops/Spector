@@ -1,4 +1,3 @@
-import { Card } from "@/components/ui";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -7,6 +6,7 @@ import { memberPath, onboardingPath, signUpIntent, signUpOpen, type SignUpIntent
 import { supabaseAuthOn } from "@/lib/supabase-auth";
 import { LocalSignUpForm } from "./local-sign-up-form";
 import { SignUpForm } from "./sign-up-form";
+import { AuthCard } from "../sign-in/screens";
 import { signUpHeading } from "./sign-up-copy";
 
 /**
@@ -33,12 +33,8 @@ export async function SignUpGate({ searchParams }: { searchParams?: Promise<Reco
 export function SignUpScreen({ intent, local }: { intent: SignUpIntent; local: boolean }) {
   const { title, lead } = signUpHeading(intent);
   return (
-    <Card className="w-full gap-6 p-6 shadow-xs">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-lg font-medium">{title}</h1>
-        <p className="text-sm text-muted">{lead}</p>
-      </div>
+    <AuthCard title={title} lead={lead}>
       {local ? <LocalSignUpForm intent={intent} /> : <SignUpForm intent={intent} />}
-    </Card>
+    </AuthCard>
   );
 }

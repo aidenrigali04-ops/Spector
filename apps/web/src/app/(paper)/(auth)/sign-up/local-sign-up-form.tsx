@@ -20,7 +20,7 @@ export function LocalSignUpForm({ intent }: { intent: SignUpIntent }) {
         <Input id="sign-up-name" name="name" autoComplete="name" required maxLength={120} autoFocus defaultValue={state.name ?? ""} key={`n:${state.name ?? ""}`} aria-describedby={described} />
       </div>
       <div className="flex flex-col gap-2">
-        <FieldLabel htmlFor="sign-up-email">Work email</FieldLabel>
+        <FieldLabel htmlFor="sign-up-email">{intent === "intern" ? "Email" : "Work email"}</FieldLabel>
         <Input
           id="sign-up-email"
           name="email"

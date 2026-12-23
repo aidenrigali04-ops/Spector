@@ -4,9 +4,10 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
+import { AuthSplit } from "@/components/auth/auth-split";
+import { DayVisual } from "@/components/auth/auth-visual";
 import { InertButton, InertInput, PreviewBanner } from "@/components/modules/shared";
 import { ACCESS_COPY } from "@/components/shell/account-copy";
-import { Card } from "@/components/ui";
 import { localDbFromEnv } from "@/lib/local-db";
 import { localSignInAllowed, signedIn } from "@/lib/member";
 import { memberPath, onboardingPath, signUpIntent, signUpOpen, type SignUpIntent } from "@/lib/sign-up";
@@ -18,7 +19,7 @@ import { LINK_RETIRED_COPY } from "./sign-in-copy";
 import { SignInList } from "./sign-in-list";
 
 /*
- * Sign in and Create account: a card on the desk under the wordmark ((auth) layout, no rail). The email and password forms
+ * Sign in and Create account: the form beside a picture (AuthSplit, no rail). The email and password forms
  * show the planned layout only (real accounts arrive with the later database phase): inert, read-only, no
  * <form>, no field names, so nothing typed is kept or sent. The working path is "Sign in as" under Local
  * testing. Not found wherever local sign-in isn't allowed (production, another host). Create account is sign-up/screens.tsx.
@@ -52,17 +53,21 @@ export async function SignInGate({
   return <SignInScreen members={members} others={others} intent={intent} />;
 }
 
-/** Both screens sit in the (auth) layout's column (the desk, the wordmark, one main region). */
-export function AuthPage({ children }: { children: ReactNode }) {
-  return <>{children}</>;
+/** The split screen around every form here: the wordmark and one main region, beside a picture. */
+export function AuthPage({ children, visual = <DayVisual /> }: { children: ReactNode; visual?: ReactNode }) {
+  return <AuthSplit visual={visual}>{children}</AuthSplit>;
 }
 
-function AuthCard({ title, children }: { title: string; children: ReactNode }) {
+/** One form: its heading, then its fields. */
+export function AuthCard({ title, lead, children }: { title: string; lead?: string; children: ReactNode }) {
   return (
-    <Card className="w-full gap-6 p-6 shadow-xs">
-      <h1 className="text-lg font-medium">{title}</h1>
+    <div className="flex w-full flex-col gap-7">
+      <div className="flex flex-col gap-2">
+        <h1 className="text-[32px] leading-[1.1] font-semibold tracking-[-0.03em] text-balance text-ink">{title}</h1>
+        {lead ? <p className="text-base text-ink-2">{lead}</p> : null}
+      </div>
       {children}
-    </Card>
+    </div>
   );
 }
 

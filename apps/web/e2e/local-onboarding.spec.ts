@@ -170,3 +170,26 @@ test("a lawyer already on Spector is offered a page once, and claiming from sign
   await expect(card).toHaveCount(0);
   await context.close();
 });
+
+test("signing in and up show the form beside a picture, and the form alone on a phone", async ({ browser }) => {
+  const context = await browser.newContext({ reducedMotion: "reduce" });
+  const page = await context.newPage();
+  for (const [path, picture] of [
+    ["/sign-up", "One would have been found by opposing counsel"],
+    ["/sign-up?intent=claim", "Example: a lawyer's page"],
+    ["/sign-up?intent=intern", "Example: an intern profile"],
+    ["/sign-in", "Pick up where you left off"],
+  ] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(path);
+    const visual = page.locator("[data-auth-visual]").filter({ hasText: picture });
+    await expect(visual).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expectAccessible(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(visual).toBeHidden();
+    await expect(page.getByRole("button", { name: /^(Create account|Sign in)$/ }).first()).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await context.close();
+});
