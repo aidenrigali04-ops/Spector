@@ -46,8 +46,10 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   const db = await firmDbFromEnv();
   if (!db) throw new Error("There is no firm database (set SPECTOR_DATABASE_URL).");
   const { title, timezone, trialBegan, others } = await db.asMember(member.userId, async (q) => {
+    // The trial's start is read off the row as JSON, not by its column's name, so this still answers on a database that
+    // hasn't got the column yet (20261224011790): every signed-in page asks this, and a merge is live before its migrations.
     const me = await q.query<{ title: string | null; timezone: string; began: string | null }>(
-      `select p.title, w.timezone, w.trial_started_at::text as began
+      `select p.title, w.timezone, to_jsonb(w) ->> 'trial_started_at' as began
        from public.workspaces w left join public.profiles p on p.id = $1
        where w.id = $2`,
       [member.userId, member.firmId],
