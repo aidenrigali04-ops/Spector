@@ -111,6 +111,7 @@ describe("the menus", () => {
       "—",
       "insert_date",
       "smart_chips",
+      "merge_field",
       "—",
       {
         "Special characters": [
