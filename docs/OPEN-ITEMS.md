@@ -874,6 +874,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Nobody lists runs: a run is found by its address. A list belongs with the first workflow that makes runs.
 - `SPECTOR_WORKFLOW_REVIEW` is unset in production, so the routes and page are 404 there. The three database functions exist all the same; they let a member do only what the member could already do by hand.
 - The outbox has no reader until Slice 3.
+- "Two tabs at once" is tested on one database connection (the test database has only one), so the proposal's row lock is never truly contended in a test. The unique keys on decisions and receipts hold either way; a two-connection test on a real Postgres would prove the lock.
 
 ### From F, Slice 1 (scoped readers; 2026-12-22)
 

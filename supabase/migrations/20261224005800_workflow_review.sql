@@ -203,10 +203,12 @@ begin
       where m.id = p_id and m.workspace_id = ws and m.deleted_at is null and private.can_read_matter(m.id);
     when 'note', 'activity' then
       select private.workflow_stamp(a.updated_at) into rev from public.activities a
-      where a.id = p_id and a.workspace_id = ws and a.deleted_at is null and private.can_see_linked(ws, a.client_id, a.matter_id);
+      where a.id = p_id and a.workspace_id = ws and a.deleted_at is null and private.can_see_linked(ws, a.client_id, a.matter_id)
+        and (a.person_id is null or private.can_read_person(a.person_id));
     when 'task' then
       select t.revision::text into rev from public.tasks t
-      where t.id = p_id and t.workspace_id = ws and t.deleted_at is null and private.can_see_linked(ws, t.client_id, t.matter_id);
+      where t.id = p_id and t.workspace_id = ws and t.deleted_at is null and private.can_see_linked(ws, t.client_id, t.matter_id)
+        and (t.person_id is null or private.can_read_person(t.person_id));
     when 'event' then
       select private.workflow_stamp(e.updated_at) into rev from public.events e
       where e.id = p_id and e.workspace_id = ws and e.deleted_at is null
@@ -313,6 +315,10 @@ begin
       return null;
     end if;
   end if;
+  -- A signed-in member's run is a person's, whatever the call says: only the server labels one a fixture.
+  if private.is_member_session() then
+    p_origin := 'person';
+  end if;
   if length(btrim(coalesce(p_title, ''))) not between 1 and 200 or coalesce(p_origin, '') not in ('person', 'fixture')
      or p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 50 then
     raise exception 'a run takes a title and one to fifty proposals' using errcode = 'check_violation';
@@ -352,6 +358,11 @@ declare
   kept jsonb;
 begin
   if (select auth.uid()) is null then
+    return null;
+  end if;
+  -- Access first, then the lock (and access again under it): someone who can't see it never holds its row.
+  if not exists (select 1 from public.workflow_proposals p where p.id = p_proposal and private.is_workspace_member(p.workspace_id)
+                 and private.can_see_linked(p.workspace_id, p.client_id, p.matter_id)) then
     return null;
   end if;
   select * into prop from public.workflow_proposals p where p.id = p_proposal for update;
@@ -411,6 +422,10 @@ begin
       return null;
     end if;
     raise exception 'a decision takes a revision, a request id and approve or skip' using errcode = 'check_violation';
+  end if;
+  if not exists (select 1 from public.workflow_proposals p where p.id = p_proposal and private.is_workspace_member(p.workspace_id)
+                 and private.can_see_linked(p.workspace_id, p.client_id, p.matter_id)) then
+    return null;
   end if;
   select * into prop from public.workflow_proposals p where p.id = p_proposal for update;
   if prop.id is null or not private.is_workspace_member(prop.workspace_id)
@@ -486,7 +501,7 @@ begin
         btrim(rev.payload ->> 'body'),
         coalesce((select array_agg(wm.user_id) from public.workspace_members wm
                   where wm.workspace_id = prop.workspace_id
-                    and wm.user_id::text in (select jsonb_array_elements_text(coalesce(rev.payload -> 'mentions', '[]'::jsonb)))), '{}'::uuid[]),
+                    and wm.user_id in (select x::uuid from jsonb_array_elements_text(coalesce(rev.payload -> 'mentions', '[]'::jsonb)) x)), '{}'::uuid[]),
         rev.payload ->> 'marked', me)
       returning id into made;
       made_kind := 'note';
@@ -496,6 +511,8 @@ begin
       why := 'The colleague or matter this names was removed. Edit it and try again.';
     when check_violation or not_null_violation or invalid_text_representation or datetime_field_overflow or invalid_datetime_format then
       why := 'This can''t be saved as written. Edit it and try again.';
+    when insufficient_privilege then
+      why := 'Your access doesn''t cover adding this here. A colleague on the matter can approve it.';
   end;
   if why is not null then
     update public.workflow_proposals p set status = 'failed', failure = why, updated_at = now() where p.id = prop.id;

@@ -233,6 +233,32 @@ describe("who is refused, and learns nothing", () => {
     expect(await count("public.tasks where title = 'Walled: review the bid'")).toBe(0);
   });
 
+  it("the functions themselves refuse, called directly: the wall is in the database, not the app", async () => {
+    const { ids } = await start(dana, { matterId: ridgeway }, [task("Direct call: walled")]);
+    const call = (who: string, sql: string, params: unknown[]) => db.asMember(who, async (q) => (await q.query<{ r: unknown }>(sql, params)).rows[0]!.r);
+    for (const who of [priya, outsider]) {
+      expect(await call(who, "select public.workflow_decide($1, 1, $2, 'approve') as r", [ids[0], key()])).toBeNull();
+      expect(await call(who, "select public.workflow_decide($1, 1, $2, 'skip') as r", [ids[0], key()])).toBeNull();
+      expect(await call(who, "select public.workflow_proposal_edit($1, 1, $2::jsonb) as r", [ids[0], JSON.stringify({ title: "mine", assigneeId: who })])).toBeNull();
+      expect(await call(who, "select public.workflow_run_create(null, $1, 'x', $2::jsonb) as r", [ridgeway, JSON.stringify([task("x")])])).toBeNull();
+      expect(await call(who, "select private.workflow_source_now($1, 'matter', $2) as r", [firmId, ridgeway])).toBeNull();
+    }
+    expect(await call(outsider, "select public.workflow_run_create($1, null, 'x', $2::jsonb) as r", [bellhaven, JSON.stringify([task("x")])])).toBeNull();
+    expect(await count("public.tasks where title = 'Direct call: walled'")).toBe(0);
+    expect(await count("public.workflow_proposals where id = $1 and revision = 1 and status = 'pending'", [ids[0]])).toBe(1);
+    // A member can't label their own run a fixture.
+    const mine = await call(dana, "select public.workflow_run_create(null, $1, 'Direct call: origin', $2::jsonb, 'fixture') as r", [dispute, JSON.stringify([task("x")])]);
+    expect((await pg.query<{ origin: string }>("select origin from public.workflow_runs where id = $1", [mine])).rows[0]!.origin).toBe("person");
+  });
+
+  it("mentions are kept only for people in the firm, whatever case the id is written in", async () => {
+    const { ids } = await start(dana, { matterId: dispute }, [{ kind: "note.create", payload: { body: "Mentions: ask Sam.", mentions: [sam.toUpperCase(), outsider] } }]);
+    const done = await decide(dana, ids[0]!, 1);
+    if (done.status !== "ok" || done.result.outcome !== "applied") throw new Error("not applied");
+    const made = (await pg.query<{ mentions: string[] }>("select mentions::text[] as mentions from public.activities where id = $1", [done.result.receipt.resultId])).rows[0]!;
+    expect(made.mentions).toEqual([sam]);
+  });
+
   it("no member writes the tables themselves, or reads the outbox; a record is never changed", async () => {
     const { run, ids } = await start(dana, { matterId: dispute }, [task("Direct: a task")]);
     await decide(dana, ids[0]!, 1);
