@@ -45,8 +45,19 @@ Claim mode adds the profile and bar-admission steps. People who already have an 
 | **S5. Claim your profile** | Done. A lawyer claiming a page gets a fourth onboarding step for bar admissions (or adds them later), then says what clients ask first (a headline started from their practice areas, the first consultation, how they meet), and the profile starts set to publish; how Spector answers starts from the usual choice and is changed in Settings, so claiming stays at four steps; nothing is public until they press Publish. Settings → Your profile lists what is left. Someone who already has an account signs in from the claim page and lands there too. Lawyers and students already on Spector see one card on Home, after the setup checklist is done or hidden, and closing it is for good. | Same onboarding as S2, in claim mode. An email that already has an account signs in; it never creates a duplicate. `20261224005590` adds `profiles.claim_prompt_closed_at`. The card is rendered from `components/setup/home-setup.tsx` (M1). |
 | **S6. Consults and stats** | Done: a request, an answer to an interview invite and a finished bar check each reach the person in Notifications, with a switch in Settings. "Add to Clients" on a request makes a lead and an intake inquiry and runs the conflict search, including the other people named. Left: email notices (the repo has no mail service yet), and views, consult clicks and bookings for lawyers. | `20261224005390`. Uses M1's intake inquiries (`source` is `form` or `profile`) and the shared notifications. The internal bar-check page links to each state's own lookup (`apps/web/src/lib/bar-lookup.ts`). |
 | **S7. Ad-rule checks and sharing** | "Specialist" is blocked without a certification on file. A past-results disclaimer and responsible lawyer are added, plus state labels. Every published version is kept. A website widget, QR business card and email signature. | |
+| **S8. Try Spector** | Done, with recorded answers. "Open dashboard" on the landing page opens `/try`: a whole sample firm, no account. A new chat holds a case (a motion to dismiss, as a PDF) and a question, ready to send. Every product is open and full: clients, matters, documents with suggested edits and comments, templates, clauses, agreements to send and sign, invoices, a calendar, meetings and messages. Reaching for their own work (a client, a matter, a file, a date, a team) asks them to create an account, and the new workspace opens on that page. | No table, no server route and no model call; see "How `/try` works". |
 
 Later: state and practice-area pages (only once there are enough profiles), reviews from verified clients, custom domains, and AI bio drafting and lawyer matching (needs live AI).
+
+## How `/try` works
+
+- **It runs in the visitor's tab.** `components/try/` holds the sample and its screens; what they change is kept in `sessionStorage` until the tab closes, and "Start over" resets it. Nothing they type or drop is sent anywhere, and files aren't read. `try-isolation.test.ts` fails if anything it imports reaches the database, a model or a server action.
+- **The sample is dated from the visitor's own today** (`buildDemo(today)`), and no deadline or hearing falls on a weekend or a federal holiday. Raise `DEMO_VERSION` when its shape changes.
+- **Answers are recorded** (`answers.ts`), and the page says so. `answers.test.ts` checks that every quote is in its document. Lists such as "Who hasn't paid us?" are worked out from the sample as the visitor has changed it. A question it has no answer for offers an account and goes with them to sign-up.
+- **The case PDF** in `public/try` is made from the same text the chat quotes: run `node scripts/build-try-pdf.mjs` in `apps/web` after changing `data/case-file.ts`.
+- **Into an account:** `own-work.tsx` holds each prompt. `FIRST_STEPS` in `components/site/links.ts` lists the page each one leads to, and `FirstQuestion` opens it once after onboarding. Drafts made in the demo don't carry over.
+- **Live answers** need the owner's yes first, with a question limit, a rate limit, a bot check, a daily spending cap and an off switch.
+- **Before it goes live:** the demo shows Messages, and fuller Invoices and Meetings than the product has today. Ship those first, or take them out of the demo. Add the Terms and Privacy pages.
 
 ## Going live with S2
 
@@ -72,7 +83,7 @@ These slices change a few shared files. Tell the S owner before changing them, a
 - Settings → Team: M1 (S3). The page now opens on People (the directory) with the existing table under a Roles tab (`?view=roles`); `team-table.tsx` is unchanged. Colleague pages live at `/settings/members/[userId]`, and Settings gains "Your profile".
 - Intake inquiries and the inquiry panel: M1 (S6). An inquiry can now come from a profile request.
 - Notifications and their settings (S6): three new kinds and a "Requests from your page" switch.
-- The home page and the composer: M0. Onboarding's question waits in the composer (S2): Home renders `FirstQuestion`, which hands the landing page's question to the shell's `startChat` once. `signUpOn` in `components/shell/signed-in.tsx` now follows `signUpOpen`.
+- The home page and the composer: M0. Onboarding's question waits in the composer (S2): Home renders `FirstQuestion`, which hands the landing page's question to the shell's `startChat` once, or opens the page a visitor of `/try` was heading for (S8). `signUpOn` in `components/shell/signed-in.tsx` now follows `signUpOpen`.
 
 ## Migrations
 

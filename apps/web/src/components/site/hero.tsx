@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Play } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { workflows, type Mode } from "./demo/matter";
@@ -50,13 +50,12 @@ export function Hero() {
           >
             Start free <ArrowUpRight className="size-4" />
           </Link>
-          <button
-            type="button"
-            onClick={() => demo(workflows[0].id, true)}
-            className="inline-flex h-12 items-center gap-2 rounded-md border border-white/45 bg-white/10 px-6 text-[15px] font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/20"
+          <Link
+            href={SITE_LINKS.demo}
+            className="inline-flex h-12 items-center rounded-md border border-white/45 bg-white/10 px-6 text-[15px] font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/20"
           >
-            <Play className="size-4" fill="currentColor" /> Product tour
-          </button>
+            Open dashboard
+          </Link>
         </div>
         <p className="mt-5 text-[14px] text-white/85">
           Are you a lawyer?{" "}
