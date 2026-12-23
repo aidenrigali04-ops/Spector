@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
   // side sheet. Compile errors, runtime errors and issues still show theirs.
   devIndicators: false,
   partialPrefetching: true,
+  // The library is read from Markdown. Its pages are built ahead; the sitemap and llms.txt read it when asked.
+  outputFileTracingIncludes: { "/sitemap.xml": ["./content/library/**/*.md"], "/llms.txt": ["./content/library/**/*.md"], "/library/[[]file[]]": ["./content/library/**/*"], "/{blog,compare,clauses,templates}/**": ["./content/library/**/*.md"] },
   async redirects() {
     return REDIRECTS;
   },
