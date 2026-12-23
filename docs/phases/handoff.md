@@ -53,7 +53,7 @@ Last brought up to date on Dec 22, after #188 merged, when the newest migration 
 - ✅ D6: open the exact passage (#155, migration `20261224004800_evidence_spans.sql`). Its open items are in OPEN-ITEMS under "From D, Slice 6".
 - ✅ D7: portable citations (#156, no migration). Its open items are in OPEN-ITEMS under "From D, Slice 7".
 - ✅ D8: acceptance (#157, no migration): the five review-focus cases as release tests, and the walk as Dana, Sam and Priya in [d-defensible-core.md](d-defensible-core.md). Its open items are in OPEN-ITEMS under "From D, Slice 8".
-- ⬜ F1: scoped readers. M1 Slice 8 has merged (#181), so it can start.
+- ✅ F1: scoped readers (#190, no migration). Off unless `SPECTOR_WORKFLOW_READERS=true`; nothing calls them until F2. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 1: built"; its open items are in OPEN-ITEMS under "From F, Slice 1".
 - ⬜ F2: review once, commit once
 - ⬜ F3: durable events and resume
 
