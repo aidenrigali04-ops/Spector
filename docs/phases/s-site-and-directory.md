@@ -57,7 +57,7 @@ Later: state and practice-area pages (only once there are enough profiles), revi
 - **The case PDF** in `public/try` is made from the same text the chat quotes: run `node scripts/build-try-pdf.mjs` in `apps/web` after changing `data/case-file.ts`.
 - **Into an account:** `own-work.tsx` holds each prompt. `FIRST_STEPS` in `components/site/links.ts` lists the page each one leads to, and `FirstQuestion` opens it once after onboarding. Drafts made in the demo don't carry over.
 - **Live answers** need the owner's yes first, with a question limit, a rate limit, a bot check, a daily spending cap and an off switch.
-- **Before it goes live:** the demo shows Messages, and fuller Invoices and Meetings than the product has today. Ship those first, or take them out of the demo. Add the Terms and Privacy pages.
+- **Before it goes live (owner, Dec 22):** `/try` stays in, and the site waits until everything is complete. The demo shows Messages, and fuller Invoices and Meetings than the product has today, so those ship first. As a product changes, its demo screens are updated to match. Add the Terms and Privacy pages.
 
 ## Going live with S2
 
