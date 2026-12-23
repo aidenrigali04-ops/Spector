@@ -340,3 +340,14 @@ export {
   type ResolvedScope,
   type ScopedReadOptions,
 } from "./repo/readers";
+export {
+  createWorkflowRun,
+  decideWorkflowProposal,
+  editWorkflowProposal,
+  getWorkflowRun,
+  getWorkflowRunIn,
+  workflowProposalKind,
+  type ProposalDecided,
+  type ProposalEdited,
+  type RunCreated,
+} from "./repo/workflows";

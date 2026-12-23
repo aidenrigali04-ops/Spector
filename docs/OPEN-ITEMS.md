@@ -864,6 +864,17 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The browser walks run on a developer's computer in local mode, not in CI (as for D8).
 - Review tables are not in search yet. When they are, add the wall check for Priya to the walk.
 
+### From F, Slice 2 (review once, commit once; 2026-12-22)
+
+- The review panel is reachable only at `/workflows/runs/:id`. Putting it in Chat and on the matter page needs an issue to those owners first.
+- The task and note forms (M1) and the commit write the same tables by separate code. A proposed task carries a reminder only if whoever proposed it gave one; a proposed note's @mentions are whatever the proposal listed. Sharing one handler needs an `[M0 → M1]` issue.
+- Only two kinds exist, and both add. A kind that changes an existing record needs the panel's "Now" line to show the record's current value.
+- An edit keeps the sources of the revision before it. A person cannot add or drop a source in the panel.
+- The due time is edited on the browser's clock, not the firm's.
+- Nobody lists runs: a run is found by its address. A list belongs with the first workflow that makes runs.
+- `SPECTOR_WORKFLOW_REVIEW` is unset in production, so the routes and page are 404 there. The three database functions exist all the same; they let a member do only what the member could already do by hand.
+- The outbox has no reader until Slice 3.
+
 ### From F, Slice 1 (scoped readers; 2026-12-22)
 
 - A repeating event or busy block is given once, with its first times, its rule, the day it stops and the occurrences cancelled or moved. Its occurrences in the window are not worked out: the caller works them out, and must not take the first times as the next ones. A guest's answer to a single occurrence is not counted in busy time taken from readable events.
