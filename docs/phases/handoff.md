@@ -38,7 +38,24 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on Dec 22, after #188 merged, when the newest migration on `main` was `20261224005740_document_shares.sql` (M4 Slice 5b, #178). That evening the owner closed every build session. Each stopped at a safe point, and the unfinished work is on the 🌿 branches below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 23, after #196 merged, when the newest migration on `main` was `20261224010250_invoice_email.sql` (M5 Slice 3b). The build sessions closed on the evening of Dec 22, each at a safe point; since then one session finished M0's F track and M5's Slices 2b to 3b, and started M3. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+
+**At a glance (Dec 23):**
+
+| Module | Status | Next |
+| --- | --- | --- |
+| **M0. Chat and Verify** | ✅ D1 to D8 and F1 to F3 merged | Nothing open. AI slices wait for the owner. |
+| **M1. Clients and matters** | Mostly merged. 🌿 Firm setup Slice 4 | Finish Firm setup Slice 4; then O5 and Firm setup Slice 5 |
+| **M2. Calendar** | ✅ Every slice merged | Nothing open |
+| **M3. Messages** | 🌿 Slice 1 rebuilt on main, browser tests not green | Get Slice 1's browser tests green, then Slice 2 |
+| **M4. Docs** | 🔄 Slice 6a in review (#198) | Merge 6a; then 6b and Slice 9 |
+| **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
+| **M6. Agreements and the portal** | Slices 1 to 24 and 26 merged. 🌿 Slice 27 | Slice 25 and Slice 27; then the portal's Slices 3 to 5 |
+| **M7. Meetings** | Slices 1 to 5, R1 and R2 merged. 🔄 R3 in review (#197) | Merge R3; then R4 and R5 |
+| **M8. Review Tables** | ✅ Every slice merged | Nothing open |
+| **S. Site and directory** | 🌿 S1 to S3 on the owner's computer | S5, S4, S8; nothing is pushed until "Go live" |
+
+Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #184, #151, #145.
 
 **Key:** ✅ merged · 🔄 open pull request · 🌿 branch with work, no pull request yet (a few are still only on the owner's computer; those say so) · ⬜ not started · 🔒 waits on something
 
@@ -55,7 +72,8 @@ Last brought up to date on Dec 22, after #188 merged, when the newest migration 
 - ✅ D8: acceptance (#157, no migration): the five review-focus cases as release tests, and the walk as Dana, Sam and Priya in [d-defensible-core.md](d-defensible-core.md). Its open items are in OPEN-ITEMS under "From D, Slice 8".
 - ✅ F1: scoped readers (#190, no migration). Off unless `SPECTOR_WORKFLOW_READERS=true`; nothing calls them until F2. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 1: built"; its open items are in OPEN-ITEMS under "From F, Slice 1".
 - ✅ F2: review once, commit once (#191, migration `20261224005800_workflow_review.sql`). Off unless `SPECTOR_WORKFLOW_REVIEW=true`. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 2: built"; its open items are in OPEN-ITEMS under "From F, Slice 2".
-- ✅ F3: durable events and resume (migration `20261224005900_workflow_events.sql`). The recovery list is off unless `SPECTOR_WORKFLOW_EVENTS=true`; no product has a consumer or a schedule yet. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 3: built"; its open items are in OPEN-ITEMS under "From F, Slice 3".
+- ✅ F3: durable events and resume (#193, migration `20261224005900_workflow_events.sql`). The recovery list is off unless `SPECTOR_WORKFLOW_EVENTS=true`; no product has a consumer or a schedule yet. What was built is in [f-workflow-foundations.md](f-workflow-foundations.md), "Slice 3: built"; its open items are in OPEN-ITEMS under "From F, Slice 3".
+- Every slice on M0's D and F lists has merged. The three F switches (`SPECTOR_WORKFLOW_READERS`, `SPECTOR_WORKFLOW_REVIEW`, `SPECTOR_WORKFLOW_EVENTS`) are unset on the hosted site.
 
 ### M1. Clients and matters, firm operations, intake and firm setup
 
@@ -87,10 +105,15 @@ Last brought up to date on Dec 22, after #188 merged, when the newest migration 
 
 ### M3. Messages
 
-The owner meant to restart M3 on Dec 22, but no session had picked it up when the build sessions closed. Slice 1 comes first, then Slice 2 is rebased on it.
+Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 
-- 🌿 Slice 1: the frame and live channels (`messages/slice1-frame-live`, 11 commits). Built, but its browser test wasn't green yet. The branch was cut on Dec 20 and is far behind main. Its two migrations (`003700_messages_core`, `003800_messages_live`) sort before main's newest, so the rebase gives them new versions ending in `30` and `31`.
-- 🌿 Slice 2: the composer (`messages/slice2-composer`: core markup, emoji, migration and db test). It started from an earlier copy of Slice 1 and lacks Slice 1's last fix, so rebase it on Slice 1.
+- 🌿 Slice 1: the frame and live channels (`messages/slice1-frame-live-2`, one `wip` commit, no PR). This is the old `messages/slice1-frame-live` brought onto main as it stood after #196; use it and leave the old branch alone. Its migrations are now `20261224010330_messages_core.sql` and `20261224010331_messages_live.sql`: re-check main's newest migration before a PR. Typecheck and its database tests pass.
+  - **Not green:** the browser tests (`pnpm e2e:messages` in `apps/web`). 8 of 26 failed on the last full run.
+  - **Fixed on the branch, not yet confirmed by a full run:** the live stream (`/api/messages/live`) kept reading the database after its tab closed; two tests reloaded the page before a send was saved; the tests' sidebar name checks didn't allow for the screen-reader text.
+  - **Still open:** clicking a channel sometimes doesn't navigate, and the 10,000-message channel took about 2.4 s to open against the test's 300 ms. The suspect, not confirmed, is the live stream: every open tab reads the database every 0.7 s, which is heavy on the local database.
+  - **Why it stopped:** the computer it ran on ran out of memory, and the browser runs could no longer finish. Run the specs one file at a time on a quiet machine.
+  - Left to do after the tests are green: the lawyer's walkthrough with screens, the full checks, one review, docs, then a PR.
+- 🌿 Slice 2: the composer (`messages/slice2-composer`: core markup, emoji, migration and db test). It started from an earlier copy of Slice 1, so rebase it on `messages/slice1-frame-live-2` once Slice 1 merges, and give its migration a new version.
 - ⬜ Slice 3: threads, direct messages and Activity
 - ⬜ Slice 4: channels and the sidebar
 - ⬜ Slice 5: search, history and holds
@@ -108,7 +131,7 @@ The owner meant to restart M3 on Dec 22, but no session had picked it up when th
 - ✅ Slice 4, the phone layout (4d) (#172, no migration). Its open items are in OPEN-ITEMS under "From Docs, the phone layout".
 - ✅ Slice 5, version history (5a) (#175, migration `20261224005640_document_versions.sql`)
 - ✅ Slice 5, sharing with viewers, commenters and editors (5b) (#178, migration `20261224005740_document_shares.sql`)
-- 🌿 Slice 6a: merge fields, Save as template, approval and the gallery (`docs/templates`, migration `20261224005840_document_template_library.sql`, no PR). It shares the Agreements' variable keys and values ([m4-docs.md](m4-docs.md), Task 26). It was built on 5b's branch: rebase it on `origin/main` now that #178 has merged, re-check main's newest migration, then open a PR.
+- 🔄 Slice 6a: merge fields, Save as template, approval and the gallery (#198, `docs/templates`). Its migration must sort after main's newest (`20261224010250`) before it merges. It shares the Agreements' variable keys and values ([m4-docs.md](m4-docs.md), Task 26).
 - ⬜ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses` (one library for both, [phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ⬜ Slice 9: acceptance
@@ -118,11 +141,11 @@ The owner meant to restart M3 on Dec 22, but no session had picked it up when th
 
 - ✅ Slice 1: the list, the editor, the invoice page and its PDF (#170, migration `20261224005350_invoices_core.sql`). What was built and what differs from the plan is in [m5-invoicing.md](m5-invoicing.md), "Slice 1: built". Its open items are in OPEN-ITEMS under "From M5, Slice 1".
 - ✅ Slice 2a: time, expenses and rates (#183, migration `20261224005450_time_entries.sql`): Time (weekly timesheet, quick entry, entries), the timer in the top bar, Expenses with receipts, Rates (matter, then client, then standard, from a date), "Add unbilled work" on a draft (work on an invoice is locked, and can't be billed twice), the money bar on Invoices, Invoice on the matter record's quick actions. Paralegals' Invoices opens on Time. Open items: OPEN-ITEMS, "From M5, Slice 2a".
-- ✅ Slice 2b: pre-bill review and the approval request (migration `20261224010150_prebill_review.sql`): write down, no charge, split, move to another matter and reprice on a draft's lines; ask for approval, approve or send back; an approved draft finalizes for whoever prepared it. Built and parked items are in [m5-invoicing.md](m5-invoicing.md), "Slice 2b: built", and OPEN-ITEMS under "From M5, Slice 2b". UTBMS pickers were not built.
-- ✅ Slice 3a: getting paid (migration `20261224010050_payments.sql`): payments, the simulated processor (Stripe's shape, until test keys arrive), the pay page, Record payment, the Payments tab and its test clock. Every billing screen now scrolls. What was built is in [m5-invoicing.md](m5-invoicing.md), "Slice 3a: built"; open items are in OPEN-ITEMS under "From M5, Slice 3a".
+- ✅ Slice 2b: pre-bill review and the approval request (#195, migration `20261224010150_prebill_review.sql`): write down, no charge, split, move to another matter and reprice on a draft's lines; ask for approval, approve or send back; an approved draft finalizes for whoever prepared it. Built and parked items are in [m5-invoicing.md](m5-invoicing.md), "Slice 2b: built", and OPEN-ITEMS under "From M5, Slice 2b". UTBMS pickers were not built.
+- ✅ Slice 3a: getting paid (#194, migration `20261224010050_payments.sql`): payments, the simulated processor (Stripe's shape, until test keys arrive), the pay page, Record payment, the Payments tab and its test clock. Every billing screen now scrolls. What was built is in [m5-invoicing.md](m5-invoicing.md), "Slice 3a: built"; open items are in OPEN-ITEMS under "From M5, Slice 3a".
+- ✅ Slice 3b: send by email, reminders and receipts (#196, migration `20261224010250_invoice_email.sql`): Send invoice with a preview and the PDF attached, "Finalize and send", the firm's reminder schedule and a per-invoice pause, receipts for online payments. Email is off on the hosted site until `SPECTOR_SMTP_URL` and `SPECTOR_EMAIL_FROM` are set, and nothing runs `/api/cron/billing` on a schedule yet: see OPEN-ITEMS, "From M5, Slice 3b". Built: [m5-invoicing.md](m5-invoicing.md), "Slice 3b: built".
 - Ignore `invoices/slice1-list-editor` if you find it on the owner's computer: it's a stale local copy of Slice 1. Never push it; delete it.
-- ✅ Slice 3b: send by email, reminders and receipts (migration `20261224010250_invoice_email.sql`): Send invoice with a preview and the PDF attached, "Finalize and send", the firm's reminder schedule and a per-invoice pause, receipts for online payments. Email is off on the hosted site until `SPECTOR_SMTP_URL` and `SPECTOR_EMAIL_FROM` are set, and nothing runs `/api/cron/billing` on a schedule yet: see OPEN-ITEMS, "From M5, Slice 3b". Built: [m5-invoicing.md](m5-invoicing.md), "Slice 3b: built".
-- ⬜ Slices 4, 5 and 7 (corrections, billing runs, acceptance): held. The owner asked for Slices 1 to 3 first.
+- ⬜ Slices 4, 5 and 7 (corrections, billing runs, acceptance): held. The owner asked for Slices 1 to 3 first, and those have all merged.
 - ⬜ Slice 6 (AI) waits for the owner's yes.
 - Money held for a client goes to the trust account and never pays card fees. The plan has the rules.
 
@@ -386,6 +409,9 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 1. **Is live chat meant to be on?** It's switched on for the live site, so signed-in people's questions go to the paid model.
 2. **Who reads the e-signature consent?** A lawyer should approve the wording before a firm relies on it.
 3. **Slice 24's signed-copy links: keep what it chose?** A link lasts as long as a signer's link to the signed copy: while the agreement is kept, and moving it to the trash closes it. Agreements completed before Slice 24 got their links when its migration ran.
+4. **Which mail provider sends invoices?** Invoice email, reminders and receipts (M5 Slice 3b) are off on the hosted site until `SPECTOR_SMTP_URL`, `SPECTOR_EMAIL_FROM` and `SPECTOR_SITE_URL` are set in Vercel, and the from-address's domain has SPF and DKIM records.
+5. **When does billing's schedule start?** Nothing calls `/api/cron/billing` yet, so reminders, retries of a failed email and a bank transfer's receipt wait for it.
+6. **Who may record a payment?** Today an attorney who can read a matter can record one on its invoices, into trust included. Say if that should be owners, admins and billing only.
 
 ## Your first message to Claude Code
 
