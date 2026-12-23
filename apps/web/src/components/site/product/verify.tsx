@@ -53,6 +53,13 @@ function TableOfAuthorities() {
           <p className={clsx(LEDE, "mt-5 max-w-[40ch]")}>
             A citation is only as good as its worst check. If one is uncertain, the result goes down, never up. If one didn&rsquo;t run, it isn&rsquo;t verified.
           </p>
+          <p className="mt-5 text-[16px] leading-[1.6] text-ink-2">
+            Only need to know that a case is real?{" "}
+            <Link href={SITE_LINKS.citations} className="font-medium whitespace-nowrap text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-current">
+              Check it free
+            </Link>
+            .
+          </p>
         </div>
         <article className="paper px-5 py-9 sm:px-12 sm:py-14">
           <h3 className="text-center font-serif text-[17px] font-semibold text-ink">Table of Authorities</h3>

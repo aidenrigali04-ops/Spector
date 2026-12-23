@@ -115,6 +115,7 @@ export const MENUS: Menu[] = [
         label: "Learn",
         items: [
           { href: SITE_LINKS.templates, title: "Legal templates" },
+          { href: SITE_LINKS.citations, title: "Citation checker" },
           { href: SITE_LINKS.demo, title: "Sample firm" },
           { href: SITE_LINKS.blog, title: "Blog" },
           { href: PRODUCT_PAGES.security.path, title: "Security" },

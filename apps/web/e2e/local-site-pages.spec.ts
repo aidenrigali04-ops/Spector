@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { zip } from "../src/components/site/templates/word";
 import { expectAccessible, expectHydrated } from "./docs-support";
 
 /*
@@ -7,13 +8,14 @@ import { expectAccessible, expectHydrated } from "./docs-support";
  * an account.
  */
 const PAGES = [
-  { path: "/pricing", h1: "Everything in Spector is $195 a month. The first week is free.", faq: true },
-  { path: "/contact", h1: "Write to us. A person writes back.", faq: false },
-  { path: "/check-a-lawyer", h1: "Is your lawyer really a lawyer?", faq: false },
-  { path: "/find-a-lawyer/family", h1: "Find a family lawyer", faq: false },
-  { path: "/find-a-lawyer/personal-injury", h1: "Find a personal injury lawyer", faq: false },
-  { path: "/find-a-lawyer/criminal-defense", h1: "Find a criminal defense lawyer", faq: false },
-  { path: "/find-a-lawyer/immigration/new-jersey", h1: "Find an immigration lawyer in New Jersey", faq: false },
+  { path: "/pricing", h1: "Everything in Spector is $195 a month. The first week is free.", faq: "#faq summary" },
+  { path: "/contact", h1: "Write to us. A person writes back.", faq: "" },
+  { path: "/check-a-lawyer", h1: "Is your lawyer really a lawyer?", faq: "" },
+  { path: "/citation-checker", h1: "A free legal citation checker that goes to the shelf", faq: "#questions dt" },
+  { path: "/find-a-lawyer/family", h1: "Find a family lawyer", faq: "" },
+  { path: "/find-a-lawyer/personal-injury", h1: "Find a personal injury lawyer", faq: "" },
+  { path: "/find-a-lawyer/criminal-defense", h1: "Find a criminal defense lawyer", faq: "" },
+  { path: "/find-a-lawyer/immigration/new-jersey", h1: "Find an immigration lawyer in New Jersey", faq: "" },
 ];
 
 for (const { path, h1, faq } of PAGES) {
@@ -31,7 +33,7 @@ for (const { path, h1, faq } of PAGES) {
     if (faq) {
       const questions = data["@graph"].find((x) => x["@type"] === "FAQPage")!.mainEntity!;
       // What search engines are told is what the page says.
-      for (const q of questions) await expect(page.locator("#faq summary").filter({ hasText: q.name })).toHaveCount(1);
+      for (const q of questions) await expect(page.locator(faq).filter({ hasText: q.name })).toHaveCount(1);
     }
     await expectAccessible(page);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -228,4 +230,116 @@ test("Find a lawyer: a state's page points at that state, and a made-up one isn'
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).not.toContainText("Find a");
   }
+});
+
+/** What our server says is in each volume the next two tests ask for. */
+const VOLUMES: Record<string, { first: number; last: number; name: string; full: string; year: number; court: string; also: string[] }[]> = {
+  "us/347": [{ first: 483, last: 496, name: "Brown v. Board of Education", full: "", year: 1954, court: "U.S.", also: ["74 S. Ct. 686"] }],
+  "f3d/925": [
+    { first: 1000, last: 1022, name: "Sierra Club, Inc. v. U.S. Fish & Wildlife Serv.", full: "", year: 2019, court: "9th Cir.", also: [] },
+    { first: 1291, last: 1349, name: "J.D. v. Azar", full: "", year: 2019, court: "D.C. Cir.", also: [] },
+  ],
+};
+
+test("Citation checker: one citation, with nothing but the volume asked for", async ({ page }) => {
+  const asked: string[] = [];
+  const sent: string[] = [];
+  page.on("request", (r) => sent.push(`${r.url()} ${r.postData() ?? ""}`));
+  await page.route("**/api/citations/**", (route) => {
+    const which = new URL(route.request().url()).pathname.replace("/api/citations/", "");
+    asked.push(which);
+    return VOLUMES[which] ? route.fulfill({ json: { complete: true, cases: VOLUMES[which] } }) : route.fulfill({ status: 404, json: { error: "not_found" } });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/citation-checker");
+  const main = page.getByRole("main");
+  const answer = main.locator("#cite-answer");
+  const box = main.getByLabel("A case citation");
+  const check = main.getByRole("button", { name: "Check", exact: true });
+  await expectHydrated(check);
+  // It opens on an invented citation from a real filing, and says whose page that is.
+  await expect(answer).toContainText("Page 1339 is inside J.D. v. Azar (D.C. Cir. 2019), pages 1291 to 1349.");
+  await expect(answer.getByRole("link", { name: "A chatbot made it up" })).toHaveAttribute("href", /nhd\.uscourts\.gov/);
+  expect(asked).toEqual([]);
+
+  await box.fill("Brown v. Board of Education, 347 U.S. 483 (1954)");
+  await box.press("Enter");
+  await expect(answer).toContainText("It’s there: Brown v. Board of Education (1954).");
+  await expect(answer.getByRole("link", { name: "Open it on CourtListener" })).toHaveAttribute("href", "https://www.courtlistener.com/c/U.S./347/483/");
+  expect(asked).toEqual(["us/347"]);
+
+  // The same volume isn't asked for twice, and a year that doesn't fit is a correction.
+  await box.fill("Brown v. Board of Education, 347 U.S. 483 (1964)");
+  await check.click();
+  await expect(answer).toContainText("Harvard’s copy dates it 1954, not 1964.");
+  expect(asked).toEqual(["us/347"]);
+
+  await box.fill("Roe v. Doe, 1204 F.3d 88 (2d Cir. 2021)");
+  await check.click();
+  await expect(answer).toContainText("F.3d stopped at volume 999, in 2021. There is no volume 1204.");
+  await expect(answer.getByRole("link")).toHaveText("Search for the name");
+  await box.fill("Brown v. Board");
+  await check.click();
+  await expect(answer).toHaveText("That’s a name. Add where it’s printed: 410 U.S. 113.");
+  await expectAccessible(page);
+  // The names never left the browser.
+  expect(sent.filter((r) => /Brown|Board(?!er)|1204/.test(decodeURIComponent(r)))).toEqual([]);
+});
+
+test("Citation checker: a whole brief, pasted or opened from Word, then printed", async ({ page }) => {
+  const sent: string[] = [];
+  page.on("request", (r) => sent.push(`${r.url()} ${r.postData() ?? ""}`));
+  await page.route("**/api/citations/**", (route) => {
+    const which = new URL(route.request().url()).pathname.replace("/api/citations/", "");
+    return VOLUMES[which] ? route.fulfill({ json: { complete: true, cases: VOLUMES[which] } }) : route.fulfill({ status: 404, json: { error: "not_found" } });
+  });
+  await page.addInitScript(() => {
+    window.print = () => document.documentElement.setAttribute("data-printed", document.body.className);
+  });
+  // The pen strokes are drawn as they're scrolled to, so without this some would never finish.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/citation-checker");
+  const brief = page.getByRole("main").locator("#brief");
+  const paste = brief.getByRole("button", { name: "Paste your brief" });
+  await expectHydrated(paste);
+  await expect(brief.getByRole("status")).toHaveText("Of 6 citations, 3 aren’t where the brief says, 1 needs a correction, 1 is for you to look up and 1 is right.");
+
+  await paste.click();
+  await brief.getByLabel("Your brief").fill("The Marlowe estate relies on Brown v. Board of Education, 347 U.S. 483, 495 (1954). See also Marlowe v. Finch Airways, 925 F.3d 1300 (11th Cir. 2019).");
+  await brief.getByRole("button", { name: "Check it" }).click();
+  await expect(brief.getByRole("status")).toHaveText("Of 2 citations, 1 isn’t where the brief says and 1 is right.");
+  await expect(brief.getByRole("listitem").filter({ hasText: "Marlowe v. Finch Airways" })).toContainText("Page 1300 is inside J.D. v. Azar (D.C. Cir. 2019), pages 1291 to 1349.");
+  await expectAccessible(page);
+
+  await brief.locator("input[type=file]").setInputFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
+  await expect(brief.getByRole("alert")).toHaveText("We can’t open a PDF here. Select its text, copy it and paste it.");
+  const words = '<w:p><w:r><w:t xml:space="preserve">Schools may not be separate. </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>Brown v. Board of Education</w:t></w:r><w:r><w:t>, 347 U.S. 483 (1954).</w:t></w:r></w:p>';
+  const file = zip({ "word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${words}</w:body></w:document>` });
+  await brief.locator("input[type=file]").setInputFiles({ name: "Reply brief.docx", mimeType: "application/octet-stream", buffer: Buffer.from(file) });
+  await expect(brief.getByRole("status")).toHaveText("The one citation is right.");
+  await expect(brief.getByRole("alert")).toHaveCount(0);
+
+  await brief.getByRole("button", { name: "Print the list" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-printed", /is-printing-cites/);
+  await page.emulateMedia({ media: "print" });
+  const list = page.getByRole("heading", { name: "Citations checked: Reply brief.docx" });
+  await expect(list).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toBeHidden();
+  expect(sent.filter((r) => /Marlowe|Finch|Schools/.test(decodeURIComponent(r)))).toEqual([]);
+});
+
+test("Citation checker: the slider shows a year's volumes", async ({ page }) => {
+  await page.goto("/citation-checker");
+  const main = page.getByRole("main");
+  const slider = main.getByRole("slider");
+  await expectHydrated(slider);
+  await expect(main.getByRole("heading", { name: "Which volumes came out in 1987?" })).toBeVisible();
+  await slider.press("ArrowRight");
+  await expect(main.getByRole("heading", { name: "Which volumes came out in 1988?" })).toBeVisible();
+  await slider.press("Home");
+  await expect(main.getByRole("heading", { name: "Which volumes came out in 1942?" })).toBeVisible();
+  const federal = main.locator(".year-case").getByRole("listitem");
+  await expect(federal.filter({ hasText: "F.3d" })).toHaveCount(0);
+  await slider.press("End");
+  await expect(federal.filter({ hasText: "F.3d" })).toHaveCount(1);
 });

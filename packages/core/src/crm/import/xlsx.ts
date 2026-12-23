@@ -1,13 +1,12 @@
+import { openZip } from "../../zip";
+
 /*
- * The first sheet of an Excel workbook (.xlsx), as rows of text: a zip read by hand, its parts inflated with the
- * platform's DecompressionStream, and the few XML parts a sheet needs read without a parser (core runs in the
- * browser and on the server alike). Text stays text, a number reads as Excel shows it in General, a date as its
- * day ("2026-12-05"), TRUE and FALSE as they're written, and an error (#N/A) as nothing. A row the sheet skips
- * is an empty row, so row numbers stay the sheet's own.
+ * The first sheet of an Excel workbook (.xlsx), as rows of text: a zip (zip.ts), and the few XML parts a sheet needs
+ * read without a parser (core runs in the browser and on the server alike). Text stays text, a number reads as Excel
+ * shows it in General, a date as its day ("2026-12-05"), TRUE and FALSE as they're written, and an error (#N/A) as
+ * nothing. A row the sheet skips is an empty row, so row numbers stay the sheet's own.
  */
 
-/** No part of a workbook is inflated past this: a small file that inflates without end is refused. */
-const MAX_PART = 128 * 1024 * 1024;
 const DAY_MS = 86_400_000;
 /** Day 0 in Excel's 1900 date system (as the export writes), and in the 1904 system a Mac workbook may use. */
 const EPOCH_1900 = Date.UTC(1899, 11, 30);
@@ -21,81 +20,14 @@ function notXlsx(): never {
   throw new Error("not an xlsx");
 }
 
-interface Entry {
-  method: number;
-  size: number;
-  offset: number;
-}
-
-/** The zip's files by name, from its central directory. */
-function entries(bytes: Uint8Array): Map<string, Entry> {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  // The end record is the last 22 bytes, unless a comment (up to 65,535 bytes) follows it.
-  let end = -1;
-  for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 22 - 65_535); at--) {
-    if (view.getUint32(at, true) === 0x06054b50) {
-      end = at;
-      break;
-    }
+/** A workbook's parts. Whatever is wrong with the zip, it isn't a workbook. */
+function open(bytes: Uint8Array): (name: string) => Promise<string | null> {
+  try {
+    const zip = openZip(bytes);
+    return (name) => zip.text(name).catch(notXlsx);
+  } catch {
+    return notXlsx();
   }
-  if (end < 0) notXlsx();
-  const count = view.getUint16(end + 10, true);
-  let at = view.getUint32(end + 16, true);
-  const names = new TextDecoder();
-  const out = new Map<string, Entry>();
-  for (let i = 0; i < count; i++) {
-    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) notXlsx();
-    const nameLength = view.getUint16(at + 28, true);
-    const extra = view.getUint16(at + 30, true);
-    const comment = view.getUint16(at + 32, true);
-    const name = names.decode(bytes.subarray(at + 46, at + 46 + nameLength));
-    out.set(name, { method: view.getUint16(at + 10, true), size: view.getUint32(at + 20, true), offset: view.getUint32(at + 42, true) });
-    at += 46 + nameLength + extra + comment;
-  }
-  return out;
-}
-
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
-  const reader = new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > MAX_PART) {
-      await reader.cancel();
-      notXlsx();
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.length;
-  }
-  return out;
-}
-
-/** A part's text, or null when the workbook hasn't one. */
-async function part(bytes: Uint8Array, files: Map<string, Entry>, name: string): Promise<string | null> {
-  const entry = files.get(name);
-  if (!entry) return null;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (entry.offset + 30 > bytes.length || view.getUint32(entry.offset, true) !== 0x04034b50) notXlsx();
-  const start = entry.offset + 30 + view.getUint16(entry.offset + 26, true) + view.getUint16(entry.offset + 28, true);
-  const data = bytes.subarray(start, start + entry.size);
-  let raw: Uint8Array;
-  if (entry.method === 0) raw = data;
-  else if (entry.method === 8) {
-    try {
-      raw = await inflate(data);
-    } catch {
-      notXlsx();
-    }
-  } else notXlsx();
-  return new TextDecoder().decode(raw);
 }
 
 /** An element's name in a pattern, with any namespace prefix a generator gives it (<x:row>). */
@@ -202,15 +134,15 @@ function column(ref: string): number | null {
 
 /** The first sheet's rows, each cell as text. Rejects with "not an xlsx" when the bytes aren't a workbook. */
 export async function readXlsx(bytes: Uint8Array): Promise<string[][]> {
-  const files = entries(bytes);
+  const part = open(bytes);
   const [workbook, rels, strings, styles] = await Promise.all([
-    part(bytes, files, "xl/workbook.xml"),
-    part(bytes, files, "xl/_rels/workbook.xml.rels"),
-    part(bytes, files, "xl/sharedStrings.xml"),
-    part(bytes, files, "xl/styles.xml"),
+    part("xl/workbook.xml"),
+    part("xl/_rels/workbook.xml.rels"),
+    part("xl/sharedStrings.xml"),
+    part("xl/styles.xml"),
   ]);
   if (workbook === null) notXlsx();
-  const sheet = await part(bytes, files, firstSheet(workbook, rels));
+  const sheet = await part(firstSheet(workbook, rels));
   if (sheet === null) notXlsx();
   const shared = sharedStrings(strings);
   const dates = dateStyles(styles);

@@ -8,7 +8,9 @@
     "./docs": "./src/docs/index.ts",
     "./agreements": "./src/agreements/index.ts",
     "./meetings": "./src/meetings/index.ts",
-    "./intake": "./src/intake/index.ts"
+    "./intake": "./src/intake/index.ts",
+    "./case-names": "./src/case-names/index.ts",
+    "./zip": "./src/zip.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

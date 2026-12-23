@@ -219,7 +219,9 @@ export const PRIVACY: LegalDocument = {
             ["Activity", "A record of who did what in a workspace, and server logs with network addresses. We use them for security and to fix problems."],
           ],
         },
-        "The sample firm needs no account. What you type there stays in your browser tab and isn’t sent to us. We don’t buy information about you from anyone.",
+        "The sample firm needs no account. What you type there stays in your browser tab and isn’t sent to us.",
+        "The free citation checker reads your citation or your brief in your browser and doesn’t send it to us. It asks us for whole volumes of case lists by number, and we count those requests by network address for ten minutes, so nobody can overload it.",
+        "We don’t buy information about you from anyone.",
       ],
     },
     {

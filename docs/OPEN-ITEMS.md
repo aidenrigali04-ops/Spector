@@ -814,3 +814,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - Either page's hero: `node scripts/build-product-scenes.mjs <site> <page>` for the pictures other pages link with, and `node scripts/build-site-og.mjs <site> <page>` for the share picture.
 - The sample firm's Meetings or Messages screen: `public/site/try-meetings.webp` and `try-messages.webp`, which the Pricing page shows.
+
+### From S, Slice 21 (free citation checker; 2026-12-23)
+
+- **It leans on one outside source.** Every volume comes from Harvard's Caselaw Access Project (`static.case.law`). If Harvard moves or withdraws the files, volumes already asked for can keep working from the edge's copy for a while, and every other citation becomes "We can't open this volume here" with a link to the page. Nothing watches for that.
+- **The scans end about 2019.** Newer volumes can't be opened, so the page checks only that the court, the volume and the year fit. Free Law Project publishes data that would fill the gap. It's a large download and a new index to keep, so it needs the owner's yes.
+- **Harvard's lists have holes and slips.** A case is missing now and then, and a few names and dates are wrong. That's why an empty page is a question and not an error, and why the page never says a case is made up. Of the regional reporters (A.3d, P.3d and the rest) it has only some of the cases, and the page says so.
+- **The years are estimates.** `series-data.ts` is fitted from citations counted in Harvard's files, the year printed on each volume, and an even pace. Checked against 80 well-known cases, 74 were exact and none was off by more than a year. N.Y.S.3d has no count, so the shelf says it isn't drawn. The U.S. Reports and L. Ed. 2d are carried on at their usual pace from 2014.
+- **The limit is per server.** 300 volumes a visitor in ten minutes, counted in memory, so each running copy of the site counts for itself. If someone pulls the whole library through us, move the count into the database.
+- **PDFs.** The page asks people to paste the text. Reading them needs a new library.
+- **The example case.** *Quill* and *Wayfair* are used because Spector's own list of overruled decisions has them (`packages/sources/data/loc-overruled.json`). Keep the example on that list.
+- **Privacy** (section 2, "What we keep") says how the checker works and what we count. Change it with the code.
+- **At Go live:** `components/site/blog/check-ai-citations.tsx` gained a paragraph that links here. The blog library branch (`site/blog-library`) may carry its own version of that file, so keep the paragraph when the two meet.

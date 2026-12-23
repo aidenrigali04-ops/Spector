@@ -107,6 +107,13 @@ export function CheckAiCitations() {
             { do: "Check that it’s still good law", how: "Run it through your citator, and read the negative treatment rather than the flag.", catches: "cases that were reversed, overruled or narrowed." },
           ]}
         />
+        <div className="mt-12">
+          <Row>
+            <p>
+              Our free <Link href="/citation-checker">citation checker</Link> does the first two. Paste in the brief and it opens each volume, up to about 2019, and shows you whose case is on the page.
+            </p>
+          </Row>
+        </div>
       </Part>
 
       <Part id="who-checks" title="Who has to check">

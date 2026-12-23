@@ -21,6 +21,8 @@ export const SITE_LINKS = {
   interns: "/interns",
   blog: "/blog",
   templates: "/legal-templates",
+  /** One citation, or a whole brief, against the page it names (S21). */
+  citations: "/citation-checker",
   terms: "/terms",
   privacy: "/privacy",
 } as const;

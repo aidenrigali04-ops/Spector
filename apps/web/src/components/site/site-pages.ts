@@ -46,6 +46,13 @@ export const SITE_PAGES = {
     description: "Leases, NDAs, wills, start-up papers, court forms and letters, written in plain English. Fill one in on the page and download it in Word. Free, no account.",
     priority: 0.9,
   },
+  citations: {
+    name: "Citation checker",
+    path: "/citation-checker",
+    title: "Free legal citation checker: is that case real? | Spector",
+    description: "Type a citation or paste a whole brief, and see whose case is printed on that page. Free, no account, and your brief never leaves your browser.",
+    priority: 0.9,
+  },
 } as const satisfies Record<string, SitePageInfo>;
 
 export type SitePageKey = keyof typeof SITE_PAGES;
