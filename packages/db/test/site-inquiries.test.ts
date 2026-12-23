@@ -58,6 +58,7 @@ describe("site inquiries", () => {
     expect((await letter("how", "pat@lisle.example")).rows[0]!.id).toBeNull();
     await db.query("insert into public.site_inquiries (topic, name, email) select 'other', 'Bot', 'bot' || n || '@flood.example' from generate_series(1, 100) n");
     await expect(letter("how", "one.more@lisle.example")).rejects.toThrow(/too many letters/);
+    await expect(submit("one.more@lisle.example")).rejects.toThrow(/too many requests/);
     await db.query("delete from public.site_inquiries where email like '%@flood.example'");
     expect((await letter("how", "one.more@lisle.example")).rows[0]!.id).toBeTruthy();
   });
