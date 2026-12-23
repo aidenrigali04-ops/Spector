@@ -3,6 +3,7 @@ import { seedLocalDirectory } from "./seed-directory";
 import { seedLocalInvoices } from "./seed-invoices";
 import { seedLocalTime } from "./seed-time";
 import { localEvents } from "./seed-events";
+import { seedLocalMessages } from "./seed-messages";
 import { SEED } from "./seed-ids";
 import type { FirmRole, SpectorDb } from "./types";
 
@@ -87,6 +88,11 @@ export async function seedLocalFirm(db: SpectorDb): Promise<void> {
     await seedLocalDirectory(db);
   } catch (err) {
     console.warn("[spector] The sample directory was not added", err);
+  }
+  try {
+    await seedLocalMessages(db);
+  } catch (err) {
+    console.warn("[spector] The sample messages were not added", err);
   }
 }
 
