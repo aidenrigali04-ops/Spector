@@ -864,6 +864,16 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The browser walks run on a developer's computer in local mode, not in CI (as for D8).
 - Review tables are not in search yet. When they are, add the wall check for Priya to the walk.
 
+### From F, Slice 1 (scoped readers; 2026-12-22)
+
+- A repeating event or busy block is given once, with its first times, its rule, the day it stops and the occurrences cancelled or moved. Its occurrences in the window are not worked out: the caller works them out, and must not take the first times as the next ones. A guest's answer to a single occurrence is not counted in busy time taken from readable events.
+- No test covers a failing busy query, an all-day event at the window's edge, or a pinned note whose client was changed after pinning (the check is in the query).
+- The client reader gives name, kind, status and practice area: no email or phone. A workflow that writes to the client needs a contact reader, with its own rule on who may see what.
+- A client read has no busy blocks: a client has no team to ask about.
+- Tasks have no screen of their own per task, so a task's source opens the task list.
+- The readers are not wired to anything yet. Slice 2 is their first caller. Until then they are only reachable with `SPECTOR_WORKFLOW_READERS=true`, which is unset in production.
+- Never read against the hosted database: only local and test runs.
+
 ### From M5, Slice 1 (invoicing: list, editor, invoice page; 2026-12-22)
 
 - The firm's address, phone and logo are not on the invoice: the firm has no such settings yet. The PDF shows the firm's name only.

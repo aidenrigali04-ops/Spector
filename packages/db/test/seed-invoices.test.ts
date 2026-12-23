@@ -51,7 +51,12 @@ describe("the local firm's invoices", () => {
       void: 1,
       uncollectible: 1,
     });
-    expect(all.filter((r) => r.display_status === "past_due").map((r) => r.days_past_due).sort((a, b) => a - b)).toEqual([18, 18]);
+    // The seed counts back from the UTC day and the list counts from the firm's day (New York): between midnight
+    // UTC and midnight there, the firm is a day behind, so 17.
+    const late = all.filter((r) => r.display_status === "past_due").map((r) => r.days_past_due);
+    expect(late).toHaveLength(2);
+    expect(late[0]).toBe(late[1]);
+    expect([17, 18]).toContain(late[0]);
   });
 
   it("numbers start at ML-…-0137 and run in finalization order without gaps", () => {
