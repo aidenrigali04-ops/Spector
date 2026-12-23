@@ -215,7 +215,7 @@ export const PRIVACY: LegalDocument = {
             ["Requests", "If you ask a lawyer for a consultation: your name, email, phone if you add it, your message and the other people you name."],
             ["Forms and booking", "What you type into a firm’s intake form, and the time you pick. It goes to that firm."],
             ["Signing", "Your name, your signature, what you agreed to, the time, your network (IP) address and your browser. They’re the evidence that you signed."],
-            ["Talking to us", "Your name, email, firm and message when you ask about a plan."],
+            ["Talking to us", "Your name, email, firm and message when you write to us, ask about a plan or ask to hear when sign-up opens."],
             ["Activity", "A record of who did what in a workspace, and server logs with network addresses. We use them for security and to fix problems."],
           ],
         },

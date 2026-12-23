@@ -1,7 +1,7 @@
 /**
  * What only the owner and their lawyer can supply for the Terms and the Privacy policy. While any is null the pages
- * show a marked blank in its place, and while EFFECTIVE is null both are drafts: they say so, search engines are kept
- * out, and nobody is asked to agree to them. legal.test.ts refuses an effective date while a blank is left.
+ * show a marked blank in its place, and while EFFECTIVE is null both say they aren't in effect yet, search engines are
+ * kept out, and nobody is asked to agree to them. legal.test.ts refuses an effective date while a blank is left.
  *
  * Kept apart from the documents so that the sign-up form can read it without loading their text.
  */

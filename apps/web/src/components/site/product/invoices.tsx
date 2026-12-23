@@ -14,7 +14,7 @@ import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 const QUESTIONS: PageQuestion[] = [
   {
     q: "Can clients pay online?",
-    a: "Not yet. Today you download the invoice as a PDF and send it with your own payment instructions on it. Online payment, sending from Spector and reminders are being built.",
+    a: "Not by card yet. Your own payment instructions go on every invoice. When a check, a wire or cash arrives you record it, in full or in part, and the invoice shows what’s still due.",
   },
   {
     q: "Does Spector hold trust money?",
