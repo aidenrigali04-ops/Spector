@@ -104,7 +104,8 @@ describe("the list", () => {
       expect(l.rows, t).toHaveLength(tab(all, t).count);
       expect(l.total, t).toBe(tab(all, t).count);
     }
-    expect((await list({ tab: "past_due" })).rows.every((r) => r.status === "past_due" && r.daysPastDue === 18)).toBe(true);
+    // 17 between midnight UTC and midnight in New York: the seed counts from the UTC day, the list from the firm's.
+    expect((await list({ tab: "past_due" })).rows.every((r) => r.status === "past_due" && (r.daysPastDue === 18 || r.daysPastDue === 17))).toBe(true);
   });
 
   it("is newest first, and sorts by amount, due date and number", async () => {
