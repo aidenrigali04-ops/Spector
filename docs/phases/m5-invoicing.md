@@ -420,13 +420,20 @@ Slice 3 ships in two PRs. **3a (this one) is getting paid**: payments, the simul
 
 ### Tasks
 
-- [ ] **Core:** `TEST_CARDS` and `testCardOutcome(number)` (Luhn, spaces ignored), `cardBrandLast4`, `addBusinessDays`, `PAYMENT_METHODS` and labels, `PAYMENT_STATUS_LABELS`. Tests first.
-- [ ] **Database** (`20261224010050_payments.sql`): `payments`, `payment_provider_events`, `invoice_pay_links`; the widened `invoice_events.type`; functions `payment_record`, `payment_start`, `payment_apply_event`, `payment_settle_due`, `invoice_pay_link_register`, `pay_page`, `pay_page_viewed`, `billing_advance_clock`. RLS on every table; tests in `packages/db/test/payments.test.ts` first: the money rules, idempotency, a retried event, an altered amount, another firm's token, a void or paid invoice, and who sees payments.
-- [ ] **Server:** `provider.ts` (`PaymentProvider`, `SimulatedProvider`), the events route and its signature check, `pay-link.ts`, the cron route.
-- [ ] **Web:** Record payment on the invoice page (QuickBooks' Receive payment) and its Payments section; Copy payment link and Open payment page; the pay page `/pay/<token>` (summary, Download invoice, card and bank transfer, authentication, paid and void states, Test mode); the Payments list with the dev-only clock.
-- [ ] **Seed:** payments behind the paid invoices, a partly paid invoice, a declined card attempt. Test first.
-- [ ] **E2E:** `local-invoices-pay.spec.ts` on port 3700.
-- [ ] Hand-off and OPEN-ITEMS (the provider is simulated until Stripe test keys arrive).
+- [x] **Core:** `TEST_CARDS` and `testCardOutcome(number)` (Luhn, spaces ignored), `cardBrandLast4`, `addBusinessDays`, `PAYMENT_METHODS` and labels, `PAYMENT_STATUS_LABELS`. Tests first.
+- [x] **Database** (`20261224010050_payments.sql`): `payments`, `payment_provider_events`, `invoice_pay_links`; the widened `invoice_events.type`; functions `payment_record`, `payment_start`, `payment_apply_event`, `payment_settle_due`, `invoice_pay_link_register`, `pay_page`, `pay_page_viewed`, `billing_advance_clock`. RLS on every table; tests in `packages/db/test/payments.test.ts` first: the money rules, idempotency, a retried event, an altered amount, another firm's token, a void or paid invoice, and who sees payments.
+- [x] **Server:** `provider.ts` (`PaymentProvider`, `SimulatedProvider`), the events route and its signature check, `pay-link.ts`, the cron route.
+- [x] **Web:** Record payment on the invoice page (QuickBooks' Receive payment) and its Payments section; Copy payment link and Open payment page; the pay page `/pay/<token>` (summary, Download invoice, card and bank transfer, authentication, paid and void states, Test mode); the Payments list with the dev-only clock.
+- [x] **Seed:** payments behind the paid invoices, a partly paid invoice, a declined card attempt. Test first.
+- [x] **E2E:** `local-payments.spec.ts` on port 3700 (6 tests, with screens `pay-*.png` in [invoicing-acceptance/](invoicing-acceptance/)).
+- [x] Hand-off and OPEN-ITEMS (the provider is simulated until Stripe test keys arrive).
+
+### Slice 3a: built (2026-12-23)
+
+- As planned above. Payments is a tab beside Invoices, Time, Expenses and Rates.
+- **Found in the browser walkthrough and fixed.** No payment could be made from a link: the pay page counted its attempts in a bucket kind (`pay:link:…`) that the attempt limiter and its table refuse, and the refusal was swallowed as "Something went wrong". `link` is now a bucket kind (the limiter's pattern, and the table's check in this migration), the failure is logged, and a test counts ten attempts on a link and stops the eleventh.
+- The invoices index, Time, Expenses and Rates had no scroll box and were cut off below the fold. Each now sits in `BillingScroll`.
+- The test-card buttons on the pay page were smaller than the 24px target size.
 
 ## Slices 2 to 7, outlined
 

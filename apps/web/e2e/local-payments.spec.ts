@@ -10,6 +10,10 @@ import { AUTH_STATE, expectAccessible } from "./docs-support";
  * ML-2026-0145 is open.
  */
 
+const SHOTS = process.env.SPECTOR_E2E_SHOTS;
+const shot = async (page: Page, name: string) => {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+};
 const payments = (page: Page) => page.getByRole("table", { name: "Payments" });
 
 async function openInvoice(page: Page, number: string) {
@@ -45,6 +49,7 @@ test.describe("getting paid", () => {
     await page.getByRole("button", { name: "Record payment" }).click();
     const sheet = page.getByRole("dialog", { name: "Record payment" });
     await expect(sheet).toContainText("$8,635.00 due");
+    await shot(page, "pay-0-record-payment");
     await sheet.getByLabel("Amount").fill("1,000.00");
     await sheet.getByLabel("Check number").fill("Check 5120");
     await expectAccessible(page);
@@ -82,15 +87,18 @@ test.describe("getting paid", () => {
 
     await pay.getByRole("button", { name: /4000 0000 0000 0002/ }).click();
     await pay.getByRole("button", { name: /^Pay \$/ }).click();
-    await expect(pay.getByRole("alert")).toContainText("Your card was declined.");
+    await expect(pay.getByRole("alert").filter({ hasText: "Your card was declined." })).toBeVisible();
+    await shot(pay, "pay-1-declined");
 
     await pay.getByRole("button", { name: /4000 0000 0000 3220/ }).click();
     await pay.getByRole("button", { name: /^Pay \$/ }).click();
     const bank = pay.getByRole("dialog", { name: "Confirm this payment" });
     await expect(bank).toBeVisible();
+    await shot(pay, "pay-2-authenticate");
     await bank.getByRole("button", { name: "Complete authentication" }).click();
     await expect(pay.getByTestId("pay-paid")).toContainText("Paid in full");
     await expect(pay.getByTestId("pay-paid")).toContainText("Card •••• 3220");
+    await shot(pay, "pay-3-receipt");
     await expectAccessible(pay);
 
     // The firm sees it: paid, with Stripe's fee charged to operating, and the declined attempt kept.
@@ -99,6 +107,7 @@ test.describe("getting paid", () => {
     await expect(payments(page)).toContainText("from operating");
     await expect(payments(page)).toContainText("Your card was declined.");
     await expect(page.getByText("The client opened the payment page")).toBeVisible();
+    await shot(page, "pay-4-invoice-payments");
     await expect(page.getByRole("button", { name: "Record payment" })).toHaveCount(0);
   });
 
@@ -108,10 +117,12 @@ test.describe("getting paid", () => {
     await pay.getByRole("radio", { name: "Bank transfer" }).click();
     await pay.getByRole("button", { name: "Pay $2,020.10 by bank transfer" }).click();
     await expect(pay.getByTestId("pay-processing")).toContainText("Payment on its way");
+    await shot(pay, "pay-5-bank-processing");
 
     await page.goto("/invoices/payments");
     const row = payments(page).locator("tbody tr").filter({ hasText: "ML-2026-0143" }).filter({ hasText: "Bank transfer" });
     await expect(row).toContainText("Processing");
+    await shot(page, "pay-6-payments-list");
     await expectAccessible(page);
     await page.getByRole("button", { name: "Advance 1 week" }).click();
     await expect(page.getByRole("status").filter({ hasText: "1 bank transfer settled" })).toBeVisible();
