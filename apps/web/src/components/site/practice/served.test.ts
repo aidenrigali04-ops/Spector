@@ -42,5 +42,6 @@ describe("the first 90 days of a federal case", () => {
       expect([served! < answer!, answer! < plan!, plan! < disclosures!, disclosures! < order!]).toEqual([true, true, true, true]);
       expect(everyDay(firstNinety(d))).toHaveLength(daysBetween(served!, order!) + 1);
     }
-  });
+    // A second or two alone, longer beside the rest of the suite.
+  }, 30_000);
 });
