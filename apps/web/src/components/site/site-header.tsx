@@ -91,7 +91,7 @@ export function SiteHeader({ overHero = true }: { overHero?: boolean }) {
                 <Fragment key={m.id}>
                   {m.id === "resources" ? (
                     <li onPointerEnter={() => setOpenMenu(null)}>
-                      <Link href="/#plans" className={clsx("flex h-9 items-center rounded-md px-3 text-[14px] font-medium transition-colors", linkTone)}>
+                      <Link href={SITE_LINKS.pricing} className={clsx("flex h-9 items-center rounded-md px-3 text-[14px] font-medium transition-colors", linkTone)}>
                         Pricing
                       </Link>
                     </li>
@@ -245,7 +245,7 @@ function MobileSheet({ onNavigate }: { onNavigate: () => void }) {
           </div>
         </details>
       ))}
-      <Link href="/#plans" onClick={onNavigate} className="block border-b border-line py-4 text-[17px] font-medium">
+      <Link href={SITE_LINKS.pricing} onClick={onNavigate} className="block border-b border-line py-4 text-[17px] font-medium">
         Pricing
       </Link>
       <div className="mt-5 grid gap-2">

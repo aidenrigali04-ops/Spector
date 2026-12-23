@@ -114,7 +114,7 @@ function BeFound() {
             <div className="w-full rounded-t-[14px] bg-white px-7 pt-8 pb-9 text-ink shadow-[0_-10px_60px_-10px_rgb(4_24_100/0.5)]">
               <img src="/site/elena-park.webp" alt="" width={96} height={96} loading="lazy" className="size-24 rounded-lg object-cover" />
               <p className="mt-5 text-[26px] leading-tight font-medium tracking-[-0.035em]">Elena Park</p>
-              <p className="mt-1.5 text-[16px] leading-6 text-ink-2">Tenant and housing disputes, Boston</p>
+              <p className="mt-1.5 text-[16px] leading-6 text-ink-2">Divorce and custody, Brooklyn</p>
               <span className="mt-6 flex h-12 items-center justify-center rounded-md bg-cta text-[15.5px] font-medium text-white">Ask for a consultation</span>
             </div>
             {/* eslint-enable @next/next/no-img-element */}

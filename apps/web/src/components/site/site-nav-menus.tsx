@@ -173,7 +173,7 @@ export function ProfileFeature({ onNavigate }: { onNavigate?: () => void }) {
             <span className="truncate">Elena Park</span>
             <BadgeCheck className="size-4 shrink-0 text-cta" />
           </span>
-          <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">Housing lawyer, Boston</span>
+          <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">Family lawyer, Brooklyn</span>
         </span>
       </span>
       <span className="text-[13px] font-medium text-cta-ink group-hover/feature:underline">See how it works</span>

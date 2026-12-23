@@ -8,7 +8,7 @@ const page = (s: ProductSlug) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_
 /** Every public page, each once. */
 const COLUMNS = [
   { title: "Product", links: PRODUCTS.map(page) },
-  { title: "Who it’s for", links: [...AUDIENCES.map(page), { href: "/#plans", label: "Pricing" }, { href: SITE_LINKS.demo, label: "Sample firm" }] },
+  { title: "Who it’s for", links: [...AUDIENCES.map(page), { href: SITE_LINKS.pricing, label: "Pricing" }, { href: SITE_LINKS.demo, label: "Sample firm" }] },
   {
     title: "Directory",
     links: [

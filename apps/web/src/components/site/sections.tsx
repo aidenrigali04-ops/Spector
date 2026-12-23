@@ -76,12 +76,12 @@ export function ClaimSection() {
   );
 }
 
-const WORKSPACE = ["Chat, Docs and Clients", "Citation checks on your drafts", "Matters with their own calendar", "Your free lawyer profile", "Bring your firm in later"];
+const WORKSPACE = ["Every part of Spector", "Citation checks on your drafts", "Letters sent, signed and filed", "Time that becomes an invoice", "Your free lawyer profile"];
 const FIRM = [
-  "Everything in Workspace, for the whole firm",
-  "Your own intake form and client portal",
-  "Agreements, e-signature and invoicing",
-  "Ethical walls, approvals and an audit log",
+  "Everything in Workspace, for each person",
+  "Ethical walls between colleagues",
+  "Approval before anything goes out",
+  "Cover for whoever’s away",
   "Help moving your firm in",
 ];
 const PROFILE = ["A public page about your practice", "Your bar admission, checked", "Consultation requests", "You choose who sees it", "Yours if you change firms"];
@@ -137,7 +137,10 @@ export function PlansSection() {
             </>
           }
         >
-          No card to start, and nothing is charged unless you subscribe.
+          No card to start, and nothing is charged unless you subscribe.{" "}
+          <Link href={SITE_LINKS.pricing} className="font-medium whitespace-nowrap text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-cta">
+            See what&rsquo;s in it
+          </Link>
         </SectionHead>
         <div className="mt-12 grid grid-cols-1 gap-4 lg:mt-16 lg:grid-cols-3">
           <Plan

@@ -1,0 +1,40 @@
+/* The price stands in the clouds. The picture is drawn twice: whole behind the figure, and its near bank of cloud again
+ * in front (public/site/scenes/pricing-front-*, cut from the same picture), so the figure's feet are in the cloud. Both
+ * copies and the figure are placed from the bottom of the picture, in shares of its height, so they stay together at any
+ * width. --s is the height of the window onto it; --ph the picture's own height, never less than the window. */
+.price-hero { --s: clamp(560px, 52vw, 800px); --ph: max(var(--s), 56.25vw); }
+.price-window { position: relative; height: var(--s); overflow: hidden; background: linear-gradient(to bottom, #0036c4, #0a56f0 60%, #3f7dfa); }
+.price-scene { position: absolute; bottom: 0; left: 50%; width: calc(var(--ph) * 16 / 9); height: var(--ph); transform: translateX(-50%); }
+.price-scene img { position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; }
+.price-scene .price-front img { height: 43.04%; }
+.price-window::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, #0a43cc33, transparent 26%, transparent 74%, #fff 99%); }
+.price-figure {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--ph) * 0.25);
+  left: 0;
+  font-size: min(38vw, calc(var(--s) * 0.64));
+  line-height: 0.72;
+  letter-spacing: -0.045em;
+  text-align: center;
+  color: transparent;
+  background: linear-gradient(to bottom, #fff 30%, #dfe9ff 78%, #b9cdfd 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  padding: 0.06em 0 0.02em;
+}
+@media (max-width: 640px) { .price-hero { --s: 450px; } .price-figure { bottom: calc(var(--ph) * 0.275); font-size: 43vw; } }
+
+/* It rises out of the cloud once, when the page opens, and sinks back as the page scrolls away. */
+@media (prefers-reduced-motion: no-preference) {
+  .price-rise { animation: price-rise 1.1s cubic-bezier(0.16, 0.84, 0.3, 1) both; }
+  @keyframes price-rise { from { transform: translateY(26%); } }
+  @supports (animation-timeline: scroll()) {
+    .price-sink { animation: price-sink linear both; animation-timeline: scroll(root); animation-range: 0 620px; }
+    @keyframes price-sink { to { transform: translateY(34%); } }
+  }
+}
+
+/* A month of working hours. Time runs down a day, as it does in Calendar. */
+.month { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); grid-auto-flow: column; grid-template-rows: repeat(8, 1fr); gap: 3px; }
+@media (min-width: 768px) { .month { gap: 6px; } }

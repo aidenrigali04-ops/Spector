@@ -12,6 +12,7 @@ export const SITE_LINKS = {
   claimSignUp: "/sign-up?intent=claim",
   internSignUp: "/sign-up?intent=intern",
   signIn: "/sign-in",
+  pricing: "/pricing",
   directory: "/lawyers",
   interns: "/interns",
   blog: "/blog",

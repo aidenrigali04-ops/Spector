@@ -1,6 +1,6 @@
 /*
  * The product pages' share pictures: each page's own hero at 1200 by 630, saved to public/site/og. Run it against a
- * running site after changing a hero: `node scripts/build-site-og.mjs http://127.0.0.1:3210`.
+ * running site after changing a hero: `node scripts/build-site-og.mjs http://127.0.0.1:3210 [page ...]`.
  */
 import { mkdirSync } from "node:fs";
 import { chromium } from "@playwright/test";
@@ -12,14 +12,17 @@ const PAGES = {
   solo: "/for/solo-lawyers",
   "small-firms": "/for/small-firms",
   "large-firms": "/for/large-firms",
+  pricing: "/pricing",
   "blog-check-ai-citations-before-filing": "/blog/check-ai-citations-before-filing",
 };
 const base = process.argv[2] ?? "http://127.0.0.1:3000";
+/** Name pages after the address to take only those. */
+const only = process.argv.slice(3);
 const out = new URL("../public/site/og/", import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 await Promise.all(
-  Object.entries(PAGES).map(async ([slug, path]) => {
+  Object.entries(PAGES).filter(([slug]) => !only.length || only.includes(slug)).map(async ([slug, path]) => {
     const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, reducedMotion: "reduce" });
     await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
     // The name stays; the menus and buttons mean nothing in a picture.

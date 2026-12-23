@@ -1,0 +1,62 @@
+import type { Metadata } from "next";
+import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
+import { PRICE, TRIAL_DAYS } from "./links";
+
+/*
+ * The site's standalone pages: what each is called, where it is and how it reads in a search result. The footer, the
+ * sitemap and robots.txt read this list, so a new page is added here once. Product pages have their own list in
+ * product/pages.ts, and posts theirs in blog/posts.ts.
+ */
+
+export interface SitePageInfo {
+  name: string;
+  path: `/${string}`;
+  title: string;
+  description: string;
+  /** How much it matters beside the others, for the sitemap. */
+  priority: number;
+}
+
+export const SITE_PAGES = {
+  pricing: {
+    name: "Pricing",
+    path: "/pricing",
+    title: `Spector pricing: $${PRICE} a month after ${TRIAL_DAYS} days free`,
+    description: `One price for all of Spector: answers with sources, citation checks, documents, e-signatures, clients, matters, deadlines and billing. $${PRICE} a month after a ${TRIAL_DAYS}-day free trial, with no card to start.`,
+    priority: 0.9,
+  },
+} as const satisfies Record<string, SitePageInfo>;
+
+export type SitePageKey = keyof typeof SITE_PAGES;
+export const SITE_PAGE_LIST: SitePageInfo[] = Object.values(SITE_PAGES);
+
+/** What the browser, search engines and a shared link show. The share picture is public/site/og/<key>.jpg. */
+export function sitePageMetadata(key: SitePageKey): Metadata {
+  const { name, path, title, description } = SITE_PAGES[key];
+  const image = { url: `/site/og/${key}.jpg`, width: 1200, height: 630, alt: `Spector: ${name}` };
+  return {
+    metadataBase: siteUrl(),
+    title: { absolute: title },
+    description,
+    alternates: { canonical: path },
+    robots: searchEnginesAllowed() ? { index: true, follow: true } : { index: false, follow: false },
+    openGraph: { type: "website", siteName: "Spector", title, description, url: path, images: [image] },
+    twitter: { card: "summary_large_image", title, description, images: [image.url] },
+  };
+}
+
+/** Structured data, safe inside a script tag. */
+export const jsonLd = (graph: object[]) => JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c");
+
+/** Where a page sits under the home page: each step is a name and a path. */
+export function breadcrumbs(...steps: [name: string, path: string][]): object {
+  return {
+    "@type": "BreadcrumbList",
+    itemListElement: [["Spector", "/"], ...steps].map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: new URL(path!, siteUrl()).toString() })),
+  };
+}
+
+export const faqPage = (questions: readonly { q: string; a: string }[]): object => ({
+  "@type": "FAQPage",
+  mainEntity: questions.map(({ q, a }) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })),
+});

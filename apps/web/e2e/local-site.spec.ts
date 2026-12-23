@@ -18,7 +18,7 @@ test("a visitor at / gets the landing page, closed to search engines", async ({ 
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /^https?:\/\/[^/]+\/?$/);
   const header = page.getByRole("banner");
   await expect(header.getByRole("link", { name: "Start free trial" })).toHaveAttribute("href", "/sign-up");
-  await expect(header.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/#plans");
+  await expect(header.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/pricing");
   // The menus open below the bar, and Escape closes them again.
   const useCases = header.getByRole("button", { name: "Use cases" });
   await expectHydrated(useCases);
