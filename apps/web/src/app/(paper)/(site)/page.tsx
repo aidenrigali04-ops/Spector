@@ -19,8 +19,7 @@ const DESCRIPTION =
   "Ask, draft and review in one chat, with your clients, matters and documents beside it. Every citation checked against its source. Free lawyer profiles in a public directory.";
 
 /**
- * The landing page (S1): `/`, for everyone. Someone signed in has their workspace at `/dashboard`, and "Sign in" takes
- * them straight there. Search engines stay out until the site has a real domain (lib/site-url.ts).
+ * The landing page (S1): `/`. Someone signed in who opens it is sent to `/dashboard` (proxy.ts). Search engines stay out until the site has a real domain (lib/site-url.ts).
  */
 export function generateMetadata(): Metadata {
   const indexable = searchEnginesAllowed();

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
 
 /*
- * The public site (S1): `/` is the landing page for everyone, and the workspace is at `/dashboard`. "Talk to us"
+ * The public site (S1): `/` is the landing page, and someone signed in is sent on to `/dashboard`. "Talk to us"
  * saves a request that Spector's staff page lists. /claim starts sign-up in claim mode. Search engines are kept out
  * until there's a real domain.
  */
@@ -108,12 +108,11 @@ test("/claim/interns pitches the same page to law students", async ({ browser })
   await context.close();
 });
 
-test("someone signed in sees the same landing page at /, and their workspace at /dashboard", async ({ browser }) => {
+test("someone signed in who opens / goes to their workspace", async ({ browser }) => {
   const context = await browser.newContext({ storageState: AUTH_STATE.dana });
   const page = await context.newPage();
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("The AI workspace for lawyers");
-  await page.goto("/dashboard");
+  await page.waitForURL((u) => u.pathname === "/dashboard");
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Spector home" })).toHaveAttribute("href", "/dashboard");
   await context.close();

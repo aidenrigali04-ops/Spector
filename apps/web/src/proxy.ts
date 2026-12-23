@@ -1,17 +1,23 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { authCookieOptions } from "@/lib/auth-cookies";
+import { hasSessionCookie, HOME_PATH } from "@/lib/site-routing";
 
 /**
  * Keeps a real sign-in fresh (@supabase/ssr's Next.js pattern): on each page or route request, Supabase Auth reads
  * the session cookies, refreshes an expired access token and writes the new cookies to both the request (so the
  * page sees them) and the response. Off, and a pass-through, unless real sign-in is on: the hosted database
  * (SPECTOR_DATABASE_URL) with the project URL and publishable key. It authorizes nothing: every page, route and
- * action checks the member itself (`currentMember`). The landing page at `/` is the same for everyone, so it waits
- * for none of this.
+ * action checks the member itself (`currentMember`). The landing page at `/` waits for none of this; someone signed
+ * in who opens it goes to their workspace.
  */
 export async function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname === "/") return NextResponse.next();
+  if (request.nextUrl.pathname === "/") {
+    if (!hasSessionCookie(request.cookies.getAll().map((c) => c.name))) return NextResponse.next();
+    // From the Host header: `request.url` says localhost even when the dev server listens on 127.0.0.1 only.
+    const host = request.headers.get("host");
+    return NextResponse.redirect(new URL(HOME_PATH, host ? `${request.nextUrl.protocol}//${host}` : request.url));
+  }
   const env = process.env;
   const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();

@@ -144,7 +144,7 @@ Last brought up to date on the night of Dec 21, when the newest migration on `ma
 New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed until the owner says "Go live"**; then each slice goes to the Merge desk as its own pull request. The plan, decisions and slices are in [s-site-and-directory.md](s-site-and-directory.md).
 
 - **What's coming:**
-  - a landing page at `/` for everyone; the workspace's home moves to `/dashboard` (link to it with `HOME_PATH`, never `/`)
+  - a landing page at `/`; the workspace's home moves to `/dashboard`, where a signed-in person opening `/` is sent (link to it with `HOME_PATH`, never `/`)
   - a public directory of lawyers, with profiles and firm pages
   - self-serve sign-up and an onboarding that sets up Spector for each person
 - **The two ways in:** Landing page → Sign up → Onboarding → Dashboard, and Claim profile → Sign up → Onboarding (claim mode) → Dashboard.
