@@ -4,7 +4,7 @@ The plan is the owner's SEO blueprint (December 2026): 188 pages, released over 
 
 ## Before it goes live
 
-- **An attorney reads 140 articles.** `legal: yes` marks one that states law or offers a document to sign. On our own computers it carries a draft note. Once the site has its real address (`SPECTOR_SITE_URL`), it stays hidden, along with its downloads and every link to it, until the file names who read it: add `reviewedBy: Jane Roe, New York` and `reviewedAt: 2027-01-15` under `legal:`. This lists what's left:
+- **An attorney reads 140 articles.** `legal: yes` marks one that states law or offers a document to sign. Until the site has its real address, it shows like any other page and nothing on it says it's waiting (the owner had the note taken off, Dec 23). Once the site has its real address (`SPECTOR_SITE_URL`), it stays hidden, along with its downloads and every link to it, until the file names who read it: add `reviewedBy: Jane Roe, New York` and `reviewedAt: 2027-01-15` under `legal:`. This lists what's left:
 
   `cd apps/web/content/library && grep -L "^reviewedBy:" $(grep -l "^legal: yes" */*.md)`
 

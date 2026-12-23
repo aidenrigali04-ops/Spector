@@ -71,11 +71,6 @@ export function ArticlePage({ section, slug }: { section: Section; slug: string 
                   {a.reviewedBy ? <> Reviewed by {a.reviewedBy}, {longDate(a.reviewedAt!)}.</> : null}
                   {a.verified ? <> Prices checked <time dateTime={a.verified}>{longDate(a.verified)}</time>.</> : null}
                 </p>
-                {a.legal && !a.reviewedBy ? (
-                  <p className="lib-draft" role="note">
-                    Draft. An attorney hasn’t reviewed this page yet, and it won’t be published until one has.
-                  </p>
-                ) : null}
                 <div className="lib-intro">
                   <Prose tokens={intro} slug={slug} pillar={a.pillar} />
                 </div>
