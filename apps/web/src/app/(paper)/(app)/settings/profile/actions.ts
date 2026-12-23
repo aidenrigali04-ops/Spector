@@ -108,6 +108,22 @@ export async function answerRequest(input: { id: string; answer: "accepted" | "d
   return { ok: true };
 }
 
+/** Turns a consultation request into a lead at the firm its page is under, with the conflict search run on every name in it. */
+export async function addRequestToClients(id: string): Promise<{ ok: true; clientId: string } | { ok: false; message: string }> {
+  if (!UUID.test(String(id))) return { ok: false, message: "Couldn't add that. Try again." };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query<{ client: string }>("select public.add_request_to_clients($1, $2) as client", [id, viewer.firm.id]);
+    return r.rows[0]?.client ?? null;
+  });
+  if (error || !data) {
+    if (error?.code === "42501") return { ok: false, message: "This request came through your page at another firm. Switch to that firm to add it." };
+    console.error("[spector] Couldn't add a request to Clients", error);
+    return { ok: false, message: "Couldn't add that. Try again." };
+  }
+  refresh();
+  return { ok: true, clientId: data };
+}
+
 export type PublishAnswer = { ok: true; status: "published" | "pending" } | { ok: false; message: string };
 
 /** Publishes the saved profile under the person's firm: live at once, or waiting for the firm's approval. */

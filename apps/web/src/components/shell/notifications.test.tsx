@@ -44,6 +44,8 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     agreement: null,
     approval: null,
     ending: null,
+    request: null,
+    bar: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
     href: "/matters/m1",
@@ -358,6 +360,19 @@ describe("an approval to send", () => {
       approval: { title: "Engagement letter", outcome },
       href: "/agreements/a1",
     });
+
+  it("say who asked through the person's page, how a student answered, and what the bar check found", () => {
+    const say = (n: Notice) => `${noticeBy(n)} ${noticeText(n)}`;
+    const request = (kind: "request" | "request_answer", about: "consultation" | "interview", status: "new" | "accepted" | "declined") =>
+      notice({ actor: "", kind, object: null, recordId: null, recordName: null, request: { from: "Maya Chen", kind: about, status, time: null } });
+    expect(say(request("request", "consultation", "new"))).toBe("Maya Chen asked you for a consultation");
+    expect(say(request("request", "interview", "new"))).toBe("Maya Chen invited you to interview");
+    expect(say(request("request_answer", "interview", "accepted"))).toBe("Maya Chen picked a time for your interview");
+    expect(say(request("request_answer", "interview", "declined"))).toBe("Maya Chen declined your interview");
+    const bar = (verified: boolean) => noticeText(notice({ actor: "", kind: "bar_check", object: null, recordId: null, recordName: null, bar: { state: "NY", verified, note: null } }));
+    expect(bar(true)).toBe("Your New York bar admission is verified");
+    expect(bar(false)).toBe("We couldn't verify your New York bar admission");
+  });
 
   it("says who asked for it, and what the approver decided", () => {
     const asked = approval("asked");

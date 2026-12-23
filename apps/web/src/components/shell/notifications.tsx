@@ -1,8 +1,8 @@
 "use client";
 
-import { exactTime, relativeTime, shortDay } from "@spector/core";
+import { US_STATES, exactTime, relativeTime, shortDay } from "@spector/core";
 import { clsx } from "clsx";
-import { Bell, Circle, CircleCheck, Flag, Hourglass, Settings } from "lucide-react";
+import { BadgeCheck, Bell, Circle, CircleCheck, Flag, Hourglass, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Popover as RadixPopover } from "radix-ui";
@@ -58,11 +58,11 @@ const ANSWERED = { yes: "accepted", no: "declined", maybe: "said maybe" } as con
 
 /** Who a notice is from: whoever did it, or whoever signed just before or ended the agreement (a client, often). */
 export function noticeBy(n: Notice): string {
-  return (n.kind === "sign" ? n.agreement?.after : n.ending?.by) ?? n.actorName;
+  return (n.kind === "sign" ? n.agreement?.after : (n.ending?.by ?? n.request?.from)) ?? n.actorName;
 }
 
 /** A notice no one sent: a deadline's reminder, an agreement that expired. It reads on its own, with its record under it. */
-const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired";
+const fromNoOne = (n: Notice) => n.kind === "deadline" || n.kind === "agreement_expired" || n.kind === "bar_check";
 
 /** The notice in words, after the name noticeBy gives; one that no one sent, in words of its own. */
 export function noticeText(n: Notice): string {
@@ -113,6 +113,14 @@ export function noticeText(n: Notice): string {
       return `${n.ending?.approver ? "approved" : "signed"} ${n.ending?.title ?? "an agreement"}: it's complete`;
     case "agreement_declined":
       return `declined to ${n.ending?.approver ? "approve" : "sign"} ${n.ending?.title ?? "an agreement"}`;
+    case "request":
+      return n.request?.kind === "interview" ? "invited you to interview" : "asked you for a consultation";
+    case "request_answer":
+      return n.request?.status === "accepted" ? "picked a time for your interview" : "declined your interview";
+    case "bar_check": {
+      const state = US_STATES.find((s) => s.code === n.bar?.state)?.name ?? n.bar?.state ?? "";
+      return n.bar?.verified ? `Your ${state} bar admission is verified` : `We couldn't verify your ${state} bar admission`;
+    }
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
   }
@@ -377,6 +385,10 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                         <span aria-hidden className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-icon">
                           <Hourglass className="size-3.5" />
                         </span>
+                      ) : n.kind === "bar_check" ? (
+                        <span aria-hidden className={clsx("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full", n.bar?.verified ? "bg-cta-soft text-cta-ink" : "bg-surface text-icon")}>
+                          <BadgeCheck className="size-3.5" />
+                        </span>
                       ) : (
                         <Avatar name={noticeBy(n)} size="md" className="mt-0.5 shrink-0" />
                       )}
@@ -402,6 +414,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                         {n.kind === "agreement_declined" && n.ending?.reason ? (
                           <span data-notice-note className="line-clamp-2 text-xs text-muted">
                             “{n.ending.reason}”
+                          </span>
+                        ) : null}
+                        {n.kind === "bar_check" && !n.bar?.verified && n.bar?.note ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            “{n.bar.note}”
                           </span>
                         ) : null}
                         <time dateTime={n.at} title={exactTime(new Date(n.at), timeZone)} className="text-xs text-muted">

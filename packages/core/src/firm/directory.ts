@@ -1,3 +1,4 @@
+import { INQUIRY_NAME_MAX, INQUIRY_PARTIES_MAX, splitParties } from "../intake/intake";
 import { PRACTICE_AREAS, US_STATES } from "./profile";
 
 /*
@@ -99,6 +100,8 @@ export interface ConsultationAsk {
   email: string;
   phone: string | null;
   message: string;
+  /** Everyone else involved, for the lawyer's conflict check. */
+  others: string[];
 }
 export function parseConsultation(raw: Record<string, unknown>): Checked<ConsultationAsk, keyof ConsultationAsk> {
   const errors: Partial<Record<keyof ConsultationAsk, string>> = {};
@@ -106,13 +109,16 @@ export function parseConsultation(raw: Record<string, unknown>): Checked<Consult
   const email = line(raw.email).toLowerCase();
   const phone = line(raw.phone);
   const message = body(raw.message);
+  const others = splitParties(typeof raw.others === "string" ? raw.others : "");
   if (!name) errors.name = "Add your name";
   else if (size(name) > 120) errors.name = "Keep your name to 120 characters";
   if (!EMAIL.test(email) || email.length > 254) errors.email = "Add an email address they can reply to";
   if (phone && !/^[+()\d\s.x-]{3,40}$/i.test(phone)) errors.phone = "Check the phone number";
   if (!message) errors.message = "Say what it's about, in a line or two";
   else if (size(message) > MESSAGE_MAX) errors.message = `Keep it to ${MESSAGE_MAX} characters`;
-  return answer(errors, { name, email, phone: phone || null, message });
+  if (others.length > INQUIRY_PARTIES_MAX) errors.others = `List up to ${INQUIRY_PARTIES_MAX} people or businesses`;
+  else if (others.some((o) => size(o) > INQUIRY_NAME_MAX)) errors.others = `Keep each name to ${INQUIRY_NAME_MAX} characters`;
+  return answer(errors, { name, email, phone: phone || null, message, others });
 }
 
 export interface InterviewAsk {

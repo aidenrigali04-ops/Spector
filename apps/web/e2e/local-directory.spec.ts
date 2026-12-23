@@ -51,6 +51,7 @@ test("a visitor finds a lawyer, reads their page and asks for a consultation", a
   await expectAccessible(page);
   await page.getByLabel("Email").fill("maya@example.com");
   await page.getByLabel("What's it about?").fill("Changing a custody schedule after a move");
+  await page.getByLabel("Who else is involved?").fill("Theo Chen");
   await send.click();
   await expect(page.getByText("Your request is on its way")).toBeVisible();
 
@@ -61,16 +62,25 @@ test("a visitor finds a lawyer, reads their page and asks for a consultation", a
   expect(image.headers()["content-type"]).toBe("image/png");
 });
 
-test("the lawyer reads the request and marks it done", async ({ page }) => {
+test("the lawyer hears about the request and makes it a client, conflict check and all", async ({ page }) => {
   await signInAs(page, "Elena");
-  await page.goto("/settings/profile/requests");
-  await expect(page.getByRole("heading", { name: "Maya Chen" })).toBeVisible();
+  const bell = page.getByRole("button", { name: /^Notifications/ });
+  await expectHydrated(bell);
+  await bell.click();
+  await page.getByRole("link", { name: /Maya Chen asked you for a consultation/ }).click();
+  await expect(page.getByRole("heading", { name: "Maya Chen" })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("Also involved: Theo Chen")).toBeVisible();
   await expect(page.getByRole("link", { name: "Requests 1 new" })).toBeVisible();
   await expectAccessible(page);
-  const done = page.getByRole("button", { name: "Mark as done" });
-  await expectHydrated(done);
-  await done.click();
-  await expect(page.getByText("Done", { exact: true })).toBeVisible();
+  const add = page.getByRole("button", { name: "Add to Clients" });
+  await expectHydrated(add);
+  await add.click();
+  await page.waitForURL(/\/clients\/[0-9a-f-]{36}/, { timeout: 60_000 });
+  await expect(page.getByRole("heading", { name: "Consultation request from your Spector page" })).toBeVisible();
+  await expect(page.getByText("Theo Chen", { exact: true })).toBeVisible();
+  await expect(page.getByText("Conflict check to review")).toBeVisible();
+  await page.goto("/settings/profile/requests");
+  await expect(page.getByRole("link", { name: "Open Maya Chen in Clients" })).toBeVisible();
 });
 
 test("a lawyer isn't listed until the staff have checked their bar admission", async ({ page }) => {

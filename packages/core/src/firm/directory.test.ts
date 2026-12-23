@@ -42,9 +42,9 @@ describe("students", () => {
 
 describe("the forms", () => {
   it("check a consultation request", () => {
-    expect(parseConsultation({ name: " Maya  Chen ", email: "Maya@X.example", phone: "", message: "Custody" })).toEqual({
+    expect(parseConsultation({ name: " Maya  Chen ", email: "Maya@X.example", phone: "", message: "Custody", others: "Theo Chen\n\ntheo chen\nStonecraft" })).toEqual({
       ok: true,
-      value: { name: "Maya Chen", email: "maya@x.example", phone: null, message: "Custody" },
+      value: { name: "Maya Chen", email: "maya@x.example", phone: null, message: "Custody", others: ["Theo Chen", "Stonecraft"] },
     });
     const bad = parseConsultation({ name: "", email: "nope", phone: "call me", message: " " });
     expect(!bad.ok && Object.keys(bad.errors).sort()).toEqual(["email", "message", "name", "phone"]);

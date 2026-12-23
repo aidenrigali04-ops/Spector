@@ -13,6 +13,7 @@ const { InquiryPanel } = await import("./inquiry-panel");
 // Invented people and matters.
 const BASE: InquiryView = {
   id: "00000000-0000-4000-8000-0000000003f1",
+  source: "form",
   kind: "person",
   name: "Marla Quince",
   email: "marla@example.com",

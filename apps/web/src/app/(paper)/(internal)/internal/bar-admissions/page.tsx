@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { SpectorWordmark } from "@/components/brand/logos";
 import { staffPagesOpen } from "@/lib/internal-pages";
+import { barLookup } from "@/lib/bar-lookup";
 import { currentMember } from "@/lib/member";
 import { barAdmissionsToCheck } from "@/server/directory";
 import { stateName } from "@/components/directory/person";
@@ -47,6 +48,10 @@ async function Queue() {
             <p className="mt-1 text-muted">
               {a.email}, sent {new Date(a.submittedAt).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" })}
             </p>
+            <a href={barLookup(a.state).href} target="_blank" rel="noreferrer" className="mt-2 inline-block font-medium text-cta-ink underline-offset-4 hover:underline">
+              {barLookup(a.state).official ? `Open ${stateName(a.state)}'s lawyer search` : `Find ${stateName(a.state)}'s lawyer search`}
+              <span className="sr-only">, in a new tab</span>
+            </a>
           </div>
           <Decide id={a.id} name={a.name} />
         </li>

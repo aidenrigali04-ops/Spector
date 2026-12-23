@@ -180,3 +180,44 @@ describe("interview invitations", () => {
     await expect(as(STUDENT, (q) => q.query("update public.profile_requests set status = 'new'"))).rejects.toThrow(/permission/);
   });
 });
+
+describe("what a request sets off", () => {
+  const notices = async (who: string) =>
+    (await as(who, (q) => q.query<{ kind: string; detail: string | null; read: boolean }>("select kind, detail, read_at is not null as read from public.notifications where workspace_id = $1 order by created_at, kind", [firmOf(who)]))).rows;
+  let id: string;
+
+  it("tells the person asked, the inviter once it's answered, and a lawyer whose admission was checked", async () => {
+    expect(await notices(STUDENT)).toEqual([{ kind: "request", detail: "Omar Diaz", read: true }]);
+    expect(await notices(OTHER)).toEqual([{ kind: "request_answer", detail: "Noah Reyes", read: false }]);
+    expect((await notices(LAWYER)).filter((n) => n.kind === "bar_check").length).toBeGreaterThan(0);
+    expect((await notices(LAWYER)).filter((n) => n.kind === "request")).toHaveLength(3);
+  });
+
+  it("stays quiet for someone who turned these off", async () => {
+    await as(LAWYER, (q) => q.query("update public.member_profiles set open_to_requests = true where user_id = $1", [LAWYER]));
+    await as(LAWYER, (q) => q.query("insert into public.notification_preferences (workspace_id, requests) values ($1, false)", [firmOf(LAWYER)]));
+    await requestConsultation(sdb, "elena-park", { name: "Theo Barnes", email: "theo@x.example", phone: "555-0142", message: "A custody schedule", others: ["Granite Lettings", " ", "Granite Lettings"] });
+    expect((await notices(LAWYER)).filter((n) => n.kind === "request")).toHaveLength(3);
+    const r = await as(LAWYER, (q) => q.query<{ id: string; other_parties: string[]; to_workspace: string }>("select id, other_parties, to_workspace from public.profile_requests where from_email = 'theo@x.example'"));
+    expect(r.rows[0]).toMatchObject({ other_parties: ["Granite Lettings"], to_workspace: firmOf(LAWYER) });
+    id = r.rows[0]!.id;
+  });
+
+  it("becomes a lead at the page's own firm, once, with the conflict search beside it", async () => {
+    const add = (who: string, ws: string) => as(who, (q) => q.query<{ c: string }>("select public.add_request_to_clients($1, $2) as c", [id, ws]));
+    await as(LAWYER, (q) => q.query("select public.create_client(gen_random_uuid(), $1, 'person', 'Theo Barnes')", [firmOf(LAWYER)]));
+    await expect(add(OTHER, firmOf(OTHER))).rejects.toThrow(/Only the lawyer asked/);
+    await db.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'member')", [firmOf(OTHER), LAWYER]);
+    await expect(add(LAWYER, firmOf(OTHER))).rejects.toThrow(/another firm/);
+    const client = (await add(LAWYER, firmOf(LAWYER))).rows[0]!.c;
+    expect((await add(LAWYER, firmOf(LAWYER))).rows[0]!.c).toBe(client);
+    const lead = await as(LAWYER, (q) =>
+      q.query("select c.name, c.status, c.responsible_id, i.source, i.matches_client, i.review, i.other_parties, r.status as request from public.clients c join public.intake_inquiries i on i.client_id = c.id join public.profile_requests r on r.client_id = c.id where c.id = $1", [client]),
+    );
+    expect(lead.rows).toEqual([
+      { name: "Theo Barnes (web inquiry)", status: "lead", responsible_id: LAWYER, source: "profile", matches_client: true, review: "pending", other_parties: ["Granite Lettings"], request: "done" },
+    ]);
+    const trail = await db.query("select actor_id from public.audit_events where action = 'client.inquiry_received' and target_id = $1", [client]);
+    expect(trail.rows).toEqual([{ actor_id: LAWYER }]);
+  });
+});

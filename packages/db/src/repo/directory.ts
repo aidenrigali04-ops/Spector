@@ -121,9 +121,9 @@ export async function directoryPhoto(db: SpectorDb, id: string): Promise<{ type:
 export async function requestConsultation(
   db: SpectorDb,
   slug: string,
-  ask: { name: string; email: string; phone: string | null; message: string },
+  ask: { name: string; email: string; phone: string | null; message: string; others?: string[] },
 ): Promise<void> {
-  await db.asServer((q) => q.query("select public.request_consultation($1, $2, $3, $4, $5)", [slug, ask.name, ask.email, ask.phone, ask.message]));
+  await db.asServer((q) => q.query("select public.request_consultation($1, $2, $3, $4, $5, $6::text[])", [slug, ask.name, ask.email, ask.phone, ask.message, ask.others ?? []]));
 }
 
 /** A bar admission waiting for Spector's staff to check. */

@@ -89,6 +89,10 @@ export interface ProfileRequest {
   fromPhone: string | null;
   fromFirm: string | null;
   message: string;
+  /** Everyone else the visitor named. */
+  otherParties: string[];
+  /** The lead it became, while the reader can open it. */
+  clientId: string | null;
   times: string[];
   chosenTime: string | null;
   reply: string | null;
@@ -97,7 +101,7 @@ export interface ProfileRequest {
 }
 
 const REQUEST = `r.id::text as id, r.kind, r.from_name as "fromName", r.from_email as "fromEmail", r.from_phone as "fromPhone", r.from_firm as "fromFirm",
-  r.message, r.times, r.chosen_time as "chosenTime", r.reply, r.status, r.created_at as "createdAt"`;
+  r.message, r.other_parties as "otherParties", (select c.id::text from public.clients c where c.id = r.client_id and c.deleted_at is null) as "clientId", r.times, r.chosen_time as "chosenTime", r.reply, r.status, r.created_at as "createdAt"`;
 
 /** An invitation this person sent, with the student's published name and address while they have one. */
 export interface SentInvite extends ProfileRequest {

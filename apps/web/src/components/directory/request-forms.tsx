@@ -27,7 +27,7 @@ function Sent({ title, children }: { title: string; children: React.ReactNode })
 export function ConsultationForm({ slug, name }: { slug: string; name: string }) {
   const [state, send, pending] = useActionState<ConsultResult | null, FormData>(askForConsultation.bind(null, slug), null);
   // What was typed survives a refused send (React clears an action's form).
-  const [typed, setTyped] = useState({ name: "", email: "", phone: "", message: "" });
+  const [typed, setTyped] = useState({ name: "", email: "", phone: "", message: "", others: "" });
   const errors = state && !state.ok ? state.errors : {};
   const bind = (key: keyof typeof typed) => ({ name: key, value: typed[key], onChange: (e: { target: { value: string } }) => setTyped((t) => ({ ...t, [key]: e.target.value })) });
   if (state?.ok)
@@ -62,6 +62,11 @@ export function ConsultationForm({ slug, name }: { slug: string; name: string })
         <Field label="What's it about?" error={errors.message} hint="A line or two. Leave out anything confidential for now.">
           {({ id, describedBy, invalid }) => (
             <textarea id={id} {...bind("message")} rows={4} maxLength={2000} required aria-describedby={describedBy} aria-invalid={invalid} className={clsx(fieldClass, "px-3 py-2")} />
+          )}
+        </Field>
+        <Field label="Who else is involved?" optional error={errors.others} hint="A spouse, a business, the other side: one name per line. The lawyer checks they're free to help you.">
+          {({ id, describedBy, invalid }) => (
+            <textarea id={id} {...bind("others")} rows={2} aria-describedby={describedBy} aria-invalid={invalid} className={clsx(fieldClass, "px-3 py-2")} />
           )}
         </Field>
         {errors.form ? (

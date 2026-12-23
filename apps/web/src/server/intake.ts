@@ -161,6 +161,8 @@ export type IntakeReview = "pending" | "clear" | "conflict";
 /** An inquiry as staff see it on the lead's record. */
 export interface InquiryView {
   id: string;
+  /** The firm's own intake form, or the lawyer's published page. */
+  source: "form" | "profile";
   kind: InquiryKind;
   /** The name exactly as the inquirer gave it (the lead's may carry a mark when the name was taken). */
   name: string;
@@ -184,6 +186,7 @@ export interface InquiryView {
 
 interface InquiryRow {
   id: string;
+  source: "form" | "profile";
   kind: InquiryKind;
   name: string;
   email: string | null;
@@ -207,7 +210,7 @@ export async function inquiryForClient(clientId: string): Promise<InquiryView | 
   return asViewer(async (q) => {
     const inq = await row<InquiryRow>(
       q,
-      `select i.id, i.kind, i.name, i.email, i.phone, i.summary, i.other_parties, i.possible_conflict, i.matches_client,
+      `select i.id, i.source, i.kind, i.name, i.email, i.phone, i.summary, i.other_parties, i.possible_conflict, i.matches_client,
               i.review, coalesce(nullif(p.display_name, ''), p.email) as reviewed_by, i.reviewed_at, i.created_at,
               public.intake_hidden_hits(i.id) as hidden,
               e.starts_at as booked_starts_at, e.ends_at as booked_ends_at, e.time_zone as booked_zone
@@ -224,6 +227,7 @@ export async function inquiryForClient(clientId: string): Promise<InquiryView | 
     }));
     return {
       id: inq.id,
+      source: inq.source,
       kind: inq.kind,
       name: inq.name,
       email: inq.email,

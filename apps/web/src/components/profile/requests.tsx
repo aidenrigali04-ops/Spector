@@ -1,8 +1,10 @@
 "use client";
 
 import { clsx } from "clsx";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { answerRequest } from "@/app/(paper)/(app)/settings/profile/actions";
+import { addRequestToClients, answerRequest } from "@/app/(paper)/(app)/settings/profile/actions";
 import { LocalTime } from "@/components/directory/local-time";
 import { Button, Field, Textarea } from "@/components/ui";
 import type { ProfileRequest, SentInvite } from "@/server/directory";
@@ -31,6 +33,7 @@ export function ReceivedRequest({ request: r }: { request: ProfileRequest }) {
         </p>
       </div>
       <p className="max-w-[70ch] text-sm leading-relaxed whitespace-pre-line text-ink">{r.message}</p>
+      {r.otherParties.length > 0 ? <p className="text-sm text-muted">Also involved: {r.otherParties.join(", ")}</p> : null}
       {!waiting ? <Outcome request={r} mine /> : interview ? <InterviewAnswer request={r} /> : <ConsultationAnswer request={r} />}
     </li>
   );
@@ -45,18 +48,34 @@ function Problem({ text }: { text: string | null }) {
 }
 
 function ConsultationAnswer({ request: r }: { request: ProfileRequest }) {
+  const router = useRouter();
   const [pending, start] = useTransition();
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <>
+      <p className="text-sm text-muted">Adding {r.fromName} to Clients makes a lead and runs your conflict check, so you know before you reply.</p>
       <Problem text={problem} />
       <div className="flex flex-wrap gap-2">
-        <Button asChild variant="primary">
+        <Button
+          type="button"
+          variant="primary"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              const a = await addRequestToClients(r.id);
+              if (a.ok) router.push(`/clients/${a.clientId}`);
+              else setProblem(a.message);
+            })
+          }
+        >
+          Add to Clients
+        </Button>
+        <Button asChild variant="secondary">
           <a href={`mailto:${r.fromEmail}?subject=${encodeURIComponent("Your consultation request")}`}>Reply by email</a>
         </Button>
         <Button
           type="button"
-          variant="secondary"
+          variant="ghost"
           disabled={pending}
           onClick={() =>
             start(async () => {
@@ -137,7 +156,13 @@ function Outcome({ request: r, mine = false }: { request: ProfileRequest; mine?:
         ) : r.status === "declined" ? (
           mine ? "You declined" : "They declined"
         ) : r.status === "done" ? (
-          "Done"
+          r.clientId ? (
+            <Link href={`/clients/${r.clientId}`} className="text-cta-ink underline-offset-4 hover:underline">
+              Open {r.fromName} in Clients
+            </Link>
+          ) : (
+            "Done"
+          )
         ) : (
           "Waiting for an answer"
         )}
