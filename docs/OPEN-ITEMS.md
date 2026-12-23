@@ -881,6 +881,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The superseded check reads a record's state for agreements, tasks and notes only. Every other kind falls back to "the newest event wins", which is wrong for an event that arrives late. A product adds its kind to `private.workflow_subject_state` in a new migration when it adds its trigger.
 - Access is checked when a job is claimed and when it asks, not while a handler runs. A handler must read through the scoped readers as the job's actor, so a revocation mid-run still stops the read.
 - A waiting job is cancelled at the next claim for its consumer, not at the moment access is revoked. With no worker running it stays `waiting` until one does.
+- A switched-off consumer, or an old version once a new one ships, keeps its queued and waiting jobs as they are: nothing claims, exhausts or lists them. Retiring a version needs a step that ends its jobs.
+- Two reports of the same topic, record, revision and state are one event. A source whose state can recur must send a revision that moves each time, or its second report is dropped.
+- A job back from a person's decision is not checked against the record again; its handler must re-read before it acts.
 - The cost limit counts what the handler reports. Nothing meters a model call for it yet.
 - The recovery list has no link in the navigation and shows at most 200 jobs. It is reached at `/workflows/recovery`.
 - `SPECTOR_WORKFLOW_EVENTS` is unset in production, so the page and routes are 404 there. The tables, triggers and functions exist all the same; with no consumer registered an event makes no job.

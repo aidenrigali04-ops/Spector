@@ -172,7 +172,17 @@ describe("a lease", () => {
     expect(await job(j.id)).toMatchObject({ status: "waiting", waiting_for: "time", lease_owner: null });
     expect(await claimWorkflowJob(db, stub, 1, "w2")).toBeNull();
     await pg.query("update public.workflow_jobs set wait_until = now() - interval '1 second' where id = $1", [j.id]);
-    expect(await claimWorkflowJob(db, stub, 1, "w2")).toMatchObject({ id: j.id, checkpoint: { step: "sent" } });
+    expect(await claimWorkflowJob(db, stub, 1, "w2")).toMatchObject({ id: j.id, attempt: 1, checkpoint: { step: "sent" } });
+  });
+
+  it("coming back from a wait is the same try, and the time waited is not counted", async () => {
+    await setWorkflowConsumer(db, { name: stub, version: 1, label: "Follow-up", topics: ["stub.ping"], maxAttempts: 1, maxElapsedSeconds: 60 });
+    await ping();
+    const j = (await claimWorkflowJob(db, stub, 1, "w1"))!;
+    await checkpointWorkflowJob(db, j.id, "w1", { step: "sent" }, { waitSeconds: 0 });
+    // It waited two days for an answer.
+    await pg.query("update public.workflow_jobs set clock_from = clock_from - interval '2 days', updated_at = updated_at - interval '2 days' where id = $1", [j.id]);
+    expect(await claimWorkflowJob(db, stub, 1, "w2")).toMatchObject({ id: j.id, attempt: 1, checkpoint: { step: "sent" } });
   });
 });
 
@@ -182,12 +192,14 @@ describe("access", () => {
     const j = (await claimWorkflowJob(db, stub, 1, "w1"))!;
     expect(j.onBehalfOf).toBe(priya);
     await checkpointWorkflowJob(db, j.id, "w1", { step: "waiting" }, { waitSeconds: 0 });
+    // A firm-level job (no client) in her name too.
+    await ping({ clientId: null, matterId: null, actorId: priya });
     // Priya is taken off the firm.
     const kept = await rows<{ role: string }>("delete from public.workspace_members where workspace_id = $1 and user_id = $2 returning role", [firmId, priya]);
     try {
       expect(await claimWorkflowJob(db, stub, 1, "w2")).toBeNull();
       expect(await job(j.id)).toMatchObject({ status: "cancelled", reason: "access_revoked", checkpoint: { step: "waiting" } });
-      expect(await job(j.id)).toHaveProperty("finished_at");
+      expect((await jobsOf(stub)).map((x) => [x.status, x.reason])).toEqual([["cancelled", "access_revoked"], ["cancelled", "access_revoked"]]);
     } finally {
       await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, $3)", [firmId, priya, kept[0]!.role]);
     }
@@ -258,7 +270,9 @@ describe("a decision", () => {
     for (const t of ["workflow_events", "workflow_consumers", "workflow_settings"]) {
       expect(await codeOf(asUser(pg, dana, (tx) => tx.query(`select * from public.${t}`)))).toBe("42501");
     }
-    expect((await asUser(pg, dana, (tx) => tx.query(`select * from public.workflow_jobs`))).rows).toEqual([]);
+    expect((await asUser(pg, dana, (tx) => tx.query(`select id, status from public.workflow_jobs`))).rows).toEqual([]);
+    // A checkpoint is the server's, even for an owner looking at the recovery list.
+    expect(await codeOf(asUser(pg, dana, (tx) => tx.query(`select checkpoint from public.workflow_jobs`)))).toBe("42501");
   });
 });
 

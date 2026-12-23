@@ -26,7 +26,11 @@ declare
   n integer := 0;
   prop uuid;
 begin
-  if pg_catalog.pg_trigger_depth() = 0 and private.is_member_session() and actor is distinct from (select auth.uid()) then
+  -- A member's session gets here only through workflow_run_create: as themselves, never as a job, and only for a
+  -- client or matter they can see.
+  if pg_catalog.pg_trigger_depth() = 0 and private.is_member_session()
+     and (actor is distinct from (select auth.uid()) or coalesce(p_origin, '') = 'job'
+          or not private.is_workspace_member(ws) or not private.can_see_linked(ws, c, p_matter)) then
     raise exception 'only the database calls this' using errcode = 'insufficient_privilege';
   end if;
   if length(btrim(coalesce(p_title, ''))) not between 1 and 200 or coalesce(p_origin, '') not in ('person', 'fixture', 'job')
@@ -205,12 +209,15 @@ create policy workflow_jobs_recovery on public.workflow_jobs for select to authe
   );
 
 revoke all on public.workflow_events, public.workflow_consumers, public.workflow_settings, public.workflow_jobs from anon, authenticated;
-grant select on public.workflow_jobs to authenticated;
+-- The columns the recovery list shows. A checkpoint, and whose access the job runs under, stay the server's.
+grant select (id, workspace_id, consumer, consumer_version, topic, label, client_id, matter_id, status, reason, attempts, last_error, updated_at)
+  on public.workflow_jobs to authenticated;
 grant all on public.workflow_events, public.workflow_consumers, public.workflow_settings, public.workflow_jobs to service_role;
 
 -- ───────────────────────────── writing an event ─────────────────────────────
 -- Called by triggers, in the transaction of the change they report. Returns the event's id, or null when this
--- change was already reported.
+-- change was already reported. The same change is the same topic, record, revision and state: a source whose
+-- state can come round again (sent, withdrawn, sent) must give a revision that moves each time.
 create or replace function private.workflow_emit(
   ws uuid, p_topic text, p_kind text, p_id uuid, p_client uuid, p_matter uuid,
   p_previous_state text, p_state text, p_previous_revision text, p_revision text,
@@ -342,11 +349,20 @@ declare
   j public.workflow_jobs;
   e public.workflow_events;
   now_state text;
+  fresh boolean;
+  clock timestamptz;
 begin
   perform private.workflow_server_only();
   if length(coalesce(p_worker, '')) not between 1 and 120 or coalesce(p_lease_seconds, 0) not between 1 and 3600 then
     raise exception 'a claim takes a worker name and a lease of 1 to 3600 seconds' using errcode = 'check_violation';
   end if;
+  -- Anything waiting for someone who has lost access is cancelled now, whichever consumer it is for and
+  -- whether or not claims are stopped: it would otherwise wait for good.
+  update public.workflow_jobs w
+  set status = 'cancelled', reason = 'access_revoked', lease_owner = null, lease_until = null, finished_at = now(), updated_at = now()
+  where w.status in ('queued', 'waiting') and w.on_behalf_of is not null
+    and not private.linked_visible_to(w.on_behalf_of, w.workspace_id, w.client_id, w.matter_id);
+
   if (select s.claims_stopped from public.workflow_settings s) then
     return null;
   end if;
@@ -354,13 +370,6 @@ begin
   if c.name is null or not c.enabled then
     return null;
   end if;
-
-  -- Anything waiting for someone who has lost access is cancelled now: it would otherwise wait for good.
-  update public.workflow_jobs w
-  set status = 'cancelled', reason = 'access_revoked', lease_owner = null, lease_until = null, finished_at = now(), updated_at = now()
-  where w.consumer = p_consumer and w.consumer_version = p_version and w.status in ('queued', 'waiting')
-    and w.on_behalf_of is not null and w.client_id is not null
-    and not private.linked_visible_to(w.on_behalf_of, w.workspace_id, w.client_id, w.matter_id);
 
   loop
     select * into j from public.workflow_jobs w
@@ -380,7 +389,7 @@ begin
     end if;
     select * into e from public.workflow_events ev where ev.id = j.event_id;
 
-    if j.on_behalf_of is not null and j.client_id is not null
+    if j.on_behalf_of is not null
        and not private.linked_visible_to(j.on_behalf_of, j.workspace_id, j.client_id, j.matter_id) then
       update public.workflow_jobs w set status = 'cancelled', reason = 'access_revoked', lease_owner = null, lease_until = null,
         finished_at = now(), updated_at = now() where w.id = j.id;
@@ -390,25 +399,29 @@ begin
     now_state := private.workflow_subject_state(e.workspace_id, e.subject_kind, e.subject_id);
     -- Where the record's state can be read, that decides: an event that arrives late about an earlier status is
     -- the stale one, whatever order they were written in. Otherwise the newest event about the record wins.
-    if (e.state is not null and now_state is not null and now_state is distinct from e.state)
+    -- A job coming back from a person's decision is not checked again: they decided knowing how things stood.
+    if j.run_id is null and ((e.state is not null and now_state is not null and now_state is distinct from e.state)
        or exists (select 1 from public.workflow_events later
                   where later.workspace_id = e.workspace_id and later.subject_kind = e.subject_kind and later.subject_id = e.subject_id
                     and later.topic = e.topic and later.id > e.id
-                    and (now_state is null or e.state is null or later.state is not distinct from e.state)) then
+                    and (now_state is null or e.state is null or later.state is not distinct from e.state))) then
       update public.workflow_jobs w set status = 'skipped', reason = 'superseded', lease_owner = null, lease_until = null,
         finished_at = now(), updated_at = now() where w.id = j.id;
       continue;
     end if;
 
-    if j.attempts >= c.max_attempts or now() - j.clock_from > make_interval(secs => c.max_elapsed_seconds) then
+    -- Picking a job up after a wait is the same try carrying on, and the time it waited is not time it ran.
+    fresh := j.status in ('queued', 'running');
+    clock := case when j.status = 'waiting' then j.clock_from + (now() - j.updated_at) else j.clock_from end;
+    if (fresh and j.attempts >= c.max_attempts) or now() - clock > make_interval(secs => c.max_elapsed_seconds) then
       update public.workflow_jobs w set status = 'exhausted',
-        reason = case when j.attempts >= c.max_attempts then 'attempts' else 'elapsed' end,
+        reason = case when fresh and j.attempts >= c.max_attempts then 'attempts' else 'elapsed' end,
         lease_owner = null, lease_until = null, updated_at = now() where w.id = j.id;
       continue;
     end if;
 
     update public.workflow_jobs w
-    set status = 'running', attempts = w.attempts + 1, lease_owner = p_worker, lease_until = now() + make_interval(secs => p_lease_seconds),
+    set status = 'running', attempts = w.attempts + case when fresh then 1 else 0 end, clock_from = clock, lease_owner = p_worker, lease_until = now() + make_interval(secs => p_lease_seconds),
         waiting_for = null, wait_until = null, updated_at = now()
     where w.id = j.id returning * into j;
     return jsonb_build_object(
