@@ -1,18 +1,21 @@
 import { clsx } from "clsx";
 import { Check, CircleCheck, CornerDownRight } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { PRODUCT_NAMES, ProductLogo, type Product } from "@/components/brand/logos";
+import { ProductLogo, type Product } from "@/components/brand/logos";
 import { Face } from "./frame";
-import { H2, Label, LEDE, SampleNote, SECTION_Y, SectionHead, Shell, Soft } from "./heading";
+import { SampleNote, SECTION_Y, SectionHead, Shell, Soft } from "./heading";
+import { PRODUCT_PAGES, type ProductSlug } from "./product/pages";
 
 /*
- * The practice around the chat: six products, one picture each, then the eight of them around Spector. Each picture is
+ * The practice around the chat: six products, one picture each, and each card leads to its product's page. Each picture is
  * drawn at the app's own sizes and announced once, as an image with a name, so a screen reader hears what it shows
  * instead of every label inside it. People and firms are fictional.
  */
 
 function Feature({
   product,
+  page,
   title,
   body,
   picture,
@@ -22,6 +25,8 @@ function Feature({
   well,
 }: {
   product: Product;
+  /** The page that tells the rest. */
+  page: ProductSlug;
   title: string;
   body: string;
   picture: ReactNode;
@@ -31,7 +36,7 @@ function Feature({
   well?: string;
 }) {
   return (
-    <li id={id} className={clsx("site-card flex min-w-0 scroll-mt-24 flex-col rounded-[22px] p-[9px]", className)}>
+    <li id={id} className={clsx("site-card group relative flex min-w-0 scroll-mt-24 flex-col rounded-[22px] p-[9px]", className)}>
       <div role="img" aria-label={alt} className={clsx("site-well relative h-[272px] overflow-hidden rounded-[14px] text-[12.5px] text-ink", well)}>
         {picture}
       </div>
@@ -43,6 +48,13 @@ function Feature({
           {title}
         </h3>
         <p className="mt-2.5 max-w-[56ch] text-[15px] leading-[1.55] text-ink-2">{body}</p>
+        {/* The link covers the card, so the whole of it can be clicked. */}
+        <Link
+          href={PRODUCT_PAGES[page].path}
+          className="mt-3 inline-block text-[15px] font-medium text-cta-ink underline decoration-[#9db2e8] underline-offset-4 group-hover:decoration-cta after:absolute after:inset-0 after:rounded-[22px] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-cta"
+        >
+          See {PRODUCT_PAGES[page].name}
+        </Link>
       </div>
     </li>
   );
@@ -311,6 +323,7 @@ export function PracticeSection() {
           <Feature
             className="lg:col-span-7"
             product="clients"
+            page="clients"
             title="A conflict check on every request"
             body="A new request is checked against the clients, opposing parties and witnesses your firm already knows, before you reply."
             alt="A conflict check for Jordan Ellis. Four similar names are cleared and no conflicts are found."
@@ -319,6 +332,7 @@ export function PracticeSection() {
           <Feature
             className="lg:col-span-5"
             product="docs"
+            page="docs"
             title="Drafts that show their source"
             body="Spector suggests a change and the passage behind it. You accept it or you don’t."
             alt="A reply brief with a suggested change from mailed to received, and the lease passage that supports it."
@@ -328,6 +342,7 @@ export function PracticeSection() {
             id="portal"
             className="lg:col-span-5"
             product="messages"
+            page="portal"
             title="Clients hear from you in one place"
             body="A portal in your firm’s name for messages, files and signatures. What they send is saved to the matter."
             alt="A message thread in the client portal of Hale and Ortiz LLP. The client sends a photo of a receipt, which is saved to the matter."
@@ -336,6 +351,7 @@ export function PracticeSection() {
           <Feature
             className="lg:col-span-7"
             product="calendar"
+            page="calendar"
             title="Every matter on one calendar"
             body="Hearings, deadlines and client calls sit side by side, so you see the week a brief is due before it arrives."
             alt="A week in Calendar with entries from four matters, including a brief due on Monday and a hearing on Thursday."
@@ -344,6 +360,7 @@ export function PracticeSection() {
           <Feature
             className="lg:col-span-6"
             product="agreements"
+            page="agreements"
             title="Signed before they’ve left the building"
             body="Send an engagement letter and your client signs it on any phone. The signing record stays with the matter."
             alt="An engagement letter being signed on a phone by Jordan Ellis, after Dana Hale signed for the firm."
@@ -352,108 +369,15 @@ export function PracticeSection() {
           <Feature
             className="lg:col-span-6"
             product="invoices"
+            page="invoices"
             title="Time that turns into an invoice"
             body="Hours are kept on the matter as you work. When it’s time to bill, they’re already there."
             alt="A chart of billed and unbilled hours by week, with 4.5 hours ready to invoice."
             picture={<BillingPicture />}
           />
         </ul>
-        <Hub />
         <SampleNote>The people, firms and figures in these pictures are fictional.</SampleNote>
       </Shell>
     </section>
-  );
-}
-
-/* ---------- The hub ---------- */
-
-/** Where each product sits, in the drawing's own 1120 by 400 units; the line runs from it to the middle. */
-const NODES: { product: Product; x: number; y: number }[] = [
-  { product: "clients", x: 236, y: 50 },
-  { product: "matters", x: 152, y: 150 },
-  { product: "docs", x: 152, y: 250 },
-  { product: "calendar", x: 236, y: 350 },
-  { product: "agreements", x: 884, y: 50 },
-  { product: "messages", x: 968, y: 150 },
-  { product: "invoices", x: 968, y: 250 },
-  { product: "verify", x: 884, y: 350 },
-];
-
-function Hub() {
-  return (
-    <div className="site-card relative mt-4 overflow-hidden rounded-[22px] px-5 pt-12 pb-10 md:pt-14 md:pb-14">
-      <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(46%_54%_at_50%_70%,#e6ecfe,transparent)]" />
-      <div className="relative flex flex-col items-center text-center">
-        <Label>One file</Label>
-        <h3 className={clsx(H2, "mt-5 text-[30px]! md:text-[38px]!")}>
-          Eight products, <Soft>one set of facts.</Soft>
-        </h3>
-        <p className={clsx(LEDE, "mt-4 max-w-[44ch] text-balance")}>
-          A client added in one is there in the rest. Nobody types a name twice, and Spector can answer from all of it.
-        </p>
-      </div>
-
-      <div className="relative mx-auto mt-8 h-[400px] max-w-[1120px] max-lg:hidden">
-        <svg aria-hidden="true" viewBox="0 0 1120 400" preserveAspectRatio="none" className="absolute inset-0 size-full" fill="none">
-          {NODES.map((n) => {
-            const mid = n.x + (560 - n.x) * 0.52;
-            return (
-              <path
-                key={n.product}
-                className="site-flow"
-                d={`M${n.x} ${n.y} C ${mid} ${n.y}, ${mid} 200, 560 200`}
-                stroke="#a9bdf6"
-                strokeWidth="1.5"
-                vectorEffect="non-scaling-stroke"
-              />
-            );
-          })}
-        </svg>
-        <span aria-hidden="true" className="absolute top-1/2 left-1/2 size-[372px] -translate-1/2 rounded-full border border-dashed border-[rgb(36_87_245/0.18)]" />
-        <span aria-hidden="true" className="absolute top-1/2 left-1/2 size-[262px] -translate-1/2 rounded-full border border-[rgb(36_87_245/0.12)]" />
-        <HubMark className="absolute top-1/2 left-1/2 -translate-1/2" />
-        <ul>
-          {NODES.map((n) => (
-            <li
-              key={n.product}
-              className="site-lift absolute flex h-12 -translate-1/2 items-center gap-2.5 rounded-full bg-paper pr-5 pl-2 text-[14.5px] text-ink"
-              style={{ left: `${(n.x / 1120) * 100}%`, top: n.y }}
-            >
-              <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-cta-soft">
-                <ProductLogo product={n.product} size={18} />
-              </span>
-              {PRODUCT_NAMES[n.product]}
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="relative mt-9 flex flex-col items-center gap-8 lg:hidden">
-        <HubMark />
-        <ul className="flex max-w-[460px] flex-wrap justify-center gap-2.5">
-          {NODES.map((n) => (
-            <li key={n.product} className="site-lift flex h-11 items-center gap-2 rounded-full bg-paper pr-4 pl-2 text-[14px] text-ink">
-              <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-cta-soft">
-                <ProductLogo product={n.product} size={16} />
-              </span>
-              {PRODUCT_NAMES[n.product]}
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
-}
-
-function HubMark({ className }: { className?: string }) {
-  return (
-    <span aria-hidden="true" className={clsx("grid size-[152px] place-items-center rounded-full bg-[rgb(36_87_245/0.09)]", className)}>
-      <span className="grid size-[92px] place-items-center rounded-[26px] bg-paper shadow-[0_1px_2px_rgb(16_34_54/0.06),0_22px_44px_-14px_rgb(28_60_170/0.5)]">
-        <span className="grid size-[76px] place-items-center rounded-[20px] bg-cta">
-          {/* eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed. */}
-          <img src="/brand/spector-logo-white.png" alt="" width={46} height={46} loading="lazy" />
-        </span>
-      </span>
-    </span>
   );
 }

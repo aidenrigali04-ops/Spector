@@ -1,40 +1,28 @@
 import Link from "next/link";
 import { Shell } from "./heading";
 import { SITE_LINKS } from "./links";
-import { AUDIENCES, PRODUCT_PAGES, PRODUCTS } from "./product/pages";
+import { AUDIENCES, PRODUCT_PAGES, PRODUCTS, type ProductSlug } from "./product/pages";
 
+const page = (s: ProductSlug) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name });
+
+/** The bar's places, then the few the bar leaves out. Each link once. */
 const COLUMNS = [
+  { title: "Product", links: PRODUCTS.map(page) },
+  { title: "Who it’s for", links: [...AUDIENCES.map(page), { href: "/#plans", label: "Pricing" }, { href: SITE_LINKS.demo, label: "Sample firm" }] },
   {
-    title: "Product",
-    links: [
-      { href: "/#product", label: "Workspace" },
-      ...PRODUCTS.map((s) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name })),
-      { href: "/#plans", label: "Plans" },
-    ],
-  },
-  {
-    title: "Lawyers",
+    title: "Directory",
     links: [
       { href: SITE_LINKS.directory, label: "Find a lawyer" },
-      { href: SITE_LINKS.claim, label: "Claim your profile" },
-      { href: `${SITE_LINKS.claim}#requests`, label: "Consultation requests" },
-      { href: SITE_LINKS.claimIntern, label: "Claim an intern profile" },
+      { href: SITE_LINKS.claim, label: "Lawyer profiles" },
+      { href: SITE_LINKS.claimIntern, label: "Law student profiles" },
       { href: SITE_LINKS.interns, label: "Find an intern" },
     ],
   },
   {
-    title: "Explore",
+    title: "Spector",
     links: [
-      ...AUDIENCES.map((s) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name })),
-      { href: "/#demo", label: "Product tour" },
-      { href: "/#areas", label: "By practice" },
       { href: SITE_LINKS.blog, label: "Blog" },
       { href: "/#faq", label: "Questions" },
-    ],
-  },
-  {
-    title: "Account",
-    links: [
       { href: SITE_LINKS.startFree, label: "Start free" },
       { href: SITE_LINKS.signIn, label: "Sign in" },
     ],

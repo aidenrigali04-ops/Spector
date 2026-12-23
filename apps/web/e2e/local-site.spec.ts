@@ -17,22 +17,43 @@ test("a visitor at / gets the landing page, closed to search engines", async ({ 
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /^https?:\/\/[^/]+\/?$/);
   const header = page.getByRole("banner");
-  await expect(header.getByRole("link", { name: "Get started free" })).toHaveAttribute("href", "/sign-up");
-  // The menus open below the bar. Use cases leads lawyers to /claim; Escape closes it again.
-  await header.getByRole("button", { name: "Use cases" }).click();
-  const claim = header.getByRole("link", { name: /^Claim your profile/ });
-  await expect(claim).toHaveAttribute("href", "/claim");
+  await expect(header.getByRole("link", { name: "Start free" })).toHaveAttribute("href", "/sign-up");
+  await expect(header.getByRole("link", { name: "Lawyer profiles" })).toHaveAttribute("href", "/claim");
+  await expect(header.getByRole("link", { name: "Find a lawyer" })).toHaveAttribute("href", "/lawyers");
+  // The menus open below the bar, and Escape closes them again.
+  await header.getByRole("button", { name: "Who it’s for" }).click();
+  const solo = header.getByRole("link", { name: /^Solo lawyers/ });
+  await expect(solo).toHaveAttribute("href", "/for/solo-lawyers");
   await page.keyboard.press("Escape");
-  await expect(claim).toBeHidden();
-  await expect(header.getByRole("button", { name: "Use cases" })).toBeFocused();
+  await expect(solo).toBeHidden();
+  await expect(header.getByRole("button", { name: "Who it’s for" })).toBeFocused();
   // The demo plays in the hero.
   await expect(page.getByRole("region", { name: "Interactive Spector demo" })).toBeVisible();
   await expectAccessible(page);
-  // Solution lists the products by their logos, and stays accessible while open.
-  await header.getByRole("button", { name: "Solution" }).click();
+  // Product lists the products by their logos, and stays accessible while open.
+  await header.getByRole("button", { name: "Product" }).click();
   await expect(header.getByRole("link", { name: /^Verify/ })).toHaveAttribute("href", "/product/verify");
   await expectAccessible(page);
   await context.close();
+});
+
+test("the bar says where you are, and people looking for a lawyer get their own", async ({ page }) => {
+  await page.goto("/product/verify");
+  const header = page.getByRole("banner");
+  await header.getByRole("button", { name: "Product" }).click();
+  await expect(header.getByRole("link", { name: /^Verify/ })).toHaveAttribute("aria-current", "page");
+  // Each place in the bar is linked once.
+  const links = await header.getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href")));
+  expect(new Set(links).size).toBe(links.length);
+
+  await page.goto("/lawyers");
+  await expect(header.getByRole("link", { name: "Find a lawyer" })).toHaveAttribute("aria-current", "page");
+  await expect(header.getByRole("button", { name: "Product" })).toHaveCount(0);
+  await expect(header.getByRole("link", { name: "I’m a lawyer" })).toHaveAttribute("href", "/");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await header.getByRole("button", { name: "Open menu" }).click();
+  await expect(header.getByRole("link", { name: "I’m a lawyer" })).toBeVisible();
+  await expectAccessible(page);
 });
 
 test("the robots file keeps every crawler out", async ({ request }) => {

@@ -161,6 +161,7 @@ New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed
   - 🌿 S10: Terms and Privacy, as drafts (`site/legal-pages`). The Privacy policy states what the code does, so if your slice collects, keeps, sends out or stores something new, change `components/site/legal/documents.ts` in the same PR
   - 🌿 S11: firm pages at `/firms/[slug]`, edited at `/settings/firm/page` (`site/firm-pages`). Adds the `firm_pages` table; which lawyers show comes from the directory's own `LISTED` rule in `repo/directory.ts`, so change it there and both follow
   - 🌿 S12: the blog at `/blog`, with one post to set the design (`site/blog`). Posts are data plus a component in `components/site/blog/`; no database or CMS
+  - 🌿 S13: the site's navigation (`site/navigation`). Two bars, one for lawyers and one for people who need a lawyer; what each holds is in `components/site/site-nav-menus.tsx`
 - **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, or new-account onboarding.
 - **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The full list is in its plan.
 - **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.

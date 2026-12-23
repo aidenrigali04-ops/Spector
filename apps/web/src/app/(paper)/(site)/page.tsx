@@ -4,7 +4,6 @@ import { Hero } from "@/components/site/hero";
 import { MatterSection } from "@/components/site/matter-section";
 import { PracticeMarquee } from "@/components/site/practice-marquee";
 import { PracticeSection } from "@/components/site/practice-section";
-import { PracticeTabs } from "@/components/site/practice-tabs";
 import { ClaimSection, FaqSection, PlansSection } from "@/components/site/sections";
 import { SecuritySection } from "@/components/site/security-section";
 import { SiteFooter } from "@/components/site/site-footer";
@@ -60,7 +59,6 @@ export default function LandingPage() {
           <MatterSection />
           <VerifySection />
           <PracticeSection />
-          <PracticeTabs />
           <SecuritySection />
           <ClaimSection />
           <PlansSection />

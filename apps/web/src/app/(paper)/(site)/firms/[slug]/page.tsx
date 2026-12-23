@@ -50,7 +50,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 /** A firm's public page (S11): only while it's published and one of its lawyers is in the directory. */
 export default function FirmPage({ params }: Props) {
   return (
-    <SitePage>
+    <SitePage side="clients">
       <Shell className="pt-8">
         <Link href={SITE_LINKS.directory} className="text-[14px] font-medium text-ink-2 underline-offset-4 hover:text-ink hover:underline">
           All lawyers

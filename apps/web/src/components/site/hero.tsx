@@ -54,13 +54,13 @@ export function Hero() {
             href={SITE_LINKS.demo}
             className="inline-flex h-12 items-center rounded-md border border-white/45 bg-white/10 px-6 text-[15px] font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/20"
           >
-            Open dashboard
+            Try the sample firm
           </Link>
         </div>
         <p className="mt-5 text-[14px] text-white/85">
-          Are you a lawyer?{" "}
-          <Link href={SITE_LINKS.claim} className="font-medium text-white underline decoration-white/50 underline-offset-4 hover:decoration-white">
-            Claim your free profile
+          Need a lawyer instead?{" "}
+          <Link href={SITE_LINKS.directory} className="font-medium text-white underline decoration-white/50 underline-offset-4 hover:decoration-white">
+            Search the directory
           </Link>
         </p>
       </div>

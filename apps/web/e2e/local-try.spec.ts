@@ -18,7 +18,7 @@ test("a new chat holds a case and a question, and Send answers it from the file"
   const sent: string[] = [];
   page.on("request", (r) => r.method() !== "GET" && sent.push(`${r.method()} ${r.url()}`));
   await page.goto("/");
-  await page.getByRole("main").getByRole("link", { name: "Open dashboard" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Try the sample firm" }).click();
   await page.waitForURL(/\/try$/);
   const main = page.getByRole("main");
   await expect(main.getByText("Coastline motion to dismiss.pdf")).toBeVisible();

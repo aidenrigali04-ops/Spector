@@ -289,6 +289,7 @@ export function MatterSection() {
         <SectionHead
           id="product-title"
           label="The workspace"
+          more={{ href: "/product/matters", label: "See Matters" }}
           title={
             <>
               Open a matter, <Soft>see all of it.</Soft>

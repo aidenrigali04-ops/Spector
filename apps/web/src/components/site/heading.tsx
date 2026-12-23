@@ -1,4 +1,5 @@
 import { clsx } from "clsx";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 /*
@@ -23,6 +24,7 @@ export function SectionHead({
   label,
   title,
   children,
+  more,
   center = false,
   className,
 }: {
@@ -30,6 +32,8 @@ export function SectionHead({
   label: string;
   title: ReactNode;
   children?: ReactNode;
+  /** The page that tells the rest. */
+  more?: { href: string; label: string };
   center?: boolean;
   className?: string;
 }) {
@@ -52,7 +56,18 @@ export function SectionHead({
           {title}
         </h2>
       </div>
-      {children ? <div className={clsx(LEDE, "max-w-[46ch] lg:w-[400px] lg:shrink-0 lg:pb-1")}>{children}</div> : null}
+      {children ? (
+        <div className={clsx(LEDE, "max-w-[46ch] lg:w-[400px] lg:shrink-0 lg:pb-1")}>
+          {children}
+          {more ? (
+            <p className="mt-3">
+              <Link href={more.href} className="text-[15px] font-medium text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-cta">
+                {more.label}
+              </Link>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

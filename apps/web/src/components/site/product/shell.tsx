@@ -20,7 +20,7 @@ export function ProductPage({ slug, questions, hero, children }: { slug: Product
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
         Skip to content
       </a>
-      <SiteHeader />
+      <SiteHeader at={slug} />
       <main id="main">
         {hero}
         <div className="site-body">{children}</div>

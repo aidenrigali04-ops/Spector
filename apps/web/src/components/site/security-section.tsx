@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { BookOpenText, EyeOff, KeyRound, LockKeyhole, Send, type LucideIcon } from "lucide-react";
+import { BookOpenText, EyeOff, LockKeyhole, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { SpectorMark } from "@/components/brand/logos";
 import { Face, IconTile } from "./frame";
@@ -96,12 +96,6 @@ const CARDS: { title: string; body: string; alt: string; Icon: LucideIcon; pictu
   },
 ];
 
-const RULES: [LucideIcon, string, string][] = [
-  [Send, "Nothing leaves without a person", "Emails, filings and agreements wait for someone to approve them."],
-  [BookOpenText, "Every statement has a source", "Open the page and passage behind what Spector writes."],
-  [KeyRound, "A second step to sign in", "A password, then a code sent to your email."],
-];
-
 export function SecuritySection() {
   return (
     <section id="security" aria-labelledby="security-title" className={clsx("scroll-mt-20", SECTION_Y)}>
@@ -109,6 +103,7 @@ export function SecuritySection() {
         <SectionHead
           id="security-title"
           label="Security"
+          more={{ href: "/product/security", label: "How Spector protects client work" }}
           title={
             <>
               Built for work <Soft>you can&rsquo;t talk about.</Soft>
@@ -131,19 +126,6 @@ export function SecuritySection() {
                   {c.title}
                 </h3>
                 <p className="mt-2.5 max-w-[54ch] text-[15px] leading-[1.55] text-ink-2">{c.body}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <ul className="site-card mt-4 grid rounded-[22px] md:grid-cols-3">
-          {RULES.map(([Icon, title, body]) => (
-            <li key={title} className="flex gap-3.5 border-line p-5 not-first:border-t md:p-6 md:not-first:border-t-0 md:not-first:border-l">
-              <IconTile className="size-8! rounded-[10px]!">
-                <Icon strokeWidth={1.75} />
-              </IconTile>
-              <div>
-                <h3 className="text-[15.5px] font-medium tracking-[-0.015em] text-ink">{title}</h3>
-                <p className="mt-1 text-[14px] leading-[1.5] text-ink-2">{body}</p>
               </div>
             </li>
           ))}

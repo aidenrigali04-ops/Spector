@@ -28,7 +28,7 @@ export function generateMetadata(): Metadata {
 /** /lawyers: the public directory (S4). Only lawyers whose bar admission has been checked, in an order that changes daily. */
 export default function LawyersPage({ searchParams }: PageProps<"/lawyers">) {
   return (
-    <SitePage>
+    <SitePage side="clients" at="directory">
       <Shell className="pt-12 pb-20 md:pt-20">
         <h1 className={H2}>
           Find a lawyer <Soft>for your case.</Soft>
