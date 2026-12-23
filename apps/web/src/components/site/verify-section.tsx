@@ -184,6 +184,9 @@ export function VerifySection() {
           <Link href={SITE_LINKS.startFree} className={siteButton("primary", "mt-5")}>
             Check a brief free
           </Link>
+          <Link href="/product/verify" className="ml-5 text-[15px] font-medium text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-cta">
+            See all six checks
+          </Link>
         </SectionHead>
 
         <Bezel className="mt-10 md:mt-12" inner="grid grid-cols-1 lg:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)]">

@@ -1,0 +1,77 @@
+/* The product pages' heroes. Each scene is framed for its own words: see scene.tsx. */
+.scene { position: absolute; inset: 0 0 auto; z-index: -1; height: max(820px, 58vw); max-height: 100%; overflow: hidden; background: #0a4fdc; }
+.scene img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scene::after { content: ""; position: absolute; inset: 0; }
+
+/* The library: a deeper blue down the middle, where the words are, clearing over the shelves. */
+.scene-verify { height: max(900px, 62vw); }
+.scene-verify img { object-position: 50% 0; }
+.scene-verify::after {
+  background:
+    linear-gradient(to bottom, transparent 62%, #fff 98%),
+    radial-gradient(44% 52% at 50% 24%, #0a45d2f2 0%, #0a48d8d0 50%, transparent 100%),
+    linear-gradient(to bottom, #0a43cc66, transparent 26%);
+}
+
+.scene-agreements img { object-position: 100% 0; transform: scale(1.04) translateY(-3%); transform-origin: 100% 0; }
+.scene-agreements { height: 100%; }
+.scene-agreements::after { background: linear-gradient(to bottom, #0a43cc33, transparent 30%, transparent 78%, #fff 90%), radial-gradient(62% 44% at 16% 64%, #0a48d8b8 0%, #0a48d880 50%, transparent 100%); }
+
+/* Pushed left, so the columns stay clear of the words on a narrower laptop. */
+.scene-docs img { object-position: 100% 0; }
+.scene-docs::after { background: linear-gradient(to bottom, #0a43cc40, transparent 24%, transparent 66%, #fff 100%); }
+
+.scene-clients { height: max(800px, 56.25vw); }
+.door-room { min-height: max(800px, 56.25vw); }
+/* The door's frame keeps the photograph's own proportions, so the notes stay on what they name. */
+.door { --w: max(100vw, 1422px); position: absolute; bottom: 0; left: calc((100vw - var(--w)) * 0.8); width: var(--w); aspect-ratio: 16 / 9; }
+.door-left { top: 47%; right: 36.5%; }
+.door-right { top: 39%; left: 81.4%; }
+.door-person { top: 78.5%; left: 71.5%; }
+.scene-clients::after { background: linear-gradient(to bottom, #0a43cc40, transparent 24%, transparent 86%, #fff 100%), linear-gradient(90deg, #0a48d880, transparent 52%); }
+
+@media (max-width: 1023px) {
+  .scene, .scene-verify, .scene-agreements { height: 860px; }
+  .scene-clients { height: 1000px; }
+  .door-room { min-height: 1000px; }
+  .scene-clients { background: #0a3fc4; }
+  .door { --w: 940px; left: calc(50vw - 0.705 * var(--w)); }
+  .door img { mask-image: linear-gradient(to bottom, transparent, #000 22%); }
+  .door-left { top: 55%; right: auto; left: 52%; }
+  .door-right { top: 45%; left: 69%; }
+  .door-person { top: 83%; left: 62%; }
+  .scene-clients::after { background: linear-gradient(to bottom, transparent 92%, #fff 100%); }
+  /* The signature stays above the words; the plain sky below it is the scene's own colour. */
+  .scene-agreements { background: linear-gradient(to bottom, #0a43cc 0, #0f52e6 420px, #2f74ff); }
+  .scene-agreements img { height: 450px; object-position: 74% 0; transform: translateY(-14px); mask-image: linear-gradient(to bottom, #000 48%, transparent 82%); }
+  .scene-agreements::after { background: linear-gradient(to bottom, transparent 80%, #fff 100%); }
+  .scene-docs img { object-position: 24% 0; }
+  .scene-docs::after { background: linear-gradient(to bottom, #0a45d2f0, #0a48d8cc 45%, transparent 76%, #fff 100%); }
+  .scene-verify::after { background: linear-gradient(to bottom, #0a45d2f2, #0a48d8d9 45%, transparent 74%, #fff 100%); }
+}
+
+/* Paper: white, square-cornered, with the long soft shadow the site's frames use. */
+.paper { background: #fff; border-radius: 3px; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.05), 0 2px 5px rgb(10 25 70 / 0.08), 0 40px 80px -30px rgb(10 34 120 / 0.5); }
+
+/* The two pages turned slightly to each other, as on a desk. */
+@media (min-width: 1024px) {
+  .facing { perspective: 2200px; }
+  .facing > :first-child { transform: rotateY(5deg); transform-origin: right center; }
+  .facing > :last-child { transform: rotateY(-5deg); transform-origin: left center; }
+}
+.join { stroke-dasharray: 1; stroke-dashoffset: 1; animation: join 0.9s 0.5s cubic-bezier(0.5, 0, 0.2, 1) forwards; }
+@keyframes join { to { stroke-dashoffset: 0; } }
+/* A signature is written from left to right. */
+.ink-on { animation: ink-on 0.9s cubic-bezier(0.45, 0, 0.3, 1) both; }
+@keyframes ink-on { from { clip-path: inset(-20% 100% -20% 0); } to { clip-path: inset(-20% -10% -20% 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .join, .ink-on { animation: none; stroke-dashoffset: 0; }
+}
+
+/* The scrubber through a document's versions. */
+.scrub { appearance: none; width: 100%; height: 28px; background: transparent; cursor: pointer; }
+.scrub::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #cbd6ea; }
+.scrub::-moz-range-track { height: 4px; border-radius: 2px; background: #cbd6ea; }
+.scrub::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; margin-top: -10px; border-radius: 6px; background: var(--cta); border: 3px solid #fff; box-shadow: 0 1px 5px rgb(16 34 54 / 0.35); }
+.scrub::-moz-range-thumb { width: 18px; height: 18px; border-radius: 6px; background: var(--cta); border: 3px solid #fff; box-shadow: 0 1px 5px rgb(16 34 54 / 0.35); }
+.scrub:focus-visible { outline: 2px solid var(--cta); outline-offset: 2px; border-radius: 6px; }

@@ -4,10 +4,11 @@ import type { ReactNode } from "react";
 import { ProductLogo as BrandLogo, SpectorMark, type Product } from "@/components/brand/logos";
 import { ProductLogo } from "./demo/marks";
 import { SITE_LINKS } from "./links";
+import { PRODUCT_PAGES } from "./product/pages";
 
 /*
  * What the site's top menus hold. Solution lists the products by their own logos; Use cases and Resources are plain
- * words. Every link goes somewhere that exists today: a section of the landing page, /claim, sign-up or sign-in.
+ * words. Every link goes somewhere that exists today: a product page, a section of the landing page, /claim, sign-up or sign-in.
  */
 
 export interface MenuItem {
@@ -44,16 +45,16 @@ export const MENUS: Menu[] = [
       {
         label: "Research and drafting",
         items: [
-          { href: "/#verify", title: "Verify", body: "Every citation checked against the opinion", logo: logo("verify") },
-          { href: "/#demo", title: "Docs", body: "Draft and review with Spector beside you", logo: logo("docs") },
-          { href: "/#product", title: "Agreements", body: "Engagement letters signed on any phone", logo: logo("agreements") },
+          { href: PRODUCT_PAGES.verify.path, title: "Verify", body: "Every citation checked against the opinion", logo: logo("verify") },
+          { href: PRODUCT_PAGES.docs.path, title: "Docs", body: "Draft and review with Spector beside you", logo: logo("docs") },
+          { href: PRODUCT_PAGES.agreements.path, title: "Agreements", body: "Engagement letters signed on any phone", logo: logo("agreements") },
           { href: "/#product", title: "Client portal", body: "Messages and signatures in your firm's name", logo: <ProductLogo product="portal" size={22} /> },
         ],
       },
       {
         label: "Running the practice",
         items: [
-          { href: "/#product", title: "Clients", body: "Intake and a conflict check on every request", logo: logo("clients") },
+          { href: PRODUCT_PAGES.clients.path, title: "Clients", body: "Intake and a conflict check on every request", logo: logo("clients") },
           { href: "/#product", title: "Matters", body: "Each matter's work in one place", logo: logo("matters") },
           { href: "/#product", title: "Calendar", body: "Deadlines, hearings and calls by matter", logo: logo("calendar") },
           { href: "/#product", title: "Invoices", body: "Time on a matter becomes an invoice", logo: logo("invoices") },
@@ -77,9 +78,9 @@ export const MENUS: Menu[] = [
       {
         label: "What you'll do",
         items: [
-          { href: "/#verify", title: "Check a brief before filing", body: "Quotes and pin cites matched to the opinion" },
+          { href: PRODUCT_PAGES.verify.path, title: "Check a brief before filing", body: "Quotes and pin cites matched to the opinion" },
           { href: "/#demo", title: "Review a contract", body: "Risky clauses flagged with their source" },
-          { href: "/#product", title: "Take on a new client", body: "From inquiry to signed engagement letter" },
+          { href: PRODUCT_PAGES.clients.path, title: "Take on a new client", body: "From inquiry to signed engagement letter" },
         ],
       },
       {

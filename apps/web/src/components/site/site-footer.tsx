@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { Shell } from "./heading";
 import { SITE_LINKS } from "./links";
+import { PRODUCT_PAGES, PRODUCT_SLUGS } from "./product/pages";
 
 const COLUMNS = [
   {
     title: "Product",
     links: [
       { href: "/#product", label: "Workspace" },
-      { href: "/#verify", label: "Verify" },
-      { href: "/#portal", label: "Client portal" },
+      ...PRODUCT_SLUGS.map((s) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name })),
       { href: "/#security", label: "Security" },
       { href: "/#plans", label: "Plans" },
     ],

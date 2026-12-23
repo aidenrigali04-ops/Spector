@@ -30,7 +30,7 @@ test("a visitor at / gets the landing page, closed to search engines", async ({ 
   await expectAccessible(page);
   // Solution lists the products by their logos, and stays accessible while open.
   await header.getByRole("button", { name: "Solution" }).click();
-  await expect(header.getByRole("link", { name: /^Verify/ })).toHaveAttribute("href", "/#verify");
+  await expect(header.getByRole("link", { name: /^Verify/ })).toHaveAttribute("href", "/product/verify");
   await expectAccessible(page);
   await context.close();
 });

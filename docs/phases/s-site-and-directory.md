@@ -46,6 +46,7 @@ Claim mode adds the profile and bar-admission steps. People who already have an 
 | **S6. Consults and stats** | Done: a request, an answer to an interview invite and a finished bar check each reach the person in Notifications, with a switch in Settings. "Add to Clients" on a request makes a lead and an intake inquiry and runs the conflict search, including the other people named. Left: email notices (the repo has no mail service yet), and views, consult clicks and bookings for lawyers. | `20261224005390`. Uses M1's intake inquiries (`source` is `form` or `profile`) and the shared notifications. The internal bar-check page links to each state's own lookup (`apps/web/src/lib/bar-lookup.ts`). |
 | **S7. Ad-rule checks and sharing** | "Specialist" is blocked without a certification on file. A past-results disclaimer and responsible lawyer are added, plus state labels. Every published version is kept. A website widget, QR business card and email signature. | |
 | **S8. Try Spector** | Done, with recorded answers. "Open dashboard" on the landing page opens `/try`: a whole sample firm, no account. A new chat holds a case (a motion to dismiss, as a PDF) and a question, ready to send. Every product is open and full: clients, matters, documents with suggested edits and comments, templates, clauses, agreements to send and sign, invoices, a calendar, meetings and messages. Reaching for their own work (a client, a matter, a file, a date, a team) asks them to create an account, and the new workspace opens on that page. | No table, no server route and no model call; see "How `/try` works". |
+| **S9. Product pages** | Four done: `/product/verify`, `/product/docs`, `/product/agreements` and `/product/clients`. Each opens on its own scene and has parts a visitor can use without an account: correct a quotation, settle a redline, sign a letter, run a conflict check. The menus, footer and sitemap link to them. Next: Calendar, Invoices, Security, solo lawyers and small firms. | No table and no server route; see "How the product pages work". |
 
 Later: state and practice-area pages (only once there are enough profiles), reviews from verified clients, custom domains, and AI bio drafting and lawyer matching (needs live AI).
 
@@ -58,6 +59,15 @@ Later: state and practice-area pages (only once there are enough profiles), revi
 - **Into an account:** `own-work.tsx` holds each prompt. `FIRST_STEPS` in `components/site/links.ts` lists the page each one leads to, and `FirstQuestion` opens it once after onboarding. Drafts made in the demo don't carry over.
 - **Live answers** need the owner's yes first, with a question limit, a rate limit, a bot check, a daily spending cap and an off switch.
 - **Before it goes live (owner, Dec 22):** `/try` stays in, and the site waits until everything is complete. The demo shows Messages, and fuller Invoices and Meetings than the product has today, so those ship first. As a product changes, its demo screens are updated to match. Add the Terms and Privacy pages.
+
+## How the product pages work
+
+- **One list.** `components/site/product/pages.ts` holds each page's name, address, search title, description and structured data. The menus, footer, sitemap and "More of Spector" read it. To add a page: an entry there, a component, a route under `(site)/product/`, a scene and a share picture.
+- **No shared template.** `shell.tsx` gives a page its bar, footer and structured data, and nothing in between. Each page's hero and sections come from what that product does, so don't turn them into one layout with the words swapped.
+- **Claims match the product.** They were checked against `main` on Dec 22 (the six checks, the certificate, numbering styles, the rule that a matter opens only when cleared and signed). If you change one of these, tell the S owner. Verify says plainly that Spector isn't a citator; keep that.
+- **Scenes** are in `public/site/scenes` (AVIF at three widths, one WebP), made for Spector with an image generator and graded to the landing page's blue. They hold no text.
+- **Share pictures** are the heroes themselves. After changing a hero, run `node scripts/build-site-og.mjs <address of a running site>` in `apps/web`.
+- **What a visitor types stays on the page.** The signature, the name and the conflict search are never sent or stored.
 
 ## Going live with S2
 

@@ -157,6 +157,7 @@ New on Dec 21, by the owner. It's being built locally first. **Nothing is pushed
   - ⬜ S6: consults and stats
   - ⬜ S7: ad-rule checks and sharing
   - ⬜ S8: `/try`, a full sample firm open to anyone, in the visitor's own tab. It copies the look of each product, so when you change how yours looks, tell the S owner
+  - 🌿 S9: public product pages. Verify, Docs, Agreements and Clients are built on the owner's computer (`site/product-pages`); Calendar, Invoices, Security, solo lawyers and small firms come next. They state what each product does, so when you change yours, tell the S owner
 - **Don't start your own version of:** a landing or marketing page, public profiles, self-serve sign-up, or new-account onboarding.
 - **Tell the S owner first** if you change any of these: `proxy.ts`, the sign-up and sign-in screens, guided setup's first-visit redirect or the firm profile (M1), Settings → Team (M1), the intake form (M1), or the home page and composer (M0). The full list is in its plan.
 - **Sign-up is now open (owner, Dec 21).** Until now only a firm's owner or an admin could create accounts. S2 adds self-serve sign-up for new firms. Invites still work the same way.
