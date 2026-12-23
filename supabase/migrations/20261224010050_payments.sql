@@ -136,11 +136,12 @@ $$;
 revoke all on function private.add_business_days(date, integer) from public, anon;
 grant execute on function private.add_business_days(date, integer) to authenticated, service_role;
 
--- What a payment still in flight holds back on an invoice: it can't be paid twice over.
+-- What money on its way holds back on an invoice: it can't be paid twice over. A card payment that hasn't been
+-- charged holds nothing; starting another ends it (payment_start).
 create or replace function private.invoice_in_flight_cents(p_invoice uuid)
 returns bigint language sql stable security definer set search_path = '' as $$
   select coalesce(sum(p.amount_cents), 0)::bigint from public.payments p
-  where p.invoice_id = p_invoice and p.status in ('requires_payment_method', 'requires_action', 'processing');
+  where p.invoice_id = p_invoice and p.status = 'processing';
 $$;
 revoke all on function private.invoice_in_flight_cents(uuid) from public, anon;
 grant execute on function private.invoice_in_flight_cents(uuid) to authenticated, service_role;
@@ -406,6 +407,10 @@ begin
   if p_method not in ('card', 'bank_transfer') then
     raise exception 'the pay page takes a card or a bank transfer' using errcode = 'check_violation';
   end if;
+  -- A card payment that was started and left (a closed tab at the bank's step) is ended here, so it never holds
+  -- the invoice. Only money on its way (processing) does.
+  update public.payments x set status = 'failed', failure_message = 'The payment was not completed.'
+  where x.invoice_id = inv.id and x.status in ('requires_payment_method', 'requires_action');
   v_amount := inv.amount_due_cents - private.invoice_in_flight_cents(inv.id);
   if v_amount <= 0 then
     raise exception 'a payment for this invoice is already processing' using errcode = 'check_violation';
@@ -445,6 +450,10 @@ begin
   select * into p from public.payments x where x.provider_id = p_provider_id for update;
   if p.id is null then
     raise exception 'no payment has that processor id' using errcode = 'foreign_key_violation';
+  end if;
+  -- The same event delivered twice at once: the second waited on the payment and finds the first's record.
+  if exists (select 1 from public.payment_provider_events e where e.id = p_event_id) then
+    return 'duplicate';
   end if;
   if p_type = 'payment_intent.requires_action' and p.status = 'requires_payment_method' then
     update public.payments x set status = 'requires_action' where x.id = p.id;
@@ -500,16 +509,14 @@ revoke all on function public.payments_to_settle(uuid) from public, anon;
 grant execute on function public.payments_to_settle(uuid) to authenticated, service_role;
 
 -- ───────────────────────────── the simulated clock ─────────────────────────────
--- Stripe's test clocks: the firm's billing "now" moves forward, never back. Admins only; the server refuses it
--- outside development before it gets here.
+-- Stripe's test clocks: the firm's billing "now" moves forward, never back. The server's call only: it checks
+-- that the member is an admin and that this is a development database before it gets here.
 create or replace function public.billing_advance_clock(p_workspace uuid, p_seconds bigint)
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare
   v bigint;
 begin
-  if not private.is_workspace_admin(p_workspace) then
-    raise exception 'only an admin moves the billing clock' using errcode = 'insufficient_privilege';
-  end if;
+  perform private.billing_server_only();
   if p_seconds is null or p_seconds <= 0 or p_seconds > 400 * 86400 then
     raise exception 'the clock moves forward, up to 400 days at a time' using errcode = 'check_violation';
   end if;

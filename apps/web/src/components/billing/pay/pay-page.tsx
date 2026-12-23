@@ -24,7 +24,7 @@ const TEST_CARDS = [
 
 const newKey = () => crypto.randomUUID();
 
-export function PayPage({ token, view }: { token: string; view: PayView }) {
+export function PayPage({ token, view, online }: { token: string; view: PayView; online: boolean }) {
   useEffect(() => {
     void payPageOpened(token);
   }, [token]);
@@ -32,7 +32,7 @@ export function PayPage({ token, view }: { token: string; view: PayView }) {
   const payable = view.amountDueCents - view.processingCents;
   return (
     <>
-      <TestModeBanner />
+      {online ? <TestModeBanner /> : null}
       <main className="mx-auto grid w-full max-w-[1040px] flex-1 grid-cols-1 gap-8 px-4 py-8 md:grid-cols-[minmax(0,1fr)_400px] md:px-6 md:py-12">
         <InvoiceSide token={token} view={view} />
         <div className="flex flex-col gap-4 md:sticky md:top-6 md:self-start">
@@ -40,13 +40,21 @@ export function PayPage({ token, view }: { token: string; view: PayView }) {
             <PaidPanel view={view} />
           ) : payable <= 0 ? (
             <ProcessingPanel view={view} />
-          ) : (
+          ) : online ? (
             <PayPanel token={token} view={view} payable={payable} />
+          ) : (
+            <Card className="items-start gap-2 p-5" data-testid="pay-offline">
+              <h2 className="text-base font-semibold text-ink">{formatMoney(payable)} due</h2>
+              <p className="text-sm text-ink-2">
+                {view.firmName} doesn&apos;t take card or bank payments on this page yet.{" "}
+                {view.paymentInstructions ? "Pay one of the ways below." : `Ask ${view.firmName} how to pay.`}
+              </p>
+            </Card>
           )}
           {view.paymentInstructions && view.status !== "paid" ? (
             <section aria-labelledby="other-ways" className="flex flex-col gap-1 px-1 text-sm">
               <h2 id="other-ways" className="font-medium text-ink">
-                Other ways to pay
+                {online ? "Other ways to pay" : "How to pay"}
               </h2>
               <p className="whitespace-pre-line text-ink-2">{view.paymentInstructions}</p>
             </section>

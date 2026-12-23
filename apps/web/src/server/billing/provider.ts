@@ -164,9 +164,11 @@ export class SimulatedProvider implements PaymentProvider {
   }
 }
 
+const HANDLED = new Set(["payment_intent.processing", "payment_intent.requires_action", "payment_intent.succeeded", "payment_intent.payment_failed"]);
+
 const Event = z.object({
   id: z.string().min(1).max(200),
-  type: z.enum(["payment_intent.processing", "payment_intent.requires_action", "payment_intent.succeeded", "payment_intent.payment_failed"]),
+  type: z.string().min(1).max(100),
   data: z.object({
     object: z.object({
       id: z.string().regex(/^pi_[A-Za-z0-9_]{1,100}$/),
@@ -198,6 +200,8 @@ export async function receiveProviderEvent(body: string, signature: string | nul
   } catch {
     return { status: 400 };
   }
+  // A real processor sends many kinds of event. One this doesn't act on is acknowledged, so it isn't sent again.
+  if (!HANDLED.has(parsed.type)) return { status: 200, outcome: "ignored" };
   const { last4, message } = parsed.data.object;
   try {
     const outcome = await asServer(

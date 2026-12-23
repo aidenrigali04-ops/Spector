@@ -220,9 +220,32 @@ export function countPayAttempt(token: string, ip: string, env: Env = process.en
 export async function settleDueTransfers(firmId: string | null, env: Env = process.env): Promise<number> {
   const due = await asServer((q) => rows<{ provider_id: string }>(q, "select provider_id from public.payments_to_settle($1)", [firmId]), env);
   const provider = paymentProvider(env);
-  for (const p of due) await provider.settle(p.provider_id);
-  return due.length;
+  let settled = 0;
+  for (const p of due) {
+    // One transfer that can't settle doesn't hold up the rest; it is tried again on the next run.
+    try {
+      await provider.settle(p.provider_id);
+      settled++;
+    } catch (error) {
+      console.error("[spector] A bank transfer could not be settled", error);
+    }
+  }
+  return settled;
 }
+
+/** Moves a firm's billing clock forward. The caller has checked the member is an admin and the database is local. */
+export async function advanceClockOn(firmId: string, seconds: number, env: Env = process.env): Promise<void> {
+  if (!localDbOn(env)) throw new Error("The billing clock moves only on a local database.");
+  await asServer((q) => row(q, "select public.billing_advance_clock($1, $2) as s", [firmId, seconds]), env);
+}
+
+/**
+ * Whether the pay page takes money. The processor is simulated until Stripe's keys arrive, and a simulated payment
+ * marks an invoice paid with no money behind it: so it is on for this computer's local database, and on a hosted
+ * one only with `SPECTOR_BILLING_TEST_PAYMENTS=true` (a demo firm). Off, the page shows the invoice and the other
+ * ways to pay.
+ */
+export const onlinePaymentsOn = (env: Env = process.env) => localDbOn(env) || env.SPECTOR_BILLING_TEST_PAYMENTS === "true";
 
 /** The simulated clock's controls exist only on this computer's local database, never hosted. */
 export const simulatedClockOn = (env: Env = process.env) => localDbOn(env);

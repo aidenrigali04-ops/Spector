@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { clientIp } from "@/lib/auth-limits";
 import type { PayResult } from "@/lib/billing-pay";
-import { countPayAttempt, readPayPage } from "@/server/billing/payments";
+import { countPayAttempt, onlinePaymentsOn, readPayPage } from "@/server/billing/payments";
 import { isPayLinkToken } from "@/server/billing/pay-link";
 import { PayError, paymentProvider, type PaymentIntent } from "@/server/billing/provider";
 
@@ -19,7 +19,10 @@ const LIMITED = "Too many attempts. Wait a few minutes and try again.";
 const FAILED = "Something went wrong. Try again.";
 const NOT_A_LINK = "This payment link isn't valid.";
 
+const NOT_ONLINE = "Online payment isn't available for this invoice. Use one of the other ways to pay.";
+
 async function allowed(token: string): Promise<string | null> {
+  if (!onlinePaymentsOn(process.env)) return NOT_ONLINE;
   if (!isPayLinkToken(token)) return NOT_A_LINK;
   const answer = await countPayAttempt(token, clientIp(await headers(), process.env));
   return answer === "ok" ? null : answer === "limited" ? LIMITED : FAILED;
@@ -62,6 +65,7 @@ export async function payByCard(token: string, key: string, cardNumber: string):
 /** The bank's authentication step, answered (test mode shows Complete and Fail, as Stripe's does). */
 export async function authenticateCard(token: string, key: string, approved: boolean): Promise<PayResult> {
   if (!Key.safeParse(key).success || !isPayLinkToken(String(token))) return { ok: false, message: FAILED };
+  if (!onlinePaymentsOn(process.env)) return { ok: false, message: NOT_ONLINE };
   try {
     return answerOf(await paymentProvider().authenticate({ token: String(token), key }, approved === true));
   } catch (error) {

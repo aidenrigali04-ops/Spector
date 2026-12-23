@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { PayPage, PayPageNotice, PayPageSkeleton } from "@/components/billing/pay/pay-page";
 import { clientIp } from "@/lib/auth-limits";
-import { countPayView, readPayPage } from "@/server/billing/payments";
+import { countPayView, onlinePaymentsOn, readPayPage } from "@/server/billing/payments";
 
 /*
  * Where a client pays an invoice, from the link the firm sent: no account, the link is the invoice. Test mode
@@ -51,5 +51,5 @@ async function Loader({ params }: Pick<PageProps<"/pay/[token]">, "params">) {
       </PayPageNotice>
     );
   }
-  return <PayPage token={token} view={view} />;
+  return <PayPage token={token} view={view} online={onlinePaymentsOn(process.env)} />;
 }

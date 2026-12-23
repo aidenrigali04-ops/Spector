@@ -267,12 +267,14 @@ describe("the processor", () => {
 });
 
 describe("the simulated clock", () => {
-  it("moves forward only, by an admin of the firm", async () => {
+  it("moves forward only, and only by the server", async () => {
     const before = await server<{ s: number }>("select clock_offset_seconds::int as s from public.billing_settings where workspace_id = $1", [firmId]);
-    await run(dana, "select public.billing_advance_clock($1, 86400)", [firmId]);
+    await server("select public.billing_advance_clock($1, 86400)", [firmId]);
     const after = await server<{ s: number }>("select clock_offset_seconds::int as s from public.billing_settings where workspace_id = $1", [firmId]);
     expect(after.s - before.s).toBe(86400);
-    expect(await codeOf(run(dana, "select public.billing_advance_clock($1, -60)", [firmId]))).toBe("23514");
+    expect(await codeOf(server("select public.billing_advance_clock($1, -60)", [firmId]))).toBe("23514");
+    // No member moves it, an owner included: only the server does, and only on a development database.
+    expect(await codeOf(run(dana, "select public.billing_advance_clock($1, 60)", [firmId]))).toBe("42501");
     expect(await codeOf(run(sam, "select public.billing_advance_clock($1, 60)", [firmId]))).toBe("42501");
     await setClock("2026-12-16T19:00:00Z");
   });

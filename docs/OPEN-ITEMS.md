@@ -934,4 +934,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A pay link is derived from the invoice and can't be reissued or revoked on its own. Voiding the invoice closes it.
 - The pay page's limits (20 attempts an hour per address, 10 per link) are counted in the sign-in attempts table, which now also takes a `link` bucket.
 - Invoices are not emailed yet (Slice 3b): the firm copies the payment link by hand.
+- On the hosted site the pay page takes no card or bank payment (`SPECTOR_BILLING_TEST_PAYMENTS` is unset): it shows the invoice, its PDF and the firm's payment instructions. Turning the flag on for a real firm would let a test card mark an invoice paid.
+- Rotating the server's secret changes every pay link, but an old link's hash stays in `invoice_pay_links` until that invoice's link is copied again, so a leaked old link keeps working. A per-link version and a Revoke action fix both.
+- A card payment left unfinished is ended in Spector when the next one starts. With a real processor the intent must also be cancelled there.
+- The Payments tab sums its month figures from the newest 500 payments. Past that the figures are short; sum them in SQL.
+- **For the owner:** an attorney who can read a matter can record a payment on its invoices, into trust included. Say if that should be owners, admins and billing staff only.
 - Refunds and chargebacks are not modelled. A wrong payment is corrected by the firm outside Spector for now.

@@ -169,6 +169,41 @@ describe("paying by card", () => {
   });
 });
 
+describe("a card payment that was started and left", () => {
+  it("doesn't hold the invoice: the next attempt ends it and pays", async () => {
+    const id = await openInvoice(45000);
+    const token = await linkFor(id);
+    // The client reaches the bank's step and closes the tab.
+    const left = await provider().confirmCard({ token, key: key() }, "4000000000003220");
+    expect(left.status).toBe("requires_action");
+    // They come back (a new page, so a new key) and pay.
+    const paid = await provider().confirmCard({ token, key: key() }, "4242424242424242");
+    expect(paid).toMatchObject({ status: "succeeded", amountCents: 45000 });
+    expect(await invoiceRow(id)).toMatchObject({ status: "paid" });
+    const rows = await db.asServer((q) => q.query<{ status: string }>("select status::text as status from public.payments where invoice_id = $1 order by created_at", [id]));
+    expect(rows.rows.map((r) => r.status)).toEqual(["failed", "succeeded"]);
+  });
+});
+
+describe("events this doesn't act on", () => {
+  it("are acknowledged when signed, and refused when not", async () => {
+    const body = JSON.stringify({ id: "evt_other_1", type: "charge.updated", data: { object: { id: "pi_sim_nothing" } } });
+    const at = Math.floor(Date.now() / 1000);
+    expect(await receiveProviderEvent(body, signEvent(body, billingWebhookSecret(process.env), at))).toEqual({ status: 200, outcome: "ignored" });
+    expect((await receiveProviderEvent(body, "t=1,v1=00")).status).toBe(400);
+  });
+});
+
+describe("online payment", () => {
+  it("is on for a local database, and on a hosted one only when asked for", async () => {
+    const { onlinePaymentsOn } = await import("./payments");
+    expect(onlinePaymentsOn({})).toBe(true);
+    expect(onlinePaymentsOn({ VERCEL: "1" })).toBe(false);
+    expect(onlinePaymentsOn({ VERCEL: "1", SPECTOR_BILLING_TEST_PAYMENTS: "1" })).toBe(false);
+    expect(onlinePaymentsOn({ VERCEL: "1", SPECTOR_BILLING_TEST_PAYMENTS: "true" })).toBe(true);
+  });
+});
+
 describe("the pay page's attempt limits", () => {
   it("count each attempt on a link, and stop the eleventh in an hour", async () => {
     const { countPayAttempt, countPayView } = await import("./payments");

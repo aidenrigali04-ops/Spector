@@ -4,7 +4,7 @@ import { MAX_CENTS, RECORDED_METHODS } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { readInvoiceOn } from "@/server/billing/invoice";
-import { registerPayLinkOn, settleDueTransfers, simulatedClockOn } from "@/server/billing/payments";
+import { advanceClockOn, registerPayLinkOn, settleDueTransfers, simulatedClockOn } from "@/server/billing/payments";
 import { storedInvoicePdf } from "@/server/billing/pdf";
 import { row, tryAsViewer, type DbError } from "@/server/sql";
 import type { Done } from "../actions";
@@ -93,11 +93,20 @@ export async function advanceBillingClock(input: { days: 1 | 7 } | { to: string 
       const today = (await row<{ today: string }>(q, "select private.billing_today($1)::text as today", [v.firm.id]))!.today;
       seconds = Math.round((Date.parse(`${read.data.to}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 1000);
     }
-    await row(q, "select public.billing_advance_clock($1, $2) as s", [v.firm.id, seconds]);
-    return v.firm.id;
+    const admin = (await row<{ ok: boolean }>(q, "select private.is_workspace_admin($1) as ok", [v.firm.id]))?.ok === true;
+    return { firmId: v.firm.id, seconds, admin };
   });
+  if (!error && !data.admin) return { ok: false, message: "Only an admin moves the billing clock." };
+  if (!error) {
+    try {
+      await advanceClockOn(data.firmId, data.seconds);
+    } catch (err) {
+      if ((err as { code?: string }).code === "23514") return { ok: false, message: "Choose a date after today, up to 400 days ahead." };
+      throw err;
+    }
+  }
   if (error) return error.code === "23514" ? { ok: false, message: "Choose a date after today, up to 400 days ahead." } : refusal(error, "move the billing clock");
-  const settled = await settleDueTransfers(data);
+  const settled = await settleDueTransfers(data.firmId);
   revalidatePath("/invoices");
   return { ok: true, settled };
 }
