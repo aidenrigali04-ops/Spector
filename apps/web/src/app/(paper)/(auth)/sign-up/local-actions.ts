@@ -6,7 +6,7 @@ import { notFound, redirect } from "next/navigation";
 import { localDbFromEnv } from "@/lib/local-db";
 import { localSignInAllowed } from "@/lib/member";
 import { startLocalOnboarding } from "@/lib/onboarding";
-import { onboardingPath, signUpIntent } from "@/lib/sign-up";
+import { onboardingPath, signUpIntent, signUpOpen } from "@/lib/sign-up";
 import { EMAIL_COPY, NAME_LONG_COPY, NAME_MISSING_COPY } from "../sign-in/sign-in-copy";
 import { LOCAL_TAKEN_COPY } from "./sign-up-copy";
 
@@ -20,7 +20,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  */
 export async function signUpLocal(_prev: LocalSignUpState, form: FormData): Promise<LocalSignUpState> {
   const env = process.env;
-  if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
+  if (!localSignInAllowed(env, (await headers()).get("host")) || !signUpOpen(env)) notFound();
   const db = await localDbFromEnv(env);
   if (!db) notFound();
   const name = String(form.get("name") ?? "").trim().replace(/\s+/g, " ");

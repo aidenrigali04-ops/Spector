@@ -118,7 +118,7 @@ The owner doesn't want everything released at once (Dec 23), and Google counts a
 
 ## Going live with S2
 
-Merging doesn't open sign-up on the live site. With real sign-in it stays closed until the owner does the steps below. Until then `/sign-up` says it isn't open, offers to write when it is, and leads to the sample firm. **Someone has to write to the people who asked:** they're at `/internal/inquiries`, listed under "sign-up, once it opens".
+Merging doesn't open sign-up on the live site. With real sign-in it stays closed until the owner does the steps below. Until then `/sign-up` says it isn't open, offers to write when it is, and leads to the sample firm. The page isn't the lock: sign-up's own steps and onboarding refuse too (`signUpOpen` in `lib/sign-up.ts`), and an account with no firm is told to ask its firm's owner, as before. **Someone has to write to the people who asked:** they're at `/internal/inquiries`, listed under "sign-up, once it opens".
 
 1. Have billing first: nothing charges anyone after seven days yet.
 2. Set `SPECTOR_STAFF_EMAILS` in Vercel, so somebody can read the letters and requests.
@@ -136,7 +136,7 @@ These slices change a few shared files. Tell the S owner before changing them, a
 
 - `apps/web/src/proxy.ts`: `/` skips the session refresh, and sends a signed-in person to `/dashboard` (S1).
 - The shell's Home links, `chat-scope.ts`, `use-check-session.ts` and guided setup's "Go to Home" (M0, M1): they go to `/dashboard` (S1).
-- `(auth)/layout.tsx`, `(auth)/sign-up`, `(auth)/no-firm` and the sign-in screens: open sign-up and the split screen (S2). The layout no longer draws the page; `AuthPage` in `sign-in/screens.tsx` does. A signed-in person with no firm now goes to `/onboarding` instead of the "ask your owner" note, and local "Sign in as" also lists people who signed up on this computer.
+- `(auth)/layout.tsx`, `(auth)/sign-up`, `(auth)/no-firm` and the sign-in screens: open sign-up and the split screen (S2). The layout no longer draws the page; `AuthPage` in `sign-in/screens.tsx` does. Once sign-up is open, a signed-in person with no firm goes to `/onboarding` instead of the "ask your owner" note, and local "Sign in as" also lists people who signed up on this computer.
 - Guided setup's first-visit redirect, and the firm profile: M1 (S2). Onboarding sets `setup_started_at`; `StatesField` and `ToggleGroup` in `firm-profile-form.tsx` are now exported for onboarding, and `StatesField` takes an optional `hint`.
 - Settings → Team: M1 (S3). The page now opens on People (the directory) with the existing table under a Roles tab (`?view=roles`); `team-table.tsx` is unchanged. Colleague pages live at `/settings/members/[userId]`, and Settings gains "Your profile".
 - Intake inquiries and the inquiry panel: M1 (S6). An inquiry can now come from a profile request.

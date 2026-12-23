@@ -11,8 +11,8 @@ import { OnboardingTop } from "@/components/onboarding/onboarding-top";
 export const metadata: Metadata = { title: "Set up Spector", robots: { index: false } };
 
 /**
- * Onboarding (S2): between sign-up and the dashboard. Only for a person with an account and no firm yet: a member goes
- * to the app, anyone else to sign-up.
+ * Onboarding (S2): between sign-up and the dashboard. Only for a person with an account and no firm yet, while sign-up
+ * is open: a member goes to the app, anyone else to sign-up.
  */
 export default function OnboardingPage({ searchParams }: PageProps<"/onboarding">) {
   return (
@@ -27,7 +27,7 @@ async function OnboardingGate({ searchParams }: Pick<PageProps<"/onboarding">, "
   const intent = signUpIntent((await searchParams).intent);
   const state = await onboardingState();
   if (state.kind === "member") redirect(memberPath(intent));
-  if (state.kind === "signed-out") redirect("/sign-up");
+  if (state.kind !== "person") redirect("/sign-up");
   return (
     <OnboardingFlow
       intent={intent}

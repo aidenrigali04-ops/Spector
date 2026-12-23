@@ -189,8 +189,12 @@ describe("/sign-in and /sign-in/password", () => {
     await expect(PasswordGate()).rejects.toThrow("not-found");
   });
 
-  it("sends someone signed in with no firm on to onboarding, which makes theirs or says how to join (S2)", async () => {
+  it("sends someone signed in with no firm on to onboarding once sign-up is open; until then says who can add them (S2)", async () => {
     browser.userId = NOBODY;
+    const html = await render();
+    expect(html).toContain("Ask your firm&#x27;s owner to add you</h1>");
+    expect(html).toContain("Sign out");
+    vi.stubEnv("SPECTOR_SIGN_UP", "open");
     await expect(render()).rejects.toThrow("redirect:/onboarding");
   });
 
@@ -366,12 +370,16 @@ describe("signing in: the code step", () => {
     expect(last.rows[0]).toEqual({ action: "signed_in", actor: SEED.people.sam });
   });
 
-  it("a right code for someone in no firm goes on to onboarding (S2)", async () => {
+  it.each([
+    ["open", /^redirect:\/onboarding$/],
+    ["", /^redirect:\/sign-in$/],
+  ])("a right code for someone in no firm goes on to onboarding, or back to be told who can add them (SPECTOR_SIGN_UP=%j)", async (open, to) => {
+    vi.stubEnv("SPECTOR_SIGN_UP", open);
     await passed("nobody@example.com");
     call.verifyOtp.mockResolvedValueOnce({ data: { session: SESSION(NOBODY) }, error: null });
     await expect(
       actions.verifySignInCode(codeStep("nobody@example.com"), form({ code: "654321" })),
-    ).rejects.toThrow("redirect:/onboarding");
+    ).rejects.toThrow(to);
   });
 
   it("sends a new code only after the password step, and says truly whether it went", async () => {
@@ -755,7 +763,12 @@ describe("open sign-up (S2)", () => {
   const signUpCode = (email: string, intent?: "claim") => ({ step: "code" as const, name: "Robin Vale", email, sent: 1, intent });
   const NEW = "a long new pass phrase";
 
+  beforeEach(() => {
+    vi.stubEnv("SPECTOR_SIGN_UP", "open");
+  });
+
   it("/sign-up says it isn't open until the owner opens it, then shows the form", async () => {
+    vi.stubEnv("SPECTOR_SIGN_UP", "");
     const closed = renderToString(await SignUpGate());
     expect(closed).toContain("Sign-up isn’t open yet</h1>");
     expect(closed).toContain("Tell me when it opens");
@@ -774,12 +787,39 @@ describe("open sign-up (S2)", () => {
     expect(claim).toMatch(/<input[^>]*type="hidden"[^>]*name="mode"[^>]*value="claim"/);
   });
 
-  it.each(["open", ""])("/sign-up sends a member to the app and someone with no firm to onboarding (SPECTOR_SIGN_UP=%j)", async (open) => {
-    vi.stubEnv("SPECTOR_SIGN_UP", open);
+  it("/sign-up sends a member to the app and someone with no firm to onboarding", async () => {
     browser.userId = SEED.people.dana;
     await expect(SignUpGate()).rejects.toThrow("redirect:/");
     browser.userId = NOBODY;
     await expect(SignUpGate({ searchParams: Promise.resolve({ intent: "claim" }) })).rejects.toThrow("redirect:/onboarding?intent=claim");
+  });
+
+  it("while closed, no step of sign-up answers, whatever the page shows", async () => {
+    vi.stubEnv("SPECTOR_SIGN_UP", "");
+    await expect(details({ name: "Robin Vale", email: "robin@vale.example" })).rejects.toThrow("not-found");
+    await expect(details({ name: "", email: "" })).rejects.toThrow("not-found");
+    await expect(actions.resendSignUpCode(signUpCode("robin@vale.example"))).rejects.toThrow("not-found");
+    await expect(actions.finishSignUp(signUpCode("robin@vale.example"), form({ code: "123456", password: NEW }))).rejects.toThrow("not-found");
+    expect(call.signInWithOtp).not.toHaveBeenCalled();
+    expect(call.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("while closed, an account with no firm can't make a workspace: it's told who can add it, and members still get in", async () => {
+    vi.stubEnv("SPECTOR_SIGN_UP", "");
+    browser.userId = SEED.people.dana;
+    await expect(SignUpGate()).rejects.toThrow("redirect:/");
+    expect(await onboardingState()).toEqual({ kind: "member" });
+    browser.userId = NOBODY;
+    // Onboarding sends them to /sign-up, which must not send them back.
+    expect(await onboardingState()).toEqual({ kind: "closed" });
+    expect(renderToString(await SignUpGate({ searchParams: Promise.resolve({ intent: "claim" }) }))).toContain("owner to add you</h1>");
+    const firms = () => db!.asServer((q) => q.query<{ n: number }>("select count(*)::int as n from public.workspaces")).then((r) => r.rows[0]!.n);
+    const before = await firms();
+    const answers = form({ name: "No Body", role: "attorney", setup: "solo", firmName: "Body Law", answerLength: "short", citationStyle: "plain", timezone: "America/Denver" });
+    answers.append("states", "CO");
+    answers.append("practiceAreas", "employment");
+    await expect(finishOnboarding({}, answers)).rejects.toThrow("redirect:/sign-up");
+    expect(await firms()).toBe(before);
   });
 
   it("checks the name and email before asking Supabase anything", async () => {

@@ -43,8 +43,9 @@ export async function SignInGate({
   if (supabaseAuthOn(env)) {
     const state = await signedIn(env);
     if (state.kind === "member") redirect(memberPath(intent));
-    // Signed in with no firm yet: onboarding makes theirs, or tells them how to join their firm (S2).
-    if (state.kind === "no-firm") redirect(onboardingPath(intent));
+    // Signed in with no firm yet: onboarding makes theirs (S2). While sign-up is closed, only their firm can add them.
+    if (state.kind === "no-firm" && signUpOpen(env)) redirect(onboardingPath(intent));
+    if (state.kind === "no-firm") return <NoFirmScreen />;
     return <RealSignInScreen linkRetired={query?.link !== undefined} intent={intent} />;
   }
   if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
