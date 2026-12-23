@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { AUTH_STATE, expectAccessible, expectHydrated } from "./docs-support";
 
 /*
- * The public site (S1): a visitor at `/` gets the landing page and a signed-in person their workspace. "Talk to us"
+ * The public site (S1): `/` is the landing page for everyone, and the workspace is at `/dashboard`. "Talk to us"
  * saves a request that Spector's staff page lists. /claim starts sign-up in claim mode. Search engines are kept out
  * until there's a real domain.
  */
@@ -44,7 +44,7 @@ test("the robots file keeps every crawler out", async ({ request }) => {
 test("Talk to us saves a request for Spector's staff", async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.goto("/welcome#plans");
+  await page.goto("/#plans");
   const talk = page.getByRole("button", { name: "Talk to us" }).first();
   await expectHydrated(talk);
   await talk.click();
@@ -71,7 +71,7 @@ test("Talk to us saves a request for Spector's staff", async ({ browser }) => {
 test("a question typed on the landing page waits for sign-up, outside the URL", async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.goto("/welcome");
+  await page.goto("/");
   const box = page.getByRole("textbox", { name: "Your question" });
   await expectHydrated(box);
   await box.fill("Summarize this lease and flag the risks");
@@ -108,11 +108,22 @@ test("/claim/interns pitches the same page to law students", async ({ browser })
   await context.close();
 });
 
-test("someone signed in still gets their workspace at /", async ({ browser }) => {
+test("someone signed in sees the same landing page at /, and their workspace at /dashboard", async ({ browser }) => {
   const context = await browser.newContext({ storageState: AUTH_STATE.dana });
   const page = await context.newPage();
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "The AI workspace for lawyers" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("The AI workspace for lawyers");
+  await page.goto("/dashboard");
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Spector home" })).toHaveAttribute("href", "/dashboard");
+  await context.close();
+});
+
+test("an old link to a matter's chat opens it in the workspace", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: AUTH_STATE.dana });
+  const page = await context.newPage();
+  await page.goto("/?matter=00000000-0000-4000-8000-000000000000");
+  await page.waitForURL((u) => u.pathname === "/dashboard" && u.searchParams.has("matter"));
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await context.close();
 });

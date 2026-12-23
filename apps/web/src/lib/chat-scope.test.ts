@@ -17,9 +17,9 @@ describe("a chat's scope (D1)", () => {
   });
 
   it("goes in Home's address by id, so a reload or Back keeps it", () => {
-    expect(scopeHref({ kind: "client", client: BELLHAVEN })).toBe(`/?client=${BELLHAVEN.id}`);
-    expect(scopeHref({ kind: "matter", matter: LEASE, clientId: BELLHAVEN.id })).toBe(`/?matter=${LEASE.id}`);
-    expect(scopeHref(UNFILED)).toBe("/");
+    expect(scopeHref({ kind: "client", client: BELLHAVEN })).toBe(`/dashboard?client=${BELLHAVEN.id}`);
+    expect(scopeHref({ kind: "matter", matter: LEASE, clientId: BELLHAVEN.id })).toBe(`/dashboard?matter=${LEASE.id}`);
+    expect(scopeHref(UNFILED)).toBe("/dashboard");
   });
 
   it("is sent to POST /api/chats as one strict scope; a matter whose client isn't known goes as the old request", async () => {

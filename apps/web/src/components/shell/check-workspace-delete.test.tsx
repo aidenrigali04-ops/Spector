@@ -100,7 +100,7 @@ describe("deleting a check from its page", () => {
     await openDelete({ history: false });
     act(() => buttonByText("Delete", document.querySelector('[role="dialog"]')!)!.click());
     await flush();
-    expect(push).toHaveBeenCalledExactlyOnceWith("/");
+    expect(push).toHaveBeenCalledExactlyOnceWith("/dashboard");
   });
 
   it("stays on the page, with the reason, when it can't delete", async () => {

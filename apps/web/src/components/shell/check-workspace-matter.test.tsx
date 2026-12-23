@@ -16,7 +16,7 @@ import type { ShellApi } from "./shell-context";
 
 const push = vi.fn();
 const refresh = vi.fn();
-let pathname = "/";
+let pathname = "/dashboard";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }), usePathname: () => pathname }));
 vi.mock("./app-frame", () => ({ AppFrame: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("./chat-column", () => ({
@@ -66,7 +66,7 @@ afterEach(() => {
   composerProps = {};
   threadProps = null;
   threadMounts = 0;
-  pathname = "/";
+  pathname = "/dashboard";
   startChat.mockClear();
   push.mockClear();
   refresh.mockClear();
@@ -162,7 +162,7 @@ describe("Chat from a matter record", () => {
     expect(threadProps).not.toBeNull();
     expect(threadMounts).toBe(1);
     // Back: the address is Home's again, and so is the screen.
-    pathname = "/";
+    pathname = "/dashboard";
     threadProps = null;
     mount({ text: "", refs: [], key: 4 }, true);
     expect(threadProps).toBeNull();
@@ -221,18 +221,18 @@ describe("Chat from a client record (D1)", () => {
 
   it("keeps a matter picked in the composer in Home's address, so a reload and Back keep it", () => {
     // An earlier test's pushState really moved jsdom's address: Home's again.
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", "/dashboard");
     const replaceState = vi.spyOn(window.history, "replaceState");
     mount({ text: "", refs: [{ kind: "client", id: TWIN, label: "Bellhaven Holdings" }], key: 12 });
     act(() =>
       composerProps.chat!.onScopeChange!({ kind: "matter", matter: { id: TWIN_MATTER, name: "Harbor lease" }, clientId: TWIN }),
     );
-    expect(replaceState.mock.lastCall?.slice(1)).toEqual(["", `/?matter=${TWIN_MATTER}`]);
+    expect(replaceState.mock.lastCall?.slice(1)).toEqual(["", `/dashboard?matter=${TWIN_MATTER}`]);
     // The composer is drawn again (the chat opened and Back returned): it starts with the picked matter, not the seed's client.
     mount({ text: "", refs: [{ kind: "client", id: TWIN, label: "Bellhaven Holdings" }], key: 12 }, true);
     expect(composerProps.chat?.matter).toMatchObject({ id: TWIN_MATTER, clientId: TWIN });
     act(() => composerProps.chat!.onScopeChange!({ kind: "unfiled" }));
-    expect(replaceState.mock.lastCall?.slice(1)).toEqual(["", "/"]);
+    expect(replaceState.mock.lastCall?.slice(1)).toEqual(["", "/dashboard"]);
     replaceState.mockRestore();
   });
 });

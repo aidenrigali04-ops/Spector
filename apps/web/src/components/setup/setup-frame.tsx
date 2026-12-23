@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from "reac
 import { setChecklistHidden, startSetup } from "@/app/(paper)/(app)/setup/actions";
 import { useShell } from "@/components/shell/shell-context";
 import { Button } from "@/components/ui";
+import { HOME_PATH } from "@/lib/site-routing";
 
 /*
  * The guided setup's frame (Phase 1, Slice 3): the four steps on the left with what is done, the step on the
@@ -116,7 +117,7 @@ export function SetupFooter({ current, done }: { current: SetupStepId; done: boo
       <div className="ml-auto flex items-center gap-2">
         {next === null ? (
           <Button asChild variant="primary">
-            <Link href="/">Go to Home</Link>
+            <Link href={HOME_PATH}>Go to Home</Link>
           </Button>
         ) : done ? (
           <Button asChild variant="primary">

@@ -9,6 +9,7 @@ import { localDataDir, localDbFromEnv } from "@/lib/local-db";
 import { endLocalOnboarding, onboardingState } from "@/lib/onboarding";
 import { canClaim, signUpIntent } from "@/lib/sign-up";
 import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_MAX_AGE_SECONDS, sessionSecret, signSession } from "@/lib/session";
+import { HOME_PATH } from "@/lib/site-routing";
 
 export type OnboardingResult = { errors?: Partial<Record<OnboardingField, string>>; failed?: string };
 
@@ -22,7 +23,7 @@ const FAILED_COPY = "Spector couldn't finish setting up just now. Your answers a
 export async function finishOnboarding(_prev: OnboardingResult, form: FormData): Promise<OnboardingResult> {
   const env = process.env;
   const state = await onboardingState(env);
-  if (state.kind === "member") redirect("/");
+  if (state.kind === "member") redirect(HOME_PATH);
   if (state.kind === "signed-out") redirect("/sign-up");
 
   const parsed = parseOnboarding({
@@ -91,5 +92,5 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
     return { failed: FAILED_COPY };
   }
   // Someone who came to claim a page goes on to fill it in.
-  redirect(claiming ? "/settings/profile" : "/");
+  redirect(claiming ? "/settings/profile" : HOME_PATH);
 }

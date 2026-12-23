@@ -128,7 +128,7 @@ describe("HistoryList", () => {
       [...document.querySelectorAll("a")]
         .find((a) => a.textContent?.trim() === "New check")
         ?.getAttribute("href"),
-    ).toBe("/");
+    ).toBe("/dashboard");
   });
 
   it("says checks aren't open when they are off", () => {

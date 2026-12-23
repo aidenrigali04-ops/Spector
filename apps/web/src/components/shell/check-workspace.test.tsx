@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 // The workspace's own logic only: the frame, the column and the composer are stand-ins.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => {} }),
-  usePathname: () => "/",
+  usePathname: () => "/dashboard",
 }));
 const frameProps = vi.fn();
 vi.mock("./app-frame", () => ({

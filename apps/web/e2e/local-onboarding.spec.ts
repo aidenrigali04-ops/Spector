@@ -27,7 +27,7 @@ test("a new lawyer signs up, answers three questions and lands in a workspace se
   const context = await browser.newContext({ reducedMotion: "reduce" });
   const page = await context.newPage();
   // The landing page's closing box keeps the question in this tab, never the URL.
-  await page.goto("/welcome");
+  await page.goto("/");
   await page.evaluate(([key, q]) => sessionStorage.setItem(key!, q!), ["spector:first-question", QUESTION]);
   await signUp(page, "Jo Park", email);
   await expectAccessible(page);
@@ -67,7 +67,7 @@ test("a new lawyer signs up, answers three questions and lands in a workspace se
   await expect(live.getByText("384 U.S. 436")).toHaveCount(0);
   await expectAccessible(page);
   await page.getByRole("button", { name: "Open my workspace" }).click();
-  await page.waitForURL((u) => u.pathname === "/", { timeout: 120_000 });
+  await page.waitForURL((u) => u.pathname === "/dashboard", { timeout: 120_000 });
 
   // The firm and the person, the profile step done (no trip back through setup), and the question waiting.
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
@@ -89,8 +89,9 @@ test("someone whose firm already uses Spector is told how to join, and nothing i
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ask your firm to add you");
   await expect(page.getByText(/Settings → Team/)).toBeVisible();
   // Still onboarding, still no firm: the app sends them back here.
-  await page.goto("/");
-  await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+  await page.goto("/dashboard");
+  await page.waitForURL(/\/onboarding$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Welcome to Spector, Sam.");
   await context.close();
 });
 
@@ -103,7 +104,7 @@ test("a new person comes back later from Sign in as", async ({ browser }) => {
   const button = row.getByRole("button", { name: "Sign in as Jo" }).first();
   await expectHydrated(button);
   await button.click();
-  await page.waitForURL((u) => u.pathname === "/", { timeout: 120_000 });
+  await page.waitForURL((u) => u.pathname === "/dashboard", { timeout: 120_000 });
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await context.close();
 });
@@ -198,7 +199,7 @@ test("a lawyer already on Spector is offered a page once, and claiming from sign
   await page.waitForURL(/\/settings\/profile\?claim=1$/, { timeout: 120_000 });
   await expect(page.getByRole("region", { name: "Finish your page" })).toBeVisible();
 
-  await page.goto("/");
+  await page.goto("/dashboard");
   const card = page.getByRole("region", { name: "Claim your free profile" });
   await expect(card.getByRole("link", { name: "Start" })).toHaveAttribute("href", "/settings/profile?claim=1");
   const close = card.getByRole("button", { name: "Close this card for good" });

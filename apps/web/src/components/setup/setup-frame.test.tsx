@@ -82,7 +82,7 @@ describe("the footer", () => {
     mount(<SetupFooter current="team" done={false} />);
     expect(links()).toEqual([
       ["Back", "/setup/data"],
-      ["Go to Home", "/"],
+      ["Go to Home", "/dashboard"],
     ]);
   });
 });

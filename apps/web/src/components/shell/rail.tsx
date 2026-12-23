@@ -42,6 +42,7 @@ import { NotificationsRow } from "./notifications";
 import { ArchivedChats, RailRecent } from "./rail-recent";
 import { RAIL_ROW } from "./rail-row";
 import { useShell } from "./shell-context";
+import { HOME_PATH } from "@/lib/site-routing";
 
 const row = RAIL_ROW;
 
@@ -92,7 +93,7 @@ export function Rail({
           )}
         >
           {narrow ? null : (
-            <Link href="/" className="flex items-center gap-2 rounded-md" aria-label="Spector home">
+            <Link href={HOME_PATH} className="flex items-center gap-2 rounded-md" aria-label="Spector home">
               <SpectorMark size={22} />
               <span className="text-[15px] font-semibold tracking-[-0.02em] text-ink">Spector</span>
             </Link>

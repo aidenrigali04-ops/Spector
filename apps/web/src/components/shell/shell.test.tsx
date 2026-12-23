@@ -12,7 +12,7 @@ import { usePreview, usePreviewState, type PreviewState } from "./preview-state"
 import { TOP_BAR_ACTIONS } from "./top-bar-crumbs";
 
 let wide = true;
-let pathname: string | null = "/";
+let pathname: string | null = "/dashboard";
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
   notFound: () => {
@@ -75,7 +75,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   wide = true;
-  pathname = "/";
+  pathname = "/dashboard";
   localStorage.clear();
   sessionStorage.clear();
   forgetPersistentStateForTests();

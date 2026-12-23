@@ -10,7 +10,7 @@ type Env = Record<string, string | undefined>;
 /*
  * Who may open a framed page with the local firm database on (owner, 2026-12-06): the dashboard is free,
  * firm areas need an account.
- * - Open pages (`/`, the shown screens and placeholders, checks, not-found): `withMember` / `WithMember`.
+ * - Open pages (`/dashboard`, the shown screens and placeholders, checks, not-found): `withMember` / `WithMember`.
  *   A visitor sees the page; a member sees it with their account in the sidebar's foot.
  * - Firm areas (clients, matters, chats): `membersOnly` / `SignedIn`. A visitor sees the sign-in prompt
  *   in the frame, decided before the page renders, so the page makes no database read and an id reveals

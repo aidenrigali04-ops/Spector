@@ -14,7 +14,7 @@ const signInAs = async (page: Page, first: string) => {
   const button = page.getByRole("button", { name: `Sign in as ${first}` }).first();
   await expectHydrated(button);
   await button.click();
-  await page.waitForURL((u) => u.pathname === "/", { timeout: 120_000 });
+  await page.waitForURL((u) => u.pathname === "/dashboard", { timeout: 120_000 });
 };
 const local = (daysAhead: number, time: string) => {
   const d = new Date(Date.now() + daysAhead * 86_400_000);

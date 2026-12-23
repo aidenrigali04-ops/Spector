@@ -11,6 +11,12 @@ describe("redirects", () => {
     expect(existsSync(page)).toBe(false);
   });
 
+  it("opens a saved link to a client's or matter's chat in the workspace, and leaves the landing page alone", () => {
+    const home = REDIRECTS.filter((r) => r.source === "/");
+    expect(home.map((r) => "has" in r && r.has?.map((h) => h.key))).toEqual([["client"], ["matter"]]);
+    expect(home.every((r) => r.destination === "/dashboard" && !r.permanent)).toBe(true);
+  });
+
   it("keeps the old addresses leading to the shell's pages", () => {
     expect(REDIRECTS.map((r) => r.source)).toEqual(
       expect.arrayContaining(["/documents", "/invoicing", "/email", "/preferences", "/matters/new"]),

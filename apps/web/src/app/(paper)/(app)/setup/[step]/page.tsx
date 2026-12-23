@@ -15,6 +15,7 @@ import { firmSetup } from "@/server/firm-setup";
 import { asViewer, row, rows } from "@/server/sql";
 import { ROLE_LABELS, getViewer, type FirmRole } from "@/server/viewer";
 import { SetupSkeleton } from "../setup-skeleton";
+import { HOME_PATH } from "@/lib/site-routing";
 
 export const metadata: Metadata = { title: "Set up your firm" };
 
@@ -104,7 +105,7 @@ function Note({ title, children }: { title: string; children: React.ReactNode })
       title={title}
       action={
         <Button asChild>
-          <Link href="/">Go to Home</Link>
+          <Link href={HOME_PATH}>Go to Home</Link>
         </Button>
       }
     >

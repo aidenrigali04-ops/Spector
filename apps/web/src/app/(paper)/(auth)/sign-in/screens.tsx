@@ -176,7 +176,7 @@ export function PasswordScreen() {
   );
 }
 
-/** Under both real forms: how to get an account, and the way back to the free dashboard. */
+/** Under both real forms: how to get an account, and the way back to the site. */
 function AccessFoot() {
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-4 text-sm text-muted">

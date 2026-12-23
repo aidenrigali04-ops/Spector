@@ -107,7 +107,7 @@
 - **The footer:**
   - The first step has no Back.
   - "Skip for now" (secondary) shows when the step isn't done; "Next: Brand kit" (primary) when it is.
-  - The last step ends with "Go to Home", which takes you to `/`.
+  - The last step ends with "Go to Home", which takes you to `/dashboard`.
 - **What each step shows:**
   - **Profile** hosts `FirmProfileForm`.
   - **Brand** hosts `BrandKitForm`.
