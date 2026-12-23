@@ -267,20 +267,63 @@ describe("the calendar", () => {
     // Priya is not on Ridgeway and was not invited to Sam's private preparation: both show only as Sam being busy.
     const r = await read(priya, { matterId: dispute }, { readers: ["calendar"] });
     const busy = rowsOf(r, "calendar").filter((x) => x.value.busyOnly);
-    expect(busy.map((x) => [x.value.memberId, x.value.startsAt]).sort()).toEqual(
-      [
-        [sam, "2031-03-05T15:00:00.000000Z"],
-        [sam, "2031-03-06T15:00:00.000000Z"],
-      ].sort(),
-    );
+    const when = busy.map((x) => `${x.value.memberId} ${x.value.startsAt}`);
+    expect(when).toContain(`${sam} 2031-03-05T15:00:00.000000Z`);
+    expect(when).toContain(`${sam} 2031-03-06T15:00:00.000000Z`);
+    // The lease hearing, which Priya can read, takes Dana's time too: on this matter's read it is a time and no more.
+    expect(when).toContain(`${dana} 2031-03-04T18:00:00.000000Z`);
+    expect(r.sections.calendar).toMatchObject({ status: "ok", truncated: false });
     expect(busy.every((b) => typeof b.value.memberName === "string" && (b.value.memberName as string).length > 0)).toBe(true);
     for (const b of busy) {
-      expect(Object.keys(b.value).sort()).toEqual(["allDay", "busyOnly", "endDate", "endsAt", "memberId", "memberName", "repeats", "startDate", "startsAt"]);
+      expect(Object.keys(b.value).sort()).toEqual(["allDay", "busyOnly", "endDate", "endsAt", "memberId", "memberName", "recurrence", "skips", "startDate", "startsAt"]);
       expect(b.revision).toBeNull();
       expect(b.source.href).toBeNull();
     }
     const all = text(r);
-    for (const leak of [PRIVATE_TITLE, DISPUTE_PRIVATE_TITLE, "Ridgeway", ridgeway, SEED.clients.ridgeway]) expect(all).not.toContain(leak);
+    for (const leak of [PRIVATE_TITLE, DISPUTE_PRIVATE_TITLE, "Ridgeway", ridgeway, SEED.clients.ridgeway, "Lease:", lease]) expect(all).not.toContain(leak);
+  });
+
+  it("a changed occurrence of a deleted series is gone with it, and a live series names its skips", async () => {
+    const series = "5eed0000-0000-4000-8000-0000000e5e01";
+    const moved = "5eed0000-0000-4000-8000-0000000e5e02";
+    await pg.query(
+      `insert into public.events (id, workspace_id, kind, title, client_id, matter_id, organizer_id, created_by, all_day, starts_at, ends_at, time_zone, recurrence)
+       values ($1, $2, 'meeting', 'Dispute: weekly stand-up', $3, $4, $5, $5, false, '2031-02-25T14:00:00Z', '2031-02-25T14:30:00Z', 'America/New_York', 'FREQ=WEEKLY;BYDAY=TU')`,
+      [series, firmId, bellhaven, dispute, dana],
+    );
+    await pg.query(
+      `insert into public.events (id, workspace_id, kind, title, client_id, matter_id, organizer_id, created_by, all_day, starts_at, ends_at, time_zone, series_id, occurrence)
+       values ($1, $2, 'meeting', 'Dispute: stand-up, moved', $3, $4, $5, $5, false, '2031-03-05T19:00:00Z', '2031-03-05T19:30:00Z', 'America/New_York', $6, '2031-03-04T14:00:00.000Z')`,
+      [moved, firmId, bellhaven, dispute, dana, series],
+    );
+    const titles = async () => rowsOf(await read(dana, { matterId: dispute }, { readers: ["calendar"] }), "calendar").filter((x) => !x.value.busyOnly);
+    const live = await titles();
+    expect(live.map((x) => x.value.title)).toContain("Dispute: stand-up, moved");
+    const parent = live.find((x) => x.source.id === series)!;
+    expect(parent.value.recurrence).toBe("FREQ=WEEKLY;BYDAY=TU");
+    expect((parent.value.skips as string[]).length).toBe(1);
+    await pg.query("update public.events set deleted_at = now(), deleted_by = $2 where id = $1", [series, dana]);
+    const after = (await titles()).map((x) => x.value.title);
+    expect(after).not.toContain("Dispute: weekly stand-up");
+    expect(after).not.toContain("Dispute: stand-up, moved");
+  });
+
+  it("pages the calendar soonest first, without repeats", async () => {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 20; i++) {
+      const s = (await read(dana, { matterId: dispute }, { readers: ["calendar"], limit: 1, cursor })).sections.calendar!;
+      if (s.status !== "ok") throw new Error(s.status);
+      const events = s.rows.filter((x) => !x.value.busyOnly);
+      seen.push(...events.map((x) => x.source.id));
+      if (cursor !== undefined) expect(s.rows.some((x) => x.value.busyOnly)).toBe(false);
+      if (!s.nextCursor) break;
+      cursor = s.nextCursor;
+    }
+    expect(seen.length).toBeGreaterThan(1);
+    expect(new Set(seen).size).toBe(seen.length);
+    const all = rowsOf(await read(dana, { matterId: dispute }, { readers: ["calendar"] }), "calendar").filter((x) => !x.value.busyOnly);
+    expect(seen).toEqual(all.map((x) => x.source.id));
   });
 });
 
@@ -327,6 +370,17 @@ describe("paging and reading only", () => {
     if (s2.status !== "ok") throw new Error(s2.status);
     expect(s2.nextCursor).toBeNull();
     expect(new Set([...s1.rows, ...s2.rows].map((x) => x.source.id)).size).toBe(3);
+    // Notes: the pinned preference comes once, on the first page only.
+    const notes: string[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 10; i++) {
+      const s = (await read(dana, { matterId: dispute }, { readers: ["activity"], limit: 2, cursor })).sections.activity!;
+      if (s.status !== "ok") throw new Error(s.status);
+      notes.push(...s.rows.map((x) => x.value.body as string));
+      if (!s.nextCursor) break;
+      cursor = s.nextCursor;
+    }
+    expect(notes.sort()).toEqual([DIAGNOSIS, DISPUTE_NOTE, OFFER, PREFERENCE].sort());
     await expect(readScoped(db, as(dana), { matterId: dispute }, { readers: ["tasks"], cursor: "nonsense" })).rejects.toBeInstanceOf(ReadCursorError);
   });
 
@@ -349,7 +403,7 @@ describe("paging and reading only", () => {
     await readRecordPageSpan(watching, as(dana), { matterId: dispute, recordId: recordA, from: 1 });
     expect(seen.length).toBeGreaterThan(16);
     for (const sql of seen) {
-      expect(sql.trim().toLowerCase().startsWith("select")).toBe(true);
+      expect(sql.trim().toLowerCase()).toMatch(/^(select|with)\b/);
       expect(sql).not.toMatch(/\b(insert|update|delete|truncate|merge|call)\b/i);
     }
     const repo = await import("../src/repo/readers");

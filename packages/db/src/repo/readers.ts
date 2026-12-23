@@ -81,6 +81,8 @@ const cut = (text: string | null) =>
 interface Paged<R> {
   rows: R[];
   nextCursor: string | null;
+  /** Rows were left out that no cursor reaches. */
+  truncated?: boolean;
 }
 
 /**
@@ -241,7 +243,7 @@ const readActivity: Reader = async (q, m, s, p) => {
       `select ${ACTIVITY_SELECT}, ${stamp("a.occurred_at")} as k, a.id::text as id
        from public.record_pins pin join public.activities a on a.id = pin.activity_id and a.workspace_id = pin.workspace_id
        where pin.object = 'client' and pin.record_id = $2 and pin.workspace_id = $1 and a.deleted_at is null and a.kind = 'note'
-         and a.matter_id is null and a.marked is null`,
+         and a.client_id = pin.record_id and a.matter_id is null and a.marked is null`,
       [m.firmId, s.clientId],
     )
   ).rows;
@@ -289,8 +291,13 @@ const readTasks: Reader = async (q, m, s, p) => {
   };
 };
 
-/** Busy blocks listed with one calendar read, at most. */
+/** Busy blocks listed with one calendar read, at most. More than that and the section says `truncated`. */
 const BUSY_MAX = 200;
+/** One changed occurrence of a series that has since been deleted is gone with it, as the calendar has it. */
+const LIVE_SERIES = `(e.series_id is null or exists (select 1 from public.events sp where sp.id = e.series_id and sp.deleted_at is null))`;
+/** A series' occurrences that were cancelled or moved, as `busy_blocks` gives them. */
+const SKIPS = `case when e.recurrence is null then '{}'::text[]
+  else array(select so.occurrence::text from public.events so where so.series_id = e.id order by so.occurrence) end`;
 
 /**
  * The scope's events in a window, soonest first, and (for a matter) when its team is otherwise busy. A busy block
@@ -302,6 +309,9 @@ const readCalendar: Reader = async (q, m, s, p) => {
   const start = "coalesce(e.starts_at, e.start_date::timestamp at time zone e.time_zone)";
   const end = "coalesce(e.ends_at, e.end_date::timestamp at time zone e.time_zone)";
   const window = `(select coalesce($4::timestamptz, now()) as a, coalesce($4::timestamptz, now()) + make_interval(days => $5) as b) w`;
+  const inWindow = `${start} < w.b
+             and case when e.recurrence is null then ${end} > w.a
+                      else e.repeats_until is null or (e.repeats_until + 1)::timestamp at time zone e.time_zone > w.a end`;
   const found = await page<
     Key & {
       kind: string;
@@ -321,6 +331,7 @@ const readCalendar: Reader = async (q, m, s, p) => {
       end_date: string | null;
       time_zone: string;
       recurrence: string | null;
+      skips: string[];
       rev: string;
     }
   >(
@@ -330,11 +341,9 @@ const readCalendar: Reader = async (q, m, s, p) => {
                e.responsible_id::text as responsible, ${nameOf("e.responsible_id")} as responsible_name, ${stamp("e.done_at")} as done_at,
                e.repeats_until::text as repeats_until, e.all_day,
                ${stamp("e.starts_at")} as starts_at, ${stamp("e.ends_at")} as ends_at, e.start_date::text as start_date,
-               e.end_date::text as end_date, e.time_zone, e.recurrence, ${stamp("e.updated_at")} as rev`,
+               e.end_date::text as end_date, e.time_zone, e.recurrence, ${SKIPS} as skips, ${stamp("e.updated_at")} as rev`,
       from: `from public.events e cross join ${window} where e.workspace_id = $1 and e.deleted_at is null and ${linked("e", s)}
-             and ${start} < w.b
-             and case when e.recurrence is null then ${end} > w.a
-                      else e.repeats_until is null or (e.repeats_until + 1)::timestamp at time zone e.time_zone > w.a end`,
+             and ${LIVE_SERIES} and ${inWindow}`,
       sort: start,
       id: "e.id",
       dir: "asc",
@@ -363,28 +372,57 @@ const readCalendar: Reader = async (q, m, s, p) => {
       startDate: r.start_date,
       endDate: r.end_date,
       timeZone: r.time_zone,
-      /** The repeat rule, when it repeats: the times above are the first occurrence's. */
+      /**
+       * The repeat rule, when it repeats: the times above are the first occurrence's. `skips` are the occurrences
+       * cancelled or moved; a moved one that is still on comes as its own row.
+       */
       recurrence: r.recurrence,
+      skips: r.skips,
       repeatsUntil: r.repeats_until,
     },
   }));
+  let truncated = false;
   if (s.kind === "matter" && p.cursor === undefined) {
+    // Two halves, which never overlap: what the member cannot read (busy_blocks gives times only), and what they
+    // can read on another matter or on none, cut down here to the same times-only shape.
     const busy = (
-      await q.query<{ member: string; member_name: string | null; all_day: boolean; starts_at: string | null; ends_at: string | null; start_date: string | null; end_date: string | null; repeats: boolean }>(
-        `select b.member_id::text as member, ${nameOf("b.member_id")} as member_name, b.all_day, ${stamp("b.starts_at")} as starts_at, ${stamp("b.ends_at")} as ends_at,
-                b.start_date::text as start_date, b.end_date::text as end_date, b.recurrence is not null as repeats
-         from ${window}
-         cross join lateral public.busy_blocks(
-           $1,
-           array(select t.user_id from public.matter_team t where t.matter_id = $2
-                 union select x.lead_id from public.matters x where x.id = $2 and x.lead_id is not null),
-           w.a, w.b) b
+      await q.query<{
+        member: string;
+        member_name: string | null;
+        all_day: boolean;
+        starts_at: string | null;
+        ends_at: string | null;
+        start_date: string | null;
+        end_date: string | null;
+        recurrence: string | null;
+        skips: string[];
+      }>(
+        `with w as (select w.a, w.b from ${window}),
+              team as (select array(select t.user_id from public.matter_team t where t.matter_id = $2
+                                    union select x.lead_id from public.matters x where x.id = $2 and x.lead_id is not null) as ids)
+         select b.member::text as member, ${nameOf("b.member")} as member_name, b.all_day, ${stamp("b.starts_at")} as starts_at,
+                ${stamp("b.ends_at")} as ends_at, b.start_date::text as start_date, b.end_date::text as end_date, b.recurrence, b.skips
+         from (
+           select k.member_id as member, k.all_day, k.starts_at, k.ends_at, k.start_date, k.end_date, k.recurrence, k.skips
+           from w cross join team cross join lateral public.busy_blocks($1, team.ids, w.a, w.b) k
+           union all
+           select x.member, e.all_day, e.starts_at, e.ends_at, e.start_date, e.end_date, e.recurrence, ${SKIPS}
+           from public.events e cross join w cross join team
+           cross join lateral (
+             select e.organizer_id as member
+             union select g.user_id from public.event_guests g where g.event_id = e.id and g.response <> 'no'
+           ) x
+           where e.workspace_id = $1 and e.deleted_at is null and e.kind <> 'deadline' and e.matter_id is distinct from $2
+             and x.member = any (team.ids) and ${LIVE_SERIES} and ${inWindow}
+         ) b
          where $3::uuid is not null
-         limit ${BUSY_MAX}`,
+         order by coalesce(b.starts_at, b.start_date::timestamptz), b.member
+         limit ${BUSY_MAX + 1}`,
         [...scopeParams(m, s), from, days],
       )
     ).rows;
-    for (const b of busy) {
+    truncated = busy.length > BUSY_MAX;
+    for (const b of busy.slice(0, BUSY_MAX)) {
       rows.push({
         source: ref("busy", `${b.member}:${b.starts_at ?? b.start_date}`, null),
         revision: null,
@@ -397,12 +435,14 @@ const readCalendar: Reader = async (q, m, s, p) => {
           endsAt: b.ends_at,
           startDate: b.start_date,
           endDate: b.end_date,
-          repeats: b.repeats,
+          /** When it repeats: the rule, with the times above its first, and the occurrences cancelled or moved. */
+          recurrence: b.recurrence,
+          skips: b.skips,
         },
       });
     }
   }
-  return { rows, nextCursor: found.nextCursor };
+  return { rows, nextCursor: found.nextCursor, truncated };
 };
 
 /** An agreement's title, status and version. Never its text, its recipients or anything that signs. */
@@ -528,7 +568,7 @@ export async function readScoped(db: SpectorDb, m: Actor, scope: ReadScope, opts
       const read = await db.asMember(m.userId, async (q) => ((await resolveReadScopeIn(q, m, scope)) ? READERS[reader](q, m, resolved, opts) : null));
       const retrievedAt = now().toISOString();
       if (!read) return { status: "not_found" };
-      sections[reader] = read.rows.length === 0 ? { status: "empty", retrievedAt } : { status: "ok", rows: read.rows, nextCursor: read.nextCursor, retrievedAt };
+      sections[reader] = read.rows.length === 0 ? { status: "empty", retrievedAt } : { status: "ok", rows: read.rows, nextCursor: read.nextCursor, truncated: read.truncated === true, retrievedAt };
     } catch {
       down(reader, "failed");
     }

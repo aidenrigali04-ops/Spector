@@ -43,7 +43,8 @@ export interface ReadGap {
 }
 
 export type ReaderResult<V = Record<string, unknown>> =
-  | { status: "ok"; rows: ReadRow<V>[]; nextCursor: string | null; retrievedAt: string }
+  /** `truncated`: rows were left out that no cursor reaches (a calendar with more busy blocks than one read lists). */
+  | { status: "ok"; rows: ReadRow<V>[]; nextCursor: string | null; truncated: boolean; retrievedAt: string }
   | { status: "empty"; retrievedAt: string }
   | { status: "unavailable"; reason: GapReason; retrievedAt: string };
 
@@ -70,7 +71,16 @@ export function scopedStatus(sections: Partial<Record<ReaderName, ReaderResult>>
 }
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine(
+    (d) => {
+      const t = new Date(`${d}T00:00:00Z`);
+      return !Number.isNaN(t.getTime()) && t.toISOString().startsWith(d);
+    },
+    { message: "That is not a day." },
+  );
 
 /** The query of `GET /api/workflows/read`: exactly one of `client` and `matter`; a cursor pages one reader. */
 export const ReadQuery = z

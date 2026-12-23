@@ -73,7 +73,7 @@ describe("GET /api/workflows/read", () => {
     expect((await get(`matter=${dispute}`)).status).toBe(401);
     expect((await getPages(`matter=${dispute}&record=${dispute}&from=1`)).status).toBe(401);
     member = people.dana;
-    for (const bad of ["", `matter=${dispute}&client=${SEED.clients.bellhaven}`, "matter=nope", `matter=${dispute}&readers=secrets`, `matter=${dispute}&limit=500`, `matter=${dispute}&cursor=abc`, `matter=${dispute}&readers=tasks&cursor=abc`])
+    for (const bad of ["", `matter=${dispute}&client=${SEED.clients.bellhaven}`, "matter=nope", `matter=${dispute}&readers=secrets`, `matter=${dispute}&limit=500`, `matter=${dispute}&cursor=abc`, `matter=${dispute}&readers=tasks&cursor=abc`, `matter=${dispute}&from=2031-02-30`])
       expect((await get(bad)).status, bad).toBe(400);
     expect((await getPages(`matter=${dispute}&record=${dispute}&from=1&to=9`)).status).toBe(400);
   });

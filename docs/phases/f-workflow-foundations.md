@@ -40,6 +40,24 @@
 
 **Done when:** seed one client with two accessible matters, another firm and a restricted matter. Only a communication preference crosses matters. With Calendar forced down, the result labels the gap. Busy-only entries reveal no guest or case. No write is exposed.
 
+### Slice 1: built (2026-12-22)
+
+No migration. Nothing shows on screen: the readers are for Slice 2's proposals and the workflows after them.
+
+- **Where.** Types and query shapes in `packages/core/src/workflows/readers.ts`; the readers in `packages/db/src/repo/readers.ts` (`readScoped`, `readRecordPageSpan`); the switches in `apps/web/src/server/workflows/readers.ts`; the routes `GET /api/workflows/read` and `GET /api/workflows/read/pages`. Neither route has another method.
+- **Switches.** Off unless `SPECTOR_WORKFLOW_READERS=true`: the routes answer 404 before they look at who is asking. `SPECTOR_WORKFLOW_READERS_OFF=calendar,docs` switches single readers off; a read then answers `partial` and names each in `gaps`. A reader that fails while reading is named the same way (reason `failed`), and its section says `unavailable`, never `empty`.
+- **A matter read** gives that matter's rows only, plus one thing from the client: the note pinned to the client, when it is client-wide and unmarked. It is labelled `communication_preference` and `crossesMatters`. A note pinned to the client but written on another matter does not cross.
+- **A client read** gives the client-wide rows (those on no matter) and the names of the client's matters the member can open. It has no records: records belong to a matter.
+- **Not found.** A client or matter that is missing, deleted, in another firm or closed to the member answers the same 404. Access is checked again inside each reader's own transaction.
+- **Calendar.** The scope's events in a window (default: two weeks from now; at most 62 days), deadlines included with who owns them and when they were marked done. For a matter it adds when the team is otherwise busy: whose calendar and when, nothing else. That covers what the member cannot read and what they can read on another matter, both cut to times only. More than 200 busy blocks and the section says `truncated`. A repeating event or block comes once, with its rule and the occurrences cancelled or moved; one changed occurrence of a deleted series is gone with it.
+- **Agreements** give title, status, version and dates. **Docs** give title, owner and version. **Records** give name, kind, dates, status, page count and flagged pages; pages come five at most per call, each cut at 4,000 characters and marked when cut.
+- **Each row** has its source (kind, id, the screen that shows it), a revision (the save counter where the record has one, else the time it last changed) and the section's retrieval time. People are given by id and name.
+- **Paging.** `limit` up to 50 and a cursor for one reader at a time.
+- **Review (one round).** No leak found. Fixed: a deleted series' changed occurrences still showing; repeat rules given without their skips; teammates' readable events on other matters missing from busy time; the pinned note not re-checked against the client; an impossible `from` day answering 200.
+- **Tests.** `packages/db/test/readers.test.ts` (the done-when, on the seeded firm plus a walled Bellhaven matter and a second firm) and `apps/web/src/server/workflows/readers.test.ts` (the routes and switches).
+
+**Differs from the plan:** the client reader gives who the client is, not how to reach them (no email or phone); a repeating event is given once, with its rule, not as its occurrences. Both are in OPEN-ITEMS under "From F, Slice 1".
+
 ## Slice 2: Review once, commit once
 
 - Add `workflow_proposals` (with revisions), `workflow_decisions`, `workflow_receipts` and `workflow_outbox`. Every decision is bound to an immutable proposal revision.
