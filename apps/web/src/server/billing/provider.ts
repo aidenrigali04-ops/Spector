@@ -1,0 +1,227 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import { cardLast4, testCardOutcome } from "@spector/core";
+import type { Queryable } from "@spector/db";
+import { z } from "zod";
+import { firmDbFromEnv } from "@/lib/db";
+import { call, pgCode } from "@/server/sql";
+import { billingWebhookSecret, signEvent, verifyEventSignature } from "./pay-link";
+
+/*
+ * The payment processor (M5, slice 3a), shaped like Stripe's PaymentIntents so Stripe's test keys can take the
+ * simulated one's place without the pay page or the database changing:
+ *
+ *   createIntent  -> stripe.paymentIntents.create, for the amount the database says is due (never the browser's)
+ *   confirmCard   -> stripe.paymentIntents.confirm (Stripe Elements sends the card to Stripe; see OPEN-ITEMS)
+ *   authenticate  -> the bank's 3-D Secure page, answered
+ *   settle        -> the bank transfer's money arriving
+ *
+ * Whatever happens to a payment reaches Spector as a signed event, applied once by its id
+ * (`payment_apply_event`), exactly as Stripe's webhooks would: the simulated processor signs its events and hands
+ * them to `receiveProviderEvent`, the receiver `/api/billing/events` runs.
+ *
+ * Who may act on an intent: whoever holds the pay link and the key the page started it with. Together they play
+ * the part of Stripe's client secret: the database returns a key's payment only on the link's own invoice.
+ */
+
+type Env = Record<string, string | undefined>;
+
+export type IntentStatus = "requires_payment_method" | "requires_action" | "processing" | "succeeded" | "failed";
+export type IntentMethod = "card" | "bank_transfer";
+
+export interface PaymentIntent {
+  /** The processor's id (`pi_…`). */
+  id: string;
+  /** Spector's payment. */
+  paymentId: string;
+  method: IntentMethod;
+  status: IntentStatus;
+  amountCents: number;
+  /** Bank transfers: the business day the money arrives. */
+  settlesOn: string | null;
+  cardLast4: string | null;
+  failureMessage: string | null;
+}
+
+/** Who started an intent: the pay link's token and the page's idempotency key. */
+export interface IntentRef {
+  token: string;
+  key: string;
+}
+
+export type ProviderEventType = "payment_intent.processing" | "payment_intent.requires_action" | "payment_intent.succeeded" | "payment_intent.payment_failed";
+
+export interface PaymentProvider {
+  readonly name: "simulated";
+  /** No money moves; only the processor's test cards are taken. */
+  readonly testMode: boolean;
+  createIntent(ref: IntentRef, method: IntentMethod): Promise<PaymentIntent>;
+  confirmCard(ref: IntentRef, cardNumber: string): Promise<PaymentIntent>;
+  authenticate(ref: IntentRef, approved: boolean): Promise<PaymentIntent>;
+  settle(intentId: string): Promise<void>;
+}
+
+/** Why a payment couldn't start or go on, in the words the pay page shows. */
+export class PayError extends Error {
+  constructor(
+    readonly reason: "not_found" | "not_payable" | "in_flight" | "not_a_test_card" | "wrong_step",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+interface PaymentRow {
+  id: string;
+  method: IntentMethod;
+  status: IntentStatus;
+  amount_cents: number;
+  provider_id: string;
+  settles_on: string | null;
+  card_last4: string | null;
+  failure_message: string | null;
+}
+
+const intentOf = (p: PaymentRow): PaymentIntent => ({
+  id: p.provider_id,
+  paymentId: p.id,
+  method: p.method,
+  status: p.status,
+  amountCents: Number(p.amount_cents),
+  settlesOn: p.settles_on,
+  cardLast4: p.card_last4,
+  failureMessage: p.failure_message,
+});
+
+async function asServer<T>(fn: (q: Queryable) => Promise<T>, env: Env): Promise<T> {
+  const db = await firmDbFromEnv(env);
+  if (!db) throw new Error("There is no firm database (set SPECTOR_DATABASE_URL).");
+  return db.asServer(fn);
+}
+
+/** The simulated processor: Stripe's behaviour for its public test cards, with no network and no money. */
+export class SimulatedProvider implements PaymentProvider {
+  readonly name = "simulated" as const;
+  readonly testMode = true;
+
+  constructor(
+    private readonly env: Env = process.env,
+    private readonly now: () => number = () => Date.now(),
+  ) {}
+
+  async createIntent(ref: IntentRef, method: IntentMethod): Promise<PaymentIntent> {
+    try {
+      const row = await asServer((q) => call<PaymentRow>(q, "public.payment_start($1, $2::public.payment_method, $3::uuid)", [ref.token, method, ref.key]), this.env);
+      return intentOf(row);
+    } catch (error) {
+      const said = (error as Error).message ?? "";
+      if (pgCode(error) === "23503") throw new PayError("not_found", "This payment link isn't valid.");
+      if (pgCode(error) === "23514") {
+        if (/already processing/.test(said)) throw new PayError("in_flight", "A payment for this invoice is already on its way.");
+        if (/another payment/.test(said)) throw new PayError("wrong_step", "Something went wrong. Reload the page and try again.");
+        throw new PayError("not_payable", "This invoice can no longer be paid here.");
+      }
+      throw error;
+    }
+  }
+
+  async confirmCard(ref: IntentRef, cardNumber: string): Promise<PaymentIntent> {
+    const outcome = testCardOutcome(cardNumber);
+    if (outcome === "not_a_test_card") throw new PayError("not_a_test_card", "This is test mode: use one of the test cards.");
+    const intent = await this.createIntent(ref, "card");
+    if (intent.status !== "requires_payment_method") return intent;
+    const last4 = cardLast4(cardNumber);
+    if (outcome === "succeeds") await this.emit("payment_intent.succeeded", intent.id, { last4 });
+    else if (outcome === "declined") await this.emit("payment_intent.payment_failed", intent.id, { last4, message: "Your card was declined." });
+    else await this.emit("payment_intent.requires_action", intent.id, { last4 });
+    return this.createIntent(ref, "card");
+  }
+
+  async authenticate(ref: IntentRef, approved: boolean): Promise<PaymentIntent> {
+    const intent = await this.createIntent(ref, "card");
+    if (intent.status !== "requires_action") return intent;
+    // 4000 0000 0000 3220 is the one test card that asks; its last four are known.
+    if (approved) await this.emit("payment_intent.succeeded", intent.id, { last4: "3220" });
+    else await this.emit("payment_intent.payment_failed", intent.id, { last4: "3220", message: "Your bank didn't confirm the payment." });
+    return this.createIntent(ref, "card");
+  }
+
+  async settle(intentId: string): Promise<void> {
+    await this.emit("payment_intent.succeeded", intentId, {});
+  }
+
+  /** Signs an event and delivers it, as a webhook would. */
+  private async emit(type: ProviderEventType, intentId: string, object: Record<string, string>): Promise<void> {
+    const at = this.now() / 1000;
+    const body = JSON.stringify({
+      id: `evt_sim_${randomBytes(12).toString("hex")}`,
+      type,
+      created: Math.floor(at),
+      data: { object: { id: intentId, ...object } },
+    });
+    const answer = await receiveProviderEvent(body, signEvent(body, billingWebhookSecret(this.env), at), this.env, at);
+    if (answer.status !== 200) throw new Error(`The simulated processor's event was refused (${answer.status}).`);
+  }
+}
+
+const HANDLED = new Set(["payment_intent.processing", "payment_intent.requires_action", "payment_intent.succeeded", "payment_intent.payment_failed"]);
+
+const Event = z.object({
+  id: z.string().min(1).max(200),
+  type: z.string().min(1).max(100),
+  data: z.object({
+    object: z.object({
+      id: z.string().regex(/^pi_[A-Za-z0-9_]{1,100}$/),
+      last4: z
+        .string()
+        .regex(/^\d{4}$/)
+        .optional(),
+      message: z.string().max(500).optional(),
+    }),
+  }),
+});
+
+export interface EventAnswer {
+  status: 200 | 400 | 404;
+  outcome?: "applied" | "duplicate" | "ignored";
+}
+
+/**
+ * One event from the processor: refused unless signed with the webhook secret within five minutes; then applied
+ * once by its id. 200 for applied, duplicate and ignored alike, so the processor stops sending it.
+ */
+export async function receiveProviderEvent(body: string, signature: string | null, env: Env = process.env, nowSeconds = Date.now() / 1000): Promise<EventAnswer> {
+  if (body.length > 64_000 || !verifyEventSignature(body, signature, billingWebhookSecret(env), nowSeconds)) return { status: 400 };
+  let parsed: z.infer<typeof Event>;
+  try {
+    const read = Event.safeParse(JSON.parse(body));
+    if (!read.success) return { status: 400 };
+    parsed = read.data;
+  } catch {
+    return { status: 400 };
+  }
+  // A real processor sends many kinds of event. One this doesn't act on is acknowledged, so it isn't sent again.
+  if (!HANDLED.has(parsed.type)) return { status: 200, outcome: "ignored" };
+  const { last4, message } = parsed.data.object;
+  try {
+    const outcome = await asServer(
+      (q) =>
+        call<EventAnswer["outcome"]>(q, "public.payment_apply_event($1, $2, $3, $4::jsonb)", [
+          parsed.id,
+          parsed.type,
+          parsed.data.object.id,
+          JSON.stringify({ ...(last4 ? { last4 } : {}), ...(message ? { message } : {}) }),
+        ]),
+      env,
+    );
+    return { status: 200, outcome };
+  } catch (error) {
+    if (pgCode(error) === "23503") return { status: 404 };
+    throw error;
+  }
+}
+
+/** The processor this server uses. Only the simulated one exists until Stripe's test keys arrive (OPEN-ITEMS). */
+export function paymentProvider(env: Env = process.env): PaymentProvider {
+  return new SimulatedProvider(env);
+}

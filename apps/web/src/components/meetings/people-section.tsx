@@ -1,6 +1,10 @@
 "use client";
 
 import {
+  PARTICIPANT_ROLE_LABEL,
+  PARTICIPANT_ROLES,
+  roleOf,
+  type ParticipantRole,
   ATTENDANCE_LABEL,
   canRecord,
   CONSENT_PURPOSE_LABEL,
@@ -16,7 +20,7 @@ import {
 import { exactTime } from "@spector/core";
 import { UserPlus, X } from "lucide-react";
 import { useState, useTransition } from "react";
-import { addParticipant, recordConsent, removeParticipant, setAttendance } from "@/app/(paper)/(app)/meetings/actions";
+import { addParticipant, recordConsent, removeParticipant, setAttendance, setParticipantRole } from "@/app/(paper)/(app)/meetings/actions";
 import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Segmented, Select, type BadgeTone } from "@/components/ui";
 import type { MeetingParticipant } from "@/server/meetings/queries";
 
@@ -124,6 +128,7 @@ function Person({
             {p.invited ? " · Invited" : " · Joined late, not invited"}
           </p>
         </div>
+        <RoleOf person={p} organizer={organizer} onChange={(role) => run(() => setParticipantRole(p.id, role))} />
         {canMark ? (
           <Segmented<Attendance>
             size="sm"
@@ -331,3 +336,26 @@ function AddPerson({ meetingId, started, members }: { meetingId: string; started
     </form>
   );
 }
+
+/**
+ * Who someone is in the meeting (R2): the firm, the client, opposing counsel or someone else. Its organizer says it;
+ * everyone else sees it. A member reads as the firm's until someone says otherwise.
+ */
+function RoleOf({ person: p, organizer, onChange }: { person: MeetingParticipant; organizer: boolean; onChange: (role: ParticipantRole) => void }) {
+  const role = roleOf(p);
+  if (organizer) {
+    return (
+      <Select
+        aria-label={`${p.name}'s role`}
+        placeholder="Role"
+        value={role ?? ""}
+        onValueChange={(v) => onChange(v as ParticipantRole)}
+        options={PARTICIPANT_ROLES.map((r) => ({ value: r, label: PARTICIPANT_ROLE_LABEL[r] }))}
+        className="w-44"
+      />
+    );
+  }
+  if (!role) return null;
+  return <Badge tone={role === "opposing_counsel" ? "warn" : role === "client" ? "blue" : "neutral"}>{PARTICIPANT_ROLE_LABEL[role]}</Badge>;
+}
+

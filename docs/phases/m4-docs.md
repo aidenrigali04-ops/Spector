@@ -668,7 +668,7 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
   - Merge fields use the Agreements' variable keys (`Client.Name`, `Matter.Number`, `Lawyer.Name`, `Agreement.Date`…, `VARIABLES` in `@spector/core/agreements`).
   - The record's values come from the same `recordVariables`, so the same key means the same value in a letter and in an agreement.
   - Clauses (6b) are one library: Agreements' `agreement_clauses`, whose clauses are already editor JSON.
-- **Task 26: Merge fields, Save as template, approval and the gallery (6a). Built (2026-12-22).** Migration `20261224005840_document_template_library.sql`.
+- **Task 26: Merge fields, Save as template, approval and the gallery (6a). Built (2026-12-22).** Migration `20261224010340_document_template_library.sql`.
   - `mergeField`: an inline atom `{ key }`, drawn as a chip `[Client name]`. `DOC_SCHEMA` is 6. Insert > Merge field picks one; Word and PDF write an unfilled field as its name in brackets.
   - A document made from a template has the fields the client, the matter, the firm and the lawyer fill replaced by their values, as its first save (`fillNewDocument`, `server/docs/templates.ts`). The rest stay chips, and the home says which ("Fill in Other party: the record doesn't have it.").
   - Spector's five starters now hold merge fields where they had bracketed blanks. Each has a category and a description.

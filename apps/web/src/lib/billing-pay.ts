@@ -1,0 +1,102 @@
+import type { LineKind, PaymentDestination, PaymentMethod, PaymentStatus } from "@spector/core";
+
+/*
+ * What the screens of getting paid (M5, slice 3a) read: an invoice's payments, the firm's Payments list, and the
+ * pay page a client opens from the link. Types only, safe in the browser.
+ */
+
+/** One payment, as the firm sees it. */
+export interface InvoicePayment {
+  id: string;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  amountCents: number;
+  destination: PaymentDestination;
+  feeCents: number;
+  receivedOn: string;
+  reference: string | null;
+  cardLast4: string | null;
+  settlesOn: string | null;
+  failureMessage: string | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+/** A row of the Payments list: a payment with the invoice it paid. */
+export interface PaymentListRow extends InvoicePayment {
+  invoiceId: string;
+  invoiceNumber: string | null;
+  clientName: string;
+  matterName: string;
+}
+
+export interface PaymentsSummary {
+  /** Succeeded this month, by the day received. */
+  receivedThisMonthCents: number;
+  /** Bank transfers on their way. */
+  processingCents: number;
+  /** Card fees this month, all charged to operating. */
+  feesThisMonthCents: number;
+  /** Into trust this month (retainers and advances). */
+  intoTrustThisMonthCents: number;
+}
+
+/** What a payment page shows of its invoice: the client-facing fields only. */
+export interface PayView {
+  status: "open" | "paid" | "uncollectible";
+  number: string;
+  firmName: string;
+  clientName: string;
+  matterName: string;
+  matterNumber: string | null;
+  issuedOn: string;
+  dueOn: string;
+  pastDue: boolean;
+  billTo: { client_name?: string; client_address?: string | null } | null;
+  memo: string | null;
+  footer: string | null;
+  paymentInstructions: string | null;
+  timeIncrementMinutes: number;
+  timeZone: string;
+  subtotalCents: number;
+  discountCents: number;
+  taxCents: number;
+  totalCents: number;
+  amountPaidCents: number;
+  amountDueCents: number;
+  /** Bank transfers on their way: not yet paid, no longer payable. */
+  processingCents: number;
+  hasPdf: boolean;
+  paidAt: string | null;
+  lines: {
+    kind: LineKind;
+    entryDate: string | null;
+    timekeeperName: string | null;
+    description: string;
+    minutes: number | null;
+    quantity: number | null;
+    rateCents: number;
+    amountCents: number;
+  }[];
+  payments: { method: PaymentMethod; status: PaymentStatus; amountCents: number; receivedOn: string; cardLast4: string | null; settlesOn: string | null }[];
+}
+
+/** A link to a void invoice: it says so and nothing more. */
+export interface PayViewVoid {
+  status: "void";
+  number: string;
+  firmName: string;
+}
+
+/** What the pay page's actions answer. */
+export type PayResult =
+  | { ok: true; status: "succeeded" | "processing" | "requires_action" | "failed"; message?: string; settlesOn?: string | null }
+  | { ok: false; message: string };
+
+/** How a payment is described in a list: "Check 4418", "Visa •••• 4242", "Transfer from trust". */
+export function paymentLabel(p: Pick<InvoicePayment, "method" | "reference" | "cardLast4">, methodLabel: (m: PaymentMethod) => string): string {
+  if (p.method === "card") return p.cardLast4 ? `Card •••• ${p.cardLast4}` : "Card";
+  const base = methodLabel(p.method);
+  if (!p.reference) return base;
+  return p.reference.toLowerCase().startsWith(base.toLowerCase()) ? p.reference : `${base} · ${p.reference}`;
+}

@@ -1036,7 +1036,9 @@ function AddDocuments({ table }: { table: ReviewTable }) {
         onSubmit={(e) => {
           e.preventDefault();
           start(async () => {
-            const order = (records ?? []).filter((r) => chosen.has(r.id)).map((r) => r.id);
+            // Rows go in the order the records were ticked; Select all ticks them in the list's order.
+            const listed = new Set((records ?? []).map((r) => r.id));
+            const order = [...chosen].filter((id) => listed.has(id));
             const r = await addReviewDocuments(table.id, order);
             if (!r.ok) return setError(r.message);
             setOpen(false);
