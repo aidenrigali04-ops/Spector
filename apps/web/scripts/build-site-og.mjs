@@ -15,7 +15,6 @@ const PAGES = {
   pricing: "/pricing",
   contact: "/contact",
   check: "/check-a-lawyer",
-  "blog-check-ai-citations-before-filing": "/blog/check-ai-citations-before-filing",
 };
 const base = process.argv[2] ?? "http://127.0.0.1:3000";
 /** Name pages after the address to take only those. */

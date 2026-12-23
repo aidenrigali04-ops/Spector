@@ -1,19 +1,20 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { PostPage } from "@/components/site/blog/post-page";
-import { postAt, postMetadata, POSTS } from "@/components/site/blog/posts";
+import { ArticlePage } from "@/components/site/blog/article-page";
+import { addressesIn, articleAt } from "@/components/site/blog/library";
+import { articleMetadata } from "@/components/site/blog/seo";
 
 type Props = { params: Promise<{ slug: string }> };
 
-export const generateStaticParams = () => POSTS.map(({ slug }) => ({ slug }));
+/** Every article is built ahead, so there is no placeholder to show first. */
+export const instant = false;
+
+export const generateStaticParams = () => addressesIn("blog");
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const post = postAt((await params).slug);
-  return post ? postMetadata(post) : {};
+  const article = articleAt("blog", (await params).slug);
+  return article ? articleMetadata(article) : {};
 }
 
 export default async function Page({ params }: Props) {
-  const post = postAt((await params).slug);
-  if (!post) notFound();
-  return <PostPage post={post} />;
+  return <ArticlePage section="blog" slug={(await params).slug} />;
 }

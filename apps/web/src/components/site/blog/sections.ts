@@ -1,0 +1,76 @@
+import type { ProductSlug } from "../product/pages";
+
+/* What the library is divided into. Safe in the browser: the hubs' filter reads it. */
+
+export type Section = "blog" | "compare" | "clauses" | "templates";
+
+/** `hub` is the section's own page. The product already uses /templates for a firm's own, so that hub sits under the blog. */
+export const SECTIONS: Record<Section, { name: string; one: string; hub: string; title: [string, string]; lead: string; searchTitle: string; description: string }> = {
+  blog: {
+    name: "Guides",
+    one: "Guide",
+    hub: "/blog",
+    title: ["Written for lawyers,", "sourced like a brief."],
+    lead: "Running a firm, choosing software, drafting, and using AI with care. Prices are dated, and the law links to where it’s written.",
+    searchTitle: "Blog: guides, templates and clauses for law firms",
+    description: "Guides for law firms on software, billing, intake, contracts and AI, with free Word templates and clause explanations. Every fact links to its source.",
+  },
+  templates: {
+    name: "Templates",
+    one: "Template",
+    hub: "/blog/templates",
+    title: ["Legal templates,", "with the reasons left in."],
+    lead: "Read the whole document, see what each clause is for, and take it as a Word file. No email needed.",
+    searchTitle: "Free legal templates in Word and PDF",
+    description: "Free contract and law firm templates you can read in full and download in Word or PDF, with notes on what each clause does and where state law changes it.",
+  },
+  clauses: {
+    name: "Clauses",
+    one: "Clause",
+    hub: "/clauses",
+    title: ["Contract clauses,", "one at a time."],
+    lead: "What each clause does, when a court won’t enforce it, and wording to copy for either side of the table.",
+    searchTitle: "Contract clauses explained, with sample language",
+    description: "What common contract clauses do, when courts refuse to enforce them, the warning signs in review, and sample language you can copy for either side.",
+  },
+  compare: {
+    name: "Comparisons",
+    one: "Comparison",
+    hub: "/compare",
+    title: ["Legal software,", "compared fairly."],
+    lead: "What it costs, what it does and who it suits, including when that isn’t us. Prices carry the date we checked them.",
+    searchTitle: "Legal software comparisons and pricing",
+    description: "Legal software compared: published prices with the date we checked them, what each product does, and which kind of firm it suits.",
+  },
+};
+export const isSection = (s: string): s is Section => s in SECTIONS;
+
+/** What an article is about, and the part of Spector nearest to it. */
+export const PILLARS = {
+  "Legal AI": { product: "verify", ask: "Check the citations in your next brief", line: "Spector looks up each case you cite, compares each quotation word by word, and shows you what needs another look." },
+  "Contracts and drafting": { product: "docs", ask: "Draft it in an editor built for law firms", line: "Legal numbering that renumbers itself, suggested edits, version history, and Word files in and out." },
+  "Clauses and review": { product: "docs", ask: "Read a contract with its sources beside you", line: "Ask Spector about a contract on a matter, and each answer names the passage it came from." },
+  "Clients and intake": { product: "clients", ask: "Take on a client with the conflict check done", line: "An intake form’s answers become a lead with the conflict search already run, and a lawyer clears it." },
+  "Fees and billing": { product: "invoices", ask: "Turn time on a matter into an invoice", line: "Track time in tenths, set rates by matter, client or lawyer, and approve the invoice before it goes." },
+  "Running a firm": { product: "matters", ask: "Keep each matter’s work in one place", line: "People, documents, deadlines, discovery and billing on one matter, with a lawyer’s approval before anything leaves the firm." },
+  Litigation: { product: "verify", ask: "Check the citations before you file", line: "Spector looks up each case you cite, compares each quotation word by word, and shows you what needs another look." },
+} as const satisfies Record<string, { product: ProductSlug; ask: string; line: string }>;
+export type Pillar = keyof typeof PILLARS;
+
+export interface ArticleCard {
+  section: Section;
+  slug: string;
+  path: string;
+  title: string;
+  /** The sentence under the title. */
+  standfirst: string;
+  pillar: Pillar;
+  /** ISO date. */
+  date: string;
+  minutes: number;
+}
+
+export const longDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** A title as it's drawn: "Mid-Sized" never breaks at its hyphen. */
+export const drawn = (title: string) => title.replace(/(?<=\w)-(?=\w)/g, "-\u2060");

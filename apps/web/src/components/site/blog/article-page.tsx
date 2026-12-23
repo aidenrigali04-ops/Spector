@@ -1,0 +1,117 @@
+import "server-only";
+import { clsx } from "clsx";
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { siteButton } from "../buttons";
+import { ClosingCard } from "../closing";
+import { Shell, Soft } from "../heading";
+import { START_TRIAL, TRIAL_NOTE } from "../links";
+import { PRODUCT_PAGES } from "../product/pages";
+import { CheckedBrief } from "../product/verify";
+import { SiteFooter } from "../site-footer";
+import { SiteHeader } from "../site-header";
+import { SiteTheme } from "../site-theme";
+import { Card } from "./card";
+import { Contents } from "./contents";
+import { Hero } from "./cover";
+import { articleAt, cardOf, documentOf, FAQ, nextOf, partsOf, questionsOf, SOURCES, TAKEAWAYS } from "./library";
+import { Downloads, Prose } from "./prose";
+import { drawn, longDate, PILLARS, SECTIONS, type Section } from "./sections";
+import { articleJsonLd } from "./seo";
+import "../site.css";
+import "./blog.css";
+
+/** Every article, whatever its section: the title in the sky, the answer first, then its parts. */
+export function ArticlePage({ section, slug }: { section: Section; slug: string }) {
+  const a = articleAt(section, slug) ?? notFound();
+  const { intro, parts } = partsOf(a.body);
+  const contents = parts.filter((p) => p.title !== SOURCES && p.title !== TAKEAWAYS).map(({ id, title }) => ({ id, title }));
+  const hub = SECTIONS[section];
+  const { ask, product } = PILLARS[a.pillar];
+  return (
+    <>
+      <SiteTheme />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: articleJsonLd(a, questionsOf(parts)) }} />
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
+        Skip to content
+      </a>
+      <SiteHeader />
+      <main id="main">
+        <article aria-labelledby="page-title">
+          <header className="lib-sky">
+            <Hero slug={slug} />
+            <Shell className="lib-sky-words">
+              <nav aria-label="Breadcrumb">
+                <ol>
+                  <li><Link href="/blog">Blog</Link></li>
+                  {section === "blog" ? null : <li><Link href={hub.hub}>{hub.name}</Link></li>}
+                  <li>{a.pillar}</li>
+                </ol>
+              </nav>
+              <h1 id="page-title" className={clsx(a.title.length > 74 && "lib-long")}>{drawn(a.title)}</h1>
+              <p className="lib-standfirst">{a.standfirst}</p>
+              {documentOf(slug) ? <Downloads slug={slug} look="white" /> : null}
+            </Shell>
+          </header>
+          <div className="site-body pb-10 md:pb-16">
+            <Shell className="lib-columns">
+              <aside className="lib-aside" aria-label="About this article">
+                <div>
+                  <Contents sections={contents} />
+                  <p className="lib-aside-ask">
+                    {ask}.{" "}
+                    <Link href={PRODUCT_PAGES[product].path}>See {PRODUCT_PAGES[product].name}</Link>
+                  </p>
+                </div>
+              </aside>
+              <div className="lib-words">
+                <p className="lib-byline">
+                  By Spector. Updated <time dateTime={a.updated}>{longDate(a.updated)}</time>. {a.minutes} minutes to read.
+                  {a.reviewedBy ? <> Reviewed by {a.reviewedBy}, {longDate(a.reviewedAt!)}.</> : null}
+                  {a.verified ? <> Prices checked <time dateTime={a.verified}>{longDate(a.verified)}</time>.</> : null}
+                </p>
+                {a.legal && !a.reviewedBy ? (
+                  <p className="lib-draft" role="note">
+                    Draft. An attorney hasn’t reviewed this page yet, and it won’t be published until one has.
+                  </p>
+                ) : null}
+                <div className="lib-intro">
+                  <Prose tokens={intro} slug={slug} pillar={a.pillar} />
+                </div>
+                {parts.map((p) => (
+                  <section key={p.id} id={p.id} aria-labelledby={`${p.id}-title`} className={clsx(p.title === TAKEAWAYS && "lib-takeaways", p.title === SOURCES && "lib-sources", p.title === FAQ && "lib-faq")}>
+                    <h2 id={`${p.id}-title`}>{p.title}</h2>
+                    <Prose tokens={p.tokens} slug={slug} pillar={a.pillar} />
+                  </section>
+                ))}
+                {a.legal ? <p className="lib-small">This page is general information, not legal advice. Rules differ by state and change; check the current text where you practice.</p> : null}
+              </div>
+            </Shell>
+            <Shell className="pt-16 md:pt-24">
+              <h2 className="text-[30px] leading-[1.12] font-medium tracking-[-0.035em] text-ink md:text-[40px]">Read next</h2>
+              <ul className="mt-8 grid gap-x-7 gap-y-11 sm:grid-cols-2 lg:grid-cols-3">
+                {nextOf(a).map((n) => (
+                  <Card key={n.path} card={cardOf(n)} as="h3" />
+                ))}
+              </ul>
+            </Shell>
+          </div>
+        </article>
+        <div className="site-body lib-end">
+          <ClosingCard
+            titleId="end-title"
+            title={<>Do the work in one place, <Soft>with the sources beside it.</Soft></>}
+            lead="Clients, matters, documents, signing, deadlines and billing, and every citation checked before you file."
+            note={`${TRIAL_NOTE} The brief shown is a sample.`}
+            picture={<CheckedBrief />}
+          >
+            <Link href="/sign-up" className={siteButton("primary", "mt-8")}>
+              {START_TRIAL}
+            </Link>
+          </ClosingCard>
+        </div>
+      </main>
+      <SiteFooter />
+    </>
+  );
+}

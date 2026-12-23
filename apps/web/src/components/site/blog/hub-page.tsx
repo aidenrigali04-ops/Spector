@@ -1,0 +1,30 @@
+import "server-only";
+import { notFound } from "next/navigation";
+import { SitePage } from "@/components/directory/site-page";
+import { Shell, Soft } from "../heading";
+import { articles, cardOf, openSections } from "./library";
+import { LibraryBrowser } from "./library-browser";
+import { SECTIONS, type Section } from "./sections";
+import { hubJsonLd } from "./seo";
+
+/** The blog lists the whole library; the other hubs list their own section. */
+export function HubPage({ section }: { section: Section }) {
+  const cards = articles(section === "blog" ? undefined : section).map(cardOf);
+  const open = openSections();
+  if (!open.includes(section)) notFound();
+  const { title, lead } = SECTIONS[section];
+  return (
+    <SitePage>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: hubJsonLd(section, cards) }} />
+      <Shell className="pt-12 pb-24 md:pt-16 md:pb-32">
+        <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
+          <h1 className="max-w-[17ch] text-[44px] leading-[1.02] font-medium tracking-[-0.045em] text-balance text-ink md:text-[68px]">
+            {title[0]} <Soft>{title[1]}</Soft>
+          </h1>
+          <p className="max-w-[38ch] text-[17px] leading-[1.6] text-ink-2 lg:pb-2">{lead}</p>
+        </header>
+        <LibraryBrowser cards={cards} section={section} open={open} />
+      </Shell>
+    </SitePage>
+  );
+}
