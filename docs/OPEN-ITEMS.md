@@ -873,6 +873,20 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The due time is edited on the browser's clock, not the firm's.
 - Nobody lists runs: a run is found by its address. A list belongs with the first workflow that makes runs.
 - `SPECTOR_WORKFLOW_REVIEW` is unset in production, so the routes and page are 404 there. The three database functions exist all the same; they let a member do only what the member could already do by hand.
+
+### From F, Slice 3 (durable events and resume; 2026-12-22)
+
+- No product writes events yet except the review panel's commit. Each product adds its trigger (for example agreements' status change) with its first consumer; that needs an issue to the module's owner.
+- Nothing runs the runner in production: there is no schedule and no consumer. The first consumer brings a schedule (a private function on a cron) and decides its lease and batch size.
+- The superseded check reads a record's state for agreements, tasks and notes only. Every other kind falls back to "the newest event wins", which is wrong for an event that arrives late. A product adds its kind to `private.workflow_subject_state` in a new migration when it adds its trigger.
+- Access is checked when a job is claimed and when it asks, not while a handler runs. A handler must read through the scoped readers as the job's actor, so a revocation mid-run still stops the read.
+- A waiting job is cancelled at the next claim for its consumer, not at the moment access is revoked. With no worker running it stays `waiting` until one does.
+- A switched-off consumer, or an old version once a new one ships, keeps its queued and waiting jobs as they are: nothing claims, exhausts or lists them. Retiring a version needs a step that ends its jobs.
+- Two reports of the same topic, record, revision and state are one event. A source whose state can recur must send a revision that moves each time, or its second report is dropped.
+- A job back from a person's decision is not checked against the record again; its handler must re-read before it acts.
+- The cost limit counts what the handler reports. Nothing meters a model call for it yet.
+- The recovery list has no link in the navigation and shows at most 200 jobs. It is reached at `/workflows/recovery`.
+- `SPECTOR_WORKFLOW_EVENTS` is unset in production, so the page and routes are 404 there. The tables, triggers and functions exist all the same; with no consumer registered an event makes no job.
 - The outbox has no reader until Slice 3.
 - "Two tabs at once" is tested on one database connection (the test database has only one), so the proposal's row lock is never truly contended in a test. The unique keys on decisions and receipts hold either way; a two-connection test on a real Postgres would prove the lock.
 

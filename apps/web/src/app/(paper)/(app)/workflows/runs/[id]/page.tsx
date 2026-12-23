@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import type { WorkflowRunView } from "@spector/core";
 import { getWorkflowRunIn } from "@spector/db";
+import { PageBody } from "@/components/shell/page-body";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import { Callout } from "@/components/ui";
@@ -55,7 +56,9 @@ async function Loader({ params }: Pick<PageProps<"/workflows/runs/[id]">, "param
   return (
     <WithMember>
       <PageFrame title="Review changes" nav={nav}>
-        <ReviewPanel initial={found.run} members={members.map((m) => ({ id: m.id, name: m.name }))} timeZone={found.timeZone} />
+        <PageBody className="items-start">
+          <ReviewPanel initial={found.run} members={members.map((m) => ({ id: m.id, name: m.name }))} timeZone={found.timeZone} />
+        </PageBody>
       </PageFrame>
     </WithMember>
   );
