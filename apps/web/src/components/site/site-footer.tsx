@@ -13,6 +13,7 @@ const COLUMNS = [
     title: "Directory",
     links: [
       { href: SITE_LINKS.directory, label: "Find a lawyer" },
+      { href: SITE_LINKS.checkLawyer, label: "Check a lawyer" },
       { href: SITE_LINKS.claim, label: "Lawyer profiles" },
       { href: SITE_LINKS.interns, label: "Find an intern" },
       { href: SITE_LINKS.claimIntern, label: "Intern profiles" },

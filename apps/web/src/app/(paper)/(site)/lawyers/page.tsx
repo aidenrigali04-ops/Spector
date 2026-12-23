@@ -42,7 +42,12 @@ export default function LawyersPage({ searchParams }: PageProps<"/lawyers">) {
             </Link>
           </p>
         </div>
-        <p className={`${LEDE} mt-4 mb-8 max-w-[56ch]`}>Say what happened in your own words. We check every lawyer&rsquo;s bar admission against the state&rsquo;s records before they&rsquo;re listed.</p>
+        <p className={`${LEDE} mt-4 mb-8 max-w-[56ch]`}>
+          Say what happened in your own words. We check every lawyer&rsquo;s bar admission against the state&rsquo;s records before they&rsquo;re listed.{" "}
+          <Link href={SITE_LINKS.howWeCheck} className="font-medium text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-cta">
+            See how
+          </Link>
+        </p>
         <Suspense fallback={<LawyersSkeleton />}>
           <Results searchParams={searchParams} />
         </Suspense>

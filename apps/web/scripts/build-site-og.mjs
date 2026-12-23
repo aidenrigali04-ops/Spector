@@ -14,6 +14,7 @@ const PAGES = {
   "large-firms": "/for/large-firms",
   pricing: "/pricing",
   contact: "/contact",
+  check: "/check-a-lawyer",
   "blog-check-ai-citations-before-filing": "/blog/check-ai-citations-before-filing",
 };
 const base = process.argv[2] ?? "http://127.0.0.1:3000";
@@ -26,8 +27,8 @@ await Promise.all(
   Object.entries(PAGES).filter(([slug]) => !only.length || only.includes(slug)).map(async ([slug, path]) => {
     const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, reducedMotion: "reduce" });
     await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
-    // The name stays; the menus and buttons mean nothing in a picture.
-    await page.addStyleTag({ content: `header nav, header a[href="/sign-in"], header a[href="/sign-up"], main section:first-of-type a, main section:first-of-type button, .post-row, nextjs-portal { visibility: hidden !important; }` });
+    // The name stays; the menus and buttons mean nothing in a picture. The line on /check-a-lawyer isn't whole without its button.
+    await page.addStyleTag({ content: `header nav, header a[href="/sign-in"], header a[href="/sign-up"], main section:first-of-type a, main section:first-of-type button, .post-row, nextjs-portal { visibility: hidden !important; } main section:first-of-type .check-bar a { visibility: visible !important; }` });
     await page.screenshot({ path: `${out}${slug}.jpg`, type: "jpeg", quality: 84 });
   }),
 );

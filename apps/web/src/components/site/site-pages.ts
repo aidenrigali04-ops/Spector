@@ -32,6 +32,13 @@ export const SITE_PAGES = {
     description: "Write to Spector about pricing for your firm, moving your clients and matters in, or something that isn’t working. A person reads every letter and replies by email.",
     priority: 0.5,
   },
+  check: {
+    name: "Check a lawyer",
+    path: "/check-a-lawyer",
+    title: "Check if a lawyer is licensed, in any state | Spector",
+    description: "Pick a state and open its official lawyer record, free. See what Active, Inactive and Suspended mean, and how Spector checks a lawyer before listing them.",
+    priority: 0.8,
+  },
 } as const satisfies Record<string, SitePageInfo>;
 
 export type SitePageKey = keyof typeof SITE_PAGES;

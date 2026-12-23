@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { siteButton } from "@/components/site/buttons";
 import { Shell } from "@/components/site/heading";
+import { SITE_LINKS } from "@/components/site/links";
 import { barLookup } from "@/lib/bar-lookup";
 import type { PublishedProfile } from "@/server/directory";
 import { AreaTags, lookingFor, Marks, meetList, PublicPhoto, stateName, whoLine } from "./person";
@@ -104,9 +105,14 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
         ) : null}
         {profile.admissions.length > 0 ? (
           <section aria-labelledby="bar-title" className="mt-9 border-t border-line pt-7">
-            <h2 id="bar-title" className="text-[13px] font-medium text-muted">
-              Bar admission
-            </h2>
+            <div className="flex items-baseline justify-between gap-6">
+              <h2 id="bar-title" className="text-[13px] font-medium text-muted">
+                Bar admission
+              </h2>
+              <Link href={SITE_LINKS.howWeCheck} className="text-[13px] font-medium text-cta-ink underline decoration-cta-line underline-offset-4 hover:decoration-current">
+                How we check
+              </Link>
+            </div>
             <ul className="mt-2 flex flex-col gap-3">
               {profile.admissions.map((a) => {
                 const lookup = barLookup(a.state);
@@ -122,7 +128,8 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
                         {a.checked ? `We checked this against the state's records on ${new Date(a.checked).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" })}. ` : "We checked this against the state's records. "}
                         {lookup.official ? (
                           <a href={lookup.href} target="_blank" rel="noreferrer" className="font-medium text-cta-ink underline decoration-cta-line underline-offset-4 hover:decoration-current">
-                            Look it up yourself<span className="sr-only"> in {stateName(a.state)}, in a new tab</span>
+                            {lookup.as === "ask" ? "Ask the bar yourself" : "Look it up yourself"}
+                            <span className="sr-only"> in {stateName(a.state)}, in a new tab</span>
                           </a>
                         ) : null}
                       </p>

@@ -50,3 +50,19 @@ export function EndSky() {
     </div>
   );
 }
+
+/**
+ * A sea of cloud under a deep blue sky (Pricing's), for a hero that stands something in it. "pricing-front" is its near
+ * bank alone, cut out: laid over what stands there, it puts that in the cloud. Each hero places the two in its own CSS.
+ */
+export function Clouds({ name, className }: { name: "pricing" | "pricing-front"; className: string }) {
+  const set = [960, 1600, 2400].map((w) => `/site/scenes/${name}-${w}.avif ${w}w`).join(", ");
+  return (
+    <span aria-hidden="true" className={className}>
+      <picture>
+        <source type="image/avif" srcSet={set} sizes="(max-width: 1100px) 1500px, 115vw" />
+        <img src={`/site/scenes/${name}-1600.webp`} alt="" width={1600} height={name === "pricing" ? 900 : 387} fetchPriority="high" decoding="sync" />
+      </picture>
+    </span>
+  );
+}

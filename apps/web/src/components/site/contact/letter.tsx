@@ -7,6 +7,7 @@ import { sendLetter, type TalkResult } from "../actions";
 import { siteButton } from "../buttons";
 import { Shell } from "../heading";
 import { SITE_LINKS } from "../links";
+import { Clouds } from "../sky";
 import { EnvelopeFlap, EnvelopeFront, EnvelopeInside, EnvelopePocket, Seal } from "./envelope";
 import { aboutFirm, FIRM_SIZES, isTopic, TOPICS, topicLabel, type TopicId } from "./topics";
 import "./contact.css";
@@ -248,19 +249,6 @@ function Desk({ start, again }: { start: Letter; again: (l: Letter) => void }) {
       </Shell>
       <Clouds name="pricing-front" className="contact-bank" />
     </section>
-  );
-}
-
-/** Pricing's sky the other way round. The near clouds are a second layer, so the envelope stands in them. */
-function Clouds({ name, className }: { name: "pricing" | "pricing-front"; className: string }) {
-  const set = [960, 1600, 2400].map((w) => `/site/scenes/${name}-${w}.avif ${w}w`).join(", ");
-  return (
-    <span aria-hidden="true" className={className}>
-      <picture>
-        <source type="image/avif" srcSet={set} sizes="(max-width: 1100px) 1500px, 115vw" />
-        <img src={`/site/scenes/${name}-1600.webp`} alt="" width={1600} height={name === "pricing" ? 900 : 387} fetchPriority="high" decoding="sync" />
-      </picture>
-    </span>
   );
 }
 

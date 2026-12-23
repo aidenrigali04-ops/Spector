@@ -95,6 +95,7 @@ export const MENUS: Menu[] = [
         label: "Lawyers",
         items: [
           { href: SITE_LINKS.directory, title: "Find a lawyer" },
+          { href: SITE_LINKS.checkLawyer, title: "Check a lawyer" },
           { href: SITE_LINKS.claimSignUp, title: "Create free profile" },
         ],
       },

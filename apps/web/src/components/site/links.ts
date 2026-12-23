@@ -15,6 +15,9 @@ export const SITE_LINKS = {
   pricing: "/pricing",
   contact: "/contact",
   directory: "/lawyers",
+  checkLawyer: "/check-a-lawyer",
+  /** The part of it that says what Spector's own check is. */
+  howWeCheck: "/check-a-lawyer#how",
   interns: "/interns",
   blog: "/blog",
   terms: "/terms",

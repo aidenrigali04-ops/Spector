@@ -4,6 +4,7 @@ import { BadgeCheck, Check, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { siteButton } from "@/components/site/buttons";
+import { SITE_LINKS } from "@/components/site/links";
 import type { DirectoryEntry, SearchChange } from "@/server/directory";
 import { isSearching, lawyersHref } from "./lawyer-search";
 import { feeList, meetList, placeOf, PublicPhoto, stateList, stateName, whoLine } from "./person";
@@ -250,7 +251,12 @@ export function LawyerResults({
                 </ul>
               </>
             ) : (
-              <p className="max-w-[52ch] text-[16px] leading-[1.6] text-ink">Spector&rsquo;s directory is new, and lawyers join as their bar admissions are checked. Your state bar can also refer you to a lawyer.</p>
+              <p className="max-w-[52ch] text-[16px] leading-[1.6] text-ink">
+                Spector&rsquo;s directory is new, and lawyers join as their bar admissions are checked. Your state bar can also refer you to a lawyer. Already have one in mind?{" "}
+                <Link href={SITE_LINKS.checkLawyer} className="font-medium text-cta-ink underline decoration-[#9db2e8] underline-offset-4 hover:decoration-cta">
+                  Check that they&rsquo;re licensed
+                </Link>
+              </p>
             )}
             <div className="mt-4 border-t border-line pt-4">
               <LegalAid />

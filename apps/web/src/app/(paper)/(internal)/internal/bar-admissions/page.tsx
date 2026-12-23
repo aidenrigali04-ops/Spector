@@ -37,7 +37,7 @@ async function Queue() {
   if (waiting.length === 0) return <p className="mt-8 rounded-lg border border-line bg-paper p-6 text-sm text-muted">Nothing to check.</p>;
   return (
     <ul className="mt-8 flex flex-col gap-3">
-      {waiting.map((a) => (
+      {waiting.map((a) => ({ ...a, lookup: barLookup(a.state) })).map(({ lookup, ...a }) => (
         <li key={a.id} className="flex flex-wrap items-start justify-between gap-6 rounded-lg border border-line bg-paper p-5 text-sm">
           <div>
             <h2 className="text-base font-medium text-ink">{a.name}</h2>
@@ -48,8 +48,8 @@ async function Queue() {
             <p className="mt-1 text-muted">
               {a.email}, sent {new Date(a.submittedAt).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" })}
             </p>
-            <a href={barLookup(a.state).href} target="_blank" rel="noreferrer" className="mt-2 inline-block font-medium text-cta-ink underline-offset-4 hover:underline">
-              {barLookup(a.state).official ? `Open ${stateName(a.state)}'s lawyer search` : `Find ${stateName(a.state)}'s lawyer search`}
+            <a href={lookup.href} target="_blank" rel="noreferrer" className="mt-2 inline-block font-medium text-cta-ink underline-offset-4 hover:underline">
+              {lookup.as === "ask" ? `Ask ${stateName(a.state)}'s bar` : `${lookup.official ? "Open" : "Find"} ${stateName(a.state)}'s ${lookup.as === "list" ? "list of lawyers" : "lawyer search"}`}
               <span className="sr-only">, in a new tab</span>
             </a>
           </div>
