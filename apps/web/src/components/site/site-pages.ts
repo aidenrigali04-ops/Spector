@@ -55,6 +55,9 @@ export const SITE_PAGES = {
   },
 } as const satisfies Record<string, SitePageInfo>;
 
+/** An address on the site with nothing behind it. */
+export const NO_PAGE: Metadata = { title: { absolute: "Page not found | Spector" }, robots: { index: false, follow: false } };
+
 export type SitePageKey = keyof typeof SITE_PAGES;
 export const SITE_PAGE_LIST: SitePageInfo[] = Object.values(SITE_PAGES);
 

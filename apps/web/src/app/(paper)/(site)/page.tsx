@@ -14,6 +14,8 @@ import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import "@/components/site/site.css";
 import { OFFER } from "@/components/site/links";
 
+export const ensureStatic = "navigation";
+
 const TITLE = "Spector: the AI workspace for lawyers";
 const DESCRIPTION =
   "Ask, draft and review in one chat, with your clients, matters and documents beside it. Every citation checked against its source. Free lawyer profiles in a public directory.";

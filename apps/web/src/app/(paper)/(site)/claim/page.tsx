@@ -13,6 +13,8 @@ import { SiteTheme } from "@/components/site/site-theme";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import "@/components/site/site.css";
 
+export const ensureStatic = "navigation";
+
 const TITLE = "Claim your free lawyer profile | Spector";
 const DESCRIPTION =
   "A free profile in Spector's directory of lawyers: your practice areas, bar admissions and how to reach you, with consultation requests sent straight to your workspace.";
