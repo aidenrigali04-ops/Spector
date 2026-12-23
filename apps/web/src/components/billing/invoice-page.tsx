@@ -4,8 +4,8 @@ import { billableMinutes, formatHours, formatMoney, parseTerms, PAYMENT_METHODS,
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
-import { formatDay, formatInstant, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
+import { approveInvoice, deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, requestInvoiceApproval, returnInvoice, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
+import { adjustmentText, writtenOffCents, formatDay, formatInstant, formatInstantDay, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
 import type { InvoicePayment } from "@/lib/billing-pay";
 import { PageBody } from "../shell/page-body";
 import { Button, Callout, Dialog, Field, FOCUS_RING, Table, TBody, TD, TH, THead, Textarea, type ButtonVariant } from "../ui";
@@ -28,11 +28,13 @@ const SECTIONS: { kind: LineKind; title: string }[] = [
 export function InvoicePage({ invoice, payments = [], today, payPath }: { invoice: InvoiceDetail; payments?: InvoicePayment[]; today: string; payPath: string | null }) {
   const router = useRouter();
   const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const draft = invoice.status === "draft";
   const terms = parseTerms(invoice.terms);
   const termsText = terms ? termsLabel(terms) : "—";
+  const writtenOff = writtenOffCents(invoice.lines);
 
   const duplicate = () => {
     setError(null);
@@ -142,11 +144,7 @@ export function InvoicePage({ invoice, payments = [], today, payPath }: { invoic
           </div>
         </div>
         {error ? <Callout tone="danger">{error}</Callout> : null}
-        {draft && !invoice.canFinalize ? (
-          <Callout tone="info" title={invoice.leadName ? `Needs ${invoice.leadName}'s approval` : "Needs an admin's approval"}>
-            The matter&apos;s lead attorney, an admin or the owner finalizes this invoice.
-          </Callout>
-        ) : null}
+        {draft ? <ApprovalCallout invoice={invoice} note={note} setNote={setNote} /> : null}
         {invoice.status === "void" ? <Callout title="Voided">{invoice.voidReason}</Callout> : null}
       </div>
 
@@ -197,6 +195,12 @@ export function InvoicePage({ invoice, payments = [], today, payPath }: { invoic
           );
         })}
         <dl className="ml-auto flex w-full max-w-xs flex-col gap-1.5 text-sm">
+          {writtenOff > 0 ? (
+            <>
+              <Total label="Before courtesy discounts" cents={invoice.subtotalCents + writtenOff} />
+              <Total label="Courtesy discounts and no charge" cents={-writtenOff} />
+            </>
+          ) : null}
           <Total label="Subtotal" cents={invoice.subtotalCents} />
           {invoice.discountCents > 0 ? (
             <Total
@@ -261,6 +265,24 @@ function eventText(event: InvoiceEvent): string {
       return `${who} marked it uncollectible`;
     case "pdf_stored":
       return "The PDF was stored";
+    case "approval_requested":
+      return `${who} asked for approval`;
+    case "approved":
+      return `${who} approved the draft`;
+    case "approval_returned": {
+      const note = detail("note");
+      return note ? `${who} sent the draft back: ${note}` : `${who} sent the draft back`;
+    }
+    case "line_moved": {
+      const note = detail("note");
+      return `${who} moved ${event.details.kind === "expense" ? "an expense" : "time"} of ${money(event)} to another matter${note ? `: ${note}` : ""}`;
+    }
+    case "line_split":
+      return `${who} split a time line in two`;
+    case "repriced": {
+      const n = typeof event.details.lines === "number" ? event.details.lines : 0;
+      return `${who} updated ${n === 1 ? "1 time line" : `${n} time lines`} to the day's rates`;
+    }
     case "pay_link_created":
       return `${who} made the payment link`;
     case "viewed":
@@ -360,10 +382,13 @@ function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: numb
           <tr key={i}>
             <TD className="whitespace-nowrap text-ink-2">{l.entryDate ? formatDay(l.entryDate) : "—"}</TD>
             <TD className="whitespace-nowrap text-ink-2">{l.timekeeperName ?? "—"}</TD>
-            <TD className="py-2 whitespace-pre-line">{l.description}</TD>
+            <TD className="py-2 whitespace-pre-line">
+              {l.description}
+              <Adjusted line={l} />
+            </TD>
             <TD numeric>{formatHours(billableMinutes(l.minutes ?? 0, increment))}</TD>
             <TD numeric>{formatMoney(l.rateCents)}</TD>
-            <TD numeric>{formatMoney(l.amountCents)}</TD>
+            <TD numeric>{l.noCharge ? "No charge" : formatMoney(l.amountCents)}</TD>
           </tr>
         ))}
       </TBody>
@@ -385,14 +410,127 @@ function OtherLines({ lines, label }: { lines: InvoiceLine[]; label: string }) {
       <TBody>
         {lines.map((l, i) => (
           <tr key={i}>
-            <TD className="py-2 whitespace-pre-line">{l.description}</TD>
+            <TD className="py-2 whitespace-pre-line">
+              {l.description}
+              <Adjusted line={l} />
+            </TD>
             <TD numeric>{l.quantity ?? 1}</TD>
             <TD numeric>{formatMoney(l.rateCents)}</TD>
-            <TD numeric>{formatMoney(l.amountCents)}</TD>
+            <TD numeric>{l.noCharge ? "No charge" : formatMoney(l.amountCents)}</TD>
           </tr>
         ))}
       </TBody>
     </Table>
+  );
+}
+
+/** Under an adjusted line: what the client sees, then the firm's reason, which the client does not. */
+function Adjusted({ line }: { line: InvoiceLine }) {
+  const text = adjustmentText(line, formatMoney);
+  if (!text) return null;
+  return (
+    <span className="mt-0.5 block text-xs text-muted">
+      {text}
+      {line.adjustNote ? ` · Firm note: ${line.adjustNote}` : ""}
+    </span>
+  );
+}
+
+/** Where a draft stands with its approver, and what the reader can do about it. */
+function ApprovalCallout({ invoice, note, setNote }: { invoice: InvoiceDetail; note: string; setNote: (note: string) => void }) {
+  const router = useRouter();
+  const r = invoice.review;
+  const day = (at: string | null) => (at ? ` on ${formatInstantDay(at, invoice.firm.timeZone)}` : "");
+  const approver = invoice.leadName ?? "an admin";
+  const done = (result: Done) => {
+    if (result.ok) {
+      setNote("");
+      router.refresh();
+    }
+    return result;
+  };
+  if (invoice.approval === "not_required") return null;
+  if (invoice.approval === "approved") {
+    return (
+      <Callout tone="ok" title={`Approved${r.approvedByName ? ` by ${r.approvedByName}` : ""}${day(r.approvedAt)}`}>
+        It can be finalized from the editor. Any change to the draft means it needs approval again.
+      </Callout>
+    );
+  }
+  if (r.requestedAt && invoice.canApprove) {
+    return (
+      <Callout
+        tone="info"
+        title={`${r.requestedByName ?? "A colleague"} asked for your approval${day(r.requestedAt)}`}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <ActionDialog
+              label="Send back"
+              title="Send this draft back?"
+              description="Say what to change. The person who prepared it sees your note on the draft."
+              confirm="Send back"
+              confirmVariant="primary"
+              disabled={note.trim() === ""}
+              run={async () => done(await returnInvoice(invoice.id, invoice.version, note))}
+            >
+              <Field label="What to change">
+                {({ id }) => <Textarea id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}
+              </Field>
+            </ActionDialog>
+            <ActionDialog
+              label="Approve"
+              triggerVariant="primary"
+              title="Approve this draft?"
+              description="It can then be finalized as it stands. Any change to it needs your approval again."
+              confirm="Approve"
+              confirmVariant="primary"
+              run={async () => done(await approveInvoice(invoice.id, invoice.version))}
+            />
+          </div>
+        }
+      >
+        {r.requestNote ? <span className="whitespace-pre-line">{r.requestNote}</span> : "Review the lines below, then approve it or send it back."}
+      </Callout>
+    );
+  }
+  if (r.requestedAt) {
+    return (
+      <Callout tone="info" title={`Waiting for ${approver}'s approval`}>
+        {r.requestedByName ?? "A colleague"} asked{day(r.requestedAt)}. It can be finalized once it is approved.
+      </Callout>
+    );
+  }
+  if (r.returnNote) {
+    return (
+      <Callout tone="warn" title={`${r.returnedByName ?? "The approver"} sent this draft back${day(r.returnedAt)}`}>
+        <span className="whitespace-pre-line">{r.returnNote}</span>
+      </Callout>
+    );
+  }
+  if (invoice.canApprove) return null;
+  return (
+    <Callout
+      tone="info"
+      title={`Needs ${approver}'s approval`}
+      action={
+        invoice.lines.length ? (
+          <ActionDialog
+            label="Request approval"
+            title="Request approval"
+            description={`${invoice.leadName ?? "The matter's lead attorney, an admin or the owner"} approves this invoice before it is finalized.`}
+            confirm="Request approval"
+            confirmVariant="primary"
+            run={async () => done(await requestInvoiceApproval(invoice.id, invoice.version, note))}
+          >
+            <Field label="Note to the approver" optional>
+              {({ id }) => <Textarea id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}
+            </Field>
+          </ActionDialog>
+        ) : undefined
+      }
+    >
+      The matter&apos;s lead attorney, an admin or the owner approves this invoice before it is finalized.
+    </Callout>
   );
 }
 

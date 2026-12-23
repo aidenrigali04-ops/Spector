@@ -203,3 +203,26 @@ export async function billableMattersOn(q: Queryable, firmId: string): Promise<C
     [firmId],
   );
 }
+
+/** A draft whose approval was asked of the reader: the matter's lead attorney, an admin or the owner. */
+export interface AwaitingApproval {
+  id: string;
+  label: string;
+  totalCents: number;
+  requestedByName: string | null;
+}
+
+/** The drafts waiting on the reader's approval, oldest request first (Slice 2b). */
+export async function awaitingApprovalOn(q: Queryable, firmId: string): Promise<AwaitingApproval[]> {
+  const found = await rows<AwaitingApproval>(
+    q,
+    `select i.id::text as id, c.name || ' · ' || m.name as label, i.total_cents as "totalCents",
+            (select p.display_name from public.profiles p where p.id = i.approval_requested_by) as "requestedByName"
+     from public.invoices i join public.clients c on c.id = i.client_id join public.matters m on m.id = i.matter_id
+     where i.workspace_id = $1 and i.status = 'draft' and i.approval = 'waiting' and i.approval_requested_at is not null
+       and private.can_approve(i.id)
+     order by i.approval_requested_at limit 20`,
+    [firmId],
+  );
+  return found.map((a) => ({ ...a, totalCents: Number(a.totalCents) }));
+}

@@ -21,6 +21,37 @@ export interface InvoiceLine {
   /** The time entry or expense the line bills (Slice 2a), when it came from recorded work. */
   timeEntryId?: string | null;
   expenseId?: string | null;
+  /** Pre-bill review (Slice 2b). The line's full amount when it was written down or marked no charge, else null. */
+  listCents?: number | null;
+  /** How much was taken off; 0 on a no-charge line, which bills nothing. */
+  writeDownCents?: number;
+  noCharge?: boolean;
+  /** Why, for the firm: never printed on the invoice. */
+  adjustNote?: string | null;
+}
+
+/** What a written-down or no-charge line says under its description, on the page and on the PDF. Null for a line as recorded. */
+export function adjustmentText(line: Pick<InvoiceLine, "listCents" | "writeDownCents" | "noCharge">, money: (cents: number) => string): string | null {
+  if (line.listCents === null || line.listCents === undefined) return null;
+  if (line.noCharge) return `No charge (value ${money(line.listCents)})`;
+  return `Courtesy discount of ${money(line.writeDownCents ?? 0)} from ${money(line.listCents)}`;
+}
+
+/** How much the lines' write-downs and no-charge lines took off the bill, in cents. */
+export function writtenOffCents(lines: readonly Pick<InvoiceLine, "listCents" | "amountCents">[]): number {
+  return lines.reduce((sum, l) => (l.listCents === null || l.listCents === undefined ? sum : sum + l.listCents - l.amountCents), 0);
+}
+
+/** Where a draft stands with its approver (Slice 2b). */
+export interface InvoiceReview {
+  requestedByName: string | null;
+  requestedAt: string | null;
+  requestNote: string | null;
+  returnedByName: string | null;
+  returnedAt: string | null;
+  returnNote: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
 }
 
 export interface InvoiceRecipient {
@@ -36,6 +67,12 @@ export type InvoiceEventType =
   | "voided"
   | "marked_uncollectible"
   | "pdf_stored"
+  | "approval_requested"
+  | "approved"
+  | "approval_returned"
+  | "line_moved"
+  | "line_split"
+  | "repriced"
   | "pay_link_created"
   | "viewed"
   | "payment_recorded"
@@ -89,8 +126,11 @@ export interface InvoiceDetail {
   lines: InvoiceLine[];
   recipients: InvoiceRecipient[];
   events: InvoiceEvent[];
-  /** Whether the reader may finalize it: the lead attorney, an admin or the owner, or anyone where approval is off. */
+  /** Whether the reader may finalize it: the lead attorney, an admin or the owner; anyone once it is approved, or where approval is off. */
   canFinalize: boolean;
+  /** Whether the reader is one of the people who approve it. */
+  canApprove: boolean;
+  review: InvoiceReview;
   firm: InvoiceFirm;
 }
 
@@ -196,5 +236,9 @@ export interface DraftInput {
     /** The work the line bills, if any (Slice 2a). */
     timeEntryId?: string | null;
     expenseId?: string | null;
+    /** Pre-bill review (Slice 2b): bill nothing, or take this much off, and why. */
+    noCharge?: boolean;
+    writeDownCents?: number;
+    adjustNote?: string;
   }[];
 }

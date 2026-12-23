@@ -33,6 +33,9 @@ const Line = z.object({
   rateCents: z.number().int().min(-MAX_CENTS).max(MAX_CENTS),
   timeEntryId: Id.nullable().optional(),
   expenseId: Id.nullable().optional(),
+  noCharge: z.boolean().optional(),
+  writeDownCents: z.number().int().min(0).max(MAX_CENTS).optional(),
+  adjustNote: z.string().max(500).optional(),
 });
 const Draft = z.object({
   terms: z.string().refine((t) => parseTerms(t) !== null),
@@ -52,6 +55,7 @@ function refusal(error: DbError, what: string): { ok: false; message: string; st
   const said = error.message ?? "";
   if (error.code === "23503") return { ok: false, message: GONE };
   if (error.code === "SP409") return { ok: false, message: STALE, stale: true };
+  if (error.code === "SP403") return { ok: false, message: "Only the matter's lead attorney, an admin or the owner can do that." };
   if (error.code === "SP410") return { ok: false, message: "This invoice was already finalized. Reload to see it." };
   if (error.code === "42501") return { ok: false, message: "This invoice needs the approval of the matter's lead attorney, an admin or the owner." };
   if (error.code === "23514") {
@@ -64,6 +68,13 @@ function refusal(error: DbError, what: string): { ok: false; message: string; st
     if (/still processing/.test(said)) return { ok: false, message: "A payment on this invoice is still processing, so it can't be voided now." };
     if (/only an open/.test(said)) return { ok: false, message: "This invoice's status changed. Reload to see it." };
     if (/reason/.test(said)) return { ok: false, message: "Say why, in up to 500 characters." };
+    if (/does not need approval/.test(said)) return { ok: false, message: "This draft doesn't need approval now. Reload to see it." };
+    if (/takes a note/.test(said)) return { ok: false, message: "Add a note, in up to 500 characters." };
+    if (/only recorded time or an expense/.test(said)) return { ok: false, message: "Only recorded time or an expense can move to another matter." };
+    if (/already on this matter/.test(said)) return { ok: false, message: "That work is already on this matter. Choose another." };
+    if (/no write-down splits/.test(said)) return { ok: false, message: "Take the write-down off this line before splitting it." };
+    if (/shorter than the line/.test(said)) return { ok: false, message: "The first part must be shorter than the whole line." };
+    if (/invoice_lines_adjustment/.test(said)) return { ok: false, message: "A write-down can't be more than the line's amount." };
     return { ok: false, message: "Something on this invoice isn't valid. Check the lines, the discount and the recipients." };
   }
   console.error(`[spector] Could not ${what}`, error.code, error.message);
@@ -111,6 +122,10 @@ export async function saveInvoiceDraft(
     // The work a line bills: the database checks it is this matter's, unbilled and not on another invoice.
     time_entry_id: l.kind === "time" ? (l.timeEntryId ?? null) : null,
     expense_id: l.kind === "expense" ? (l.expenseId ?? null) : null,
+    // Pre-bill review: the database keeps the full amount beside what is billed.
+    no_charge: l.kind !== "adjustment" && l.noCharge === true,
+    write_down_cents: l.kind !== "adjustment" && !l.noCharge ? (l.writeDownCents ?? 0) : 0,
+    adjust_note: l.adjustNote?.trim() || null,
   }));
   const { data, error } = await tryAsViewer(async (q) => {
     const saved = await row<{ version: number; subtotalCents: number; discountCents: number; totalCents: number }>(
@@ -186,4 +201,74 @@ export async function duplicateInvoice(id: string): Promise<Done<{ id: string }>
   if (error) return refusal(error, "duplicate an invoice");
   revalidatePath("/invoices");
   return { ok: true, id: data!.id };
+}
+
+/* Pre-bill review and approval (M5, slice 2b). Each names the draft's version, so a draft changed since is refused. */
+
+const Note = z.string().trim().max(500);
+
+/** Asks the matter's lead attorney to approve the draft, with an optional note. */
+export async function requestInvoiceApproval(id: string, version: number, note: string): Promise<Done> {
+  const said = Note.safeParse(note);
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  if (!said.success || !Number.isInteger(version)) return { ok: false, message: "Keep the note to 500 characters." };
+  const { error } = await tryAsViewer((q) => row(q, "select 1 as one from public.invoice_request_approval($1, $2, $3)", [id, version, said.data || null]));
+  if (error) return refusal(error, "ask for an invoice's approval");
+  revalidatePath("/invoices");
+  return { ok: true };
+}
+
+/** Approves the draft as it stands: billing staff can then finalize it. A later change needs approval again. */
+export async function approveInvoice(id: string, version: number): Promise<Done> {
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  if (!Number.isInteger(version)) return { ok: false, message: FAILED };
+  const { error } = await tryAsViewer((q) => row(q, "select 1 as one from public.invoice_approve($1, $2)", [id, version]));
+  if (error) return refusal(error, "approve an invoice");
+  revalidatePath("/invoices");
+  return { ok: true };
+}
+
+/** Sends the draft back to whoever prepared it, saying what to change. */
+export async function returnInvoice(id: string, version: number, note: string): Promise<Done> {
+  const said = Note.min(1).safeParse(note);
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  if (!said.success || !Number.isInteger(version)) return { ok: false, message: "Say what to change, in up to 500 characters." };
+  const { error } = await tryAsViewer((q) => row(q, "select 1 as one from public.invoice_return($1, $2, $3)", [id, version, said.data]));
+  if (error) return refusal(error, "send an invoice back");
+  revalidatePath("/invoices");
+  return { ok: true };
+}
+
+const Position = z.number().int().min(0).max(499);
+const LINE_AT = "(select l.id from public.invoice_lines l where l.invoice_id = $1 and l.position = $3)";
+
+/** Moves a line's recorded time or expense to another matter: it leaves this draft and is unbilled there. */
+export async function moveInvoiceLine(id: string, version: number, position: number, matterId: string, note: string): Promise<Done> {
+  const said = Note.min(1).safeParse(note);
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  if (!Id.safeParse(matterId).success) return { ok: false, message: "Choose a matter." };
+  if (!said.success) return { ok: false, message: "Add a note, in up to 500 characters." };
+  if (!Number.isInteger(version) || !Position.safeParse(position).success) return { ok: false, message: FAILED };
+  const { error } = await tryAsViewer((q) => row(q, `select public.invoice_line_move($1, $2, ${LINE_AT}, $4, $5) as v`, [id, version, position, matterId, said.data]));
+  if (error) return error.code === "23503" && /matter not found/.test(error.message ?? "") ? { ok: false, message: "That matter wasn't found, or you can't bill on it." } : refusal(error, "move an invoice line");
+  return { ok: true };
+}
+
+/** Splits a time line in two; the first part keeps `minutes`. */
+export async function splitInvoiceLine(id: string, version: number, position: number, minutes: number): Promise<Done> {
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  if (!Number.isInteger(version) || !Position.safeParse(position).success) return { ok: false, message: FAILED };
+  if (!Number.isInteger(minutes) || minutes < 1) return { ok: false, message: "Enter the first part's hours, like 0.5." };
+  const { error } = await tryAsViewer((q) => row(q, `select public.invoice_line_split($1, $2, ${LINE_AT}, $4) as v`, [id, version, position, minutes]));
+  if (error) return refusal(error, "split an invoice line");
+  return { ok: true };
+}
+
+/** Brings the draft's time lines to today's rates. `changed` is false when they already were. */
+export async function repriceInvoice(id: string, version: number): Promise<Done<{ changed: boolean }>> {
+  if (!Id.safeParse(id).success) return { ok: false, message: GONE };
+  if (!Number.isInteger(version)) return { ok: false, message: FAILED };
+  const { data, error } = await tryAsViewer((q) => row<{ v: number }>(q, "select public.invoice_reprice($1, $2) as v", [id, version]));
+  if (error) return refusal(error, "reprice an invoice");
+  return { ok: true, changed: Number(data!.v) !== version };
 }
