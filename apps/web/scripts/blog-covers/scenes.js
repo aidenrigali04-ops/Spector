@@ -1,5 +1,6 @@
 /* One object per article: the thing it's about, in stone, with blue on the part that matters. */
 import { THREE, blue, box, decal, drum, group, ink, mesh, page, put, roundedRect, shade, sheet, slab, stone, tick, turned } from "./kit.js";
+import { MORE } from "./more.js";
 
 const { PI, cos, sin } = Math;
 const BODY = "The parties agree as follows, and each of them intends to be bound by the terms set out below, including those in any schedule attached to it.";
@@ -215,6 +216,7 @@ function clockBill() {
 function wedge(r, from, to) { const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(cos(from) * r, sin(from) * r); s.absarc(0, 0, r, from, to, true); s.closePath(); return s; }
 
 export const SCENES = {
+  ...MORE,
   "harvey-ai-pricing": { build: priceTag, zoom: 0.98 },
   "chatgpt-for-lawyers": { build: lockedBubble, zoom: 1.12 },
   "law-practice-management-software": { build: cabinet, look: 1.85 },

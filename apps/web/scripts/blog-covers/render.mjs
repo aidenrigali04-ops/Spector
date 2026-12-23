@@ -17,7 +17,7 @@ const three = join(dirname(require.resolve("three")), "..");
 const sharp = createRequire(require.resolve("next"))("sharp");
 const args = process.argv.slice(2);
 const draft = args.includes("--draft");
-const slugs = [...readFileSync(join(here, "scenes.js"), "utf8").matchAll(/^ {2}"?([a-z0-9-]+)"?: \{ build/gm)].map((m) => m[1]);
+const slugs = ["scenes.js", "more.js"].flatMap((f) => [...readFileSync(join(here, f), "utf8").matchAll(/^ {2}"?([a-z0-9-]+)"?: \{ build/gm)].map((m) => m[1]));
 const only = args.filter((a) => !a.startsWith("--"));
 const out = draft ? join(web, ".spector-data/covers") : join(web, "public/site/blog");
 mkdirSync(out, { recursive: true });
