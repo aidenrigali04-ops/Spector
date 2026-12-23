@@ -19,6 +19,7 @@ const MAX_BODY_BYTES = 1_000;
  *   { released } for a release.
  * - 404 { error: "not_found" }: no such document for this person (missing, or behind a wall), or nobody signed in.
  * - 410 { error: "removed" }: the document is in the trash.
+ * - 403 { error: "read_only" }: shared with this person as a viewer or commenter: the lease is editors'.
  * - 400, 403 (another site), 413, 415: refused as sent. 500: failed, worth trying again.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/lock">) {
@@ -45,6 +46,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/docs/[id]/l
     if ("released" in result) return answer({ released: result.released });
     if (result.error === "missing") return answer({ error: "not_found" }, 404);
     if (result.error === "removed") return answer({ error: "removed" }, 410);
+    if (result.error === "read_only") return answer({ error: "read_only" }, 403);
     if (result.error === "invalid") return answer({ error: "bad_request" }, 400);
     return answer({ error: "unavailable" }, 500);
   } catch (err) {

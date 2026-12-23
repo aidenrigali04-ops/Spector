@@ -730,6 +730,39 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Mention notices about a document in the trash stay readable until it's deleted for good.
 - Only someone who can open the document can be assigned it ("can't open this document" beside the box). Covers count, as they do for reading; a walled matter's never do.
 
+### From Docs, the phone layout (M4 Slice 4d, 2026-12-22)
+
+- The phone layout is the narrow window's, not the device's: a narrow desktop window gets it too, and a tablet held wide gets the full editor.
+- A phone has no formatting: no toolbar, menus, styles or lists. Google Docs' app has a format sheet; text formatting from a phone's keyboard shortcuts (a Bluetooth keyboard's ⌘B) still works.
+- The More menu has no Share, Download or Version history yet; those come with their slices, and Download (Slice 7) and Version history (Slice 5) should join it when they land.
+- The round Add comment button can cover the last line's end until the text is scrolled; it has no room of its own at the foot of the text.
+- Tested at 390×844 with touch in Chromium only; Safari on iOS (its selection handles and keyboard resizing the window) isn't tested.
+- The text-only paste goes around ProseMirror's own paste handler, which leaves a paste during input-method composition to the browser (but on Android). On iOS mid-composition (Japanese, Chinese) the paste goes in anyway; untested.
+- A footnote's or header's own editor keeps a paste's formatting on a phone: only the body's paste is text only.
+- The menus' keys (Ctrl+⌥+F on a Mac, Alt+F elsewhere) still open a menu below 640px, where the menu bar is hidden, so it opens at the top left. Only a hardware keyboard reaches it.
+### From Docs version history (M4 Slice 5a, 2026-12-22)
+
+- Show changes compares plain text, so a formatting change (bold, a style, a heading) isn't a change there and the comparison reads without the document's formatting. Google Docs tints the changes on the formatted page.
+- A version on its sheet is pageless: no pages, headers, footers or footnote text (a footnote shows as its number). Show changes does include the notes' text.
+- A restored version isn't labelled "Restored from <date>" in the list, as Google Docs labels it, and a version can't be copied to a new document ("Make a copy").
+- Versions are listed up to the newest 500, with no paging past them.
+- Restoring isn't offered in Suggesting or Viewing. Google Docs restores in any mode the person can edit in.
+- Each version is one person's: two people editing in turns make a version each time the editing lease changes hands. Google Docs groups everyone's edits in a session into one version with all their names.
+- Any editor can still seal the newest version without holding the lease, which splits the lease holder's next saves into a new version. Sharing (5b) made sealing and naming an editor's, so a viewer or commenter can't. Only a restore seals, from the editor holding the lease; requiring a live lease, as `document_save` does, would close it.
+- Show changes on a long document: past 2000 changed lines on each side the comparison falls back to "all removed, all added" (`MAX_CELLS` in `packages/core/src/docs/diff.ts`), and it compares `bodyText`, which stops at 200,000 characters, so a change past that point doesn't show.
+- With "Only show named versions" on and an unnamed version selected, no row is highlighted and no row takes Tab. Comparing with a named version and then selecting that version leaves the Show changes select blank.
+
+### From Docs sharing (M4 Slice 5b, 2026-12-22)
+
+- Commenters can't suggest. Google Docs lets them: the save would have to take a change made only of suggestion marks from someone who isn't an editor.
+- Nobody is told when a document is shared with them (Google Docs sends a notification and an email, with a message), and a viewer has no Request edit access.
+- Sharing changes aren't in the audit log, and a document's owner can't be changed.
+- Share is only the title bar's button: File > Share and a shortcut aren't there yet.
+- Someone made a viewer while their editor is open finds out at their next save, not at once: the lease hook takes the lease route's 403 `read_only` as no answer (`use-doc-lock.ts`), so their editor looks editable until a save is refused, and what they typed in between isn't saved. It should hand `read_only` up to the editor's role.
+- File > Rename, Move, Move to trash and Page setup, and the Docs home's row actions, are still offered to viewers and commenters. The database refuses them, and the server actions report it as "failed" (`app/(paper)/(app)/docs/actions.ts`), so the person sees "Couldn't…".
+- A request to edit made at the moment its asker is made a viewer can outlive `document_drop_non_editors`; Hand over then fails with `read_only` instead of closing it. An editor who sets `general_role` straight through the API skips `document_drop_non_editors`, so a demoted holder's lease lingers until it lapses (60 seconds).
+- Shares of people who later lose access to the matter stay listed with their role.
+
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 
 - The register's forms spread `Field`'s `ids` onto inputs (`{...ids}` in `components/discovery/matter-discovery.tsx`), so `describedBy` reaches the DOM as an unknown prop (a React warning in the console) and a field's hint, such as "Version 1 stays on the record.", isn't linked by `aria-describedby`. Pass `id`, `aria-describedby={ids.describedBy}` and `invalid` instead. `crm/bulk-bar.tsx` and `crm/segments.tsx` on main do the same.
@@ -831,6 +864,42 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The browser walks run on a developer's computer in local mode, not in CI (as for D8).
 - Review tables are not in search yet. When they are, add the wall check for Priya to the walk.
 
+### From F, Slice 2 (review once, commit once; 2026-12-22)
+
+- The review panel is reachable only at `/workflows/runs/:id`. Putting it in Chat and on the matter page needs an issue to those owners first.
+- The task and note forms (M1) and the commit write the same tables by separate code. A proposed task carries a reminder only if whoever proposed it gave one; a proposed note's @mentions are whatever the proposal listed. Sharing one handler needs an `[M0 → M1]` issue.
+- Only two kinds exist, and both add. A kind that changes an existing record needs the panel's "Now" line to show the record's current value.
+- An edit keeps the sources of the revision before it. A person cannot add or drop a source in the panel.
+- The due time is edited on the browser's clock, not the firm's.
+- Nobody lists runs: a run is found by its address. A list belongs with the first workflow that makes runs.
+- `SPECTOR_WORKFLOW_REVIEW` is unset in production, so the routes and page are 404 there. The three database functions exist all the same; they let a member do only what the member could already do by hand.
+
+### From F, Slice 3 (durable events and resume; 2026-12-22)
+
+- No product writes events yet except the review panel's commit. Each product adds its trigger (for example agreements' status change) with its first consumer; that needs an issue to the module's owner.
+- Nothing runs the runner in production: there is no schedule and no consumer. The first consumer brings a schedule (a private function on a cron) and decides its lease and batch size.
+- The superseded check reads a record's state for agreements, tasks and notes only. Every other kind falls back to "the newest event wins", which is wrong for an event that arrives late. A product adds its kind to `private.workflow_subject_state` in a new migration when it adds its trigger.
+- Access is checked when a job is claimed and when it asks, not while a handler runs. A handler must read through the scoped readers as the job's actor, so a revocation mid-run still stops the read.
+- A waiting job is cancelled at the next claim for its consumer, not at the moment access is revoked. With no worker running it stays `waiting` until one does.
+- A switched-off consumer, or an old version once a new one ships, keeps its queued and waiting jobs as they are: nothing claims, exhausts or lists them. Retiring a version needs a step that ends its jobs.
+- Two reports of the same topic, record, revision and state are one event. A source whose state can recur must send a revision that moves each time, or its second report is dropped.
+- A job back from a person's decision is not checked against the record again; its handler must re-read before it acts.
+- The cost limit counts what the handler reports. Nothing meters a model call for it yet.
+- The recovery list has no link in the navigation and shows at most 200 jobs. It is reached at `/workflows/recovery`.
+- `SPECTOR_WORKFLOW_EVENTS` is unset in production, so the page and routes are 404 there. The tables, triggers and functions exist all the same; with no consumer registered an event makes no job.
+- The outbox has no reader until Slice 3.
+- "Two tabs at once" is tested on one database connection (the test database has only one), so the proposal's row lock is never truly contended in a test. The unique keys on decisions and receipts hold either way; a two-connection test on a real Postgres would prove the lock.
+
+### From F, Slice 1 (scoped readers; 2026-12-22)
+
+- A repeating event or busy block is given once, with its first times, its rule, the day it stops and the occurrences cancelled or moved. Its occurrences in the window are not worked out: the caller works them out, and must not take the first times as the next ones. A guest's answer to a single occurrence is not counted in busy time taken from readable events.
+- No test covers a failing busy query, an all-day event at the window's edge, or a pinned note whose client was changed after pinning (the check is in the query).
+- The client reader gives name, kind, status and practice area: no email or phone. A workflow that writes to the client needs a contact reader, with its own rule on who may see what.
+- A client read has no busy blocks: a client has no team to ask about.
+- Tasks have no screen of their own per task, so a task's source opens the task list.
+- The readers are not wired to anything yet. Slice 2 is their first caller. Until then they are only reachable with `SPECTOR_WORKFLOW_READERS=true`, which is unset in production.
+- Never read against the hosted database: only local and test runs.
+
 ### From M5, Slice 1 (invoicing: list, editor, invoice page; 2026-12-22)
 
 - The firm's address, phone and logo are not on the invoice: the firm has no such settings yet. The PDF shows the firm's name only.
@@ -838,9 +907,58 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The PDF uses the built-in Helvetica, so a name in a script outside Western European letters won't draw. A bundled font fixes it.
 - A void invoice's stored PDF doesn't say VOID.
 - The editor's preview can't be seen in the headless browser tests: they check the frame is there, and the stored PDF's bytes.
-- The matter record has no Create invoice button (M1's file). Open an issue `[M5 → M1]` before adding it.
+- ~~The matter record has no Create invoice button.~~ Added in Slice 2a (owner and billing roles, and attorneys).
 - The list has no column chooser and no export (Slice 5).
 - A matter with no lead attorney can be finalized only by an admin or the owner.
 - Paid invoices in the seed have no payment rows (Slice 3), and the seeded firm's matter contacts aren't billing contacts, so new drafts start with nobody under Bill to.
 - Ten drafts finalized at the same moment are not tested in the browser: the local database has one connection. The counter's row lock is what orders them on hosted Postgres.
 - The browser walk runs on a developer's computer in local mode, not in CI.
+
+### From M5, Slice 2a (time, expenses and rates; 2026-12-22)
+
+- UTBMS task and activity codes have columns on `time_entries` and `invoice_lines` but no picker yet. Slice 2b did not add one.
+- The seeded invoices' time lines aren't linked to entries: only unbilled work is seeded.
+- Time that was on an invoice since voided can't be deleted: it stays on the record. Mark it non-billable instead. The message says so.
+- The timer isn't shown in the tab title, and there's no reminder for a timer left running overnight.
+- Expenses list the last year only, with no paging or filters; Time has no list beyond a week.
+- Rates are set per timekeeper; there are no firm-wide rate tables or rate by role.
+- A paralegal opens Rates by its address and sees only their own rate; the tab is hidden from them.
+- Receipts are stored but not attached to the invoice PDF (Slice 3 may send them with the invoice).
+- A timer left running on a matter its owner can no longer open (taken off the team, or the matter walled) can't be stopped into an entry, and starting another fails the same way: only Discard works. Refusing time on a matter they can't see is right, but the timer should say why and offer to keep the minutes as a note.
+
+### From M5, Slice 2b (pre-bill review and approval; 2026-12-23)
+
+- Write-downs and no charge are set one line at a time. There is no bulk action across lines, and no percentage write-down.
+- The approver learns of a request from the invoices list ("waiting for your approval"), not from a notification or an email. Wire it to notifications when Slice 3b adds invoice email.
+- A split, a move or a reprice saves the draft and reloads the editor, so the scroll position is lost.
+- Repricing changes the lines, not the time entries behind them: an entry taken back off the draft keeps the rate it was recorded at.
+- A draft started while the firm did not require approval reads "not required". If the firm then turns approval on, billing staff can neither ask for approval on that draft nor finalize it: an approver finalizes it, or it is duplicated.
+- Finalizing adds the lines up at the firm's time increment that day. If the increment changed after a draft was approved, the total finalized can differ from the total approved, with no new approval asked.
+- A split is refused off the billing increment (the two parts would round up to more than the line) and when the line's hours were edited away from the recorded time. The editor says so after the attempt, not before.
+- Moving work needs the mover to be able to bill on the other matter. Someone outside that matter's team has to ask a person on it.
+- If the firm's time increment changes while a draft holds a write-down larger than the line's new amount, finalizing is refused until the write-down is lowered.
+
+### From M5, Slice 3b (send by email, reminders, receipts; 2026-12-23)
+
+- **For the owner:** email is off in production until a mail provider is chosen and `SPECTOR_SMTP_URL`, `SPECTOR_EMAIL_FROM` (and `SPECTOR_SITE_URL`) are set in Vercel. Until then Send invoice says email isn't set up, and nothing is queued. The from-address's domain needs SPF and DKIM records at the provider, or clients' mail servers will mark invoices as spam.
+- Nothing calls `/api/cron/billing` on a schedule yet (the plan leaves the schedule to go-live). Until it runs, reminders are not queued, a failed send is not retried, and a bank transfer's receipt is not sent. A card payment's receipt and Send invoice go at once and don't need it.
+- With a real processor, a payment confirmed by webhook queues its receipt, and the schedule sends it. Send from the events route too once Stripe's keys arrive.
+- The editor's Email and Payment-page preview tabs from the blueprint were not built: the email is previewed in the Send dialog.
+- Changes to the firm's reminder schedule are not in the audit log. Pausing one invoice's reminders is.
+- "Pause reminders" shows only to people who can read the firm's billing settings. A lead attorney who can't sees the paused notice but no button to pause.
+- Email wording is fixed: a firm can add a note to an invoice email, not change the template, and reminders carry no note.
+- A reminder goes to the invoice's recipients as they were when it was finalized. An address that bounces is not detected: failed means the mail server refused it.
+- Delivery sends up to twenty emails a run, one at a time. A firm turning reminders on with hundreds of open invoices drains over several runs.
+
+### From M5, Slice 3a (getting paid; 2026-12-23)
+
+- The payment processor is simulated, shaped like Stripe's PaymentIntents. Stripe Elements takes the card form, and Stripe signs the events, once test keys arrive. Until then the pay page says "Test mode" and takes only the three test cards.
+- A bank transfer's settlement day skips weekends, not holidays.
+- A pay link is derived from the invoice and can't be reissued or revoked on its own. Voiding the invoice closes it.
+- The pay page's limits (20 attempts an hour per address, 10 per link) are counted in the sign-in attempts table, which now also takes a `link` bucket.
+- On the hosted site the pay page takes no card or bank payment (`SPECTOR_BILLING_TEST_PAYMENTS` is unset): it shows the invoice, its PDF and the firm's payment instructions. Turning the flag on for a real firm would let a test card mark an invoice paid.
+- Rotating the server's secret changes every pay link, but an old link's hash stays in `invoice_pay_links` until that invoice's link is copied again, so a leaked old link keeps working. A per-link version and a Revoke action fix both.
+- A card payment left unfinished is ended in Spector when the next one starts. With a real processor the intent must also be cancelled there.
+- The Payments tab sums its month figures from the newest 500 payments. Past that the figures are short; sum them in SQL.
+- **For the owner:** an attorney who can read a matter can record a payment on its invoices, into trust included. Say if that should be owners, admins and billing staff only.
+- Refunds and chargebacks are not modelled. A wrong payment is corrected by the firm outside Spector for now.

@@ -1,12 +1,17 @@
 "use client";
 
-import { billableMinutes, formatHours, formatMoney, parseTerms, termsLabel, type LineKind } from "@spector/core";
+import { billableMinutes, formatHours, formatMoney, parseTerms, PAYMENT_METHODS, paymentMethodLabel, termsLabel, type LineKind, type PaymentMethod } from "@spector/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
-import { formatDay, formatInstant, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
+import { approveInvoice, deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, pauseInvoiceReminders, requestInvoiceApproval, returnInvoice, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
+import { adjustmentText, writtenOffCents, formatDay, formatInstant, formatInstantDay, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
+import { reminderStepText } from "@/lib/billing-email";
+import type { InvoicePayment } from "@/lib/billing-pay";
+import { PageBody } from "../shell/page-body";
 import { Button, Callout, Dialog, Field, FOCUS_RING, Table, TBody, TD, TH, THead, Textarea, type ButtonVariant } from "../ui";
+import { InvoicePayments } from "./invoice-payments";
+import { SendInvoice } from "./send-invoice";
 import { InvoiceStatusBadge } from "./invoices-index";
 
 const LINK = `rounded-sm hover:underline ${FOCUS_RING}`;
@@ -18,15 +23,53 @@ const SECTIONS: { kind: LineKind; title: string }[] = [
   { kind: "adjustment", title: "Adjustments" },
 ];
 
-/** One invoice: its amount and status, what can be done to it, who it bills, its lines and what has happened to it. */
-export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
+/**
+ * One invoice: its amount and status, what can be done to it, who it bills, its lines, its payments and what has
+ * happened to it.
+ */
+export function InvoicePage({
+  invoice,
+  payments = [],
+  today,
+  payPath,
+  emailOn = false,
+  emailWaiting = false,
+  sendNow = false,
+  remindersOn = false,
+}: {
+  invoice: InvoiceDetail;
+  payments?: InvoicePayment[];
+  today: string;
+  payPath: string | null;
+  /** Whether Spector can send email here. */
+  emailOn?: boolean;
+  /** Whether an email about this invoice is queued and not yet sent. */
+  emailWaiting?: boolean;
+  /** Open the send dialog on arrival, after "Finalize and send". */
+  sendNow?: boolean;
+  /** Whether the firm's payment reminders are on, as far as this person can see. */
+  remindersOn?: boolean;
+}) {
   const router = useRouter();
   const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const draft = invoice.status === "draft";
   const terms = parseTerms(invoice.terms);
   const termsText = terms ? termsLabel(terms) : "—";
+  const writtenOff = writtenOffCents(invoice.lines);
+
+  // Held back for this invoice: the later of "paused" and "resumed" on its timeline.
+  const remindersPaused = invoice.events.filter((e) => e.type === "reminders_paused" || e.type === "reminders_resumed").at(-1)?.type === "reminders_paused";
+  const setPaused = (paused: boolean) => {
+    setError(null);
+    start(async () => {
+      const r = await pauseInvoiceReminders(invoice.id, paused);
+      if (!r.ok) return setError(r.message);
+      router.refresh();
+    });
+  };
 
   const duplicate = () => {
     setError(null);
@@ -59,7 +102,7 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-6 px-4 py-6 md:px-6">
+    <PageBody>
       <div className="flex flex-col gap-3">
         <Link href="/invoices" className={`self-start text-sm text-ink-2 ${LINK}`}>
           ← Invoices
@@ -105,7 +148,7 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
               </>
             ) : (
               <>
-                {invoice.status === "open" || invoice.status === "uncollectible" ? voidDialog : null}
+                {(invoice.status === "open" || invoice.status === "uncollectible") && invoice.amountPaidCents === 0 ? voidDialog : null}
                 {invoice.status === "open" ? (
                   <ActionDialog
                     label="Mark uncollectible"
@@ -123,6 +166,14 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
                 <Button onClick={duplicate} disabled={pending}>
                   Duplicate
                 </Button>
+                {invoice.status === "open" && remindersOn && !remindersPaused ? (
+                  <Button onClick={() => setPaused(true)} disabled={pending}>
+                    Pause reminders
+                  </Button>
+                ) : null}
+                {invoice.status === "open" ? (
+                  <SendInvoice invoice={invoice} emailOn={emailOn} payPath={payPath} openAtStart={sendNow} sentBefore={invoice.events.some((e) => e.type === "sent")} />
+                ) : null}
                 <Button asChild>
                   <a href={`/invoices/${invoice.id}/pdf`} target="_blank" rel="noopener">
                     View PDF
@@ -136,12 +187,25 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
           </div>
         </div>
         {error ? <Callout tone="danger">{error}</Callout> : null}
-        {draft && !invoice.canFinalize ? (
-          <Callout tone="info" title={invoice.leadName ? `Needs ${invoice.leadName}'s approval` : "Needs an admin's approval"}>
-            The matter&apos;s lead attorney, an admin or the owner finalizes this invoice.
+        {draft ? <ApprovalCallout invoice={invoice} note={note} setNote={setNote} /> : null}
+        {invoice.status === "void" ? <Callout title="Voided">{invoice.voidReason}</Callout> : null}
+        {invoice.status === "open" && remindersPaused ? (
+          <Callout
+            title="Reminders are paused for this invoice"
+            action={
+              <Button size="sm" onClick={() => setPaused(false)} disabled={pending}>
+                Resume reminders
+              </Button>
+            }
+          >
+            No payment reminder goes to the client until they are resumed. Sending the invoice yourself still works.
           </Callout>
         ) : null}
-        {invoice.status === "void" ? <Callout title="Voided">{invoice.voidReason}</Callout> : null}
+        {emailWaiting ? (
+          <Callout tone="warn" title="An email about this invoice hasn't gone out yet">
+            The mail server didn&apos;t take it. Spector tries three times in all, and the history below says how it went.
+          </Callout>
+        ) : null}
       </div>
 
       <section aria-labelledby="invoice-summary" className="flex flex-col gap-3">
@@ -191,6 +255,12 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
           );
         })}
         <dl className="ml-auto flex w-full max-w-xs flex-col gap-1.5 text-sm">
+          {writtenOff > 0 ? (
+            <>
+              <Total label="Before courtesy discounts" cents={invoice.subtotalCents + writtenOff} />
+              <Total label="Courtesy discounts and no charge" cents={-writtenOff} />
+            </>
+          ) : null}
           <Total label="Subtotal" cents={invoice.subtotalCents} />
           {invoice.discountCents > 0 ? (
             <Total
@@ -209,6 +279,8 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
         </dl>
       </section>
 
+      {draft || !payPath ? null : <InvoicePayments invoice={invoice} payments={payments} today={today} payPath={payPath} />}
+
       <section aria-labelledby="invoice-timeline" className="flex flex-col gap-3">
         <h2 id="invoice-timeline" className="text-base font-semibold text-ink">
           Timeline
@@ -226,7 +298,7 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
             ))}
         </ol>
       </section>
-    </div>
+    </PageBody>
   );
 }
 
@@ -253,7 +325,75 @@ function eventText(event: InvoiceEvent): string {
       return `${who} marked it uncollectible`;
     case "pdf_stored":
       return "The PDF was stored";
+    case "sent":
+      return `${event.actorName ?? "Spector"} sent it by email${toText(event)}`;
+    case "reminder_sent": {
+      const offset = typeof event.details.offset === "number" ? event.details.offset : null;
+      return `A reminder was sent${offset === null ? "" : ` (${reminderStepText(offset)})`}${toText(event)}`;
+    }
+    case "receipt_sent":
+      return `A receipt for ${money(event)} was sent${toText(event)}`;
+    case "email_failed":
+      return `${event.details.kind === "reminder" ? "A reminder" : event.details.kind === "receipt" ? "A receipt" : "The invoice"} could not be emailed${toText(event)}, after three tries`;
+    case "reminders_paused":
+      return `${event.actorName ?? "Someone"} paused reminders for this invoice`;
+    case "reminders_resumed":
+      return `${event.actorName ?? "Someone"} resumed reminders for this invoice`;
+    case "approval_requested":
+      return `${who} asked for approval`;
+    case "approved":
+      return `${who} approved the draft`;
+    case "approval_returned": {
+      const note = detail("note");
+      return note ? `${who} sent the draft back: ${note}` : `${who} sent the draft back`;
+    }
+    case "line_moved": {
+      const note = detail("note");
+      return `${who} moved ${event.details.kind === "expense" ? "an expense" : "time"} of ${money(event)} to another matter${note ? `: ${note}` : ""}`;
+    }
+    case "line_split":
+      return `${who} split a time line in two`;
+    case "repriced": {
+      const n = typeof event.details.lines === "number" ? event.details.lines : 0;
+      return `${who} updated ${n === 1 ? "1 time line" : `${n} time lines`} to the day's rates`;
+    }
+    case "pay_link_created":
+      return `${who} made the payment link`;
+    case "viewed":
+      return "The client opened the payment page";
+    case "payment_recorded":
+      return `${who} recorded ${paymentText(event)}`;
+    case "payment_processing":
+      return `A bank transfer of ${money(event)} started`;
+    case "payment_succeeded":
+      return `Received ${paymentText(event)}`;
+    case "payment_failed": {
+      const message = detail("message");
+      return `A payment of ${money(event)} failed${message ? `: ${message}` : ""}`;
+    }
   }
+}
+
+/** " to a@example.com and b@example.com", from an email event's recipients. */
+function toText(event: InvoiceEvent): string {
+  const to = Array.isArray(event.details.to) ? event.details.to.filter((t): t is string => typeof t === "string") : [];
+  if (to.length === 0) return "";
+  return ` to ${to.length === 1 ? to[0] : `${to.slice(0, -1).join(", ")} and ${to.at(-1)}`}`;
+}
+
+function money(event: InvoiceEvent): string {
+  const cents = event.details.amount_cents;
+  return typeof cents === "number" ? formatMoney(cents) : "a payment";
+}
+
+/** "$1,200.00 by check (Check 4418) into trust". */
+function paymentText(event: InvoiceEvent): string {
+  const method = typeof event.details.method === "string" && (PAYMENT_METHODS as readonly string[]).includes(event.details.method) ? (event.details.method as PaymentMethod) : null;
+  const last4 = typeof event.details.card_last4 === "string" ? event.details.card_last4 : null;
+  const reference = typeof event.details.reference === "string" ? event.details.reference : null;
+  const how = method === "card" ? (last4 ? ` by card •••• ${last4}` : " by card") : method ? ` by ${paymentMethodLabel(method).toLowerCase()}` : "";
+  const trust = event.details.destination === "trust" ? " into trust" : "";
+  return `${money(event)}${how}${reference ? ` (${reference})` : ""}${trust}`;
 }
 
 /** The number, which a press copies. */
@@ -323,10 +463,13 @@ function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: numb
           <tr key={i}>
             <TD className="whitespace-nowrap text-ink-2">{l.entryDate ? formatDay(l.entryDate) : "—"}</TD>
             <TD className="whitespace-nowrap text-ink-2">{l.timekeeperName ?? "—"}</TD>
-            <TD className="py-2 whitespace-pre-line">{l.description}</TD>
+            <TD className="py-2 whitespace-pre-line">
+              {l.description}
+              <Adjusted line={l} />
+            </TD>
             <TD numeric>{formatHours(billableMinutes(l.minutes ?? 0, increment))}</TD>
             <TD numeric>{formatMoney(l.rateCents)}</TD>
-            <TD numeric>{formatMoney(l.amountCents)}</TD>
+            <TD numeric>{l.noCharge ? "No charge" : formatMoney(l.amountCents)}</TD>
           </tr>
         ))}
       </TBody>
@@ -348,14 +491,127 @@ function OtherLines({ lines, label }: { lines: InvoiceLine[]; label: string }) {
       <TBody>
         {lines.map((l, i) => (
           <tr key={i}>
-            <TD className="py-2 whitespace-pre-line">{l.description}</TD>
+            <TD className="py-2 whitespace-pre-line">
+              {l.description}
+              <Adjusted line={l} />
+            </TD>
             <TD numeric>{l.quantity ?? 1}</TD>
             <TD numeric>{formatMoney(l.rateCents)}</TD>
-            <TD numeric>{formatMoney(l.amountCents)}</TD>
+            <TD numeric>{l.noCharge ? "No charge" : formatMoney(l.amountCents)}</TD>
           </tr>
         ))}
       </TBody>
     </Table>
+  );
+}
+
+/** Under an adjusted line: what the client sees, then the firm's reason, which the client does not. */
+function Adjusted({ line }: { line: InvoiceLine }) {
+  const text = adjustmentText(line, formatMoney);
+  if (!text) return null;
+  return (
+    <span className="mt-0.5 block text-xs text-muted">
+      {text}
+      {line.adjustNote ? ` · Firm note: ${line.adjustNote}` : ""}
+    </span>
+  );
+}
+
+/** Where a draft stands with its approver, and what the reader can do about it. */
+function ApprovalCallout({ invoice, note, setNote }: { invoice: InvoiceDetail; note: string; setNote: (note: string) => void }) {
+  const router = useRouter();
+  const r = invoice.review;
+  const day = (at: string | null) => (at ? ` on ${formatInstantDay(at, invoice.firm.timeZone)}` : "");
+  const approver = invoice.leadName ?? "an admin";
+  const done = (result: Done) => {
+    if (result.ok) {
+      setNote("");
+      router.refresh();
+    }
+    return result;
+  };
+  if (invoice.approval === "not_required") return null;
+  if (invoice.approval === "approved") {
+    return (
+      <Callout tone="ok" title={`Approved${r.approvedByName ? ` by ${r.approvedByName}` : ""}${day(r.approvedAt)}`}>
+        It can be finalized from the editor. Any change to the draft means it needs approval again.
+      </Callout>
+    );
+  }
+  if (r.requestedAt && invoice.canApprove) {
+    return (
+      <Callout
+        tone="info"
+        title={`${r.requestedByName ?? "A colleague"} asked for your approval${day(r.requestedAt)}`}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <ActionDialog
+              label="Send back"
+              title="Send this draft back?"
+              description="Say what to change. The person who prepared it sees your note on the draft."
+              confirm="Send back"
+              confirmVariant="primary"
+              disabled={note.trim() === ""}
+              run={async () => done(await returnInvoice(invoice.id, invoice.version, note))}
+            >
+              <Field label="What to change">
+                {({ id }) => <Textarea id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}
+              </Field>
+            </ActionDialog>
+            <ActionDialog
+              label="Approve"
+              triggerVariant="primary"
+              title="Approve this draft?"
+              description="It can then be finalized as it stands. Any change to it needs your approval again."
+              confirm="Approve"
+              confirmVariant="primary"
+              run={async () => done(await approveInvoice(invoice.id, invoice.version))}
+            />
+          </div>
+        }
+      >
+        {r.requestNote ? <span className="whitespace-pre-line">{r.requestNote}</span> : "Review the lines below, then approve it or send it back."}
+      </Callout>
+    );
+  }
+  if (r.requestedAt) {
+    return (
+      <Callout tone="info" title={`Waiting for ${approver}'s approval`}>
+        {r.requestedByName ?? "A colleague"} asked{day(r.requestedAt)}. It can be finalized once it is approved.
+      </Callout>
+    );
+  }
+  if (r.returnNote) {
+    return (
+      <Callout tone="warn" title={`${r.returnedByName ?? "The approver"} sent this draft back${day(r.returnedAt)}`}>
+        <span className="whitespace-pre-line">{r.returnNote}</span>
+      </Callout>
+    );
+  }
+  if (invoice.canApprove) return null;
+  return (
+    <Callout
+      tone="info"
+      title={`Needs ${approver}'s approval`}
+      action={
+        invoice.lines.length ? (
+          <ActionDialog
+            label="Request approval"
+            title="Request approval"
+            description={`${invoice.leadName ?? "The matter's lead attorney, an admin or the owner"} approves this invoice before it is finalized.`}
+            confirm="Request approval"
+            confirmVariant="primary"
+            run={async () => done(await requestInvoiceApproval(invoice.id, invoice.version, note))}
+          >
+            <Field label="Note to the approver" optional>
+              {({ id }) => <Textarea id={id} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />}
+            </Field>
+          </ActionDialog>
+        ) : undefined
+      }
+    >
+      The matter&apos;s lead attorney, an admin or the owner approves this invoice before it is finalized.
+    </Callout>
   );
 }
 

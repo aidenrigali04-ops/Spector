@@ -1,0 +1,307 @@
+"use client";
+
+import { DESTINATION_LABELS, formatMoney, parseMoney, paymentMethodLabel, PAYMENT_STATUS_LABELS, type PaymentStatus } from "@spector/core";
+import { ExternalLink, Link2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { advanceBillingClock, invoicePayLink, recordPayment, type RecordPaymentInput } from "@/app/(paper)/(app)/invoices/payments/actions";
+import { useShell } from "@/components/shell/shell-context";
+import { formatDay, type InvoiceDetail } from "@/lib/billing";
+import { paymentLabel, type InvoicePayment } from "@/lib/billing-pay";
+import { Badge, Button, Callout, FOCUS_RING, Field, Input, Segmented, Sheet, Table, TBody, TD, TH, THead, type BadgeTone } from "../ui";
+
+/*
+ * An invoice's payments (M5, slice 3a): every payment and attempt, Record payment for money received outside
+ * Spector (QuickBooks' Receive payment), and the payment link the client pays from. Lawyers' rules on the form:
+ * money for an advance can go into trust; a transfer from trust pays an earned invoice into operating.
+ */
+
+const STATUS_TONE: Record<PaymentStatus, BadgeTone> = {
+  requires_payment_method: "neutral",
+  requires_action: "neutral",
+  processing: "warn",
+  succeeded: "ok",
+  failed: "danger",
+};
+
+export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
+  return <Badge tone={STATUS_TONE[status]}>{PAYMENT_STATUS_LABELS[status]}</Badge>;
+}
+
+export function InvoicePayments({ invoice, payments, today, payPath }: { invoice: InvoiceDetail; payments: InvoicePayment[]; today: string; payPath: string }) {
+  const payable = invoice.status === "open" || invoice.status === "uncollectible";
+  const shown = payments.filter((p) => p.status !== "requires_payment_method");
+  return (
+    <section aria-labelledby="invoice-payments" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id="invoice-payments" className="mr-auto text-base font-semibold text-ink">
+          Payments
+        </h2>
+        {payable ? <PayLinkButtons invoiceId={invoice.id} path={payPath} /> : null}
+        {payable && invoice.amountDueCents > 0 ? <RecordPayment invoice={invoice} today={today} /> : null}
+      </div>
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted">No payments yet.</p>
+      ) : (
+        <Table label="Payments">
+          <THead>
+            <tr>
+              <TH>Date</TH>
+              <TH>Method</TH>
+              <TH>Account</TH>
+              <TH>Status</TH>
+              <TH align="right">Amount</TH>
+            </tr>
+          </THead>
+          <TBody>
+            {shown.map((p) => (
+              <tr key={p.id}>
+                <TD className="whitespace-nowrap text-ink-2">{formatDay(p.receivedOn)}</TD>
+                <TD className="py-2">
+                  <p className="text-ink">{paymentLabel(p, paymentMethodLabel)}</p>
+                  {p.feeCents > 0 ? <p className="text-xs text-muted">Card fee {formatMoney(p.feeCents)}, from operating</p> : null}
+                  {p.status === "failed" && p.failureMessage ? <p className="text-xs text-danger">{p.failureMessage}</p> : null}
+                  {p.status === "processing" && p.settlesOn ? <p className="text-xs text-muted">Arrives by {formatDay(p.settlesOn)}</p> : null}
+                </TD>
+                <TD className="whitespace-nowrap text-ink-2">{p.destination === "trust" ? <Badge tone="blue">Trust</Badge> : "Operating"}</TD>
+                <TD>
+                  <PaymentStatusBadge status={p.status} />
+                </TD>
+                <TD numeric>{formatMoney(p.amountCents)}</TD>
+              </tr>
+            ))}
+          </TBody>
+        </Table>
+      )}
+      <Link href="/invoices/payments" className={`self-start rounded-sm text-sm text-ink-2 hover:underline ${FOCUS_RING}`}>
+        All payments
+      </Link>
+    </section>
+  );
+}
+
+/** Copy the link, or open the page as the client sees it. Each registers the link (and stores the PDF) first. */
+function PayLinkButtons({ invoiceId, path }: { invoiceId: string; path: string }) {
+  const { notify } = useShell();
+  const [pending, start] = useTransition();
+  const fail = (message: string) => notify(`Couldn't make the payment link. ${message}`, { tone: "danger" });
+
+  const copy = () => {
+    // Written now, inside the press, so the browser allows it; the link works once it is registered just after.
+    void navigator.clipboard?.writeText(`${window.location.origin}${path}`).then(
+      () => undefined,
+      () => undefined,
+    );
+    start(async () => {
+      const r = await invoicePayLink(invoiceId);
+      if (!r.ok) return fail(r.message);
+      notify("Payment link copied");
+    });
+  };
+
+  const open = () => {
+    // Opened inside the press (a popup opened after waiting is blocked), pointed at the page once it is registered.
+    const tab = window.open("about:blank", "_blank");
+    start(async () => {
+      const r = await invoicePayLink(invoiceId);
+      if (!r.ok) {
+        tab?.close();
+        return fail(r.message);
+      }
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = `${window.location.origin}${r.path}`;
+      } else window.location.href = r.path;
+    });
+  };
+
+  return (
+    <>
+      <Button size="sm" onClick={copy} disabled={pending}>
+        <Link2 aria-hidden className="size-4" />
+        Copy payment link
+      </Button>
+      <Button size="sm" onClick={open} disabled={pending}>
+        <ExternalLink aria-hidden className="size-4" />
+        Open payment page
+      </Button>
+    </>
+  );
+}
+
+type Method = RecordPaymentInput["method"];
+const METHODS: { value: Method; label: string }[] = [
+  { value: "check", label: "Check" },
+  { value: "wire", label: "Wire" },
+  { value: "cash", label: "Cash" },
+  { value: "trust_transfer", label: "From trust" },
+];
+const REFERENCE_LABEL: Record<Method, string> = {
+  check: "Check number",
+  wire: "Wire reference",
+  cash: "Reference",
+  trust_transfer: "Reference",
+};
+
+/** QuickBooks' Receive payment: in full or in part, by check, wire, cash or a transfer from trust. */
+function RecordPayment({ invoice, today }: { invoice: InvoiceDetail; today: string }) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [amount, setAmount] = useState(() => formatMoney(invoice.amountDueCents).replace(/^\$/, ""));
+  const [method, setMethod] = useState<Method>("check");
+  const [receivedOn, setReceivedOn] = useState(today);
+  const [reference, setReference] = useState("");
+  const [destination, setDestination] = useState<"operating" | "trust">("operating");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  const reset = () => {
+    setKey(crypto.randomUUID());
+    setAmount(formatMoney(invoice.amountDueCents).replace(/^\$/, ""));
+    setMethod("check");
+    setReceivedOn(today);
+    setReference("");
+    setDestination("operating");
+    setError(null);
+  };
+
+  const cents = parseMoney(amount);
+  const fromTrust = method === "trust_transfer";
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pending) return;
+    if (cents === null || cents <= 0) return setError("Enter an amount.");
+    if (cents > invoice.amountDueCents) return setError(`The amount is more than the ${formatMoney(invoice.amountDueCents)} due.`);
+    if (!receivedOn || receivedOn > today) return setError("The date received can't be after today.");
+    setError(null);
+    start(async () => {
+      const r = await recordPayment(invoice.id, key, { method, amountCents: cents, receivedOn, reference: reference.trim(), destination: fromTrust ? "operating" : destination });
+      if (!r.ok) return setError(r.message);
+      setOpen(false);
+      notify(`Recorded ${formatMoney(cents)}`);
+      router.refresh();
+    });
+  };
+
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={(o) => {
+        if (o) reset();
+        setOpen(o);
+      }}
+      trigger={
+        <Button size="sm" variant="primary">
+          Record payment
+        </Button>
+      }
+      title="Record payment"
+      description={`${invoice.number ?? "Invoice"} · ${invoice.clientName} · ${formatMoney(invoice.amountDueCents)} due`}
+    >
+      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <Field label="Amount" hint={`Up to ${formatMoney(invoice.amountDueCents)}. Less records a partial payment.`}>
+          {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} inputMode="decimal" leading="$" value={amount} onChange={(e) => setAmount(e.target.value)} />}
+        </Field>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-ink" id="record-method">
+            Method
+          </span>
+          <Segmented aria-label="Method" fill value={method} onValueChange={setMethod} options={METHODS} />
+        </div>
+        <Field label="Date received">
+          {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} type="date" max={today} value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} />}
+        </Field>
+        <Field label={REFERENCE_LABEL[method]} hint="Optional. Shown on the invoice's payments and the firm's records.">
+          {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} maxLength={200} value={reference} onChange={(e) => setReference(e.target.value)} />}
+        </Field>
+        {fromTrust ? (
+          <Callout tone="info" title="Into operating">
+            A transfer from trust pays this earned invoice from money the firm already holds for the client, so it goes into the operating account.
+          </Callout>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-ink">Deposit to</span>
+            <Segmented
+              aria-label="Deposit to"
+              fill
+              value={destination}
+              onValueChange={setDestination}
+              options={[
+                { value: "operating", label: DESTINATION_LABELS.operating },
+                { value: "trust", label: DESTINATION_LABELS.trust },
+              ]}
+            />
+            <p className="text-xs text-muted">
+              {destination === "trust"
+                ? "Trust holds money the firm hasn't earned yet, such as an advance or a retainer. Processing fees never come from trust."
+                : "Operating holds earned fees: the usual place for an invoice's payment."}
+            </p>
+          </div>
+        )}
+        {error ? (
+          <Callout tone="danger">
+            {error}
+          </Callout>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={pending}>
+            {cents && cents > 0 ? `Record ${formatMoney(cents)}` : "Record payment"}
+          </Button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+/** The simulated clock's controls, on this computer only (Stripe's test clocks). */
+export function ClockControls({ today }: { today: string }) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const [to, setTo] = useState("");
+  const [pending, start] = useTransition();
+  const advance = (input: { days: 1 | 7 } | { to: string }) =>
+    start(async () => {
+      const r = await advanceBillingClock(input);
+      if (!r.ok) return notify(`The clock didn't move. ${r.message}`, { tone: "danger" });
+      notify(r.settled > 0 ? `Billing clock moved. ${r.settled} bank transfer${r.settled === 1 ? "" : "s"} settled.` : "Billing clock moved.");
+      setTo("");
+      router.refresh();
+    });
+  return (
+    <section aria-labelledby="billing-clock" className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-line-strong px-3 py-2 text-sm">
+      <h2 id="billing-clock" className="mr-1 font-medium text-ink">
+        Test clock
+      </h2>
+      <span className="mr-auto text-ink-2">
+        Billing today is <span className="font-medium text-ink">{formatDay(today)}</span>. It only moves forward.
+      </span>
+      <Button size="sm" disabled={pending} onClick={() => advance({ days: 1 })}>
+        Advance 1 day
+      </Button>
+      <Button size="sm" disabled={pending} onClick={() => advance({ days: 7 })}>
+        Advance 1 week
+      </Button>
+      <form
+        className="flex items-center gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (to) advance({ to });
+        }}
+      >
+        <label htmlFor="clock-to" className="sr-only">
+          Advance to a date
+        </label>
+        <Input id="clock-to" type="date" inputSize="sm" min={today} value={to} onChange={(e) => setTo(e.target.value)} />
+        <Button size="sm" type="submit" disabled={pending || !to}>
+          Advance to date
+        </Button>
+      </form>
+    </section>
+  );
+}

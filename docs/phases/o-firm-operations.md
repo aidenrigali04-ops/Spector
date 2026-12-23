@@ -57,6 +57,14 @@
 
 **Done when:** two counteroffers and an amended expiry show in order; a staff export excludes strategy; and an internal preference can't be displayed as the client's instruction.
 
+### Built (Dec 22)
+
+- **Calls made:** a Negotiations tab on the matter, one card per negotiation (a settlement with one other side, say). Anyone who can open the matter logs an entry; only the firm's lawyers (owner, admin, attorney) read counsel's notes, record advice or confirm a client's instruction. Export timeline downloads a CSV of the entries and the client's instructions, never counsel's notes.
+- **Migration** `20261224005710_offer_timeline.sql`: `negotiations`, `offer_events` (numbered revisions with the kind, side, amount in cents, payment terms, conditions, other terms, expiry and source; a correction is a new revision naming the one it corrects), `offer_counsel_notes` (assessments and advice, lawyers only), `client_instructions` (the instruction, the revision it answers, who said it, when and how, confirmed by a lawyer), and the `negotiation_status` view (new terms after an instruction reopen the decision). Insert-only; RLS on all four tables through `can_read_matter`.
+- **Code:** `packages/db/src/repo/offers.ts`, the actions under `matters/[id]/negotiations`, and `components/negotiations` (the tab, and the shared words and CSV in `offers-copy.ts`).
+- **Tests:** `packages/db/test/offer-timeline.test.ts` (the order, corrections, staff limits and the export, an instruction needs its speaker and time, walls), `packages/db/test/offers-repo.test.ts`, `components/negotiations/offers-copy.test.ts`, and the browser test `e2e/local-offers.spec.ts` (Dana's timeline, instruction, counsel's note and an export without it; Priya logs an entry but sees no strategy).
+- **Fixed on the way:** M1's forms that spread a Field's `ids` onto an input (negotiations, discovery, bulk edit and segments) put `describedBy` on the DOM, so hints and errors weren't announced. They now pass `aria-describedby`.
+
 ## Slice 4: Discovery register
 
 - `discovery_sets`, `discovery_items` (numbered, with subparts), `response_versions` and `production_links`, for discovery both received and served.
@@ -93,3 +101,11 @@
 - Revisit the assumptions at milestones, showing the original beside the current state. Missing information never rejects a case automatically.
 
 **Done when:** a theory change leaves every open task and deadline in place, and restoring an old theory creates a new entry. An unknown insurance limit, later known, shows both values.
+
+### Built (Dec 22)
+
+- **Calls made:** the Theory is its own page, `/matters/[id]/theory`, opened from a Theory button on the matter's header rather than a tab, so a lawyer can keep it open beside the record. The case theory is readable and writable only by the matter's lawyers (owner, admin or attorney who can open the matter). The intake assumptions are for anyone who can open the matter. A walled matter's page reads "This matter isn't available".
+- **Migration** `20261224005610_case_theory.sql`: `case_theory_versions` (issues with priorities, assumptions and evidence as checked JSON, a reason, `restored_from`) and `theory_review_items` (pointers to open tasks and coming deadlines, issues added or dropped, and proposals, each with a verdict), plus `intake_assumptions`, `intake_assumption_revisions` (every change kept, so the original stands beside the current) and `intake_reviews` (a revisit at a milestone). Writes go through `publish_case_theory`, `restore_case_theory`, `mark_theory_review`, `propose_theory_work`, `add_intake_assumption`, `update_intake_assumption` and `revisit_intake_assumptions`. A publish names the version it was based on and is refused if another lawyer published first. Nothing touches a task, deadline or request. RLS on all five tables. Publishing and revisits are audited.
+- **Code:** `packages/core/src/theory` (labels and the version diff), `apps/web/src/server/theory.ts`, `apps/web/src/components/theory/theory-screen.tsx`, and the page and actions under `matters/[id]/theory`.
+- **Tests:** `packages/db/test/case-theory.test.ts` (versions, the review list, and tasks and deadlines left in place; private to the lawyers, walls still apply; assumptions keep their original, revisits decide nothing), `packages/core/src/theory/theory.test.ts` (compare), and the browser test `e2e/local-case-theory.spec.ts` (Dana publishes, restores version 1 as version 3, and records an unknown insurance limit later known; Priya sees the assumptions but not the theory, and not the walled matter).
+- **Left for later:** a verdict's note, and a filter on the review list by verdict.

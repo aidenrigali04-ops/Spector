@@ -16,7 +16,7 @@ export type { ThreadView, CommentView, CommentReactionView, CommentMember } from
 export const COMMENTS_POLL_MS = 15_000;
 
 export type CommentsFailure =
-  "missing" | "removed" | "locked" | "too_many" | "invalid" | "off" | "failed";
+  "missing" | "removed" | "locked" | "too_many" | "read_only" | "invalid" | "off" | "failed";
 
 /** What a change that failed says. */
 export const COMMENT_MESSAGES: Record<CommentsFailure, string> = {
@@ -24,6 +24,7 @@ export const COMMENT_MESSAGES: Record<CommentsFailure, string> = {
   removed: "This document is in the trash",
   locked: "Someone else is editing this document",
   too_many: "This thread has all the replies it can take",
+  read_only: "You can view this document, but not comment on it",
   invalid: "Couldn't save that comment",
   off: "Comments aren't available yet",
   failed: "Couldn't save that comment. Try again.",
@@ -34,6 +35,7 @@ const FAILURE: Record<string, CommentsFailure> = {
   removed: "removed",
   locked: "locked",
   too_many: "too_many",
+  read_only: "read_only",
   bad_request: "invalid",
   invalid: "invalid",
   too_large: "invalid",

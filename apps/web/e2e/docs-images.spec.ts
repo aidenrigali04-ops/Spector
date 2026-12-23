@@ -56,6 +56,19 @@ const menu = async (page: Page, top: string, ...path: string[]) => {
   for (const name of path) await page.getByRole("menuitem", { name, exact: true }).click();
 };
 
+/**
+ * Clicks the n-th image until it's the selection, in a document that can still be edited. On a loaded machine a
+ * click can land while the page is being laid out again; a document gone read-only fails here, saying so.
+ */
+async function selectImage(page: Page, n = 0) {
+  await expect(body(page)).toHaveAttribute("contenteditable", "true");
+  await expect(body(page)).toHaveAttribute("data-layout", "done");
+  await expect(async () => {
+    await images(page).nth(n).click();
+    await expect(images(page).nth(n)).toHaveClass(/ProseMirror-selectednode/, { timeout: 2_000 });
+  }).toPass();
+}
+
 /** The n-th image's shown width and height in the page's pixels, and whether it has loaded. */
 const sizeOf = (page: Page, n = 0) =>
   images(page)
@@ -155,7 +168,7 @@ test("a corner drag resizes it, keeping its shape, in one undo step; Size and Or
   await upload(page);
   await expect.poll(() => sizeOf(page)).toEqual({ width: 320, height: 160, loaded: true });
 
-  await images(page).first().click();
+  await selectImage(page);
   const handles = images(page).first().locator("[data-image-handle]");
   await expect(handles).toHaveCount(4);
   const corner = images(page).first().locator("[data-image-handle][data-corner=se]");
@@ -174,7 +187,7 @@ test("a corner drag resizes it, keeping its shape, in one undo step; Size and Or
   await expect.poll(async () => (await sizeOf(page)).width).toBe(320);
 
   // Format > Image > Size: a width in inches, the height following.
-  await images(page).first().click();
+  await selectImage(page);
   await menu(page, "Format", "Image", "Size");
   const dialog = page.getByRole("dialog", { name: "Size" });
   await expect(dialog).toBeVisible();

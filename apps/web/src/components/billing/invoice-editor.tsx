@@ -19,15 +19,17 @@ import {
   type Terms,
 } from "@spector/core";
 import { clsx } from "clsx";
-import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
-import { finalizeInvoice, saveInvoiceDraft } from "@/app/(paper)/(app)/invoices/actions";
-import { Button, Callout, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
-import { formatDay, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
+import { finalizeInvoice, moveInvoiceLine, repriceInvoice, requestInvoiceApproval, saveInvoiceDraft, splitInvoiceLine, type Done } from "@/app/(paper)/(app)/invoices/actions";
+import { Button, Callout, Dialog, Field, FOCUS_RING, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Segmented, Select, Sheet, Textarea } from "@/components/ui";
+import { formatDay, formatInstantDay, type DraftInput, type InvoiceDetail, type InvoiceDocData, type InvoiceLine, type InvoiceRecipient } from "@/lib/billing";
+import type { WorkItem } from "@/lib/billing-time";
 import type { Timekeeper } from "@/server/billing/invoice";
+import { UnbilledWork } from "./unbilled-work";
 
 /*
  * The draft invoice's editor (M5, slice 1): the form on the left, the PDF it will become on the right. What is
@@ -77,7 +79,18 @@ interface LineState {
   hours: string;
   quantity: string;
   rate: string;
+  /** The recorded work the line bills, if it came from Time or Expenses. */
+  timeEntryId: string | null;
+  expenseId: string | null;
+  /** Pre-bill review: bill the line in full, take an amount off, or bill nothing. */
+  adjust: Adjust;
+  writeDown: string;
+  /** Why, for the firm's record. */
+  adjustNote: string;
 }
+
+type Adjust = "none" | "write_down" | "no_charge";
+type LineOp = "split" | "move";
 
 interface RecipientState {
   key: number;
@@ -108,6 +121,7 @@ type Action =
   | { type: "removeRecipient"; index: number }
   | { type: "line"; index: number; patch: Partial<Omit<LineState, "key" | "kind">> }
   | { type: "addLine"; kind: LineKind; today: string; timekeeper: Timekeeper | null }
+  | { type: "addWork"; items: WorkItem[] }
   | { type: "removeLine"; index: number }
   | { type: "terms"; kind: string; today: string }
   | { type: "set"; patch: Partial<Pick<State, "discountKind" | "discountPercent" | "discountAmount" | "dueOn" | "memo" | "footer">> };
@@ -135,6 +149,11 @@ function initialState(invoice: InvoiceDetail): State {
       hours: hoursText(l.minutes),
       quantity: String(l.quantity ?? 1),
       rate: l.rateCents === 0 ? "" : moneyText(l.rateCents),
+      timeEntryId: l.timeEntryId ?? null,
+      expenseId: l.expenseId ?? null,
+      adjust: l.noCharge ? "no_charge" : l.listCents != null ? "write_down" : "none",
+      writeDown: l.writeDownCents ? moneyText(l.writeDownCents) : "",
+      adjustNote: l.adjustNote ?? "",
     }),
   );
   const recipients = invoice.recipients.map((r, i): RecipientState => ({ key: lines.length + i, ...r }));
@@ -182,9 +201,38 @@ function reducer(state: State, action: Action): State {
             hours: "",
             quantity: "1",
             rate: "",
+            timeEntryId: null,
+            expenseId: null,
+            adjust: "none",
+            writeDown: "",
+            adjustNote: "",
           },
         ],
       };
+    case "addWork": {
+      // Recorded work as lines: time at its entry's rate, an expense at its cost. Time recorded as no charge
+      // keeps its rate and bills nothing, so the client sees what the work was worth.
+      const room = Math.max(0, MAX_LINES - state.lines.length);
+      const added = action.items.slice(0, room).map(
+        (w, i): LineState => ({
+          key: state.nextKey + i,
+          kind: w.kind,
+          entryDate: w.kind === "time" ? w.day : "",
+          timekeeperId: w.kind === "time" ? w.personId : null,
+          timekeeperName: w.kind === "time" ? w.personName : null,
+          description: w.description,
+          hours: w.kind === "time" ? hoursText(w.minutes) : "",
+          quantity: String(w.quantity ?? 1),
+          rate: w.rateCents === 0 ? "" : moneyText(w.rateCents),
+          timeEntryId: w.kind === "time" ? w.id : null,
+          expenseId: w.kind === "expense" ? w.id : null,
+          adjust: w.billable === "no_charge" ? "no_charge" : "none",
+          writeDown: "",
+          adjustNote: "",
+        }),
+      );
+      return { ...state, nextKey: state.nextKey + added.length, lines: [...state.lines, ...added] };
+    }
     case "removeLine":
       return { ...state, lines: state.lines.filter((_, i) => i !== action.index) };
     case "terms":
@@ -247,7 +295,13 @@ interface LineRead {
   minutes: number | null;
   quantity: number | null;
   rateCents: number;
+  /** What is billed, after a write-down or no charge. */
   amountCents: number;
+  /** The line in full, before any adjustment. */
+  listCents: number;
+  writeDownCents: number;
+  noCharge: boolean;
+  writeDownError: string | null;
   hoursError: string | null;
   quantityError: string | null;
   rateError: string | null;
@@ -266,15 +320,25 @@ function readLine(line: LineState, increment: number): LineRead {
   const rate = readMoney(line.rate, line.kind === "adjustment");
   const hoursError = time && minutes === null ? "Enter hours like 1.5" : null;
   const quantityError = !time && quantity === null ? "Enter a whole number, 0 or more" : null;
+  const listCents = lineAmountCents({ kind: line.kind, minutes: minutes ?? 0, quantity: quantity ?? 0, rateCents: rate.cents }, increment);
+  const adjust: Adjust = line.kind === "adjustment" ? "none" : line.adjust;
+  // An empty write-down is none yet: the line bills in full until an amount is typed.
+  const off = adjust === "write_down" ? readMoney(line.writeDown, false) : { cents: 0, error: null };
+  const writeDownError = off.error ?? (off.cents > listCents ? `Enter ${formatMoney(Math.max(listCents, 0))} or less` : null);
+  const writeDownCents = writeDownError ? 0 : off.cents;
   const read: LineRead = {
     minutes,
     quantity,
     rateCents: rate.cents,
-    amountCents: lineAmountCents({ kind: line.kind, minutes: minutes ?? 0, quantity: quantity ?? 0, rateCents: rate.cents }, increment),
+    amountCents: adjust === "no_charge" ? 0 : listCents - writeDownCents,
+    listCents,
+    writeDownCents,
+    noCharge: adjust === "no_charge",
+    writeDownError,
     hoursError,
     quantityError,
     rateError: rate.error,
-    valid: !hoursError && !quantityError && !rate.error,
+    valid: !hoursError && !quantityError && !rate.error && !writeDownError,
   };
   lineReads.set(line, { increment, read });
   return read;
@@ -316,6 +380,11 @@ function draftOf(state: State, increment: number): DraftInput | null {
       minutes: read.minutes,
       quantity: read.quantity,
       rateCents: read.rateCents,
+      timeEntryId: time ? line.timeEntryId : null,
+      expenseId: line.kind === "expense" ? line.expenseId : null,
+      noCharge: read.noCharge,
+      writeDownCents: read.writeDownCents,
+      adjustNote: read.noCharge || read.writeDownCents > 0 ? line.adjustNote.trim() : "",
     });
   }
   return {
@@ -449,12 +518,14 @@ const LineRow = memo(function LineRow({
   increment,
   timekeeperOptions,
   dispatch,
+  onOp,
 }: {
   line: LineState;
   index: number;
   increment: number;
   timekeeperOptions: { value: string; label: string }[];
   dispatch: Dispatch<Action>;
+  onOp: (op: LineOp, index: number) => void;
 }) {
   const n = index + 1;
   const id = useId();
@@ -462,6 +533,9 @@ const LineRow = memo(function LineRow({
   const time = line.kind === "time";
   const patch = (p: Partial<Omit<LineState, "key" | "kind">>) => dispatch({ type: "line", index, patch: p });
   const billed = time && read.minutes !== null ? billableMinutes(read.minutes, increment) : 0;
+  const adjust: Adjust = line.kind === "adjustment" ? "none" : line.adjust;
+  const adjusted = read.noCharge || read.writeDownCents > 0;
+  const linked = Boolean(time ? line.timeEntryId : line.kind === "expense" && line.expenseId);
   /** A timekeeper who has left the firm is no longer in the list, and still named on the line. */
   const options =
     line.timekeeperId && !timekeeperOptions.some((o) => o.value === line.timekeeperId)
@@ -471,9 +545,28 @@ const LineRow = memo(function LineRow({
     <li className="flex flex-col gap-3 rounded-md border border-line bg-paper p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="rounded-sm bg-surface px-1.5 py-0.5 text-xs font-medium text-ink-2">{KIND_LABELS[line.kind]}</span>
-        <IconButton label={`Remove line ${n}`} size="sm" onClick={() => dispatch({ type: "removeLine", index })}>
-          <Trash2 aria-hidden />
-        </IconButton>
+        <div className="flex items-center gap-1">
+          {line.kind === "adjustment" ? null : (
+            <Menu>
+              <MenuTrigger asChild>
+                <IconButton label={`Line ${n} actions`} size="sm">
+                  <MoreHorizontal aria-hidden />
+                </IconButton>
+              </MenuTrigger>
+              <MenuContent align="end">
+                {adjust === "write_down" ? null : <MenuItem onSelect={() => patch({ adjust: "write_down" })}>Write down</MenuItem>}
+                {adjust === "no_charge" ? null : <MenuItem onSelect={() => patch({ adjust: "no_charge", writeDown: "" })}>No charge</MenuItem>}
+                {adjust === "none" ? null : <MenuItem onSelect={() => patch({ adjust: "none", writeDown: "", adjustNote: "" })}>Bill in full</MenuItem>}
+                {(time && adjust === "none") || linked ? <MenuSeparator /> : null}
+                {time && adjust === "none" ? <MenuItem onSelect={() => onOp("split", index)}>Split in two…</MenuItem> : null}
+                {linked ? <MenuItem onSelect={() => onOp("move", index)}>Move to another matter…</MenuItem> : null}
+              </MenuContent>
+            </Menu>
+          )}
+          <IconButton label={`Remove line ${n}`} size="sm" onClick={() => dispatch({ type: "removeLine", index })}>
+            <Trash2 aria-hidden />
+          </IconButton>
+        </div>
       </div>
       {time ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -547,9 +640,29 @@ const LineRow = memo(function LineRow({
           <span data-testid={`line-${n}-amount`} className="flex h-8 items-center text-sm font-medium text-ink tabular-nums">
             {formatMoney(read.amountCents)}
           </span>
+          {adjusted ? (
+            <span data-testid={`line-${n}-was`} className={CAPTION}>
+              {read.noCharge ? "No charge, worth " : "Was "}
+              {formatMoney(read.listCents)}
+            </span>
+          ) : null}
           {time && read.minutes !== null && billed !== read.minutes ? <span className={CAPTION}>Billed as {formatHours(billed)} h</span> : null}
         </div>
       </div>
+      {adjust === "none" ? null : (
+        <div className="grid grid-cols-1 items-start gap-3 rounded-sm bg-surface p-2.5 sm:grid-cols-3">
+          {adjust === "write_down" ? (
+            <Cell caption="Write-down" error={read.writeDownError} errorId={`${id}-off`}>
+              <MoneyInput label={`Line ${n} write-down`} value={line.writeDown} onChange={(writeDown) => patch({ writeDown })} error={read.writeDownError} errorId={`${id}-off`} />
+            </Cell>
+          ) : (
+            <p className="self-center text-sm text-ink-2">No charge: the client sees the work and its value, and is billed nothing for it.</p>
+          )}
+          <Cell caption="Reason, for the firm only" className="sm:col-span-2">
+            <Input aria-label={`Line ${n} adjustment reason`} maxLength={500} value={line.adjustNote} onChange={(e) => patch({ adjustNote: e.target.value })} />
+          </Cell>
+        </div>
+      )}
     </li>
   );
 });
@@ -575,12 +688,21 @@ export function InvoiceEditor({
   timekeepers,
   today,
   me,
+  unbilled = [],
+  matters = [],
+  emailOn = false,
 }: {
+  /** Whether Spector can send email here, so the review can offer "Finalize and send". */
+  emailOn?: boolean;
   invoice: InvoiceDetail;
   timekeepers: Timekeeper[];
   today: string;
   /** The person typing, for a new time line's timekeeper. */
   me: string;
+  /** The matter's unbilled work when the page loaded, for the count on "Add unbilled work". */
+  unbilled?: WorkItem[];
+  /** The matters the reader can bill on, for moving a line's work. */
+  matters?: { id: string; label: string }[];
 }) {
   const mine = timekeepers.find((t) => t.id === me) ?? null;
   const router = useRouter();
@@ -611,6 +733,9 @@ export function InvoiceEditor({
         quantity: time ? null : (read.quantity ?? 0),
         rateCents: read.rateCents,
         amountCents: read.amountCents,
+        listCents: read.noCharge || read.writeDownCents > 0 ? read.listCents : null,
+        writeDownCents: read.writeDownCents,
+        noCharge: read.noCharge,
       };
     });
   }, [state.lines, timekeepers, increment]);
@@ -771,7 +896,7 @@ export function InvoiceEditor({
     setReview(null);
   };
 
-  const finalize = async () => {
+  const finalize = async (thenSend = false) => {
     if (!review || finalizingRef.current) return;
     finalizingRef.current = true;
     setFinalizing(true);
@@ -783,11 +908,79 @@ export function InvoiceEditor({
       result = { ok: false, message: FAILED };
     }
     if (result.ok) {
-      router.push(`/invoices/${id}`);
+      // "Finalize and send" opens the invoice with its email ready to read and send.
+      router.push(thenSend ? `/invoices/${id}?send=1` : `/invoices/${id}`);
       return;
     }
     finalizingRef.current = false;
     setFinalizing(false);
+    setFinalizeError(result.message);
+  };
+
+  /* Pre-bill review: what the database does to the saved draft. The draft is saved first, then read again. */
+  const [op, setOp] = useState<{ kind: LineOp | "reprice"; index: number } | null>(null);
+  const [opBusy, setOpBusy] = useState(false);
+  const [opError, setOpError] = useState<string | null>(null);
+  const [opNote, setOpNote] = useState<string | null>(null);
+  const [splitHours, setSplitHours] = useState("");
+  const [moveTo, setMoveTo] = useState("");
+  const [moveNote, setMoveNote] = useState("");
+  const openOp = useCallback((kind: LineOp | "reprice", index: number) => {
+    setOpError(null);
+    setOpNote(null);
+    setSplitHours("");
+    setMoveTo("");
+    setMoveNote("");
+    setOp({ kind, index });
+  }, []);
+  const runOp = async (run: (version: number) => Promise<Done<{ changed?: boolean }>>) => {
+    setOpBusy(true);
+    setOpError(null);
+    if (!(await flush())) {
+      setOpBusy(false);
+      return setOpError(deadRef.current ? "This draft changed in another tab. Reload to see it." : "Fix the highlighted fields first, so the draft can be saved.");
+    }
+    let result: Done<{ changed?: boolean }>;
+    try {
+      result = await run(versionRef.current);
+    } catch {
+      result = { ok: false, message: FAILED };
+    }
+    if (!result.ok) {
+      setOpBusy(false);
+      return setOpError(result.message);
+    }
+    if (result.changed === false) {
+      setOpBusy(false);
+      setOp(null);
+      return setOpNote("Every time line is already at today's rate.");
+    }
+    // The draft changed underneath this form: nothing more is saved from it, and the page reads it again.
+    deadRef.current = true;
+    cancelTimer();
+    window.location.reload();
+  };
+  const opLine = op && op.kind !== "reprice" ? state.lines[op.index] : undefined;
+  const opMinutes = opLine ? (readLine(opLine, increment).minutes ?? 0) : 0;
+  const splitMinutes = readHours(splitHours);
+  const splitOk = splitMinutes !== null && splitMinutes >= 1 && splitMinutes < opMinutes;
+  const moveOptions = useMemo(() => matters.filter((m) => m.id !== invoice.matterId).map((m) => ({ value: m.id, label: m.label })), [matters, invoice.matterId]);
+
+  /* Asking for approval, from the review sheet. */
+  const [askNote, setAskNote] = useState("");
+  const [asking, setAsking] = useState(false);
+  const ask = async () => {
+    if (asking) return;
+    setAsking(true);
+    setFinalizeError(null);
+    let result: Done;
+    try {
+      result = (await flush()) ? await requestInvoiceApproval(id, versionRef.current, askNote) : { ok: false, message: "Fix the highlighted fields first, so the draft can be saved." };
+    } catch {
+      result = { ok: false, message: FAILED };
+    }
+    if (result.ok) return router.push(`/invoices/${id}`);
+    setAsking(false);
     setFinalizeError(result.message);
   };
 
@@ -828,6 +1021,8 @@ export function InvoiceEditor({
   const noKeeper = state.lines.filter((l) => l.kind === "time" && !l.timekeeperId).length;
   const noWords = state.lines.filter((l) => !l.description.trim()).length;
   const noAmount = docLines.filter((l) => l.amountCents === 0).length;
+  // A request stands until the draft changes: any edit here means asking again.
+  const requested = Boolean(invoice.review.requestedAt) && savedJson === initialJson && !dirty;
   const reviewNotes = [
     noKeeper ? count(noKeeper, "1 time line names no timekeeper.", "N time lines name no timekeeper.") : null,
     noWords ? count(noWords, "1 line has no description.", "N lines have no description.") : null,
@@ -892,6 +1087,13 @@ export function InvoiceEditor({
             <Callout tone="danger">{failure.message}</Callout>
           ) : null}
           {invalid && !stale ? <p className="text-sm text-muted">Fix the highlighted fields to save.</p> : null}
+          {invoice.review.returnNote ? (
+            <Callout tone="warn" title={`${invoice.review.returnedByName ?? "The approver"} sent this draft back`}>
+              <span className="whitespace-pre-line">{invoice.review.returnNote}</span>
+            </Callout>
+          ) : invoice.approval === "approved" ? (
+            <Callout title={`Approved${invoice.review.approvedByName ? ` by ${invoice.review.approvedByName}` : ""}`}>Any change to this draft means it needs approval again.</Callout>
+          ) : null}
 
           <Section title="Bill to">
             <p className="text-sm text-ink">{invoice.clientName}</p>
@@ -914,13 +1116,13 @@ export function InvoiceEditor({
             {state.lines.length ? (
               <ol className="flex flex-col gap-3">
                 {state.lines.map((line, i) => (
-                  <LineRow key={line.key} line={line} index={i} increment={increment} timekeeperOptions={timekeeperOptions} dispatch={dispatch} />
+                  <LineRow key={line.key} line={line} index={i} increment={increment} timekeeperOptions={timekeeperOptions} dispatch={dispatch} onOp={openOp} />
                 ))}
               </ol>
             ) : (
               <p className="text-sm text-muted">No lines yet.</p>
             )}
-            <div>
+            <div className="flex flex-wrap items-center gap-2">
               <Menu>
                 <MenuTrigger asChild>
                   <Button size="sm" disabled={state.lines.length >= MAX_LINES}>
@@ -936,7 +1138,24 @@ export function InvoiceEditor({
                   ))}
                 </MenuContent>
               </Menu>
+              <UnbilledWork
+                matterId={invoice.matterId}
+                initial={unbilled}
+                linked={state.lines}
+                room={MAX_LINES - state.lines.length}
+                onAdd={(items) => dispatch({ type: "addWork", items })}
+              />
+              {state.lines.some((l) => l.kind === "time" && l.timekeeperId) ? (
+                <Button size="sm" variant="ghost" disabled={Boolean(stale)} onClick={() => openOp("reprice", 0)}>
+                  Update to today&apos;s rates
+                </Button>
+              ) : null}
             </div>
+            {opNote ? (
+              <p role="status" className="text-sm text-muted">
+                {opNote}
+              </p>
+            ) : null}
           </Section>
 
           <Section title="Discount">
@@ -1053,10 +1272,21 @@ export function InvoiceEditor({
               Keep editing
             </Button>
             {invoice.canFinalize ? (
-              <Button variant="primary" disabled={state.lines.length === 0 || finalizing} onClick={() => void finalize()}>
-                Finalize invoice
+              <>
+                <Button variant={emailOn && toAndCc.some((r) => r.kind === "to") ? "secondary" : "primary"} disabled={state.lines.length === 0 || finalizing} onClick={() => void finalize()}>
+                  Finalize invoice
+                </Button>
+                {emailOn && toAndCc.some((r) => r.kind === "to") ? (
+                  <Button variant="primary" disabled={state.lines.length === 0 || finalizing} onClick={() => void finalize(true)}>
+                    Finalize and send…
+                  </Button>
+                ) : null}
+              </>
+            ) : requested ? null : (
+              <Button variant="primary" disabled={state.lines.length === 0 || asking} onClick={() => void ask()}>
+                Request approval
               </Button>
-            ) : null}
+            )}
           </>
         }
       >
@@ -1102,12 +1332,95 @@ export function InvoiceEditor({
               <p className="text-sm text-muted">Finalizing gives it the next invoice number and locks it. It can be voided, not edited.</p>
             </>
           ) : (
-            <Callout title={invoice.leadName ? `Needs ${invoice.leadName}'s approval` : "Needs an admin's approval"}>
-              The matter&apos;s lead attorney, an admin or the owner finalizes this invoice. Your draft is saved.
-            </Callout>
+            <>
+              <Callout title={invoice.leadName ? `Needs ${invoice.leadName}'s approval` : "Needs an admin's approval"}>
+                {requested
+                  ? `Approval was requested${invoice.review.requestedAt ? ` on ${formatInstantDay(invoice.review.requestedAt, invoice.firm.timeZone)}` : ""}. Once it is approved you can finalize it.`
+                  : "The matter's lead attorney, an admin or the owner approves this invoice before it is finalized. Your draft is saved."}
+              </Callout>
+              {requested ? null : (
+                <Field label="Note to the approver" optional>
+                  {(ids) => <Textarea id={ids.id} rows={3} maxLength={500} value={askNote} onChange={(e) => setAskNote(e.target.value)} />}
+                </Field>
+              )}
+            </>
           )}
         </div>
       </Sheet>
+
+      <Dialog
+        open={op?.kind === "split"}
+        onOpenChange={(open) => {
+          if (!open && !opBusy) setOp(null);
+        }}
+        title={`Split line ${(op?.index ?? 0) + 1}`}
+        description={`This line is ${formatHours(opMinutes)} h. The first part keeps the hours you enter; the rest goes to a new line right after it. Recorded time is split the same way.`}
+        footer={
+          <>
+            <Button variant="ghost" disabled={opBusy} onClick={() => setOp(null)}>
+              Cancel
+            </Button>
+            <Button variant="primary" disabled={!splitOk || opBusy} onClick={() => void runOp((v) => splitInvoiceLine(id, v, op!.index, splitMinutes!))}>
+              Split line
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Field label="Hours on the first part" error={splitHours.trim() && !splitOk ? `Enter hours above 0 and below ${formatHours(opMinutes)}` : undefined}>
+            {(ids) => (
+              <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} inputMode="decimal" autoComplete="off" placeholder="0.0" value={splitHours} onChange={(e) => setSplitHours(e.target.value)} />
+            )}
+          </Field>
+          {opError ? <Callout tone="danger">{opError}</Callout> : null}
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={op?.kind === "move"}
+        onOpenChange={(open) => {
+          if (!open && !opBusy) setOp(null);
+        }}
+        title={`Move line ${(op?.index ?? 0) + 1} to another matter`}
+        description="The work leaves this draft and waits, unbilled, on the matter you choose. The note is kept on this draft's history."
+        footer={
+          <>
+            <Button variant="ghost" disabled={opBusy} onClick={() => setOp(null)}>
+              Cancel
+            </Button>
+            <Button variant="primary" disabled={!moveTo || !moveNote.trim() || opBusy} onClick={() => void runOp((v) => moveInvoiceLine(id, v, op!.index, moveTo, moveNote))}>
+              Move work
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Field label="Matter">{(ids) => <Select id={ids.id} placeholder="Choose a matter" value={moveTo} onValueChange={setMoveTo} options={moveOptions} />}</Field>
+          <Field label="Why it is moving">{(ids) => <Textarea id={ids.id} rows={2} maxLength={500} value={moveNote} onChange={(e) => setMoveNote(e.target.value)} />}</Field>
+          {opError ? <Callout tone="danger">{opError}</Callout> : null}
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={op?.kind === "reprice"}
+        onOpenChange={(open) => {
+          if (!open && !opBusy) setOp(null);
+        }}
+        title="Update to today's rates?"
+        description="Each time line takes its timekeeper's rate for this matter as of today. A rate typed on a line is replaced; write-downs are kept."
+        footer={
+          <>
+            <Button variant="ghost" disabled={opBusy} onClick={() => setOp(null)}>
+              Cancel
+            </Button>
+            <Button variant="primary" disabled={opBusy} onClick={() => void runOp((v) => repriceInvoice(id, v))}>
+              Update rates
+            </Button>
+          </>
+        }
+      >
+        {opError ? <Callout tone="danger">{opError}</Callout> : null}
+      </Dialog>
     </div>
   );
 }

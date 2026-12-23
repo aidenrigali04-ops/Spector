@@ -275,8 +275,9 @@ export function CreateSegmentButton() {
         <Field label="Records">
           {(ids) => (
             <Select
-              {...ids}
+              id={ids.id}
               aria-describedby={ids.describedBy}
+              invalid={ids.invalid}
               value={object}
               options={(Object.keys(RECORDS) as EditableObject[]).map((o) => ({ value: o, label: RECORDS[o] }))}
               onValueChange={(v) => setObject(v as EditableObject)}

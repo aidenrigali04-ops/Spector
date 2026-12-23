@@ -1,6 +1,6 @@
 import { billableMinutes, formatHours, formatMoney, parseTerms, termsLabel, type LineKind } from "@spector/core";
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { formatDay, type InvoiceDocData, type InvoiceLine } from "@/lib/billing";
+import { adjustmentText, writtenOffCents, formatDay, type InvoiceDocData, type InvoiceLine } from "@/lib/billing";
 
 /*
  * The invoice as a PDF (M5, slice 1): one component, drawn in the browser for the editor's preview and on the
@@ -72,10 +72,10 @@ function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: numb
         <View key={i} style={s.row} wrap={false}>
           <Text style={s.cDate}>{l.entryDate ? formatDay(l.entryDate) : ""}</Text>
           <Text style={s.cWho}>{l.timekeeperName ?? ""}</Text>
-          <Text style={s.cDesc}>{l.description}</Text>
+          <Description line={l} />
           <Text style={s.cNum}>{formatHours(billableMinutes(l.minutes ?? 0, increment))}</Text>
           <Text style={s.cRate}>{money(l.rateCents)}</Text>
-          <Text style={s.cAmount}>{money(l.amountCents)}</Text>
+          <Text style={s.cAmount}>{l.noCharge ? "No charge" : money(l.amountCents)}</Text>
         </View>
       ))}
       <View style={s.totalRow}>
@@ -84,6 +84,17 @@ function TimeLines({ lines, increment }: { lines: InvoiceLine[]; increment: numb
         <Text style={s.cRate} />
         <Text style={s.cAmount}>{money(lines.reduce((sum, l) => sum + l.amountCents, 0))}</Text>
       </View>
+    </View>
+  );
+}
+
+/** A line's words and, when it was written down or not charged, what was taken off. The firm's reason is never printed. */
+function Description({ line }: { line: InvoiceLine }) {
+  const adjusted = adjustmentText(line, money);
+  return (
+    <View style={s.cDesc}>
+      <Text>{line.description}</Text>
+      {adjusted ? <Text style={{ color: MUTED, fontSize: 8, marginTop: 1.5 }}>{adjusted}</Text> : null}
     </View>
   );
 }
@@ -99,10 +110,10 @@ function OtherLines({ lines }: { lines: InvoiceLine[] }) {
       </View>
       {lines.map((l, i) => (
         <View key={i} style={s.row} wrap={false}>
-          <Text style={s.cDesc}>{l.description}</Text>
+          <Description line={l} />
           <Text style={s.cNum}>{l.quantity ?? 1}</Text>
           <Text style={s.cRate}>{money(l.rateCents)}</Text>
-          <Text style={s.cAmount}>{money(l.amountCents)}</Text>
+          <Text style={s.cAmount}>{l.noCharge ? "No charge" : money(l.amountCents)}</Text>
         </View>
       ))}
     </View>
@@ -112,6 +123,7 @@ function OtherLines({ lines }: { lines: InvoiceLine[] }) {
 export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
   const terms = parseTerms(data.terms);
   const to = data.recipients.filter((r) => r.kind === "to");
+  const writtenOff = writtenOffCents(data.lines);
   const discountLabel = data.discount?.kind === "percent" ? `Discount (${(data.discount.basisPoints / 100).toString()}%)` : "Discount";
   return (
     <Document title={data.number ? `Invoice ${data.number}` : "Draft invoice"} author={data.firm.name}>
@@ -176,6 +188,18 @@ export function InvoiceDocument({ data }: { data: InvoiceDocData }) {
         })}
 
         <View style={s.totals} wrap={false}>
+          {writtenOff > 0 ? (
+            <>
+              <View style={s.totalRow}>
+                <Text>Before courtesy discounts</Text>
+                <Text>{money(data.subtotalCents + writtenOff)}</Text>
+              </View>
+              <View style={s.totalRow}>
+                <Text>Courtesy discounts and no charge</Text>
+                <Text>{money(-writtenOff)}</Text>
+              </View>
+            </>
+          ) : null}
           <View style={s.totalRow}>
             <Text>Subtotal</Text>
             <Text>{money(data.subtotalCents)}</Text>

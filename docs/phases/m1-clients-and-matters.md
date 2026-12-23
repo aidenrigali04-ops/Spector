@@ -34,7 +34,7 @@
 
 ## Slices
 
-M1 is extra-large, so it ships in seven slices. Each ends with working software, green tests and a local commit. This document details the slices built so far; the rest are outlined and get their tasks when they start.
+M1 is extra-large, so it ships in eight slices. Each ends with working software, green tests and a local commit. This document details the slices built so far; the rest are outlined and get their tasks when they start.
 
 | Slice | What you can do at the end |
 |---|---|
@@ -45,6 +45,7 @@ M1 is extra-large, so it ships in seven slices. Each ends with working software,
 | 5. Import and clean data | Import CSV or Excel with mapping and a dry run that catches duplicates, undo a run, merge duplicates side by side, add custom properties and arrange record layouts |
 | 6. AI in Clients | The Spector brief, Log from notes, Smart fill, Draft a follow-up, Next step, Filters in words and Cleanup, each through the gateway |
 | 7. Acceptance | The shortcut sheet, the return path, notifications for mentions, assignments and follows, the phone layout, and the full acceptance list below |
+| 8. Status and follow-through | A matter's status pane (last change, waiting on, needs attorney review, next action, last verified client contact), the firm's waiting list with partly satisfied items, promises to clients kept apart from tasks, and notes marked offer, medical or strategy that stay on their matter |
 
 ### Calls made where the blueprint is silent
 
@@ -1436,3 +1437,70 @@ The two checks the acceptance list left open, done by hand as Dana, Sam and Priy
 - `e2e/acceptance-support.ts`: `tabTo(page, target)` presses Tab until the target has focus; `arrowTo(page, target)` presses arrows in an open menu, list or radio group, turning back at the end of the list.
 - `e2e/acceptance-list.spec.ts`: each flow runs by keyboard. Saving and sharing a view, the preview, Log call and Create task, the board's Move (refused, then allowed), the record's Mark cleared and Engagement, and the import with its dry run, file chooser and undo. A new test: Rachel walls Smith v. Jones from its file page by keyboard, and Marcus, off its team, finds nothing of it on the matter, the list, the board or Smith Dental's record. The test opens it to the firm again for the tests after it.
 - The tests get 3 minutes each, because tabbing takes longer than clicking.
+
+## Slice 8: Status and follow-through (Tasks 50 to 54)
+
+From the master reference, pages 76 (X3, the case readiness dashboard), 81 (R32, answering a status call), 99 (a sent request and an open promise), 105 (ideas A, "What are we waiting for?", and B, "What did we promise this client?") and 110 (one request, one history, several proofs). A lawyer asked "where are we on this?" answers from one pane, and the firm stops losing what it's waiting for and what it promised. Completing a task, getting the result and telling the client are three separate things, and Spector keeps them apart.
+
+Practice-neutral: nothing here assumes injury, litigation or any other practice. Entry is by hand only. The AI drafts and matching in those pages wait for the live model, like Slice 6.
+
+### Calls made for this slice
+
+- **The status pane** sits at the top of a matter's Overview and answers five questions:
+  - **Last meaningful change:** the newest note, call, meeting, finished task, stage move, delivered update, or waiting item part received, with who and when. It links to that item.
+  - **Waiting on:** the count of the matter's open waiting items, plus how many are partly satisfied. It links to the waiting list, filtered to the matter.
+  - **Needs attorney review:** the count of waiting item parts received but not yet accepted, plus client updates held for an attorney's approval. It links to those rows.
+  - **Next action:** the matter's open task due soonest (undated tasks last), with its assignee. It links to the task in My tasks.
+  - **Last verified client contact:** the date of the newest connected call or confirmed delivery on the matter or the client. A confirmed delivery is a delivered client update, or advice or a client message from Firm operations' release approval (20261224003710) whose hand-off someone confirmed arrived. A filing goes to a court, so it never counts. It links to that item.
+- **Unknown, not zero.** A count is a number only when its data lives in Spector. Last contact with nothing logged reads "Unknown", never "Never". Email isn't connected (Phase 3), so the pane says "From logged calls and confirmed deliveries. Email isn't connected." The same goes for a source a later phase connects: until then, it isn't counted.
+- **What counts as contact.** Only a logged call with the outcome Connected, or a client update marked Delivered, moves the date. A draft, a sent update not yet confirmed, a failed send, a voicemail, a meeting note and a task don't. The database works the date out from those rows, and nothing can set it by hand. Meetings are left out because the rule names only calls and deliveries. If the firm wants a client meeting to count, it's one line in the view.
+- **Client updates** are a new record: what the firm told the client (or will), on a matter or the whole client. Each has a channel (email, letter, portal, text message, other), the words sent and a status: draft, held for attorney review, sent, delivered or failed. Failed keeps its reason and stays on view, and a failed update can be sent again. Only an attorney, admin or owner approves a held update. A delivered update can't go back to draft. The record and the timeline both show them.
+- **The waiting list** is firm-wide, under Clients (`/clients/waiting`), next to My tasks. Each item has a matter (required), the task it follows if any, what's expected (the expected result), from whom (the counterparty, free text so it fits any practice), the proof required to close it, an owner, a backup (another member), a review date and its parts. An item has one part or more: "Medical records and the bill" is two parts. A part is received with a note on what came back, and then accepted or sent back by an attorney. The item reads Open, Partly satisfied or Satisfied from its parts, or Cancelled. Finishing the task an item follows never closes the item: sending the request isn't getting the result.
+  - Tabs: Needs attention (the review date has passed, or a part is waiting for review), Mine (I own it or back it up), All open, Closed. Filters: matter, owner and counterparty.
+  - Only exceptions are loud. A review date in the past shows in red, and a part waiting for review shows in amber. Everything else is a quiet row.
+- **Promises** are what the firm told a client it would do and by when ("We'll update you Friday"). They're kept apart from tasks, on the client (client-wide) or a matter. Each has the words promised, to whom, a due date, an owner, and where it was promised (a call, a meeting, an email or a letter, free text). A promise is kept or missed by hand. Keeping one can point at the delivered update that kept it. A promise comes due even when nothing new has happened: the pane, the client record and the waiting list's Promises tab show what's due this week.
+- **Notes are client-wide or matter-specific.** The note, call and meeting sheets already ask "About": the client, or one of its matters. A note can be marked **Offer**, **Medical** or **Strategy**: settlement offers, health details and case strategy. A marked note must be about a matter, can't be moved to another matter later, and shows only on its own matter's timeline, never on the client's, a person's or another matter's. The database enforces all three. Practice-neutral: "Medical" covers any health detail, in any practice.
+- **Walls decide everything.** A waiting item, promise or update on a walled matter is invisible to someone off the team, in the list, the counts and the pane. A client-wide promise or update follows the client's visibility. A count never includes a row its reader can't open.
+
+### Review focus (Slice 8)
+
+1. **Contact can't be faked.** No path (insert, update, a status change back and forth, a deleted call) leaves a last-contact date that doesn't match a connected call or a delivered update the reader can see.
+2. **Counts match their rows.** Every number in the pane equals the rows its link opens, for Dana, Sam and Priya. Priya's counts on a matter she's walled off from: none, because she can't open the matter.
+3. **Marked notes never cross matters,** including on the client timeline, and including through an edit that tries to change the matter or clear the matter.
+4. **Partly satisfied:** a part received doesn't satisfy the item until every part is accepted. A part sent back opens again.
+
+### Task 50: Follow-through in the database
+
+- **Migration** `follow_through`:
+  - `client_updates`: workspace, client (required), matter (optional), channel, body, status (`draft`, `held`, `sent`, `delivered`, `failed`), `sent_at`, `delivered_at`, `failed_reason`, `approved_by`/`approved_at`, created by and when, `deleted_at`. Checks: `delivered_at` only with `delivered`; `failed_reason` only with `failed`; the matter belongs to the client. A trigger allows only these moves: draft↔held, held→draft (approved by an attorney, admin or owner)→sent, draft→sent (when the firm doesn't hold updates), sent→delivered, sent→failed, failed→sent. `delivered` is final.
+  - `waiting_items`: workspace, matter (required), task (optional, same matter), `expected_result`, `counterparty`, `proof_required`, `owner_id`, `backup_id` (a member, not the owner), `review_on` (date), `cancelled_at`, created by and when, `deleted_at`.
+  - `waiting_item_parts`: item, label, `received_at`/`received_by`/`received_note`, `review` (`pending`, `accepted`, `returned`), `reviewed_by`/`reviewed_at`/`review_note`. Only an attorney, admin or owner accepts or returns a part. Returning a part clears its receipt.
+  - `promises`: workspace, client (required), matter (optional), `words`, `audience` (a person at the client, optional), `due_on`, `owner_id`, `source` (free text), `status` (`open`, `kept`, `missed`), `kept_update_id` (a delivered update on the same client), resolved by and when, `deleted_at`.
+  - `activities.marked` (`offer`, `medical`, `strategy`, or null): a check that a marked activity has a matter; a trigger that refuses changing a marked activity's matter. The newest `public.timeline` is replaced so marked activities show only when the target is their matter.
+  - `matter_follow_through` (a security-invoker view; `matter_status` is already the name of the matter's status type): one row per matter, with the five answers and the ids each one links to, read through the same walls as the matter.
+  - RLS on all four tables: read follows `private.can_read_matter` for a matter row and the client's visibility for a client-wide one; write is any member who can read it, except the attorney-only moves above, which the triggers check.
+- **Tests:** `packages/db/test/follow-through.test.ts`: each table's walls for Dana, Sam and Priya, and another firm; the update status machine (every allowed and refused move; a paralegal can't approve); last contact moves for a connected call and a delivered update, and not for a draft, a held, sent or failed update, a voicemail or a meeting, and falls back when the call is deleted; parts make an item Open, Partly satisfied and Satisfied, and a returned part reopens it; a paralegal can't accept a part; marked notes need a matter, can't move, and stay off the client timeline; the pane's counts equal their rows.
+
+### Task 51: Reading and writing (server)
+
+- `server/crm/follow-through.ts`: `matterStatus(matterId)`, `waitingList({ tab, matter, owner, counterparty, page })`, `promisesFor(record)`, `updatesFor(record)`, and the actions `createWaitingItem`, `receivePart`, `reviewPart`, `cancelWaitingItem`, `createPromise`, `resolvePromise`, `createUpdate`, `moveUpdate`, each checked with zod, and each answering a refusal in plain words ("Only an attorney can accept a part.").
+- **Tests (PGlite, the seeded firm):** the pane for a matter with each answer and with none (Unknown last contact); the list's tabs and filters; Priya sees nothing of Ridgeway's items; every refusal comes back as words, not an error.
+
+### Task 52: The status pane
+
+- `components/crm/follow-through.tsx` (`StatusPane`) at the top of the matter's Overview: five rows, each a link to its rows. Unknown reads "Unknown" with the source line. Add buttons for a waiting item, a promise and a client update open their sheets.
+- **Tests (jsdom):** each row and its link; Unknown; counts; the sheets open and close by keyboard.
+
+### Task 53: The waiting list
+
+- `/clients/waiting` (`components/crm/waiting-list.tsx`): the tabs, and the matter filter the pane's links set (`?matter=`, `?review=1`). The item sheet adds an item with its parts. Received, Accept and Send back on each part; Cancel item in its menu. The Clients switcher gains Waiting on, after My tasks.
+- **Left for later:** owner and counterparty filters, and editing an item's parts after it's made.
+- **Tests (jsdom):** a part received and accepted, Partly satisfied, a paralegal sees no Accept, the empty states.
+
+### Task 54: Promises, updates and marked notes on the records
+
+- The matter's Overview gains Promised to the client and Client updates under Waiting on. A promise or an update can be about the matter or the whole client. An update's status moves by its menu (Hold for attorney review, Approve and mark sent, Mark sent, Confirm delivered, Mark failed with a reason, Send again). Keeping a promise can pick a delivered update. The note, call and meeting sheets gain "Mark as" (Not marked, Offer, Medical, Strategy), shown only when About is a matter. A marked note can't change its matter or lose its mark, and its card shows the mark.
+- **Left for later:** a Promises and Updates card on the client record, for client-wide ones made from a matter. They count toward each of the client's matters' last contact now.
+- **Tests (jsdom):** the cards, the status menu shows only the allowed moves, Mark as hides for a client-wide note.
+- **Browser test:** `e2e/local-follow-through.spec.ts` on local mode's seeded firm: a waiting item in two parts, one received and accepted (Partly satisfied, counted in the pane), and a client update confirmed delivered that becomes the last verified client contact. The same story runs in the server test (`server/crm/follow-through.test.ts`).
+- **Migration** renamed `20261224005510_follow_through.sql` when it was rebased on main (Dec 22). Its `public.timeline` is now built on M7's (`20261224005070_meeting_events.sql`), so meetings stay on the timeline.

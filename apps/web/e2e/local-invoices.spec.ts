@@ -8,7 +8,7 @@ import { AUTH_STATE, BELLHAVEN, expectAccessible, expectHydrated, RIDGEWAY } fro
  *   Dana (owner)       reads the list and its totals, bills an hour and an expense on the contract dispute,
  *                      finalizes it, downloads the stored PDF, voids it, and duplicates it into a new draft
  *   Sam (attorney)     sees his matters' invoices only; on a matter Dana leads he can draft but not finalize
- *   Priya (paralegal)  sees no invoices, and finds nothing at an invoice's address or its PDF's
+ *   Priya (paralegal)  sees no invoices (Invoices opens on her Time), and finds nothing at an invoice's address or its PDF's
  */
 
 const SHOTS = process.env.SPECTOR_E2E_SHOTS;
@@ -36,8 +36,8 @@ test.describe("as Dana", () => {
     await expect(tabCard(page, "All")).toContainText("12");
     await expect(tabCard(page, "Draft")).toContainText("$3,875.00");
     await expect(tabCard(page, "Outstanding")).toContainText("4");
-    await expect(tabCard(page, "Outstanding")).toContainText("$61,417.60");
-    await expect(tabCard(page, "Past due")).toContainText("$15,655.10");
+    await expect(tabCard(page, "Outstanding")).toContainText("$56,417.60");
+    await expect(tabCard(page, "Past due")).toContainText("$10,655.10");
     await expect(tabCard(page, "Paid")).toContainText("$13,298.50");
     await expect(rows(page)).toHaveCount(12);
     await expectAccessible(page);
@@ -50,6 +50,9 @@ test.describe("as Dana", () => {
     await expect(tabCard(page, "Past due")).toHaveAttribute("aria-current", "page");
 
     await tabCard(page, "All").click();
+    // The tab's page lands before typing, or the search is built on the tab before it.
+    await expect(page).not.toHaveURL(/tab=/);
+    await expect(rows(page)).toHaveCount(12);
     await page.getByRole("searchbox", { name: "Search invoices" }).fill("0137");
     await expect(rows(page)).toHaveCount(1);
     await expect(rows(page).first()).toContainText("Paid");
@@ -242,11 +245,13 @@ test.describe("as Priya", () => {
   test.use({ storageState: AUTH_STATE.priya });
 
   test("a paralegal sees no invoices, totals or tabs, and nothing at an invoice's address or its PDF's", async ({ page }) => {
+    // Invoices opens on her own Time (Slice 2a), which has no invoices, money bar or Invoices tab.
     await page.goto("/invoices");
-    await expect(page.getByText("Invoices aren't open to your role")).toBeVisible();
+    await expect(page).toHaveURL(/\/invoices\/time$/);
     await expect(page.getByRole("navigation", { name: "Invoice status" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Money owed and collected" })).toHaveCount(0);
     await expect(page.getByRole("table", { name: "Invoices" })).toHaveCount(0);
-    await expect(page.getByText(/\$\d/)).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Billing" }).getByRole("link", { name: "Invoices" })).toHaveCount(0);
     await expectAccessible(page);
 
     expect(invoiceUrl).not.toBe("");

@@ -17,6 +17,7 @@ import {
   MenuTrigger,
   Popover,
 } from "../ui";
+import { holdFocusOnButtons } from "./card-press";
 import type { CommentMember, CommentView, DocComments, ThreadView } from "./comments-data";
 
 /*
@@ -72,6 +73,7 @@ export function CommentCard({
       data-active={active || undefined}
       onClick={onActivate}
       onFocus={onActivate}
+      onMouseDown={holdFocusOnButtons}
       onKeyDown={(event) => {
         if (event.key === "Escape" && onReturn && !event.defaultPrevented) {
           event.preventDefault();

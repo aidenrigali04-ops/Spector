@@ -23,3 +23,5 @@ export * from "./releases";
 export * from "./review";
 export * from "./record-review";
 export * from "./billing";
+export * from "./theory";
+export * from "./workflows";

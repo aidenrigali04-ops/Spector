@@ -91,7 +91,10 @@ function testUi(): DocUi {
     mode: () => "editing",
     setMode: () => undefined,
     reviewSuggestions: () => undefined,
+    phone: () => false,
     author: () => null,
+    openVersions: vi.fn(),
+    nameVersion: vi.fn(),
   };
 }
 
