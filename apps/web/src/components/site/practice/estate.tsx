@@ -8,7 +8,7 @@ import type { PageQuestion } from "../product/pages";
 import { MoreOfSpector, ProductPage } from "../product/shell";
 import { FaqSection } from "../sections";
 import { Clouds } from "../sky";
-import { findTemplate, pagesOf, templatePath, TEMPLATES } from "../templates/catalog";
+import { findTemplate, pagesOf, templatePath } from "../templates/catalog";
 import { EstateHero, InFront, TheGifts, TheLine, WhoGetsWhat } from "./estate-hero";
 import { Letter, Room, StillNamed } from "./estate-parts";
 import "./estate.css";
@@ -148,15 +148,13 @@ function RightHands() {
         </ul>
         <p className="mt-9 text-[16px] leading-7 text-ink-2">
           <Link href="/legal-templates/wills-health" className="font-medium text-cta-ink underline decoration-cta-ink/35 underline-offset-4 hover:decoration-current">
-            See all {WILLS} wills and health templates
+            See all the wills and health templates
           </Link>
         </p>
       </Shell>
     </section>
   );
 }
-
-const WILLS = TEMPLATES.filter((t) => t.shelf.slug === "wills-health").length;
 
 export function EstatePage() {
   return (

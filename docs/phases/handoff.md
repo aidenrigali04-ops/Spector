@@ -48,10 +48,10 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M1. Clients and matters** | Mostly merged. 🌿 Firm setup Slice 4 | Finish Firm setup Slice 4; then O5 and Firm setup Slice 5 |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
 | **M3. Messages** | 🌿 Slice 1 rebuilt on main, browser tests not green | Get Slice 1's browser tests green, then Slice 2 |
-| **M4. Docs** | 🔄 Slice 6a in review (#198) | Merge 6a; then 6b and Slice 9 |
+| **M4. Docs** | Slices 1 to 6a and 7 merged | Slice 6b, then Slice 9 |
 | **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
 | **M6. Agreements and the portal** | Slices 1 to 24 and 26 merged. 🌿 Slice 27 | Slice 25 and Slice 27; then the portal's Slices 3 to 5 |
-| **M7. Meetings** | Slices 1 to 5, R1 and R2 merged. 🔄 R3 in review (#197) | Merge R3; then R4 and R5 |
+| **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R4 and R5 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S21 and S23 merged. 🌿 S12 (articles) and S22 (help center) | S12, two articles a week; then S22. About waits for the owner. |
 

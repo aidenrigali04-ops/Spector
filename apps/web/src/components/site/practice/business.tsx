@@ -8,7 +8,6 @@ import type { PageQuestion } from "../product/pages";
 import { HERO_LEDE, MoreOfSpector, ProductPage } from "../product/shell";
 import { FaqSection } from "../sections";
 import { Clouds } from "../sky";
-import { TEMPLATES } from "../templates/catalog";
 import { Certificate } from "./certificate";
 import { Compare } from "./compare";
 import { RedlineHero } from "./redline-hero";
@@ -37,8 +36,6 @@ const QUESTIONS: PageQuestion[] = [
     a: "Yes, each from their own link, on a phone or a computer, in the order you choose. The signed copy is filed under the client and the matter with its certificate.",
   },
 ];
-
-const PAPERS = TEMPLATES.filter((t) => t.shelf.slug === "start-ups").length;
 
 function Hero() {
   return (
@@ -114,7 +111,7 @@ function WhoOwnsIt() {
           <SampleNote>It leaves out discounts, convertible notes and a plan made larger in the round. Tidewater Robotics and its owners are made up.</SampleNote>
           <p className="mt-4 text-[15px] leading-6">
             <Link href="/legal-templates/start-ups" className="font-medium text-cta-ink underline decoration-cta-ink/35 underline-offset-4 hover:decoration-current">
-              See all {PAPERS} free papers for a start-up
+              See all the free papers for a start-up
             </Link>
           </p>
         </div>
