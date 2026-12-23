@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { InvoicesError } from "@/components/billing/invoices-index";
 import { RatesBoard } from "@/components/billing/rates-board";
 import { TimeClosed } from "@/components/billing/time-sheet";
+import { BillingScroll } from "@/components/billing/billing-scroll";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
@@ -64,7 +65,7 @@ async function Loader() {
   return (
     <WithMember>
       <PageFrame title="Rates" nav={nav}>
-        {loaded ? <RatesBoard {...loaded} /> : <TimeClosed />}
+        <BillingScroll>{loaded ? <RatesBoard {...loaded} /> : <TimeClosed />}</BillingScroll>
       </PageFrame>
     </WithMember>
   );

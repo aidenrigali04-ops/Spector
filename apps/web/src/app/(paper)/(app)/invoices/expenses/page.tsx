@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { ExpensesList } from "@/components/billing/expenses-list";
 import { InvoicesError } from "@/components/billing/invoices-index";
 import { TimeClosed } from "@/components/billing/time-sheet";
+import { BillingScroll } from "@/components/billing/billing-scroll";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
@@ -71,7 +72,7 @@ async function Loader({ searchParams }: Pick<PageProps<"/invoices/expenses">, "s
   return (
     <WithMember>
       <PageFrame title="Expenses" nav={nav}>
-        {loaded ? <ExpensesList {...loaded} /> : <TimeClosed />}
+        <BillingScroll>{loaded ? <ExpensesList {...loaded} /> : <TimeClosed />}</BillingScroll>
       </PageFrame>
     </WithMember>
   );

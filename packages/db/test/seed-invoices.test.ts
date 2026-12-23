@@ -107,6 +107,34 @@ describe("the local firm's invoices", () => {
     expect(all.find((r) => r.status === "draft" && r.matter_id === SEED.matters.contractDispute)!.total_cents).toBe(192500);
   });
 
+  it("paid invoices are paid by real payments: a check, a transfer from trust and a wire, a card with its fee; one is part paid with a declined card", async () => {
+    const of = (key: string) => all[SEED_INVOICES.filter((i) => i.then !== "draft").findIndex((i) => i.key === key)]!;
+    const payments = await db.asMember(dana, (q) =>
+      q.query<{ invoice_id: string; method: string; status: string; amount_cents: number; fee_cents: number; reference: string | null; card_last4: string | null }>(
+        "select invoice_id::text as invoice_id, method::text as method, status::text as status, amount_cents::int as amount_cents, fee_cents::int as fee_cents, reference, card_last4 from public.payments order by created_at",
+      ),
+    );
+    const on = (key: string) => payments.rows.filter((p) => p.invoice_id === of(key).id);
+    expect(on("disputePaid")).toMatchObject([{ method: "check", status: "succeeded", reference: "Check 4418", fee_cents: 0 }]);
+    expect(on("leasePaid")).toMatchObject([
+      { method: "trust_transfer", status: "succeeded", amount_cents: 250000 },
+      { method: "wire", status: "succeeded" },
+    ]);
+    const card = on("ridgewayPaid");
+    expect(card).toMatchObject([{ method: "card", status: "succeeded", card_last4: "4242" }]);
+    expect(card[0]!.fee_cents).toBeGreaterThan(0);
+    expect(on("leaseCourtesy")).toEqual([]);
+    for (const key of ["disputePaid", "leasePaid", "ridgewayPaid"]) {
+      expect(on(key).reduce((t, p) => t + p.amount_cents, 0)).toBe(of(key).total_cents);
+    }
+    const partly = on("disputePastDue");
+    expect(partly.map((p) => [p.method, p.status, p.card_last4])).toEqual([
+      ["check", "succeeded", null],
+      ["card", "failed", "0002"],
+    ]);
+    expect(of("disputePastDue")).toMatchObject({ display_status: "past_due", amount_due_cents: of("disputePastDue").total_cents - 500000 });
+  });
+
   it("the paralegal reads none, and the attorney reads those on his matters", async () => {
     expect((await list(priya)).rows).toHaveLength(0);
     const sams = (await list(sam)).rows;

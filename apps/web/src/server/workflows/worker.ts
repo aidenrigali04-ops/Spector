@@ -100,7 +100,7 @@ export async function runWorkflowJobs(
         if (run) tally.asked++;
         else tally.lost++;
       }
-    } catch (err) {
+    } catch {
       // A step the database refused (a second ask, a checkpoint too large): a failed try, not a stuck lease.
       const outcome = await failWorkflowJob(
         db,

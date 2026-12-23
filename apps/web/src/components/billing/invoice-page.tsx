@@ -1,12 +1,15 @@
 "use client";
 
-import { billableMinutes, formatHours, formatMoney, parseTerms, termsLabel, type LineKind } from "@spector/core";
+import { billableMinutes, formatHours, formatMoney, parseTerms, PAYMENT_METHODS, paymentMethodLabel, termsLabel, type LineKind, type PaymentMethod } from "@spector/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
 import { formatDay, formatInstant, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
+import type { InvoicePayment } from "@/lib/billing-pay";
+import { PageBody } from "../shell/page-body";
 import { Button, Callout, Dialog, Field, FOCUS_RING, Table, TBody, TD, TH, THead, Textarea, type ButtonVariant } from "../ui";
+import { InvoicePayments } from "./invoice-payments";
 import { InvoiceStatusBadge } from "./invoices-index";
 
 const LINK = `rounded-sm hover:underline ${FOCUS_RING}`;
@@ -18,8 +21,11 @@ const SECTIONS: { kind: LineKind; title: string }[] = [
   { kind: "adjustment", title: "Adjustments" },
 ];
 
-/** One invoice: its amount and status, what can be done to it, who it bills, its lines and what has happened to it. */
-export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
+/**
+ * One invoice: its amount and status, what can be done to it, who it bills, its lines, its payments and what has
+ * happened to it.
+ */
+export function InvoicePage({ invoice, payments = [], today, payPath }: { invoice: InvoiceDetail; payments?: InvoicePayment[]; today: string; payPath: string | null }) {
   const router = useRouter();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +65,7 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-6 px-4 py-6 md:px-6">
+    <PageBody>
       <div className="flex flex-col gap-3">
         <Link href="/invoices" className={`self-start text-sm text-ink-2 ${LINK}`}>
           ← Invoices
@@ -105,7 +111,7 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
               </>
             ) : (
               <>
-                {invoice.status === "open" || invoice.status === "uncollectible" ? voidDialog : null}
+                {(invoice.status === "open" || invoice.status === "uncollectible") && invoice.amountPaidCents === 0 ? voidDialog : null}
                 {invoice.status === "open" ? (
                   <ActionDialog
                     label="Mark uncollectible"
@@ -209,6 +215,8 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
         </dl>
       </section>
 
+      {draft || !payPath ? null : <InvoicePayments invoice={invoice} payments={payments} today={today} payPath={payPath} />}
+
       <section aria-labelledby="invoice-timeline" className="flex flex-col gap-3">
         <h2 id="invoice-timeline" className="text-base font-semibold text-ink">
           Timeline
@@ -226,7 +234,7 @@ export function InvoicePage({ invoice }: { invoice: InvoiceDetail }) {
             ))}
         </ol>
       </section>
-    </div>
+    </PageBody>
   );
 }
 
@@ -253,7 +261,36 @@ function eventText(event: InvoiceEvent): string {
       return `${who} marked it uncollectible`;
     case "pdf_stored":
       return "The PDF was stored";
+    case "pay_link_created":
+      return `${who} made the payment link`;
+    case "viewed":
+      return "The client opened the payment page";
+    case "payment_recorded":
+      return `${who} recorded ${paymentText(event)}`;
+    case "payment_processing":
+      return `A bank transfer of ${money(event)} started`;
+    case "payment_succeeded":
+      return `Received ${paymentText(event)}`;
+    case "payment_failed": {
+      const message = detail("message");
+      return `A payment of ${money(event)} failed${message ? `: ${message}` : ""}`;
+    }
   }
+}
+
+function money(event: InvoiceEvent): string {
+  const cents = event.details.amount_cents;
+  return typeof cents === "number" ? formatMoney(cents) : "a payment";
+}
+
+/** "$1,200.00 by check (Check 4418) into trust". */
+function paymentText(event: InvoiceEvent): string {
+  const method = typeof event.details.method === "string" && (PAYMENT_METHODS as readonly string[]).includes(event.details.method) ? (event.details.method as PaymentMethod) : null;
+  const last4 = typeof event.details.card_last4 === "string" ? event.details.card_last4 : null;
+  const reference = typeof event.details.reference === "string" ? event.details.reference : null;
+  const how = method === "card" ? (last4 ? ` by card •••• ${last4}` : " by card") : method ? ` by ${paymentMethodLabel(method).toLowerCase()}` : "";
+  const trust = event.details.destination === "trust" ? " into trust" : "";
+  return `${money(event)}${how}${reference ? ` (${reference})` : ""}${trust}`;
 }
 
 /** The number, which a press copies. */
