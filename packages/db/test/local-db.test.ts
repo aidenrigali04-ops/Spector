@@ -64,7 +64,7 @@ describe("openLocalDb", () => {
       q.query<{ n: number }>("select count(*)::int as n from public.workspaces where kind = 'org'"),
     );
     // The firm, and the directory's seven people with a workspace each (seed-directory.ts).
-    expect(firms.rows[0]!.n).toBe(8);
+    expect(firms.rows[0]!.n).toBe(11);
   }, 60_000);
 
   it("refuses a data folder another live process holds", async () => {

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { directoryPhoto, listDirectory, listedSlugs, pendingBarAdmissions, publishedProfile, requestConsultation, type DirectorySearch } from "../src/repo/directory";
+import { countDirectory, directoryPhoto, lawyerChoices, listDirectory, listedSlugs, pendingBarAdmissions, publishedProfile, requestConsultation, type DirectorySearch } from "../src/repo/directory";
 import type { Queryable, SpectorDb } from "../src/types";
 import { asAnon, createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
 
@@ -219,5 +219,51 @@ describe("what a request sets off", () => {
     ]);
     const trail = await db.query("select actor_id from public.audit_events where action = 'client.inquiry_received' and target_id = $1", [client]);
     expect(trail.rows).toEqual([{ actor_id: LAWYER }]);
+  });
+});
+
+describe("finding a lawyer", () => {
+  const find = (s: Partial<DirectorySearch>) => names("lawyer", s);
+  beforeAll(async () => {
+    for (const [who, fee, fees, meets] of [[LAWYER, 0, "{flat}", "{video}"], [PENDING, 200, "{hourly}", "{office}"]] as const) {
+      await as(who, (q) => q.query("update public.member_profiles set consult_fee = $2, consult_minutes = 30, fee_models = $3, meets = $4 where user_id = $1", [who, fee, fees, meets]));
+      await publish(who);
+    }
+    // Whatever earlier tests left: Elena is checked in New York only, Hana in New Jersey only, whatever their address says.
+    await db.query("delete from public.bar_admissions");
+    for (const [who, state, n] of [[LAWYER, "NY", "9001"], [PENDING, "NJ", "9002"]] as const) await decide((await addBar(who, state, n)).rows[0]!.id);
+  });
+
+  it("goes by where they're admitted, not where their office is", async () => {
+    // Both work from Brooklyn.
+    expect(await find({ state: "NJ" })).toEqual(["Hana Lee"]);
+    expect(await find({ state: "NY" })).toEqual(["Elena Park"]);
+    expect(await find({ read: { area: "family", state: "NJ", language: null } })).toEqual(["Hana Lee"]);
+  });
+
+  it("filters by what a first talk costs, how they charge and how they meet", async () => {
+    expect(await find({ free: true })).toEqual(["Elena Park"]);
+    expect(await find({ fee: "hourly" })).toEqual(["Hana Lee"]);
+    expect(await find({ meets: "video", language: "korean" })).toEqual(["Elena Park"]);
+    expect((await publishedProfile(sdb, "lawyer", "elena-park"))!.content).toMatchObject({ consultFee: 0, consultMinutes: 30, feeModels: ["flat"], meets: ["video"] });
+  });
+
+  it("finds a person by name whatever the words were read as, but holds to a choice", async () => {
+    const read = { area: "tax", state: null, language: null };
+    expect(await find({ read, loose: true, name: ["hana", "lee"] })).toEqual(["Hana Lee"]);
+    expect(await find({ read, loose: true, name: ["hana", "lee"], area: "tax" })).toEqual([]);
+  });
+
+  it("puts a match on the leftover words first, then changes the order with the day", async () => {
+    expect((await find({ loose: true, words: ["hana"], read: { area: "family", state: null, language: null } }))[0]).toBe("Hana Lee");
+    const firsts = new Set<string>();
+    for (let d = 1; d <= 20; d++) firsts.add((await find({ day: `2026-12-${String(d).padStart(2, "0")}` }))[0]!);
+    expect(firsts.size).toBe(2);
+    expect(await find({ day: "2026-12-05" })).toEqual(await find({ day: "2026-12-05" }));
+  });
+
+  it("offers only what's there, and counts what a change would find", async () => {
+    expect(await lawyerChoices(sdb)).toEqual({ areas: ["family"], languages: expect.arrayContaining(["English", "Korean"]) });
+    expect(await countDirectory(sdb, "lawyer", [{ ...ALL, state: "NJ", free: true }, { ...ALL, state: "NJ" }])).toEqual([0, 1]);
   });
 });

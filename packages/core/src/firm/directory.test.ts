@@ -12,6 +12,19 @@ describe("directory search", () => {
   });
 });
 
+describe("a search for a lawyer", () => {
+  it("reads a sentence, holds to choices, and can be asked for the exact words", () => {
+    const q = "divorce in Newark, New Jersey, speaks Korean";
+    expect(parseDirectoryQuery({ q, meets: "video", fee: "flat", free: "1", language: "spanish" }, "lawyer")).toMatchObject({
+      read: { area: "family", state: "NJ", language: "Korean" }, words: ["newark"], area: null, meets: "video", fee: "flat", free: true, language: "Spanish",
+    });
+    expect(parseDirectoryQuery({ q, area: "all" }, "lawyer")).toMatchObject({ read: null, everyArea: true, area: null });
+    expect(parseDirectoryQuery({ q: "Elena Park" }, "lawyer")).toMatchObject({ read: null, words: ["elena", "park"] });
+    // Students are searched for as typed.
+    expect(parseDirectoryQuery({ q }).read).toBeNull();
+  });
+});
+
 describe("students", () => {
   it("offers terms from the one under way", () => {
     expect(upcomingTerms(NOW).map((t) => t.id)).toEqual(["fall-2026", "spring-2027", "summer-2027", "fall-2027", "spring-2028", "summer-2028"]);

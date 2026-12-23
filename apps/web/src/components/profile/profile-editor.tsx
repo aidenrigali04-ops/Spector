@@ -2,7 +2,10 @@
 
 import {
   BIO_MAX,
+  CONSULT_LENGTHS,
+  FEE_MODELS,
   HEADLINE_MAX,
+  MEETS,
   PRACTICE_AREAS,
   PROFILE_HIDEABLE,
   PROFILE_VISIBILITIES,
@@ -193,6 +196,8 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
           </div>
         </Section>
 
+        {draft.practicingLawyer ? <ClientFields draft={draft} errors={errors} change={change} /> : null}
+
         <Section title="Who can see it" description="Colleagues at your firm always see your whole profile.">
           <div className="flex flex-col gap-5">
             <ChoiceCards
@@ -283,6 +288,74 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
         </p>
       </aside>
     </div>
+  );
+}
+
+const FEE_IDS = FEE_MODELS.map((f) => f.id);
+const MEET_IDS = MEETS.map((m) => m.id);
+
+/** What someone choosing a lawyer asks first. All optional: the page shows only what's said here. */
+function ClientFields({
+  draft,
+  errors,
+  change,
+}: {
+  draft: MemberProfile;
+  errors: Partial<Record<MemberProfileField, string>>;
+  change: <K extends keyof MemberProfile>(key: K, value: MemberProfile[K]) => void;
+}) {
+  const kind = draft.consultFee === null ? "none" : draft.consultFee === 0 ? "free" : "paid";
+  const toggled = <T extends string>(order: readonly T[], now: readonly T[], id: T) => order.filter((x) => (x === id ? !now.includes(id) : now.includes(x)));
+  return (
+    <Section title="For clients" description="What people ask first. Clients can filter by these, and your page shows only what you fill in.">
+      <div className="flex flex-col gap-5">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="First consultation">
+            {(ids) => (
+              <Select
+                id={ids.id}
+                value={kind}
+                onValueChange={(v) => change("consultFee", v === "none" ? null : v === "free" ? 0 : 100)}
+                options={[
+                  { value: "none", label: "Not shown" },
+                  { value: "free", label: "Free" },
+                  { value: "paid", label: "Paid" },
+                ]}
+              />
+            )}
+          </Field>
+          {kind === "paid" ? (
+            <Field label="Price in dollars" error={errors.consultFee}>
+              {(ids) => (
+                <Input
+                  id={ids.id}
+                  aria-describedby={ids.describedBy}
+                  invalid={ids.invalid}
+                  inputMode="numeric"
+                  // At least 1: 0 is "Free", its own choice.
+                  value={String(draft.consultFee)}
+                  onChange={(e) => change("consultFee", Math.max(1, Number(e.target.value.replace(/\D/g, "").slice(0, 5))))}
+                />
+              )}
+            </Field>
+          ) : null}
+          {kind !== "none" ? (
+            <Field label="Length">
+              {(ids) => (
+                <Select
+                  id={ids.id}
+                  value={String(draft.consultMinutes ?? "none")}
+                  onValueChange={(v) => change("consultMinutes", v === "none" ? null : Number(v))}
+                  options={[{ value: "none", label: "Not shown" }, ...CONSULT_LENGTHS.map((m) => ({ value: String(m), label: `${m} minutes` }))]}
+                />
+              )}
+            </Field>
+          ) : null}
+        </div>
+        <ToggleGroup label="How you charge" options={FEE_MODELS} value={draft.feeModels} groupRef={() => {}} onToggle={(id) => change("feeModels", toggled(FEE_IDS, draft.feeModels, id))} />
+        <ToggleGroup label="How you meet clients" options={MEETS} value={draft.meets} groupRef={() => {}} onToggle={(id) => change("meets", toggled(MEET_IDS, draft.meets, id))} />
+      </div>
+    </Section>
   );
 }
 

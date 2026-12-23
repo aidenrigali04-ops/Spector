@@ -1,7 +1,9 @@
 import "server-only";
 import {
+  countDirectory,
   decideBarAdmission,
   directoryPhoto,
+  lawyerChoices,
   listDirectory,
   listedSlugs,
   pendingBarAdmissions,
@@ -9,9 +11,10 @@ import {
   requestConsultation,
   type BarAdmissionCheck,
   type DirectoryEntry,
+  type DirectorySearch,
   type PublishedProfile,
 } from "@spector/db";
-import { DIRECTORY_PAGE, type ConsultationAsk, type DirectoryQuery } from "@spector/core";
+import { COMMON_LANGUAGES, DIRECTORY_PAGE, PRACTICE_AREAS, type ConsultationAsk, type DirectoryQuery } from "@spector/core";
 import { cache } from "react";
 import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
@@ -30,8 +33,58 @@ async function db() {
   return d;
 }
 
+function searchOf(q: DirectoryQuery): DirectorySearch {
+  const about = q.read?.area != null;
+  return {
+    // Once a sentence has an area, what's left of it ("Newark", "won't return") only moves people up.
+    words: about ? q.words.filter((w) => w.length > 3) : q.words,
+    loose: about,
+    name: q.q.toLowerCase().split(/\s+/).filter(Boolean),
+    area: q.area,
+    state: q.state,
+    term: q.term,
+    language: q.language,
+    meets: q.meets,
+    fee: q.fee,
+    free: q.free,
+    read: q.read,
+    day: new Date().toISOString().slice(0, 10),
+    limit: DIRECTORY_PAGE,
+    offset: (q.page - 1) * DIRECTORY_PAGE,
+  };
+}
+
 export async function searchDirectory(kind: "lawyer" | "student", q: DirectoryQuery) {
-  return listDirectory(await db(), kind, { words: q.words, area: q.area, state: q.state, term: q.term, limit: DIRECTORY_PAGE, offset: (q.page - 1) * DIRECTORY_PAGE });
+  return listDirectory(await db(), kind, searchOf(q));
+}
+
+/** One thing to change about a search that found nobody, and how many it would find. */
+export interface SearchChange {
+  label: string;
+  patch: Partial<Record<"q" | "area" | "state" | "language" | "meets" | "fee" | "free", string | null>>;
+  count: number;
+}
+
+/** The single changes that would find someone, the least lost first. The state is last, and only when it's all there is: a lawyer admitted elsewhere rarely helps. */
+export async function searchChanges(q: DirectoryQuery): Promise<SearchChange[]> {
+  const s = searchOf(q);
+  const tries: { label: string; patch: SearchChange["patch"]; search: DirectorySearch }[] = [];
+  if (q.meets) tries.push({ label: "Meet any way", patch: { meets: null }, search: { ...s, meets: null } });
+  if (q.fee) tries.push({ label: "Any way of charging", patch: { fee: null }, search: { ...s, fee: null } });
+  if (q.free) tries.push({ label: "Include paid first consultations", patch: { free: null }, search: { ...s, free: false } });
+  if (q.language) tries.push({ label: "Any language", patch: { language: null }, search: { ...s, language: null } });
+  if (q.area) tries.push({ label: "Any practice area", patch: { area: q.q ? "all" : null }, search: { ...s, area: null } });
+  if (q.q && (q.area || q.state)) tries.push({ label: "Leave out the words you typed", patch: { q: null }, search: { ...s, words: [], name: [], read: null } });
+  if (q.state && tries.length === 0) tries.push({ label: "Any state", patch: { state: null }, search: { ...s, state: null } });
+  if (tries.length === 0) return [];
+  const counts = await countDirectory(await db(), "lawyer", tries.map((t) => t.search));
+  return tries.map((t, i) => ({ label: t.label, patch: t.patch, count: counts[i] ?? 0 })).filter((c) => c.count > 0);
+}
+
+/** The areas and languages worth offering: English goes without saying. */
+export async function directoryChoices(): Promise<{ areas: string[]; languages: string[] }> {
+  const c = await lawyerChoices(await db());
+  return { areas: PRACTICE_AREAS.map((p) => p.id).filter((id) => c.areas.includes(id)), languages: COMMON_LANGUAGES.filter((l) => c.languages.includes(l)) };
 }
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;

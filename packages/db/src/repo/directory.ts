@@ -1,4 +1,4 @@
-import type { SpectorDb } from "../types";
+import type { Queryable, SpectorDb } from "../types";
 
 /*
  * S4: what the public sees of profiles (docs/phases/s-site-and-directory.md). Read as the server, because a visitor
@@ -20,6 +20,11 @@ export interface PublishedContent {
   headline?: string;
   bio?: string;
   practiceAreas?: string[];
+  /** Whole dollars; 0 is free. */
+  consultFee?: number;
+  consultMinutes?: number;
+  feeModels?: string[];
+  meets?: string[];
   languages?: string[];
   city?: string;
   state?: string;
@@ -32,20 +37,35 @@ export interface DirectoryEntry {
   /** Taking new clients, or open to offers. */
   open: boolean;
   /** Checked bar admissions, held under the name on the page. */
-  admissions: { state: string; year: number | null }[];
+  admissions: { state: string; year: number | null; checked: string | null }[];
 }
 
 export interface DirectorySearch {
+  /** Each must appear on the page, unless `loose`. */
   words: string[];
+  /** The words left over from a sentence: matching them puts someone higher, and missing them drops no one. */
+  loose?: boolean;
+  /** Every word typed. Someone whose name has them all is found whatever the sentence was read as. */
+  name?: string[];
+  /** Choices made: always held to. */
   area: string | null;
+  /** Where the case is: a lawyer needs a checked admission there. For a student, where they are. */
   state: string | null;
   term: string | null;
+  language?: string | null;
+  meets?: string | null;
+  fee?: string | null;
+  free?: boolean;
+  /** What a sentence was read as: held to, except for a match by name. */
+  read?: { area: string | null; state: string | null; language: string | null } | null;
+  /** The day the lawyers' order is dealt for: it changes daily, so nobody is always first. */
+  day?: string;
   limit: number;
   offset: number;
 }
 
 const ADMISSIONS = `coalesce((
-  select json_agg(json_build_object('state', b.state, 'year', b.admitted_year) order by b.admitted_year nulls last, b.state)
+  select json_agg(json_build_object('state', b.state, 'year', b.admitted_year, 'checked', (b.decided_at at time zone 'America/Los_Angeles')::date) order by b.admitted_year nulls last, b.state)
   from public.bar_admissions b
   where b.user_id = v.user_id and b.status = 'verified' and v.content ->> 'kind' = 'lawyer'
     and lower(btrim(b.verified_name)) = lower(btrim(v.content ->> 'name'))), '[]'::json)`;
@@ -61,22 +81,63 @@ const LISTED = `v.status = 'published' and v.visibility = 'public'
 const WORDS = `lower(replace(concat_ws(' ', v.content ->> 'name', v.content ->> 'headline', v.content ->> 'firm', v.content ->> 'school',
   v.content ->> 'city', v.content ->> 'state', v.content ->> 'practiceAreas', v.content ->> 'languages', v.content ->> 'skills'), '_', ' '))`;
 
-/** One page of the directory, by name, and how many there are in all. */
+/** A state the case is in ($n): a lawyer's checked admissions decide, a student's own place. */
+const inState = (n: string) => `(${n}::text is null or case when v.content ->> 'kind' = 'student' then v.content ->> 'state' = ${n}::text
+  else exists (select 1 from public.bar_admissions b where b.user_id = v.user_id and b.status = 'verified' and b.state = ${n}::text
+    and lower(btrim(b.verified_name)) = lower(btrim(v.content ->> 'name'))) end)`;
+const inArea = (n: string) => `(${n}::text is null or v.content -> 'practiceAreas' ? ${n}::text)`;
+const speaks = (n: string) => `(${n}::text is null or exists (select 1 from jsonb_array_elements_text(coalesce(v.content -> 'languages', '[]'::jsonb)) l where lower(l) = lower(${n}::text)))`;
+const allIn = (n: string, text: string) => `not exists (select 1 from unnest(${n}::text[]) w where position(w in ${text}) = 0)`;
+
+function directorySql(kind: "lawyer" | "student", s: DirectorySearch): { where: string; params: unknown[] } {
+  const read = s.read ?? null;
+  return {
+    where: `where ${LISTED} and v.content ->> 'kind' = $1
+      and ${inArea("$2")} and ${inState("$3")} and ${speaks("$4")}
+      and ($5::text is null or v.content ->> 'term' = $5::text or v.content ->> 'term' is null)
+      and ($6::text is null or v.content -> 'meets' ? $6::text)
+      and ($7::text is null or v.content -> 'feeModels' ? $7::text)
+      and (not $8::boolean or v.content ->> 'consultFee' = '0')
+      and ((cardinality($9::text[]) > 0 and ${allIn("$9", "lower(v.content ->> 'name')")})
+        or (${inArea("$10")} and ${inState("$11")} and ${speaks("$12")} and ($13::boolean or ${allIn("$14", WORDS)})))`,
+    params: [kind, s.area, s.state, s.language ?? null, kind === "student" ? s.term : null, s.meets ?? null, s.fee ?? null, s.free ?? false, s.name ?? [],
+      s.area ? null : (read?.area ?? null), s.state ? null : (read?.state ?? null), s.language ? null : (read?.language ?? null), s.loose ?? false, s.words],
+  };
+}
+
+/** One page of the directory and how many there are in all. Students by name; lawyers by the leftover words they match, then who is taking clients, then the day's order. */
 export async function listDirectory(db: SpectorDb, kind: "lawyer" | "student", s: DirectorySearch): Promise<{ entries: DirectoryEntry[]; total: number }> {
-  const where = `where ${LISTED} and v.content ->> 'kind' = $1
-    and not exists (select 1 from unnest($2::text[]) w where position(w in ${WORDS}) = 0)
-    and ($3::text is null or v.content -> 'practiceAreas' ? $3::text)
-    and ($4::text is null or v.content ->> 'state' = $4::text)
-    and ($5::text is null or v.content ->> 'term' = $5::text or v.content ->> 'term' is null)`;
-  const params = [kind, s.words, s.area, s.state, kind === "student" ? s.term : null];
+  const { where, params } = directorySql(kind, s);
+  const order = kind === "student"
+    ? "lower(v.content ->> 'name'), v.slug, $17::text"
+    : `(select count(*) from unnest($14::text[]) w where position(w in ${WORDS}) > 0) desc, m.open_to_requests desc, md5(v.slug || $17::text), v.slug`;
   return db.asServer(async (q) => {
-    const total = await q.query<{ n: number }>(`select count(*)::int as n ${FROM} ${where}`, params);
-    const page = await q.query<DirectoryEntry>(
-      `select ${ENTRY} ${FROM} ${where} order by lower(v.content ->> 'name'), v.slug limit $6 offset $7`,
-      [...params, s.limit, s.offset],
-    );
-    return { entries: page.rows, total: total.rows[0]?.n ?? 0 };
+    const total = await countWith(q, where, params);
+    const page = await q.query<DirectoryEntry>(`select ${ENTRY} ${FROM} ${where} order by ${order} limit $15 offset $16`, [...params, s.limit, s.offset, s.day ?? ""]);
+    return { entries: page.rows, total };
   });
+}
+
+const countWith = async (q: Queryable, where: string, params: unknown[]) => (await q.query<{ n: number }>(`select count(*)::int as n ${FROM} ${where}`, params)).rows[0]?.n ?? 0;
+
+/** How many a search finds with each change made to it: what to offer someone whose search found nobody. */
+export async function countDirectory(db: SpectorDb, kind: "lawyer" | "student", searches: DirectorySearch[]): Promise<number[]> {
+  return db.asServer(async (q) => {
+    const counts: number[] = [];
+    for (const s of searches) {
+      const { where, params } = directorySql(kind, s);
+      counts.push(await countWith(q, where, params));
+    }
+    return counts;
+  });
+}
+
+/** The areas and languages of the lawyers listed now, so the page never offers a choice nobody answers to. */
+export async function lawyerChoices(db: SpectorDb): Promise<{ areas: string[]; languages: string[] }> {
+  const of = (key: string) => `coalesce((select json_agg(distinct x) ${FROM} cross join lateral jsonb_array_elements_text(coalesce(v.content -> '${key}', '[]'::jsonb)) x
+    where ${LISTED} and v.content ->> 'kind' = 'lawyer'), '[]'::json)`;
+  const r = await db.asServer((q) => q.query<{ areas: string[]; languages: string[] }>(`select ${of("practiceAreas")} as areas, ${of("languages")} as languages`));
+  return r.rows[0] ?? { areas: [], languages: [] };
 }
 
 export interface PublishedProfile extends DirectoryEntry {

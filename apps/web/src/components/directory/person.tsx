@@ -1,4 +1,4 @@
-import { placeLine, practiceLabel, studentLine, termLabel, US_STATES } from "@spector/core";
+import { FEE_MODELS, MEETS, placeLine, practiceLabel, studentLine, termLabel, US_STATES } from "@spector/core";
 import { clsx } from "clsx";
 import { BadgeCheck, MapPin } from "lucide-react";
 import { initialsOf } from "@/components/profile/profile-card";
@@ -28,6 +28,12 @@ export function stateList(codes: string[]): string {
   const names = codes.map(stateName);
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
+
+const sentence = (labels: string[]) => (labels.length === 0 ? null : [labels[0], ...labels.slice(1).map((l) => l.toLowerCase())].join(", "));
+/** "Flat fee, hourly", "In person, video"; null when the lawyer hasn't said. */
+export const feeList = (ids?: readonly string[]) => sentence(FEE_MODELS.filter((f) => ids?.includes(f.id)).map((f) => f.label));
+export const meetList = (ids?: readonly string[]) => sentence(MEETS.filter((m) => ids?.includes(m.id)).map((m) => m.label));
+export const placeOf = (c: DirectoryEntry["content"]) => placeLine(c.city, c.state);
 
 /** The line under the name: a title and firm, or a year and school. */
 export function whoLine(c: DirectoryEntry["content"]): string {

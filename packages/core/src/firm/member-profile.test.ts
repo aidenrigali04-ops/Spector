@@ -11,6 +11,10 @@ describe("parseMemberProfile", () => {
       bio: "\nTen years.\n\nAdvising employers.\n",
       practiceAreas: ["litigation", "employment"],
       languages: [" English", "spanish", "English"],
+      consultFee: 0,
+      consultMinutes: 30,
+      feeModels: ["flat", "hourly", "barter"],
+      meets: ["video", "office"],
       city: " Newark ",
       state: "NJ",
       visibility: "public",
@@ -29,6 +33,10 @@ describe("parseMemberProfile", () => {
         headline: "Employment lawyer",
         bio: "Ten years.\n\nAdvising employers.",
         practiceAreas: ["employment", "litigation"],
+        consultFee: 0,
+        consultMinutes: 30,
+        feeModels: ["hourly", "flat"],
+        meets: ["office", "video"],
         languages: ["English", "spanish"],
         city: "Newark",
         state: "NJ",
@@ -36,6 +44,15 @@ describe("parseMemberProfile", () => {
         hidden: ["languages", "email"],
       },
     });
+  });
+
+  it("keeps what clients ask about to lawyers, within the limits", () => {
+    const r = parseMemberProfile({ ...EMPTY_MEMBER_PROFILE, consultFee: 50, feeModels: ["flat"], meets: ["video"] });
+    expect(r.ok && [r.profile.consultFee, r.profile.feeModels, r.profile.meets]).toEqual([null, [], []]);
+    for (const consultFee of [-1, 12.5, 5001, "free"]) {
+      const bad = parseMemberProfile({ ...lawyer, consultFee });
+      expect(!bad.ok && bad.errors.consultFee).toMatch(/whole dollars/);
+    }
   });
 
   it("keeps someone who isn't a practicing lawyer inside the firm", () => {

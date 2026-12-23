@@ -1,15 +1,23 @@
+import { consultLine, FEE_MEANS, FEE_MODELS } from "@spector/core";
+import { BadgeCheck } from "lucide-react";
 import type { ReactNode } from "react";
+import { siteButton } from "@/components/site/buttons";
 import { Shell } from "@/components/site/heading";
+import { barLookup } from "@/lib/bar-lookup";
 import type { PublishedProfile } from "@/server/directory";
-import { AreaTags, lookingFor, Marks, PublicPhoto, stateName, whoLine } from "./person";
+import { AreaTags, lookingFor, Marks, meetList, PublicPhoto, stateName, whoLine } from "./person";
 
 /** A published page: who they are on the left, the one thing to do about it on the right. */
 export function ProfileView({ profile, notice, children }: { profile: PublishedProfile; notice?: ReactNode; children: ReactNode }) {
   const c = profile.content;
+  const fees = FEE_MODELS.filter((f) => c.feeModels?.includes(f.id));
   const student = c.kind === "student";
   const facts: [string, string][] = [];
-  if (profile.admissions.length > 0) facts.push(["Admitted", profile.admissions.map((a) => (a.year ? `${stateName(a.state)}, ${a.year}` : stateName(a.state))).join(". ")]);
-  if (c.languages) facts.push(["Languages", c.languages.join(", ")]);
+  const consult = consultLine(c.consultFee, c.consultMinutes);
+  if (consult) facts.push(["First consultation", consult]);
+  const meets = meetList(c.meets);
+  if (meets) facts.push(["Meets", meets]);
+  if (c.languages) facts.push(["Speaks", c.languages.join(", ")]);
   if (c.skills) facts.push(["Skills", c.skills.join(", ")]);
   return (
     <Shell className="grid grid-cols-1 gap-4 pt-6 pb-20 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
@@ -23,6 +31,16 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
           </div>
         </header>
         {notice}
+        {facts.length > 0 ? (
+          <dl className="mt-8 grid gap-x-6 gap-y-4 border-y border-line-strong py-5 sm:grid-cols-3">
+            {facts.map(([k, v]) => (
+              <div key={k} className="max-sm:flex max-sm:justify-between max-sm:gap-6">
+                <dt className="text-[13.5px] text-muted">{k}</dt>
+                <dd className="mt-0.5 text-[16px] leading-6 font-medium text-ink max-sm:mt-0 max-sm:text-right">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
         {c.headline ? <p className="mt-8 max-w-[34ch] text-[22px] leading-[1.3] tracking-[-0.02em] text-pretty text-ink">{c.headline}</p> : null}
         {student ? <p className="mt-6 text-[15px] font-medium text-ink">{lookingFor(c)}</p> : null}
         {c.bio ? (
@@ -41,17 +59,60 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
             <AreaTags areas={c.practiceAreas} label={student ? "Interests" : "Practice areas"} />
           </section>
         ) : null}
-        {facts.length > 0 ? (
-          <dl className="mt-9 grid gap-6 border-t border-line pt-7 text-[15px] sm:grid-cols-2">
-            {facts.map(([k, v]) => (
-              <div key={k}>
-                <dt className="text-[13px] font-medium text-muted">{k}</dt>
-                <dd className="mt-1 text-ink">{v}</dd>
-              </div>
-            ))}
-          </dl>
+        {fees.length > 0 ? (
+          <section aria-labelledby="fees-title" className="mt-8">
+            <h2 id="fees-title" className="text-[13px] font-medium text-muted">
+              How they charge
+            </h2>
+            <dl className="mt-1.5">
+              {fees.map((f) => (
+                <div key={f.id} className="flex gap-x-4 py-1 text-[16px] leading-6 max-sm:flex-col">
+                  <dt className="w-32 shrink-0 font-medium text-ink">{f.label}</dt>
+                  <dd className="text-ink-2">{FEE_MEANS[f.id]}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ) : null}
+        {profile.admissions.length > 0 ? (
+          <section aria-labelledby="bar-title" className="mt-9 border-t border-line pt-7">
+            <h2 id="bar-title" className="text-[13px] font-medium text-muted">
+              Bar admission
+            </h2>
+            <ul className="mt-2 flex flex-col gap-3">
+              {profile.admissions.map((a) => {
+                const lookup = barLookup(a.state);
+                return (
+                  <li key={a.state} className="flex items-start gap-2.5">
+                    <BadgeCheck aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-cta" />
+                    <div className="text-[16px] leading-6">
+                      <p className="font-medium text-ink">
+                        {stateName(a.state)}
+                        {a.year ? `, admitted ${a.year}` : ""}
+                      </p>
+                      <p className="text-[14.5px] text-ink-2">
+                        {a.checked ? `We checked this against the state's records on ${new Date(a.checked).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" })}. ` : "We checked this against the state's records. "}
+                        {lookup.official ? (
+                          <a href={lookup.href} target="_blank" rel="noreferrer" className="font-medium text-cta-ink underline decoration-cta-line underline-offset-4 hover:decoration-current">
+                            Look it up yourself<span className="sr-only"> in {stateName(a.state)}, in a new tab</span>
+                          </a>
+                        ) : null}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         ) : null}
         {student ? <p className="mt-8 text-[13px] text-muted">School and year are as {c.name} entered them. Spector doesn&rsquo;t check them.</p> : null}
+        {profile.open && !student ? (
+          <div className="sticky bottom-0 z-10 -mx-6 mt-8 -mb-6 rounded-b-[inherit] border-t border-line bg-white px-6 py-4 sm:-mx-10 sm:-mb-10 sm:px-10 lg:hidden">
+            <a href="#consult-title" className={siteButton("primary", "flex w-full")}>
+              Request a consultation
+            </a>
+          </div>
+        ) : null}
       </article>
       <aside aria-label={student ? "Invite to interview" : "Contact"} className="flex flex-col gap-4 lg:sticky lg:top-20">
         {children}

@@ -18,6 +18,8 @@ interface SeedListing {
   headline: string;
   bio: string;
   photo?: keyof typeof SEED_PHOTOS;
+  /** What a first consultation costs (0 is free) and its length, how they charge, how they meet. */
+  clients?: { fee: number; minutes: number; fees: string[]; meets: string[] };
   bar?: { state: string; number: string; year: number; checked: boolean }[];
   student?: { school: string; year: string; term: string | null; skills: string[] };
 }
@@ -27,25 +29,50 @@ const PEOPLE: SeedListing[] = [
     n: 1, name: "Elena Park", firm: "Park Family Law", practiceAreas: ["family"], languages: ["English", "Korean"], city: "Brooklyn", state: "NY", photo: "elena",
     headline: "Divorce, custody and the agreements that come before and after",
     bio: "I help families in Brooklyn and Queens through divorce, custody and prenuptial agreements.\n\nMost of my clients have never hired a lawyer, so I explain each step plainly and tell you what it will cost before we start.",
+    clients: { fee: 0, minutes: 30, fees: ["hourly", "flat"], meets: ["office", "video"] },
     bar: [{ state: "NY", number: "0000101", year: 2014, checked: true }, { state: "NJ", number: "0000102", year: 2016, checked: true }],
   },
   {
     n: 2, name: "Daniel Cho", firm: "Cho Immigration", practiceAreas: ["immigration", "family"], languages: ["English", "Korean", "Spanish"], city: "Jersey City", state: "NJ",
     headline: "Family petitions, work visas and citizenship",
     bio: "I work with families and small employers on petitions, visas and naturalization.",
+    clients: { fee: 100, minutes: 45, fees: ["flat"], meets: ["office", "video", "phone"] },
     bar: [{ state: "NJ", number: "0000201", year: 2011, checked: true }],
   },
   {
     n: 3, name: "Hana Lee", firm: "Lee & Moran LLP", practiceAreas: ["estate_planning", "tax"], languages: ["English"], city: "Newark", state: "NJ",
     headline: "Wills, trusts and the taxes that go with them",
     bio: "I write estate plans people can read, and keep them up to date as life changes.",
+    clients: { fee: 0, minutes: 15, fees: ["flat", "hourly"], meets: ["video", "phone"] },
     bar: [{ state: "NJ", number: "0000301", year: 2008, checked: true }],
   },
   {
     n: 4, name: "Omar Haddad", firm: "Haddad Injury Law", practiceAreas: ["personal_injury", "litigation"], languages: ["English", "Arabic"], city: "Queens", state: "NY",
     headline: "For people hurt at work or on the road",
     bio: "I take injury cases from the first call to trial.",
+    clients: { fee: 0, minutes: 30, fees: ["contingency"], meets: ["office", "phone"] },
     bar: [{ state: "NY", number: "0000401", year: 2019, checked: false }],
+  },
+  {
+    n: 5, name: "Ruth Adeyemi", firm: "Adeyemi Tenant Law", practiceAreas: ["real_estate", "litigation"], languages: ["English", "French"], city: "Newark", state: "NJ",
+    headline: "Tenants, deposits and evictions",
+    bio: "I represent tenants. If your landlord kept your deposit or wants you out, bring me the lease and any letters and I'll tell you where you stand.",
+    clients: { fee: 0, minutes: 30, fees: ["flat", "contingency"], meets: ["office", "video", "phone"] },
+    bar: [{ state: "NJ", number: "0000501", year: 2012, checked: true }, { state: "NY", number: "0000502", year: 2013, checked: true }],
+  },
+  {
+    n: 6, name: "Marcus Bell", firm: "Bell Defense", practiceAreas: ["criminal_defense"], languages: ["English"], city: "Manhattan", state: "NY",
+    headline: "Criminal defense, from the first call to the last hearing",
+    bio: "I was a public defender for nine years. I now take a small number of cases so I can be in court for every one of them.",
+    clients: { fee: 0, minutes: 30, fees: ["flat", "retainer"], meets: ["office", "phone"] },
+    bar: [{ state: "NY", number: "0000601", year: 2006, checked: true }],
+  },
+  {
+    n: 7, name: "Lucia Ferrer", firm: "Ferrer Employment", practiceAreas: ["employment"], languages: ["English", "Spanish"], city: "Queens", state: "NY",
+    headline: "Unpaid wages, firings and severance",
+    bio: "I work for employees, never employers. Hablo español.",
+    clients: { fee: 150, minutes: 60, fees: ["contingency", "hourly"], meets: ["video", "phone"] },
+    bar: [{ state: "NY", number: "0000701", year: 2017, checked: true }],
   },
   {
     n: 11, name: "Noah Reyes", firm: "Noah Reyes's workspace", practiceAreas: ["family", "litigation"], languages: ["English", "Spanish"], city: "Brooklyn", state: "NY", photo: "noah",
@@ -99,9 +126,10 @@ export async function seedLocalDirectory(db: SpectorDb): Promise<void> {
       }
       await q.query(
         `insert into public.member_profiles (user_id, practicing_lawyer, law_student, headline, bio, practice_areas, languages, city, state,
-           visibility, photo, school, school_year, intern_term, skills)
-         values ($1, $2, not $2, $3, $4, $5, $6, $7, $8, 'public', $9, $10, $11, $12, $13)`,
-        [user, !student, p.headline, p.bio, p.practiceAreas, p.languages, p.city, p.state, photo, student?.school ?? null, student?.year ?? null, student?.term ?? null, student?.skills ?? []],
+           visibility, photo, school, school_year, intern_term, skills, consult_fee, consult_minutes, fee_models, meets)
+         values ($1, $2, not $2, $3, $4, $5, $6, $7, $8, 'public', $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+        [user, !student, p.headline, p.bio, p.practiceAreas, p.languages, p.city, p.state, photo, student?.school ?? null, student?.year ?? null, student?.term ?? null, student?.skills ?? [],
+          p.clients?.fee ?? null, p.clients?.minutes ?? null, p.clients?.fees ?? [], p.clients?.meets ?? []],
       );
       for (const b of p.bar ?? [])
         await q.query(

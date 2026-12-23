@@ -11,7 +11,9 @@ export { SEED_AGREEMENTS, SEED_CONTACTS } from "./seed-agreements";
 export { firmsOf, listFirmPeople, listLocalSignUps, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
 export {
   decideBarAdmission,
+  countDirectory,
   directoryPhoto,
+  lawyerChoices,
   listDirectory,
   listedSlugs,
   pendingBarAdmissions,

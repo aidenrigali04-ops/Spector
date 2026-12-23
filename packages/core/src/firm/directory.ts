@@ -1,5 +1,6 @@
 import { INQUIRY_NAME_MAX, INQUIRY_PARTIES_MAX, splitParties } from "../intake/intake";
-import { PRACTICE_AREAS, US_STATES } from "./profile";
+import { COMMON_LANGUAGES, MEETS, readLegalNeed, type LegalNeed, type MeetId } from "./legal-needs";
+import { FEE_MODELS, PRACTICE_AREAS, US_STATES, type FeeModelId } from "./profile";
 
 /*
  * S4: the lawyer directory and student profiles (docs/phases/s-site-and-directory.md). The lists and checks shared by
@@ -59,6 +60,15 @@ export interface DirectoryQuery {
   state: string | null;
   /** Students only. */
   term: string | null;
+  /** Lawyers only: a language they work in, how they meet, how they charge, and a free first consultation. */
+  language: string | null;
+  meets: MeetId | null;
+  fee: FeeModelId | null;
+  free: boolean;
+  /** Lawyers only: what the words were read as, unless every area was asked for. Never set over a choice made. */
+  read: LegalNeed | null;
+  /** Asked for the exact words, whatever they might mean. */
+  everyArea: boolean;
   page: number;
 }
 
@@ -66,16 +76,24 @@ export interface DirectoryQuery {
 const FILLER = new Set(["a", "an", "and", "the", "in", "near", "who", "speaks", "for", "lawyer", "lawyers", "attorney", "attorneys", "law", "intern", "interns", "student", "students"]);
 
 /** A directory search from the address: anything that isn't on a list is ignored. */
-export function parseDirectoryQuery(raw: Record<string, string | string[] | undefined>): DirectoryQuery {
+export function parseDirectoryQuery(raw: Record<string, string | string[] | undefined>, kind: "lawyer" | "student" = "student"): DirectoryQuery {
   const one = (k: string) => {
     const v = raw[k];
     return (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
   };
   const q = one("q").replace(/\s+/g, " ").slice(0, 100);
   const page = Number(one("page"));
+  const read = kind === "lawyer" && q && one("area") !== "all" ? readLegalNeed(q) : null;
+  const understood = read && (read.area || read.state || read.language) ? read : null;
   return {
     q,
-    words: [...new Set(q.toLowerCase().split(/[\s,;]+/).filter((w) => w && !FILLER.has(w)))].slice(0, 8),
+    words: [...new Set((understood ? understood.rest : q.toLowerCase()).split(/[\s,;.!?]+/).filter((w) => w && !FILLER.has(w)))].slice(0, 8),
+    language: COMMON_LANGUAGES.find((l) => l.toLowerCase() === one("language").toLowerCase()) ?? null,
+    meets: MEETS.find((m) => m.id === one("meets"))?.id ?? null,
+    fee: FEE_MODELS.find((f) => f.id === one("fee"))?.id ?? null,
+    free: one("free") === "1",
+    read: understood,
+    everyArea: one("area") === "all",
     area: PRACTICE_AREAS.find((p) => p.id === one("area"))?.id ?? null,
     state: US_STATES.find((s) => s.code === one("state").toUpperCase())?.code ?? null,
     term: isTerm(one("term")) ? one("term") : null,

@@ -24,12 +24,29 @@ const local = (daysAhead: number, time: string) => {
 test("a visitor finds a lawyer, reads their page and asks for a consultation", async ({ page }) => {
   await page.goto("/lawyers?q=lawyer+in+brooklyn+korean&area=family");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find a lawyer for your case.");
-  await expect(page.getByText("1 lawyer, by name")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "1 family lawyer", exact: true })).toBeVisible();
+  await expect(page.getByText("We read that as Korean.")).toBeVisible();
+  await expectAccessible(page);
+  // In their own words: the area is read from the sentence, and the state means where the lawyer is admitted.
+  await page.goto("/lawyers");
+  await page.getByLabel("What do you need help with?").fill("My landlord won't return my deposit");
+  await page.getByLabel(/^Where.s your case/).selectOption("NY");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "1 real estate lawyer admitted in New York" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ruth Adeyemi" })).toBeVisible();
+  // Nobody fits: the page says which one thing to change.
+  await page.goto("/lawyers?area=family&state=NY&free=1&meets=phone");
+  await expect(page.getByRole("heading", { name: "Nobody here fits all of that yet" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("link", { name: "Meet any way 1 lawyer" }).click();
+  await expect(page.getByRole("heading", { name: "1 family lawyer admitted in New York" })).toBeVisible();
+  await page.goto("/lawyers?q=I+need+a+restraining+order");
+  await expect(page.getByRole("link", { name: "1-800-799-7233" })).toBeVisible();
   await expectAccessible(page);
   await page.goto("/lawyers?q=haddad");
-  await expect(page.getByRole("heading", { name: "No lawyers match that yet" })).toBeVisible();
-  await page.getByRole("link", { name: "see everyone" }).click();
-  await expect(page.getByText("3 lawyers, by name")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nobody here fits all of that yet" })).toBeVisible();
+  await page.getByRole("link", { name: "Start over" }).click();
+  await expect(page.getByRole("heading", { name: "6 lawyers", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Elena Park" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Elena Park" })).toBeVisible({ timeout: 60_000 });
   // The list stays mounted, hidden, after the move (Next keeps the last page): read inside the profile itself.

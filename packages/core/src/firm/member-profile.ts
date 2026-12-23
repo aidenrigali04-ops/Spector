@@ -1,5 +1,6 @@
 import { isTerm, SCHOOL_MAX, SCHOOL_YEARS, SKILL_MAX, SKILLS_MAX, type SchoolYear } from "./directory";
-import { PRACTICE_AREAS, US_STATES, type PracticeAreaId } from "./profile";
+import { CONSULT_FEE_MAX, CONSULT_LENGTHS, MEETS, type MeetId } from "./legal-needs";
+import { FEE_MODELS, PRACTICE_AREAS, US_STATES, type FeeModelId, type PracticeAreaId } from "./profile";
 
 /*
  * S3: a person's profile inside the firm (docs/phases/s-site-and-directory.md). One list of choices and one check,
@@ -53,6 +54,12 @@ export interface MemberProfile {
   headline: string;
   bio: string;
   practiceAreas: PracticeAreaId[];
+  /** What a first consultation costs, in dollars: 0 is free, null isn't said. */
+  consultFee: number | null;
+  consultMinutes: number | null;
+  feeModels: FeeModelId[];
+  /** How they meet clients. */
+  meets: MeetId[];
   languages: string[];
   city: string;
   state: string | null;
@@ -73,6 +80,10 @@ export const EMPTY_MEMBER_PROFILE: MemberProfile = {
   headline: "",
   bio: "",
   practiceAreas: [],
+  consultFee: null,
+  consultMinutes: null,
+  feeModels: [],
+  meets: [],
   languages: [],
   city: "",
   state: null,
@@ -129,6 +140,12 @@ export function parseMemberProfile(
   const areas = Array.isArray(r.practiceAreas) ? r.practiceAreas : null;
   if (!areas || !areas.every((a) => typeof a === "string" && PRACTICE_IDS.includes(a))) errors.practiceAreas = "Choose practice areas from the list";
 
+  const consultFee = practicingLawyer && r.consultFee !== null && r.consultFee !== undefined ? Number(r.consultFee) : null;
+  if (consultFee !== null && !(Number.isInteger(consultFee) && consultFee >= 0 && consultFee <= CONSULT_FEE_MAX)) errors.consultFee = `Enter whole dollars, up to $${CONSULT_FEE_MAX.toLocaleString("en-US")}`;
+  const consultMinutes = consultFee === null ? null : (CONSULT_LENGTHS.find((m) => m === r.consultMinutes) ?? null);
+  const chosen = <T extends { id: string }>(list: readonly T[], raw: unknown): T["id"][] =>
+    practicingLawyer && Array.isArray(raw) ? list.map((x) => x.id).filter((id) => raw.includes(id)) : [];
+
   const languages = Array.isArray(r.languages) ? r.languages.map(tidy).filter(Boolean) : [];
   if (languages.length > LANGUAGES_MAX) errors.languages = `List up to ${LANGUAGES_MAX} languages`;
   else if (languages.some((l) => chars(l) > LANGUAGE_MAX)) errors.languages = `Keep each language to ${LANGUAGE_MAX} characters`;
@@ -160,6 +177,10 @@ export function parseMemberProfile(
       headline,
       bio,
       practiceAreas: PRACTICE_IDS.filter((id) => areas!.includes(id)) as PracticeAreaId[],
+      consultFee,
+      consultMinutes,
+      feeModels: chosen(FEE_MODELS, r.feeModels),
+      meets: chosen(MEETS, r.meets),
       languages: splitLanguages(languages.join(",")),
       city,
       state: state as string | null,
@@ -185,6 +206,10 @@ export interface ProfileCopy {
   headline?: string;
   bio?: string;
   practiceAreas?: string[];
+  consultFee?: number;
+  consultMinutes?: number;
+  feeModels?: string[];
+  meets?: string[];
   languages?: string[];
   city?: string;
   state?: string;
@@ -206,6 +231,10 @@ export function profileCopy(
   } else {
     copy.firm = firm;
     if (person.title) copy.title = person.title;
+    if (p.consultFee !== null) copy.consultFee = p.consultFee;
+    if (p.consultFee !== null && p.consultMinutes !== null) copy.consultMinutes = p.consultMinutes;
+    if (p.feeModels.length > 0) copy.feeModels = p.feeModels;
+    if (p.meets.length > 0) copy.meets = p.meets;
   }
   if (shown("photo") && person.photo) copy.photo = person.photo;
   if (shown("headline") && p.headline) copy.headline = p.headline;

@@ -33,12 +33,16 @@ export function ConsultationForm({ slug, name }: { slug: string; name: string })
   if (state?.ok)
     return (
       <Sent title="Your request is on its way">
-        {name} will reply to {typed.email}.
+        {name} checks they&rsquo;re free to take your case, then replies to {typed.email}. Until you both agree to it, they aren&rsquo;t your lawyer. If your case has a deadline, ask{" "}
+        <Link href="/lawyers" className="font-medium text-cta-ink underline decoration-cta-line underline-offset-4">
+          another lawyer
+        </Link>{" "}
+        too.
       </Sent>
     );
   return (
     <section aria-labelledby="consult-title" className="site-card rounded-[20px] p-6">
-      <h2 id="consult-title" className="text-[19px] font-medium tracking-[-0.02em] text-ink">
+      <h2 id="consult-title" className="scroll-mt-24 text-[19px] font-medium tracking-[-0.02em] text-ink">
         Request a consultation
       </h2>
       <p className="mt-1 flex items-center gap-1.5 text-[13.5px] font-medium text-ok">
