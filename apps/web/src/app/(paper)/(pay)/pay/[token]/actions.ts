@@ -1,9 +1,11 @@
 "use server";
 
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { z } from "zod";
 import { clientIp } from "@/lib/auth-limits";
 import type { PayResult } from "@/lib/billing-pay";
+import { deliverDueEmail } from "@/server/billing/email";
 import { countPayAttempt, onlinePaymentsOn, readPayPage } from "@/server/billing/payments";
 import { isPayLinkToken } from "@/server/billing/pay-link";
 import { PayError, paymentProvider, type PaymentIntent } from "@/server/billing/provider";
@@ -28,7 +30,20 @@ async function allowed(token: string): Promise<string | null> {
   return answer === "ok" ? null : answer === "limited" ? LIMITED : FAILED;
 }
 
+/** A payment that has succeeded queues its receipt; it is sent once the client has their answer. */
+function sendReceiptSoon(intent: PaymentIntent): void {
+  if (intent.status !== "succeeded") return;
+  after(async () => {
+    try {
+      await deliverDueEmail(null);
+    } catch (error) {
+      console.error("[spector] A receipt was queued but not sent yet", error);
+    }
+  });
+}
+
 function answerOf(intent: PaymentIntent): PayResult {
+  sendReceiptSoon(intent);
   if (intent.status === "failed") return { ok: true, status: "failed", message: intent.failureMessage ?? "The payment failed." };
   if (intent.status === "requires_payment_method") return { ok: false, message: FAILED };
   return { ok: true, status: intent.status, settlesOn: intent.settlesOn };

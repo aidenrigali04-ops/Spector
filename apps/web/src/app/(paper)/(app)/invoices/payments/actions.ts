@@ -3,6 +3,7 @@
 import { MAX_CENTS, RECORDED_METHODS } from "@spector/core";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { runBillingEmail } from "@/server/billing/email";
 import { readInvoiceOn } from "@/server/billing/invoice";
 import { advanceClockOn, registerPayLinkOn, settleDueTransfers, simulatedClockOn } from "@/server/billing/payments";
 import { storedInvoicePdf } from "@/server/billing/pdf";
@@ -107,6 +108,8 @@ export async function advanceBillingClock(input: { days: 1 | 7 } | { to: string 
   }
   if (error) return error.code === "23514" ? { ok: false, message: "Choose a date after today, up to 400 days ahead." } : refusal(error, "move the billing clock");
   const settled = await settleDueTransfers(data.firmId);
+  // The same day's reminders and receipts, as the scheduled job would send them.
+  await runBillingEmail(data.firmId);
   revalidatePath("/invoices");
   return { ok: true, settled };
 }

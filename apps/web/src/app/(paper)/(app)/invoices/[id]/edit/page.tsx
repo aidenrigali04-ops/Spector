@@ -10,6 +10,7 @@ import type { InvoiceDetail } from "@/lib/billing";
 import type { WorkItem } from "@/lib/billing-time";
 import { navFeatures } from "@/lib/checks-server";
 import { foundationOn } from "@/lib/member";
+import { emailOn } from "@/server/billing/email";
 import { readInvoiceOn, timekeepersOn, type Timekeeper } from "@/server/billing/invoice";
 import { billableMattersOn } from "@/server/billing/invoices";
 import { unbilledOn } from "@/server/billing/time";
@@ -61,7 +62,7 @@ async function Loader({ params }: Pick<PageProps<"/invoices/[id]/edit">, "params
   return (
     <WithMember>
       <PageFrame title="Draft invoice" nav={nav}>
-        <InvoiceEditor key={invoice.id} invoice={invoice} timekeepers={timekeepers} today={today} me={me} unbilled={unbilled} matters={matters} />
+        <InvoiceEditor key={invoice.id} invoice={invoice} timekeepers={timekeepers} today={today} me={me} unbilled={unbilled} matters={matters} emailOn={emailOn(process.env)} />
       </PageFrame>
     </WithMember>
   );

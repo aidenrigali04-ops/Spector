@@ -9,6 +9,7 @@ import { PageBody } from "../shell/page-body";
 import { Badge, EmptyState, FOCUS_RING, Segmented, Table, TBody, TD, TH, THead } from "../ui";
 import { BillingNav } from "./billing-nav";
 import { ClockControls, PaymentStatusBadge } from "./invoice-payments";
+import { ReminderSettings } from "./reminder-settings";
 
 /*
  * Payments (M5, slice 3a), after Stripe's Payments list: what came in this month, what is on its way, what the
@@ -25,13 +26,29 @@ const FILTERS: { value: Filter; label: string }[] = [
 
 const LINK = `rounded-sm hover:underline ${FOCUS_RING}`;
 
-export function PaymentsIndex({ rows, summary, today, canMoveClock }: { rows: PaymentListRow[]; summary: PaymentsSummary; today: string; canMoveClock: boolean }) {
+export function PaymentsIndex({
+  rows,
+  summary,
+  today,
+  canMoveClock,
+  reminders = null,
+  emailOn = false,
+}: {
+  rows: PaymentListRow[];
+  summary: PaymentsSummary;
+  today: string;
+  canMoveClock: boolean;
+  /** The firm's reminder schedule, for an owner or admin; null for anyone else. */
+  reminders?: { on: boolean; offsets: number[] } | null;
+  emailOn?: boolean;
+}) {
   const [filter, setFilter] = useState<Filter>("all");
   const shown = filter === "all" ? rows : rows.filter((p) => p.status === filter);
   return (
     <PageBody>
       <BillingNav current="payments" seesBilling />
       {canMoveClock ? <ClockControls today={today} /> : null}
+      {reminders ? <ReminderSettings key={`${reminders.on}:${reminders.offsets.join(",")}`} on={reminders.on} offsets={reminders.offsets} emailOn={emailOn} /> : null}
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-line bg-line md:grid-cols-4" aria-label="This month">
         <Figure label="Received this month" cents={summary.receivedThisMonthCents} />
         <Figure label="Processing" cents={summary.processingCents} />

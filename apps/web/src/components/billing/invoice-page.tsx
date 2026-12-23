@@ -4,12 +4,14 @@ import { billableMinutes, formatHours, formatMoney, parseTerms, PAYMENT_METHODS,
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { approveInvoice, deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, requestInvoiceApproval, returnInvoice, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
+import { approveInvoice, deleteInvoiceDraft, duplicateInvoice, markInvoiceUncollectible, pauseInvoiceReminders, requestInvoiceApproval, returnInvoice, voidInvoice, type Done } from "@/app/(paper)/(app)/invoices/actions";
 import { adjustmentText, writtenOffCents, formatDay, formatInstant, formatInstantDay, type InvoiceDetail, type InvoiceEvent, type InvoiceLine } from "@/lib/billing";
+import { reminderStepText } from "@/lib/billing-email";
 import type { InvoicePayment } from "@/lib/billing-pay";
 import { PageBody } from "../shell/page-body";
 import { Button, Callout, Dialog, Field, FOCUS_RING, Table, TBody, TD, TH, THead, Textarea, type ButtonVariant } from "../ui";
 import { InvoicePayments } from "./invoice-payments";
+import { SendInvoice } from "./send-invoice";
 import { InvoiceStatusBadge } from "./invoices-index";
 
 const LINK = `rounded-sm hover:underline ${FOCUS_RING}`;
@@ -25,7 +27,29 @@ const SECTIONS: { kind: LineKind; title: string }[] = [
  * One invoice: its amount and status, what can be done to it, who it bills, its lines, its payments and what has
  * happened to it.
  */
-export function InvoicePage({ invoice, payments = [], today, payPath }: { invoice: InvoiceDetail; payments?: InvoicePayment[]; today: string; payPath: string | null }) {
+export function InvoicePage({
+  invoice,
+  payments = [],
+  today,
+  payPath,
+  emailOn = false,
+  emailWaiting = false,
+  sendNow = false,
+  remindersOn = false,
+}: {
+  invoice: InvoiceDetail;
+  payments?: InvoicePayment[];
+  today: string;
+  payPath: string | null;
+  /** Whether Spector can send email here. */
+  emailOn?: boolean;
+  /** Whether an email about this invoice is queued and not yet sent. */
+  emailWaiting?: boolean;
+  /** Open the send dialog on arrival, after "Finalize and send". */
+  sendNow?: boolean;
+  /** Whether the firm's payment reminders are on, as far as this person can see. */
+  remindersOn?: boolean;
+}) {
   const router = useRouter();
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
@@ -35,6 +59,17 @@ export function InvoicePage({ invoice, payments = [], today, payPath }: { invoic
   const terms = parseTerms(invoice.terms);
   const termsText = terms ? termsLabel(terms) : "—";
   const writtenOff = writtenOffCents(invoice.lines);
+
+  // Held back for this invoice: the later of "paused" and "resumed" on its timeline.
+  const remindersPaused = invoice.events.filter((e) => e.type === "reminders_paused" || e.type === "reminders_resumed").at(-1)?.type === "reminders_paused";
+  const setPaused = (paused: boolean) => {
+    setError(null);
+    start(async () => {
+      const r = await pauseInvoiceReminders(invoice.id, paused);
+      if (!r.ok) return setError(r.message);
+      router.refresh();
+    });
+  };
 
   const duplicate = () => {
     setError(null);
@@ -131,6 +166,14 @@ export function InvoicePage({ invoice, payments = [], today, payPath }: { invoic
                 <Button onClick={duplicate} disabled={pending}>
                   Duplicate
                 </Button>
+                {invoice.status === "open" && remindersOn && !remindersPaused ? (
+                  <Button onClick={() => setPaused(true)} disabled={pending}>
+                    Pause reminders
+                  </Button>
+                ) : null}
+                {invoice.status === "open" ? (
+                  <SendInvoice invoice={invoice} emailOn={emailOn} payPath={payPath} openAtStart={sendNow} sentBefore={invoice.events.some((e) => e.type === "sent")} />
+                ) : null}
                 <Button asChild>
                   <a href={`/invoices/${invoice.id}/pdf`} target="_blank" rel="noopener">
                     View PDF
@@ -146,6 +189,23 @@ export function InvoicePage({ invoice, payments = [], today, payPath }: { invoic
         {error ? <Callout tone="danger">{error}</Callout> : null}
         {draft ? <ApprovalCallout invoice={invoice} note={note} setNote={setNote} /> : null}
         {invoice.status === "void" ? <Callout title="Voided">{invoice.voidReason}</Callout> : null}
+        {invoice.status === "open" && remindersPaused ? (
+          <Callout
+            title="Reminders are paused for this invoice"
+            action={
+              <Button size="sm" onClick={() => setPaused(false)} disabled={pending}>
+                Resume reminders
+              </Button>
+            }
+          >
+            No payment reminder goes to the client until they are resumed. Sending the invoice yourself still works.
+          </Callout>
+        ) : null}
+        {emailWaiting ? (
+          <Callout tone="warn" title="An email about this invoice hasn't gone out yet">
+            The mail server didn&apos;t take it. Spector tries three times in all, and the history below says how it went.
+          </Callout>
+        ) : null}
       </div>
 
       <section aria-labelledby="invoice-summary" className="flex flex-col gap-3">
@@ -265,6 +325,20 @@ function eventText(event: InvoiceEvent): string {
       return `${who} marked it uncollectible`;
     case "pdf_stored":
       return "The PDF was stored";
+    case "sent":
+      return `${event.actorName ?? "Spector"} sent it by email${toText(event)}`;
+    case "reminder_sent": {
+      const offset = typeof event.details.offset === "number" ? event.details.offset : null;
+      return `A reminder was sent${offset === null ? "" : ` (${reminderStepText(offset)})`}${toText(event)}`;
+    }
+    case "receipt_sent":
+      return `A receipt for ${money(event)} was sent${toText(event)}`;
+    case "email_failed":
+      return `${event.details.kind === "reminder" ? "A reminder" : event.details.kind === "receipt" ? "A receipt" : "The invoice"} could not be emailed${toText(event)}, after three tries`;
+    case "reminders_paused":
+      return `${event.actorName ?? "Someone"} paused reminders for this invoice`;
+    case "reminders_resumed":
+      return `${event.actorName ?? "Someone"} resumed reminders for this invoice`;
     case "approval_requested":
       return `${who} asked for approval`;
     case "approved":
@@ -298,6 +372,13 @@ function eventText(event: InvoiceEvent): string {
       return `A payment of ${money(event)} failed${message ? `: ${message}` : ""}`;
     }
   }
+}
+
+/** " to a@example.com and b@example.com", from an email event's recipients. */
+function toText(event: InvoiceEvent): string {
+  const to = Array.isArray(event.details.to) ? event.details.to.filter((t): t is string => typeof t === "string") : [];
+  if (to.length === 0) return "";
+  return ` to ${to.length === 1 ? to[0] : `${to.slice(0, -1).join(", ")} and ${to.at(-1)}`}`;
 }
 
 function money(event: InvoiceEvent): string {

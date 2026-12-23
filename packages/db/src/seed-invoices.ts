@@ -329,6 +329,8 @@ export async function seedLocalInvoices(db: SpectorDb, now: Date = new Date()): 
         await seedPayment(db, id, `5eed1a01-0000-4000-8000-${String(n * 100 + p).padStart(12, "0")}`, pay);
       }
     }
+    // The seeded card payments queued their receipts (Slice 3b); they were "sent" long ago, not on the next run.
+    await db.asServer((q) => q.query("update public.email_outbox set status = 'skipped' where workspace_id = $1 and status = 'queued'", [FIRM]));
   } finally {
     await setClock(null);
   }

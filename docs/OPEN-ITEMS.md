@@ -938,13 +938,24 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Moving work needs the mover to be able to bill on the other matter. Someone outside that matter's team has to ask a person on it.
 - If the firm's time increment changes while a draft holds a write-down larger than the line's new amount, finalizing is refused until the write-down is lowered.
 
+### From M5, Slice 3b (send by email, reminders, receipts; 2026-12-23)
+
+- **For the owner:** email is off in production until a mail provider is chosen and `SPECTOR_SMTP_URL`, `SPECTOR_EMAIL_FROM` (and `SPECTOR_SITE_URL`) are set in Vercel. Until then Send invoice says email isn't set up, and nothing is queued. The from-address's domain needs SPF and DKIM records at the provider, or clients' mail servers will mark invoices as spam.
+- Nothing calls `/api/cron/billing` on a schedule yet (the plan leaves the schedule to go-live). Until it runs, reminders are not queued, a failed send is not retried, and a bank transfer's receipt is not sent. A card payment's receipt and Send invoice go at once and don't need it.
+- With a real processor, a payment confirmed by webhook queues its receipt, and the schedule sends it. Send from the events route too once Stripe's keys arrive.
+- The editor's Email and Payment-page preview tabs from the blueprint were not built: the email is previewed in the Send dialog.
+- Changes to the firm's reminder schedule are not in the audit log. Pausing one invoice's reminders is.
+- "Pause reminders" shows only to people who can read the firm's billing settings. A lead attorney who can't sees the paused notice but no button to pause.
+- Email wording is fixed: a firm can add a note to an invoice email, not change the template, and reminders carry no note.
+- A reminder goes to the invoice's recipients as they were when it was finalized. An address that bounces is not detected: failed means the mail server refused it.
+- Delivery sends up to twenty emails a run, one at a time. A firm turning reminders on with hundreds of open invoices drains over several runs.
+
 ### From M5, Slice 3a (getting paid; 2026-12-23)
 
 - The payment processor is simulated, shaped like Stripe's PaymentIntents. Stripe Elements takes the card form, and Stripe signs the events, once test keys arrive. Until then the pay page says "Test mode" and takes only the three test cards.
 - A bank transfer's settlement day skips weekends, not holidays.
 - A pay link is derived from the invoice and can't be reissued or revoked on its own. Voiding the invoice closes it.
 - The pay page's limits (20 attempts an hour per address, 10 per link) are counted in the sign-in attempts table, which now also takes a `link` bucket.
-- Invoices are not emailed yet (Slice 3b): the firm copies the payment link by hand.
 - On the hosted site the pay page takes no card or bank payment (`SPECTOR_BILLING_TEST_PAYMENTS` is unset): it shows the invoice, its PDF and the firm's payment instructions. Turning the flag on for a real firm would let a test card mark an invoice paid.
 - Rotating the server's secret changes every pay link, but an old link's hash stays in `invoice_pay_links` until that invoice's link is copied again, so a leaked old link keeps working. A per-link version and a Revoke action fix both.
 - A card payment left unfinished is ended in Spector when the next one starts. With a real processor the intent must also be cancelled there.
