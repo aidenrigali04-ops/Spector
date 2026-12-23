@@ -108,7 +108,7 @@ The owner meant to restart M3 on Dec 22, but no session had picked it up when th
 - ✅ Slice 4, the phone layout (4d) (#172, no migration). Its open items are in OPEN-ITEMS under "From Docs, the phone layout".
 - ✅ Slice 5, version history (5a) (#175, migration `20261224005640_document_versions.sql`)
 - ✅ Slice 5, sharing with viewers, commenters and editors (5b) (#178, migration `20261224005740_document_shares.sql`)
-- 🔄 Slice 6a: merge fields, Save as template, approval and the gallery (`docs/templates`, migration `20261224010340_document_template_library.sql`). It shares the Agreements' variable keys and values ([m4-docs.md](m4-docs.md), Task 26).
+- ✅ Slice 6a: merge fields, Save as template, approval and the gallery (#198, migration `20261224010340_document_template_library.sql`). Its open items are in OPEN-ITEMS under "From Docs templates (M4 Slice 6a)". It shares the Agreements' variable keys and values ([m4-docs.md](m4-docs.md), Task 26).
 - ⬜ Slice 6b: the clause library in Docs, on Agreements' `agreement_clauses` (one library for both, [phase-4-templates.md](phase-4-templates.md)). Agree the shape with the M6 owner first.
 - ✅ Slice 7: Word, PDF and print (#160, no migration). Its open items are in OPEN-ITEMS under "From Docs Word, PDF and print".
 - ⬜ Slice 9: acceptance
