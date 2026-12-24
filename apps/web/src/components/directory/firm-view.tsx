@@ -1,4 +1,4 @@
-import { placeLine, PRACTICE_AREAS } from "@spector/core";
+import { adStates, firmClosingLines, placeLine, PRACTICE_AREAS } from "@spector/core";
 import { ArrowUpRight } from "lucide-react";
 import type { CSSProperties } from "react";
 import { Shell } from "@/components/site/heading";
@@ -19,6 +19,7 @@ const LINK = "underline decoration-white/50 underline-offset-[5px] hover:decorat
 export function FirmView({ firm }: { firm: PublishedFirm }) {
   const place = placeLine(firm.city, firm.state);
   const reach = firm.phone || firm.website || place || firm.street;
+  const lines = firmClosingLines(firm, adStates(firm.lawyers.flatMap((l) => l.admissions), firm.state));
   return (
     <div style={{ "--firm": firm.color ?? NAVY } as CSSProperties}>
       <Shell className="pt-5">
@@ -70,9 +71,15 @@ export function FirmView({ firm }: { firm: PublishedFirm }) {
             <p className="max-w-[60ch] text-[18px] leading-[1.7] whitespace-pre-line text-ink md:text-[20px] md:leading-[1.65]">{firm.about}</p>
           </section>
         ) : null}
-        <p className="mt-16 max-w-[70ch] text-[14.5px] leading-6 text-muted">
-          The firm wrote this page. Spector checked each lawyer&rsquo;s bar admission against the state&rsquo;s own records. Asking for a consultation doesn&rsquo;t make anyone your lawyer until you both agree to it.
-        </p>
+        <div className="mt-16 flex max-w-[70ch] flex-col gap-3 text-[14.5px] leading-6 text-muted">
+          <p>
+            {firm.name} wrote this page and is responsible for what it says. Spector checked each lawyer&rsquo;s bar admission against the state&rsquo;s own records. Asking for a consultation doesn&rsquo;t make anyone your
+            lawyer until you both agree to it.
+          </p>
+          {lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
       </Shell>
     </div>
   );

@@ -1,11 +1,13 @@
+import type { FirmPage } from "./firm-page";
 import { FEE_MEANS } from "./legal-needs";
 import type { Certification, MemberProfile, ProfileCopy } from "./member-profile";
 import { US_STATES } from "./profile";
 
 /*
- * S7: what the states' rules on lawyer advertising ask of a lawyer's page (docs/phases/s-site-and-directory.md).
+ * S7: what the states' rules on lawyer advertising ask of a lawyer's page, and a firm's (docs/phases/s-site-and-directory.md).
  *
  * `adNotes` tells a lawyer what to look at while they write; the lawyer decides, since the page is their advertisement.
+ * `firmAdNotes` does the same for a firm's own page.
  * The rest is what a page says by itself. Every rule here was read on the day below, in the state's own words. They
  * change (New York's did in June 2026, California's in January), so read them again each year and move the date.
  */
@@ -202,14 +204,26 @@ function claimed(re: RegExp, text: string): RegExpExecArray | null {
   return found && /\bnot (?:an? )?$/i.test(text.slice(0, found.index)) ? null : found;
 }
 
-function textNotes(text: string, field: AdField, entry: number | undefined, p: MemberProfile, states: readonly string[]): AdNote[] {
+/** Whose page the words are on, and what it already says elsewhere. */
+interface Speaker {
+  firm?: true;
+  /** Somebody is named as having certified them. */
+  certified: boolean;
+  /** It says who pays the costs of a lost case. */
+  costs: boolean;
+}
+
+function textNotes(text: string, field: AdField, entry: number | undefined, who: Speaker, states: readonly string[]): AdNote[] {
   const notes: AdNote[] = [];
   const add = (id: AdNote["id"], found: RegExpExecArray | null, says: string, more: Partial<AdNote> = {}) => {
     if (found) notes.push({ id, field, ...(entry === undefined ? {} : { entry }), words: found[0].trim(), says, ...more });
   };
   const certified = claimed(CERTIFIED, text);
-  if (certified && p.certifications.length === 0) add("certified", certified, "Name who certified you. Nearly every state asks for it.", { must: true });
-  if (!certified && p.certifications.length === 0) {
+  if (certified && !who.certified) {
+    if (who.firm) add("certified", certified, "Name the lawyer who is, and who certified them. Nearly every state asks for it.");
+    else add("certified", certified, "Name who certified you. Nearly every state asks for it.", { must: true });
+  }
+  if (!certified && !who.certified) {
     const strict = states.flatMap((s) => (STATE_AD_RULES[s]?.specialist ? [[s, STATE_AD_RULES[s].specialist] as const] : []));
     const word = claimed(SPECIALIST, text);
     const hit = word ?? claimed(EXPERT, text);
@@ -227,7 +241,7 @@ function textNotes(text: string, field: AdField, entry: number | undefined, p: M
   }
   add("promise", claimed(PROMISE, text), "This reads as a promise about the result, which states treat as misleading.");
   add("comparison", COMPARISON.exec(AWARD.test(text) ? text.replace(AWARD, "") : text), "This compares you with other lawyers. Keep it only if you can prove it.");
-  if (!(p.feeModels.includes("contingency") && p.contingencyCosts)) add("fee", FEE.exec(text), "Say who pays the costs if the case is lost. You can set it once, under For clients.");
+  if (!who.costs) add("fee", FEE.exec(text), `Say who pays the costs if the case is lost${who.firm ? ", beside this" : ". You can set it once, under For clients"}.`);
   if (states.includes("CA")) add("award", AWARD.exec(text), `California allows an award only if nobody paid for it and it didn’t come with a membership (${CA_ADS}).`);
   const amount = AMOUNT.exec(text);
   if (states.includes("NV")) add("amount", amount, "Nevada’s Rule 7.2 wants what the client received. If you give the whole sum, add the fees and costs taken from it.");
@@ -239,10 +253,11 @@ function textNotes(text: string, field: AdField, entry: number | undefined, p: M
 export function adNotes(p: MemberProfile, states: readonly string[]): AdNote[] {
   if (!p.practicingLawyer) return [];
   const shown = (field: MemberProfile["hidden"][number]) => !p.hidden.includes(field);
+  const who: Speaker = { certified: p.certifications.length > 0, costs: p.feeModels.includes("contingency") && !!p.contingencyCosts };
   const notes: AdNote[] = [];
-  if (shown("headline")) notes.push(...textNotes(p.headline, "headline", undefined, p, states));
-  if (shown("bio")) notes.push(...textNotes(p.bio, "bio", undefined, p, states));
-  p.experience.forEach((e, i) => notes.push(...textNotes([e.title, e.detail].filter(Boolean).join("\n"), "experience", i, p, states).map((n) => ({ ...n, fix: undefined }))));
+  if (shown("headline")) notes.push(...textNotes(p.headline, "headline", undefined, who, states));
+  if (shown("bio")) notes.push(...textNotes(p.bio, "bio", undefined, who, states));
+  p.experience.forEach((e, i) => notes.push(...textNotes([e.title, e.detail].filter(Boolean).join("\n"), "experience", i, who, states).map((n) => ({ ...n, fix: undefined }))));
   if (p.certifications.length > 0) {
     const picky = states.find((s) => STATE_AD_RULES[s]?.certifier);
     const only = picky ? STATE_AD_RULES[picky]!.certifier! : null;
@@ -254,19 +269,37 @@ export function adNotes(p: MemberProfile, states: readonly string[]): AdNote[] {
     notes.push({ id: "costs", field: "fees", says: `Say who pays the costs if a case is lost. ${rules(costs)} ${costs.length > 1 ? "ask" : "asks"} for it.` });
 
   const town = shown("location") && p.city !== "";
-  const has = { address: town && p.street !== "", contact: p.phone !== "" || (town && p.street !== "") || shown("email"), town };
+  const reach = reachNote({ address: town && p.street !== "", contact: p.phone !== "" || (town && p.street !== "") || shown("email"), town }, "a phone number, an email address or your office’s address", states);
+  return reach ? [...notes, { id: "reach", field: "contact", says: reach.says }] : notes;
+}
+
+/** What the states ask a page to say about where the office is, and what's still missing. */
+function reachNote(has: Record<Reach, boolean>, contact: string, states: readonly string[]): { needs: Reach; says: string } | null {
   const missing = states.flatMap((s) => {
     const r = STATE_AD_RULES[s]?.reach;
     return (r?.needs ?? []).filter((n) => !has[n]).map((needs) => ({ state: s, rule: r!.rule, needs }));
   });
   // An address says the most, so one note covers whatever else is missing.
   const most = (["address", "town", "contact"] as const).find((n) => missing.some((m) => m.needs === n));
-  if (most) {
-    const by = missing.filter((m) => m.needs === most).map((m): [string, string] => [m.state, m.rule]);
-    const what = { address: "your office’s address", town: "the town your office is in", contact: "a phone number, an email address or your office’s address" }[most];
-    notes.push({ id: "reach", field: "contact", says: `Add ${what}. ${rules(by)} ${by.length > 1 ? "ask" : "asks"} for it.` });
-  }
-  return notes;
+  if (!most) return null;
+  const by = missing.filter((m) => m.needs === most).map((m): [string, string] => [m.state, m.rule]);
+  const what = { address: "your office’s address", town: "the town your office is in", contact }[most];
+  return { needs: most, says: `Add ${what}. ${rules(by)} ${by.length > 1 ? "ask" : "asks"} for it.` };
+}
+
+/** The field is the one the note is about, or the one to fill in. */
+export type FirmAdNote = Omit<AdNote, "field" | "entry" | "must"> & { field: "headline" | "about" | "phone" | "street" | "city" };
+
+/** The same look at what a firm writes on its own page. Nothing here holds it back: a firm has no certificates to name. */
+export function firmAdNotes(p: Pick<FirmPage, "headline" | "about" | "phone" | "street" | "city">, states: readonly string[]): FirmAdNote[] {
+  const all = `${p.headline}\n${p.about}`;
+  const who: Speaker = { firm: true, certified: /\bcertified\b[^.!?\n]{0,160}\bby\b/i.test(all), costs: /\b(?:costs?|expenses?)\b/i.test(all) };
+  const address = p.street !== "" && p.city !== "";
+  const reach = reachNote({ address, contact: p.phone !== "" || address, town: p.city !== "" }, "a phone number or your office’s address", states);
+  return [
+    ...(["headline", "about"] as const).flatMap((field) => textNotes(p[field], "bio", undefined, who, states).map((n) => ({ ...n, field }))),
+    ...(reach ? [{ id: "reach" as const, field: reach.needs === "contact" ? ("phone" as const) : reach.needs === "town" || p.street ? ("city" as const) : ("street" as const), says: reach.says }] : []),
+  ];
 }
 
 // ───────────────────────────── what a page says by itself ─────────────────────────────
@@ -338,13 +371,22 @@ export function certificationLines(certs: readonly Certification[], states: read
 
 /** The foot of a lawyer's page: what is left for the whole of it. */
 export function closingLines(c: AdCopy, states: readonly string[]): string[] {
-  const text = wordsOf(c);
+  return linesUnder(wordsOf(c), { results: tellsResults(c) && !c.experience?.length, certified: !!c.certifications?.length }, states);
+}
+
+/** The foot of a firm's page. */
+export function firmClosingLines(p: { headline: string | null; about: string | null }, states: readonly string[]): string[] {
+  const text = [p.headline, p.about].filter(Boolean).join("\n");
+  return linesUnder(text, { results: AMOUNT.test(text) || RESULT.test(text), certified: false }, states);
+}
+
+function linesUnder(text: string, has: { results: boolean; certified: boolean }, states: readonly string[]): string[] {
   const award = AWARD.test(text);
   return [
-    ...(tellsResults(c) && !c.experience?.length ? [PAST_RESULTS] : []),
+    ...(has.results ? [PAST_RESULTS] : []),
     ...(states.includes("NJ") && (award || COMPARISON.test(text)) ? ["No aspect of this advertisement has been approved by the Supreme Court of New Jersey."] : []),
-    ...(states.includes("IL") && award && !c.certifications?.length ? [ILLINOIS("an award or recognition")] : []),
-    ...(states.includes("MO") && SPECIALIST.test(text) && !c.certifications?.length ? [MISSOURI] : []),
+    ...(states.includes("IL") && award && !has.certified ? [ILLINOIS("an award or recognition")] : []),
+    ...(states.includes("MO") && SPECIALIST.test(text) && !has.certified ? [MISSOURI] : []),
     ...(states.includes("MO") ? ["The choice of a lawyer is an important decision and should not be based solely upon advertisements."] : []),
   ];
 }

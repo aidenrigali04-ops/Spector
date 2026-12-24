@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AD_RULES_READ, adNotes, adStates, certificationLines, certifiedBy, closingLines, feeMeans, keepLongest, STATE_AD_RULES, stateNames, tellsResults } from "./ad-rules";
+import { AD_RULES_READ, adNotes, adStates, certificationLines, certifiedBy, closingLines, feeMeans, firmAdNotes, firmClosingLines, keepLongest, STATE_AD_RULES, stateNames, tellsResults } from "./ad-rules";
+import { EMPTY_FIRM_PAGE, type FirmPage } from "./firm-page";
 import { EMPTY_MEMBER_PROFILE, parseCertifications, parseMemberProfile, profileCopy, type MemberProfile } from "./member-profile";
 import { US_STATES } from "./profile";
 
@@ -112,6 +113,52 @@ describe("what a lawyer is told to look at", () => {
   it("leaves a student's page alone, and says which entry it means", () => {
     expect(adNotes({ ...EMPTY_MEMBER_PROFILE, lawStudent: true, bio: "The best attorney you’ll meet, guaranteed results." }, ["OH"])).toEqual([]);
     expect(adNotes(page({ experience: [{ title: "Clerk" }, { title: "Trial lawyer", detail: "I specialize in appeals." }] }), ["OH"])).toEqual([expect.objectContaining({ id: "specialist", entry: 1, fix: undefined })]);
+  });
+});
+
+describe("what a firm is told to look at", () => {
+  const firm = (p: Partial<FirmPage> = {}): FirmPage => ({ ...EMPTY_FIRM_PAGE, phone: "(201) 555-0133", street: "30 Montgomery Street", city: "Jersey City", state: "NJ", ...p });
+  const about = (text: string, ...states: string[]) => firmAdNotes(firm({ about: text }), states).map((n) => n.id);
+
+  it("says nothing about an ordinary page, wherever its lawyers are admitted", () => {
+    const plain = firm({ headline: "Family law for Brooklyn and Queens", about: "We’re three lawyers who handle divorce, custody and support. We answer calls the same day." });
+    expect(firmAdNotes(plain, US_STATES.map((s) => s.code))).toEqual([]);
+  });
+
+  it("reads the same words a lawyer’s page is read for, and nothing holds it back", () => {
+    const notes = firmAdNotes(firm({ headline: "The best injury firm in New Jersey", about: "We guarantee results. No fee unless we win." }), ["NJ"]);
+    expect(notes.map((n) => [n.field, n.id])).toEqual([
+      ["headline", "comparison"],
+      ["about", "promise"],
+      ["about", "fee"],
+    ]);
+    expect(notes.every((n) => !("must" in n))).toBe(true);
+    expect(notes[2]!.says).toBe("Say who pays the costs if the case is lost, beside this.");
+    expect(about("No fee unless we win. If we don’t, you still pay the costs, like filing fees.", "NJ")).toEqual([]);
+  });
+
+  it("asks which lawyer is certified, and by whom", () => {
+    const [note] = firmAdNotes(firm({ about: "Our board certified trial lawyers handle injury cases." }), ["NJ"]);
+    expect(note).toMatchObject({ id: "certified", field: "about", says: "Name the lawyer who is, and who certified them. Nearly every state asks for it." });
+    expect(note).not.toHaveProperty("must");
+    expect(about("Maya Moran is certified as a civil trial attorney by the Supreme Court of New Jersey.", "NJ")).toEqual([]);
+  });
+
+  it("asks once for the address or phone a state wants", () => {
+    const states = US_STATES.map((s) => s.code);
+    const asks = (p: Partial<FirmPage>, only = states) => firmAdNotes(firm(p), only).map((n) => [n.id, n.field, /^Add [^.]+/.exec(n.says)![0]]);
+    expect(asks({ phone: "", street: "", city: "" })).toEqual([["reach", "street", "Add your office’s address"]]);
+    expect(asks({ city: "" })).toEqual([["reach", "city", "Add your office’s address"]]);
+    expect(asks({ city: "" }, ["TX"])).toEqual([["reach", "city", "Add the town your office is in"]]);
+    expect(asks({ phone: "", street: "" }, ["NY"])).toEqual([["reach", "phone", "Add a phone number or your office’s address"]]);
+    expect(asks({ street: "" }, ["NY"])).toEqual([]);
+  });
+
+  it("puts at the foot what the page’s own words call for", () => {
+    expect(firmClosingLines({ headline: null, about: null }, ["NY"])).toEqual([]);
+    expect(firmClosingLines({ headline: "Trial lawyers", about: "We won a $2 million verdict." }, ["NY"])).toEqual([expect.stringContaining("Past results")]);
+    expect(firmClosingLines({ headline: "Named to Super Lawyers", about: null }, ["NJ"])).toEqual(["No aspect of this advertisement has been approved by the Supreme Court of New Jersey."]);
+    expect(firmClosingLines({ headline: null, about: null }, ["MO"])).toHaveLength(1);
   });
 });
 

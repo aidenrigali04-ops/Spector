@@ -1,13 +1,13 @@
 "use client";
 
-import { adNotes, type AdField, type AdNote, type MemberProfile } from "@spector/core";
+import { adNotes, firmAdNotes, type AdField, type AdNote, type FirmAdNote, type FirmPage, type MemberProfile } from "@spector/core";
 import { useEffect, useMemo, useState } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 
 /*
  * S7: what the states' advertising rules say about the words a lawyer is typing, under the field they're in. A note
  * quotes the words, says why in a sentence and offers others when there are some. The lawyer decides: only a
- * certificate with nobody named holds a page back.
+ * certificate with nobody named holds a page back. A firm's own page gets the same notes, and nothing holds it back.
  */
 
 /** How long the typing rests before the words are read, so half a sentence isn't. */
@@ -21,15 +21,28 @@ function textAt(p: MemberProfile, n: AdNote): string {
   return e ? [e.title, e.detail].filter(Boolean).join("\n") : "";
 }
 
+/** What was typed, once the typing rests. */
+function useSettled<T>(typed: T): T {
+  const [settled, setSettled] = useState(typed);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSettled(typed), PAUSE);
+    return () => window.clearTimeout(t);
+  }, [typed]);
+  return settled;
+}
+
 /** The notes on a profile while it's typed. A new one waits for a pause; one whose words are gone leaves at once. */
 export function useAdNotes(profile: MemberProfile, states: readonly string[]): AdNote[] {
-  const [settled, setSettled] = useState(profile);
-  useEffect(() => {
-    const t = window.setTimeout(() => setSettled(profile), PAUSE);
-    return () => window.clearTimeout(t);
-  }, [profile]);
+  const settled = useSettled(profile);
   const notes = useMemo(() => adNotes(settled, states), [settled, states]);
   return notes.filter((n) => !n.words || textAt(profile, n).includes(n.words));
+}
+
+/** The same for a firm's page. */
+export function useFirmAdNotes(page: FirmPage, states: readonly string[]): FirmAdNote[] {
+  const settled = useSettled(page);
+  const notes = useMemo(() => firmAdNotes(settled, states), [settled, states]);
+  return notes.filter((n) => !n.words || page[n.field].includes(n.words));
 }
 
 const ACTION = "cursor-pointer font-medium text-cta-ink underline decoration-cta-line underline-offset-4 hover:decoration-current";
@@ -40,7 +53,7 @@ export function AdNotes({
   onText,
   onCertify,
 }: {
-  notes: AdNote[];
+  notes: readonly Pick<AdNote, "id" | "words" | "says" | "fix">[];
   /** Takes the field's text with the suggested words in it. */
   onText?: (text: string) => void;
   /** Opens the place to say who certified them. */

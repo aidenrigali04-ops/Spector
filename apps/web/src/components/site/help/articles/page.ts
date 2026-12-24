@@ -132,9 +132,10 @@ export const PAGE: HelpArticle[] = [
     done: { say: "It’s live, at an address you can put on a card or in an email.", at: heading("Your page is public") },
     notes: [
       { title: "It needs one lawyer in the directory", body: "That way nobody can put up a firm that isn’t real. Each lawyer publishes their own profile." },
+      { title: "Your state’s advertising rules", body: "If they cover something you write, a note comes up under your words and says how. It goes by the states your lawyers are admitted in." },
       { title: "Who can change it", body: "Owners and admins. Take down removes the page, and what you wrote is kept." },
     ],
-    next: ["publish-my-profile", "add-our-logo"],
+    next: ["publish-my-profile", "follow-the-advertising-rules", "add-our-logo"],
   },
   {
     slug: "answer-someone-who-wrote",
