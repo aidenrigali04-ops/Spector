@@ -6,16 +6,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
-import { initComposer, composerReducer } from "@/lib/composer-state";
-import {
-  Composer,
-  composerPlaceholder,
-  DOCUMENT_PLACEHOLDER,
-  MATTER_PLACEHOLDER,
-  PLACEHOLDER,
-  STOP_ANSWER_LABEL,
-  type ComposerChat,
-} from "./composer";
+import { Composer, type ComposerChat } from "./composer";
+import { STOP_ANSWER_LABEL } from "./smart/smart-composer";
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -58,25 +50,6 @@ describe("the composer's send button", () => {
     const el = mount({ onAsk: async () => true, answering: false, onStopAnswer: () => undefined });
     expect(el.querySelector('button[type="submit"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="stop-answer"]')).toBeNull();
-  });
-});
-
-describe("the composer's placeholder", () => {
-  it("says what the next question is about", () => {
-    const base = initComposer("quick");
-    expect(composerPlaceholder(base, false)).toBe(PLACEHOLDER);
-    expect(composerPlaceholder(base, true)).toBe("Ask anything about your matters, clients or the law…");
-    const matter = composerReducer(base, { type: "setMatter", matter: { id: "m1", name: "Bellhaven", locked: true } });
-    expect(composerPlaceholder(matter, true)).toBe(MATTER_PLACEHOLDER);
-    const doc = composerReducer(matter, { type: "attachDocument", document: { name: "brief.pdf", text: "x" } });
-    expect(composerPlaceholder(doc, true)).toBe(DOCUMENT_PLACEHOLDER);
-    // Another tab says what it needs, whatever is attached.
-    expect(composerPlaceholder({ ...doc, tab: "research" }, true)).toMatch(/^What should Spector research\?/);
-  });
-
-  it("shows on the input inside a matter chat", () => {
-    const el = mount({ onAsk: async () => true, matter: { id: "m1", name: "Bellhaven", locked: true } });
-    expect(el.querySelector("textarea")!.placeholder).toBe(MATTER_PLACEHOLDER);
   });
 });
 

@@ -10,8 +10,7 @@ import { onboardingState } from "@/lib/onboarding";
 
 /**
  * The workspace's home (`/dashboard`; `/` is the landing page): the chat-first check workspace. Open to a visitor too (owner, 2026-12-06: the dashboard is free).
- * Owners and admins of a firm still setting up see its checklist under the composer. `?client=` or `?matter=` names
- * what the next chat is about, so a record's Chat survives a reload and Back (D1).
+ * `?client=` or `?matter=` names what the next chat is about, so a record's Chat survives a reload and Back (D1).
  */
 export default function Home({ searchParams }: PageProps<"/dashboard">) {
   return (

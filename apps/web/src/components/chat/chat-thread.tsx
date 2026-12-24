@@ -6,6 +6,7 @@ import type { PagesNow } from "@/lib/defense-report";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Composer } from "@/components/composer/composer";
+import { useSmartServices } from "@/components/composer/smart/services";
 import { shortDate, SwapPicker } from "@/components/composer/chat-picker";
 import { AppFrame } from "@/components/shell/app-frame";
 import { ChatBar } from "@/components/shell/chat-menu";
@@ -21,6 +22,7 @@ import {
   type SelectionSource,
 } from "@/components/firm/selection-popover";
 import { QuoteDocument } from "./quote-document";
+import { SentWords } from "./sent-words";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
 import { Button, FOCUS_RING } from "@/components/ui";
@@ -29,6 +31,9 @@ import { noticeFor, postCheck, sourceFor, type CheckInput } from "@/lib/check-se
 import { turnsFromMessages, type StoredMessage, type Turn } from "@/lib/chat-turns";
 import { UNFILED, type ChatScope } from "@/lib/chat-scope";
 import type { ChatAsk } from "@/lib/composer-state";
+import { loadDocument, partOf } from "@/lib/smart/load";
+import { joinDocuments } from "@/lib/smart/plan";
+import { READS_LIMIT, sameRead, type NamedRead } from "@/lib/smart/sent";
 import {
   HIDE_SUMMARY_COPY,
   SHOW_SUMMARY_COPY,
@@ -102,11 +107,38 @@ function threadView(turns: Turn[]): RunView {
   return { ...emptyRunView(), status: "done", citations };
 }
 
+/** The firm's documents the chat's questions read, each once: the last few of them. */
+function recentReads(turns: readonly Turn[]): NamedRead[] {
+  const reads = turns.flatMap((t) => t.reads ?? []);
+  return reads.filter((r, i) => !reads.slice(i + 1).some((later) => sameRead(later, r))).slice(-READS_LIMIT);
+}
+
+const NONE_OPEN: readonly { name: string; text: string }[] = [];
+
+/**
+ * Those documents as they read now, for the Document tab, so a quote can be followed into the one it came from: after a
+ * reload too, for they are the firm's own. One this reader can't open is left out.
+ */
+function useReadDocuments(reads: readonly NamedRead[]): readonly { name: string; text: string }[] {
+  const key = JSON.stringify(reads);
+  const [opened, setOpened] = useState(NONE_OPEN);
+  useEffect(() => {
+    const wanted = JSON.parse(key) as NamedRead[];
+    if (wanted.length === 0) return;
+    const asked = new AbortController();
+    void Promise.all(wanted.map(async ({ id, name, part }) => ({ name, part, doc: await loadDocument(id, asked.signal) }))).then((read) => {
+      if (!asked.signal.aborted) setOpened(read.flatMap(({ name, part, doc }) => (doc ? [{ name, text: partOf(doc, part) }] : [])));
+    });
+    return () => asked.abort();
+  }, [key]);
+  return opened;
+}
+
 /**
  * A chat at `/chats/<id>`: the thread (each question as a sent line; each answer as a checked answer card;
  * a clarifying question as a plain reply) and the composer, with the matter fixed. The Sources tab lists
  * every checked citation; the Document tab shows the document sent with the questions, while this page
- * holds it (Choice 5: its text is never stored).
+ * holds it (Choice 5: its text is never stored), and the firm's documents they read.
  */
 export function ChatThread({
   chatId: givenId,
@@ -129,8 +161,9 @@ export function ChatThread({
   const [chatId, setChatId] = useState(givenId);
   const making = useRef<Promise<string> | null>(null);
   const onCreated = useRef(start?.onCreated);
-  // `/send-for-signature`: a new agreement for the chat's client, on its matter.
+  // A new agreement for the chat's client, on its matter, unless the sentence names another.
   const agreement = useAgreementStarter({ client, matter: matter?.id ?? null });
+  const services = useSmartServices(nav.foundation === true && menu?.owned !== false);
   // Left before the chat exists (Back, New chat): it is still made, and its first question still goes, but the
   // page that started it isn't told, so the address never moves to a chat no longer on screen.
   const shown = useRef(true);
@@ -155,9 +188,11 @@ export function ChatThread({
   const chat = useChat(givenId ?? makeChat, initial, start?.ask);
   const preview = usePreviewState("sources", null);
   const router = useRouter();
-  const [document, setDocument] = useState<{ name: string; text: string } | null>(() =>
+  const [attached, setAttached] = useState<{ name: string; text: string } | null>(() =>
     start?.ask.document && "text" in start.ask.document ? { name: start.ask.document.name, text: start.ask.document.text } : null,
   );
+  const opened = useReadDocuments(recentReads(chat.turns));
+  const document = useMemo(() => joinDocuments([...(attached ? [attached] : []), ...opened]), [attached, opened]);
   // Read without taking it: StrictMode calls this twice, and the effect below takes it once.
   const [handed] = useState(() => (givenId ? peekHandOff(givenId) : null));
   const [notice, setNotice] = useState<string | null>(null);
@@ -173,7 +208,7 @@ export function ChatThread({
 
   async function ask(a: ChatAsk): Promise<boolean> {
     if (a.document && "text" in a.document)
-      setDocument({ name: a.document.name, text: a.document.text });
+      setAttached({ name: a.document.name, text: a.document.text });
     return chat.send({ ...a, matterId: matter?.id ?? null });
   }
 
@@ -276,6 +311,8 @@ export function ChatThread({
               onStop={() => undefined}
               chat={{
                 onAsk: ask,
+                smart: services,
+                checksOff: nav.checksOn === false,
                 matter: matter ? { ...matter, locked: true } : null,
                 client: clientChat && client ? { ...client, locked: true } : null,
                 initialDocument:
@@ -285,6 +322,7 @@ export function ChatThread({
                     ? handed.ask.document
                     : null),
                 storedDocument,
+                initialReads: start?.ask.reads ?? handed?.ask?.reads ?? initial.at(-1)?.reads,
                 onDocumentRemoved: () => {
                   if (chatId) void removeChatDocument(chatId);
                 },
@@ -415,12 +453,12 @@ export function ChatTurn({
   onCheck: (input: CheckInput) => Promise<boolean>;
 }) {
   const { reply } = turn;
+  const sent = turn.document ? `${turn.question} · ${turn.document}` : turn.question;
   return (
     <div ref={anchor} className="mx-auto flex w-full max-w-[var(--thread-w)] scroll-mt-6 flex-col gap-4 text-md" data-testid="chat-turn">
-      <SentLine
-        question
-        text={turn.document ? `${turn.question} · ${turn.document}` : turn.question}
-      />
+      <SentLine question text={sent}>
+        {turn.chips ? <SentWords text={sent} chips={turn.chips} /> : undefined}
+      </SentLine>
       {turn.recalled ? <RecalledChip source={turn.recalled} chatId={chatId} onSwap={onSwap} /> : null}
       {reply.kind === "answer" ? (
         <AddToClient source={source} conversationId={chatId} messageId={reply.messageId || null} client={client}>

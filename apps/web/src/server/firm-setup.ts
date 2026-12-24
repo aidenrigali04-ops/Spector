@@ -7,14 +7,13 @@ import { administers } from "@/server/viewer";
 
 /*
  * The firm's guided setup (Phase 1, Slice 3): which of its four steps the firm has done, worked out by
- * public.firm_setup from the firm's own data (20261224000800_firm_setup), and whether the owner has opened setup
- * and the checklist is hidden.
+ * public.firm_setup from the firm's own data (20261224000800_firm_setup), and whether the owner has opened setup.
  */
 
 export interface FirmSetupView {
   /** False in a personal workspace, which has no setup. */
   isFirm: boolean;
-  /** An owner or admin of a firm: they walk through setup and see the checklist. */
+  /** An owner or admin of a firm: they walk through setup. */
   canSetUp: boolean;
   /** The firm's owner: Home sends them to setup once, before it was ever opened. */
   isOwner: boolean;
@@ -22,7 +21,7 @@ export interface FirmSetupView {
   progress: SetupProgress;
   /** Setup was opened at least once. */
   started: boolean;
-  /** The checklist is hidden from Home, for the whole firm. */
+  /** The firm put setup away while Home still listed its steps (until 2026-12-23): it counts as done with it. */
   hidden: boolean;
 }
 
