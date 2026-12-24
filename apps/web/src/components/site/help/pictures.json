@@ -59,7 +59,7 @@
   ]
  },
  "invite-my-team": {
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "shots": [
    {
     "src": "/site/help/invite-my-team-1.avif",
@@ -177,7 +177,7 @@
   ]
  },
  "find-anything": {
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "shots": [
    {
     "src": "/site/help/find-anything-1.avif",
@@ -198,7 +198,7 @@
     ]
    },
    {
-    "src": "/site/help/find-anything-2.avif",
+    "src": "/site/help/find-anything-3.avif",
     "box": [
      346,
      271,
@@ -2168,37 +2168,28 @@
   ]
  },
  "check-citations": {
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "shots": [
    {
-    "src": "/site/help/find-anything-1.avif",
+    "src": "/site/help/check-citations-1.avif",
     "box": [
-     626,
-     152,
-     93,
-     40
+     881,
+     257,
+     36,
+     36
     ]
    },
    {
     "src": "/site/help/check-citations-2.avif",
     "box": [
-     388,
-     298,
-     85,
-     36
+     963,
+     297,
+     163,
+     44
     ]
    },
    {
     "src": "/site/help/check-citations-3.avif",
-    "box": [
-     973,
-     336,
-     157,
-     40
-    ]
-   },
-   {
-    "src": "/site/help/check-citations-4.avif",
     "box": [
      290,
      253,
@@ -2209,40 +2200,40 @@
   ]
  },
  "ask-about-a-document": {
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "shots": [
    {
     "src": "/site/help/ask-about-a-document-1.avif",
     "box": [
-     388,
-     298,
-     85,
+     881,
+     257,
+     36,
      36
     ]
    },
    {
     "src": "/site/help/ask-about-a-document-2.avif",
     "box": [
-     485,
-     152,
-     296,
-     56
+     408,
+     213,
+     710,
+     68
     ]
    },
    {
-    "src": "/site/help/ask-about-a-document-3.avif",
+    "src": "/site/help/ask-about-a-document-2.avif",
     "box": [
      1041,
-     336,
-     88,
-     40
+     297,
+     85,
+     44
     ]
    },
    {
     "src": "/site/help/ask-about-a-document-4.avif",
     "box": [
      413,
-     152,
+     184,
      699,
      184
     ]
@@ -2250,13 +2241,13 @@
   ]
  },
  "see-where-an-answer-came-from": {
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "shots": [
    {
     "src": "/site/help/see-where-an-answer-came-from-1.avif",
     "box": [
      413,
-     152,
+     184,
      699,
      184
     ]
@@ -2265,7 +2256,7 @@
     "src": "/site/help/see-where-an-answer-came-from-2.avif",
     "box": [
      413,
-     289,
+     340,
      94,
      20
     ]
@@ -2332,7 +2323,7 @@
   ]
  },
  "see-what-the-ai-was-used-for": {
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "shots": [
    {
     "src": "/site/help/see-what-the-ai-was-used-for-1.avif",
