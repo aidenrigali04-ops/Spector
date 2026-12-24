@@ -8,6 +8,7 @@ import { areasOf, FirmView } from "@/components/directory/firm-view";
 import { SitePage } from "@/components/directory/site-page";
 import { Shell } from "@/components/site/heading";
 import { SITE_LINKS } from "@/components/site/links";
+import { NO_PAGE } from "@/components/site/site-pages";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { firmAt, type PublishedFirm } from "@/server/firm-page";
 
@@ -30,7 +31,7 @@ function describe(f: PublishedFirm): string {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
   const f = await firmAt((await params).slug);
-  if (!f) return { title: { absolute: "Page not found | Spector" }, robots: { index: false, follow: false } };
+  if (!f) return NO_PAGE;
   const place = placeLine(f.city, f.state);
   const title = `${f.name}${place ? `, law firm in ${place}` : ""} | Spector`;
   const description = describe(f);

@@ -67,7 +67,7 @@ test("Home: Coming up takes notes, Quick note starts a call, folders and search 
   const question = "What did we agree with Coastline about the March shipments?";
   await page.getByRole("textbox", { name: "Ask Spector" }).fill(question);
   await page.getByRole("button", { name: "Open in Chat" }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.locator("textarea").first()).toHaveValue(question);
   await context.close();
 });

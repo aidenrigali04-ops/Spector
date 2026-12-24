@@ -229,6 +229,10 @@ export const markDocumentRemoved = (id: string) => ask({ op: "remove", id }).the
 /** How many of the firm's documents were started from one of Spector's starters: the firm's own count, which orders its strip. */
 export const templateUsesAt = (name: string) => ask<number>({ op: "uses", template: name });
 
+/** Deletes the firm's own templates whose name starts with `prefix`. */
+export const deleteTemplatesNamedLike = (prefix: string) =>
+  ask({ op: "deleteTemplates", prefix }).then(() => undefined);
+
 /* ───────────────────────────── records ───────────────────────────── */
 
 /** A seeded client's id, by name. */

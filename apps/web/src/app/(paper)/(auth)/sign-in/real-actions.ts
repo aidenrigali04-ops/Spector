@@ -1,6 +1,6 @@
 "use server";
 
-import { memberPath, onboardingPath, signUpIntent, type SignUpIntent } from "@/lib/sign-up";
+import { memberPath, onboardingPath, signUpIntent, signUpOpen, type SignUpIntent } from "@/lib/sign-up";
 import { firmsOf, recordSession } from "@spector/db";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
@@ -223,7 +223,8 @@ async function verifyCode(
 
 /**
  * Makes the browser's session from a checked one, records the sign-in and goes on: a member to the app, anyone else
- * to onboarding (sign-up is open, S2), in claim mode when they came to claim a profile.
+ * to onboarding (S2), in claim mode when they came to claim a profile. While sign-up is closed there's no onboarding:
+ * /sign-in tells them their firm can add them.
  */
 async function signInWith(env: Env, checked: SupabaseClient, session: Session, intent?: SignUpIntent): Promise<never> {
   const cookieClient = await supabaseForRequest(env);
@@ -245,7 +246,8 @@ async function signInWith(env: Env, checked: SupabaseClient, session: Session, i
     // The session is made; the app's own pages decide what a person without a readable firm sees.
     member = true;
   }
-  redirect(member ? memberPath(intent) : onboardingPath(intent));
+  if (member) redirect(memberPath(intent));
+  redirect(signUpOpen(env) ? onboardingPath(intent) : "/sign-in");
 }
 
 // --- Sign in -------------------------------------------------------------------------------------
@@ -400,10 +402,12 @@ export async function setPasswordWithCode(
  * password flow with the account made on the way: the code proves the email first, and the password is set on that
  * session. An email that already has an account gets the same code and the same steps (so the form never says
  * whether an email has an account), its name untouched; finishing signs that person in, and a member goes to the app.
- * Sends and codes count against the set-a-password limits, so sign-up is never a way around them.
+ * Sends and codes count against the set-a-password limits, so sign-up is never a way around them. While sign-up is
+ * closed all three steps are not found: hiding the form doesn't stop a request to its action.
  */
 export async function startSignUp(_prev: SignUpState, form: FormData): Promise<SignUpState> {
   const env = process.env;
+  if (!signUpOpen(env)) notFound();
   const email = emailOf(form);
   const name = nameOf(form);
   const intent = intentOf(form);
@@ -421,6 +425,7 @@ export async function startSignUp(_prev: SignUpState, form: FormData): Promise<S
 }
 
 export async function resendSignUpCode(prev: SignUpState): Promise<SignUpState> {
+  if (!signUpOpen(process.env)) notFound();
   const step = signUpCodeStep(prev);
   const sent = await sendSignUpCodeTo(process.env, step.email, step.name);
   if (sent !== "ok") return { ...step, notice: undefined, error: limitCopy(sent, TOO_MANY_SENDS_COPY) };
@@ -430,6 +435,7 @@ export async function resendSignUpCode(prev: SignUpState): Promise<SignUpState> 
 /** The code and the password together, as when setting a password; then onboarding (or the app, for a member). */
 export async function finishSignUp(prev: SignUpState, form: FormData): Promise<SignUpState> {
   const env = process.env;
+  if (!signUpOpen(env)) notFound();
   const step = signUpCodeStep(prev);
   const { supabase, ip } = await callFor(env);
   const password = String(form.get("password") ?? "");

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { findArea, findState } from "@/components/site/find/areas";
 import { FindStatePage } from "@/components/site/find/find";
 import { findMetadata } from "@/components/site/find/meta";
+import { NO_PAGE } from "@/components/site/site-pages";
 import { listedStates } from "@/server/directory";
 
 type Props = PageProps<"/find-a-lawyer/[area]/[state]">;
@@ -18,7 +19,7 @@ async function placeAt(params: Props["params"]) {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
   const at = await placeAt(params);
-  if (!at) return { title: { absolute: "Page not found | Spector" }, robots: { index: false, follow: false } };
+  if (!at) return NO_PAGE;
   return findMetadata(at.area, at.state, (await listedStates(at.area.id)).includes(at.state.code));
 }
 

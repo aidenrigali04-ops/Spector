@@ -8,7 +8,7 @@ import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "../links";
 import { Clouds } from "../sky";
 import { Asked } from "./asked";
 import { Book, type BookShelf } from "./book";
-import { findTemplate, pagesOf, TEMPLATES, type Template } from "./catalog";
+import { openLibrary, pagesOf, type Template } from "./catalog";
 import { Cut } from "./cut";
 import { Finder } from "./finder";
 import { firstPage, FULL } from "./first-pages";
@@ -24,10 +24,11 @@ import "./templates.css";
 export const FRONT = ["residential-lease", "founders-agreement", "last-will", "federal-complaint", "tattoo-consent", "mutual-nda", "beehive-placement"];
 
 /** The library (S18), or one shelf of it: the same book, open at that tab. */
-export function LibraryPage({ shelf }: { shelf?: Shelf }) {
+export async function LibraryPage({ shelf }: { shelf?: Shelf }) {
+  const library = await openLibrary();
   const start = shelf ?? SHELVES[0]!;
-  const own = TEMPLATES.filter((t) => t.shelf === start);
-  const standing = (shelf ? own : FRONT.map(findTemplate).filter((t): t is Template => Boolean(t))).slice(0, 7);
+  const own = library.on(start);
+  const standing = (shelf ? own : FRONT.map(library.find).filter((t): t is Template => Boolean(t))).slice(0, 7);
   const ready = [...new Set([...standing, own[0]!])];
   // The kind of lawyer most of the shelf's papers go to. The law office's own readers are lawyers.
   const count = (area: string) => own.filter((t) => t.area === area).length;
@@ -36,19 +37,19 @@ export function LibraryPage({ shelf }: { shelf?: Shelf }) {
     slug: s.slug,
     name: s.name,
     lead: s.lead,
-    groups: s.groups.map((g) => ({
-      name: g.name,
-      items: g.texts.flatMap((source) => TEMPLATES.filter((t) => t.source === source)).map((t) => ({ slug: t.slug, name: t.name, pages: pagesOf(t) })),
-    })),
+    groups: s.groups.flatMap((g) => {
+      const items = g.texts.flatMap((source) => library.all.filter((t) => t.source === source)).map((t) => ({ slug: t.slug, name: t.name, pages: pagesOf(t) }));
+      return items.length ? [{ name: g.name, items }] : [];
+    }),
   }));
   return (
-    <LibraryState entries={TEMPLATES.map((t) => ({ slug: t.slug, name: t.name, also: t.also.join(";"), use: t.use, shelf: t.shelf.slug }))} pages={Object.fromEntries(ready.map((t) => [t.slug, firstPage(t, t === own[0] ? FULL : undefined)]))}>
+    <LibraryState entries={library.all.map((t) => ({ slug: t.slug, name: t.name, also: t.also.join(";"), use: t.use, shelf: t.shelf.slug }))} pages={Object.fromEntries(ready.map((t) => [t.slug, firstPage(t, t === own[0] ? FULL : undefined)]))}>
       <HeroPage
-        data={libraryData(shelf)}
+        data={libraryData(library, shelf)}
         hero={
           <Finder
             title={shelf ? <Title>{shelf.title}</Title> : <Title>What do you need in *writing?*</Title>}
-            lead={shelf ? shelf.lead : `${TEMPLATES.length} legal templates in plain English. Fill one in, then download it in Word. Free.`}
+            lead={shelf ? shelf.lead : "Legal templates in plain English. Fill one in, then download it in Word. Free."}
             standing={standing.map((t) => t.slug)}
             tries={shelf ? own.slice(0, 3).map((t) => t.also[0] ?? inSentence(t.name)) : ["roommate", "tattoo", "83(b)"]}
             back={

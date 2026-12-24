@@ -2,6 +2,7 @@ import type { DocJSON } from "./build";
 import { TABLE_OF_CONTENTS } from "./contents";
 import { FOOTNOTE } from "./footnotes";
 import { IMAGE } from "./images";
+import { MERGE_FIELD } from "./merge-fields";
 import { SUGGESTION_MARKS } from "./suggestions";
 
 /*
@@ -14,7 +15,7 @@ import { SUGGESTION_MARKS } from "./suggestions";
  * Raise it by one in every change that adds a node, a mark or a document setting
  * (apps/web/src/components/docs/doc-schema.test.ts lists them all beside this number, and fails until it's raised).
  */
-export const DOC_SCHEMA = 5;
+export const DOC_SCHEMA = 6;
 
 /** What each number brought, as a person calls it: what a build that knows an older one can't show. */
 const BROUGHT: readonly { schema: number; types: readonly string[]; called: string }[] = [
@@ -23,6 +24,7 @@ const BROUGHT: readonly { schema: number; types: readonly string[]; called: stri
   { schema: 4, types: [IMAGE], called: "images" },
   // Marks, on text or on a whole paragraph.
   { schema: 5, types: SUGGESTION_MARKS, called: "suggestions" },
+  { schema: 6, types: [MERGE_FIELD], called: "merge fields" },
 ];
 
 /** Whether the document has a node, or a mark on text or on a node, of one of these types. */

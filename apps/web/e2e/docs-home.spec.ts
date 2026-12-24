@@ -403,12 +403,16 @@ test.describe("the Docs home, as Dana Okafor", () => {
     await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText("Mutual NDA");
     const body = page.getByRole("textbox", { name: "Document text" });
     await expect(body).toContainText('This Mutual Non-Disclosure Agreement (the "Agreement")');
-    await expect(body).toContainText("[Client name]");
+    // Its merge fields filled from the client and matter; the other party is left for the writer, as a field.
+    await expect(body).toContainText(BELLHAVEN);
+    await expect(body).not.toContainText("[Client name]");
+    await expect(body.locator('[data-merge-field="Counterparty.Name"]').first()).toHaveText("[Other party]");
     await expect(page.getByRole("button", { name: LEASE.label })).toBeVisible();
-    // Its words are searchable from the start, before anyone saves it.
+    // Its words are searchable from the start, filled in as the document's first save.
     const row0 = await documentRow(id);
     expect(row0.body_text).toContain("Mutual Non-Disclosure Agreement");
-    expect(row0.revision).toBe(0);
+    expect(row0.body_text).toContain(BELLHAVEN);
+    expect(row0.revision).toBe(1);
     expect(await templateUsesAt("Mutual NDA")).toBe(uses + 1);
 
     // The firm's most used comes first in its strip: Priya, at the same firm and on that matter's team, sees it first

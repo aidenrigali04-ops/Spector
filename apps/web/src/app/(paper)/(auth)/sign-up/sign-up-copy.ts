@@ -1,11 +1,17 @@
 import type { SignUpIntent } from "@/lib/sign-up";
-import { SITE_LINKS, START_TRIAL, TRIAL_NOTE } from "@/components/site/links";
+import { SITE_LINKS, START_TRIAL, TRIAL_DAYS, TRIAL_NOTE } from "@/components/site/links";
 
 /** Sign-up's heading and the line under it (S2), for a new workspace or for claiming a profile (S5 adds its steps). */
 export function signUpHeading(intent: SignUpIntent): { title: string; lead: string } {
   if (intent === "claim") return { title: "Create your free profile", lead: "Start with your account. Your public page is next, in about two minutes." };
   if (intent === "intern") return { title: "Create your intern profile", lead: "Start with your account. Your page is next, in about two minutes. It’s free." };
   return { title: "Start your free trial", lead: TRIAL_NOTE };
+}
+
+/** The same page before the owner opens sign-up: it says so, and offers to write when it opens. */
+export function signUpClosed(intent: SignUpIntent): { title: string; lead: string } {
+  const when = intent === "claim" ? "you can create your free profile" : intent === "intern" ? "you can create your intern profile" : `you can start your ${TRIAL_DAYS} days free`;
+  return { title: "Sign-up isn’t open yet", lead: `Leave your email and we’ll write to you when ${when}.` };
 }
 
 /** The button that makes the account: a trial starts with it, and a public page is made after it. */

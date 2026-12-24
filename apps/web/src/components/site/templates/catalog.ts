@@ -1,6 +1,8 @@
+import { isOut, release, type Release } from "@/lib/release";
 import { CLAUSES } from "./clauses";
 import { head, pageCount, resolve, sheet, withClauses, type Head, type Sheet, type Values } from "./format";
 import { SHELVES, type Shelf } from "./library";
+import { RELEASES } from "./releases";
 
 /* The library as the site's pages use it. Server only by habit: a page hands the browser one template, never them all. */
 
@@ -9,12 +11,26 @@ export interface Template extends Head {
   source: string;
 }
 
+/** Every one there is, out or not. What a visitor may open is `openLibrary`'s. */
 export const TEMPLATES: Template[] = SHELVES.flatMap((shelf) => shelf.groups.flatMap((g) => g.texts.map((source) => ({ ...head(source), shelf, source }))));
 const BY_SLUG = new Map(TEMPLATES.map((t) => [t.slug, t]));
 
 export const findTemplate = (slug: string) => BY_SLUG.get(slug);
 export const findShelf = (slug: string) => SHELVES.find((s) => s.slug === slug);
 export const templatePath = (t: { slug: string }): `/${string}` => `/legal-templates/${t.slug}`;
+
+/** The library as a visitor finds it: a template whose day hasn't come isn't on its shelf (releases.ts). */
+export interface Library {
+  all: Template[];
+  on: (shelf: Shelf) => Template[];
+  find: (slug: string) => Template | undefined;
+}
+export function libraryOn(r: Release): Library {
+  const all = r.early ? TEMPLATES : TEMPLATES.filter((t) => isOut(RELEASES.get(t.slug), r));
+  const slugs = new Set(all.map((t) => t.slug));
+  return { all, on: (shelf) => all.filter((t) => t.shelf === shelf), find: (slug) => (slugs.has(slug) ? findTemplate(slug) : undefined) };
+}
+export const openLibrary = async () => libraryOn(await release());
 
 /** Its blanks and words, with the shared clauses put in. */
 export const textOf = (t: Template) => withClauses(t.source, CLAUSES);

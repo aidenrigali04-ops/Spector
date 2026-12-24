@@ -10,7 +10,7 @@
  * email address is on a reserved `.example` domain and every phone number is in 555-0100 to 555-0199.
  */
 import { startOfDayBefore } from "@spector/core";
-import { bold, doc, heading, numbered, para, type DocJSON } from "@spector/core/docs";
+import { bold, doc, heading, MERGE_FIELD, numbered, para, type DocJSON } from "@spector/core/docs";
 import type { MemberKey, SyntheticFirm } from "./generate";
 
 const TZ = "America/New_York";
@@ -660,19 +660,42 @@ function compose(kind: Kind, ctx: Ctx, title: string, rng: (() => number) | null
   return doc(...blocks);
 }
 
-/** The five starters: the same clauses with blanks to fill in, every clause kept. */
-const BLANKS: Ctx = {
-  client: "[Client name]",
-  other: "[Other party]",
-  matter: "[Matter]",
-  author: "[Attorney name]",
-  email: "[attorney email]",
-  date: "[Date]",
-  firm: "[Firm name]",
-  amount: "[Amount]",
-  days: "[Number of]",
-  term: "[Term]",
+/**
+ * The five starters: the same clauses, every one kept, with merge fields where a document made from them fills in
+ * the client, the matter, the firm and the lawyer; the rest (the other party, an amount, a term) are fields the
+ * writer fills. The keys are the Agreements' variables (packages/core/src/agreements/variables.ts).
+ */
+const FIELDS: Ctx = {
+  client: "Client.Name",
+  other: "Counterparty.Name",
+  matter: "Matter.Name",
+  author: "Lawyer.Name",
+  email: "Lawyer.Email",
+  date: "Agreement.Date",
+  firm: "Firm.Name",
+  amount: "Terms.Amount",
+  days: "Terms.Days",
+  term: "Terms.Term",
 };
+/** Composed with each field as a marker in the text, then split into text and field nodes. */
+const MARK = "\u0000";
+const BLANKS = Object.fromEntries(
+  Object.entries(FIELDS).map(([name, key]) => [name, `${MARK}${key}${MARK}`]),
+) as unknown as Ctx;
+const MARKED = new RegExp(`${MARK}([^${MARK}]+)${MARK}`);
+function withFields(node: DocJSON): DocJSON {
+  if (!node.content) return node;
+  const content = node.content.flatMap((child): DocJSON[] => {
+    if (child.type !== "text" || typeof child.text !== "string" || !MARKED.test(child.text)) return [withFields(child)];
+    // Odd pieces are field keys; the field keeps the text's marks (a bold signature).
+    return child.text.split(new RegExp(`${MARK}([^${MARK}]+)${MARK}`)).flatMap((piece, i): DocJSON[] => {
+      if (i % 2 === 1)
+        return [{ type: MERGE_FIELD, attrs: { key: piece }, ...(child.marks ? { marks: child.marks } : {}) }];
+      return piece ? [{ ...child, text: piece }] : [];
+    });
+  });
+  return { ...node, content };
+}
 /** Each starter's id is fixed: the documents migration inserts it, and a later one changes it by id. */
 const STARTERS: [string, string, KindName][] = [
   ["d0c57a27-0000-4000-8000-000000000001", "Mutual NDA", "nda"],
@@ -682,7 +705,7 @@ const STARTERS: [string, string, KindName][] = [
   ["d0c57a27-0000-4000-8000-000000000005", "Lease amendment", "lease"],
 ];
 export const STARTER_TEMPLATES: { id: string; name: string; content: DocJSON }[] = STARTERS.map(
-  ([id, name, kind]) => ({ id, name, content: compose(KINDS[kind], BLANKS, name, null) }),
+  ([id, name, kind]) => ({ id, name, content: withFields(compose(KINDS[kind], BLANKS, name, null)) }),
 );
 
 // ───────────────────────────── the plan ─────────────────────────────

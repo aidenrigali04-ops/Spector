@@ -3,7 +3,7 @@ import Link from "next/link";
 import { SitePage } from "@/components/directory/site-page";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { Shell } from "../heading";
-import { blanksIn, LEGAL_DOCUMENTS, type Block, type LegalDocument } from "./documents";
+import { LEGAL_DOCUMENTS, type Block, type LegalDocument } from "./documents";
 import { EFFECTIVE } from "./facts";
 
 export function legalMetadata({ slug, title, description }: LegalDocument): Metadata {
@@ -67,7 +67,6 @@ function BlockView({ block }: { block: Block }) {
  */
 export function LegalPage({ doc }: { doc: LegalDocument }) {
   const other = LEGAL_DOCUMENTS.find((d) => d !== doc)!;
-  const blanks = blanksIn(doc).length;
   return (
     <SitePage>
       <Shell className="pt-14 pb-24 md:pt-20 md:pb-32">
@@ -83,11 +82,6 @@ export function LegalPage({ doc }: { doc: LegalDocument }) {
               </Link>
               .
             </p>
-            {EFFECTIVE ? null : (
-              <p role="note" className="mt-7 max-w-[62ch] rounded-md bg-[#fff6dc] px-5 py-4 text-[15.5px] leading-6 text-[#5c4300]">
-                <b className="font-semibold">This is a draft.</b> A lawyer hasn&rsquo;t reviewed it, and nobody is bound by it. {blanks} {blanks === 1 ? "place is" : "places are"} still to be filled in, marked like <mark className="rounded-[3px] bg-[#ffe08a] px-1.5 text-[#5c4300]">this</mark>.
-              </p>
-            )}
           </div>
         </header>
 

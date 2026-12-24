@@ -265,7 +265,7 @@ describe("finding a lawyer", () => {
   });
 
   it("offers only what's there, and counts what a change would find", async () => {
-    expect(await lawyerChoices(sdb)).toEqual({ areas: ["family"], languages: expect.arrayContaining(["English", "Korean"]) });
+    expect(await lawyerChoices(sdb)).toEqual({ listed: 2, areas: ["family"], languages: expect.arrayContaining(["English", "Korean"]) });
     expect(await countDirectory(sdb, "lawyer", [{ ...ALL, state: "NJ", free: true }, { ...ALL, state: "NJ" }])).toEqual([0, 1]);
   });
 });

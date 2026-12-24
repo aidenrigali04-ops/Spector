@@ -11,12 +11,11 @@ import { SitePage } from "@/components/directory/site-page";
 import { siteButton } from "@/components/site/buttons";
 import { Shell } from "@/components/site/heading";
 import { SITE_LINKS } from "@/components/site/links";
+import { NO_PAGE } from "@/components/site/site-pages";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { profileAt, type PublishedProfile } from "@/server/directory";
 
 type Props = PageProps<"/lawyers/[slug]">;
-
-const NOT_FOUND: Metadata = { title: { absolute: "Page not found | Spector" }, robots: { index: false, follow: false } };
 
 function describe(p: PublishedProfile): string {
   const c = p.content;
@@ -33,7 +32,7 @@ function describe(p: PublishedProfile): string {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
   const p = await profileAt("lawyer", (await params).slug);
-  if (!p) return NOT_FOUND;
+  if (!p) return NO_PAGE;
   const place = placeLine(p.content.city, p.content.state);
   const title = `${p.content.name}${p.admissions.length > 0 ? `, attorney${place ? ` in ${place}` : ""}` : ""} | Spector`;
   const description = describe(p);

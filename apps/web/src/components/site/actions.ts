@@ -2,7 +2,8 @@
 
 import { z } from "zod";
 import { saveSiteInquiry, saveSiteLetter } from "@/server/site-inquiries";
-import { aboutFirm, TOPIC_IDS } from "./contact/topics";
+import { signUpIntent } from "@/lib/sign-up-intent";
+import { aboutFirm, ACCESS, TOPIC_IDS } from "./contact/topics";
 
 /** Who is writing, and what they say: the same for a plan's request and a letter. */
 const Sender = z.object({
@@ -18,6 +19,8 @@ const Inquiry = Sender.extend({ plan: z.enum(["Practice", "Firm"]) });
 const Letter = Sender.extend({ topic: z.enum(TOPIC_IDS) }).superRefine((l, ctx) => {
   if (!l.message && !aboutFirm(l.topic)) ctx.addIssue({ code: "custom", path: ["message"], message: "Write a line or two, so we know how to help." });
 });
+
+const Access = Sender.pick({ name: true, email: true, website: true });
 
 const sender = (data: FormData) => ({
   name: data.get("name") ?? "",
@@ -44,6 +47,16 @@ export async function sendLetter(_prev: TalkResult | null, data: FormData): Prom
   const letter = parsed.data;
   // A firm's size is asked only where it matters; one left over from an earlier choice isn't sent.
   return keep(letter.website, () => saveSiteLetter({ ...letter, teamSize: aboutFirm(letter.topic) ? letter.teamSize : null }));
+}
+
+/** Someone who came to sign up before it opened. They join the letters, with what they came for. */
+export async function askForAccess(_prev: TalkResult | null, data: FormData): Promise<TalkResult> {
+  const parsed = Access.safeParse(sender(data));
+  if (!parsed.success) return refused(parsed.error.issues);
+  const { name, email, website } = parsed.data;
+  const intent = signUpIntent(data.get("mode"));
+  const message = intent === "claim" ? "Wants to create a lawyer profile." : intent === "intern" ? "Wants to create an intern profile." : "Wants to start the free trial.";
+  return keep(website, () => saveSiteLetter({ topic: ACCESS, name, email, firm: null, teamSize: null, message }));
 }
 
 /** What to put right, one message for each field. */

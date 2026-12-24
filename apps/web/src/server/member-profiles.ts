@@ -7,7 +7,7 @@ import { administers, ROLE_LABELS, type FirmRole } from "@/server/viewer";
 
 /*
  * S3: profiles inside the firm. Every read and write runs as the signed-in person; the database decides what they may
- * see and change (20261224005190_member_profiles): their own profile to edit, colleagues' to read, copies through the
+ * see and change (20261224011190_member_profiles): their own profile to edit, colleagues' to read, copies through the
  * publish and decide functions only.
  */
 

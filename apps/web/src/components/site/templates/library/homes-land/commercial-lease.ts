@@ -11,7 +11,8 @@ not: It's someone's home. Use the [residential-lease].
 not: It's a kitchen, hall or studio for a few days. Use the [facility-use-agreement].
 sign: The landlord and the business. Expect to be asked for a personal promise as well; see the [personal-guaranty].
 state: Florida | charged sales tax on commercial rent until October 1, 2025. Some cities elsewhere still tax it.
-state: New York, Florida, Ohio, Pennsylvania and others | ask for witnesses or a notary on longer leases. Three years is a common line.
+state: Ohio | wants a notary when a lease runs longer than three years, counting any right to renew.
+state: New York | wants one too, to put a lease longer than three years on the public record.
 law: Shops and offices open to the public must be usable by people with disabilities | 42 U.S.C. § 12183 | https://www.law.cornell.edu/uscode/text/42/12183
 law: A long lease must be in writing, in one state's words | Fla. Stat. § 725.01 | https://m.flsenate.gov/Statutes/725.01
 q: What's a triple net lease? | The tenant pays a base rent plus its share of three things: property tax, insurance and upkeep. Ask to see three years of those costs before you agree, and put a limit on how fast they can rise.

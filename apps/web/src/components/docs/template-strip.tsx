@@ -98,17 +98,21 @@ export function TemplateStrip({
 export function TemplateTile({
   name,
   source,
+  description,
   thumb,
   onClick,
 }: {
   name: string;
   source?: string;
+  /** What it's for, shown when it's pointed at. */
+  description?: string;
   thumb: React.ReactNode;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
+      title={description}
       onClick={onClick}
       className="group/tile flex w-[124px] flex-col rounded-md text-left outline-offset-4"
     >

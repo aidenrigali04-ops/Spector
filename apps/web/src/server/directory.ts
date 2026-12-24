@@ -83,9 +83,9 @@ export async function searchChanges(q: DirectoryQuery): Promise<SearchChange[]> 
 }
 
 /** The areas and languages worth offering: English goes without saying. */
-export async function directoryChoices(): Promise<{ areas: string[]; languages: string[] }> {
+export async function directoryChoices(): Promise<{ listed: number; areas: string[]; languages: string[] }> {
   const c = await lawyerChoices(await db());
-  return { areas: PRACTICE_AREAS.map((p) => p.id).filter((id) => c.areas.includes(id)), languages: COMMON_LANGUAGES.filter((l) => c.languages.includes(l)) };
+  return { listed: c.listed, areas: PRACTICE_AREAS.map((p) => p.id).filter((id) => c.areas.includes(id)), languages: COMMON_LANGUAGES.filter((l) => c.languages.includes(l)) };
 }
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;

@@ -7,6 +7,9 @@ import {
   STYLE_COLORS,
   STYLE_FONTS,
   STYLE_IDS,
+  TEMPLATE_CATEGORIES,
+  TEMPLATE_DESCRIPTION_MAX,
+  TEMPLATE_NAME_MAX,
   parsePageSetup,
   parseStyles,
   type DocStyles,
@@ -14,7 +17,8 @@ import {
 } from "@spector/core/docs";
 import { z } from "zod";
 import { copyDocumentImages } from "@/server/docs/images";
-import { call, tryAsViewer, type DbError } from "@/server/sql";
+import { fillNewDocument } from "@/server/docs/templates";
+import { call, row, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
  * What a document does as the signed-in person: start one (blank or from a template), rename, move, copy, remove
@@ -53,19 +57,71 @@ export async function createDocument(input: {
   clientId: string;
   matterId: string | null;
   templateId: string | null;
-}): Promise<{ id: string } | { error: DocError }> {
+}): Promise<{ id: string; missing: string[] } | { error: DocError }> {
   const parsed = Create.safeParse(input);
   if (!parsed.success) return { error: "invalid" };
   const { clientId, matterId, templateId } = parsed.data;
-  const { data, error } = await tryAsViewer((q, viewer) =>
-    call<string>(
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const id = await call<string>(
       q,
       "public.document_create(ws => $1, client => $2, matter => $3, title => null, template => $4)",
       [viewer.firm.id, clientId, matterId, templateId],
-    ),
-  );
+    );
+    // A template's merge fields fill from the client and matter, in the same write.
+    const { missing } = templateId ? await fillNewDocument(q, viewer, id) : { missing: [] };
+    return { id, missing };
+  });
   if (error) return docError(error, "create a document");
-  return { id: data };
+  return data;
+}
+
+const TemplateDraft = z.object({
+  name: z.string().trim().min(1).max(TEMPLATE_NAME_MAX),
+  category: z.enum(TEMPLATE_CATEGORIES),
+  description: z.string().trim().max(TEMPLATE_DESCRIPTION_MAX),
+});
+
+/** Why a document couldn't be saved as a template, as the dialog says it. */
+export type TemplateError = DocError | "name_taken" | "has_images" | "has_suggestions";
+
+/**
+ * File > Save as template: the document, as last saved, as one of the firm's templates. An admin's is approved at
+ * once; anyone else's waits for an admin (`approved: false`).
+ */
+export async function saveAsTemplate(
+  id: string,
+  draft: { name: string; category: string; description: string },
+): Promise<{ id: string; approved: boolean } | { error: TemplateError }> {
+  const parsed = TemplateDraft.safeParse(draft);
+  if (!Id.safeParse(id).success || !parsed.success) return { error: "invalid" };
+  const { data, error } = await tryAsViewer(async (q) => {
+    const tpl = await call<string>(
+      q,
+      "public.document_template_save(doc => $1, name => $2, category => $3, description => $4)",
+      [id, parsed.data.name, parsed.data.category, parsed.data.description],
+    );
+    const saved = await row<{ status: string }>(q, "select status from public.document_templates where id = $1", [tpl]);
+    return { id: tpl, approved: saved?.status === "approved" };
+  });
+  if (!error) return data;
+  if (error.code === "23505") return { error: "name_taken" };
+  if (error.code === "22023" && (error.message === "has_images" || error.message === "has_suggestions"))
+    return { error: error.message };
+  return docError(error, "save a template");
+}
+
+/** The gallery's Approve: an admin lets the firm use a waiting template. */
+export async function approveTemplate(id: string): Promise<{ ok: true } | { error: DocError }> {
+  if (!Id.safeParse(id).success) return { error: "invalid" };
+  const { error } = await tryAsViewer((q) => q.query("select public.document_template_approve($1)", [id]));
+  return error ? docError(error, "approve a template") : { ok: true };
+}
+
+/** The gallery's Remove: its maker or an admin takes a firm template out. Documents made from it keep their text. */
+export async function removeTemplate(id: string): Promise<{ ok: true } | { error: DocError }> {
+  if (!Id.safeParse(id).success) return { error: "invalid" };
+  const { error } = await tryAsViewer((q) => q.query("select public.document_template_remove($1)", [id]));
+  return error ? docError(error, "remove a template") : { ok: true };
 }
 
 /** Files a document under another client, or another matter. A matter files it under that matter's client. */

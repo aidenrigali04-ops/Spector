@@ -32,7 +32,7 @@ beforeEach(() => {
 
 describe("New document", () => {
   it("gives the new id, and says nothing on success", async () => {
-    actions.createDocument.mockResolvedValue({ id: "new" });
+    actions.createDocument.mockResolvedValue({ id: "new", missing: [] });
     expect(await createWithNotice(CONTRACT, null, notify)).toBe("new");
     expect(actions.createDocument).toHaveBeenCalledWith({
       clientId: "c1",
@@ -40,6 +40,17 @@ describe("New document", () => {
       templateId: null,
     });
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("says which of a template's merge fields the record couldn't fill", async () => {
+    actions.createDocument.mockResolvedValueOnce({ id: "new", missing: ["Counterparty.Name"] });
+    expect(await createWithNotice(CONTRACT, "t1", notify)).toBe("new");
+    expect(notify).toHaveBeenLastCalledWith("Fill in Other party: the record doesn't have it.", { tone: "info" });
+    actions.createDocument.mockResolvedValueOnce({ id: "new", missing: ["Counterparty.Name", "Terms.Days"] });
+    await createWithNotice(CONTRACT, "t1", notify);
+    expect(notify).toHaveBeenLastCalledWith("Fill in 2 fields the record doesn't have: Other party, Days.", {
+      tone: "info",
+    });
   });
 
   it("says why not: a filing it can't take, a template gone, or anything else", async () => {

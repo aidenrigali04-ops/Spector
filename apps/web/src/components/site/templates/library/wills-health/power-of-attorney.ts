@@ -12,7 +12,7 @@ not: You need help with one job, like a closing. Use the [limited-power-of-attor
 not: It's about doctors and treatment. That's the [health-care-proxy].
 sign: You, in front of a notary and two witnesses who aren't named in it. Your agent signs to accept. Make several originals.
 state: Florida | it must start the day you sign. One that waits until you're ill isn't valid there, and each special power needs your initials.
-state: New York | needs two witnesses and a notary, and your agent's signature is notarized too.
+state: New York | needs two witnesses and a notary, who can be one of the two, and your agent's signature is notarized too.
 state: California, Texas, Illinois, Pennsylvania and others | have a form or a notice of their own. Banks there know it best.
 law: One state's rules for signing | Fla. Stat. § 709.2105 | https://m.flsenate.gov/Statutes/709.2105
 law: Powers that need your initials | Fla. Stat. § 709.2202 | https://m.flsenate.gov/Statutes/709.2202
