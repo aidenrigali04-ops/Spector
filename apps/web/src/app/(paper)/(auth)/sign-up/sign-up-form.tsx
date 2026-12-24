@@ -3,6 +3,7 @@
 import { EFFECTIVE } from "@/components/site/legal/facts";
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
+import { ProviderButtons } from "@/components/auth/provider-buttons";
 import { Button, Input } from "@/components/ui";
 import {
   CodeField,
@@ -75,6 +76,7 @@ export function SignUpForm({ intent }: { intent: SignUpIntent }) {
   return (
     <form action={action} className="flex flex-col gap-4">
       {state.intent ? <input type="hidden" name="mode" value={state.intent} /> : null}
+      <ProviderButtons />
       <div className="flex flex-col gap-2">
         <FieldLabel htmlFor="sign-up-name">Your name</FieldLabel>
         <Input

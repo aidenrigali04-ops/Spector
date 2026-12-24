@@ -5,7 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { AuthSplit } from "@/components/auth/auth-split";
-import { DayVisual } from "@/components/auth/auth-visual";
+import { ProviderButtons } from "@/components/auth/provider-buttons";
 import { InertButton, InertInput, PreviewBanner } from "@/components/modules/shared";
 import { ACCESS_COPY } from "@/components/shell/account-copy";
 import { localDbFromEnv } from "@/lib/local-db";
@@ -56,8 +56,8 @@ export async function SignInGate({
 }
 
 /** The split screen around every form here: the wordmark and one main region, beside a picture. */
-export function AuthPage({ children, visual = <DayVisual /> }: { children: ReactNode; visual?: ReactNode }) {
-  return <AuthSplit visual={visual}>{children}</AuthSplit>;
+export function AuthPage({ children }: { children: ReactNode }) {
+  return <AuthSplit>{children}</AuthSplit>;
 }
 
 /** One form: its heading, then its fields. */
@@ -120,6 +120,7 @@ const LINK = "font-medium text-ink underline underline-offset-4 hover:text-cta-i
 export function SignInScreen({ members, others = [], intent }: { members: MemberRow[]; others?: MemberRow[]; intent?: SignUpIntent }) {
   return (
     <AuthCard title="Sign in">
+      <ProviderButtons />
       <PreviewForm label="Sign in with email" submit="Sign in">
         <Field id="sign-in-email" label="Email" type="email" />
         <Field id="sign-in-password" label="Password" type="password" />

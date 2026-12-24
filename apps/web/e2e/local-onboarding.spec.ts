@@ -266,25 +266,36 @@ test("a lawyer already on Spector is offered a page once, and claiming from sign
   await context.close();
 });
 
-test("signing in and up show the form beside a picture, and the form alone on a phone", async ({ browser }) => {
-  const context = await browser.newContext({ reducedMotion: "reduce" });
+test("signing in and up show the form beside the contract, always in white, and the form alone on a phone", async ({ browser }) => {
+  // Dark on the device, and dark saved in Settings.
+  const context = await browser.newContext({ reducedMotion: "reduce", colorScheme: "dark" });
+  await context.addInitScript(() => localStorage.setItem("spector:theme", "dark"));
   const page = await context.newPage();
-  for (const [path, picture] of [
-    ["/sign-up", "One would have been found by opposing counsel"],
-    ["/sign-up?intent=claim", "Example: a lawyer's page"],
-    ["/sign-up?intent=intern", "Example: an intern profile"],
-    ["/sign-in", "Pick up where you left off"],
-  ] as const) {
+  const picture = page.locator("[data-auth-visual]");
+  for (const path of ["/sign-up", "/sign-up?intent=claim", "/sign-up?intent=intern", "/sign-in"]) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(path);
-    const visual = page.locator("[data-auth-visual]").filter({ hasText: picture });
-    await expect(visual).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(picture.getByRole("img", { name: /^A commercial lease being read/ })).toBeVisible();
+    for (const company of ["Google", "Microsoft"])
+      await expect(page.getByRole("button", { name: `Continue with ${company} Coming soon`, exact: true })).toBeDisabled();
+    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await expectAccessible(page);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(visual).toBeHidden();
+    await expect(picture).toBeHidden();
     await expect(page.getByRole("button", { name: /^(Start free trial|Create account|Sign in)$/ }).first()).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
+
+  // Each step can be looked at, and with motion on the picture moves to the next one by itself.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const sign = picture.getByRole("button", { name: "Sign", exact: true });
+  await expectHydrated(sign);
+  await sign.click();
+  await expect(picture.getByRole("img", { name: /^The amendment being signed/ })).toBeVisible();
+  await expect(picture.getByText("Signed by both")).toBeVisible();
+  await expectAccessible(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(picture.getByRole("img", { name: /^A commercial lease being read/ })).toBeVisible();
   await context.close();
 });

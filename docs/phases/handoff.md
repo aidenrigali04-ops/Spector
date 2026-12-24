@@ -195,6 +195,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 
 - **`/` is the landing page. The workspace's home is `/dashboard`.** Link to it with `HOME_PATH` from `lib/site-routing.ts`; a test fails on a link to `/`. A signed-in person who opens `/` is sent to `/dashboard`.
 - **Sign-up exists, and it's closed on the live site.** Until the owner opens it, `/sign-up` says so, takes an email, and points at the sample firm. Invites work as before. The steps to open it are in the plan, "Going live with S2".
+- **Signing in with Google or Microsoft isn't built.** The owner asked for the look only (Dec 23): both buttons are on the sign-in and sign-up screens, say "Coming soon" and can't be pressed. Whoever builds it starts from `components/auth/provider-buttons.tsx`.
 - **There are three ways in (owner, Dec 23).** Start free trial → sign up → 3 questions → the workspace, with 7 days free. Create free profile → sign up → 5 questions → a public page and its link → the trial. Create intern profile → sign up → 3 questions → a public page and its link.
 - **Not every workspace has a trial running.** An account made only for a public page has `workspaces.profile_only` set until its owner starts the trial.
 - **The price is $195 a month after the trial, and nothing charges anyone yet.** Only the trial's start is recorded (`workspaces.trial_started_at`). **M5:** billing starts from that column and from `PRICE` and `TRIAL_DAYS` in `components/site/links.ts`. The owner shouldn't open sign-up before it exists.
