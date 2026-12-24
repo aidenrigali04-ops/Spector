@@ -17,6 +17,13 @@ describe("redirects", () => {
     expect(home.every((r) => r.destination === "/dashboard" && !r.permanent)).toBe(true);
   });
 
+  it("has no mock-up of a planned page standing open: /templates and /agents lead to real ones", () => {
+    expect(REDIRECTS).toContainEqual({ source: "/templates", destination: "/legal-templates", permanent: false });
+    expect(REDIRECTS).toContainEqual({ source: "/agents", destination: "/dashboard", permanent: false });
+    // Exactly those two addresses: the articles under /templates/ are pages of their own.
+    expect(REDIRECTS.filter((r) => r.source.startsWith("/templates/"))).toEqual([]);
+  });
+
   it("keeps the old addresses leading to the shell's pages", () => {
     expect(REDIRECTS.map((r) => r.source)).toEqual(
       expect.arrayContaining(["/documents", "/invoicing", "/email", "/preferences", "/matters/new"]),

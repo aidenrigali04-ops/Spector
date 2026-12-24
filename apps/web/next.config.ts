@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import { withWorkflow } from "workflow/next";
 import { BUILD_MIGRATIONS_ENV, findMigrationsDir, migrationVersions } from "./src/deploy/migrations";
+import { PICTURE_HEADERS } from "./src/deploy/picture-headers";
 import { REDIRECTS } from "./src/deploy/redirects";
 import { localWorldEnv } from "./src/lib/local-world";
 
@@ -37,6 +38,9 @@ const nextConfig: NextConfig = {
   experimental: { globalNotFound: true },
   async redirects() {
     return REDIRECTS;
+  },
+  async headers() {
+    return PICTURE_HEADERS;
   },
   turbopack: {
     rules: {

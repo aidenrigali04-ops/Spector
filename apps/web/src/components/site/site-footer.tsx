@@ -47,7 +47,7 @@ export function SiteFooter({ samples = true }: { /** The page shows invented peo
           <div className="col-span-2 lg:col-span-1">
             <Link href="/" className="inline-flex items-center gap-2.5 text-[19px] font-semibold tracking-[-0.025em]">
               {/* eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed. */}
-              <img src="/brand/spector-logo-white.png" alt="" width={30} height={30} loading="lazy" /> Spector
+              <img src="/brand/spector-logo-white-112.png" alt="" width={30} height={30} loading="lazy" /> Spector
             </Link>
             <p className="mt-4 max-w-[19rem] text-[14.5px] leading-[1.6] text-white/90">
               The AI workspace for lawyers. Clients, matters and documents in one place, and every citation checked.

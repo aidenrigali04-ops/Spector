@@ -1089,3 +1089,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **The print file is a picture** at 600 dpi in RGB, so it looks the same in any alphabet and typeface. A shop that asks for CMYK or live type converts it, or asks for a designer's file.
 - **Nothing should be printed before the real domain.** While `SPECTOR_SITE_URL` is a temporary address, the card says so.
 - **What someone changes on their card stays in their browser**, so another computer starts from the page again.
+
+### From S, Slice 26 (lighter pages; 2026-12-24)
+
+- **Parts far down a public page could wait to be laid out until they're near** (`content-visibility: auto`). Measured on the landing page, it takes another fifth off a slow phone's work. Left out, because a reload halfway down the page, or a link to a part of it, can land in the wrong place while the browser guesses the heights.
+- **The first document someone opens on a slow connection** can show its words in a stand-in typeface for a moment, now that the real one isn't fetched ahead. The stand-in is cut to the same widths, and Docs lays its pages out again when the real one arrives.
+- **`components/modules/` holds seven screens nobody can reach**, the invented layouts from before the products existed, with their tests. Each can go once its product is built. Keep `shared.tsx`: the sign-in screen uses it.
