@@ -30,6 +30,8 @@ test("a visitor at / gets the landing page, closed to search engines", async ({ 
   await expect(useCases).toBeFocused();
   // The demo plays in the hero.
   await expect(page.getByRole("region", { name: "Interactive Spector demo" })).toBeVisible();
+  // It plays by itself and each scene fades in, so it's held still while contrast is read.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await expectAccessible(page);
   // Solution lists the products by their logos, and stays accessible while open.
   await header.getByRole("button", { name: "Solution" }).click();
