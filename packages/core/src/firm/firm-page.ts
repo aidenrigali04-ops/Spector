@@ -1,5 +1,5 @@
 import { BIO_MAX, CITY_MAX, HEADLINE_MAX } from "./member-profile";
-import { US_STATES } from "./profile";
+import { isPhone, STREET_MAX, US_STATES } from "./profile";
 
 /*
  * S11: a firm's public page (docs/phases/s-site-and-directory.md). What its owners and admins write; the lawyers, areas
@@ -18,7 +18,6 @@ export interface FirmPage {
 }
 export type FirmPageField = keyof FirmPage;
 export const EMPTY_FIRM_PAGE: FirmPage = { headline: "", about: "", founded: null, phone: "", website: "", street: "", city: "", state: null };
-export const STREET_MAX = 160;
 
 const tidy = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "");
 const chars = (s: string) => [...s].length;
@@ -47,7 +46,7 @@ export function parseFirmPage(raw: unknown, now: Date): { ok: true; page: FirmPa
   const founded = r.founded === null || r.founded === undefined || r.founded === "" ? null : Number(r.founded);
   if (founded !== null && !(Number.isInteger(founded) && founded >= 1700 && founded <= now.getUTCFullYear())) errors.founded = "Enter a year, such as 2009";
   const phone = tidy(r.phone);
-  if (phone && (!/^[0-9+() .x/-]{7,40}$/.test(phone) || phone.replace(/\D/g, "").length < 7)) errors.phone = "Enter a phone number, such as (212) 555-0142";
+  if (phone && !isPhone(phone)) errors.phone = "Enter a phone number, such as (212) 555-0142";
   const typedSite = tidy(r.website);
   const website = typedSite ? webAddress(typedSite) : "";
   if (website === null) errors.website = "Enter a web address, such as hale-ortiz.com";

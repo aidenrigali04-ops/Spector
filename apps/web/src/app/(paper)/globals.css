@@ -522,6 +522,13 @@
     overscroll-behavior: none;
   }
 
+  /* A bar stuck to the bottom of a small screen covers the page under it, so a field that takes the cursor stops above it. */
+  @media (width < 64rem) {
+    html:has([data-bottom-bar]) {
+      scroll-padding-bottom: 8rem;
+    }
+  }
+
   /* One focus ring everywhere: blue, outside the control, and only for the keyboard. */
   :focus-visible {
     outline: 2px solid var(--cta);

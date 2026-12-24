@@ -47,6 +47,8 @@ export interface OnboardingAnswers {
   headline?: string | null;
   bio?: string | null;
   experience?: { title: string; place?: string; years?: string; detail?: string }[];
+  /** Who certified a lawyer, and in what. */
+  certifications?: { field: string; by: string; year?: number; approved: string }[];
   skills?: string[];
   /** What clients ask first, for the page a lawyer is claiming. */
   consultFee?: number | null;
@@ -148,15 +150,15 @@ export async function onboardNewFirm(db: SpectorDb, userId: string, a: Onboardin
     );
     // The person's profile (S3) starts from what onboarding knows: inside the firm until they choose otherwise.
     await q.query(
-      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas, law_student, school, school_year, visibility, intern_term, headline, bio, experience, skills, consult_fee, consult_minutes, meets)
-       values ($1::uuid, $2, $3::text[], $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::text[], $13, $14, $15::text[])
+      `insert into public.member_profiles (user_id, practicing_lawyer, practice_areas, law_student, school, school_year, visibility, intern_term, headline, bio, experience, skills, consult_fee, consult_minutes, meets, certifications)
+       values ($1::uuid, $2, $3::text[], $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::text[], $13, $14, $15::text[], $16::jsonb)
        on conflict (user_id) do nothing`,
       [userId, a.practicingLawyer, a.practiceAreas, a.persona === "student", a.school ?? null, a.schoolYear ?? null,
         page ? "public" : "firm",
         student ? (a.internTerm ?? null) : null,
         ...(a.practicingLawyer || student ? [a.headline ?? null, a.bio ?? null, JSON.stringify(a.experience ?? [])] : [null, null, "[]"]),
         student ? (a.skills ?? []) : [],
-        ...(a.practicingLawyer ? [a.consultFee ?? null, a.consultMinutes ?? null, a.meets ?? []] : [null, null, []])],
+        ...(a.practicingLawyer ? [a.consultFee ?? null, a.consultMinutes ?? null, a.meets ?? [], JSON.stringify(a.certifications ?? [])] : [null, null, [], "[]"])],
     );
     for (const b of a.practicingLawyer ? (a.bars ?? []) : []) {
       await q.query(

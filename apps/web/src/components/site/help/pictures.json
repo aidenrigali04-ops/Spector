@@ -2349,7 +2349,7 @@
   "taken": "2026-12-24",
   "shots": [
    {
-    "src": "/site/help/see-what-the-ai-was-used-for-1.avif",
+    "src": "/site/help/publish-my-profile-1.avif",
     "box": [
      277,
      195,
@@ -2388,7 +2388,7 @@
     "src": "/site/help/publish-my-profile-5.avif",
     "box": [
      514,
-     670,
+     480,
      116,
      32
     ]
@@ -2397,7 +2397,7 @@
     "src": "/site/help/publish-my-profile-6.avif",
     "box": [
      514,
-     643,
+     517,
      110,
      32
     ]
@@ -2406,7 +2406,7 @@
     "src": "/site/help/publish-my-profile-7.avif",
     "box": [
      514,
-     417,
+     296,
      169,
      20
     ]
@@ -2561,7 +2561,7 @@
     "src": "/site/help/share-my-page-3.avif",
     "box": [
      514,
-     538,
+     408,
      180,
      32
     ]
@@ -2576,12 +2576,71 @@
     ]
    },
    {
-    "src": "/site/help/share-my-page-5.avif",
+    "src": "/site/help/share-my-page-2.avif",
     "box": [
      514,
      325,
      713,
      28
+    ]
+   }
+  ]
+ },
+ "follow-the-advertising-rules": {
+  "taken": "2026-12-24",
+  "shots": [
+   {
+    "src": "/site/help/follow-the-advertising-rules-1.avif",
+    "box": [
+     277,
+     195,
+     176,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/follow-the-advertising-rules-2.avif",
+    "box": [
+     622,
+     414,
+     128,
+     20
+    ]
+   },
+   {
+    "src": "/site/help/follow-the-advertising-rules-3.avif",
+    "box": [
+     531,
+     496,
+     315,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/follow-the-advertising-rules-4.avif",
+    "box": [
+     768,
+     410,
+     78,
+     28
+    ]
+   },
+   {
+    "src": "/site/help/follow-the-advertising-rules-5.avif",
+    "box": [
+     514,
+     480,
+     123,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/follow-the-advertising-rules-6.avif",
+    "box": [
+     514,
+     531,
+     206,
+     16
     ]
    }
   ]
