@@ -7,6 +7,7 @@
 /** A control as a person finds it: what kind it is, and the words on it (or read out for it). */
 export interface Control {
   role:
+    | "article"
     | "button"
     | "checkbox"
     | "combobox"
@@ -22,10 +23,13 @@ export interface Control {
     | "region"
     | "row"
     | "searchbox"
+    | "spinbutton"
     | "status"
     | "switch"
     | "tab"
     | "table"
+    /** Plain words, found by the words themselves. */
+    | "text"
     | "textbox";
   name: string;
   /** The name only begins this way: the rest is a count, a date or a shortcut. */
@@ -47,6 +51,10 @@ export interface Act {
   attach?: string;
   /** Pressed with it in focus. */
   key?: string;
+  /** Selected, the whole paragraph of it. */
+  select?: true;
+  /** Typed where the cursor already is. */
+  write?: string;
 }
 
 export interface HelpStep extends Act {
@@ -75,7 +83,7 @@ export interface HelpArticle {
   from: `/${string}`;
   steps: HelpStep[];
   /** What it looks like when it's done. */
-  done: Omit<HelpStep, "look" | "type" | "choose" | "attach" | "key">;
+  done: Omit<HelpStep, "look" | "type" | "choose" | "attach" | "key" | "select" | "write">;
   /** What else is worth knowing: who may do it, what happens next, what to do if it goes wrong. */
   notes: { title: string; body: string }[];
   /** What people ask next. */

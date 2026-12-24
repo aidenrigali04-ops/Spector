@@ -1,0 +1,186 @@
+import { button, card, dialog, field, item, link, option, pick, picker, words } from "../controls";
+import type { HelpArticle } from "../types";
+
+// Each article that changes a document has its own, so none of them finds what another one did.
+const LETTER = "Demand letter to Coastline Freight";
+const MEMO = "Research memo: notice and cure";
+const LEASE = "Lease amendment: Pier 4 warehouse";
+const HOLD = "Litigation hold notice";
+
+export const DOCUMENTS: HelpArticle[] = [
+  {
+    slug: "start-from-a-template",
+    group: "documents",
+    ask: "start a document from a template",
+    short: "On Docs, press the template you want and pick the client and matter. The document opens, already filed.",
+    also: "new document draft letter motion lease nda create write form gallery precedent merge fields",
+    from: "/docs",
+    steps: [
+      { say: "On **Docs**, press a template. **Template gallery** has the rest.", at: button("Demand letter Spector") },
+      { say: "Pick the **Client**.", first: [{ at: picker("Client"), type: "Bell" }], at: option("Bellhaven Marine Supply Inc.", { begins: true }) },
+      { say: "Pick the **Matter** if it’s for one, then press **Create**.", at: button("Create", { inside: dialog("New Demand letter") }) },
+    ],
+    done: { say: "It opens, ready to edit, and it’s filed with the client. Spector saves as you type.", at: field("Document text") },
+    notes: [
+      { title: "Your firm’s own templates", body: "Open any document you like the shape of, then File and Save as template. It joins the gallery for everyone at the firm." },
+      { title: "Hundreds more to start from", body: "Spector’s legal template library has agreements, letters, motions and forms, each with notes on what to check." },
+    ],
+    next: ["make-a-document-template", "open-a-word-file", "suggest-a-change"],
+    practise: "/try/docs",
+  },
+  {
+    slug: "open-a-word-file",
+    group: "documents",
+    ask: "open a Word file",
+    short: "On Docs, press Upload and choose the file. Say which client it belongs to, and it opens for editing with its numbering and formatting.",
+    also: "upload import docx microsoft word convert bring in existing document file drag drop",
+    from: "/docs",
+    steps: [
+      { say: "On **Docs**, press **Upload** and choose your file.", at: button("Upload"), attach: "Coastline supply agreement.docx" },
+      { say: "Pick the **Client**.", first: [{ at: picker("Client"), type: "Bell" }], at: option("Bellhaven Marine Supply Inc.", { begins: true }) },
+      { say: "Press **Upload**.", at: button("Upload", { inside: dialog("Upload a Word file") }) },
+    ],
+    done: { say: "It opens like any other document.", at: field("Document text") },
+    notes: [
+      { title: "What stays behind", body: "Pictures, equations, comments and tracked changes. Spector says so when it has left something out. A tracked change comes in as if it was rejected, so accept the ones you want in Word first." },
+      { title: "Sending it back as Word", body: "Press File, then Download, for a Word file or a PDF." },
+    ],
+    next: ["suggest-a-change", "get-a-word-or-pdf-copy"],
+  },
+  {
+    slug: "suggest-a-change",
+    group: "documents",
+    ask: "suggest a change without changing the text",
+    short: "In the document, switch Editing to Suggesting. What you type or delete shows as a suggestion until someone accepts it.",
+    also: "track changes tracked redline markup edit accept reject suggestion suggesting mode review revise",
+    from: "/docs",
+    steps: [
+      { say: "Open the document.", at: link(MEMO) },
+      { say: "Press **Editing** at the top right.", at: button("Mode: Editing") },
+      { say: "Choose **Suggesting**.", at: pick("Suggesting") },
+      {
+        say: "Type and delete as usual. The old words are crossed out and the new ones are marked.",
+        first: [{ at: words("Short answer: yes.", { begins: true }), select: true }, { at: field("Document text"), write: "Short answer: yes. Section 11 asks for 10 days’ written notice, and the March 3 email gave it." }],
+        at: words("Short answer: yes. Section 11 asks", { begins: true }),
+        look: true,
+      },
+    ],
+    done: { say: "Each change waits with your name on it. Press the speech bubble at the top to see them all, and accept or reject each one.", first: [{ at: button("Open comment history", { begins: true }) }], at: card("Suggestion by Dana Okafor") },
+    notes: [
+      { title: "Going through many of them", body: "Press Tools, then Review suggested edits. It takes you from one to the next, and can accept or reject them all." },
+      { title: "In a Word or PDF copy", body: "A copy leaves out suggestions that nobody has accepted. Accept the ones you want before you download it." },
+    ],
+    next: ["leave-a-comment", "go-back-to-an-earlier-version"],
+    practise: "/try/docs",
+  },
+  {
+    slug: "leave-a-comment",
+    group: "documents",
+    ask: "leave a comment for a colleague",
+    short: "Select the words, then Insert and Comment. Type @ and a colleague’s name to tell them.",
+    also: "comment note margin mention tag ask question reply resolve feedback",
+    from: "/docs",
+    steps: [
+      { say: "Open the document.", at: link(LETTER) },
+      { say: "Select the words your comment is about.", at: words("Coastline has not delivered", { begins: true }), select: true },
+      { say: "Press **Insert**, then **Comment**.", first: [{ at: item("Insert") }], at: item("Comment") },
+      { say: "Write it. Type **@** and a name to tell someone.", at: field("Comment"), type: "Is 14 days enough? The agreement says 30." },
+      { say: "Press **Comment**.", at: button("Comment") },
+    ],
+    done: { say: "It sits beside the words. Anyone who can comment can answer, and Resolve puts it away.", at: field("Reply to Dana Okafor") },
+    notes: [{ title: "Giving someone the job", body: "When you mention a colleague, tick Assign to them. It’s then theirs to finish." }],
+    next: ["share-a-document", "suggest-a-change"],
+    practise: "/try/docs",
+  },
+  {
+    slug: "share-a-document",
+    group: "documents",
+    ask: "share a document with a colleague",
+    short: "In the document, press Share, add their name and choose whether they can edit, comment or only read.",
+    also: "permission access viewer editor commenter send give invite collaborate link",
+    from: "/docs",
+    steps: [
+      { say: "Open the document.", at: link(LETTER) },
+      { say: "Press **Share**.", at: button("Share") },
+      { say: "**Add people** by name.", at: picker("Add people"), type: "Priya" },
+      { say: "Pick them.", at: option("Priya Natarajan", { begins: true }) },
+    ],
+    done: { say: "They can open it now. What they can do is beside their name. Press **Done**.", at: picker("Access for Priya Natarajan") },
+    notes: [
+      { title: "Walls come first", body: "Only people who can open the matter are listed. Sharing a document never lets anyone past the matter’s own walls." },
+      { title: "Someone outside the firm", body: "Send them a Word file or a PDF. For something they need to sign, use Agreements." },
+    ],
+    next: ["leave-a-comment", "keep-a-matter-private", "get-a-word-or-pdf-copy"],
+    practise: "/try/docs",
+  },
+  {
+    slug: "go-back-to-an-earlier-version",
+    group: "documents",
+    ask: "go back to an earlier version",
+    short: "In the document, press the clock at the top. Pick a version to see it, with what changed, and restore it if you want it back.",
+    also: "version history restore undo revert previous old draft lost changes overwritten recover compare",
+    from: "/docs",
+    steps: [
+      { say: "Open the document.", at: link(LEASE) },
+      {
+        say: "Press the clock at the top.",
+        first: [
+          { at: item("File") },
+          { at: item("Version history") },
+          { at: item("Name current version") },
+          { at: field("Version name"), type: "Sent to Harbor Point" },
+          { at: button("Save") },
+          { at: words("This First Amendment extends", { begins: true }), select: true },
+          { at: field("Document text"), write: "This amendment extends the lease." },
+        ],
+        at: button("See version history"),
+      },
+      { say: "Pick a version. Each one shows who changed it and when.", at: button("Sent to Harbor Point", { begins: true }) },
+      { say: "To bring it back, press **Restore this version**.", at: button("Restore this version") },
+      { say: "Press **Restore**.", at: button("Restore") },
+    ],
+    done: { say: "The document reads as it did. The version you replaced is still in the list, so nothing is lost.", at: field("Document text") },
+    notes: [{ title: "Name the ones that matter", body: "File, Version history, Name current version. A named version, such as “Sent to Harbor Point”, is easy to find later." }],
+    next: ["get-back-something-i-deleted", "suggest-a-change"],
+    practise: "/try/docs",
+  },
+  {
+    slug: "get-a-word-or-pdf-copy",
+    group: "documents",
+    ask: "get a Word or PDF copy",
+    short: "In the document, press File, then Download, and choose Word or PDF.",
+    also: "download export save as docx pdf print email send file attachment",
+    from: "/docs",
+    steps: [
+      { say: "Open the document.", at: link(LETTER) },
+      { say: "Press **File**, then **Download**.", first: [{ at: item("File") }], at: item("Download") },
+    ],
+    done: { say: "Choose **Microsoft Word** or **PDF document**. It’s in your downloads.", at: item("Microsoft Word (.docx)") },
+    notes: [
+      { title: "Suggestions stay out of it", body: "The copy has the text without any suggestion that nobody has accepted. Accept the ones you want first." },
+      { title: "On paper", body: "Press Print, on the same menu. The paper size and margins come from Page setup." },
+    ],
+    next: ["share-a-document", "get-an-agreement-signed"],
+    practise: "/try/docs",
+  },
+  {
+    slug: "make-a-document-template",
+    group: "documents",
+    ask: "make a template from a document",
+    short: "Open a document you like the shape of, press File, then Save as template. It joins the gallery for everyone at your firm.",
+    also: "save as template firm templates own precedent reuse form letterhead standard",
+    from: "/docs",
+    steps: [
+      { say: "Open the document.", at: link(HOLD) },
+      { say: "Press **File**, then **Save as template**.", first: [{ at: item("File") }], at: item("Save as template") },
+      { say: "Give it a **Name** your colleagues will know.", at: field("Name"), type: "Litigation hold, supplier disputes" },
+      { say: "Press **Save template**.", at: button("Save template") },
+    ],
+    done: { say: "It’s on **Docs** from now on, beside Spector’s own templates.", first: [{ at: link("Docs home") }], at: button("Litigation hold, supplier disputes", { begins: true }) },
+    notes: [
+      { title: "Take out the last client first", body: "The template is an exact copy of the document. Remove names, dates and amounts, or put merge fields in their place from the Insert menu." },
+      { title: "If it has suggestions in it", body: "Accept or reject them first. A template holds the finished text." },
+    ],
+    next: ["start-from-a-template", "make-our-own-agreement-template"],
+  },
+];

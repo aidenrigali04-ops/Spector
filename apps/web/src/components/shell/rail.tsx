@@ -6,6 +6,7 @@ import { clsx } from "clsx";
 import {
   Check,
   ChevronsUpDown,
+  CircleQuestionMark,
   Keyboard,
   LogIn,
   LogOut,
@@ -470,6 +471,12 @@ function UserMenu({ narrow }: { narrow: boolean }) {
               <Settings aria-hidden />
               Settings
             </Link>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={menuItem} asChild>
+            <a href="/help" target="_blank" rel="noopener">
+              <CircleQuestionMark aria-hidden />
+              Help
+            </a>
           </DropdownMenu.Item>
           <DropdownMenu.Item className={menuItem} onSelect={openPalette}>
             <Search aria-hidden />

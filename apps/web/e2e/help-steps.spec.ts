@@ -33,7 +33,8 @@ const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function find(page: Page, c: Control): Locator {
   const within = c.inside ? find(page, c.inside) : page;
   const name = c.begins ? new RegExp(`^${escaped(c.name)}`, "i") : c.name;
-  return within.getByRole(c.role, { name, exact: !c.begins }).filter({ visible: true }).nth(c.nth ?? 0);
+  const found = c.role === "text" ? within.getByText(name, { exact: !c.begins }) : within.getByRole(c.role, { name, exact: !c.begins });
+  return found.filter({ visible: true }).nth(c.nth ?? 0);
 }
 
 /** Waits until it's there, whole and still: drawers slide in, and next dev builds a page the first time it's opened. */
@@ -65,18 +66,21 @@ async function put(page: Page, act: Act): Promise<boolean> {
     await at.click();
     await at.fill(act.type);
   } else if (act.choose !== undefined) await at.selectOption({ label: act.choose });
-  else if (act.attach !== undefined) {
-    const chooser = page.waitForEvent("filechooser");
-    await at.click();
-    await (await chooser).setFiles(join(FILES, act.attach));
+  else if (act.select) {
+    await settled(at);
+    await at.click({ clickCount: 3 });
+  } else if (act.write !== undefined) {
+    await page.keyboard.type(act.write);
   } else return false;
   return true;
 }
 
 async function press(page: Page, act: Act): Promise<void> {
   const at = find(page, act.at);
+  const chooser = act.attach === undefined ? null : page.waitForEvent("filechooser");
   if (act.key) await at.press(act.key);
   else await at.click();
+  await (await chooser)?.setFiles(join(FILES, act.attach!));
 }
 
 /** The words a step puts in bold are what the reader looks for: each is on the screen, as text or as a control's name. */
@@ -120,14 +124,16 @@ for (const article of ARTICLES) {
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible({ timeout: 60_000 });
     for (const [i, step] of [...article.steps, article.done].entries()) {
       const last = i === article.steps.length;
-      for (const act of step.first ?? []) if (!(await put(page, act))) await settled(find(page, act.at)).then(() => press(page, act));
-      const filled = last ? false : await put(page, step);
-      const at = find(page, step.at);
-      const box = await settled(at);
-      await wordsAreThere(page, step.say);
-      if (RECORD) shots.push(await shoot(page, article, i + 1, box));
-      if (!last && !filled && !("look" in step && step.look)) await press(page, step);
-      else if (!last && filled && "key" in step && step.key) await at.press(step.key);
+      await test.step(`${last ? "Done" : i + 1}: ${step.say}`, async () => {
+        for (const act of step.first ?? []) if (!(await put(page, act))) await settled(find(page, act.at)).then(() => press(page, act));
+        const filled = last ? false : await put(page, step);
+        const box = await settled(find(page, step.at));
+        await wordsAreThere(page, step.say);
+        if (RECORD) shots.push(await shoot(page, article, i + 1, box));
+        if (last || ("look" in step && step.look)) return;
+        if (!filled) await press(page, step);
+        else if ("key" in step && step.key) await find(page, step.at).press(step.key);
+      });
     }
     if (RECORD) {
       const taken = new Date().toISOString().slice(0, 10);

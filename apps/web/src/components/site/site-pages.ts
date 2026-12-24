@@ -53,6 +53,13 @@ export const SITE_PAGES = {
     description: "Type a citation or paste a whole brief, and see whose case is printed on that page. Free, no account, and your brief never leaves your browser.",
     priority: 0.9,
   },
+  help: {
+    name: "Help",
+    path: "/help",
+    title: "Spector help: how do I do that?",
+    description: "Finish the question, and see the answer on Spector’s own screen: clients, matters, documents, signatures, invoices, deadlines and citation checks, step by step.",
+    priority: 0.5,
+  },
 } as const satisfies Record<string, SitePageInfo>;
 
 /** An address on the site with nothing behind it. */

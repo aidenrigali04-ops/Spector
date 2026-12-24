@@ -1,0 +1,6 @@
+Client,Type,Email,Phone,City,Referred by
+Alder & Finch Architects,Organization,office@alderfinch.example,(555) 010-0132,Portland,Bar referral service
+Juniper Bakehouse LLC,Organization,hello@juniperbakehouse.example,(555) 010-0147,Portland,Alder & Finch Architects
+Tomas Rivera,Person,tomas.rivera@example.com,(555) 010-0151,South Portland,Website
+Quayside Boat Storage Inc.,Organization,yard@quaysidestorage.example,(555) 010-0163,Rockland,Bellhaven Marine Supply
+Wren Halloran,Person,wren.halloran@example.com,(555) 010-0178,Camden,Friend

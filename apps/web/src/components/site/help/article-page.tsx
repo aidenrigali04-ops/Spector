@@ -1,4 +1,3 @@
-import { clsx } from "clsx";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { siteButton } from "../buttons";
@@ -78,7 +77,7 @@ export function HelpArticlePage({ slug }: { slug: string }) {
                     Practice in the sample firm
                   </Link>
                 ) : null}
-                <Link href={`${SITE_LINKS.contact}?about=problem`} className={siteButton(a.practise ? "secondary" : "primary", clsx())}>
+                <Link href={`${SITE_LINKS.contact}?about=problem`} className={siteButton(a.practise ? "secondary" : "primary")}>
                   Ask a person
                 </Link>
               </div>
