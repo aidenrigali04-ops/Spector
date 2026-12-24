@@ -1,13 +1,16 @@
 import Link from "next/link";
+import { AI_PAGES, AI_SLUGS } from "./ai/pages";
 import { Shell } from "./heading";
 import { SITE_LINKS, START_TRIAL } from "./links";
 import { AUDIENCES, PRACTICES, PRODUCT_PAGES, PRODUCTS, type ProductSlug } from "./product/pages";
+import { TOOL_LIST } from "./tools/tools";
 
 const page = (s: ProductSlug) => ({ href: PRODUCT_PAGES[s].path, label: PRODUCT_PAGES[s].name });
 
 /** Every public page, each once. */
 const COLUMNS = [
   { title: "Product", links: PRODUCTS.map(page) },
+  { title: "Legal AI", links: AI_SLUGS.map((s) => ({ href: AI_PAGES[s].path, label: AI_PAGES[s].name })) },
   { title: "Who it’s for", links: [...AUDIENCES.map(page), { href: SITE_LINKS.pricing, label: "Pricing" }, { href: SITE_LINKS.demo, label: "Sample firm" }] },
   { title: "Practice areas", links: PRACTICES.map(page) },
   {
@@ -28,6 +31,7 @@ const COLUMNS = [
       { href: SITE_LINKS.blog, label: "Blog" },
       { href: SITE_LINKS.contact, label: "Contact" },
       { href: "/#faq", label: "Questions" },
+      ...TOOL_LIST.map((t) => ({ href: t.path, label: t.short })),
       { href: SITE_LINKS.startFree, label: START_TRIAL },
       { href: SITE_LINKS.signIn, label: "Sign in" },
     ],
@@ -39,7 +43,7 @@ export function SiteFooter({ samples = true }: { /** The page shows invented peo
   return (
     <footer className="site-foot overflow-hidden pt-16 text-white md:pt-20">
       <Shell>
-        <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-[1.9fr_repeat(5,1fr)]">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-[1.75fr_repeat(6,1fr)]">
           <div className="col-span-2 lg:col-span-1">
             <Link href="/" className="inline-flex items-center gap-2.5 text-[19px] font-semibold tracking-[-0.025em]">
               {/* eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed. */}

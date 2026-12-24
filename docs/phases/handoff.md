@@ -53,7 +53,7 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M6. Agreements and the portal** | Slices 1 to 24 and 26 merged. 🌿 Slice 27 | Slice 25 and Slice 27; then the portal's Slices 3 to 5 |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R4 and R5 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
-| **S. Site and directory** | ✅ S1 to S21 and S23 merged. 🌿 S12 (articles) and S22 (help center) | S12, two articles a week; then S22. About waits for the owner. |
+| **S. Site and directory** | ✅ S1 to S21 and S23 merged. 🌿 S22 (help center) | S22. About waits for the owner. |
 
 Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #184, #151, #145.
 
@@ -186,7 +186,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 The public site: the landing page, sign-up, lawyer and intern profiles, the directory, a sample firm anyone can open, and the pages around them. The plan, the decisions and each page's notes are in [s-site-and-directory.md](s-site-and-directory.md). On Dec 23 the owner asked for it to go live in pieces, through Merge desk:
 
 - ✅ **The site** (`site/public`): S1 to S21, and S23, which decides what comes out when.
-- 🌿 **The article library and the Legal AI pages** (S12, `site/blog-library`, joined with the site on `site/launch`; both still on the owner's computer): 180 articles and 8 more pages. They come out two a week, and an article that states law waits for an attorney to read it.
+- ✅ **The article library and the Legal AI pages** (S12, `site/launch`): 180 articles and 8 more pages. Six articles are out from the first day and 34 follow, two a week, until April 22, 2027. The other 140 state law and wait for an attorney to read them. **Adding or moving an article:** [content-library.md](../content-library.md).
 - 🌿 **Help center** (S22, `site/help-center`, still on the owner's computer): started. Two of about 38 articles are written.
 - ⬜ **About**: waits for the owner's story and names.
 - ⬜ **S7** (ad-rule checks and sharing), and the statistics for lawyers from S6.

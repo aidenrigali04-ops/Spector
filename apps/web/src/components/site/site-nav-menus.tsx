@@ -2,9 +2,11 @@ import { BadgeCheck } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ProductLogo as BrandLogo, SpectorMark, type Product } from "@/components/brand/logos";
+import { AI_PAGES } from "./ai/pages";
 import { ProductLogo } from "./demo/marks";
 import { SITE_LINKS } from "./links";
 import { PRACTICES, PRODUCT_PAGES } from "./product/pages";
+import { TOOLS } from "./tools/tools";
 
 /*
  * What the site's top menus hold. Solution lists the products by their own logos with a few words each; every other
@@ -67,7 +69,7 @@ export const MENUS: Menu[] = [
   {
     id: "use-cases",
     label: "Use cases",
-    width: "w-[420px]",
+    width: "w-[600px]",
     groups: [
       {
         label: "Who it’s for",
@@ -80,6 +82,15 @@ export const MENUS: Menu[] = [
       {
         label: "Practice areas",
         items: PRACTICES.map((s) => ({ href: PRODUCT_PAGES[s].path, title: PRODUCT_PAGES[s].name })),
+      },
+      {
+        label: "What you’ll do",
+        items: [
+          { href: AI_PAGES["contract-review"].path, title: "Review a contract" },
+          { href: AI_PAGES["contract-drafting"].path, title: "Draft a contract" },
+          { href: AI_PAGES["document-review"].path, title: "Read the records" },
+          { href: AI_PAGES["legal-assistant"].path, title: "Ask about a matter" },
+        ],
       },
     ],
   },
@@ -109,15 +120,22 @@ export const MENUS: Menu[] = [
   {
     id: "resources",
     label: "Resources",
-    width: "w-[220px]",
+    width: "w-[420px]",
     groups: [
       {
-        label: "Learn",
+        label: "Free tools",
         items: [
           { href: SITE_LINKS.templates, title: "Legal templates" },
           { href: SITE_LINKS.citations, title: "Citation checker" },
+          { href: TOOLS["billable-hours"].path, title: TOOLS["billable-hours"].short },
           { href: SITE_LINKS.demo, title: "Sample firm" },
+        ],
+      },
+      {
+        label: "Learn",
+        items: [
           { href: SITE_LINKS.blog, title: "Blog" },
+          { href: AI_PAGES.lawyers.path, title: AI_PAGES.lawyers.name },
           { href: PRODUCT_PAGES.security.path, title: "Security" },
           { href: "/#faq", title: "Questions" },
           { href: SITE_LINKS.contact, title: "Contact" },
