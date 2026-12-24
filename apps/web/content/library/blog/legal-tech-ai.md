@@ -61,7 +61,7 @@ Firms that get past this tend to do three plain things: choose one task, name on
 
 In ILTA's survey, worry about accuracy fell from 82% to 63%, and about confidentiality from 86% to 55%. Return on investment entered the top three for the first time, at 41%.
 
-It makes sense that familiarity reduces fear. But the risk hasn't shrunk at the same pace. Courts continue to find invented citations, and [the public record of such cases](https://www.damiencharlotin.com/hallucinations/) passed 2,400 in 2026. Lower worry with the same risk is a reason for [a written check](/blog/check-ai-citations-before-filing), not a reason to relax.
+It makes sense that familiarity reduces fear. But the risk hasn't shrunk at the same pace. Courts continue to find invented citations, and [the public record of such cases](https://www.damiencharlotin.com/hallucinations/) passed 2,400 in 2026. Lower worry with the same risk is a reason for [a written AI policy](/ai-for-law-firms), not a reason to relax.
 
 There's a second effect. As a tool earns trust, people read its output faster. The lawyers who got into trouble were rarely new to the tool. They'd stopped looking, and a deadline was close.
 

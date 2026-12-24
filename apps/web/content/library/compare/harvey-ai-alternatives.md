@@ -117,7 +117,7 @@ Demos are rehearsed. A short trial with your own work tells you more.
 5. Record how long it took to check and correct each answer, not only to produce it.
 6. Open every citation.
 
-That fifth step matters most. A tool that drafts in one minute and needs forty minutes of repair isn't fast. And [citations still need checking](/blog/check-ai-citations-before-filing) in every product: a [public database](https://www.damiencharlotin.com/hallucinations/) tracks court decisions about invented material, and it keeps growing.
+That fifth step matters most. A tool that drafts in one minute and needs forty minutes of repair isn't fast. And [citations still need checking](/citation-checker) in every product: a [public database](https://www.damiencharlotin.com/hallucinations/) tracks court decisions about invented material, and it keeps growing.
 
 ## Questions for every vendor
 

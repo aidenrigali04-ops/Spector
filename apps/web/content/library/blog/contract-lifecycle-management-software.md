@@ -40,7 +40,7 @@ Few teams are weak at all seven. Rank yours before a vendor ranks them for you.
 
 **Who starts the contract.** If the business does, the request form and templates matter most. If outside parties send you their paper, review and comparison matter most.
 
-**Where people work.** A tool that takes negotiation out of Word asks your counterparties to change too. Some editors handle Word files well in both directions and some don't. Test it with an ugly document.
+**Where people work.** A tool that takes negotiation out of Word asks your counterparties to change too. Some editors handle Word files well in both directions and some don't. Test it with an ugly document, and [redline a contract](/blog/how-to-redline-a-contract) in it from start to finish.
 
 **How it's priced.** Per user, per document or by quote. A per-user price punishes you for giving the business access. A per-document price punishes you for loading the archive.
 

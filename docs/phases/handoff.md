@@ -186,7 +186,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 The public site: the landing page, sign-up, lawyer and intern profiles, the directory, a sample firm anyone can open, and the pages around them. The plan, the decisions and each page's notes are in [s-site-and-directory.md](s-site-and-directory.md). On Dec 23 the owner asked for it to go live in pieces, through Merge desk:
 
 - ✅ **The site** (`site/public`): S1 to S21, and S23, which decides what comes out when.
-- ✅ **The article library and the Legal AI pages** (S12, `site/launch`): 181 articles and 8 more pages. Seven articles are out from the first day and 34 follow, two a week, until April 22, 2027. The other 140 state law and wait for an attorney to read them. **Adding or moving an article:** [content-library.md](../content-library.md).
+- ✅ **The article library and the Legal AI pages** (S12, `site/launch`): 180 articles and 8 more pages. Six articles are out from the first day and 34 follow, two a week, until April 22, 2027. The other 140 state law and wait for an attorney to read them. **Adding or moving an article:** [content-library.md](../content-library.md).
 - 🌿 **Help center** (S22, `site/help-center`, still on the owner's computer): started. Two of about 38 articles are written.
 - ⬜ **About**: waits for the owner's story and names.
 - ⬜ **S7** (ad-rule checks and sharing), and the statistics for lawyers from S6.
