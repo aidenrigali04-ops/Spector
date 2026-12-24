@@ -379,7 +379,7 @@ function OfficeFields({ draft, errors, change, office, notes }: Fields & { offic
           </div>
         ) : null}
         <Field label="Street address" error={errors.street} hint="Use your office, not your home." optional>
-          {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={draft.street} maxLength={STREET_MAX} autoComplete="work street-address" onChange={(e) => change("street", e.target.value)} />}
+          {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={draft.street} maxLength={STREET_MAX} autoComplete="work address-line1" onChange={(e) => change("street", e.target.value)} />}
         </Field>
         <PlaceFields draft={draft} errors={errors} change={change} />
         <Field label="Phone" error={errors.phone} optional>

@@ -121,7 +121,7 @@ export function FirmPageEditor({ view, host }: { view: OwnFirmPage; host: string
           <div className="grid gap-5 sm:grid-cols-2">
             {text("phone", "Phone", { type: "tel", autoComplete: "tel", maxLength: 40 })}
             {text("website", "Website", { placeholder: "hale-ortiz.com", autoComplete: "url", maxLength: 300 })}
-            <div className="sm:col-span-2">{text("street", "Street address", { autoComplete: "street-address", maxLength: 160 })}</div>
+            <div className="sm:col-span-2">{text("street", "Street address", { autoComplete: "address-line1", maxLength: 160 })}</div>
             {text("city", "City", { autoComplete: "address-level2", maxLength: 80 })}
             <Field label="State" optional error={errors.state}>
               {({ id, describedBy }) => <Select id={id} aria-describedby={describedBy} value={draft.state ?? NO_STATE} onValueChange={(v) => change("state", v === NO_STATE ? null : v)} options={STATE_OPTIONS} />}
