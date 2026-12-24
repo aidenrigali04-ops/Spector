@@ -1043,7 +1043,6 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - The Legal AI pages and the Privacy draft say "We don't use your work to train AI models". Confirm it against the signed Anthropic terms.
 - `hipaa-compliance-for-law-firms` tells a firm to talk to us before it puts patient information into Spector. Decide whether we sign a business associate agreement, and who answers.
-- `/try` answers "What's due in the next two weeks?" and "Who hasn't paid us?", and shows suggested edits written by Spector. The real chat can't read the calendar or invoices, and people write suggested edits. `/features/ai-legal-assistant` says so, so the two pages disagree until the product catches up.
 - Nothing counts visits, template downloads or sign-ups from an article. The blueprint asks for Vercel Analytics and Google Search Console, and without them nobody can tell which pages work. Adding them needs a yes, and a line in the Privacy draft, which says we use no analytics cookies.
 
 **When a feature ships, these lines change.** `grep -rn "Spector doesn" apps/web/content/library` finds most of them.
@@ -1075,6 +1074,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **A message or a letter isn't written from the matter's fact sheet or records yet.** It's written from the documents named, attached or kept (owner, 2026-12-24); the box says the fact sheet isn't read before it's sent.
 - **A text can't use the checked answers above it in the chat.** Its writer sees the member's own messages, the documents and earlier texts, never a fixed-order answer. "Email Marcus about that" is written from the question and the document, not from the answer. The owner decides whether it may.
 - **What a written text says isn't checked against its document, only its quotations are.** Its label says so.
+- **The writer isn't told who is asking.** An email ends with "[your name]" unless the document it's written from holds the member's name. Giving it the name means a prompt change and a paid live run.
 - **A written email has no Copy button of its own.** Selecting it offers Copy. A button would have to leave out the line under the text for the member ("To check before you send it").
 - **"Translate the lease into Spanish" is answered in points**, as before: it's read as a question about the document. So is "Turn this into a motion".
 - **The prompt changes (`2026-12-23.1`, and the writer's `2026-12-24.1`) have only run on recorded replies.** A paid live run needs the owner's yes.

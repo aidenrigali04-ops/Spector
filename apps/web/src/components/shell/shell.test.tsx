@@ -291,6 +291,15 @@ describe("First-run intro", () => {
   });
 });
 
+describe("the chat column's own scrolling", () => {
+  it.each([true, false])("keeps screen-reader text inside the part that scrolls (empty: %s)", (empty) => {
+    const host = mount(<ChatColumn composer={<textarea aria-label="Message Spector" />} empty={empty}><p>Q?</p></ChatColumn>);
+    const scrolls = [...host.querySelectorAll<HTMLElement>("[class*='overflow-y-auto']")];
+    expect(scrolls).toHaveLength(1);
+    expect(scrolls[0]!.classList.contains("relative")).toBe(true);
+  });
+});
+
 describe("first paint", () => {
   function Static() {
     const state = usePreviewState();

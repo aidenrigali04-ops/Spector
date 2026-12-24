@@ -97,9 +97,9 @@ export function examplesOf(d: Demo): Example[] {
   return [
     ...(has("opposition") ? [{ fn: "citations" as const, text: "Check the citations in our opposition brief" }] : []),
     ...(has("pier4lease") ? [{ fn: "review" as const, text: "Review the Pier 4 lease for risks" }] : []),
-    ...(has("separation") ? [{ fn: "message" as const, text: "Email Elena Vasquez about the separation agreement" }] : []),
+    ...(has("termsheet") ? [{ fn: "message" as const, text: "Email Kai Lindqvist about the term sheet" }] : []),
     { fn: "agreement", text: "Prepare an engagement letter for Marisol Dean" },
     { fn: "conflicts", text: "Check for conflicts with Harbor Point Properties" },
-    { fn: "event", text: `Schedule a call with Priya Natarajan ${dayName(workday(d.today, 1))} at 4:30` },
+    { fn: "event", text: `Book a call with Sam Reyes ${dayName(workday(d.today, 1))} at 4:30` },
   ];
 }

@@ -187,12 +187,16 @@ function DocEditor({ doc }: { doc: Doc }) {
         {doc.suggestions.length + openComments.length > 0 || note !== null ? (
           <aside aria-label="Edits and comments" className="flex w-full max-w-[816px] flex-col gap-3 xl:sticky xl:top-32 xl:w-[300px]">
             {doc.suggestions.length > 0 ? (
-              <h2 className="flex items-center gap-2 font-medium">
-                <Sparkles aria-hidden className="size-4 text-cta" /> Suggested edits <span className="text-muted">{doc.suggestions.length}</span>
+              <h2 className="font-medium">
+                Suggested edits <span className="font-normal text-muted">{doc.suggestions.length}</span>
               </h2>
             ) : null}
             {doc.suggestions.map((s) => (
               <Note key={s.id} onOpen={() => showMark(s.id)}>
+                <p className="mb-2 flex items-center gap-2">
+                  <Avatar name={memberName(s.by)} size="sm" />
+                  <span className="font-medium">{memberName(s.by)}</span>
+                </p>
                 <p className="font-serif text-[14px] leading-snug text-muted line-through">{s.find}</p>
                 <p className="mt-1.5 font-serif text-[14px] leading-snug text-ink">{s.replace}</p>
                 <p className="mt-2 text-ink-2">{s.why}</p>

@@ -240,7 +240,7 @@ export function answerFor(a: Asked, d: Demo): Recorded | Note {
   if (kind === "text") return note("The emails and letters in this sample were written ahead of time, and that isn’t one of them. In your own firm, Spector writes it from the documents you name.", { near, signUp: true });
   if (kind === "research") return note("This sample has one piece of research, and that isn’t it. In your own firm, Spector looks into any question of law.", { near: ["research"], signUp: true });
   if (kind === "strategy") return note("This sample has one strategy, built from two documents in the Coastline case. In your own firm, Spector builds one from the documents you name.", { near: ["strategy"], signUp: true });
-  if (heldBy(a).size === 0 && found.length > 0) return note("No document came with that question. Type @ to name one, or try one of these.", { near });
+  if (heldBy(a).size === 0 && found.length > 0) return note("This sample only has answers about its own documents. Type @ to name one. In your own firm, Spector would answer that question.", { near, signUp: true });
   return note("The answers in this sample were written ahead of time, and that question isn’t one of them. In your own firm, Spector would answer it.", { near, signUp: true });
 }
 

@@ -184,7 +184,8 @@ describe("a question with no recorded answer", () => {
     const note = noted(asTyped("What are the risks in the lease?", demo));
     expect(note.text).toContain("Type @ to name one");
     expect(note.near[0]).toBe("lease");
-    expect(note.signUp).toBe(false);
+    // It may just as well be a question of their own.
+    expect(note.signUp).toBe(true);
   });
 
   it("never makes one up: it says so, and offers the trial with the question", () => {

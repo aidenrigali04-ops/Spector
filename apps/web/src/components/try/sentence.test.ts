@@ -1,8 +1,11 @@
+import { zonedTime } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import { readFunction } from "@/lib/smart/functions";
 import { answerFor, isNote } from "./answers";
 import { buildDemo } from "./data";
 import { CASE_FILE, CASE_PAGES } from "./data/case-file";
+import { dayName, workday } from "./dates";
+import { daysOf } from "./office";
 import { askedOf, asTyped, checkAsked, examplesOf, keptOf, namesHere, nowHere, sentenceFrom } from "./sentence";
 
 const d = buildDemo("2026-12-22");
@@ -72,6 +75,18 @@ describe.each(["2026-12-22", "2026-12-26", "2027-01-01", "2027-07-05", "2028-02-
   it("do what they say, one kind of thing each", () => {
     for (const e of examples) expect(readFunction(sentenceFrom(e.text, namesHere(demo), nowHere(demo))), e.text).toBe(e.fn);
     expect(new Set(examples.map((e) => e.fn)).size).toBe(examples.length);
+  });
+
+  it("fit on one line of the box, whatever day of the week it is", () => {
+    for (const e of examples) expect(e.text.replace(/\b\w+day\b/, "Wednesday").length, e.text).toBeLessThanOrEqual(48);
+  });
+
+  it("ask for a time when the colleague is free", () => {
+    const day = workday(today, 1);
+    expect(examples.at(-1)!.text).toBe(`Book a call with Sam Reyes ${dayName(day)} at 4:30`);
+    const [sam] = daysOf(demo, day, ["sam"], "America/New_York");
+    const [from, to] = ["16:30", "17:00"].map((t) => zonedTime(day, t, "America/New_York"));
+    expect(sam!.busy.filter((b) => b.from < to! && b.to > from!)).toEqual([]);
   });
 
   it("have an answer waiting where the chat answers them", () => {

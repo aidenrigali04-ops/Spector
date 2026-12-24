@@ -42,10 +42,10 @@ Tenant may not assign this lease or sublet any part of the premises.
 
 If Tenant misses any payment, Landlord may end this lease after giving Tenant five days’ written notice.`,
       suggestions: [
-        { find: "by any amount it considers reasonable", replace: "by no more than three percent", why: "Rent could rise without a limit. A fixed cap lets Bellhaven plan for all five years." },
-        { find: "including the roof, the foundation and the building’s structure", replace: "except the roof, the foundation and the building’s structure, which Landlord will repair", why: "Structural repairs usually sit with the owner. One roof could cost more than a year of rent." },
-        { find: "Landlord may enter the premises at any time without notice.", replace: "Landlord may enter the premises during business hours after twenty-four hours’ written notice, or at any time in an emergency.", why: "Bellhaven stores customer stock here and needs to know who is in the building." },
-        { find: "Tenant may not assign this lease or sublet any part of the premises.", replace: "Tenant may assign this lease or sublet the premises with Landlord’s written consent, which Landlord will not unreasonably withhold.", why: "Bellhaven may sell a business line during the term and would need to move the lease with it." },
+        { by: "priya", find: "by any amount it considers reasonable", replace: "by no more than three percent", why: "Rent could rise without a limit. A fixed cap lets Bellhaven plan for all five years." },
+        { by: "priya", find: "including the roof, the foundation and the building’s structure", replace: "except the roof, the foundation and the building’s structure, which Landlord will repair", why: "Structural repairs usually sit with the owner. One roof could cost more than a year of rent." },
+        { by: "priya", find: "Landlord may enter the premises at any time without notice.", replace: "Landlord may enter the premises during business hours after twenty-four hours’ written notice, or at any time in an emergency.", why: "Bellhaven stores customer stock here and needs to know who is in the building." },
+        { by: "priya", find: "Tenant may not assign this lease or sublet any part of the premises.", replace: "Tenant may assign this lease or sublet the premises with Landlord’s written consent, which Landlord will not unreasonably withhold.", why: "Bellhaven may sell a business line during the term and would need to move the lease with it." },
       ],
       comments: [{ by: "priya", on: 0, quote: "one hundred eighty days", text: "Jordan missed the window last time. Can we get this down to ninety days?" }],
     },
@@ -247,9 +247,9 @@ Tidewater will pay Quayside €100,000 for each breach.
 
 German law governs this agreement. The courts of Hamburg have exclusive jurisdiction.`,
       suggestions: [
-        { find: "information that Quayside marks as confidential", replace: "information that either party marks as confidential or that a reasonable person would understand to be confidential", why: "As written only Quayside is protected. Tidewater will share robot designs, so it should run both ways." },
-        { find: "Tidewater will pay Quayside €100,000 for each breach.", replace: "Each party may ask a court to stop a breach and may recover its actual losses.", why: "A fixed penalty for every breach, however small, is a heavy term for an evaluation." },
-        { find: "ten years", replace: "three years", why: "Three years is ordinary for product information like this." },
+        { by: "priya", find: "information that Quayside marks as confidential", replace: "information that either party marks as confidential or that a reasonable person would understand to be confidential", why: "As written only Quayside is protected. Tidewater will share robot designs, so it should run both ways." },
+        { by: "priya", find: "Tidewater will pay Quayside €100,000 for each breach.", replace: "Each party may ask a court to stop a breach and may recover its actual losses.", why: "A fixed penalty for every breach, however small, is a heavy term for an evaluation." },
+        { by: "priya", find: "ten years", replace: "three years", why: "Three years is ordinary for product information like this." },
       ],
     },
     {

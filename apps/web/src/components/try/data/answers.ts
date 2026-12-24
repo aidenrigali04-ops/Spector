@@ -49,7 +49,7 @@ export const DOCUMENT_ANSWERS: readonly Recorded[] = [
     ),
   ),
   review(
-    { id: "motionalone", ask: "Read this motion to dismiss. Where is it weak?", reads: [], file: true, without: ["supply"], when: [/\b(?:weak\w*|arguments?|beat|defeat|oppose|(?:how|what) (?:do|should|can) (?:we|i|our \w+) (?:answer|respond|say|argue))\b/i], next: ["motion", "declaration", "gaps"] },
+    { id: "motionalone", ask: "Read this motion to dismiss and show me where it’s weak", reads: [], file: true, without: ["supply"], when: [/\b(?:weak\w*|arguments?|beat|defeat|oppose|(?:how|what) (?:do|should|can) (?:we|i|our \w+) (?:answer|respond|say|argue))\b/i], next: ["motion", "declaration", "gaps"] },
     answer(
       "Its strongest point is the cap on damages, and it quotes only part of that section. Read the rest before you answer.",
       [

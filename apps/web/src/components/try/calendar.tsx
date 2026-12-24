@@ -281,15 +281,15 @@ function NewEvent({ draft, onDone }: { draft: EventDraft; /** With the day it wa
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onDone()} title="Create event" footer={<><Button onClick={() => onDone()}>Cancel</Button><Button variant="primary" disabled={!ok} onClick={create}>Create event</Button></>}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Title" className="sm:col-span-2">{({ id }) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-4">
+        <Field label="Title" className="col-span-2">{({ id }) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}</Field>
         <Field label="Kind">{({ id }) => <Select id={id} value={kind} onValueChange={(v) => setKind(v as CalEvent["kind"])} options={(["Meeting", "Hearing", "Consultation", "Deadline"] as const).map((v) => ({ value: v, label: v }))} />}</Field>
         <Field label="Day">{({ id }) => <Input id={id} type="date" value={day} onChange={(e) => setDay(e.target.value)} />}</Field>
         {timed ? (
           <>
             <Field label="Starts">{({ id }) => <Select id={id} value={start} onValueChange={setStart} options={[{ value: ALL_DAY, label: "All day" }, ...withAsked(Array.from({ length: 48 }, (_, i) => i * 30), draft.start ?? 0).map((m) => ({ value: String(m), label: clock(m) }))]} />}</Field>
             {start === ALL_DAY ? null : <Field label="Length">{({ id }) => <Select id={id} value={length} onValueChange={setLength} options={withAsked([30, 60, 90, 120], draft.minutes).map((m) => ({ value: String(m), label: lengthOf(m) }))} />}</Field>}
-            <fieldset className="sm:col-span-2">
+            <fieldset className="col-span-2">
               <legend className="text-sm font-medium">With</legend>
               <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
                 {COLLEAGUES.map((m) => (
@@ -300,11 +300,11 @@ function NewEvent({ draft, onDone }: { draft: EventDraft; /** With the day it wa
                 ))}
               </div>
             </fieldset>
-            <Field label="Where" optional className="sm:col-span-2">{({ id }) => <Input id={id} value={where} onChange={(e) => setWhere(e.target.value)} />}</Field>
+            <Field label="Where" optional className="col-span-2">{({ id }) => <Input id={id} value={where} onChange={(e) => setWhere(e.target.value)} />}</Field>
           </>
         ) : null}
-        <Field label="Matter" className="sm:col-span-2">{({ id }) => <Select id={id} value={matter} onValueChange={setMatter} options={[{ value: "none", label: "No matter" }, ...d.matters.map((m) => ({ value: m.id, label: m.name }))]} />}</Field>
-        <Field label="Notes" optional className="sm:col-span-2">{({ id }) => <Textarea id={id} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
+        <Field label="Matter" className="col-span-2">{({ id }) => <Select id={id} value={matter} onValueChange={setMatter} options={[{ value: "none", label: "No matter" }, ...d.matters.map((m) => ({ value: m.id, label: m.name }))]} />}</Field>
+        <Field label="Notes" optional className="col-span-2">{({ id }) => <Textarea id={id} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
       </div>
     </Dialog>
   );

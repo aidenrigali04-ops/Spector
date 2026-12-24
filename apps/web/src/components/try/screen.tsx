@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Skeleton } from "@/components/ui";
 import { AgreementPage, AgreementsHome, AgreementTemplates, ClauseLibrary } from "./agreements";
 import { CalendarHome } from "./calendar";
@@ -13,7 +13,7 @@ import { InvoicePage, InvoicesHome } from "./invoices";
 import { MatterPage, MattersHome } from "./matters";
 import { MeetingPage, MeetingsHome } from "./meetings";
 import { Messages } from "./messages";
-import { useDemoOrNull } from "./store";
+import { useDemoOrNull, useStarts } from "./store";
 import { Missing, TRY } from "./ui";
 
 /** The editor is heavy, and only a document needs it. */
@@ -30,14 +30,19 @@ export function DemoSkeleton() {
   );
 }
 
-/** The screen for an address under `/try`. The sample isn't on the server, so every one of them is drawn here. */
+/**
+ * The screen for an address under `/try`. The sample isn't on the server, so every one of them is drawn here. Next keeps
+ * the last few pages out of sight as they were left, while the address moves on: each goes on drawing its own.
+ */
 export function DemoScreen() {
-  const path = usePathname();
+  const here = usePathname();
+  const [path] = useState(here);
+  const starts = useStarts();
   const ready = useDemoOrNull() !== null;
   if (!ready) return <DemoSkeleton />;
   const [product = "", id, extra] = path.slice(TRY.length).split("/").filter(Boolean).map(decodeURIComponent);
   const page = extra === undefined ? screen(product, id) : null;
-  return page ?? <Missing what="page" href={TRY} back="Back to the start" />;
+  return <Fragment key={starts}>{page ?? <Missing what="page" href={TRY} back="Back to the start" />}</Fragment>;
 }
 
 function screen(product: string, id: string | undefined): ReactNode {

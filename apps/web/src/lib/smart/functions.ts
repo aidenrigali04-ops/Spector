@@ -117,7 +117,7 @@ const RULES: readonly Rule[] = [
   rule("draft", inA("letter|memo(?:randum)?")),
   rule("agreement", String.raw`(?:draft|write|prepare|create|make|generate|start|send|get|put together|set up)\b${MAKING}{0,40}?\b(?:engagement (?:letter|agreement)|fee agreement|retainer(?: agreement| letter)?|nda|non-?disclosure(?: agreement)?)\b(?!'s?\b| (?:clause|provision|section|summary|language|dispute|breach|template|violation)s?\b)`),
   rule("agreement", String.raw`(?:send|get)\b.{0,60}\b(?:for (?:e-?)?signatures?|to (?:e-?)?sign|signed)\b`),
-  rule("invoice", String.raw`(?:bill|invoice|charge)$|bill ⟨[cmp]⟩|bill (?:my|our|the) (?:client|time|hours)|(?:draft|write|prepare|create|make|generate|start|send|issue)\b${MAKING}{0,30}?\b(?:invoice|bill)\b(?! of)`),
+  rule("invoice", String.raw`(?:bill|invoice|charge)$|bill (?:the )?⟨[cmp]⟩|bill (?:my|our|the) (?:client|time|hours)|(?:draft|write|prepare|create|make|generate|start|send|issue)\b${MAKING}{0,30}?\b(?:invoice|bill)\b(?! of)`),
   rule("invoice", String.raw`(?:invoice|charge) (?!(?:is|was|says?|said|shows?|lists?|has|had|of|terms?|dates?|dated|due|amounts?|totals?|from|numbers?|no|nos|against|that|which|stemming|under|with|in|on|at|sheets?|conferences?|factoring|discounting|fraud|disputes?|processing|cards?|accounts?)\b|#|for the|the jury)`, { aside: true }),
   rule("debrief", String.raw`debrief\b|(?:write|draft|prepare|create|make|do)\b.{0,20}\bdebrief\b|(?:recap|summari[sz]e|write up)\b.{0,20}\b(?:call|meeting|consult(?:ation)?|deposition|hearing|conversation|notes)\b|(?:my |our )?notes (?:from|on|of) (?:my |our |the |a |today's |yesterday's )?(?:call|meeting|consult(?:ation)?|deposition|hearing|conversation)\b.{0,80}?:`),
   rule(

@@ -31,6 +31,21 @@ describe("scrollWithin", () => {
     expect(intoView).not.toHaveBeenCalled();
   });
 
+  it("stops short of the top by the element's scroll margin", () => {
+    const thread = box("auto", 1500, 600);
+    const turn = document.createElement("div");
+    turn.style.scrollMarginTop = "24px";
+    turn.getBoundingClientRect = () => ({ top: 400, bottom: 700, height: 300 }) as DOMRect;
+    thread.getBoundingClientRect = () => ({ top: 50, bottom: 650, height: 600 }) as DOMRect;
+    thread.append(turn);
+    document.body.append(thread);
+    scrollWithin(turn, { block: "start" });
+    expect(thread.scrollTo).toHaveBeenLastCalledWith({ top: 400 - 50 - 24, behavior: "auto" });
+    // The middle of the view is the middle, margin or not.
+    scrollWithin(turn, { block: "center" });
+    expect(thread.scrollTo).toHaveBeenLastCalledWith({ top: 400 - 50 - (600 - 300) / 2, behavior: "auto" });
+  });
+
   it("does nothing when no ancestor scrolls, or the element has left the page", () => {
     const frame = box("hidden", 2000, 800);
     const turn = document.createElement("div");

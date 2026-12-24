@@ -70,7 +70,13 @@ export function useDemo(): Demo {
 }
 
 export const update = (fn: (d: Demo) => Demo) => set(fn(read()));
-export const startOver = () => set(buildDemo(localToday()));
+let starts = 0;
+export function startOver() {
+  starts += 1;
+  set(buildDemo(localToday()));
+}
+/** How often the sample was started over in this tab. A screen from before that goes with it, half-typed words and all. */
+export const useStarts = (): number => useSyncExternalStore(subscribe, () => starts, () => 0);
 export const current = read;
 
 let made = 0;

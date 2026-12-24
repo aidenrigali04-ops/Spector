@@ -88,12 +88,12 @@ export function DemoHome() {
         intro={
           <div className="flex flex-col items-center gap-2 text-center">
             <h1 className="text-3xl font-semibold text-balance">{ASKING_HEADING}</h1>
-            <p className="max-w-[58ch] text-base text-balance text-muted">
-              You’re Dana Okafor, a partner at a made-up firm. The other side wants your client’s case thrown out, and{" "}
+            <p className="max-w-[62ch] text-base text-balance text-muted">
+              You’re Dana Okafor, a partner at this sample firm. The other side wants your client’s case thrown out, and{" "}
               <button type="button" onClick={() => open({ doc: CASE_FILE.doc, quote: null })} className={`${lineLink} cursor-pointer text-ink`}>
                 their motion
               </button>{" "}
-              is attached. Press Review file, or pick something else below.
+              is attached.
             </p>
           </div>
         }
@@ -131,8 +131,13 @@ function Conversation({ chat }: { chat: Chat }) {
   const seen = useMemo(() => new Set(chat.turns.flatMap(({ said }) => (said.form === "note" ? [] : [said.id]))), [chat.turns]);
   const [box, setBox] = useState(() => ({ key: 0, holds: keptOf(last) }));
 
-  // A new question, and then its answer, come to the top of the chat, so reading starts at the beginning.
+  // A new question, and then its answer, come to the top of the chat, so reading starts at the beginning. A chat that
+  // is opened again stays where it was left.
+  const shown = useRef("");
   useEffect(() => {
+    const at = `${count} ${now.looking}`;
+    if (shown.current === at) return;
+    shown.current = at;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     scrollWithin(latest.current, { block: "start", behavior: still ? "auto" : "smooth" });
   }, [count, now.looking]);
@@ -156,7 +161,7 @@ function Conversation({ chat }: { chat: Chat }) {
         empty={false}
         className="min-w-0"
         composer={<QuestionBox key={box.key} holds={box.holds} busy={busy} onStop={stop} onAsk={(asked) => addTurn(chat.id, asked)} />}
-        notice={<p className="text-xs text-muted">{ANSWERS_NOTE}</p>}
+        notice={<p className="px-3 text-xs text-muted">{ANSWERS_NOTE}</p>}
       >
         {chat.turns.map((t, i) => (
           <TurnView

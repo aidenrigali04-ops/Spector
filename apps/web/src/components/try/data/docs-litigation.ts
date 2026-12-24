@@ -220,9 +220,9 @@ Employee has seven days to sign. If she does not sign by then, this offer ends.
 
 Employee will return her laptop, keys and phone before any payment is made.`,
       suggestions: [
-        { find: "including claims Employee may bring in the future", replace: "through the date Employee signs this agreement", why: "A release should stop at the date she signs. Future claims shouldn’t be given up in advance." },
-        { find: "For twenty-four months, Employee will not work for any business in the food industry in New England.", replace: "Employee will not use or share Halden’s confidential recipes or customer lists.", why: "A two-year ban on a whole industry would keep Elena out of work. This protects what Halden can fairly ask for." },
-        { find: "Employee has seven days to sign.", replace: "Employee has twenty-one days to consider this agreement and seven days after signing to revoke it.", why: "Seven days is short for a general release. More time also makes the release harder to challenge later." },
+        { by: "sam", find: "including claims Employee may bring in the future", replace: "through the date Employee signs this agreement", why: "A release should stop at the date she signs. Future claims shouldn’t be given up in advance." },
+        { by: "sam", find: "For twenty-four months, Employee will not work for any business in the food industry in New England.", replace: "Employee will not use or share Halden’s confidential recipes or customer lists.", why: "A two-year ban on a whole industry would keep Elena out of work. This protects what Halden can fairly ask for." },
+        { by: "sam", find: "Employee has seven days to sign.", replace: "Employee has twenty-one days to consider this agreement and seven days after signing to revoke it.", why: "Seven days is short for a general release. More time also makes the release harder to challenge later." },
       ],
       comments: [{ by: "dana", on: -2, quote: "with anyone for any reason", text: "Needs carve-outs: her spouse, her lawyer, her tax adviser, and any government agency." }],
     },

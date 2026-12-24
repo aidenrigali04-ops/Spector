@@ -57,6 +57,8 @@ export interface Comment {
 
 export interface Suggestion {
   id: string;
+  /** The colleague who suggests it: Spector writes no edits into a document. */
+  by: string;
   find: string;
   replace: string;
   why: string;

@@ -274,6 +274,11 @@ describe("the mode and the status line", () => {
     );
   });
 
+  it("calls a document handed over by its name, and only what was pasted pasted text", () => {
+    const s = reduce([{ type: "attachDocument", document: { name: "brief.pdf", text: "The brief." } }]);
+    expect(statusLine(s, true, ["Lease amendment"])).toBe("In context: brief.pdf, Lease amendment · Quick");
+  });
+
   it("names the chosen matter, beside a document or on its own", () => {
     const s = reduce([{ type: "setMatter", matter: { id: "m1", name: "Bellhaven contract dispute", locked: false } }]);
     expect(statusLine(s, true)).toBe("In context: Bellhaven contract dispute · Quick");
