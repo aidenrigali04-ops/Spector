@@ -680,6 +680,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - Copied into another app (an email), an image's link points at Spector and doesn't show there.
 - There's no Insert image button on the toolbar. Insert > Image, paste and drop do it. At 1280px, one more button would push the list controls under More; it comes when the toolbar is laid out again (Comment, the mode menu).
 - An upload whose placeholder was deleted while it went up (the text around it cut) is dropped without a word.
+- **The browser test that drags a picture's corner fails now and then** (`docs-images.spec.ts`, line 157: the picture doesn't reach the expected size in time). Seen by Merge desk on 2026-12-24 in 2 of 3 runs on `main` and 1 of 2 on a branch that doesn't touch it. Whether the test or the drag is at fault isn't known.
 - On a hosted deployment, the upload goes straight to Supabase Storage from the browser. The bucket's own size and type limits apply there, and the server checks the bytes again before the image is served.
 
 ### From Docs comments (M4, 2026-12-21)
@@ -1099,6 +1100,12 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **Parts far down a public page could wait to be laid out until they're near** (`content-visibility: auto`). Measured on the landing page, it takes another fifth off a slow phone's work. Left out, because a reload halfway down the page, or a link to a part of it, can land in the wrong place while the browser guesses the heights.
 - **The first document someone opens on a slow connection** can show its words in a stand-in typeface for a moment, now that the real one isn't fetched ahead. The stand-in is cut to the same widths, and Docs lays its pages out again when the real one arrives.
 - **`components/modules/` holds seven screens nobody can reach**, the invented layouts from before the products existed, with their tests. Each can go once its product is built. Keep `shared.tsx`: the sign-in screen uses it.
+
+### From S, Slice 27 (the sample firm's chat; 2026-12-24)
+
+- **Retake the pictures when the chat box, an answer or a sample document changes its look:** `node scripts/build-library-shots.mjs <site> [name…]` in `apps/web` takes the article library's five and Pricing's two (`try-ask`, `try-ask-m`). Their captions say what the screen shows, so read those too.
+- **Recorded answers go stale by themselves.** When the real chat learns to read something more (the calendar, invoices), or its writing changes, the sample's 51 answers don't. `data/answers.ts` and `data/texts.ts` are read again then.
+- **A button on the workspace's own pages, pressed before the page works, still does nothing.** Only Send in the chat box and the sample firm's first page keep it. `KeepsPress` (`components/try/early.tsx`) can go around another page the server draws whole.
 
 ### From S, Slice 7 (advertising rules; 2026-12-24)
 

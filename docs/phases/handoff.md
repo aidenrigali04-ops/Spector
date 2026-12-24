@@ -192,6 +192,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - ✅ **Help center** (S22, `site/help-center`): `/help` and 54 answers, each with the steps beside the product's real screen.
 - ✅ **Share tab** (S25, `site/profile-kit`, migration `20261224011990_profile_visits.sql`): a link, a business card ready to print, an email signature and a badge for a lawyer's page, and how often each brought someone. The numbers S6 left open are here.
 - ✅ **Lighter pages** (S26, `site/lighter-for-visitors`): public pages show up sooner, and one line of CSS that made every page of the site and the app restyle itself at each change is gone.
+- ✅ **The sample firm's chat is the real one** (S27, `site/try-chat-box`): `/try` has the product's own chat box, and its answers claim only what the real chat can do. It's on the screen in less than half the time.
 - ⬜ **About**: waits for the owner's story and names.
 - ✅ **Advertising rules** (S7, `site/ad-rules`, migration `20261224012090_advertising_rules.sql`): notes under a lawyer's words, and a firm's, while they write, a look before publishing, the sentences some states ask for, and every published version of a lawyer's page kept to print.
 
@@ -207,6 +208,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - **A public page that's the same for everyone says `ensureStatic = "navigation"`** and is served as a finished file. If your change makes the build stop on one, move what needs the request into the browser or onto another page.
 - **Never write a style like `html:has(…) body` or `main:has(…) .card`.** It asks the page's frame what it holds on behalf of something inside it, and then the browser styles the whole page again whenever anything is added or taken away, wherever you are. Ask the element itself: `body:has(…)`. A test (`style-reach.test.ts`) finds these.
 - **The typeface of documents, Source Serif 4, isn't fetched ahead any more.** It comes with the first words set in it. If you measure words in it, measure again when it arrives (`document.fonts`, event `loadingdone`), as Docs does.
+- **A file in `packages/core` does nothing when it's imported.** It only defines things: no call, no bare `import "…"`, no change to something outside it. `package.json` there says so (`"sideEffects": false`), and that lets a page leave out the parts of the library it doesn't use. 89 of our 149 pages got lighter, the payment page by almost half. A file that does something on import could be left out without a word, so a test (`no-work-on-import.test.ts`) finds it first.
 - **Browsers keep a picture from `public/site` or `public/brand` for a day.** If you change one and it can't wait, give it a new name.
 - **`/templates` and `/agents` lead somewhere else for now.** Both had been a mock-up anyone could open. When you build one, take its line out of `src/deploy/redirects.ts`. The old screens' parts are still in `components/modules/`.
 - **Eleven migrations**, `20261224011090_site_inquiries.sql` to `20261224012090_advertising_rules.sql`. They replace nothing of yours.

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { courtListener } from "@/components/site/cites/books";
 import { useIsWide } from "@/components/shell/use-layout";
-import { IconButton, Sheet, buttonClass } from "@/components/ui";
+import { FOCUS_RING, IconButton, Sheet, buttonClass } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { CaseRead } from "./answers";
 import { CASE_FILE, CASE_PAGES } from "./data/case-file";
@@ -39,22 +40,15 @@ export function useOpened() {
 export function PassagePanel({ opened, onClose }: { opened: Opened | null; onClose: () => void }) {
   const wide = useIsWide();
   const d = useDemo();
-  const panel = useRef<HTMLElement>(null);
-  // It was asked for, so the keyboard goes to it.
-  useEffect(() => {
-    if (opened && wide) panel.current?.focus({ preventScroll: true });
-  }, [opened, wide]);
   if (!wide) return <PassageSheet opened={opened} onClose={onClose} />;
   if (!opened) return null;
   return (
     <aside
-      ref={panel}
-      tabIndex={-1}
       aria-label={titleOf(d, opened)}
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
-      className="flex w-[440px] shrink-0 flex-col border-l border-line bg-paper outline-none xl:w-[500px]"
+      className="flex w-[440px] shrink-0 flex-col border-l border-line bg-paper xl:w-[500px]"
     >
       <div className="flex min-h-12 items-center gap-2 border-b border-line py-2 pr-2 pl-6">
         <p className="min-w-0 flex-1 truncate font-medium">{titleOf(d, opened)}</p>
@@ -64,7 +58,7 @@ export function PassagePanel({ opened, onClose }: { opened: Opened | null; onClo
         </IconButton>
       </div>
       <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto p-6">
-        <Passage opened={opened} />
+        <Passage opened={opened} takesKeys />
       </div>
     </aside>
   );
@@ -89,12 +83,18 @@ function OpenDocument({ opened }: { opened: Opened }) {
   );
 }
 
-function Passage({ opened }: { opened: Opened }): ReactNode {
+/** What is open, at its passage. The keyboard can stand on it, so its keys scroll it; `takesKeys`: from the moment it opens, since it was asked for. */
+function Passage({ opened, takesKeys = false }: { opened: Opened; takesKeys?: boolean }): ReactNode {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (takesKeys) box.current?.focus({ preventScroll: true });
     scrollWithin(box.current?.querySelector<HTMLElement>("[data-passage]"), { block: "center" });
-  }, [opened]);
-  return <div ref={box}>{"read" in opened ? <CaseQuote {...opened} /> : <DocumentQuote {...opened} />}</div>;
+  }, [opened, takesKeys]);
+  return (
+    <div ref={box} tabIndex={0} role="group" aria-label={"read" in opened ? "The quote" : "The document"} className={cn("rounded-md", FOCUS_RING)}>
+      {"read" in opened ? <CaseQuote {...opened} /> : <DocumentQuote {...opened} />}
+    </div>
+  );
 }
 
 function DocumentQuote({ doc, quote }: { doc: string; quote: string | null }) {

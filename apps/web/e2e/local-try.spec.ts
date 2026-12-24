@@ -46,10 +46,11 @@ test("a new chat holds a case and a question, and the box answers it from the fi
   await expect(main.getByText("The motion is weak.")).toBeVisible();
   await expect(main.getByText("6 sources checked")).toBeVisible();
   await expectAccessible(page);
-  // A source opens the page it came from, with the words marked, and gives the keyboard back when it closes.
+  // A source opens the page it came from, with the words marked. The keyboard goes there, to read on with, and back when it closes.
   const source = main.getByRole("button", { name: "From the document" }).first();
   await source.click();
   await expect(page.locator("[data-passage]").first()).toBeVisible();
+  await expect(page.getByRole("group", { name: "The document" })).toBeFocused();
   await expectAccessible(page);
   await page.keyboard.press("Escape");
   await expect(source).toBeFocused();
@@ -57,6 +58,44 @@ test("a new chat holds a case and a question, and the box answers it from the fi
   await page.reload();
   await expect(main.getByText("6 sources checked")).toBeVisible();
   expect(calls).toEqual([]);
+  await context.close();
+});
+
+test("what is pressed before the page has woken up is done once it has, and once", async ({ browser }) => {
+  const context = await browser.newContext({ reducedMotion: "reduce", viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const main = page.getByRole("main");
+  const loads: string[] = [];
+  page.on("request", (r) => void (r.resourceType() === "document" && loads.push(new URL(r.url()).pathname)));
+  let wake = () => {};
+  let asleep = Promise.resolve();
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await asleep;
+    await route.continue();
+  });
+  const openAsleep = async () => {
+    asleep = new Promise<void>((done) => (wake = done));
+    // The server draws all of it: the case, the question and its button.
+    await page.goto("/try", { waitUntil: "commit" });
+    await expect(main.getByRole("button", { name: "Remove Coastline motion to dismiss.pdf" })).toBeVisible();
+    await expect(box(page)).toHaveValue(/^Read this motion to dismiss/);
+  };
+
+  await openAsleep();
+  await main.getByRole("button", { name: "Review file", exact: true }).click();
+  wake();
+  await page.waitForURL(/\/try\/chats\//);
+  await expect(main.getByText("6 sources checked")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Read this motion/ })).toHaveCount(1);
+  expect(loads).toEqual(["/try"]);
+
+  await openAsleep();
+  await main.getByRole("button", { name: "Check the citations in our opposition brief" }).click();
+  await expect(box(page)).toHaveValue(/^Read this motion to dismiss/);
+  wake();
+  await expect(main.getByRole("button", { name: "Check citations", exact: true })).toBeVisible();
+  await expect(box(page)).toHaveText("Check the citations in our Opposition brief");
+  await expect(page).toHaveURL(/\/try$/);
   await context.close();
 });
 
@@ -239,7 +278,8 @@ test("every product is open and accessible, at a desk and on a phone", async ({ 
   await small.getByRole("main").getByRole("button", { name: "Review file", exact: true }).click();
   await expect(small.getByText("6 sources checked")).toBeVisible();
   await small.getByRole("main").getByRole("button", { name: "From the document" }).first().click();
-  const over = small.getByRole("dialog", { name: "Coastline motion to dismiss.pdf" });
+  // The first point quotes the agreement, not the motion.
+  const over = small.getByRole("dialog", { name: "Supply agreement with Coastline Freight" });
   await expect(over.locator("[data-passage]").first()).toBeVisible();
   await expectAccessible(small);
   await over.getByRole("button", { name: "Close" }).click();

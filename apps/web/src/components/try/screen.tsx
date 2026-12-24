@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { Fragment, useEffect, useState, type ComponentType } from "react";
 import { Skeleton } from "@/components/ui";
+import { KeepsPress } from "./early";
 import { useDemoOrNull, useStarts } from "./store";
 import { Missing, TRY } from "./ui";
 
@@ -38,7 +39,11 @@ type Draw = ComponentType<{ id?: string }>;
 const atOnce = (Screen: Draw): Draw =>
   function AtOnce(props) {
     useOthersLater();
-    return <Screen {...props} />;
+    return (
+      <KeepsPress>
+        <Screen {...props} />
+      </KeepsPress>
+    );
   };
 /** Any other screen, once the browser has the sample: its dates are counted from the visitor's own today, which the server can't know. */
 const whenReady = (Screen: Draw): Draw =>
