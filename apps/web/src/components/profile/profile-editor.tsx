@@ -36,7 +36,7 @@ import { ToggleGroup } from "@/components/settings/firm-profile-form";
 import { Section } from "@/components/settings/settings-form";
 import { Button, Callout, Checkbox, Field, Input, Segmented, Select, Switch, Textarea } from "@/components/ui";
 import type { CopyState, FirmOffice, OwnProfileView } from "@/server/member-profiles";
-import { AdNotes, goTo, goToNote, placeOf, useAdNotes } from "./ad-notes";
+import { AdNotes, goTo, goToNote, placeOf, useAdNotes, wasKept } from "./ad-notes";
 import { CertificationFields, NEW_CERTIFICATION } from "./certification-fields";
 import { ExperienceFields } from "./experience-fields";
 import { PhotoProblem, squarePhoto } from "./square-photo";
@@ -631,7 +631,10 @@ function PublishPanel({ view, saved, dirty, onCertify }: { view: OwnProfileView;
   const live = view.live;
   const latest = view.latest;
   const states = adStates(view.admissions, saved.state);
-  const notes = adNotes(saved, states);
+  // What's saved may already be the newest copy, live or waiting: then there's nothing to publish, and what they read
+  // and kept when it went out isn't asked again.
+  const out = view.upToDate && !dirty ? (latest?.status === "pending" ? latest : live) : null;
+  const notes = adNotes(saved, states).filter((n) => !out || !wasKept(n, out.kept));
   const must = notes.some((n) => n.must);
   // What they've read is these notes and no others: change the page and the box is empty again.
   const [read, setRead] = useState<string | null>(null);
@@ -688,9 +691,11 @@ function PublishPanel({ view, saved, dirty, onCertify }: { view: OwnProfileView;
               : "Your newest copy waits for your firm's owner or an admin. What's live stays live until then."}
           </Callout>
         ) : null}
-        {firmOnly || dirty || student ? null : notes.length > 0 ? (
-          <LookFirst notes={notes} must={must} looked={looked} onLooked={(on) => setRead(on ? about : null)} onCertify={onCertify} />
-        ) : (
+        {firmOnly || dirty ? null : !student && notes.length > 0 ? (
+          <LookFirst out={out !== null} notes={notes} must={must} looked={looked} onLooked={(on) => setRead(on ? about : null)} onCertify={onCertify} />
+        ) : out ? (
+          out.status === "published" && !answer ? <p className="text-sm text-ink-2">Your page shows everything you&apos;ve saved.</p> : null
+        ) : student ? null : (
           <NothingFound states={states} />
         )}
         {answer ? (
@@ -698,10 +703,12 @@ function PublishPanel({ view, saved, dirty, onCertify }: { view: OwnProfileView;
             {answer.text}
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="primary" disabled={pending || dirty || firmOnly || must || (notes.length > 0 && !looked)} onClick={publish}>
-            {live ? "Publish changes" : "Publish profile"}
-          </Button>
+        <div className="flex flex-wrap gap-2 empty:hidden">
+          {out ? null : (
+            <Button type="button" variant="primary" disabled={pending || dirty || firmOnly || must || (notes.length > 0 && !looked)} onClick={publish}>
+              {live ? "Publish changes" : "Publish profile"}
+            </Button>
+          )}
           {live || latest?.status === "pending" ? (
             <Button type="button" variant="secondary" disabled={pending} onClick={withdraw}>
               Take it down
@@ -721,12 +728,26 @@ function PublishPanel({ view, saved, dirty, onCertify }: { view: OwnProfileView;
   );
 }
 
-/** What the states' rules say about the saved page, each with a way to it, before it goes out. */
-function LookFirst({ notes, must, looked, onLooked, onCertify }: { notes: AdNote[]; must: boolean; looked: boolean; onLooked: (on: boolean) => void; onCertify: () => void }) {
+/** What the states' rules say about the saved page, each with a way to it: before it goes out, or left over once it's out. */
+function LookFirst({
+  out,
+  notes,
+  must,
+  looked,
+  onLooked,
+  onCertify,
+}: {
+  out: boolean;
+  notes: AdNote[];
+  must: boolean;
+  looked: boolean;
+  onLooked: (on: boolean) => void;
+  onCertify: () => void;
+}) {
   return (
     <div className="flex flex-col gap-3">
       <div className="rounded-lg border border-line">
-        <h3 className="border-b border-line px-4 py-2.5 text-sm font-medium text-ink">{notes.length === 1 ? "One thing to look at first" : `${notes.length} things to look at first`}</h3>
+        <h3 className="border-b border-line px-4 py-2.5 text-sm font-medium text-ink">{`${notes.length === 1 ? "One thing" : `${notes.length} things`} to look at${out ? "" : " first"}`}</h3>
         <ul className="divide-y divide-line">
           {notes.map((n, i) => (
             <li key={i} className="flex items-start justify-between gap-4 px-4 py-3">
@@ -746,12 +767,12 @@ function LookFirst({ notes, must, looked, onLooked, onCertify }: { notes: AdNote
           ))}
         </ul>
       </div>
-      {must ? (
+      {out ? null : must ? (
         <p className="text-sm text-ink-2">Your page can go out once it says who certified you.</p>
       ) : (
         <label className="flex items-start gap-2.5 text-sm text-ink">
           <Checkbox className="mt-0.5" checked={looked} onCheckedChange={(on) => onLooked(on === true)} />
-          I&apos;ve read these, and what my page says is right.
+          {`I've read ${notes.length === 1 ? "this" : "these"}, and what my page says is right.`}
         </label>
       )}
     </div>

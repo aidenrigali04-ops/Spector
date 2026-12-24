@@ -2,6 +2,7 @@
 
 import { adNotes, type AdField, type AdNote, type MemberProfile } from "@spector/core";
 import { useEffect, useMemo, useState } from "react";
+import { scrollWithin } from "@/lib/scroll-within";
 
 /*
  * S7: what the states' advertising rules say about the words a lawyer is typing, under the field they're in. A note
@@ -91,13 +92,21 @@ export function goToNote(n: Pick<AdNote, "field" | "entry">) {
   goTo(...(n.field === "experience" ? [`[data-experience="${n.entry ?? 0}"] textarea`] : PLACES[n.field]));
 }
 
-/** Puts the cursor in the first of these that's there, in the middle of the screen. It may only just have appeared. */
+/**
+ * Puts the cursor in the first of these that's there, in the middle of the pane it's in. It may only just have
+ * appeared. In onboarding the page itself scrolls, and focus alone brings the field into view.
+ */
 export function goTo(...selectors: string[]) {
   window.requestAnimationFrame(() => {
     const el = selectors.reduce<HTMLElement | null>((found, s) => found ?? document.querySelector<HTMLElement>(s), null);
-    el?.focus({ preventScroll: true });
-    el?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    el?.focus();
+    scrollWithin(el, { block: "center" });
   });
+}
+
+/** Whether this note was read and kept when a copy went out: the same words in the same place. */
+export function wasKept(n: AdNote, kept: readonly Pick<AdNote, "id" | "field" | "words" | "entry">[]): boolean {
+  return kept.some((k) => k.id === n.id && k.field === n.field && k.entry === n.entry && k.words === n.words?.slice(0, 200));
 }
 
 /** Where a note's words are, in the middle of a sentence. */

@@ -64,9 +64,9 @@ export function CopyRecord({ copy, timezone, address }: { copy: PastCopy & { con
             <p className="mt-0.5 text-base">{student ? studentLine(c.school, c.schoolYear) : [c.title, c.firm].filter(Boolean).join(", ")}</p>
           </div>
         </header>
-        <dl className="grid gap-x-6 gap-y-1 border-b border-neutral-400 py-4 text-sm sm:grid-cols-[9rem_minmax(0,1fr)] print:grid-cols-[9rem_minmax(0,1fr)]">
+        <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-b border-neutral-400 py-4 text-sm sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-6 print:grid-cols-[9rem_minmax(0,1fr)]">
           <dt className="text-neutral-600">Address</dt>
-          <dd className="break-all">{address.replace(/^https?:\/\//, "")}</dd>
+          <dd className="wrap-anywhere">{address.replace(/^https?:\/\//, "")}</dd>
           <dt className="text-neutral-600">Went up</dt>
           <dd>{momentIn(copy.from, timezone)}</dd>
           <dt className="text-neutral-600">Came down</dt>

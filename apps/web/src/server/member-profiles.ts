@@ -38,6 +38,8 @@ export interface CopyState {
   visibility: "link" | "public";
   submittedAt: string;
   note: string | null;
+  /** What its lawyer was asked to look at and kept. */
+  kept: KeptNote[];
 }
 
 export interface OwnProfileView {
@@ -54,6 +56,8 @@ export interface OwnProfileView {
   live: CopyState | null;
   /** The newest copy that isn't live: waiting, or turned down (with the reason). */
   latest: CopyState | null;
+  /** What's saved is already the newest copy, live or waiting, so there's nothing to publish. */
+  upToDate: boolean;
   /** How many copies have ever been up. */
   copies: number;
   admissions: OwnBarAdmission[];
@@ -63,7 +67,7 @@ export interface OwnProfileView {
   administers: boolean;
 }
 
-const COPY_SELECT = `select id::text as id, status, visibility, submitted_at::text as "submittedAt", note
+const COPY_SELECT = `select id::text as id, status, visibility, submitted_at::text as "submittedAt", note, kept
   from public.member_profile_versions where user_id = $1`;
 
 /** The signed-in person's own profile, its copies and the firm's rule. One read per request. */
@@ -83,6 +87,7 @@ export const ownProfile = cache(
          from public.bar_admissions where user_id = $1 order by submitted_at`,
         [viewer.id],
       );
+      const same = await row<{ same: boolean }>(q, "select public.member_profile_up_to_date($1) as same", [viewer.firm.id]);
       const past = await row<{ n: number }>(q, "select count(*)::int as n from public.member_profile_versions where user_id = $1 and live_from is not null", [viewer.id]);
       const rule = await row<{ needs: boolean }>(q, `select profiles_need_approval as needs from public.workspaces where id = $1`, [viewer.firm.id]);
       const office = await row<FirmOffice>(
@@ -101,6 +106,7 @@ export const ownProfile = cache(
         live,
         // A turned-down copy older than the live one is history, not news.
         latest: latest && (!live || latest.submittedAt > live.submittedAt) ? latest : null,
+        upToDate: same?.same ?? false,
         copies: past?.n ?? 0,
         admissions,
         needsApproval: rule?.needs ?? false,

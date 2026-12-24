@@ -69,7 +69,10 @@ describe("what a lawyer is told to look at", () => {
   });
 
   it("catches a promise, a comparison and a fee without its costs", () => {
-    for (const bio of ["We guarantee results.", "I have never lost a case.", "Success guaranteed.", "A 98% success rate."]) expect(ids({ bio }), bio).toEqual(["promise"]);
+    for (const bio of ["We guarantee results.", "I have never lost a case.", "Success guaranteed.", "A 98% success rate.", "I guarantee I’ll win.", "We guarantee that you will be paid."])
+      expect(ids({ bio }), bio).toEqual(["promise"]);
+    // How they work is theirs to promise.
+    for (const bio of ["I guarantee I’ll return your call the same day.", "We guarantee that we will answer within a day."]) expect(ids({ bio }), bio).toEqual([]);
     for (const bio of ["The best divorce lawyer in Ohio.", "One of the top trial lawyers in Texas.", "Second to none.", "New York’s #1 injury firm."]) expect(ids({ bio }), bio).toEqual(["comparison"]);
     for (const bio of ["No fee unless we win.", "No win, no fee.", "You pay nothing unless you recover."]) expect(ids({ bio }), bio).toEqual(["fee"]);
     expect(ids({ bio: "No fee unless we win.", feeModels: ["contingency"], contingencyCosts: "client" }, "TX")).toEqual([]);

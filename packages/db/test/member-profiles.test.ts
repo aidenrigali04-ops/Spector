@@ -297,11 +297,33 @@ describe("a page that answers to the bar", () => {
     expect((await read(PARALEGAL)).rows).toHaveLength(0);
   });
 
+  it("knows whether what's saved is already the newest copy, live or waiting", async () => {
+    const upToDate = async (who = ADVOCATE) => (await as(who, (q) => q.query<{ same: boolean }>("select public.member_profile_up_to_date($1) as same", [FIRM]))).rows[0]!.same;
+    expect(await upToDate()).toBe(true);
+    // Another word, another audience or another name on the account: each is something to publish. Put back, it isn't.
+    await save(ADVOCATE, { headline: "Civil trials in New York" });
+    expect(await upToDate()).toBe(false);
+    await save(ADVOCATE, { headline: null });
+    expect(await upToDate()).toBe(true);
+    await save(ADVOCATE, { visibility: "public" });
+    expect(await upToDate()).toBe(false);
+    await save(ADVOCATE, { visibility: "link" });
+    await db.query("update public.profiles set display_name = 'Noor Haddad-Reyes' where id = $1", [ADVOCATE]);
+    expect(await upToDate()).toBe(false);
+    await db.query("update public.profiles set display_name = 'Noor Haddad' where id = $1", [ADVOCATE]);
+    expect(await upToDate()).toBe(true);
+    // Someone with nothing out has everything to publish.
+    expect(await upToDate(PARALEGAL)).toBe(false);
+    await expect(db.query("select public.member_profile_up_to_date($1)", [FIRM])).resolves.toMatchObject({ rows: [{ member_profile_up_to_date: false }] });
+  });
+
   it("knows the days each copy was up, and that a waiting one never was", async () => {
     expect((await copies()).map((c) => [c.status, c.up, c.down])).toEqual([["replaced", true, true], ["replaced", true, true], ["published", true, false]]);
     await as(OWNER, (q) => q.query("update public.workspaces set profiles_need_approval = true where id = $1", [FIRM]));
     const waiting = (await publishWith([])).rows[0]!;
     expect((await copies())[3]).toMatchObject({ status: "pending", up: false, down: false });
+    const same = await as(ADVOCATE, (q) => q.query<{ same: boolean }>("select public.member_profile_up_to_date($1) as same", [FIRM]));
+    expect(same.rows[0]!.same).toBe(true);
     await as(OWNER, (q) => q.query("select public.decide_member_profile($1, true)", [waiting.id]));
     expect((await copies()).slice(2).map((c) => [c.status, c.up, c.down])).toEqual([["replaced", true, true], ["published", true, false]]);
     await as(ADVOCATE, (q) => q.query("select public.withdraw_member_profile()"));

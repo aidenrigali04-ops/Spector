@@ -168,7 +168,7 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
         {student ? <p className="mt-8 text-[13px] text-muted">School and year are as {c.name} entered them. Spector doesn&rsquo;t check them.</p> : null}
         {student ? null : <Responsible profile={profile} />}
         {profile.open && !student ? (
-          <div className="sticky bottom-0 z-10 -mx-6 mt-8 -mb-6 flex gap-2 rounded-b-[inherit] border-t border-line bg-white px-6 py-4 sm:-mx-10 sm:-mb-10 sm:px-10 lg:hidden">
+          <div data-bottom-bar className="sticky bottom-0 z-10 -mx-6 mt-8 -mb-6 flex gap-2 rounded-b-[inherit] border-t border-line bg-white px-6 py-4 sm:-mx-10 sm:-mb-10 sm:px-10 lg:hidden">
             {c.phone ? (
               <a href={telHref(c.phone)} className={siteButton("secondary", "shrink-0")}>
                 Call

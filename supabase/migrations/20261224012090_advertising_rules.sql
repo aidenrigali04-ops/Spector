@@ -162,3 +162,16 @@ end;
 $$;
 revoke all on function public.publish_member_profile(uuid, jsonb) from public, anon;
 grant execute on function public.publish_member_profile(uuid, jsonb) to authenticated;
+
+-- Whether what's saved is already the newest copy, live or waiting for approval: then there's nothing to publish.
+create function public.member_profile_up_to_date(ws uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce((
+    select v.slug = m.slug and v.visibility = m.visibility and v.content = private.member_profile_copy(m, ws)
+    from public.member_profiles m
+    join public.member_profile_versions v on v.user_id = m.user_id
+    where m.user_id = (select auth.uid()) and v.status in ('published', 'pending')
+    order by v.submitted_at desc limit 1), false);
+$$;
+revoke all on function public.member_profile_up_to_date(uuid) from public, anon;
+grant execute on function public.member_profile_up_to_date(uuid) to authenticated;

@@ -143,10 +143,12 @@ const LAWYER = "(?:lawyers?|attorneys?|law firms?|firms?|litigators?|advocates?|
 const CERTIFIED = /\bboard[- ]certified\b|\bcertified (?:[\w'’-]+ ){0,3}(?:specialists?|experts?)\b|\bcertified (?:as a specialist )?in (?:[\w'’-]+ ){0,3}(?:law|advocacy|trials?|litigation|planning)\b/i;
 const SPECIALIST = /\bspeciali[sz](?:e|es|ing|ed)(?: in)?\b|\bspecialists?\b/i;
 const EXPERT = new RegExp(`\\bexpertise\\b|\\bexperts? (?:in|at|on|legal|${LAWYER})\\b|\\b(?:an?|the|your|recognized|leading) experts?\\b(?! (?:witness|testimony|report|opinion))`, "i");
+/** After "guarantee": "I'll return your call the same day" is a promise about how they work, not about the result. */
+const NOT_SERVICE = "(?! (?:that )?(?:i|we)(?:['’]ll| will) (?:return|call|reply|respond|answer|listen|speak|talk|meet|get back|be (?:there|on time|available|honest)))";
 const PROMISE = new RegExp(
   [
-    "\\b(?:i|we) (?:can )?guarantee\\b",
-    "\\bguaranteed? (?:results?|success|wins?|outcomes?|compensation|settlements?|you|to|that)\\b",
+    `\\b(?:i|we) (?:can )?guarantee\\b${NOT_SERVICE}`,
+    `\\bguaranteed?${NOT_SERVICE} (?:results?|success|wins?|outcomes?|compensation|settlements?|you|to|that)\\b`,
     "\\b(?:results?|success|satisfaction|win) (?:is |are )?guaranteed\\b",
     "\\b(?:never|haven['’]t|have not) (?:lost|lose)\\b",
     "\\balways win\\b",
