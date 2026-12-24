@@ -238,3 +238,73 @@ describe("publishing", () => {
     expect((await db.query("select 1 from public.member_profiles where user_id = $1", [LAWYER])).rows).toHaveLength(1);
   });
 });
+
+// S7: what the states' rules on advertising ask of a page (20261224012090_advertising_rules).
+describe("a page that answers to the bar", () => {
+  const ADVOCATE = "5e3a0000-0000-4000-8000-0000000000c5";
+  const cert = { field: "Civil trial law", by: "National Board of Trial Advocacy", year: 2019, approved: "aba" };
+  const copies = async () =>
+    (
+      await db.query<{ status: string; kept: unknown; up: boolean; down: boolean; content: Record<string, unknown> }>(
+        `select status, kept, live_from is not null as up, live_until is not null as down, content
+         from public.member_profile_versions where user_id = $1 order by submitted_at, status`,
+        [ADVOCATE],
+      )
+    ).rows;
+  const publishWith = (kept: unknown) =>
+    as(ADVOCATE, (q) => q.query<{ id: string; status: string }>("select * from public.publish_member_profile($1, $2::jsonb)", [FIRM, JSON.stringify(kept)]));
+
+  beforeAll(async () => {
+    await createUser(db, ADVOCATE, "noor@park.example");
+    await db.query("update public.profiles set display_name = 'Noor Haddad' where id = $1", [ADVOCATE]);
+    await db.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [FIRM, ADVOCATE]);
+    await save(ADVOCATE, { practicing_lawyer: true, visibility: "link" });
+  });
+
+  it("names who certified the lawyer, and refuses a certificate that doesn't say", async () => {
+    await save(ADVOCATE, { certifications: JSON.stringify([cert]) });
+    for (const bad of [{ field: "Tax" }, { ...cert, approved: "me" }, { ...cert, year: "2019" }, { ...cert, stars: 5 }, { ...cert, by: "" }, "Tax"])
+      await expect(save(ADVOCATE, { certifications: JSON.stringify([bad]) }), JSON.stringify(bad)).rejects.toThrow();
+    await expect(save(ADVOCATE, { certifications: JSON.stringify(Array(5).fill(cert)) })).rejects.toThrow();
+    await expect(save(ADVOCATE, { certifications: JSON.stringify(cert) })).rejects.toThrow();
+  });
+
+  it("says how to reach them and who pays a lost case's costs, on the copy", async () => {
+    await expect(save(ADVOCATE, { phone: "call me" })).rejects.toThrow();
+    await expect(save(ADVOCATE, { contingency_costs: "maybe" })).rejects.toThrow();
+    await save(ADVOCATE, { phone: "(212) 555-0142", street: "400 Madison Avenue", city: "New York", state: "NY", contingency_costs: "client", contingency_base: "before" });
+    await publish(ADVOCATE);
+    const first = (await copies())[0]!;
+    expect(first.content).toMatchObject({ phone: "(212) 555-0142", street: "400 Madison Avenue", certifications: [cert] });
+    // Costs belong to a contingent fee, which this page doesn't offer yet.
+    expect(first.content).not.toHaveProperty("contingencyCosts");
+    await save(ADVOCATE, { fee_models: ["contingency"], hidden: ["location", "email"] });
+    await publish(ADVOCATE);
+    const second = (await copies())[1]!;
+    expect(second.content).toMatchObject({ contingencyCosts: "client", contingencyBase: "before", phone: "(212) 555-0142" });
+    expect(second.content).not.toHaveProperty("street");
+  });
+
+  it("keeps what the lawyer was asked to look at with the copy, for them and the firm's admins", async () => {
+    const kept = [{ id: "comparison", field: "bio", words: "best trial lawyer" }, { id: "amount", field: "experience", entry: 0 }];
+    await publishWith(kept);
+    expect((await copies()).map((c) => c.kept)).toEqual([[], [], kept]);
+    for (const bad of [{ id: "comparison" }, { ...kept[0], says: "long" }, { ...kept[0], words: "x".repeat(201) }, { id: "<b>", field: "bio" }])
+      await expect(publishWith([bad]), JSON.stringify(bad)).rejects.toThrow();
+    await expect(publishWith({})).rejects.toThrow();
+    const read = (who: string) => asUser(db, who, (q) => q.query("select kept from public.member_profile_versions where user_id = $1", [ADVOCATE]));
+    expect((await read(OWNER)).rows).toHaveLength(3);
+    expect((await read(PARALEGAL)).rows).toHaveLength(0);
+  });
+
+  it("knows the days each copy was up, and that a waiting one never was", async () => {
+    expect((await copies()).map((c) => [c.status, c.up, c.down])).toEqual([["replaced", true, true], ["replaced", true, true], ["published", true, false]]);
+    await as(OWNER, (q) => q.query("update public.workspaces set profiles_need_approval = true where id = $1", [FIRM]));
+    const waiting = (await publishWith([])).rows[0]!;
+    expect((await copies())[3]).toMatchObject({ status: "pending", up: false, down: false });
+    await as(OWNER, (q) => q.query("select public.decide_member_profile($1, true)", [waiting.id]));
+    expect((await copies()).slice(2).map((c) => [c.status, c.up, c.down])).toEqual([["replaced", true, true], ["published", true, false]]);
+    await as(ADVOCATE, (q) => q.query("select public.withdraw_member_profile()"));
+    expect((await copies())[3]).toMatchObject({ status: "withdrawn", up: true, down: true });
+  });
+});

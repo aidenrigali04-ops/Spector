@@ -11,7 +11,7 @@ import { canClaim, PAGE_DONE_PATH, signUpIntent } from "@/lib/sign-up";
 import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_MAX_AGE_SECONDS, sessionSecret, signSession } from "@/lib/session";
 import { HOME_PATH } from "@/lib/site-routing";
 import { checkPhoto } from "@/lib/member-photo";
-import { setOwnPhoto } from "@/server/member-profiles";
+import { publishCopy, savedNotes, setOwnPhoto } from "@/server/member-profiles";
 
 export type OnboardingResult = { errors?: Partial<Record<OnboardingField, string>>; failed?: string };
 
@@ -120,7 +120,13 @@ async function finishPage(db: SpectorDb, userId: string, firmId: string, photo: 
   }
   if (!publish) return;
   try {
-    await db.asMember(userId, (q) => q.query("select status from public.publish_member_profile($1)", [firmId]));
+    await db.asMember(userId, async (q) => {
+      const notes = await savedNotes(q, userId);
+      // "Certified" with nobody named waits: the next screen says the page is saved, and publishing there says why.
+      if (notes.some((n) => n.must)) return;
+      // The notes on what they typed stood under it as they wrote (S7). The rest are for their profile, where the fields are.
+      await publishCopy(q, firmId, notes.filter((n) => n.words));
+    });
   } catch (error) {
     console.error("[spector] Couldn't publish a new page", error);
   }
