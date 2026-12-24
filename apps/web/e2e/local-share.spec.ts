@@ -21,6 +21,22 @@ const signInAs = async (page: Page, first: string) => {
   await page.waitForURL((u) => u.pathname === "/dashboard", { timeout: 120_000 });
 };
 
+/** What the tab says, as numbers. Other tests open Elena's page too, so nothing here counts on a total. */
+async function counts(page: Page) {
+  await page.goto(SHARE);
+  await expect(page.getByText(/^Opened \d+ times in the last 30 days\.$/)).toBeVisible({ timeout: 60_000 });
+  const words = await page.getByRole("main").innerText();
+  const n = (said: RegExp) => Number(said.exec(words)?.[1]);
+  return {
+    opened: n(/Opened (\d+) times/),
+    card: n(/That’s (\d+) from your business card/),
+    signature: n(/(\d+) from your email signature/),
+    website: n(/(\d+) from the badge on your website/),
+    other: n(/and (\d+) some other way/),
+    saved: n(/contact details were saved (\d+) times/),
+  };
+}
+
 /** Whether anything is drawn on a side of the card, and how much of it is dark. */
 const drawn = (page: Page, side: RegExp) =>
   page.getByRole("img", { name: side }).evaluate((canvas: HTMLCanvasElement) => {
@@ -38,8 +54,11 @@ test("a lawyer takes their link, card, signature and badge", async ({ browser })
   await page.goto("/settings/profile");
   await page.getByRole("link", { name: "Share", exact: true }).click();
   await page.waitForURL(`**${SHARE}`);
-  await expect(page.getByText("Opened 45 times in the last 30 days.")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText(/^That’s 14 from your business card, 12 from your email signature, 3 from the badge on your website and 16 some other way/)).toBeVisible();
+  // Elena's sample month: 14 from the card, 12 from the signature, 3 from the badge and 16 some other way.
+  const seen = await counts(page);
+  expect(seen).toMatchObject({ card: 14, signature: 12, website: 3 });
+  expect(seen.other).toBeGreaterThanOrEqual(16);
+  expect(seen.opened).toBe(seen.card + seen.signature + seen.website + seen.other);
 
   const link = page.getByRole("button", { name: "Copy link" });
   await expectHydrated(link);
@@ -90,6 +109,11 @@ test("a lawyer takes their link, card, signature and badge", async ({ browser })
 });
 
 test("a visit is counted by what brought it, and the lawyer's own isn't", async ({ browser }) => {
+  const elena = await browser.newContext({ userAgent: PERSON });
+  const own = await elena.newPage();
+  await signInAs(own, "Elena");
+  const before = await counts(own);
+
   const visitor = await browser.newContext({ userAgent: PERSON });
   const visit = async (page: Page, path: string) => {
     const [told] = await Promise.all([page.waitForResponse((r) => r.url().endsWith("/api/directory/visits")), page.goto(path)]);
@@ -105,13 +129,8 @@ test("a visit is counted by what brought it, and the lawyer's own isn't", async 
   expect((await page.request.post("/api/directory/visits", { data: { slug: "elena-park", from: "card" } })).status()).toBe(204);
   await visitor.close();
 
-  const elena = await browser.newContext({ userAgent: PERSON });
-  const own = await elena.newPage();
-  await signInAs(own, "Elena");
   await visit(own, "/lawyers/elena-park?from=card");
-  await own.goto(SHARE);
-  await expect(own.getByText("Opened 47 times in the last 30 days.")).toBeVisible({ timeout: 60_000 });
-  await expect(own.getByText("That’s 15 from your business card, 12 from your email signature, 3 from the badge on your website and 17 some other way. Your contact details were saved 7 times.")).toBeVisible();
+  expect(await counts(own)).toEqual({ ...before, opened: before.opened + 2, card: before.card + 1, other: before.other + 1, saved: before.saved + 1 });
   const days = own.getByText("See each day");
   await expectHydrated(days);
   await days.click();
