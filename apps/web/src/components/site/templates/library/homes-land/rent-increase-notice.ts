@@ -10,10 +10,12 @@ when: A lease is ending, or the rental is month to month, and you're changing th
 not: The lease runs for a fixed time and hasn't ended. The rent can't change until then, unless the lease says so.
 sign: The landlord or manager signs. Deliver it the way your state says a notice must be delivered.
 state: California | 30 days' notice, or 90 if the rent goes up more than 10 percent. For many homes the yearly limit is 5 percent plus inflation, and never more than 10.
-state: Oregon, Washington | 90 days' notice, and a yearly limit the state announces. For 2026 it was 9.5 percent in Oregon and 9.683 percent in Washington.
+state: Oregon and Washington | 90 days' notice, and a yearly limit the state announces. For 2027 it's 10 percent in both. Oregon leaves out homes less than 15 years old.
 state: New York | 30, 60 or 90 days' notice of an increase of 5 percent or more, depending on how long the tenant has lived there. Some homes also have a limit.
 law: An increase can't be a punishment or a way to push someone out | 42 U.S.C. § 3617 | https://www.law.cornell.edu/uscode/text/42/3617
 law: California's limit, explained by the state | California Attorney General | https://oag.ca.gov/rentcaps
+law: Oregon's limit, year by year | Oregon Office of Economic Analysis | https://www.oregon.gov/das/oea/Pages/Rent-Stabilization.aspx
+law: Washington's limit, year by year | Washington State Department of Commerce | https://www.commerce.wa.gov/housing-policy/hb1217-landlord-resource-center/
 q: How much should I raise it? | Work out what losing a good tenant costs: a month or two empty, cleaning, a new listing. Many landlords ask for less than the market rate to keep someone who pays on time.
 q: Do I have to explain it? | Rarely. A short, true reason still helps, and people are more likely to stay when they get one.
 with: residential-lease, month-to-month-lease, notice-to-vacate

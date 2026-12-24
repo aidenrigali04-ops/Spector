@@ -10,7 +10,7 @@ when: You do injectables, peels, lasers, lashes, brows or similar work.
 not: It's a tattoo or a piercing. Use the [tattoo-consent]. For massage, use the [massage-intake].
 sign: The client, after a real conversation and before anything touches the skin. For someone under 18, a parent too, and only where the law allows it.
 state: Botox and fillers | are prescription products. In most states a doctor, nurse practitioner or physician assistant has to examine the client first, even if a nurse injects.
-state: Lasers, peels and microneedling | each state decides who may do them, and how deep. Some leave it to doctors.
+state: Lasers, peels and microneedling | each state decides who may do them, and how deep. Some leave it to doctors and nurses.
 state: Lashes and brows | most states want a cosmetology or esthetics license.
 law: Marketing: before and after pictures have to be honest | 16 C.F.R. Part 255 | https://www.law.cornell.edu/cfr/text/16/part-255
 law: Health records and pictures in California | Cal. Civ. Code § 56.10 | https://california.public.law/codes/civil_code_section_56.10

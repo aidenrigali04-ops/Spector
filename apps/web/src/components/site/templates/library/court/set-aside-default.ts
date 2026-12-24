@@ -9,10 +9,11 @@ area: litigation
 when: You find out, often from a frozen bank account, that you lost a case you never answered.
 not: You still have time to answer. Do that today, with the [answer] or the [debt-lawsuit-answer].
 sign: Your lawyer, or you if you have none. File it as soon as you find out: every week counts against you.
-state: California | gives six months for a mistake, and up to two years if you never got the papers.
+state: California | gives six months for a mistake. If you never got the papers it's two years, or 180 days after someone sends you notice of the judgment, whichever comes first.
 state: New York | gives a year after you're served with the judgment. There's no limit if you were never properly served.
 state: Texas | gives 30 days from the judgment to ask for a new trial. After that it's much harder.
 law: Setting aside a default, before judgment | Fed. R. Civ. P. 55(c) | https://www.law.cornell.edu/rules/frcp/rule_55
+law: California's reasons and deadlines | California Courts, Self-Help Guide | https://selfhelp.courts.ca.gov/legal-reasons-judge-can-set-aside-order
 law: Reopening a judgment, and the one-year limit | Fed. R. Civ. P. 60(b) and (c) | https://www.law.cornell.edu/rules/frcp/rule_60
 q: What does the judge look at? | Three things: why you didn't answer, how fast you acted once you knew, and whether you have a real defense. Say something about each.
 q: I was never given the papers. Does that matter? | More than anything. A judgment against someone who was never properly served can be thrown out, whatever the reason and often however late.

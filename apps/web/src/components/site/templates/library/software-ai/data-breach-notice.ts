@@ -61,7 +61,7 @@ On {found}, we found out that {what}. It happened {when}. It affects {who}. {del
 **We're paying for {offer}.** To start, {how}. You don't need to give a card.
 [ssn=yes] > California makes you offer at least 12 months of this, free, when Social Security or driver's license numbers got out from your side. Some states say 18 or 24.
 ### What You Can Do
-1) **Freeze your credit.** It's free, and stops anyone from opening an account in your name. Do it with each one: Equifax, 1-888-298-0045; Experian, 1-888-397-3742; TransUnion, 1-800-916-8800.
+1) **Freeze your credit.** It's free, and stops anyone from opening an account in your name. Do it with each one: Equifax, 1-888-298-0045; Experian, 1-888-397-3742; and TransUnion, transunion.com/credit-freeze.
 2) **Watch your accounts**, and get your free credit reports at annualcreditreport.com.
 3) **Be careful with messages about this.** We won't call or write to ask for your password, card or Social Security number.
 4) **If someone uses your information,** report it at IdentityTheft.gov or 1-877-438-4338, and to your local police.

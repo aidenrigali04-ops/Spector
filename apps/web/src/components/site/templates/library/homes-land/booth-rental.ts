@@ -9,9 +9,12 @@ area: business
 when: You have an empty chair, or you want your own clients without your own shop.
 not: You'll set their hours, prices or services. That's an employee: use the [offer-letter].
 sign: The salon's owner and the person renting.
-state: Some states | don't allow booth renting, or want a license for each booth. Ask your cosmetology or barber board before you sign.
+state: Pennsylvania and New Jersey | don't let a salon rent out a booth. **Don't use this form there.**
+state: Some other states | want a license for each booth. Ask your cosmetology or barber board before you sign.
 state: California | treats a stylist as their own boss only if they set their own prices and hours, take their own money and keep their own book.
 law: What makes a stylist independent in California | Cal. Lab. Code § 2778 | https://california.public.law/codes/labor_code_section_2778
+law: Pennsylvania's ban | 49 Pa. Code § 7.65 | https://www.law.cornell.edu/regulations/pennsylvania/49-Pa-Code-SS-7-65
+law: New Jersey's ban | N.J. Admin. Code § 13:28-2.8 | https://www.law.cornell.edu/regulations/new-jersey/N-J-A-C-13-28-2-8
 law: How the IRS looks at it | IRS, Independent contractor or employee | https://www.irs.gov/businesses/small-businesses-self-employed/independent-contractor-self-employed-or-employee
 q: Can the salon take a percentage in place of rent? | It can, but a share of sales looks more like a boss than a landlord. Flat rent keeps the line clear.
 q: Who owns the clients? | The renter. They found them, booked them and took their money. That's what makes it a business.

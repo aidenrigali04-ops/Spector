@@ -13,6 +13,7 @@ sign: Your lawyer, or you if you have none. File it with the **trial** court, no
 state: Everyone, in a federal civil case | has 30 days from the judgment, or 60 when the United States is a party.
 state: Some motions | such as one for a new trial, filed within 28 days of the judgment, restart the clock when they're decided.
 law: What it must say | Fed. R. App. P. 3 | https://www.law.cornell.edu/rules/frap/rule_3
+law: The fee: $665 and $5 more | Court of Appeals Miscellaneous Fee Schedule | https://www.uscourts.gov/court-programs/fees/court-appeals-miscellaneous-fee-schedule
 law: The deadline | Fed. R. App. P. 4(a) | https://www.law.cornell.edu/rules/frap/rule_4
 q: What if I'm a day late? | You can ask the trial judge for more time within the next 30 days, with a good reason. After that it's nearly always over.
 q: Do I say what the judge got wrong? | Not here. That comes in your brief, some weeks later.
@@ -40,6 +41,6 @@ served_to: Who it's served on | Amelia Ortiz, Ortiz and Vance LLP, for the plain
 > Three things are all it needs: who's appealing, what from, and to which court. Leave out a name and that person may have no appeal.
 Dated: ______________
 +counsel
-> There's a filing fee of about $600. Bring it, or ask to go ahead without paying, on the same day. Then order the transcript: that has a deadline too, 14 days.
+> The filing fee is $670 since December 2026. Bring it, or ask to go ahead without paying, on the same day. Then order the transcript: that has a deadline too, 14 days.
 +served
 `;
