@@ -3,7 +3,8 @@ import { expectAccessible, expectHydrated } from "./docs-support";
 
 /*
  * A firm's public page (S11), on the local-mode server with its invented people: a visitor sees who does what and goes
- * on to ask one of them; the firm's owner changes it, takes it down and publishes it again.
+ * on to ask one of them; the firm's owner changes it, takes it down and publishes it again, and reads the notes on
+ * their states' advertising rules (S7).
  */
 test.describe.configure({ mode: "serial" });
 
@@ -66,6 +67,46 @@ test("the owner changes the page, takes it down and puts it back", async ({ page
   await visitor.goto("/firms/lee-moran-llp");
   await expect(visitor.getByRole("heading", { level: 1, name: "Lee & Moran LLP" })).toBeVisible();
   await visitor.context().close();
+});
+
+test("notes on the advertising rules come up under the firm's words, lead to them, and hold nothing back", async ({ page, browser }) => {
+  await signInAs(page, "Hana");
+  await page.goto("/settings/firm/page");
+  const [headline, about] = [page.getByLabel("In one line, what the firm does"), page.getByLabel("About the firm")];
+  await expectHydrated(headline);
+  const note = page.getByText("This compares you with other lawyers. Keep it only if you can prove it.");
+  const above = page.getByText(/above about your state’s advertising rules/);
+  await expect(above).toHaveCount(0);
+  await headline.fill("The best family lawyers in Newark");
+  await expect(note).toBeVisible();
+  await expect(above).toHaveText(/^There’s a note above/);
+  const before = await about.inputValue();
+  await about.fill(`${before} No fee unless we win. In 2024 we won a $310,000 verdict.`);
+  await expect(page.getByText("Say who pays the costs if the case is lost, beside this.")).toBeVisible();
+  await expect(above).toHaveText(/^There are 2 notes above/);
+  await expectAccessible(page);
+  await above.getByRole("button", { name: "Show me" }).click();
+  await expect(headline).toBeFocused();
+  // Words that settle it take the note away; the other one is the firm's to keep.
+  await headline.fill("Family law in Newark since 2009");
+  await expect(note).toHaveCount(0);
+  await above.getByRole("button", { name: "Show me" }).click();
+  await expect(about).toBeFocused();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Page saved")).toBeVisible();
+
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto("/firms/lee-moran-llp");
+  await expect(visitor.getByText("Family law in Newark since 2009")).toBeVisible({ timeout: 60_000 });
+  await expect(visitor.getByText("Lee & Moran LLP wrote this page and is responsible for what it says.")).toBeVisible();
+  await expect(visitor.getByText(/^Past results do not guarantee/)).toBeVisible();
+  await expectAccessible(visitor);
+  await visitor.context().close();
+
+  await about.fill(before);
+  await expect(above).toHaveCount(0);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Page saved").first()).toBeVisible();
 });
 
 test("someone who isn't an owner or admin can read it and not change it", async ({ page }) => {

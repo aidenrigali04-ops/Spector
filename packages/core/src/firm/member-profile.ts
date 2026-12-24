@@ -1,6 +1,6 @@
 import { isTerm, SCHOOL_MAX, SCHOOL_YEARS, SKILL_MAX, SKILLS_MAX, type SchoolYear } from "./directory";
 import { CONSULT_FEE_MAX, CONSULT_LENGTHS, MEETS, type MeetId } from "./legal-needs";
-import { FEE_MODELS, PRACTICE_AREAS, US_STATES, type FeeModelId, type PracticeAreaId } from "./profile";
+import { FEE_MODELS, isPhone, PRACTICE_AREAS, STREET_MAX, US_STATES, type FeeModelId, type PracticeAreaId } from "./profile";
 
 /*
  * S3: a person's profile inside the firm (docs/phases/s-site-and-directory.md). One list of choices and one check,
@@ -67,6 +67,53 @@ export function parseExperience(raw: unknown): { ok: true; value: Experience[] }
   return out.length > EXPERIENCE_MAX ? { ok: false, error: `List up to ${EXPERIENCE_MAX}` } : { ok: true, value: out };
 }
 
+/** A certificate an organization gave a lawyer: "Civil trial law, certified by the National Board of Trial Advocacy". */
+export interface Certification {
+  field: string;
+  by: string;
+  year?: number;
+  /** Who stands behind the organization: the American Bar Association, a state's court or bar, or no one the lawyer knows of. */
+  approved: "aba" | "state" | "none";
+}
+export const CERTIFICATION_APPROVALS = [
+  { id: "aba", label: "The American Bar Association" },
+  { id: "state", label: "A state’s court or bar" },
+  { id: "none", label: "Nobody, or I’m not sure" },
+] as const satisfies readonly { id: Certification["approved"]; label: string }[];
+/** The database holds the same limits (20261224012090_advertising_rules). */
+export const CERTIFICATIONS_MAX = 4;
+export const CERTIFICATION_LIMITS = { field: 80, by: 120 } as const;
+
+/** Tidies typed certificates: empty ones are left out; one that doesn't say what and who is an error. */
+export function parseCertifications(raw: unknown, now: Date = new Date()): { ok: true; value: Certification[] } | { ok: false; error: string } {
+  const out: Certification[] = [];
+  for (const r of Array.isArray(raw) ? raw : []) {
+    const c = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+    const [field, by] = [tidy(c.field), tidy(c.by)];
+    const year = c.year === undefined || c.year === null || c.year === "" ? null : Number(c.year);
+    if (!field && !by && year === null) continue;
+    if (!field || !by) return { ok: false, error: "Say what each certificate is in, and who gave it" };
+    if (chars(field) > CERTIFICATION_LIMITS.field || chars(by) > CERTIFICATION_LIMITS.by) return { ok: false, error: "Keep each one shorter" };
+    if (year !== null && !(Number.isInteger(year) && year >= 1950 && year <= now.getUTCFullYear())) return { ok: false, error: "Check the year" };
+    out.push({ field, by, ...(year === null ? {} : { year }), approved: CERTIFICATION_APPROVALS.find((a) => a.id === c.approved)?.id ?? "none" });
+  }
+  return out.length > CERTIFICATIONS_MAX ? { ok: false, error: `List up to ${CERTIFICATIONS_MAX}` } : { ok: true, value: out };
+}
+
+/** Who pays the costs of a case taken on a contingent fee and lost. */
+export const CONTINGENCY_COSTS = [
+  { id: "client", label: "The client pays them" },
+  { id: "firm", label: "The firm pays them" },
+  { id: "depends", label: "It depends on the case" },
+] as const;
+export type ContingencyCosts = (typeof CONTINGENCY_COSTS)[number]["id"];
+/** Whether the share is worked out before or after the costs come off. */
+export const CONTINGENCY_BASES = [
+  { id: "before", label: "Before costs come off" },
+  { id: "after", label: "After costs come off" },
+] as const;
+export type ContingencyBase = (typeof CONTINGENCY_BASES)[number]["id"];
+
 /** A person's profile as they edit it. */
 export interface MemberProfile {
   practicingLawyer: boolean;
@@ -87,6 +134,13 @@ export interface MemberProfile {
   consultFee: number | null;
   consultMinutes: number | null;
   feeModels: FeeModelId[];
+  /** Only with a contingent fee: null isn't said. */
+  contingencyCosts: ContingencyCosts | null;
+  contingencyBase: ContingencyBase | null;
+  certifications: Certification[];
+  /** Where clients reach them: a phone number, and their office's street address. */
+  phone: string;
+  street: string;
   /** How they meet clients. */
   meets: MeetId[];
   languages: string[];
@@ -113,6 +167,11 @@ export const EMPTY_MEMBER_PROFILE: MemberProfile = {
   consultFee: null,
   consultMinutes: null,
   feeModels: [],
+  contingencyCosts: null,
+  contingencyBase: null,
+  certifications: [],
+  phone: "",
+  street: "",
   meets: [],
   languages: [],
   city: "",
@@ -179,6 +238,15 @@ export function parseMemberProfile(
   const chosen = <T extends { id: string }>(list: readonly T[], raw: unknown): T["id"][] =>
     practicingLawyer && Array.isArray(raw) ? list.map((x) => x.id).filter((id) => raw.includes(id)) : [];
 
+  const feeModels = chosen(FEE_MODELS, r.feeModels);
+  const contingent = feeModels.includes("contingency");
+  const certifications = parseCertifications(practicingLawyer ? r.certifications : []);
+  if (!certifications.ok) errors.certifications = certifications.error;
+  const phone = practicingLawyer ? tidy(r.phone) : "";
+  if (phone && !isPhone(phone)) errors.phone = "Enter a phone number, such as (212) 555-0142";
+  const street = practicingLawyer ? tidy(r.street) : "";
+  if (chars(street) > STREET_MAX) errors.street = `Keep the address to ${STREET_MAX} characters`;
+
   const languages = Array.isArray(r.languages) ? r.languages.map(tidy).filter(Boolean) : [];
   if (languages.length > LANGUAGES_MAX) errors.languages = `List up to ${LANGUAGES_MAX} languages`;
   else if (languages.some((l) => chars(l) > LANGUAGE_MAX)) errors.languages = `Keep each language to ${LANGUAGE_MAX} characters`;
@@ -213,7 +281,12 @@ export function parseMemberProfile(
       practiceAreas: PRACTICE_IDS.filter((id) => areas!.includes(id)) as PracticeAreaId[],
       consultFee,
       consultMinutes,
-      feeModels: chosen(FEE_MODELS, r.feeModels),
+      feeModels,
+      contingencyCosts: contingent ? (CONTINGENCY_COSTS.find((x) => x.id === r.contingencyCosts)?.id ?? null) : null,
+      contingencyBase: contingent ? (CONTINGENCY_BASES.find((x) => x.id === r.contingencyBase)?.id ?? null) : null,
+      certifications: certifications.ok ? certifications.value : [],
+      phone,
+      street,
       meets: chosen(MEETS, r.meets),
       languages: splitLanguages(languages.join(",")),
       city,
@@ -244,6 +317,11 @@ export interface ProfileCopy {
   consultFee?: number;
   consultMinutes?: number;
   feeModels?: string[];
+  contingencyCosts?: ContingencyCosts;
+  contingencyBase?: ContingencyBase;
+  certifications?: Certification[];
+  phone?: string;
+  street?: string;
   meets?: string[];
   languages?: string[];
   city?: string;
@@ -269,6 +347,10 @@ export function profileCopy(
     if (p.consultFee !== null) copy.consultFee = p.consultFee;
     if (p.consultFee !== null && p.consultMinutes !== null) copy.consultMinutes = p.consultMinutes;
     if (p.feeModels.length > 0) copy.feeModels = p.feeModels;
+    if (p.contingencyCosts) copy.contingencyCosts = p.contingencyCosts;
+    if (p.contingencyBase) copy.contingencyBase = p.contingencyBase;
+    if (p.certifications.length > 0) copy.certifications = p.certifications;
+    if (p.phone) copy.phone = p.phone;
     if (p.meets.length > 0) copy.meets = p.meets;
   }
   if (shown("photo") && person.photo) copy.photo = person.photo;
@@ -278,6 +360,7 @@ export function profileCopy(
   if (shown("practice_areas") && p.practiceAreas.length > 0) copy.practiceAreas = p.practiceAreas;
   if (shown("languages") && p.languages.length > 0) copy.languages = p.languages;
   if (shown("location")) {
+    if (!p.lawStudent && p.street) copy.street = p.street;
     if (p.city) copy.city = p.city;
     if (p.state) copy.state = p.state;
   }

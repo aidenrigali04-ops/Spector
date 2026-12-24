@@ -4,7 +4,8 @@ import { AUTH_STATE, expectAccessible, expectHydrated, type Person } from "./doc
 /*
  * Profiles inside the firm (S3), on the local-mode server with the seeded firm. Dana (the owner) turns on approvals
  * and publishes her own profile at once; Sam's copy waits, Dana turns it down with a note, Sam reads it and sends it
- * again, Dana approves it. Priya finds a colleague in the team directory by practice area and opens their profile.
+ * again with a sentence Spector pointed out (S7), and Dana sees which one before she approves it. Priya finds a
+ * colleague in the team directory by practice area and opens their profile.
  */
 
 test.describe.configure({ mode: "serial" });
@@ -105,11 +106,18 @@ test("a lawyer's copy waits, is turned down with a note, then approved", async (
   await openProfile(sam);
   await expect(sam.getByText("Turned down")).toBeVisible();
   await expect(sam.getByText("Your firm's note: Add the courts you appear in.")).toBeVisible();
+  await sam.getByRole("textbox", { name: "About" }).fill("I appear in federal court, and I've never lost a jury trial.");
+  await sam.getByRole("button", { name: "Save profile" }).click();
+  await expect(sam.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(sam.getByRole("button", { name: "Publish profile" })).toBeDisabled();
+  await sam.getByRole("checkbox", { name: "I've read this, and what my page says is right." }).click();
   await sam.getByRole("button", { name: "Publish profile" }).click();
   await expect(sam.getByText("Sent to your firm's owners and admins for approval.")).toBeVisible();
 
   await openProfile(dana);
   await dana.getByRole("button", { name: "Read copy" }).click();
+  await expect(dana.getByText("Spector pointed them out, and Sam kept them.")).toBeVisible();
+  await expect(dana.getByText(/May read as a promise about the result/)).toBeVisible();
   await dana.getByRole("button", { name: "Approve and publish" }).click();
   await expect(dana.getByText(/approved and live\./)).toBeVisible();
 

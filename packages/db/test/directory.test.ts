@@ -81,7 +81,7 @@ describe("bar admissions", () => {
     await publish(PENDING);
     id = (await addBar(LAWYER, "NY", "512-3456")).rows[0]!.id;
     expect(await names("lawyer")).toEqual([]);
-    expect(await publishedProfile(sdb, "lawyer", "elena-park")).toMatchObject({ listed: false, admissions: [] });
+    expect(await publishedProfile(sdb, "lawyer", "elena-park")).toMatchObject({ listed: false, admissions: [], answersTo: ["NY"] });
     expect((await pendingBarAdmissions(sdb)).map((a) => [a.name, a.barNumber])).toEqual([["Elena Park", "512-3456"]]);
   });
 
@@ -102,6 +102,15 @@ describe("bar admissions", () => {
     await expect(decide(id)).rejects.toThrow(/already decided/);
     const copycat = (await addBar(PENDING, "NY", "5123456")).rows[0]!.id;
     await expect(decide(copycat)).rejects.toThrow(/one_person_per_number/);
+  });
+
+  it("say whose advertising rules a page answers to: where they work, and every admission given unless it was turned down", async () => {
+    const answersTo = async (slug: string) => (await publishedProfile(sdb, "lawyer", slug))!.answersTo;
+    expect(await answersTo("hana-lee")).toEqual(["NY"]);
+    const ohio = (await addBar(PENDING, "OH", "0099")).rows[0]!.id;
+    expect(await answersTo("hana-lee")).toEqual(["NY", "OH"]);
+    await decide(ohio, false);
+    expect(await answersTo("hana-lee")).toEqual(["NY"]);
   });
 
   it("stop counting when the published name changes", async () => {

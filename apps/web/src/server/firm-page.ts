@@ -1,6 +1,6 @@
 import "server-only";
 import { EMPTY_FIRM_PAGE, type FirmPage } from "@spector/core";
-import { firmLogo, firmPageSlugs, firmRoster, publishedFirm, type FirmRosterRow, type PublishedFirm } from "@spector/db";
+import { firmAdStates, firmLogo, firmPageSlugs, firmRoster, publishedFirm, type FirmRosterRow, type PublishedFirm } from "@spector/db";
 import { cache } from "react";
 import { firmDbFromEnv } from "@/lib/db";
 import { asViewer, row } from "@/server/sql";
@@ -41,6 +41,8 @@ export interface OwnFirmPage {
   canEdit: boolean;
   /** The firm's lawyers, and why anyone isn't on the page. Only for those who can edit it. */
   roster: FirmRosterRow[];
+  /** Where the firm's lawyers are admitted: the states whose advertising rules the page answers to. Also only for those who can edit it. */
+  states: string[];
 }
 
 /** The signed-in person's firm's page. */
@@ -57,5 +59,6 @@ export async function ownFirmPage(): Promise<OwnFirmPage> {
   }));
   const canEdit = administers(viewer.role);
   const { slug, published, ...page } = saved ?? { ...EMPTY_FIRM_PAGE, slug: null, published: false };
-  return { page, slug, published, firm: viewer.firm.name, canEdit, roster: canEdit ? await firmRoster(await db(), viewer.firm.id) : [] };
+  const [roster, states] = canEdit ? await Promise.all([firmRoster(await db(), viewer.firm.id), firmAdStates(await db(), viewer.firm.id)]) : [[], []];
+  return { page, slug, published, firm: viewer.firm.name, canEdit, roster, states };
 }

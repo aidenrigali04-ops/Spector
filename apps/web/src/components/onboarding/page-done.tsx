@@ -22,6 +22,9 @@ export interface PageDoneProps {
   bar: "verified" | "checking" | "none";
   /** The account was made for this page: the workspace's trial hasn't started. */
   trial: boolean;
+  /** What the states' advertising rules say about the page (S7): how many things to look at, and what is missing from it. */
+  notes: number;
+  missing: string | null;
 }
 
 /** One thing first, the link; then, for a lawyer, the workspace behind it. */
@@ -35,7 +38,15 @@ export function PageDone(p: PageDoneProps) {
         <PersonAvatar name={p.name} photo={p.photo} size={72} />
         <h1 className="mt-5 text-[34px] leading-[1.08] font-medium tracking-[-0.035em] text-balance text-ink sm:text-[44px]">{title}</h1>
         <p className="mt-3 max-w-[46ch] text-[16.5px] leading-7 text-pretty text-ink-2">{nextLine(p)}</p>
-        {live ? <ShareLink url={p.url} path={p.path} /> : p.state === "saved" ? <PublishNow /> : null}
+        {live ? <ShareLink url={p.url} path={p.path} /> : p.state === "saved" ? <PublishNow notes={p.notes} /> : null}
+        {live && p.missing ? (
+          <p className="mt-6 max-w-[52ch] rounded-lg bg-surface px-5 py-3.5 text-[15px] leading-6 text-ink-2">
+            {p.missing}{" "}
+            <Link href="/settings/profile#profile-office" className="font-medium whitespace-nowrap text-cta-ink underline-offset-4 hover:underline">
+              Add it now
+            </Link>
+          </p>
+        ) : null}
         {live ? (
           <p className="mt-4 text-[14.5px] text-ink-2">
             <Link href="/settings/profile/share" className="font-medium text-cta-ink underline-offset-4 hover:underline">
@@ -101,9 +112,19 @@ function ShareLink({ url, path }: { url: string; path: string }) {
   );
 }
 
-function PublishNow() {
+function PublishNow({ notes }: { notes: number }) {
   const [pending, start] = useTransition();
   const [problem, setProblem] = useState<string | null>(null);
+  // The things to look at are on the profile, beside the words they're about, and so is the button.
+  if (notes > 0)
+    return (
+      <div className="mt-7 flex flex-col items-center gap-2">
+        <Link href="/settings/profile#profile-publish" className={siteButton("primary", "h-12!")}>
+          Look it over and publish
+        </Link>
+        <p className="text-[14.5px] text-ink-2">{`Your state’s advertising rules raise ${notes === 1 ? "one thing" : `${notes} things`} to look at.`}</p>
+      </div>
+    );
   return (
     <div className="mt-7 flex flex-col items-center gap-2">
       <button

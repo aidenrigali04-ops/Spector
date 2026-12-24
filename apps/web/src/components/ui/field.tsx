@@ -165,7 +165,8 @@ export function Select({
         )}
       >
         <span className="truncate">
-          <RadixSelect.Value placeholder={placeholder} />
+          {/* The label is written here: Radix copies it from the list only once the page is running, and the field was blank until then. */}
+          <RadixSelect.Value placeholder={placeholder}>{options.find((o) => o.value === value)?.label}</RadixSelect.Value>
         </span>
         <RadixSelect.Icon>
           <ChevronDown aria-hidden className="size-4 text-icon" />

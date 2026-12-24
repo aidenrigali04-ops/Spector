@@ -11,7 +11,7 @@ import { canClaim, PAGE_DONE_PATH, signUpIntent } from "@/lib/sign-up";
 import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_MAX_AGE_SECONDS, sessionSecret, signSession } from "@/lib/session";
 import { HOME_PATH } from "@/lib/site-routing";
 import { checkPhoto } from "@/lib/member-photo";
-import { setOwnPhoto } from "@/server/member-profiles";
+import { publishCopy, savedNotes, setOwnPhoto } from "@/server/member-profiles";
 
 export type OnboardingResult = { errors?: Partial<Record<OnboardingField, string>>; failed?: string };
 
@@ -48,6 +48,7 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
     headline: form.get("headline"),
     bio: form.get("bio"),
     experience: fromJson(form.get("experience")),
+    certifications: fromJson(form.get("certifications")),
     skills: form.get("skills"),
     consultFee: form.get("consultFee"),
     consultMinutes: form.get("consultMinutes"),
@@ -82,12 +83,13 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
       headline: a.headline,
       bio: a.bio,
       experience: a.experience,
+      certifications: a.certifications,
       skills: a.skills,
       consultFee: a.consultFee,
       consultMinutes: a.consultMinutes,
       meets: a.meets,
     });
-    if (claiming && created) await finishPage(db, userId, firmId, form.get("photo"), form.get("publish") === "yes");
+    if (claiming && created) await finishPage(db, userId, firmId, { photo: form.get("photo"), publish: form.get("publish") === "yes", states: a.states });
     const [member] = await firmsOf(db, userId);
     if (member) await recordSession(db, member, "signed_in").catch(() => undefined);
     if (state.mode === "local") {
@@ -108,7 +110,7 @@ export async function finishOnboarding(_prev: OnboardingResult, form: FormData):
  * The new page's photo, then the page on the web when they asked for that, both as the person themselves. A failure
  * here never undoes the account: the next screen says where the page stands and offers to publish it again.
  */
-async function finishPage(db: SpectorDb, userId: string, firmId: string, photo: FormDataEntryValue | null, publish: boolean): Promise<void> {
+async function finishPage(db: SpectorDb, userId: string, firmId: string, { photo, publish, states }: { photo: FormDataEntryValue | null; publish: boolean; states: string[] }): Promise<void> {
   if (photo instanceof File && photo.size > 0) {
     try {
       const bytes = new Uint8Array(await photo.arrayBuffer());
@@ -120,7 +122,13 @@ async function finishPage(db: SpectorDb, userId: string, firmId: string, photo: 
   }
   if (!publish) return;
   try {
-    await db.asMember(userId, (q) => q.query("select status from public.publish_member_profile($1)", [firmId]));
+    await db.asMember(userId, async (q) => {
+      const notes = await savedNotes(q, userId, states);
+      // The form asks who certified them before it gets here; a page that still doesn't say waits, saved.
+      if (notes.some((n) => n.must)) return;
+      // The notes on what they typed stood under it as they wrote (S7). What's left to add is on the next screen.
+      await publishCopy(q, firmId, notes.filter((n) => n.words));
+    });
   } catch (error) {
     console.error("[spector] Couldn't publish a new page", error);
   }
