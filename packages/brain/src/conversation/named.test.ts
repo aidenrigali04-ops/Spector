@@ -68,9 +68,10 @@ describe("a text the member asked for", () => {
     expect(guardRoute(asked("document_question"), LETTER, context())).toEqual({ intent: "document_question", missing: "document" });
   });
 
-  it("is answered from the document when one is attached (owner, 2026-12-07)", () => {
-    const attached = context({ writes: true, documents: [{ name: "lease.pdf", text: "The term ends on 31 March 2027." }] });
-    expect(guardRoute(asked("general"), LETTER, attached).intent).toBe("document_question");
+  it("is written from the document when one is attached (owner, 2026-12-24); without it, the document is asked about", () => {
+    const documents = [{ name: "lease.pdf", text: "The term ends on 31 March 2027." }];
+    expect(guardRoute(asked("document_question"), LETTER, context({ writes: true, documents }))).toEqual(GENERAL);
+    expect(guardRoute(asked("general"), LETTER, context({ documents })).intent).toBe("document_question");
   });
 
   it("is still refused, sent to a check or explained when that is what it is", () => {

@@ -18,13 +18,15 @@ export interface StoredAnswer {
   notInRecord: boolean;
 }
 
-/** A stored general answer: `GeneralAnswer` in `@spector/core` (free text from general knowledge, labelled). */
+/** A stored general answer: `GeneralAnswer` in `@spector/core` (free text, labelled with what it was made of). */
 export interface StoredGeneralAnswer {
   kind: "general";
   text: string;
   general: boolean;
   citations: string[];
   quotes: { text: string; found: boolean }[];
+  /** On a text the member asked for: the names of the documents it was written from, empty when there were none. */
+  writtenFrom?: string[];
 }
 
 export interface UserMessageContent {

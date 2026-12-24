@@ -84,16 +84,19 @@ export type Answer = z.infer<typeof Answer>;
 export const Intent = z.enum(["cite_check", "document_question", "case_law_question", "app_question", "general", "out_of_scope"]);
 export type Intent = z.infer<typeof Intent>;
 
-/** A quotation in a general answer (quotation marks of any style, or a blockquote), compared in code with what the member gave Spector. */
+/** A quotation in a general answer (quotation marks of any style, or a blockquote), compared in code with what it may quote. */
 export const QuotedPassage = z.object({ text: z.string(), found: z.boolean() });
 export type QuotedPassage = z.infer<typeof QuotedPassage>;
 
 /**
- * A free-text answer (markdown) from general knowledge. `general` shows GENERAL_ANSWER_LABEL with it.
+ * A free-text answer (markdown): from general knowledge, or a text the member asked for. Its label says which
+ * (`generalAnswerLabel`).
  * `citations`: the citations the finder found in `text`, each checked like any other (its `mention` events).
  * `quotes`: its quotations; one not found in the member's own words (their message, earlier messages and
- * notes) is marked in `text` with UNVERIFIED_QUOTE_MARK, never silently kept. A general answer never sees a
- * document: a message sent with one is answered on the document path.
+ * notes), or in a document it was written from, is marked in `text` with UNVERIFIED_QUOTE_MARK, never silently kept.
+ * `writtenFrom`: set on a text the member asked for (a message, a letter, notes written up), the names of the
+ * documents it was written from, empty when there were none. Any other general answer never sees a document: a question
+ * sent with one is answered on the document path.
  */
 export const GeneralAnswer = z.object({
   kind: z.literal("general"),
@@ -101,6 +104,7 @@ export const GeneralAnswer = z.object({
   general: z.boolean(),
   citations: z.array(z.string()),
   quotes: z.array(QuotedPassage),
+  writtenFrom: z.array(z.string()).optional(),
 });
 export type GeneralAnswer = z.infer<typeof GeneralAnswer>;
 
@@ -245,7 +249,8 @@ export function recallNoneCopy(about: string): string {
 
 /** One line of the NDJSON stream a conversation turn sends to the browser. */
 export type ChatEvent =
-  | { type: "routed"; intent: Intent }
+  /** `writtenFrom`: the documents a text is about to be written from, by name, so it is labelled from its first word. */
+  | { type: "routed"; intent: Intent; writtenFrom?: string[] }
   /**
    * Before the answer: it uses earlier work the member referred to (chat recall), shown as "Using: {title} · {date}".
    * Only a chat the member can open is ever named.
@@ -307,9 +312,20 @@ export type ChatEvent =
 export const NOT_IN_RECORD_COPY = "Not from the record";
 /** The reply to a request Spector refuses for safety (the only out-of-scope requests). */
 export const OUT_OF_SCOPE_COPY = "Spector can't help with this request.";
-/** Shown with every general answer. */
+/** Shown with every general answer that no document went into. */
 export const GENERAL_ANSWER_LABEL = "General answer, not checked against sources";
-/** Written after a general answer's quotation that the member's own words don't hold. */
+/** The most documents a written text's label names; the rest are counted. */
+const LABEL_NAMES = 2;
+/** Shown with a text written from documents: which ones, and that what it says wasn't checked against them. */
+export function writtenFromLabel(names: readonly string[]): string {
+  const more = names.length - LABEL_NAMES;
+  const listed = more > 0 ? `${names.slice(0, LABEL_NAMES).join(", ")} and ${more} more` : names.join(" and ");
+  return `Written from ${listed}, not checked against ${names.length === 1 ? "it" : "them"}`;
+}
+/** What a general answer is shown under, from what it was made of, whatever it says of itself. */
+export const generalAnswerLabel = (a: Pick<GeneralAnswer, "writtenFrom">): string =>
+  a.writtenFrom && a.writtenFrom.length > 0 ? writtenFromLabel(a.writtenFrom) : GENERAL_ANSWER_LABEL;
+/** Written after a general answer's quotation that neither the member's own words nor a document it was written from holds. */
 export const UNVERIFIED_QUOTE_MARK = "[quote not checked]";
 /**
  * Under a general answer that stopped before it finished (Stop, or a failure while it was written or checked):
