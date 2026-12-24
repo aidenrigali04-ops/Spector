@@ -24,7 +24,14 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/{blog,compare,clauses,templates,features,tools}/**": ["./content/library/**/*.md"],
     "/{blog,compare,clauses,ai-for-lawyers,ai-for-law-firms,sitemap.xml,llms.txt}": ["./content/library/**/*.md"],
-    "/library/[[]file[]]": ["./content/library/**/*"],
+    "/library/[[]file[]]": ["./content/library/**/*.md", "./content/downloads/*"],
+  },
+  // What the build would pack because a page might open it, and a deployed site never does. On Vercel the pages share one
+  // function, so each would carry it. `next/og` draws a share picture with sharp (20 MB) when it's there and with its own
+  // small renderer when it isn't. The recorded court files are for development (`fixtureModeEnabled` refuses them in
+  // production), and .spector-data is this computer's own.
+  outputFileTracingExcludes: {
+    "/**": ["../../node_modules/.pnpm/sharp@*/**", "../../node_modules/.pnpm/@img+*/**", "../../packages/evals/fixtures/**", "./.spector-data/**"],
   },
   // An address that matches nothing gets src/app/global-not-found.tsx, one still page, not Next's plain "404".
   experimental: { globalNotFound: true },

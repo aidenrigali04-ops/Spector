@@ -48,7 +48,9 @@ describe("what search engines may read", () => {
     expect(mapped.has("/pricing")).toBe(true);
 
     const list = await llms();
+    const text = await list.text();
     expect(list.status).toBe(siteOpen ? 200 : 404);
-    expect((await list.text()).includes(one!.path)).toBe(articlesOpen);
+    expect(text.includes("/help/open-a-matter")).toBe(siteOpen);
+    expect(text.includes(one!.path)).toBe(articlesOpen);
   });
 });

@@ -33,6 +33,12 @@ const count = (text: string, phrase: string) => text.toLowerCase().split(phrase.
 const SHOWN = JSON.parse(readFileSync("content/library/pictures.json", "utf8")) as Record<string, string>;
 const PAGES = new Set([...all.map((a) => a.path), ...[...Object.values(PRODUCT_PAGES), ...Object.values(AI_PAGES), ...TOOL_LIST, ...SITE_PAGE_LIST].map((p) => p.path), "/blog", "/clauses", "/compare", "/blog/templates", ...libraryOn({ day: OPENING_DAY, early: false }).all.map((t) => templatePath(t))]);
 
+it("holds words only, because the build packs this whole folder into every page that lists an article", () => {
+  const files = readdirSync("content/library", { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name);
+  expect(files.length).toBeGreaterThan(all.length);
+  expect(files.filter((name) => !/\.(md|json)$/.test(name)), "downloads go in content/downloads").toEqual([]);
+});
+
 it("has articles, and one address each", () => {
   expect(all.length).toBeGreaterThanOrEqual(16);
   expect(new Set(all.map((a) => a.slug)).size).toBe(all.length);
@@ -109,8 +115,8 @@ describe.each(each)("%s", (_, a) => {
     it("gives the whole document away, in Word and PDF", () => {
       expect(documentOf(a.slug)).toBeTruthy();
       expect(a.body).toContain("```document");
-      expect(readFileSync(`content/library/files/${a.slug}.docx`).subarray(0, 2).toString()).toBe("PK");
-      expect(readFileSync(`content/library/files/${a.slug}.pdf`).subarray(0, 4).toString()).toBe("%PDF");
+      expect(readFileSync(`content/downloads/${a.slug}.docx`).subarray(0, 2).toString()).toBe("PK");
+      expect(readFileSync(`content/downloads/${a.slug}.pdf`).subarray(0, 4).toString()).toBe("%PDF");
       expect(a.legal).toBe(true);
     });
   }
