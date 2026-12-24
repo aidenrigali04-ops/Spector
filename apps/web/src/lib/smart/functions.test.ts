@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { chipOf, OBJ, type Sentence, type SmartKind } from "./chips";
 import { readFunction, sendLabel, type FunctionId } from "./functions";
 
-const KINDS: Record<string, SmartKind> = { p: "person", c: "client", m: "matter", f: "document", d: "date", k: "case", a: "app" };
+const KINDS: Record<string, SmartKind> = { p: "person", c: "client", m: "matter", f: "document", d: "date", k: "case", a: "app", z: "app" };
+const LABELS: Record<string, string> = { a: "Gmail", z: "Zoom" };
 /** "Email [p]" as the box holds it: [p] is a person's chip. */
 function sentence(text: string): Sentence {
   const chips: Sentence["chips"][number][] = [];
@@ -10,7 +11,7 @@ function sentence(text: string): Sentence {
   for (const piece of text.split(/(\[[a-z]\])/)) {
     const kind = /^\[([a-z])\]$/.exec(piece)?.[1];
     if (kind) {
-      chips.push({ at: scan.length, chip: chipOf({ kind: KINDS[kind]!, label: "It" }) });
+      chips.push({ at: scan.length, chip: chipOf({ kind: KINDS[kind]!, label: LABELS[kind] ?? "It" }) });
       scan += OBJ;
     } else scan += piece;
   }
@@ -20,7 +21,7 @@ const read = (text: string) => readFunction(sentence(text));
 
 describe("what a sentence asks for", () => {
   it.each<[FunctionId, string[]]>([
-    ["ask", ["", "What is the notice period?", "Is a 2-year non-solicit enforceable?", "Can you explain the lease?", "Tell me about [m]", "Who is opposing counsel on [m]?", "Summarize [f]", "The client called.", "How do I write a letter?", "Will [p] testify?", "Do I need an invoice?", "what did we bill [c] last month?", "give me the deadlines on [m]", "When is my next hearing?"]],
+    ["ask", ["", "What is the notice period?", "Is a 2-year non-solicit enforceable?", "Can you explain the lease?", "Tell me about [m]", "Who is opposing counsel on [m]?", "Summarize [f]", "The client called.", "How do I write a letter?", "Will [p] testify?", "Do I need an invoice?", "what did we bill [c] last month?", "give me the deadlines on [m]", "When is my next hearing?", "[a] is down"]],
     ["research", ["Research whether the clause holds", "Do some research on notice and cure", "find case law on tolling", "Please research spoliation"]],
     ["strategy", ["Build a strategy for [m]", "What's our strategy on [m]?", "give me a litigation strategy"]],
     ["citations", ["Check the citations in [f]", "cite check this", "Verify [k]", "Is [k] good law?", "check the cites in my brief", "Shepardize [k]"]],
@@ -28,9 +29,9 @@ describe("what a sentence asks for", () => {
     ["conflicts", ["Check for conflicts with [p]", "run a conflict check on Coastline Freight", "Do we have a conflict with Acme?", "Is there any conflict with [c]?"]],
     ["draft", ["Draft a demand letter to [p]", "write a motion to dismiss", "Prepare a memo on notice and cure", "make me a letter for the landlord", "Can you draft an answer?", "Send a follow-up letter to [p]"]],
     ["agreement", ["Prepare an engagement letter for [c]", "draft a fee agreement", "Send an NDA to [p]", "send [f] to [p] for signature", "I need to get the retainer signed"]],
-    ["message", ["Email [p]", "Send an email to [p]", "Send an [a] to [p]", "[a] [p] about the hearing", "tell [p] we settled", "Send [f] to [p]", "send [p] the [f]", "Write a short note to [c]", "message [p]", "Reply to [p]", "Let [p] know", "please email the client", "forward [f] to [p]", "Draft an email to [p] about [f]", "Text [p] that I'm late"]],
+    ["message", ["Email [p]", "Send an email to [p]", "Send an [a] to [p]", "[a] [p] about the hearing", "[a] a client to ask for documents", "tell [p] we settled", "Send [f] to [p]", "send [p] the [f]", "Write a short note to [c]", "message [p]", "Reply to [p]", "Let [p] know", "please email the client", "forward [f] to [p]", "Draft an email to [p] about [f]", "Text [p] that I'm late"]],
     ["invoice", ["Bill [c]", "bill [m] for June", "Create an invoice for [c]", "Invoice [p]", "send [c] an invoice", "Prepare the bill for [m]"]],
-    ["event", ["Schedule a call with [p] [d]", "Book [p] for [d]", "Call [p] [d]", "Meet with [p]", "set up a call with [c]", "Lunch with [p] [d]", "Call with [p] [d]", "Remind me to file [d]", "Add the hearing to my calendar"]],
+    ["event", ["Schedule a call with [p] [d]", "Book [p] for [d]", "Call [p] [d]", "Meet with [p]", "set up a call with [c]", "Lunch with [p] [d]", "Call with [p] [d]", "Remind me to file [d]", "[z] with [p] [d]", "Add the hearing to my calendar"]],
     ["debrief", ["Debrief my call with [p]", "write a debrief of the meeting", "Summarize my call with [p]", "recap yesterday's meeting"]],
   ])("%s", (fn, texts) => {
     for (const text of texts) expect([text, read(text)]).toEqual([text, fn]);

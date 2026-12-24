@@ -25,6 +25,8 @@ export interface Warning {
   at: number;
   tone: Tone;
   text: string;
+  /** The same in a few words, for a tile. */
+  short: string;
   fixes: readonly Fix[];
 }
 
@@ -56,21 +58,21 @@ export function warningsOf(s: Sentence, r: WarnReading): Warning[] {
     const them = other && entry(other.chip)!.opposed!;
     const secret = other && s.chips.filter(({ chip }) => chip.kind === "document" && entry(chip)?.privileged);
     for (const { at, chip } of secret ?? []) {
-      found.push({ at, tone: "problem", text: `${chip.label} is marked privileged, and ${other!.chip.label} is ${them!.role.toLowerCase()} in ${them!.matter}.`, fixes: [{ do: "remove", at, label: "Leave it out" }] });
+      found.push({ at, tone: "problem", short: "Marked privileged", text: `${chip.label} is marked privileged, and ${other!.chip.label} is ${them!.role.toLowerCase()} in ${them!.matter}.`, fixes: [{ do: "remove", at, label: "Leave it out" }] });
     }
-    if (other && !secret?.length) found.push({ at: other.at, tone: "warn", text: `${other.chip.label} is ${them!.role.toLowerCase()} in ${them!.matter}.`, fixes: [] });
+    if (other && !secret?.length) found.push({ at: other.at, tone: "warn", short: "To the other side", text: `${other.chip.label} is ${them!.role.toLowerCase()} in ${them!.matter}.`, fixes: [] });
   }
   for (const { at, chip } of s.chips) {
     if (chip.kind === "case") {
       const check = r.cases.get(chip.label);
       if (check && (check.state === "warn" || check.state === "problem")) {
-        found.push({ at, tone: check.state, text: [check.said, check.note].filter(Boolean).join(" "), fixes: check.link ? [{ do: "open", href: check.link.href, label: check.link.label }] : [] });
+        found.push({ at, tone: check.state, short: "Check that case", text: [check.said, check.note].filter(Boolean).join(" "), fixes: check.link ? [{ do: "open", href: check.link.href, label: check.link.label }] : [] });
       }
     }
     if (chip.kind === "date" && chip.date && r.fn === "event") {
       const gone = chip.date < r.now.date || (chip.date === r.now.date && chip.time !== null && chip.time <= r.now.time);
       if (gone) {
-        found.push({ at, tone: "warn", text: `${dateLabel(chip.date, chip.time, r.now.date)} has gone by.`, fixes: [] });
+        found.push({ at, tone: "warn", short: "That has gone by", text: `${dateLabel(chip.date, chip.time, r.now.date)} has gone by.`, fixes: [] });
         continue;
       }
       const day = chip.time ? r.day.get(`${chip.date} ${chip.time}`) : undefined;
@@ -79,6 +81,7 @@ export function warningsOf(s: Sentence, r: WarnReading): Warning[] {
         found.push({
           at,
           tone: "warn",
+          short: `${who} busy then`,
           text: `${who} busy until ${timeLabel(day.busy.until)}.${day.free.length ? "" : " There's no free time left that day."}`,
           fixes: day.free.slice(0, 2).map((time) => ({ do: "time", at, date: chip.date!, time, label: timeLabel(time) })),
         });

@@ -53,11 +53,19 @@ interface Alias {
   how: "full" | "part";
 }
 
+interface Title {
+  entry: NameEntry;
+  head: string[];
+  title: string[];
+}
+
 export interface Names {
   entries: readonly NameEntry[];
   /** By first word, the longest first. */
   aliases: ReadonlyMap<string, readonly Alias[]>;
-  documents: readonly { entry: NameEntry; head: string[]; title: string[] }[];
+  documents: readonly Title[];
+  /** The documents a word is in the title of. */
+  titled: ReadonlyMap<string, readonly Title[]>;
   /** The one-word names of clients, so "the Bellhaven matter" and "the Bellhaven lease" find theirs. */
   shorts: ReadonlyMap<string, readonly NameEntry[]>;
 }
@@ -81,7 +89,8 @@ const readable = (title: string) => title.replace(/\.(?:pdf|docx?|txt|rtf|pages|
 export function buildNames(entries: readonly NameEntry[]): Names {
   const aliases = new Map<string, Alias[]>();
   const shorts = new Map<string, NameEntry[]>();
-  const documents: { entry: NameEntry; head: string[]; title: string[] }[] = [];
+  const documents: Title[] = [];
+  const titled = new Map<string, Title[]>();
   const add = (w: string[], entry: NameEntry, how: Alias["how"]) => {
     if (w.length === 0 || w.some((x) => !x)) return;
     const held = aliases.get(w[0]!) ?? [];
@@ -114,8 +123,14 @@ export function buildNames(entries: readonly NameEntry[]): Names {
       add(words(entry.name), entry, "full");
       if (entry.number) add(words(entry.number), entry, "full");
     } else if (entry.kind === "document") {
-      const title = readable(entry.name);
-      documents.push({ entry, head: headOf(title), title: words(title) });
+      const name = readable(entry.name);
+      const title = { entry, head: headOf(name), title: words(name) };
+      documents.push(title);
+      for (const word of new Set([...title.head, ...title.title])) {
+        const held = titled.get(word);
+        if (held) held.push(title);
+        else titled.set(word, [title]);
+      }
     }
   }
   // "the Bellhaven matter": that client's matters, when their name leaves no doubt whose.
@@ -125,7 +140,7 @@ export function buildNames(entries: readonly NameEntry[]): Names {
     if (!first || !shorts.has(first)) continue;
     for (const noun of ["matter", "case", "file"]) add([first, noun], entry, "part");
   }
-  return { entries, aliases, documents, shorts };
+  return { entries, aliases, documents, titled, shorts };
 }
 
 export const NO_NAMES: Names = buildNames([]);
@@ -259,7 +274,9 @@ export function documentsIn(text: string, names: Names, r: Reading): NameFound[]
     const owner = names.shorts.get(all[i]!.fold)?.map((c) => c.id) ?? null;
     let best: { count: number; whole: boolean; entries: NameEntry[] } | null = null;
     let growing = false;
-    for (const doc of names.documents) {
+    const here = names.titled.get(all[i]!.fold) ?? [];
+    const next = (owner && all[i + 1] && names.titled.get(all[i + 1]!.fold)) || [];
+    for (const doc of next.length > 0 ? names.documents.filter((d) => here.includes(d) || next.includes(d)) : here) {
       for (const [skip, head] of [[0, doc.head], [0, doc.title], ...(owner && doc.entry.clientId && owner.includes(doc.entry.clientId) ? [[1, doc.head] as const] : [])] as const) {
         const start = i + skip;
         if (!all[start] || (skip && !joined(text, all[i]!, all[start]!))) continue;
@@ -267,10 +284,10 @@ export function documentsIn(text: string, names: Names, r: Reading): NameFound[]
           if (head[h] !== all[start]!.fold) continue;
           let k = 1;
           while (h + k < head.length && all[start + k]?.fold === head[h + k] && joined(text, all[start + k - 1]!, all[start + k]!)) k++;
-          const next = all[start + k];
+          const after = all[start + k];
           if (!r.settled && h + k < head.length) {
-            if (!next && /^[ \u00a0]?$/.test(text.slice(all[start + k - 1]!.to)) && k > 1) growing = true;
-            if (next && next.to >= r.caret && r.caret >= next.from && joined(text, all[start + k - 1]!, next) && head[h + k]!.startsWith(next.fold)) growing = true;
+            if (!after && /^[ \u00a0]?$/.test(text.slice(all[start + k - 1]!.to)) && k > 1) growing = true;
+            if (after && after.to >= r.caret && r.caret >= after.from && joined(text, all[start + k - 1]!, after) && head[h + k]!.startsWith(after.fold)) growing = true;
           }
           const endsHead = head[h + k - 1] === doc.head.at(-1);
           const whole = head === doc.title && h === 0 && k === doc.title.length;

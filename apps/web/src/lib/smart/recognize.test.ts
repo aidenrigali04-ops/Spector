@@ -3,7 +3,7 @@ import { shelve } from "@/components/site/cites/books";
 import books from "@/components/site/cites/books-data.json";
 import { chipOf, EMPTY_SENTENCE, flatText, OBJ, type Sentence } from "./chips";
 import { buildNames, type NameEntry } from "./names";
-import { chipFor, recognize, strangers, type View } from "./recognize";
+import { chipFor, readSentence, recognize, strangers, type View } from "./recognize";
 
 const ENTRIES: NameEntry[] = [
   { kind: "person", id: "dana", name: "Dana Okafor", detail: "Owner", member: true, you: true },
@@ -55,6 +55,24 @@ describe("chips in a sentence", () => {
     expect(strangers({ scan, chips: [{ at: 6, chip: dana }] }, view({ caret: scan.length }))).toEqual([6]);
     expect(strangers({ scan: `Email ${OBJ} Friday`, chips: [{ at: 6, chip: dana }] }, view({ caret: 14 }))).toEqual([]);
     expect(strangers({ scan, chips: [{ at: 6, chip: { ...dana, raw: "" } }] }, view({ caret: scan.length }))).toEqual([]);
+  });
+
+  it("leaves what was kept as words alone, and every word in it", () => {
+    const kept = (...words: string[]) => ({ dismissed: new Set(words) });
+    expect(read(plain("Ask Dana Okafor and Aiden"), kept("dana okafor"))).toEqual([["Aiden", "person", "Aiden Rigali"]]);
+    expect(read(plain("Ask Mr. Rigali or @Aiden"), kept("mr. rigali", "aiden"))).toEqual([]);
+    expect(read(plain("Read the Bellhaven lease amendment"), kept("bellhaven lease amendment"))).toEqual([]);
+    // One word of a name kept plain says nothing of the whole of it.
+    expect(read(plain("Ask Dana Okafor"), kept("dana"))).toEqual([["Dana Okafor", "person", "Dana Okafor"]]);
+  });
+
+  it("reads a long text around the caret, and all of it once it's finished", () => {
+    const early = `Ask Aiden first. ${"The rest is what they wrote to us. ".repeat(150)}`;
+    const scan = `${early}Then ${OBJ} and Dana about it`;
+    const s: Sentence = { scan, chips: [{ at: early.length + 5, chip: chipFor(ENTRIES[1]!, "Aiden") }] };
+    const typing = readSentence(s, view({ caret: scan.length, settled: false })).found;
+    expect(typing.map((f) => [scan.slice(f.from, f.to), f.chip.label])).toEqual([["Dana", "Dana Okafor"]]);
+    expect(readSentence(s, view()).found.map((f) => f.chip.label)).toEqual(["Aiden Rigali", "Dana Okafor"]);
   });
 
   it("reads the same whether or not chips came first", () => {

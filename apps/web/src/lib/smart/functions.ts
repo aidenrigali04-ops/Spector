@@ -1,6 +1,6 @@
 import { fold } from "@spector/core";
 import type { ComposerTab } from "../composer-tabs";
-import { OBJ, type Sentence, type SmartKind } from "./chips";
+import { OBJ, type Sentence, type SmartChip, type SmartKind } from "./chips";
 
 /*
  * The twelve things the box does, three under each verb, and which of them a sentence asks for. What the sentence
@@ -63,7 +63,10 @@ export const sendLabel = (fn: FunctionId, s: Sentence): string =>
   fn === "message" && (/\be-?mail\b/i.test(s.scan) || s.chips.some(({ chip }) => chip.kind === "app" && /^(?:e-?mail|gmail|outlook)/i.test(chip.label))) ? "Write email" : functionOf(fn).send;
 
 /** A chip in the text the rules below read, by a letter for its kind: "Bill ⟨m⟩" is an invoice, "Bill" may be a person. */
-const LETTER: Readonly<Record<SmartKind, string>> = { person: "p", client: "c", matter: "m", document: "f", chat: "h", date: "d", case: "k", app: "a" };
+const LETTER: Readonly<Record<SmartKind, string>> = { person: "p", client: "c", matter: "m", document: "f", chat: "h", date: "d", case: "k", app: "t" };
+/** An app that carries messages, and the word "email" itself; any other is a tool (t). */
+const CARRIES = /^(?:e-?mail|gmail|slack)$|outlook/i;
+const letterOf = (chip: SmartChip | undefined) => (chip?.kind === "app" && CARRIES.test(chip.label) ? "a" : LETTER[chip?.kind ?? "app"]);
 
 const POLITE = /^(?:(?:hi|hey|hello|ok|okay|so|and|then|also|now|please|kindly|just|spector|quickly)[ ,]+|(?:can|could|would|will) you (?:please |just |also )?|(?:i|we)(?:'d| would) like (?:you )?to |(?:i|we) (?:need|want|have) (?:you )?to |i need you to |help me (?:to )?|let's |lets |go ahead and )+/;
 
@@ -76,8 +79,8 @@ const RULES: readonly (readonly [FunctionId, RegExp])[] = [
   ["agreement", /^(?:draft|write|prepare|create|make|generate|start|send|get|put together|set up)\b.{0,40}\b(?:engagement (?:letter|agreement)|fee agreement|retainer(?: agreement| letter)?|nda|non-?disclosure(?: agreement)?|for (?:e-?)?signatures?|to (?:e-?)?sign|signed)\b/],
   ["invoice", /^(?:bill ⟨[cmp]⟩|(?:invoice|charge) (?!is|was|from|number|no\b|#|for the)|bill (?:my|our|the) (?:client|time|hours)|(?:draft|write|prepare|create|make|generate|start|send|issue)\b.{0,30}\b(?:invoice|bill)\b(?! of))/],
   ["debrief", /^(?:debrief\b|(?:write|draft|prepare|create|make|do)\b.{0,20}\bdebrief\b|(?:recap|summari[sz]e|write up)\b.{0,20}\b(?:call|meeting|consult(?:ation)?|deposition|hearing|conversation|notes)\b)/],
-  ["event", /^(?:(?:schedule|reschedule|book|calendar|arrange)\b|set up (?:a |an )?(?:call|meeting|time|consult|zoom|lunch|deposition)|(?:call|meet|ring|phone|see)(?: up)?(?: with)? (?:⟨[pcm]⟩|with\b)|(?:add|put)\b.{0,60}\b(?:calendar|on my schedule)\b|(?:zoom|lunch|coffee|meeting|call|consult(?:ation)?|deposition|hearing)\b.{0,60}⟨d⟩|(?:find|get) (?:a |some )?time\b|remind (?:me|us)\b)/],
-  ["message", /^(?:(?:email|e-mail|message|text|tell|notify|remind|update|ping|slack|reply to|respond to|write back to|follow up with|write to|let) (?:⟨[pcma]⟩|to\b|(?!me\b|us\b)\p{L})|⟨a⟩ ⟨[pc]⟩|(?:send|write|draft|compose|prepare|shoot)\b(?: (?:a|an|the|this|another|short|quick|follow-?up|brief|polite|firm|to|out)){0,5} (?:email|e-mail|message|text|note|reply|response|(?:follow-?up|update)(?! (?:letter|memo|motion|brief|agreement))|⟨a⟩)\b|(?:send|write|draft|compose)\b.{0,24}⟨a⟩|(?:send|forward|share) (?:the |my |our |this |that |her |him |them )?(?:⟨f⟩.{0,24})?(?:to |with )?⟨[pc]⟩|(?:send|forward|share) (?:the |my |our |this )?⟨f⟩|(?:reply|respond|follow up)\b)/u],
+  ["event", /^(?:(?:schedule|reschedule|book|calendar|arrange)\b|set up (?:a |an )?(?:call|meeting|time|consult|zoom|lunch|deposition)|(?:call|meet|ring|phone|see)(?: up)?(?: with)? (?:⟨[pcm]⟩|with\b)|(?:add|put)\b.{0,60}\b(?:calendar|on my schedule)\b|(?:zoom|lunch|coffee|meeting|call|consult(?:ation)?|deposition|hearing)\b.{0,60}⟨d⟩|(?:find|get) (?:a |some )?time\b|remind (?:me|us)\b|⟨t⟩ (?:with )?⟨[pc]⟩)/],
+  ["message", /^(?:(?:email|e-mail|message|text|tell|notify|remind|update|ping|slack|reply to|respond to|write back to|follow up with|write to|let) (?:⟨[pcma]⟩|to\b|(?!me\b|us\b)\p{L})|⟨a⟩ (?:⟨[pc]⟩|(?!(?:me|us|is|was|are|has|does|doesn't|isn't)\b)\p{L})|(?:send|write|draft|compose|prepare|shoot)\b(?: (?:a|an|the|this|another|short|quick|follow-?up|brief|polite|firm|to|out)){0,5} (?:email|e-mail|message|text|note|reply|response|(?:follow-?up|update)(?! (?:letter|memo|motion|brief|agreement))|⟨a⟩)\b|(?:send|write|draft|compose)\b.{0,24}⟨a⟩|(?:send|forward|share) (?:the |my |our |this |that |her |him |them )?(?:⟨f⟩.{0,24})?(?:to |with )?⟨[pc]⟩|(?:send|forward|share) (?:the |my |our |this )?⟨f⟩|(?:reply|respond|follow up)\b)/u],
   ["review", /^(?:(?:review|redline|red-line|proofread|mark up|markup|critique|go over|look over|read(?: through| over)?|scan) (?:the |my |our |this |that |her |his |their |your |attached )*(?:⟨f⟩|(?:[\p{L}\d-]+ ){0,3}(?:document|file|contract|agreement|lease|letter|memo|brief|motion|complaint|filing|draft|nda|clause|terms|policy|will|deed)\b)|review$|review (?:the |this |my )?$|(?:find|list|flag|spot) (?:the |any |all )?(?:risks?|issues?|problems?|gaps?|deadlines?|red flags?)\b.{0,30}⟨f⟩)/u],
   ["draft", /^(?:(?:draft|write|compose|prepare|create|generate|redraft|rewrite)\b|send\b.{0,24}\b(?:letter|memo)\b|make (?:me )?(?:a|an) (?:letter|memo|motion|brief|contract|document|draft|outline)\b|(?:i|we) (?:need|want) (?:a|an) (?:letter|memo|motion|brief|contract|demand|complaint|answer|draft)\b)/],
 ];
@@ -86,13 +89,18 @@ const QUESTION = /^(?:what|when|where|which|who|whom|whose|why|how|is|are|am|was
 
 function sentencesOf(s: Sentence): string[] {
   let next = 0;
-  const marked = s.scan.replace(new RegExp(OBJ, "g"), () => `⟨${LETTER[s.chips[next++]?.chip.kind ?? "app"]}⟩`);
+  const marked = s.scan.replace(new RegExp(OBJ, "g"), () => `⟨${letterOf(s.chips[next++]?.chip)}⟩`);
   return fold(marked)
     .replace(/[’‘]/g, "'")
     .split(/(?<=[.?!])\s+|\n+/)
     .map((x) => x.trim().replace(/^[-–—•*\d.)\s]+(?=\p{L}|⟨)/u, "").replace(POLITE, "").replace(/\s+/g, " ").trim())
     .filter(Boolean);
 }
+
+/** Longer than this it is something to read, whatever it asks on the way. */
+const SAID = 600;
+/** The words ask something outright: two cases in a question are still a question, not a brief to check. */
+export const asksOutright = (s: Sentence): boolean => s.scan.length <= SAID && sentencesOf(s).some((x) => QUESTION.test(x) || x.endsWith("?"));
 
 /** Which function one sentence asks for, or null when it says nothing about it. */
 function readOne(sentence: string): FunctionId | null {

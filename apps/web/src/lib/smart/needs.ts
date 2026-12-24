@@ -78,6 +78,9 @@ export function needOf(s: Sentence, r: NeedReading): Need | null {
         return has("file") || r.attached || s.chips.some(({ chip }) => chip.kind === "case") ? null : need("file", lead("in"), true);
       case "conflicts":
         return has("name") || conflictName(s) ? null : need("name", lead("with"), true);
+      case "draft":
+        // Only once the words leave a place for a name: "a letter to". A motion to dismiss has none.
+        return !has("who") && !someone && /\b(?:letter|demand|reply|response|note|memo)\b.* to$|\b(?:letter|memo|will|trust|contract|lease|deed|agreement)\b.* for$/.test(end) ? need("who", "") : null;
       default:
         return null;
     }

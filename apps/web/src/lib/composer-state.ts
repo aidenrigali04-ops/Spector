@@ -404,6 +404,8 @@ export interface ChatSubmitOptions {
   chatOn?: boolean;
   /** The check on screen's document, sent with a question when nothing is attached. */
   currentDocument?: { name: string; text: string } | null;
+  /** The words ask something outright, so two citations in them are a question and not a brief to check. */
+  asks?: boolean;
 }
 
 /**
@@ -419,7 +421,7 @@ export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): 
   const mode = depthOf(state);
   const focus = focusOf(state.tab, state.options);
   const asking = opts.chatOn === true && state.tab !== "citations" && text.trim().length > 0 && slashMatches(text, state).length === 0;
-  if (asking && (focus || chip || !briefPasteOffer(text))) {
+  if (asking && (focus || chip || opts.asks || !briefPasteOffer(text))) {
     const document: ChatDocument | null = chip
       ? chip.kind === "file"
         ? { name: chip.file.name, file: chip.file }

@@ -43,8 +43,20 @@ export const dateChip = (date: string, time: string | null, today: string, raw =
 /** Functions that plan or tell: there a day alone means a date. */
 const PLANS: ReadonlySet<FunctionId> = new Set(["event", "message", "invoice", "debrief"]);
 
+/** Where the text says what the person has said is only words. Nothing inside them is a name either: "Okafor" of "Dana Okafor". */
+function leftAlone(text: string, dismissed: ReadonlySet<string>): { from: number; to: number }[] {
+  if (dismissed.size === 0) return [];
+  const lower = text.toLowerCase();
+  const spans: { from: number; to: number }[] = [];
+  for (const words of dismissed) {
+    for (let at = words ? lower.indexOf(words) : -1; at >= 0; at = lower.indexOf(words, at + 1)) spans.push({ from: text[at - 1] === "@" ? at - 1 : at, to: at + words.length });
+  }
+  return spans;
+}
+
 /** One stretch of the sentence with no chip in it, or with one opened back into its words. */
 function readWords(text: string, v: View): Found[] {
+  const alone = leftAlone(text, v.dismissed);
   const r = { caret: v.caret, settled: v.settled, about: v.about, dismissed: v.dismissed };
   const raw = (f: { from: number; to: number }) => text.slice(f.from, f.to);
   const named = (f: NameFound, rank: number) => ({ from: f.from, to: f.to, chip: chipFor(f.entry, raw(f)), others: f.others, rank });
@@ -54,7 +66,9 @@ function readWords(text: string, v: View): Found[] {
     ...namesIn(text, v.names, r).map((f) => named(f, 2)),
     ...datesIn(text, { ...r, now: v.now, plans: PLANS.has(v.fn) }).map((f) => ({ from: f.from, to: f.to, chip: dateChip(f.date, f.time, v.now.date, raw(f)), others: 0, rank: 3 })),
     ...appsIn(text, { ...r, message: v.fn === "message", connected: v.connected }).map((f) => ({ from: f.from, to: f.to, chip: chipOf({ kind: "app", id: f.id, label: f.label, raw: raw(f) }), others: 0, rank: 4 })),
-  ].sort((a, b) => b.to - b.from - (a.to - a.from) || a.rank - b.rank);
+  ]
+    .filter((f) => !alone.some((w) => f.from >= w.from && f.to <= w.to))
+    .sort((a, b) => b.to - b.from - (a.to - a.from) || a.rank - b.rank);
   const kept: Found[] = [];
   for (const { from, to, chip, others } of all) if (kept.every((k) => to <= k.from || from >= k.to)) kept.push({ from, to, chip, others });
   return kept;
@@ -91,4 +105,26 @@ export function strangers(s: Sentence, v: View): number[] {
     const both = namesIn(`${chip.raw} ${next}`, v.names, { caret: -1, settled: true, about: v.about, dismissed: new Set() });
     return alone.length > 0 && both.length === 0 ? [at] : [];
   });
+}
+
+export interface Reading {
+  found: Found[];
+  /** Places of chips to open back into their words. */
+  strangers: number[];
+}
+
+/** Past this, only what is around the caret is read as it's typed: the rest was read when it was written. */
+const WHOLE = 4000;
+const BEHIND = 600;
+const AHEAD = 200;
+
+/** What the sentence should gain and give back, now. */
+export function readSentence(s: Sentence, v: View): Reading {
+  if (s.scan.length <= WHOLE || v.caret < 0) return { found: recognize(s, v), strangers: strangers(s, v) };
+  const start = s.scan.lastIndexOf(" ", Math.max(0, v.caret - BEHIND)) + 1;
+  const stop = s.scan.indexOf(" ", v.caret + AHEAD);
+  const end = stop < 0 ? s.scan.length : stop;
+  const near: Sentence = { scan: s.scan.slice(start, end), chips: s.chips.filter((c) => c.at >= start && c.at < end).map((c) => ({ ...c, at: c.at - start })) };
+  const view = { ...v, caret: v.caret - start };
+  return { found: recognize(near, view).map((f) => ({ ...f, from: f.from + start, to: f.to + start })), strangers: strangers(near, view).map((at) => at + start) };
 }

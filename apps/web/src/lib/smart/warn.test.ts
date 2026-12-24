@@ -18,7 +18,8 @@ const at = (date: string, time: string | null) => chipOf({ kind: "date", label: 
 describe("warnings", () => {
   it("stops a privileged document on its way to the other side", () => {
     expect(warningsOf(s(`Send ${OBJ} to ${OBJ}`, chipFor(MEMO), chipFor(MARK)), read())).toEqual([
-      { at: 5, tone: "problem", text: "Research memo is marked privileged, and Mark Whitfield is opposing counsel in Bellhaven contract dispute.", fixes: [{ do: "remove", at: 5, label: "Leave it out" }] },
+      { at: 5, tone: "problem", text: "Research memo is marked privileged, and Mark Whitfield is opposing counsel in Bellhaven contract dispute.",
+        short: "Marked privileged", fixes: [{ do: "remove", at: 5, label: "Leave it out" }] },
     ]);
     // Anything else to them is only pointed out, and to our own side nothing is said.
     expect(warningsOf(s(`Send ${OBJ} to ${OBJ}`, chipFor(LETTER), chipFor(MARK)), read())).toMatchObject([{ at: 10, tone: "warn", fixes: [] }]);
@@ -34,6 +35,7 @@ describe("warnings", () => {
         at: 7,
         tone: "warn",
         text: "Sam is busy until 11 AM.",
+        short: "Sam is busy then",
         fixes: [
           { do: "time", at: 7, date: "2026-12-25", time: "11:00", label: "11 AM" },
           { do: "time", at: 7, date: "2026-12-25", time: "09:00", label: "9 AM" },

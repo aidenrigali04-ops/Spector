@@ -42,6 +42,13 @@ describe("what a sentence still needs", () => {
     expect(need("conflicts", s("Check for conflicts with Coastline Freight"))).toBeNull();
   });
 
+  it("asks who a letter is to, once the words get there", () => {
+    expect(need("draft", s("Draft a demand letter"))).toBeNull();
+    expect(need("draft", s("Draft a demand letter to "))).toBe("who?");
+    expect(need("draft", s(`Draft a demand letter to ${OBJ}`, "person"))).toBeNull();
+    expect(need("draft", s("Draft a motion to"))).toBeNull();
+  });
+
   it("lets a stranger be somebody, a chat's client be the client, and a wave be a wave", () => {
     expect(need("message", s("Email the clerk"))).toBeNull();
     expect(need("event", s("Call with Jordan"))).toBe("when?");
