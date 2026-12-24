@@ -12,7 +12,7 @@ const s = (scan: string, ...chips: ReturnType<typeof chipOf>[]): Sentence => {
   let n = 0;
   return { scan, chips: [...scan].flatMap((c, at) => (c === OBJ ? [{ at, chip: chips[n++]! }] : [])) };
 };
-const read = (over: Partial<WarnReading> = {}): WarnReading => ({ fn: "message", names: buildNames([MARK, SAM, MEMO, LETTER]), now: { date: "2026-12-23", time: "10:00" }, cases: new Map(), day: new Map(), ...over });
+const read = (over: Partial<WarnReading> = {}): WarnReading => ({ fn: "message", names: buildNames([MARK, SAM, MEMO, LETTER]), now: { date: "2026-12-23", time: "10:00" }, kept: [], cases: new Map(), day: new Map(), ...over });
 const at = (date: string, time: string | null) => chipOf({ kind: "date", label: "then", date, time });
 
 describe("warnings", () => {
@@ -25,6 +25,23 @@ describe("warnings", () => {
     expect(warningsOf(s(`Send ${OBJ} to ${OBJ}`, chipFor(LETTER), chipFor(MARK)), read())).toMatchObject([{ at: 10, tone: "warn", fixes: [] }]);
     expect(warningsOf(s(`Send ${OBJ} to ${OBJ}`, chipFor(MEMO), chipFor(SAM)), read())).toEqual([]);
     expect(warningsOf(s(`What does ${OBJ} say about ${OBJ}?`, chipFor(MEMO), chipFor(MARK)), read({ fn: "ask" }))).toEqual([]);
+    // A letter to them is written from it just the same.
+    expect(warningsOf(s(`Draft a letter to ${OBJ} from ${OBJ}`, chipFor(MARK), chipFor(MEMO)), read({ fn: "draft" }))).toMatchObject([{ at: 25, short: "Marked privileged" }]);
+    expect(warningsOf(s(`Draft a letter to ${OBJ}`, chipFor(MARK)), read({ fn: "draft" }))).toEqual([]);
+  });
+
+  it("stops one kept from the last question too, once, and lets go of it", () => {
+    const memo = { id: "memo", name: "Research memo, Notice", part: "Notice" };
+    const letter = { id: "letter", name: "Demand letter", part: null };
+    const to = s(`Tell ${OBJ} we accept`, chipFor(MARK));
+    expect(warningsOf(to, read({ kept: [letter, memo] }))).toEqual([
+      { at: null, tone: "problem", text: "Research memo, Notice is marked privileged, and Mark Whitfield is opposing counsel in Bellhaven contract dispute.",
+        short: "Marked privileged", fixes: [{ do: "drop", read: memo, label: "Leave it out" }] },
+    ]);
+    // Named as well, it's said where it's named.
+    expect(warningsOf(s(`Send ${OBJ} to ${OBJ}`, chipFor(MEMO), chipFor(MARK)), read({ kept: [memo] })).map((w) => w.at)).toEqual([5]);
+    expect(warningsOf(to, read({ kept: [letter] }))).toMatchObject([{ at: 5, short: "To the other side" }]);
+    expect(warningsOf(to, read({ fn: "ask", kept: [memo] }))).toEqual([]);
   });
 
   it("says when someone is busy, and offers times that would do", () => {

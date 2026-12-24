@@ -3,7 +3,7 @@ import { UNFILED, type ChatScope } from "@/lib/chat-scope";
 import { composerReducer, depthOf, initComposer, isDocumentChip, isScopeChip, keptReads, statusLine, withReads, type ComposerState } from "@/lib/composer-state";
 import { FUNCTIONS, functionOf, type FunctionId } from "@/lib/smart/functions";
 import type { Names } from "@/lib/smart/names";
-import { answersInChat, cap, chipsOf, joinAll, readsDocuments, scopeOf, writesText } from "@/lib/smart/plan";
+import { answersInChat, chipsOf, readsDocuments, scopeOf, writesText } from "@/lib/smart/plan";
 import { readsOf } from "@/lib/smart/sent";
 import { holdsText, type SmartState } from "@/lib/smart/state";
 import { MODE_LABELS } from "@spector/core";
@@ -82,20 +82,21 @@ export function readsNamed({ fn, sentence, box }: SmartState): string[] {
   return [...documents, ...(answersInChat(fn) ? chipsOf(sentence, "chat").map((c) => c.label) : [])];
 }
 
+/** The most the writing line names besides what they type; the rest are counted. */
+const WRITES_FROM_SHOWN = 2;
+
 /**
- * A message, a letter or notes: what they're written from, and what they name that isn't read for them yet. With
- * something to read, the answer comes in points (owner, 2026-12-07; docs/OPEN-ITEMS.md), and this says so.
+ * A message, a letter or notes: what they're written from, the attached document and the firm's included (owner,
+ * 2026-12-24). A matter's fact sheet isn't one of those yet, and this says so.
  */
 function writingLine(state: SmartState, chat: ComposerChat): string {
-  const { box, fn, sentence } = state;
-  const depth = MODE_LABELS[depthOf(box)];
+  const { box } = state;
   const attached = box.chips.find(isDocumentChip)?.name ?? chat.currentDocument?.name;
-  const read = [...(attached ? [attached] : []), ...(readsDocuments(fn) ? readsOf(sentence, keptReads(box)).map((r) => r.name) : [])];
-  if (read.length > 0) return `Reads ${joinAll(read)} and answers in points with quotes. Writing from a file isn’t open yet · ${depth}`;
-  const chats = chipsOf(sentence, "chat").map((c) => c.label);
-  const unread = [...chipsOf(sentence, "document").map((c) => c.label), ...(box.chips.some((c) => c.kind === "matter") ? ["the fact sheet"] : [])];
-  const from = chats.length > 0 ? `what you type and ${joinAll(chats)}` : "what you type";
-  return `Writes from ${from}${unread.length > 0 ? `. ${cap(joinAll(unread))} ${unread.length === 1 ? "isn’t" : "aren’t"} read yet` : ""} · ${depth}`;
+  const read = [...(attached ? [attached] : []), ...readsNamed(state)];
+  const more = read.length - WRITES_FROM_SHOWN;
+  const from = ["what you type", ...read.slice(0, WRITES_FROM_SHOWN), ...(more > 0 ? [`${more} ${more === 1 ? "other" : "others"}`] : [])];
+  const facts = box.chips.some((c) => c.kind === "matter") ? ". The fact sheet isn’t read yet" : "";
+  return `Writes from ${from.slice(0, -1).join(", ")}${from.length > 1 ? " and " : ""}${from.at(-1)}${facts} · ${MODE_LABELS[depthOf(box)]}`;
 }
 
 /** In a chat: what the next answer reads, then how deep: "Reads brief.pdf · Bellhaven contract dispute fact sheet · 1 filed check · Quick". */

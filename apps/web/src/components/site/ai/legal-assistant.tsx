@@ -50,6 +50,7 @@ const LABELS: { label: ReactNode; name: string; did: string; you: string }[] = [
   { label: <Mark status={{ kind: "not_found", word: "Not found" }} />, name: "Not found", did: "Looked for the case and found nothing under that citation.", you: "Leave it out until you’ve found it somewhere else." },
   { label: "Not from the record", name: "Not from the record", did: "Has nothing it read that backs this point.", you: "Treat it as a lead, not a fact." },
   { label: "General answer, not checked against sources", name: "General answer", did: "Wrote from general knowledge, with no document open.", you: "Fine for an email. Keep it out of a filing." },
+  { label: "Written from Lease amendment, not checked against it", name: "Written from a document", did: "Wrote the email or letter you asked for from that document.", you: "Read it beside the document before you send it." },
 ];
 
 function Mark({ status, children }: { status: ResultStatus; children?: ReactNode }) {
@@ -68,7 +69,7 @@ function ReadTheLabel() {
           <h2 id="labels-title" className={clsx(H2, "max-w-[13ch]")}>
             Read the label <Soft>before the answer.</Soft>
           </h2>
-          <p className={clsx(LEDE, "max-w-[46ch] lg:pb-1")}>Every point says what stands behind it, in one of these six ways. The label tells you how much of the checking is left to you.</p>
+          <p className={clsx(LEDE, "max-w-[46ch] lg:pb-1")}>Every point says what stands behind it, in one of these seven ways. The label tells you how much of the checking is left to you.</p>
         </div>
         <table className="mt-10 w-full border-collapse text-left max-md:block">
           <thead className="max-md:sr-only">

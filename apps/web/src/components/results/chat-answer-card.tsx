@@ -13,8 +13,8 @@ import {
   isAbsenceClaim,
   recordScopeLine,
   type RecordScope,
-  GENERAL_ANSWER_LABEL,
   GENERAL_STOPPED_COPY,
+  generalAnswerLabel,
   isGeneralAnswer,
   MAX_ANSWER_ITEMS,
   NOT_A_CITATOR,
@@ -146,7 +146,8 @@ function sourceStatus(
  * might be missing, three shown and the rest under "More (n)"; the next step. Under it, how many sources are
  * being or were checked, and the citator statement once a case was checked. Citations written in the text
  * are marked in place once their result arrives (`mentions`). Frameless: plain text on the page, no card,
- * with quiet labels 24px above each part. A general answer is its text, under GENERAL_ANSWER_LABEL.
+ * with quiet labels 24px above each part. A general answer, or a text the member asked for, is its text under the
+ * label that says what it was made of (`generalAnswerLabel`).
  */
 export function ChatAnswerCard({
   answer,
@@ -295,8 +296,9 @@ export function ChatAnswerCard({
 }
 
 /**
- * A general answer (chat phase 1, minimum wiring): the label, then the text as written (shown as it streams),
- * each citation in it marked with its status once its check arrives. The checks' foot as for any answer.
+ * A general answer (chat phase 1, minimum wiring), or a text written for the member: the label, then the text as
+ * written (shown as it streams), each citation in it marked with its status once its check arrives. The checks' foot as
+ * for any answer.
  */
 function GeneralAnswerText({
   answer,
@@ -318,9 +320,9 @@ function GeneralAnswerText({
   const working = !final && !interrupted;
   return (
     <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
-      {/* Every general answer carries the label, whatever its flag says. */}
-      <p data-testid="general-label" className="text-xs font-medium text-muted">
-        {GENERAL_ANSWER_LABEL}
+      {/* Every one carries a label, whatever its flag says. Any file's name can be in it, so a long one breaks. */}
+      <p data-testid="general-label" className="text-xs font-medium text-muted wrap-anywhere">
+        {generalAnswerLabel(answer)}
       </p>
       <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-md">
         {marked(

@@ -112,6 +112,59 @@ export function refersToDocument(text: string): boolean {
   return DOCUMENT_WORD.test(text);
 }
 
+/** What a message may be said over: "ok great, can you please …". */
+const LEAD_IN = new RegExp(
+  String.raw`^(?:(?:please|now|ok(?:ay)?|great|good|nice|perfect|thanks?|thank\s+you|yes|no|and|also|then|but|so|just|actually|instead|sorry|maybe|(?:can|could|would|will)\s+(?:you|we)|let['’]?s|i(?:\s+want|\s+need|['’]d\s+like)\s+you\s+to)\b[\s,.:;!–—-]*)+`,
+  "i",
+);
+/** "Can you make it shorter?" asks for a change; any other question asks for an answer. */
+const ASKED_TO = /^[\s\S]{0,40}?\b(?:can|could|would|will)\s+(?:you|we)\b/i;
+/** A text, or a part of one. */
+const TEXT_PART = String.raw`(?:e-?mail|letter|message|memo|note|draft|text|reply|answer|version|tone|wording|language|style|greeting|salutation|intro(?:duction)?|opening|beginning|start|ending|end|closing|sign-?off|signature|subject(?:\s+line)?|title|heading|(?:first|second|third|last|final)(?:\s+one)?|(?:[\w-]+\s+)?(?:paragraph|sentence|line|part|half|bullet)s?)`;
+const THE_TEXT = String.raw`(?:it|this|that|them|these|everything|all\s+of\s+it|(?:the|its|my|your|our|this|that)\s+(?:[\w-]+\s+){0,2}?${TEXT_PART})`;
+const HOW_MUCH = String.raw`(?:(?:an?\s+)?(?:bit|little|lot|much|even|slightly|still|way|far|rather|just|kind\s+of)\s+)*`;
+/** The ways of asking for a change to a text that is there already, read after LEAD_IN. */
+const CHANGES_A_TEXT = [
+  // "Add the notice deadline", "take out the last paragraph", "say 30 days", "don't mention the fee"
+  /^(?:add(?!\s+up\b)|append|insert|include|mention|remove|delete|omit|drop(?!-)|cut(?!-|\s*off\b)|skip|leave\s+(?:out|in)|take\s+out|replace|swap|change(?!\s+(?:of|in|orders?)\b)|fix|correct|sign|cc|bcc|greet|thank|apologi[sz]e|say(?!\s+(?:what|which|whether|if|who|when|where|why|how)\b)|(?:ask|tell|remind)\s+(?:him|her|them)|don['’]?t|do\s+not|avoid|undo|revert|go\s+back|start\s+(?:over|again)|(?:start|open|begin|end|close|finish)\s+(?:with|by|on))\b/i,
+  // "Make it shorter", "soften the second paragraph", "translate this into Spanish"
+  new RegExp(
+    String.raw`^(?:make|shorten|lengthen|expand|trim|tighten|condense|soften|simplify|polish|proofread|rephrase|reword|rewrite|redo|revise|edit|tweak|adjust|update|translate|turn|convert|format|keep|use|put|open|begin|start|end|close|address|personali[sz]e|move|split|break|warm|tone|write|send|do|try|leave)\s+(?:up\s+|down\s+|out\s+)?${THE_TEXT}\b`,
+    "i",
+  ),
+  // "Shorten", "translate into Spanish", "rewrite as a letter", "use bullet points", "use his first name"
+  /^(?:shorten|lengthen|trim|tighten|soften|simplify|polish|proofread|rephrase|reword|rewrite|redo|translate)[\s.!]*$/i,
+  /^(?:translate|rewrite|redo|rephrase|put|turn|write)\s+(?:in|into|to|as|for|with|without)\b/i,
+  /^use\s+(?:an?|his|her|their|my|our|more|less|fewer|bullets?|bullet\s+points|plain|simple|short|formal|first|last|the\s+(?:word|phrase|exact))\b/i,
+  // "Shorter", "a bit warmer", "less formal please", "too long"
+  new RegExp(String.raw`^${HOW_MUCH}(?:(?:short|long|simpl|soft|warm|firm|strong|tough|nic|friendli|kind|polit|clear|blunt|tight|brief|plain|stern|calm)e?r|(?:more|less|fewer)\s+(?!on\b|about\b|than\b|of\b|info)[\w-]+|too\s+[\w-]+)\b`, "i"),
+  new RegExp(String.raw`^${THE_TEXT}(?:['’]s|\s+(?:is|are|sounds?|reads?|feels?|seems?|looks?))\s+${HOW_MUCH}(?:too\b|not\s+[\w-]+\s+enough\b)`, "i"),
+  new RegExp(String.raw`^${THE_TEXT}\s+(?:should|needs?|must|could)\b`, "i"),
+  new RegExp(String.raw`^i(?:['’]d\s+(?:like|want|prefer)|\s+(?:want|need|prefer))\s+${THE_TEXT}\b`, "i"),
+  // "Another version", "a shorter one", "now one for Elena", "the same to Jordan", "try again", "Friday instead"
+  /^(?:(?:give|show|write|make|do|draft|try|send)\s+(?:me\s+|us\s+)?)?(?:an?|another|one\s+more|two|three|a\s+few)\s+(?:[\w-]+[\s,]+){0,4}?versions?\b/i,
+  /^(?:(?:give|show|write|make|do|draft|try|send)\s+(?:me\s+|us\s+)?)?(?:another(?:\s+one)?|an?\s+[\w-]+\s+one|one|the\s+same(?:\s+[\w-]+)?)(?:[\s.,!]*$|\s+(?:to|for|in|with|without|from|but)\b)/i,
+  /^(?:try\s+|do\s+it\s+)?again\b/i,
+  /\binstead[\s.!]*$/i,
+];
+
+/**
+ * Whether a message changes a text Spector wrote ("make it shorter", "add the notice deadline", "too formal", "now one
+ * for Elena") rather than asking something. Read only in a chat that holds such a text (`writesText`). Deterministic.
+ */
+export function changesTheText(text: string): boolean {
+  const asked = text.trim();
+  if (/\?\s*$/.test(asked) && !ASKED_TO.test(asked)) return false;
+  const said = asked.replace(LEAD_IN, "");
+  return said !== "" && CHANGES_A_TEXT.some((p) => p.test(said));
+}
+
+/** Whether a message names a text of the chat's by what it is: "add that to the email". */
+export function namesTheText(text: string): boolean {
+  return NAMES_A_TEXT.test(text);
+}
+const NAMES_A_TEXT = /\b(?:the|that|this|my|your|our)\s+(?:[\w-]+\s+)?(?:e-?mail|letter|message|memo|note|draft|reply)\b/i;
+
 /**
  * Chat recall: whether the message refers to earlier work, and where (owner, 2026-12-09). Deterministic, so a
  * router that misses "the landlord agreement from last chat" never loses it. Only phrases that point back at

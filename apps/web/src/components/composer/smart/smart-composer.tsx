@@ -172,7 +172,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   const listOpen = at !== null;
 
   const warnings = now
-    ? warningsOf(sentence, { fn, names, now, cases: new Map([...cases].flatMap(([label, check]) => (check ? [[label, check] as const] : []))), day: list.checks })
+    ? warningsOf(sentence, { fn, names, now, kept: keptReads(box), cases: new Map([...cases].flatMap(([label, check]) => (check ? [[label, check] as const] : []))), day: list.checks })
     : [];
   const typed = sentence.scan.trim() !== "";
   /** There is nothing in the box but its own words, so another press may change them. However they got there: typed, spoken or picked, anything else is the person's. */
@@ -324,6 +324,11 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   function fixIt(fix: Fix) {
     if (fix.do === "remove") removeChip(fix.at);
     if (fix.do === "time" && now) changeTo(fix.at, dateChip(fix.date, fix.time, now.date));
+    if (fix.do === "drop") {
+      const chip = box.chips.find((c) => c.kind === "record" && c.documentId === fix.read.id && c.part === fix.read.part);
+      if (chip) inBox({ type: "remove", id: chip.id });
+      focusInput();
+    }
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -375,8 +380,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
       ...(recall.length > 0 ? { recall } : {}),
       ...(chips.length > 0 ? { chips } : {}),
       ...(reads.length > 0 ? { reads } : {}),
-      // Sent with something to read, it's answered from that, in points.
-      ...(writesText(s.fn) && reads.length === 0 && ask.document === null ? { writes: true as const } : {}),
+      ...(writesText(s.fn) ? { writes: true as const } : {}),
     };
   }
 
@@ -474,10 +478,11 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
     promptSent.current = prompt.key;
     const sub = submission({ ...box, input: prompt.text, tab: "ask" }, { chatOn: true, currentDocument: chat.currentDocument ?? null });
     if (sub.kind !== "ask") return;
-    // It follows from the last answer, so it reads what that one read.
+    // It follows from the last answer, so it reads what that one read. A letter it asks for is written, as if typed.
     const reads = readsOf(EMPTY_SENTENCE, keptReads(box));
+    const writes = writesText(readFunction({ ...EMPTY_SENTENCE, scan: prompt.text }));
     void goingOut(async () => {
-      await chat.onAsk({ ...sub.ask, ...(reads.length > 0 ? { reads } : {}) }, scope);
+      await chat.onAsk({ ...sub.ask, ...(reads.length > 0 ? { reads } : {}), ...(writes ? { writes: true as const } : {}) }, scope);
       return null;
     });
     // Once per picked prompt.
@@ -597,7 +602,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   const apps = chipsOf(sentence, "app");
   const unconnected = apps.find((c) => c.id !== null && !connected.includes(c.id));
   const tones: { at: number; tone: ChipTone }[] = [
-    ...warnings.map((w) => ({ at: w.at, tone: w.tone })),
+    ...warnings.flatMap((w) => (w.at === null ? [] : [{ at: w.at, tone: w.tone }])),
     ...sentence.chips.filter(({ chip }) => chip.kind === "app" && !(chip.id && connected.includes(chip.id))).map((c) => ({ at: c.at, tone: "off" as const })),
     ...(card ? [{ at: card.at, tone: "open" as const }] : []),
   ];

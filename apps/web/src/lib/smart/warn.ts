@@ -3,11 +3,12 @@ import type { Sentence, SmartChip } from "./chips";
 import { dateLabel, timeLabel, type Now } from "./dates";
 import type { FunctionId } from "./functions";
 import { entryOf, type Names } from "./names";
+import type { NamedRead } from "./sent";
 
 /*
- * What is wrong with the sentence before it's sent: a privileged document going to the other side, a time someone is
- * busy, a day that has gone by, a citation the book doesn't bear out. A warning says what is so and offers the fix. It
- * never stops the person: nothing here leaves the firm by itself.
+ * What is wrong with the sentence before it's sent: something written to the other side from a privileged document, a
+ * time someone is busy, a day that has gone by, a citation the book doesn't bear out. A warning says what is so and
+ * offers the fix. It never stops the person: nothing here leaves the firm by itself.
  */
 
 export type Tone = "warn" | "problem";
@@ -16,13 +17,15 @@ export type Tone = "warn" | "problem";
 export type Fix =
   /** Takes the chip out of the sentence. */
   | { do: "remove"; at: number; label: string }
+  /** Lets go of a document kept from the last question. */
+  | { do: "drop"; read: NamedRead; label: string }
   /** Puts another time in the date's chip. */
   | { do: "time"; at: number; date: string; time: string; label: string }
   | { do: "open"; href: string; label: string };
 
 export interface Warning {
-  /** The chip it is about. */
-  at: number;
+  /** The chip it is about; null when it's about a document kept from the last question, which stands above the words. */
+  at: number | null;
   tone: Tone;
   text: string;
   /** The same in a few words, for a tile. */
@@ -42,6 +45,8 @@ export interface WarnReading {
   fn: FunctionId;
   names: Names;
   now: Now;
+  /** The firm's documents kept from the last question: what is written next is written from them too. */
+  kept: readonly NamedRead[];
   /** What the lookup said of each citation in the sentence, by its label. */
   cases: ReadonlyMap<string, CaseCheck>;
   /** What the calendar said of the time in the sentence, by `YYYY-MM-DD HH:MM`. */
@@ -53,14 +58,18 @@ const firstName = (label: string) => label.split(" ")[0]!;
 export function warningsOf(s: Sentence, r: WarnReading): Warning[] {
   const found: Warning[] = [];
   const entry = (chip: SmartChip) => entryOf(r.names, chip);
-  if (r.fn === "message") {
-    const other = s.chips.find(({ chip }) => chip.kind === "person" && entry(chip)?.opposed);
-    const them = other && entry(other.chip)!.opposed!;
-    const secret = other && s.chips.filter(({ chip }) => chip.kind === "document" && entry(chip)?.privileged);
-    for (const { at, chip } of secret ?? []) {
-      found.push({ at, tone: "problem", short: "Marked privileged", text: `${chip.label} is marked privileged, and ${other!.chip.label} is ${them!.role.toLowerCase()} in ${them!.matter}.`, fixes: [{ do: "remove", at, label: "Leave it out" }] });
-    }
-    if (other && !secret?.length) found.push({ at: other.at, tone: "warn", short: "To the other side", text: `${other.chip.label} is ${them!.role.toLowerCase()} in ${them!.matter}.`, fixes: [] });
+  // A message or a letter goes to someone, and is written from every document it reads.
+  const other = r.fn === "message" || r.fn === "draft" ? s.chips.find(({ chip }) => chip.kind === "person" && entry(chip)?.opposed) : undefined;
+  if (other) {
+    const { role, matter } = entry(other.chip)!.opposed!;
+    const theirs = `${other.chip.label} is ${role.toLowerCase()} in ${matter}.`;
+    const secret = (chip: { kind: string; id: string | null }) => chip.kind === "document" && entryOf(r.names, chip)?.privileged === true;
+    const named = s.chips.filter(({ chip }) => secret(chip));
+    const kept = r.kept.filter((d) => secret({ kind: "document", id: d.id }) && !named.some(({ chip }) => chip.id === d.id));
+    const problem = (name: string) => ({ tone: "problem" as const, short: "Marked privileged", text: `${name} is marked privileged, and ${theirs}` });
+    for (const { at, chip } of named) found.push({ at, ...problem(chip.label), fixes: [{ do: "remove", at, label: "Leave it out" }] });
+    for (const read of kept) found.push({ at: null, ...problem(read.name), fixes: [{ do: "drop", read, label: "Leave it out" }] });
+    if (r.fn === "message" && named.length + kept.length === 0) found.push({ at: other.at, tone: "warn", short: "To the other side", text: theirs, fixes: [] });
   }
   for (const { at, chip } of s.chips) {
     if (chip.kind === "case") {
@@ -89,5 +98,5 @@ export function warningsOf(s: Sentence, r: WarnReading): Warning[] {
     }
   }
   // What must be put right first, first.
-  return found.sort((a, b) => Number(b.tone === "problem") - Number(a.tone === "problem") || a.at - b.at);
+  return found.sort((a, b) => Number(b.tone === "problem") - Number(a.tone === "problem") || (a.at ?? -1) - (b.at ?? -1));
 }

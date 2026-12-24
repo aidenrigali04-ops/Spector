@@ -409,9 +409,9 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 - General answers show as plain text: no markdown formatting yet, and no rating button (ratings are stored by the server only).
 - A stopped general answer is not kept after a reload, and is charged its full reserved amount.
-- When a document is attached, every message goes to the checked document route, so "rewrite this attached letter" gets the fixed-order shape until chat phase 3.
+- A question sent with a document goes to the checked document route. A message, a letter or notes asked for in the chat box is written from the document instead (owner, 2026-12-24; see "From M0, the chat box").
 - General answers never see the chat summary, so a very long general conversation loses its oldest context.
-- A quote in a general answer is checked only against the member's own words; a rewrite that quotes Spector's earlier draft is marked "[quote not checked]".
+- A quote in a general answer is checked only against the member's own words, and in a text written from documents against those too. A rewrite that quotes Spector's earlier draft is marked "[quote not checked]", unless that draft was written from a document and the quote was found then.
 - A citation span found in free text can run into the next sentence.
 - Chat runs on the hosted database when live answers are configured (see "Hosted database and sign-in"); with the on-disk database it runs on recorded replies only.
 - The 71 new conversation cases have only run on recorded replies; a paid live run needs the owner's yes.
@@ -1072,8 +1072,12 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M0, the chat box (2026-12-23)
 
-- **A message or a letter isn't written from a file or the fact sheet yet.** It's written from what they type; the box says which file isn't read before it's sent. The server answers any turn with a document in the fixed answer order (owner, 2026-12-07), so this comes with chat phase 3. Then `writes` in `lib/smart/sent.ts` can carry documents too.
-- **The prompt change (`2026-12-23.1`) has only run on recorded replies.** A paid live run needs the owner's yes.
+- **A message or a letter isn't written from the matter's fact sheet or records yet.** It's written from the documents named, attached or kept (owner, 2026-12-24); the box says the fact sheet isn't read before it's sent.
+- **A text can't use the checked answers above it in the chat.** Its writer sees the member's own messages, the documents and earlier texts, never a fixed-order answer. "Email Marcus about that" is written from the question and the document, not from the answer. The owner decides whether it may.
+- **What a written text says isn't checked against its document, only its quotations are.** Its label says so.
+- **A written email has no Copy button of its own.** Selecting it offers Copy. A button would have to leave out the line under the text for the member ("To check before you send it").
+- **"Translate the lease into Spanish" is answered in points**, as before: it's read as a question about the document. So is "Turn this into a motion".
+- **The prompt changes (`2026-12-23.1`, and the writer's `2026-12-24.1`) have only run on recorded replies.** A paid live run needs the owner's yes.
 - **When the first integration really connects:** put its id in `connected` in `server/composer/names.ts`, and "email" gets its logo. What Send does with it still has to be built: until then Spector writes the message and the person sends it, and an app's chip says so.
 - **A kept document is read as it is when the question is sent.** If it changes between two questions, the second answer reads the new words and nothing says so.
 - **"Busy then" reads the firm's calendars only,** the member's and those of colleagues in the sentence. Someone outside the firm is never shown as busy.
