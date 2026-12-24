@@ -45,6 +45,40 @@ if (!dataDir.includes("e2e"))
  */
 const production = process.env.SPECTOR_E2E_BUILD === "production";
 
+/* SPECTOR_E2E_VERIFY=1 starts the citation checker beside the server (services/verify, with uv), or uses the one running. */
+const verify = {
+  command: `${process.env.UV_BIN?.trim() || "uv"} run --frozen uvicorn spector_verify.app:app --host 127.0.0.1 --port 8787 --log-level warning`,
+  cwd: join(process.cwd(), "../../services/verify"),
+  url: "http://127.0.0.1:8787/health",
+  reuseExistingServer: true,
+  timeout: 180_000,
+};
+
+const web = {
+  // Empties the run's data first, then binds this computer only (as main's `pnpm dev` does): in local mode
+  // "Sign in as" and the test-data route are for the machine in front of it, not the network.
+  command: production
+    ? `rm -rf ${JSON.stringify(dataDir)} && pnpm exec next build && NODE_ENV=test pnpm exec next start --port ${port} -H 127.0.0.1`
+    : `rm -rf ${JSON.stringify(dataDir)} && pnpm exec next dev --port ${port} -H 127.0.0.1`,
+  url: `${baseURL}/api/health`,
+  reuseExistingServer: false,
+  timeout: production ? 900_000 : 180_000,
+  env: {
+    SPECTOR_NEXT_DIST_DIR: ".next-e2e",
+    // Next doesn't override a variable that's already set, even to nothing: this keeps the
+    // development sign-in shortcut off here.
+    SPECTOR_DEV_SIGN_IN_AS: "",
+    // The same: this puts the run's database (and its session secret) here, not where .env.local points.
+    SPECTOR_DATA_DIR: dataDir,
+    // Turns on the test-data routes (Docs' /api/docs/e2e, Clients' /api/crm/e2e), which only this server serves:
+    // never set it in an .env file.
+    SPECTOR_E2E_DATA: "1",
+    // The workflow review panel and its routes (F track, slice 2) are off unless asked for.
+    SPECTOR_WORKFLOW_REVIEW: "true",
+    SPECTOR_WORKFLOW_EVENTS: "true",
+  },
+};
+
 export default defineConfig({
   testDir: "./e2e",
   // One seeded firm, one mailbox: tests run one at a time.
@@ -114,28 +148,5 @@ export default defineConfig({
       dependencies: ["acceptance-setup"],
     },
   ],
-  webServer: {
-    // Empties the run's data first, then binds this computer only (as main's `pnpm dev` does): in local mode
-    // "Sign in as" and the test-data route are for the machine in front of it, not the network.
-    command: production
-      ? `rm -rf ${JSON.stringify(dataDir)} && pnpm exec next build && NODE_ENV=test pnpm exec next start --port ${port} -H 127.0.0.1`
-      : `rm -rf ${JSON.stringify(dataDir)} && pnpm exec next dev --port ${port} -H 127.0.0.1`,
-    url: `${baseURL}/api/health`,
-    reuseExistingServer: false,
-    timeout: production ? 900_000 : 180_000,
-    env: {
-      SPECTOR_NEXT_DIST_DIR: ".next-e2e",
-      // Next doesn't override a variable that's already set, even to nothing: this keeps the
-      // development sign-in shortcut off here.
-      SPECTOR_DEV_SIGN_IN_AS: "",
-      // The same: this puts the run's database (and its session secret) here, not where .env.local points.
-      SPECTOR_DATA_DIR: dataDir,
-      // Turns on the test-data routes (Docs' /api/docs/e2e, Clients' /api/crm/e2e), which only this server serves:
-      // never set it in an .env file.
-      SPECTOR_E2E_DATA: "1",
-      // The workflow review panel and its routes (F track, slice 2) are off unless asked for.
-      SPECTOR_WORKFLOW_REVIEW: "true",
-      SPECTOR_WORKFLOW_EVENTS: "true",
-    },
-  },
+  webServer: process.env.SPECTOR_E2E_VERIFY === "1" ? [verify, web] : web,
 });

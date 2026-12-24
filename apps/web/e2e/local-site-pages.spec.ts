@@ -16,6 +16,8 @@ const PAGES = [
   { path: "/find-a-lawyer/personal-injury", h1: "Find a personal injury lawyer", faq: "" },
   { path: "/find-a-lawyer/criminal-defense", h1: "Find a criminal defense lawyer", faq: "" },
   { path: "/find-a-lawyer/immigration/new-jersey", h1: "Find an immigration lawyer in New Jersey", faq: "" },
+  { path: "/help", h1: "How do I use Spector?", faq: ".help-trouble summary" },
+  { path: "/help/get-an-agreement-signed", h1: "How do I get an agreement signed?", faq: "" },
 ];
 
 for (const { path, h1, faq } of PAGES) {
@@ -342,4 +344,48 @@ test("Citation checker: the slider shows a year's volumes", async ({ page }) => 
   await expect(federal.filter({ hasText: "F.3d" })).toHaveCount(0);
   await slider.press("End");
   await expect(federal.filter({ hasText: "F.3d" })).toHaveCount(1);
+});
+
+test("Help: finish the question and the answer opens on the product's own screen", async ({ page }) => {
+  await page.goto("/help");
+  const ask = page.getByRole("searchbox", { name: "What you’re trying to do" });
+  await expectHydrated(ask);
+  const answers = page.getByRole("list", { name: "Answers" });
+  await ask.fill("track changes");
+  await expect(answers.getByRole("link").first()).toContainText("Suggest a change without changing the text");
+  // Down and up go through the answers and back to the question.
+  await ask.press("ArrowDown");
+  await expect(answers.getByRole("link").first()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(ask).toBeFocused();
+  await ask.fill("xylophone");
+  await expect(page.getByText("Nothing here answers that yet.")).toBeVisible();
+  await expectAccessible(page);
+  await ask.fill("my client needs to sign");
+  await ask.press("Enter");
+  await expect(page).toHaveURL(/\/help\/get-an-agreement-signed$/);
+
+  // The button on the screen goes on to the next step, as it would in the product.
+  const steps = page.getByRole("list").filter({ has: page.locator('[aria-current="step"]') });
+  const step = (n: number) => steps.getByRole("button").nth(n);
+  await expect(step(0)).toHaveAttribute("aria-current", "step");
+  const next = page.getByRole("button", { name: /^Next: / });
+  await expectHydrated(next);
+  await next.click();
+  await expect(step(1)).toHaveAttribute("aria-current", "step");
+  await step(3).click();
+  await expect(step(3)).toHaveAttribute("aria-current", "step");
+  await expectAccessible(page);
+});
+
+test("An address nobody made is a real 404", async ({ request }) => {
+  for (const path of ["/help/fly-a-kite", "/find-a-lawyer/family/atlantis", "/find-a-lawyer/plumbing/new-york", "/templates/nothing-here", "/blog/nothing-here"]) {
+    expect((await request.get(path)).status(), path).toBe(404);
+  }
+  // A person's page has begun before Spector knows whether there is one, so it says so and stays out of search.
+  for (const path of ["/lawyers/nobody-here", "/firms/nobody-here", "/interns/nobody-here"]) {
+    const html = await (await request.get(path)).text();
+    expect(html, path).toContain("Page not found");
+    expect(html, path).toMatch(/<meta name="robots" content="noindex/);
+  }
 });

@@ -1,22 +1,42 @@
 {
  "add-a-client": {
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "shots": [
    {
     "src": "/site/help/add-a-client-1.avif",
-    "box": [1155, 64, 101, 32]
+    "box": [
+     1155,
+     64,
+     101,
+     32
+    ]
    },
    {
     "src": "/site/help/add-a-client-2.avif",
-    "box": [852, 209, 400, 32]
+    "box": [
+     852,
+     209,
+     400,
+     32
+    ]
    },
    {
     "src": "/site/help/add-a-client-3.avif",
-    "box": [1151, 748, 101, 32]
+    "box": [
+     1151,
+     748,
+     101,
+     32
+    ]
    },
    {
     "src": "/site/help/add-a-client-4.avif",
-    "box": [790, 68, 470, 23]
+    "box": [
+     790,
+     68,
+     470,
+     23
+    ]
    }
   ]
  },
@@ -25,35 +45,316 @@
   "shots": [
    {
     "src": "/site/help/get-an-agreement-signed-1.avif",
-    "box": [409, 173, 124, 188]
+    "box": [
+     409,
+     173,
+     124,
+     188
+    ]
    },
    {
     "src": "/site/help/get-an-agreement-signed-2.avif",
-    "box": [404, 436, 472, 48]
+    "box": [
+     404,
+     436,
+     472,
+     48
+    ]
    },
    {
     "src": "/site/help/get-an-agreement-signed-3.avif",
-    "box": [746, 579, 134, 32]
+    "box": [
+     746,
+     579,
+     134,
+     32
+    ]
    },
    {
     "src": "/site/help/get-an-agreement-signed-4.avif",
-    "box": [937, 742, 327, 32]
+    "box": [
+     937,
+     742,
+     327,
+     32
+    ]
    },
    {
     "src": "/site/help/get-an-agreement-signed-5.avif",
-    "box": [1133, 62, 77, 32]
+    "box": [
+     1133,
+     62,
+     77,
+     32
+    ]
    },
    {
     "src": "/site/help/get-an-agreement-signed-6.avif",
-    "box": [855, 204, 32, 18]
+    "box": [
+     855,
+     204,
+     32,
+     18
+    ]
    },
    {
     "src": "/site/help/get-an-agreement-signed-7.avif",
-    "box": [845, 686, 55, 32]
+    "box": [
+     845,
+     686,
+     55,
+     32
+    ]
    },
    {
     "src": "/site/help/get-an-agreement-signed-8.avif",
-    "box": [634, 403, 98, 28]
+    "box": [
+     634,
+     403,
+     98,
+     28
+    ]
+   }
+  ]
+ },
+ "set-up-my-firm": {
+  "taken": "2026-12-24",
+  "shots": [
+   {
+    "src": "/site/help/set-up-my-firm-1.avif",
+    "box": [
+     970,
+     732,
+     115,
+     28
+    ]
+   },
+   {
+    "src": "/site/help/set-up-my-firm-2.avif",
+    "box": [
+     400,
+     782,
+     357,
+     28
+    ]
+   },
+   {
+    "src": "/site/help/set-up-my-firm-3.avif",
+    "box": [
+     578,
+     335,
+     448,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/set-up-my-firm-4.avif",
+    "box": [
+     578,
+     506,
+     16,
+     16
+    ]
+   },
+   {
+    "src": "/site/help/set-up-my-firm-5.avif",
+    "box": [
+     1154,
+     619,
+     94,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/set-up-my-firm-6.avif",
+    "box": [
+     277,
+     173,
+     240,
+     32
+    ]
+   }
+  ]
+ },
+ "invite-my-team": {
+  "taken": "2026-12-24",
+  "shots": [
+   {
+    "src": "/site/help/invite-my-team-1.avif",
+    "box": [
+     12,
+     533,
+     232,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invite-my-team-2.avif",
+    "box": [
+     277,
+     162,
+     176,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invite-my-team-3.avif",
+    "box": [
+     1132,
+     72,
+     116,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invite-my-team-4.avif",
+    "box": [
+     420,
+     377,
+     440,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invite-my-team-5.avif",
+    "box": [
+     424,
+     587,
+     432,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invite-my-team-6.avif",
+    "box": [
+     769,
+     512,
+     91,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invite-my-team-3.avif",
+    "box": [
+     555,
+     148,
+     33,
+     40
+    ]
+   }
+  ]
+ },
+ "add-our-logo": {
+  "taken": "2026-12-24",
+  "shots": [
+   {
+    "src": "/site/help/add-our-logo-1.avif",
+    "box": [
+     493,
+     408,
+     90,
+     28
+    ]
+   },
+   {
+    "src": "/site/help/add-our-logo-2.avif",
+    "box": [
+     1190,
+     170,
+     56,
+     24
+    ]
+   },
+   {
+    "src": "/site/help/add-our-logo-3.avif",
+    "box": [
+     717,
+     756,
+     139,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/add-our-logo-4.avif",
+    "box": [
+     1103,
+     639,
+     107,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/add-our-logo-5.avif",
+    "box": [
+     493,
+     728,
+     113,
+     60
+    ]
+   }
+  ]
+ },
+ "find-anything": {
+  "taken": "2026-12-24",
+  "shots": [
+   {
+    "src": "/site/help/find-anything-1.avif",
+    "box": [
+     8,
+     122,
+     228,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/find-anything-2.avif",
+    "box": [
+     382,
+     112,
+     504,
+     52
+    ]
+   },
+   {
+    "src": "/site/help/find-anything-3.avif",
+    "box": [
+     346,
+     271,
+     588,
+     36
+    ]
+   },
+   {
+    "src": "/site/help/find-anything-4.avif",
+    "box": [
+     321,
+     126,
+     207,
+     50
+    ]
+   }
+  ]
+ },
+ "choose-my-notifications": {
+  "taken": "2026-12-24",
+  "shots": [
+   {
+    "src": "/site/help/choose-my-notifications-1.avif",
+    "box": [
+     1199,
+     529,
+     32,
+     18
+    ]
+   },
+   {
+    "src": "/site/help/choose-my-notifications-2.avif",
+    "box": [
+     8,
+     155,
+     228,
+     32
+    ]
    }
   ]
  }

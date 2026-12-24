@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { createRequire } from "node:module";
 import { basename, join } from "node:path";
 import { ARTICLES } from "../src/components/site/help/articles";
-import type { Act, Control, HelpArticle, Pictures, Shot } from "../src/components/site/help/types";
+import type { Act, Control, HelpArticle, HelpStep, Pictures, Shot } from "../src/components/site/help/types";
 import { AUTH_STATE, expectHydrated } from "./docs-support";
 
 /*
@@ -128,12 +128,15 @@ async function shoot(page: Page, article: HelpArticle, n: number, box: Shot["box
   let src = saved.get(key);
   if (!src) {
     // sharp comes with Next, which uses it for its own images.
-    const sharp = createRequire(require.resolve("next/package.json"))("sharp") as (b: Buffer) => {
-      avif(o: object): { toBuffer(): Promise<Buffer> };
+    const sharp = createRequire(require.resolve("next/package.json"))("sharp") as {
+      (b: Buffer): { avif(o: object): { toBuffer(): Promise<Buffer> } };
+      concurrency(threads: number): number;
     };
+    // Two threads and a middling effort: a tenth bigger than the smallest it can be, and the computer stays usable.
+    sharp.concurrency(2);
     const name = `${article.slug}-${n}.avif`;
     mkdirSync(OUT, { recursive: true });
-    writeFileSync(join(OUT, name), await sharp(png).avif({ quality: 48, effort: 6 }).toBuffer());
+    writeFileSync(join(OUT, name), await sharp(png).avif({ quality: 48, effort: 3 }).toBuffer());
     src = `/site/help/${name}`;
     saved.set(key, src);
   }
@@ -175,7 +178,8 @@ for (const article of ARTICLES) {
     if (article.as) await signInAs(page, article.as);
     await page.goto(article.from);
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible({ timeout: 60_000 });
-    for (const [i, step] of [...article.steps, article.done].entries()) {
+    const steps: HelpStep[] = [...article.steps, { ...article.done, look: true }];
+    for (const [i, step] of steps.entries()) {
       const last = i === article.steps.length;
       await test.step(`${last ? "Done" : i + 1}: ${step.say}`, async () => {
         for (const act of step.first ?? []) if (!(await put(page, act))) await settled(find(page, act.at)).then(() => press(page, act));
@@ -183,9 +187,9 @@ for (const article of ARTICLES) {
         const box = await settled(find(page, step.at));
         await wordsAreThere(page, step.say);
         if (RECORD) shots.push(await shoot(page, article, i + 1, box));
-        if (last || ("look" in step && step.look)) return;
+        if (step.look) return;
         if (!filled) await press(page, step);
-        else if ("key" in step && step.key) await find(page, step.at).press(step.key);
+        else if (step.key) await find(page, step.at).press(step.key);
       });
     }
     if (RECORD) {

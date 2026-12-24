@@ -7,7 +7,7 @@ type Entry = Pick<HelpCard, "ask" | "also" | "short">;
 
 /** Words that say nothing about which answer is wanted. */
 const EMPTY = new Set("a an the to my i im do does did how can cant what where when why is are was in on of for from with and or it its this that me we our you your spector please help need want about get got make there".split(" "));
-const wordsOf = (s: string) => s.toLowerCase().replace(/[’']/g, "").match(/[a-z0-9]+/g) ?? [];
+const wordsOf = (s: string): string[] => s.toLowerCase().replace(/[’']/g, "").match(/[a-z0-9]+/g) ?? [];
 
 const best = (word: string, among: string[], whole: number, start: number, near: number) =>
   among.reduce((n, w) => Math.max(n, w === word || w === `${word}s` || `${w}s` === word ? whole : word.length > 2 && w.startsWith(word) ? start : word.length > 4 && (nearly(word, w) || akin(word, w)) ? near : 0), 0);
