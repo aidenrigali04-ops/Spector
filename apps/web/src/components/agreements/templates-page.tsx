@@ -8,6 +8,7 @@ import { useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementTemplate } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
+import { SITE_LINKS } from "../site/links";
 import { Button, Callout, Dialog, EmptyState, Field, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Select, Skeleton, Textarea, buttonClass, pillClasses } from "../ui";
 import { BulkSendDialog } from "./bulk-send-dialog";
 import { NewAgreementDialog, TemplateThumb } from "./new-agreement-dialog";
@@ -96,6 +97,13 @@ export function TemplatesPage({ templates, canSend = false }: { templates: Agree
           <h2 id="starter-templates" className="text-sm font-semibold text-ink">
             Spector&apos;s starters
           </h2>
+          <p className="mt-0.5 text-sm text-muted">
+            Many more, from leases to term sheets, are in the{" "}
+            <Link href={SITE_LINKS.templates} className="text-cta-ink underline underline-offset-2 hover:text-ink">
+              legal template library
+            </Link>
+            .
+          </p>
           {starters.length > 0 ? (
             <Cards templates={starters} onUse={setUsing} onBulk={setBulk} onRemove={setRemoving} />
           ) : (

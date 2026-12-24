@@ -17,7 +17,7 @@ import { asViewer, rows } from "@/server/sql";
  */
 
 export type OutcomeKind = "agreement_signed" | "agreement_declined" | "agreement_expired";
-export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | OutcomeKind;
+export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage" | "deadline" | "deadline_review" | "invite" | "rsvp" | "sign" | "approval" | "conflicts" | "comment" | "request" | "request_answer" | "bar_check" | OutcomeKind;
 export type NoticeObject = "client" | "person" | "matter";
 
 /** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
@@ -71,6 +71,13 @@ export interface Notice {
    * sign it, and the reason they gave for declining.
    */
   ending: { title: string; by: string | null; approver: boolean; reason: string | null } | null;
+  /**
+   * A request that came through the person's published page, by who sent it, or a student's answer to their invitation:
+   * how it stands now, and the time picked.
+   */
+  request: { from: string; kind: "consultation" | "interview"; status: "new" | "accepted" | "declined" | "done"; time: string | null } | null;
+  /** What Spector's staff found when they checked a bar admission: its state, and their note when it didn't match. */
+  bar: { state: string; verified: boolean; note: string | null } | null;
   /** A mention in a document's comment: the document by its title now, and the comment's first line. */
   comment: { document: string; excerpt: string } | null;
   /** When it happened, exactly. */
@@ -86,7 +93,7 @@ const WINDOW = "interval '90 days'";
 const EXCERPT = 140;
 
 export const NoticeKeySchema = z.object({
-  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "deadline_review", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired", "conflicts", "comment"]),
+  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage", "deadline", "deadline_review", "invite", "rsvp", "sign", "approval", "agreement_signed", "agreement_declined", "agreement_expired", "conflicts", "comment", "request", "request_answer", "bar_check"]),
   object: z.union([z.enum(["client", "person", "matter"]), z.uuid()]).nullable(),
   actor: z.uuid().nullable(),
   at: z.iso.datetime({ offset: true }),
@@ -112,7 +119,7 @@ export function keyOfCursor(cursor: string): NoticeKey | null {
  * that groups made at one moment have an order too. Every row of a group shares these, so a row comes after a
  * group exactly when its group does.
  */
-const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text when n.kind = 'comment' then n.document_comment_id::text else n.object end)";
+const GROUP_OBJECT = "(case when n.kind = 'task' then null when n.kind in ('deadline', 'deadline_review', 'invite', 'rsvp') then n.event_id::text when n.kind = 'comment' then n.document_comment_id::text when n.kind in ('request', 'request_answer') then n.request_id::text when n.kind = 'bar_check' then n.admission_id::text else n.object end)";
 const ORDER = `n.created_at desc, n.kind, coalesce(${GROUP_OBJECT}, ''), coalesce(n.actor_id::text, '')`;
 
 /** Rows in the window, of groups after the one whose key is at $p…$p+3 (all four null: from the start). */
@@ -162,6 +169,11 @@ type Row = {
   after_approved: boolean;
   ended_role: string | null;
   ended_reason: string | null;
+  request_kind: "consultation" | "interview" | null;
+  request_status: "new" | "accepted" | "declined" | "done" | null;
+  request_time: string | null;
+  bar_status: string | null;
+  bar_note: string | null;
   comment_body: string | null;
   comment_thread: string | null;
   document_id: string | null;
@@ -188,6 +200,8 @@ function hrefOf(r: Row): string {
     return `/calendar?date=${r.occurrence_day}&event=${r.event_id}&at=${encodeURIComponent(r.occurrence)}`;
   }
   if (r.kind === "deadline" || r.kind === "deadline_review" || r.kind === "invite" || r.kind === "rsvp") return r.event_id && r.due ? `/calendar?date=${r.due}&event=${r.event_id}` : "/calendar";
+  if (r.kind === "request" || r.kind === "request_answer") return "/settings/profile/requests";
+  if (r.kind === "bar_check") return "/settings/profile";
   if (r.kind === "sign") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements?owner=turn";
   if (r.kind === "approval") return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : "/agreements";
   if (isEnding(r.kind)) return r.count === 1 && r.agreement_id ? `/agreements/${r.agreement_id}` : agreementsHref({ status: ENDED_AS[r.kind], owner: "me" });
@@ -223,6 +237,8 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
              (array_agg(n.detail))[1] as detail,
              (array_agg(n.occurrence))[1] as occurrence,
              (array_agg(n.agreement_id))[1] as agreement_id,
+             (array_agg(n.request_id))[1] as request_id,
+             (array_agg(n.admission_id))[1] as admission_id,
              (array_agg(n.document_comment_id))[1] as document_comment_id
            from public.notifications n
            where n.workspace_id = $1 and ${afterSql(4)}
@@ -248,6 +264,8 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
            coalesce(g.count = 1 and exists (select 1 from public.agreement_recipients r
              where r.agreement_id = ag.id and r.name = g.detail and r.status = 'approved'), false) as after_approved,
            ended.role as ended_role, ended.reason as ended_reason,
+           pq.kind as request_kind, pq.status as request_status, to_jsonb(pq.chosen_time) #>> '{}' as request_time,
+           ba.status as bar_status, ba.note as bar_note,
            dc.body as comment_body, coalesce(dc.thread_id, dc.id) as comment_thread, d.id as document_id, d.title as document_title
          from g
          left join public.clients c on g.object = 'client' and c.id = g.record_id
@@ -260,6 +278,8 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
          left join public.event_guests eg on g.kind = 'rsvp' and eg.event_id = g.event_id and eg.user_id = g.actor_id
          left join public.event_occurrence_answers oa on g.kind = 'rsvp' and oa.event_id = g.event_id and oa.user_id = g.actor_id and oa.occurrence = g.occurrence
          left join public.agreements ag on ag.id = g.agreement_id
+         left join public.profile_requests pq on pq.id = g.request_id
+         left join public.bar_admissions ba on ba.id = g.admission_id
          left join public.document_comments dc on dc.id = g.document_comment_id
          left join public.documents d on d.id = dc.document_id
          -- The step that ended it, on the trail at the same moment: who, as what, and why.
@@ -318,6 +338,11 @@ export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unr
     ending: isEnding(r.kind)
       ? { title: r.agreement_title ?? "An agreement", by: r.detail, approver: r.ended_role === "approver", reason: r.ended_reason }
       : null,
+    request:
+      r.request_kind && r.request_status
+        ? { from: r.detail ?? "Someone", kind: r.request_kind, status: r.request_status, time: r.request_time }
+        : null,
+    bar: r.kind === "bar_check" ? { state: r.detail ?? "", verified: r.bar_status === "verified", note: r.bar_note } : null,
     comment:
       r.kind === "comment"
         ? { document: r.document_title ?? "a document", excerpt: excerptOf(r.comment_body, null) }
@@ -375,6 +400,7 @@ export interface NotificationPreferences {
   assignments: boolean;
   follows: boolean;
   agreements: boolean;
+  requests: boolean;
 }
 
 /** What the signed-in person hears about: everything until they turn something off. */
@@ -382,9 +408,9 @@ export async function notificationPreferences(): Promise<NotificationPreferences
   return asViewer(async (q, viewer) => {
     const [found] = await rows<NotificationPreferences>(
       q,
-      "select mentions, assignments, follows, agreements from public.notification_preferences where workspace_id = $1 and user_id = auth.uid()",
+      "select mentions, assignments, follows, agreements, requests from public.notification_preferences where workspace_id = $1 and user_id = auth.uid()",
       [viewer.firm.id],
     );
-    return found ?? { mentions: true, assignments: true, follows: true, agreements: true };
+    return found ?? { mentions: true, assignments: true, follows: true, agreements: true, requests: true };
   });
 }

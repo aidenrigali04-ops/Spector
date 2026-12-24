@@ -314,7 +314,7 @@ describe("Settings: Remembered", () => {
 
 describe("Settings for a visitor", () => {
   it("names both sections and offers the usual ways in, with nothing to save", () => {
-    // Local testing's sign-in opts in to Create account; real sign-in has none (components/shell/sign-in-entry.test.tsx).
+    // Local testing's sign-in opts in to sign-up; real sign-in has none (components/shell/sign-in-entry.test.tsx).
     mount(
       <MemberProvider member={null} signUp>
         <AnswerSettingsSignIn />
@@ -327,7 +327,7 @@ describe("Settings for a visitor", () => {
     ]);
     expect(links).toEqual([
       ["Sign in", "/sign-in"],
-      ["Create account", "/sign-up"],
+      ["Start free trial", "/sign-up"],
     ]);
     expect(button("Save")).toBeUndefined();
   });

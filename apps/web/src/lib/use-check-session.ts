@@ -33,6 +33,7 @@ import {
 } from "./run-ui";
 import { recallSource, rememberSource } from "./session-sources";
 import { describeSource } from "./start-check";
+import { HOME_PATH } from "./site-routing";
 import { useRunStream, type StreamClientFactory } from "./use-run-stream";
 
 /** The sessionStorage list earlier versions kept; cleared once on load. */
@@ -41,10 +42,10 @@ const OLD_SESSION_KEY = "spector:checks";
 /** The address of one check. */
 export const checkPath = (runId: string) => `/checks/${runId}`;
 
-/** The run id in a `/checks/<id>` pathname; null for `/`; undefined for any other page. */
+/** The run id in a `/checks/<id>` pathname; null for `/dashboard`; undefined for any other page. */
 function runIdFromPath(pathname: string | null): string | null | undefined {
   if (pathname === null) return undefined;
-  if (pathname === "/") return null;
+  if (pathname === HOME_PATH) return null;
   const match = /^\/checks\/([^/]+)\/?$/.exec(pathname);
   return match ? decodeURIComponent(match[1]!) : undefined;
 }
@@ -118,7 +119,7 @@ export interface CheckSession {
    * the view to Stopped. Ignored while a stop is in flight; a failure sets a notice with Retry.
    */
   stop: () => Promise<void>;
-  /** Back to a new check at `/`. A start still in flight is aborted and its answer dropped. */
+  /** Back to a new check at `/dashboard`. A start still in flight is aborted and its answer dropped. */
   reset: () => void;
 }
 
@@ -130,7 +131,7 @@ export interface CheckSessionDeps {
 }
 
 export interface CheckSessionOptions extends CheckSessionDeps {
-  /** The check at this page's address (`/checks/<id>`), or null on `/`. */
+  /** The check at this page's address (`/checks/<id>`), or null on `/dashboard`. */
   runId?: string | null;
   /** Its stored record, from the server page. */
   initial?: CheckRecord;
@@ -304,7 +305,7 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
   const reset = useCallback(() => {
     supersede();
     write({ ...latest.current, current: null });
-    if (window.location.pathname !== "/") window.history.pushState(null, "", "/");
+    if (window.location.pathname !== HOME_PATH) window.history.pushState(null, "", HOME_PATH);
   }, [write, supersede]);
 
   return {

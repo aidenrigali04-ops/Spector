@@ -1,0 +1,150 @@
+/* Family law (/for/family-law). The hero: a night sky, and a year of moons over it in a dome. Lengths in .dome are shares
+ * of its width (cqw); --x and --y are a moon's place, across and up from the dome's foot. */
+.fam-hero { position: relative; isolation: isolate; overflow: hidden; --sky: max(115vw, 1500px); padding: 74px 0 262px; background: linear-gradient(to bottom, #020a34, #071c74 44%, #1540c4 calc(100% - 250px), #fff calc(100% - 4px)); color: #fff; }
+/* The clouds by moonlight, blue at the horizon and white where the page begins. The horizon is 52% down the picture and
+ * 262px over the hero's lower edge, however wide the page is. */
+.fam-sky { position: absolute; z-index: -1; left: 50%; bottom: calc(262px - 0.271 * var(--sky)); width: max(115%, 1500px); aspect-ratio: 16 / 9; transform: translateX(-50%); pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, transparent 47%, #000 54%); mask-image: linear-gradient(to bottom, transparent 47%, #000 54%); }
+.fam-sky img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fam-sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, #1540c4 52%, #2f5fe2 calc(52% + 120px), #7d9ff8 calc(52% + 190px), #fff calc(52% + 254px)); mix-blend-mode: multiply; }
+.fam-hero::after { content: ""; position: absolute; z-index: 4; inset: auto 0 -2px; height: 70px; background: linear-gradient(to bottom, transparent, #fff 92%); pointer-events: none; }
+
+.dome { position: relative; z-index: 5; container-type: inline-size; margin: 0 auto; }
+.dome-words { padding: 22px 20px 0; text-align: center; }
+.fam-bar { display: flex; flex-direction: column; margin-top: 26px; border-radius: 10px; background: #fff; padding: 5px; color: var(--ink); box-shadow: 0 1px 2px rgb(2 8 50 / 0.4), 0 28px 56px -20px rgb(2 8 50 / 0.8); }
+.fam-pick { position: relative; display: flex; min-width: 0; align-items: center; }
+.fam-pick + .fam-pick { border-top: 1px solid #dfe6f1; }
+.fam-pick select { width: 100%; height: 46px; cursor: pointer; appearance: none; border-radius: 6px; background: transparent; padding: 0 34px 0 14px; font-size: 16px; font-weight: 500; letter-spacing: -0.015em; text-overflow: ellipsis; color: #0f2036; outline: none; }
+.fam-pick select::first-letter { text-transform: uppercase; }
+.fam-pick select:hover { background: #eef2fd; }
+.fam-pick select:focus-visible { box-shadow: inset 0 0 0 2px var(--cta); }
+.fam-pick svg { position: absolute; right: 11px; width: 16px; height: 16px; color: #46566c; pointer-events: none; }
+
+.dome-nights { position: relative; height: 51cqw; margin-top: 34px; pointer-events: none; }
+/* A moon: lit, and a shadow of its own size that slides over it when the night is his, leaving a crescent. */
+.moon { position: absolute; bottom: calc(var(--y) * 1cqw); left: calc(var(--x) * 1cqw); width: 2.06cqw; height: 2.06cqw; transform: translate(-50%, 50%); border-radius: 50%; outline: none; }
+.moon span { position: absolute; inset: 0; overflow: hidden; border-radius: 50%; background: radial-gradient(circle at 34% 30%, #fff 30%, #dbe6ff 72%, #b3c8fb); box-shadow: 0 0 0.6cqw rgb(190 212 255 / 0.4); }
+.moon span::after { content: ""; position: absolute; inset: -4%; border-radius: 50%; background: #0a2284; transform: translateX(108%); transition: transform 0.5s cubic-bezier(0.4, 0.1, 0.2, 1) calc(var(--w) * 9ms); }
+.moon.is-his span { box-shadow: none; }
+.moon.is-his span::after { transform: translateX(17%); }
+.dome-months { display: none; }
+.dome-hint { display: none; }
+.dome-count { position: absolute; bottom: 0; width: 29cqw; font-size: 13.5px; line-height: 18px; text-align: center; white-space: nowrap; color: rgb(255 255 255 / 0.9); }
+.dome-count b { display: block; font-size: 12.5cqw; line-height: 1.05; font-weight: 500; letter-spacing: -0.06em; color: #fff; }
+.dome-count.is-hers { left: calc(50% - 29cqw); }
+.dome-count.is-his { right: calc(50% - 29cqw); }
+
+@media (min-width: 640px) {
+  .fam-bar { flex-direction: row; }
+  .fam-pick:first-child { flex: 1.45; }
+  .fam-pick:last-child { flex: 1; }
+  .fam-pick + .fam-pick { border-top: 0; border-left: 1px solid #dfe6f1; }
+}
+@media (min-width: 1024px) {
+  .dome { width: min(1320px, 100% - 48px, (100svh - 150px) * 2.02); height: calc(min(1320px, 100vw - 48px, (100svh - 150px) * 2.02) * 0.512); }
+  .dome-words { position: absolute; z-index: 1; bottom: -4cqw; left: 50%; width: 52cqw; padding: 0; transform: translateX(-50%); }
+  .fam-bar { margin-top: 2cqw; }
+  .fam-pick select { font-size: clamp(14.5px, 1.22cqw, 16px); }
+  .dome-nights { position: absolute; inset: 0; height: auto; margin: 0; pointer-events: none; }
+  .moon { width: 1.72cqw; height: 1.72cqw; cursor: pointer; pointer-events: auto; }
+  /* The space between two moons belongs to the nearer one. */
+  .moon::before { content: ""; position: absolute; inset: -0.4cqw; border-radius: 50%; }
+  .moon span { transition: transform 0.2s; }
+  .moon:hover span { transform: scale(1.28); }
+  .moon:focus-visible span { transform: scale(1.28); box-shadow: 0 0 0 2px #071c74, 0 0 0 4.5px #fff; }
+  .dome-months { position: absolute; inset: 0; display: block; pointer-events: none; }
+  .dome-months span { position: absolute; bottom: calc(var(--y) * 1cqw); left: calc(var(--x) * 1cqw); font-size: 13px; line-height: 16px; letter-spacing: 0.01em; color: rgb(214 226 255 / 0.86); transform: translate(-50%, 50%) rotate(var(--turn)); }
+  .dome-hint { position: absolute; bottom: -7.6cqw; left: 50%; display: block; width: 44cqw; font-size: 15px; line-height: 22px; text-align: center; color: rgb(255 255 255 / 0.92); transform: translateX(-50%); }
+  .dome-hint button { cursor: pointer; border-radius: 3px; text-decoration: underline; text-underline-offset: 3px; }
+  .dome-hint button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  .dome-count { bottom: -7.8cqw; width: auto; font-size: 17px; line-height: 24px; text-align: left; }
+  .dome-count b { font-size: 5.6cqw; }
+  .dome-count.is-hers { left: 1.6cqw; }
+  .dome-count.is-his { right: 1.6cqw; text-align: right; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .moon span { animation: moon-up 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--w) * 15ms) backwards; }
+}
+@keyframes moon-up { from { opacity: 0; scale: 0.2; } }
+
+/* The states' lines: half a year of nights, a stripe each, filled as far as the count goes. */
+.lin { margin-top: 36px; }
+.lin .fam-bar, .plan-do .fam-bar { margin-top: 0; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.08), 0 14px 30px -22px rgb(24 48 120 / 0.6); }
+.lin-pick { max-width: 620px; }
+.lin-scale { position: relative; container-type: inline-size; margin-top: 40px; padding: 34px 0 44px; }
+.lin-nights { position: relative; display: block; height: 54px; background: repeating-linear-gradient(90deg, #cddaf2 0 calc(100% / 183 * 0.58), transparent 0 calc(100% / 183)); }
+.lin-nights > span { position: absolute; inset: 0 auto 0 0; overflow: hidden; background: #f4f7fd; transition: width 0.5s cubic-bezier(0.3, 0.75, 0.25, 1); }
+.lin-nights > span::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 100cqw; background: repeating-linear-gradient(90deg, #2457f5 0 calc(100% / 183 * 0.58), transparent 0 calc(100% / 183)); }
+.lin-at { position: absolute; z-index: 1; top: 0; height: 88px; border-left: 2px solid #93a4c0; padding-left: 5px; color: #5a6a82; white-space: nowrap; transition: color 0.3s, border-color 0.3s; }
+.lin-at b { display: block; font-size: 15px; line-height: 18px; font-weight: 500; letter-spacing: -0.03em; }
+.lin-at i { display: none; font-size: 16px; line-height: 20px; font-style: normal; letter-spacing: -0.01em; }
+.lin-at.is-past { border-color: #0f2036; color: #0f2036; }
+.lin-now { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 17px; line-height: 24px; font-weight: 500; letter-spacing: -0.02em; white-space: nowrap; color: #1d47d1; transition: left 0.5s cubic-bezier(0.3, 0.75, 0.25, 1); }
+.lin-now::before { content: ""; position: absolute; bottom: calc(100% + 3px); left: calc(50% - 7px); border: 7px solid transparent; border-top-width: 0; border-bottom-color: #2457f5; }
+.lin-states { display: grid; margin-top: 30px; }
+.lin-states li { border-top: 1px solid #cfd9ea; padding: 18px 0 22px; font-size: 15px; line-height: 23px; color: var(--ink-2); }
+.lin-states h3 { font-size: 16px; line-height: 24px; color: var(--ink-2); }
+.lin-by { margin-bottom: 8px; font-size: 25px; line-height: 32px; font-weight: 500; letter-spacing: -0.035em; color: var(--ink); }
+.lin-by.is-past { color: #1d47d1; }
+.lin-states a { display: inline-block; margin-top: 8px; color: #1d47d1; text-decoration: underline; text-decoration-color: #9db2e8; text-underline-offset: 3px; }
+.lin-states a:hover { text-decoration-color: var(--cta); }
+@media (min-width: 640px) { .lin-states { grid-template-columns: 1fr 1fr; column-gap: 36px; } }
+@media (min-width: 1024px) {
+  .lin-scale { margin-top: 52px; padding: 62px 0 46px; }
+  .lin-nights { height: 84px; }
+  .lin-at { height: 146px; padding-left: 10px; }
+  .lin-at b { font-size: 30px; line-height: 32px; letter-spacing: -0.045em; }
+  .lin-at i { display: block; }
+  .lin-now { font-size: 20px; line-height: 28px; }
+  .lin-states { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* He said, she said, and the page. */
+.said { display: grid; gap: 32px 72px; margin-top: 40px; }
+.said-one { position: relative; display: block; cursor: pointer; border-top: 1px solid #cfd9ea; padding: 22px 0; }
+.said-one:last-child { border-bottom: 1px solid #cfd9ea; }
+.said-one input { position: absolute; opacity: 0; pointer-events: none; }
+.said-who { display: block; font-size: 16px; line-height: 24px; color: var(--ink-2); }
+.said-words { display: block; margin-top: 4px; font-family: var(--font-serif), serif; font-size: 24px; line-height: 1.3; letter-spacing: -0.015em; text-wrap: balance; color: #62718a; transition: color 0.2s; }
+.said-one.is-page .said-words { font-family: inherit; font-weight: 500; letter-spacing: -0.035em; }
+.said-one:hover .said-words, .said-one:has(:checked) .said-words { color: var(--ink); }
+.said-found { display: none; margin-top: 10px; font-size: 16px; line-height: 24px; color: #1d47d1; }
+.said-one:has(:checked) .said-found { display: block; }
+.said-one:has(:checked)::before { content: ""; position: absolute; top: -1px; left: 0; width: 56px; border-top: 3px solid #2457f5; }
+.said-one:has(:focus-visible) { outline: 2px solid var(--cta); outline-offset: 4px; border-radius: 4px; }
+.said-page { border-radius: 4px; background: #fff; padding: 26px 18px 30px; font-family: var(--font-serif), serif; font-size: 15px; line-height: 22px; color: var(--ink); box-shadow: 0 0 0 1px rgb(16 34 54 / 0.06), 0 34px 64px -38px rgb(24 48 120 / 0.55); }
+.said-page > p { text-align: center; }
+.said-page > p:first-child { font-size: 19px; line-height: 27px; font-weight: 600; }
+.said-page table { width: 100%; margin-top: 20px; border-collapse: collapse; }
+.said-page th { border-bottom: 1.5px solid #0f2036; padding: 6px 10px; text-align: left; font-weight: 600; }
+.said-page td { border-bottom: 1px solid #dbe3ef; padding: 7px 10px; transition: background-color 0.25s; }
+.said-page .is-lit td { background: #d6e2fd; }
+@media (min-width: 1024px) {
+  .said { grid-template-columns: minmax(0, 1fr) minmax(0, 560px); align-items: start; margin-top: 52px; }
+  .said-words { font-size: 31px; line-height: 1.24; }
+  .said-page { padding: 44px 48px 50px; font-size: 16.5px; }
+}
+
+/* The plan, written from the schedule. */
+.plan-grid { display: grid; gap: 28px 72px; }
+.plan-paper { border-radius: 4px; background: #fff; padding: 30px 22px 14px; font-size: 16px; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.06), 0 34px 64px -38px rgb(24 48 120 / 0.55); }
+.plan-paper .tpl-words { padding: 0; }
+.plan-paper .tpl-blank { background: none; }
+.plan-paper .tpl-blank:is([data-b="till"], [data-b="mid"], [data-b="summer"]) { background: #dfe8fd; }
+@media (min-width: 1024px) {
+  .plan-grid { grid-template-columns: minmax(0, 460px) minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .plan-do { grid-row: 2; }
+  .plan-do .fam-bar { flex-direction: column; }
+  .plan-do .fam-pick + .fam-pick { border-top: 1px solid #dfe6f1; border-left: 0; }
+  .plan-paper { grid-column: 2; grid-row: 1 / 3; min-height: 540px; padding: 60px 64px 30px; font-size: 17.5px; }
+}
+
+/* The closing card's sheet, the one for the fridge. */
+.fridge { padding: 34px 20px 0; color: #14284a; }
+.fridge > p { font-family: var(--font-signature-casual), cursive; font-size: 34px; line-height: 1.1; text-align: center; }
+.fridge > div { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin-top: 24px; text-align: center; }
+.fridge b { padding-bottom: 5px; font-size: 13px; font-weight: 500; color: #46566c; }
+.fridge > div > span { position: relative; display: grid; height: 96px; place-items: center; border-radius: 5px; background: #eaf0fd; padding-top: 12px; font-family: var(--font-signature-casual), cursive; font-size: clamp(14.5px, 4.1vw, 24px); }
+.fridge > div > .is-his { background: #14348f; color: #fff; }
+.fridge small { position: absolute; top: 5px; left: 7px; font-family: var(--font-sans), sans-serif; font-size: 12px; opacity: 0.86; }
+@media (min-width: 640px) { .fridge { padding: 56px 34px 0; } .fridge > p { font-size: 42px; } .fridge > div > span { height: 128px; } }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef } from "react";
 import { Button, Input } from "@/components/ui";
+import type { SignUpIntent } from "@/lib/sign-up";
 import {
   CodeField,
   CodeStepButtons,
@@ -30,7 +31,7 @@ function step(prev: SignInState, form: FormData): Promise<SignInState> | SignInS
 }
 
 /** Real sign-in: email and password, then the code Spector emails. "Set or reset password" is for anyone without one. */
-export function SignInForm() {
+export function SignInForm({ intent }: { intent?: SignUpIntent }) {
   const [state, action, pending] = useActionState(step, { step: "password" });
   const sent = state.step === "code" ? state.sent : 0;
   const wait = useResendWait(sent);
@@ -50,6 +51,7 @@ export function SignInForm() {
   if (state.step === "code") {
     return (
       <form action={action} className="flex flex-col gap-4">
+        {intent ? <input type="hidden" name="mode" value={intent} /> : null}
         <p id="sign-in-sent" className="text-sm text-muted">
           {"We emailed a sign-in code to "}
           <span className="font-medium text-ink">{state.email}</span>

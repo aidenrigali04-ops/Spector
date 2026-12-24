@@ -8,19 +8,19 @@ import "./globals.css";
  * Instrument Sans for the interface: crisp and slightly narrow, so dense legal screens fit more on
  * a line, with clean tabular figures for money and dates. Chosen over Inter, Geist, Public Sans,
  * IBM Plex Sans, Plus Jakarta Sans, Schibsted Grotesk and Hanken Grotesk in a side-by-side test.
+ * Weight axis only: nothing sets font-stretch, and the width axis roughly doubled the preloaded file on every page.
  */
-const sans = Instrument_Sans({ variable: "--font-instrument", subsets: ["latin"], axes: ["wdth"] });
+const sans = Instrument_Sans({ variable: "--font-instrument", subsets: ["latin"] });
 
 /*
  * Source Serif 4 for legal work product (documents, quotes, case names), so a contract reads like
- * one. Its optical sizes keep body text sturdy and headings refined. Chosen over Literata, Spectral
- * and Newsreader.
+ * one. Chosen over Literata, Spectral and Newsreader. Weight axis only: the optical-size axis
+ * roughly doubled the two serif files preloaded on every page (owner, 2026-12-22).
  */
 const serif = Source_Serif_4({
   variable: "--font-source-serif",
   subsets: ["latin"],
   style: ["normal", "italic"],
-  axes: ["opsz"],
 });
 
 /**

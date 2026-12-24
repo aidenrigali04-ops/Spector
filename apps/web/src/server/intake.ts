@@ -161,6 +161,8 @@ export type IntakeReview = "pending" | "clear" | "conflict";
 /** An inquiry as staff see it on the lead's record. */
 export interface InquiryView {
   id: string;
+  /** The firm's own intake form, or the lawyer's published page. */
+  source: "form" | "profile";
   kind: InquiryKind;
   /** The name exactly as the inquirer gave it (the lead's may carry a mark when the name was taken). */
   name: string;
@@ -184,6 +186,7 @@ export interface InquiryView {
 
 interface InquiryRow {
   id: string;
+  source: "form" | "profile";
   kind: InquiryKind;
   name: string;
   email: string | null;
@@ -205,9 +208,11 @@ interface InquiryRow {
 /** The inquiry that created this lead, or null when it didn't come from the form (or the reader can't read it). */
 export async function inquiryForClient(clientId: string): Promise<InquiryView | null> {
   return asViewer(async (q) => {
+    // `source` is read off the row as JSON, so a client's record still opens on a database without the column yet
+    // (20261224011390): a merge is live before its migrations.
     const inq = await row<InquiryRow>(
       q,
-      `select i.id, i.kind, i.name, i.email, i.phone, i.summary, i.other_parties, i.possible_conflict, i.matches_client,
+      `select i.id, coalesce(to_jsonb(i) ->> 'source', 'form') as source, i.kind, i.name, i.email, i.phone, i.summary, i.other_parties, i.possible_conflict, i.matches_client,
               i.review, coalesce(nullif(p.display_name, ''), p.email) as reviewed_by, i.reviewed_at, i.created_at,
               public.intake_hidden_hits(i.id) as hidden,
               e.starts_at as booked_starts_at, e.ends_at as booked_ends_at, e.time_zone as booked_zone
@@ -224,6 +229,7 @@ export async function inquiryForClient(clientId: string): Promise<InquiryView | 
     }));
     return {
       id: inq.id,
+      source: inq.source,
       kind: inq.kind,
       name: inq.name,
       email: inq.email,

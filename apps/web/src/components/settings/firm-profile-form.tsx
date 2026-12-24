@@ -261,7 +261,7 @@ function GroupError({ id, error }: { id: string; error?: string }) {
 }
 
 /** Pills that each turn one value on or off, with a check on the chosen ones. */
-function ToggleGroup<T extends string>({
+export function ToggleGroup<T extends string>({
   label,
   options,
   value,
@@ -513,22 +513,25 @@ function ZoneField({
 
 const STATE_OPTIONS: Pickable[] = US_STATES.map((s) => ({ value: s.code, label: s.name, hint: s.code }));
 
-function StatesField({
+export function StatesField({
   value,
   error,
   inputRef,
   onChange,
+  hint = "Where the firm's lawyers are admitted to practice.",
 }: {
   value: readonly string[];
   error?: string;
   inputRef: (el: HTMLElement | null) => void;
   onChange: (codes: string[]) => void;
+  /** The line under the field (onboarding says it to a solo lawyer differently). */
+  hint?: string;
 }) {
   const [text, setText] = useState("");
   const options = useMemo(() => STATE_OPTIONS.filter((o) => !value.includes(o.value)), [value]);
   const inOrder = (codes: Set<string>) => US_STATES.map((s) => s.code).filter((c) => codes.has(c));
   return (
-    <Field label="States" error={error} hint={error ? undefined : "Where the firm's lawyers are admitted to practice."}>
+    <Field label="States" error={error} hint={error ? undefined : hint}>
       {(ids) => (
         <div className="flex flex-col gap-2">
           {value.length > 0 ? (

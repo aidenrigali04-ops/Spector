@@ -10,7 +10,25 @@ export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from 
 export { SEED_AGREEMENTS, SEED_CONTACTS } from "./seed-agreements";
 export { SEED_INVOICES, seedLocalInvoices, type SeedInvoice } from "./seed-invoices";
 export { SEED_TIME, seedLocalTime } from "./seed-time";
-export { firmsOf, listFirmPeople, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
+export { firmsOf, listFirmPeople, listLocalSignUps, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
+export {
+  decideBarAdmission,
+  countDirectory,
+  directoryPhoto,
+  lawyerChoices,
+  listDirectory,
+  listedPlaces,
+  listedSlugs,
+  pendingBarAdmissions,
+  publishedProfile,
+  requestConsultation,
+  type BarAdmissionCheck,
+  type DirectoryEntry,
+  type DirectorySearch,
+  type PublishedContent,
+  type PublishedProfile,
+} from "./repo/directory";
+export { createLocalPerson, onboardNewFirm, personWithoutFirm, type NewPerson, type OnboardingAnswers } from "./repo/onboarding";
 export {
   ASSIGNABLE_ROLES,
   cancelTeamInvite,
@@ -363,3 +381,4 @@ export {
   setWorkflowConsumer,
   stopWorkflowClaims,
 } from "./repo/workflow-jobs";
+export { firmLogo, firmPageSlugs, firmRoster, publishedFirm, type FirmRosterRow, type PublishedFirm } from "./repo/firm-pages";

@@ -1,0 +1,160 @@
+/* /check-a-lawyer. The hero: a country of blocks, tilted, above a sea of cloud. Sizes inside .us-room are shares of its
+ * width (cqw), so blocks, codes and name cards keep their proportions at any width. --tilt leans the map back and
+ * --lift is how far a picked block stands up out of it: far enough to see, and not so far that it hides the code behind.
+ * --horizon is where the clouds begin, measured up from the hero's foot, so words never land on them. */
+.check-hero { position: relative; isolation: isolate; overflow: hidden; --sky: max(115vw, 1500px); --horizon: 205px; padding: 112px 0 224px; background: linear-gradient(to bottom, #0036c4, #0a52ec 52%, #3f7dfa); }
+.check-hero::after { content: ""; position: absolute; z-index: 1; inset: auto 0 0; height: 90px; background: linear-gradient(to bottom, transparent, #fff 92%); pointer-events: none; }
+.check-sky { position: absolute; z-index: -1; bottom: calc(var(--horizon) - 0.271 * var(--sky)); left: 50%; width: var(--sky); aspect-ratio: 16 / 9; transform: translateX(-50%); pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 24%); mask-image: linear-gradient(to bottom, transparent, #000 24%); }
+.check-sky img { position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; }
+
+.check-grid { position: relative; z-index: 1; display: grid; gap: 8px 48px; }
+@media (min-width: 1024px) {
+  .check-grid { grid-template-columns: minmax(0, 440px) minmax(0, 1fr); align-items: center; }
+  .check-words { padding-top: 40px; }
+  .us-room { margin-right: calc(-1 * clamp(12px, 50vw - 604px, 110px)); }
+}
+@media (min-width: 1280px) { .check-grid { grid-template-columns: minmax(0, 500px) minmax(0, 1fr); } }
+
+/* The one line to fill in. The block at its start is the one standing up on the map, in the same colors. */
+.check-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 30px; border-radius: 14px; padding: 8px; background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgb(5 20 90 / 0.25), 0 28px 56px -24px rgb(5 20 90 / 0.7); transition: box-shadow 0.15s; }
+.check-bar:has(.check-name:focus) { box-shadow: 0 0 0 3px rgb(255 255 255 / 0.5), 0 28px 56px -24px rgb(5 20 90 / 0.7); }
+.check-state { position: relative; display: flex; align-items: center; gap: 6px; border-radius: 8px; padding-right: 8px; }
+.check-state:hover { background: #eef2fb; }
+.check-state:has(:focus-visible) { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--cta); }
+.check-state select { position: absolute; inset: 0; width: 100%; cursor: pointer; opacity: 0; font-size: 16px; }
+.check-code { display: grid; width: 52px; height: 48px; place-items: center; border-radius: 8px; padding-bottom: 3px; background: #fff; box-shadow: inset 0 0 0 1px #cbd8f8, inset 0 -5px 0 #b9caf6; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: #1d47d1; }
+.check-code[data-court] { background: #0b2a8f; box-shadow: inset 0 -5px 0 #071f70; color: #fff; }
+.check-name { height: 48px; min-width: 0; flex: 1 1 0; background: transparent; padding: 0 4px; font-size: 17px; letter-spacing: -0.01em; color: var(--ink); outline: none; }
+.check-name::placeholder { color: var(--muted); opacity: 1; }
+@media (prefers-reduced-motion: no-preference) { .check-code { animation: code-in 0.34s cubic-bezier(0.2, 0.9, 0.25, 1.15); } }
+@keyframes code-in { from { opacity: 0.3; transform: translateY(-9px); } }
+
+.us-room { container-type: inline-size; position: relative; min-width: 0; perspective: 1500px; perspective-origin: 50% 0; --tilt: 38deg; --lift: 4.7cqw; --thick: 1.7cqw; }
+.us { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 0.9cqw; transform: rotateX(var(--tilt)); transform-origin: 50% 100%; transform-style: preserve-3d; margin-top: -1.5cqw; pointer-events: none; }
+/* The floor lies level with the blocks' tops, so if it could be pressed the browser would give it some of their taps. */
+.us-tile { position: relative; display: block; pointer-events: auto; aspect-ratio: 1; cursor: pointer; transform-style: preserve-3d; --top: #fff; --side: #b9caf6; --foot: #5f86ea; --code: #1d47d1; }
+.us-tile[data-court] { --top: #0b2a8f; --side: #071f70; --foot: #04123f; --code: #fff; }
+.us-block { position: absolute; inset: 0; display: block; transform-style: preserve-3d; transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.25, 1.15); }
+.us-top { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 1.3cqw; background: var(--top); font-size: max(2.9cqw, 11px); font-weight: 600; letter-spacing: -0.01em; color: var(--code); }
+/* The block's near side: it hangs from the front edge down into the map. */
+.us-block::before { content: ""; position: absolute; top: calc(100% - 0.7cqw); left: 0; width: 100%; height: calc(var(--lift) + var(--thick)); border-radius: 0 0 1.3cqw 1.3cqw; background: linear-gradient(to bottom, var(--side), var(--foot)); transform-origin: 50% 0; transform: rotateX(-90deg) scaleY(calc(var(--thick) / (var(--lift) + var(--thick)))); transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.25, 1.15); }
+.us-name { position: absolute; bottom: 86%; left: 50%; padding: 0.5em 0.75em 0.55em; border-radius: 6px 6px 2px 2px; background: #fff; font-size: 14px; line-height: 1; font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; color: #0f2036; box-shadow: 0 6px 18px -6px rgb(5 20 90 / 0.5); opacity: 0; transform-origin: 50% 100%; transform: translateX(var(--x, -50%)) rotateX(-90deg); transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.25, 1.15), opacity 0.12s; pointer-events: none; }
+
+.us-tile:has(:checked) .us-block { transform: translateZ(var(--lift)); }
+.us-tile:has(:checked) .us-block::before { transform: rotateX(-90deg) scaleY(1); }
+.us-tile:has(:checked) .us-top { box-shadow: inset 0 0 0 max(2px, 0.36cqw) #2f62f5; }
+.us-tile[data-court]:has(:checked) .us-top { box-shadow: inset 0 0 0 max(2px, 0.36cqw) #fff; }
+/* Under a pointer a block starts up, and its name stands on it. A finger goes straight to the card. */
+@media (hover: hover) {
+  .us-tile:not(:has(:checked)):hover .us-block { transform: translateZ(calc(var(--lift) * 0.45)); }
+  .us-tile:not(:has(:checked)):hover .us-block::before { transform: rotateX(-90deg) scaleY(calc((var(--thick) + var(--lift) * 0.45) / (var(--lift) + var(--thick)))); }
+  .us-tile:hover .us-name { opacity: 1; transform: translateX(var(--x, -50%)) rotateX(calc(var(--tilt) * -1)); }
+}
+.us-tile:has(:focus-visible) .us-name { opacity: 1; transform: translateX(var(--x, -50%)) rotateX(calc(var(--tilt) * -1)); }
+.us-tile:has(:focus-visible) .us-top { box-shadow: 0 0 0 2px #0a3bd0, 0 0 0 5px #fff; }
+
+/* Which names stand clear of the map's edges. */
+.us-tile[data-edge="start"] .us-name { left: 0; --x: 0%; }
+.us-tile[data-edge="end"] .us-name { right: 0; left: auto; --x: 0%; }
+
+.us-key { position: absolute; top: 2.6cqw; left: 18.5cqw; display: flex; flex-direction: column; gap: 5px; font-size: 14px; line-height: 20px; color: #fff; }
+.us-key span { display: flex; align-items: center; gap: 9px; }
+.us-key i { width: 13px; height: 13px; border-radius: 3.5px; background: #fff; }
+.us-key [data-court] i { background: #0b2a8f; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.35); }
+
+@media (max-width: 1023px) {
+  .check-hero { --horizon: 150px; padding: 104px 0 130px; }
+  .us-room { display: flex; flex-direction: column; }
+  .us { margin-top: -12cqw; }
+  .us-key { position: static; order: -1; flex-direction: row; gap: 18px; margin-top: 14px; }
+}
+
+/* A wave goes over the country once, from the west, when the page opens. */
+@media (prefers-reduced-motion: no-preference) {
+  .us-block { animation: us-wave 0.7s cubic-bezier(0.3, 0, 0.3, 1) calc(var(--wave) * 48ms + 120ms); }
+}
+@keyframes us-wave { 38% { transform: translateZ(calc(var(--lift) * 0.8)); } }
+@media (prefers-reduced-motion: reduce) { .us-block, .us-block::before, .us-name { transition: none; } }
+
+/* The record, close up: big pale type running off the sheet, and the one word that matters marked. */
+.word-sheet { position: relative; display: flex; min-height: 440px; flex-direction: column; justify-content: space-between; overflow: hidden; border-radius: 24px; background: #fff; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.04), 0 1px 2px rgb(16 34 54 / 0.05), 0 30px 60px -40px rgb(24 48 120 / 0.4); }
+.word-record { margin: -30px 0 0 -14px; font-family: var(--font-serif); font-size: clamp(44px, 5.3vw, 74px); line-height: 1.4; letter-spacing: -0.02em; white-space: nowrap; color: #8592aa; }
+.word-record mark { position: relative; z-index: 0; margin-left: 0.08em; padding: 0 0.12em; background: none; color: var(--ink); }
+.word-record mark::before { content: ""; position: absolute; z-index: -1; inset: 0.2em -0.02em 0.14em; border-radius: 0.12em 0.2em 0.1em 0.18em; background: #bcd2ff; transform: rotate(-0.8deg) skewX(-6deg); }
+.word-caption { position: relative; margin-top: 12px; padding: 22px 32px 30px; border-top: 1px solid var(--line); background: #fff; }
+@media (max-width: 767px) { .word-sheet { min-height: 0; } .word-caption { padding: 20px 22px 24px; } }
+
+/* The light table. Both sheets are the same size with their lines in the same places, so laid on each other the same
+ * words sit exactly together. --over runs 0 to 1. On a phone the page starts above the record and comes down. */
+.table-pick { display: flex; height: 44px; cursor: pointer; align-items: center; border-radius: 6px; padding: 0 16px; font-size: 15px; font-weight: 500; color: var(--ink-2); background: #fff; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.07), 0 1px 2px rgb(16 34 54 / 0.05); transition: background-color 0.15s, color 0.15s; }
+.table-pick:hover { color: var(--ink); background: #f8faff; }
+.table-pick:has(:checked) { background: #0f2036; color: #fff; }
+.table-pick:has(:focus-visible) { outline: 2px solid var(--cta); outline-offset: 2px; }
+
+.light-table { container-type: inline-size; position: relative; margin-top: 14px; overflow: hidden; border-radius: 24px; --w: 42.5cqw; --h: 29cqw; --edge: 4.8cqw; --top: 4.8cqw; --dx: 47.9cqw; --dy: 0px; --lean: -2.2deg; aspect-ratio: 1176 / 520; background: linear-gradient(rgb(150 178 240 / 0.2) 1px, transparent 1px) 0 -1px / 28px 28px, linear-gradient(90deg, rgb(150 178 240 / 0.2) 1px, transparent 1px) -1px 0 / 28px 28px, radial-gradient(90% 90% at 50% 36%, #fff 0%, #f3f7ff 46%, #dfe8fd 100%); box-shadow: inset 0 0 0 1px #d3def5, 0 30px 60px -44px rgb(24 48 120 / 0.5); }
+.table-sheet { position: absolute; width: var(--w); height: var(--h); border-radius: 4px; }
+.table-record { top: var(--top); left: calc(var(--edge) + var(--dx)); background: #fff; box-shadow: 0 1px 2px rgb(16 34 54 / 0.12), 0 24px 44px -26px rgb(16 40 110 / 0.5); color: #0f2036; }
+.table-record > svg { color: #9aa8bd; }
+.table-slide { position: absolute; z-index: 1; top: var(--top); left: var(--edge); width: var(--w); height: var(--h); cursor: grab; mix-blend-mode: multiply; transform: translate(calc(var(--over) * var(--dx)), calc(var(--over) * var(--dy))) rotate(calc((1 - var(--over)) * var(--lean))); }
+.table-slide:active { cursor: grabbing; }
+.table-page { inset: 0; background: rgb(203 218 255 / 0.62); box-shadow: inset 0 0 0 1px rgb(80 124 240 / 0.45); color: #1d49cf; }
+.table-title { position: absolute; font-size: max(13px, 1.25cqw); line-height: 1; font-weight: 500; }
+.table-record .table-title { top: 1.9cqw; left: 2.4cqw; color: #56657c; }
+.table-page .table-title { right: 2.4cqw; bottom: 1.9cqw; }
+.table-sheet dl { position: absolute; top: 5.2cqw; right: 2.4cqw; left: 2.4cqw; }
+.table-line { position: relative; display: grid; height: 6.4cqw; grid-template-columns: 8.4cqw minmax(0, 1fr); align-items: center; border-bottom: 1px solid #dbe3f0; }
+.table-page .table-line { border-color: transparent; }
+.table-line dt { font-size: max(12.5px, 1.2cqw); line-height: 1; color: #56657c; }
+.table-page .table-line dt { color: #1d49cf; }
+.table-line dd { font-family: var(--font-serif); font-size: 2.75cqw; line-height: 1; letter-spacing: -0.01em; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
+.table-note { position: absolute; top: 50%; right: 0; font-family: var(--font-sans); font-size: max(12.5px, 1.2cqw); line-height: 1; font-weight: 600; letter-spacing: 0; opacity: 0; transform: translateY(-50%); transition: opacity 0.2s; }
+.light-table[data-lined] .table-note { opacity: 1; }
+.table-line[data-differs] .table-note { color: #a3170b; }
+.table-line[data-differs]::before { content: ""; position: absolute; inset: 0.5cqw -1.2cqw; border-radius: 4px; background: #ffd9d3; opacity: 0; transition: opacity 0.2s; }
+.table-line[data-differs] > * { position: relative; }
+.table-line[data-differs] .table-note { position: absolute; }
+.light-table[data-lined] .table-line[data-differs]::before { opacity: 1; }
+
+.table-verdict { position: absolute; top: var(--top); left: calc(var(--edge) + 1cqw); display: flex; width: 38cqw; height: var(--h); flex-direction: column; justify-content: center; opacity: clamp(0, (var(--over) - 0.82) * 6, 1); }
+.table-track { position: absolute; bottom: 2.6cqw; left: calc(var(--edge) + var(--w) / 2 - 14px); width: calc(var(--dx) + 28px); }
+
+@media (max-width: 1023px) {
+  .light-table { --w: calc(100cqw - 32px); --h: 214px; --edge: 16px; --top: 16px; --dx: 0px; --dy: 232px; --lean: -1.4deg; height: 552px; aspect-ratio: auto; }
+  .table-record { top: calc(var(--top) + var(--dy)); left: var(--edge); }
+  .table-record .table-title { top: 16px; left: 18px; }
+  .table-page .table-title { right: 18px; bottom: 15px; }
+  .table-sheet dl { top: 44px; right: 18px; left: 18px; }
+  .table-line { height: 42px; grid-template-columns: 78px minmax(0, 1fr); }
+  .table-line dd { font-size: 22px; }
+  .table-line[data-differs]::before { inset: 3px -10px; }
+  .table-verdict { left: 22px; width: calc(100cqw - 44px); }
+  .table-track { bottom: 20px; left: 20px; width: calc(100cqw - 40px); }
+}
+
+/* The mark as one long line, each phrase tied to what it means, above and below in turn. */
+.mark-room { container-type: inline-size; margin: 36px 0 40px; }
+.mark-badge { width: 40px; height: 40px; color: var(--cta); }
+.mark-line dt { font-weight: 500; letter-spacing: -0.03em; color: var(--ink); }
+.mark-line dd { font-size: 16px; line-height: 1.6; color: var(--ink-2); }
+@media (max-width: 1099px) {
+  .mark-line { margin-top: 14px; border-top: 1px solid var(--line-strong); }
+  .mark-line > div { display: grid; gap: 4px 32px; border-bottom: 1px solid var(--line-strong); padding: 18px 0; }
+  .mark-line dt { font-size: 24px; line-height: 1.25; }
+}
+@media (min-width: 640px) and (max-width: 1099px) { .mark-line > div { grid-template-columns: 17rem minmax(0, 1fr); } }
+@media (min-width: 1100px) {
+  .mark-room { position: relative; padding: 150px 0 148px 4.6cqw; margin-top: 12px; }
+  .mark-badge { position: absolute; left: 0; width: 3.6cqw; height: 3.6cqw; margin-top: 0.6cqw; }
+  .mark-line { display: flex; gap: 0.26em; font-size: 4.05cqw; line-height: 1.2; }
+  .mark-line > div { position: relative; }
+  .mark-line dt { white-space: nowrap; }
+  .mark-line > div::before { content: ""; position: absolute; left: 0.05em; right: 0.05em; height: 10px; border: solid #9db2e8; border-width: 1.5px 1.5px 0; }
+  .mark-line > div::after { content: ""; position: absolute; left: 1.4em; width: 1.5px; height: 30px; background: #9db2e8; }
+  .mark-line dd { position: absolute; left: 0.05em; width: 21.5cqw; }
+  .mark-line > div:nth-child(odd)::before { top: -14px; }
+  .mark-line > div:nth-child(odd)::after { top: -43px; }
+  .mark-line > div:nth-child(odd) dd { bottom: calc(100% + 54px); }
+  .mark-line > div:nth-child(even)::before { bottom: -14px; transform: scaleY(-1); }
+  .mark-line > div:nth-child(even)::after { bottom: -43px; }
+  .mark-line > div:nth-child(even) dd { top: calc(100% + 54px); }
+}

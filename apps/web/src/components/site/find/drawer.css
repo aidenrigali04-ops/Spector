@@ -1,0 +1,42 @@
+/* Kinds of lawyer in a drawer (find/drawer.tsx). Each row is one folder deep, its tabs standing up from a strip that runs
+ * the drawer's width (::before on the row's first), in front of the row behind. */
+.drawer { margin-top: 44px; --tabs: 4; --tab: 68px; --foot: 13px; --edge: 27px; }
+.drawer ul { display: grid; grid-template-columns: repeat(var(--tabs), minmax(0, 1fr)); padding: 0 var(--edge); }
+.drawer li { position: relative; height: calc(var(--tab) + 12px); --sheet: #fff; }
+.drawer li a { position: relative; display: block; height: calc(var(--tab) + 12px); border-radius: 15px 15px 0 0; background: var(--sheet); padding: 13px 20px 0; transition: transform 0.22s cubic-bezier(0.3, 0.8, 0.3, 1); }
+.drawer li a::before, .drawer li a::after { content: ""; position: absolute; top: calc(var(--tab) - var(--foot)); width: calc(var(--foot) + 1px); height: calc(var(--foot) + 1px); }
+.drawer li a::before { right: calc(100% - 1px); background: radial-gradient(circle at 0 0, transparent calc(var(--foot) - 0.5px), var(--sheet) var(--foot)); }
+.drawer li a::after { left: calc(100% - 1px); background: radial-gradient(circle at 100% 0, transparent calc(var(--foot) - 0.5px), var(--sheet) var(--foot)); }
+.drawer li b { display: block; overflow: hidden; font-size: 17px; line-height: 22px; font-weight: 500; letter-spacing: -0.018em; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.drawer li span { display: block; overflow: hidden; font-size: 13.5px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; color: #3d4c63; }
+.drawer li a:focus-visible { outline: 2px solid var(--cta); outline-offset: -5px; }
+@media (hover: hover) { .drawer li a:hover { transform: translateY(-9px); } .drawer li a:hover b { color: #1d47d1; } }
+.drawer li::before { position: absolute; top: var(--tab); left: calc(var(--edge) * -1); width: calc(100% * var(--tabs) + 2 * var(--edge)); height: 80px; border-radius: var(--foot); background: var(--sheet); }
+.drawer-front { position: relative; z-index: 9; display: grid; min-height: 104px; place-items: center; border-radius: 6px 6px 24px 24px; background: linear-gradient(to bottom, #0f33a2, #0a2684); padding: 20px; box-shadow: 0 -12px 28px -10px rgb(5 20 90 / 0.45); }
+@media (min-width: 1240px) {
+  .drawer li:nth-child(4n + 1)::before { content: ""; }
+  .drawer li:nth-child(-n + 4) { padding-right: 32px; --sheet: #b9ccfd; }
+  .drawer li:nth-child(n + 5):nth-child(-n + 8) { z-index: 2; padding-inline: 16px; --sheet: #d6e1ff; }
+  .drawer li:nth-child(n + 9) { z-index: 3; padding-left: 32px; }
+}
+@media (max-width: 1239px) {
+  .drawer { --tabs: 2; }
+  .drawer li:nth-child(odd) { padding-right: calc(var(--foot) + 1px); }
+  .drawer li:nth-child(even) { padding-left: calc(var(--foot) + 1px); }
+  .drawer li:nth-child(odd)::before { content: ""; }
+  .drawer li:nth-child(4n + 1), .drawer li:nth-child(4n + 2) { --sheet: #cbd9fe; }
+  .drawer li:nth-child(4n + 3), .drawer li:nth-child(4n) { --sheet: #e9efff; }
+  .drawer li a { padding-inline: 15px; }
+}
+@media (max-width: 639px) {
+  .drawer { --tab: 47px; --foot: 9px; --edge: 19px; }
+  .drawer li b { font-size: 15px; }
+  .drawer li span { display: none; }
+  .drawer li a { border-radius: 12px 12px 0 0; padding: 12px 12px 0; }
+  .drawer li:last-child a { width: max-content; min-width: 100%; }
+  .drawer li:last-child:nth-child(even) a { width: auto; margin-right: -9px; padding-inline: 9px 8px; }
+  .drawer li:last-child:nth-child(even) b { font-size: 14.5px; letter-spacing: -0.026em; }
+}
+.drawer-brief { --tab: 50px; }
+@media (max-width: 639px) { .drawer-brief { --tab: 47px; } }
+@media (max-width: 374px) { .drawer li:last-child:nth-child(even) b { font-size: 13px; } }

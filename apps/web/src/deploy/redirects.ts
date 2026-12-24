@@ -3,6 +3,9 @@
  * and the old settings address lead to the shell's own pages. `/email` goes to `/messages` until Email ships.
  */
 export const REDIRECTS = [
+  // The workspace's home was at `/` until the landing page took it: a saved link to a client's or matter's chat still opens.
+  { source: "/", has: [{ type: "query" as const, key: "client" }], destination: "/dashboard", permanent: false },
+  { source: "/", has: [{ type: "query" as const, key: "matter" }], destination: "/dashboard", permanent: false },
   { source: "/documents", destination: "/docs", permanent: false },
   { source: "/invoicing", destination: "/invoices", permanent: false },
   { source: "/email", destination: "/messages", permanent: false },

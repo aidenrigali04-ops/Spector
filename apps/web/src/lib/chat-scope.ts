@@ -1,3 +1,5 @@
+import { HOME_PATH } from "./site-routing";
+
 /**
  * What a new chat is about (D1, the right matter): nothing yet, a client with no matter chosen, or a matter with
  * the client it belongs to. One strict union from the record's Chat button to the database, so a client's launch
@@ -27,11 +29,11 @@ export function scopeBody(scope: ChatScope): { scope: ScopeRequest } | { matterI
 export const scopeMatter = (scope: ChatScope) => (scope.kind === "matter" ? scope.matter : null);
 export const scopeClient = (scope: ChatScope) => (scope.kind === "client" ? scope.client : null);
 
-/** Home's address for a scope, so a reload or Back keeps it: `/?client=<id>`, `/?matter=<id>`, or `/`. */
+/** Home's address for a scope, so a reload or Back keeps it: `/dashboard?client=<id>`, `/dashboard?matter=<id>`, or `/dashboard`. */
 export function scopeHref(scope: ChatScope): string {
-  if (scope.kind === "client") return `/?client=${encodeURIComponent(scope.client.id)}`;
-  if (scope.kind === "matter") return `/?matter=${encodeURIComponent(scope.matter.id)}`;
-  return "/";
+  if (scope.kind === "client") return `${HOME_PATH}?client=${encodeURIComponent(scope.client.id)}`;
+  if (scope.kind === "matter") return `${HOME_PATH}?matter=${encodeURIComponent(scope.matter.id)}`;
+  return HOME_PATH;
 }
 
 /** Two scopes name the same client or matter (names aside). */

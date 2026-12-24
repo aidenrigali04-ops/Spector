@@ -21,7 +21,7 @@ vi.mock("./shell-context", async (importActual) => ({
   useShell: () => shell,
 }));
 vi.mock("../viewer", () => ({ useViewerOrNull: () => ({ id: "me" }) }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>
@@ -153,7 +153,7 @@ describe("a chat row's ⋯ menu", () => {
 
 describe("Archived in the rail", () => {
   it("is collapsed and fetches nothing until opened, then lists archived chats", async () => {
-    await mount(<ArchivedChats pathname="/" />);
+    await mount(<ArchivedChats pathname="/dashboard" />);
     const toggle = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Archived")!;
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(fetchMock).not.toHaveBeenCalled();
@@ -165,7 +165,7 @@ describe("Archived in the rail", () => {
   });
 
   it("an archived chat's menu is Unarchive and Delete, and Unarchive restores it", async () => {
-    await mount(<ArchivedChats pathname="/" />);
+    await mount(<ArchivedChats pathname="/dashboard" />);
     act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Archived")!.click());
     await settle();
     await settle();

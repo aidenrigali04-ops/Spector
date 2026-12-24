@@ -35,9 +35,10 @@ import type { NavFeatures } from "./nav";
 import { usePreviewState } from "./preview-state";
 import { RunSteps } from "./run-steps";
 import { WIDE_QUERY } from "./use-layout";
+import { HOME_PATH } from "@/lib/site-routing";
 
 /**
- * The chat-first experience, on `/` (runId null) and at `/checks/<id>`: the frame, the run state, the
+ * The chat-first experience, on `/dashboard` (runId null) and at `/checks/<id>`: the frame, the run state, the
  * composer, and the conversation (what was sent, then the answer card), with the preview's Document,
  * Sources and Steps tabs. A start moves the address to `/checks/<id>` without a remount.
  */
@@ -52,7 +53,7 @@ export function CheckWorkspace({
   initial?: CheckRecord;
   nav?: NavFeatures;
   /**
-   * The client or matter Home's address names (`/?client=<id>`, `/?matter=<id>`), as the member may read it: a reload
+   * The client or matter Home's address names (`/dashboard?client=<id>`, `/dashboard?matter=<id>`), as the member may read it: a reload
    * or Back keeps what a record's Chat or the composer chose (D1). Unfiled when the address names none, or one the
    * member can't read.
    */
@@ -99,7 +100,7 @@ export function CheckWorkspace({
   const chooseScope = useCallback((next: ChatScope) => {
     setScope(next);
     const href = scopeHref(next);
-    if (window.location.pathname === "/" && window.location.pathname + window.location.search !== href) {
+    if (window.location.pathname === HOME_PATH && window.location.pathname + window.location.search !== href) {
       window.history.replaceState(window.history.state, "", href);
     }
   }, []);
@@ -238,7 +239,7 @@ export function CheckWorkspace({
   const checksOff = (
     <p className="text-xs text-muted">
       {CHECKS_OFF_COPY}{" "}
-      <Link href="/coverage" className="text-cta-ink underline-offset-4 hover:underline">
+      <Link href="/coverage" className="text-cta-ink underline underline-offset-4 hover:text-ink">
         See what Spector checks
       </Link>
       .
@@ -409,7 +410,7 @@ export function CheckWorkspace({
                 (session.phase === "done" || session.view.status === "stopped") ? (
                   <DeleteCheck
                     checkId={run.id}
-                    onDeleted={() => router.push(nav.history ? "/checks" : "/")}
+                    onDeleted={() => router.push(nav.history ? "/checks" : HOME_PATH)}
                   />
                 ) : null}
                 {/* Filing is for a signed-in member with the firm database; a visitor has no matters. */}

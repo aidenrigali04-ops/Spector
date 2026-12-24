@@ -7,10 +7,12 @@ import type { FirmSetupView } from "@/server/firm-setup";
  * anyone else. The reads are stood in for; setup/firm-setup.test.ts runs the real ones.
  */
 
-const reads = vi.hoisted(() => ({ viewer: vi.fn(), setup: vi.fn() }));
+const reads = vi.hoisted(() => ({ viewer: vi.fn(), setup: vi.fn(), claim: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/viewer", () => ({ getViewerOrNull: reads.viewer }));
 vi.mock("@/server/firm-setup", () => ({ firmSetup: reads.setup }));
+vi.mock("@/server/claim", () => ({ claimPrompt: reads.claim }));
+vi.mock("@/components/profile/claim-card", () => ({ ClaimCard: () => null }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
@@ -19,7 +21,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/app/(paper)/(app)/setup/actions", () => ({ setChecklistHidden: vi.fn() }));
 
-const { HomeSetup } = await import("./home-setup");
+const { ClaimPrompt, HomeSetup } = await import("./home-setup");
 const { SetupChecklist } = await import("./setup-checklist");
 
 const LEFT = setupProgress({ profile: true, brand: false, data: true, team: true });
@@ -58,13 +60,26 @@ describe("Home's setup", () => {
     expect(((await HomeSetup()) as React.ReactElement).type).toBe(SetupChecklist);
   });
 
-  it("shows nothing once hidden, once every step is done, or to anyone who can't set up", async () => {
+  it("gives way to the claim card once hidden, once every step is done, or for anyone who can't set up", async () => {
     reads.setup.mockResolvedValue(view({ hidden: true }));
-    expect(await HomeSetup()).toBeNull();
+    expect(((await HomeSetup()) as React.ReactElement).type).toBe(ClaimPrompt);
     reads.setup.mockResolvedValue(view({ progress: setupProgress({ profile: true, brand: true, data: true, team: true }) }));
-    expect(await HomeSetup()).toBeNull();
+    expect(((await HomeSetup()) as React.ReactElement).type).toBe(ClaimPrompt);
     reads.setup.mockResolvedValue(view({ canSetUp: false, isOwner: false, started: false }));
+    expect(((await HomeSetup()) as React.ReactElement).type).toBe(ClaimPrompt);
+    reads.setup.mockResolvedValue(view({ isFirm: false, canSetUp: false, isOwner: false }));
     expect(await HomeSetup()).toBeNull();
+  });
+
+  it("offers the page only to someone who has one to claim, and never blocks Home", async () => {
+    reads.claim.mockResolvedValue("lawyer");
+    expect(((await ClaimPrompt()) as React.ReactElement<{ kind: string }>).props.kind).toBe("lawyer");
+    reads.claim.mockResolvedValue(null);
+    expect(await ClaimPrompt()).toBeNull();
+    reads.claim.mockRejectedValue(new Error("database down"));
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await ClaimPrompt()).toBeNull();
+    quiet.mockRestore();
   });
 
   it("shows a visitor nothing and reads no setup", async () => {

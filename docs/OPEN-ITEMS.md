@@ -972,3 +972,66 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A pending template's name blocks the same name for others, who can't see it ("The firm already has a template with that name").
 - Spector's starters use three Terms fields of their own (`Terms.Amount`, `Terms.Days`, `Terms.Term`), named from their keys ("Amount", "Days", "Term"), not from Agreements' list.
 - Remove's second click is a 4-second inline "Remove for good?". A dialog may suit it better once the gallery has more actions.
+
+### From S, Slice 18 (legal templates; 2026-12-23)
+
+**For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
+
+- **59 are held back** because something they say wasn't confirmed at its source. `WAITING` in `components/site/templates/releases.ts` names each one and what to check. None of them is on the live site.
+- **These eleven were held for the same reason and confirmed on Dec 23:** `last-will`, `power-of-attorney`, `health-care-proxy`, `hipaa-authorization`, `offer-letter`, `independent-contractor-agreement`, `promissory-note`, `bill-of-sale`, `commercial-lease`, `discovery-plan` and `privilege-log`. Four were corrected on the way. `commercial-lease` had said Florida asks for witnesses on a long lease; nothing supports that, so it's gone.
+
+**Smaller things left:**
+
+- The library is in English only.
+- A new template needs its file, a line in `library/index.ts`, a law link that opens, and `node scripts/build-site-og.mjs <site> templates templates-<shelf>` if it becomes one of a shelf's first seven.
+- Law links go out of date. Nothing checks them on a schedule yet.
+
+### From S, Slice 19 (practice pages; 2026-12-23)
+
+**For the lawyer who reads the site:**
+
+- **Family law.** The nights at which child support is worked out another way: Florida 73, New Jersey 104, North Carolina 123 (its 2027 worksheet, in force January 1, 2027) and Illinois 146 (`nights.ts`). Read at each state's own page in December 2026. North Carolina's changes with its worksheets, so check it again each January.
+- **Estate planning.** Who has to be there to sign a will, a power of attorney, a health care proxy and a living trust in California, Florida, New York and Texas (`signing.ts`). California and New York were read on public.law, a private copy of the codes, because the states' own sites refuse automatic checks.
+- **Litigation.** The dates assume a private defendant served in the United States, in federal court, with no waiver and no judge's order (`served.ts`). The page says a judge, a local rule or a waiver can change them, and that the federal government has 60 days.
+- **Business law.** The ownership table treats a SAFE as post-money: the money divided by the cap, counted before the round. It leaves out an option pool made larger in the round, interest, discounts and side letters. The exact words of Y Combinator's form on the unissued pool weren't confirmed.
+- **Real estate.** The deed checker reads bearings, feet, rods, chains and Texas varas. It draws a curve as the straight line across it, and the page says so. It isn't a survey.
+
+**Smaller things left:**
+
+- The comparison on `/for/business-law` and the one in Docs are two pieces of code. If Docs gains "changes nobody mentioned", use one.
+- The five pictures on the landing page are cut from the practice pages' heroes. After changing one of those heroes, run `node scripts/build-practice-doors.mjs <site> <page>` and `node scripts/build-site-og.mjs <site> <page>`.
+
+### From S, Slice 20 (Meetings and Messages pages; 2026-12-23)
+
+**Check before M3 merges. The Messages page describes M3's plan ([m3-messages.md](phases/m3-messages.md)), and none of it is on `main` yet:**
+
+- **Who can read a matter's channel.** The page says only people who can open the matter, and that a colleague walled off from it can't tell there's a channel. M3's plan lets every member read those channels until the walls from Phase 1 are wired in. If they aren't by then, change the hero's lines (`wires.ts`), its subtitle and the second question.
+- **Slice 1 of M3:** a channel for every client and matter, renamed with it, read-only while it's closed; #firm-general with every member; earlier versions and deletions kept for good.
+- **Slices 3 and 5 of M3:** the questions also promise messages to one person or a group of up to nine, and search that leaves out what you can't open.
+
+**Meetings:** `main` has no recording, transcripts or AI notes. The first question and the line under the consent panel both say so. Change them when that ships.
+
+**Pictures to retake after a change:**
+
+- Either page's hero: `node scripts/build-product-scenes.mjs <site> <page>` for the pictures other pages link with, and `node scripts/build-site-og.mjs <site> <page>` for the share picture.
+- The sample firm's Meetings or Messages screen: `public/site/try-meetings.webp` and `try-messages.webp`, which the Pricing page shows.
+
+### From S, Slice 21 (free citation checker; 2026-12-23)
+
+- **It leans on one outside source.** Every volume comes from Harvard's Caselaw Access Project (`static.case.law`). If Harvard moves or withdraws the files, volumes already asked for can keep working from the edge's copy for a while, and every other citation becomes "We can't open this volume here" with a link to the page. Nothing watches for that.
+- **The scans end about 2019.** Newer volumes can't be opened, so the page checks only that the court, the volume and the year fit. Free Law Project publishes data that would fill the gap. It's a large download and a new index to keep, so it needs the owner's yes.
+- **Harvard's lists have holes and slips.** A case is missing now and then, and a few names and dates are wrong. That's why an empty page is a question and not an error, and why the page never says a case is made up. Of the regional reporters (A.3d, P.3d and the rest) it has only some of the cases, and the page says so.
+- **The years are estimates.** `series-data.ts` is fitted from citations counted in Harvard's files, the year printed on each volume, and an even pace. Checked against 80 well-known cases, 74 were exact and none was off by more than a year. N.Y.S.3d has no count, so the shelf says it isn't drawn. The U.S. Reports and L. Ed. 2d are carried on at their usual pace from 2014.
+- **The limit is per server.** 300 volumes a visitor in ten minutes, counted in memory, so each running copy of the site counts for itself. If someone pulls the whole library through us, move the count into the database.
+- **PDFs.** The page asks people to paste the text. Reading them needs a new library.
+- **The example case.** *Quill* and *Wayfair* are used because Spector's own list of overruled decisions has them (`packages/sources/data/loc-overruled.json`). Keep the example on that list.
+- **Privacy** (section 2, "What we keep") says how the checker works and what we count. Change it with the code.
+- **When the article library joins:** `components/site/blog/check-ai-citations.tsx` gained a paragraph that links here. The blog library branch (`site/blog-library`) may carry its own version of that file, so keep the paragraph when the two meet.
+
+### From S, Slice 23 (what comes out, and when; 2026-12-23)
+
+- **Sign-up is closed on the live site.** What the owner does to open it is in [s-site-and-directory.md](phases/s-site-and-directory.md), "Going live with S2". People who leave an email are answered by hand.
+- **Once there's a real domain,** add it to Google Search Console and send it the sitemap. Look at Page indexing each week: if "Crawled, currently not indexed" grows faster than pages come out, slow the Mondays down and improve what's there before adding more.
+- **`/try` shows Invoices as they looked before M5's Slices 2b to 3b:** no Payments tab, approval request or Send invoice.
+- **Invoices by email (M5, Slice 3b) will go through a mail provider.** Once the owner chooses one, name it in the Privacy policy (`components/site/legal/documents.ts`).
+- **When card payment is on for real firms,** change the first question on `/product/invoices`.

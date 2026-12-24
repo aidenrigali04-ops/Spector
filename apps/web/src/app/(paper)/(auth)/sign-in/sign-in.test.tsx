@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SEED, type MemberRow } from "@spector/db";
 import { renderToString } from "react-dom/server";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const jar = new Map<string, string>();
 let host = "localhost:3000";
@@ -29,10 +29,18 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { signInAs } = await import("./actions");
-const { SignInScreen, SignUpScreen, SignInGate, SignUpGate } = await import("./screens");
+const { SignInScreen, SignInGate } = await import("./screens");
+const { SignUpGate } = await import("../sign-up/screens");
+const { localDbFromEnv } = await import("@/lib/local-db");
 
 const dataDir = mkdtempSync(join(tmpdir(), "spector-sign-in-"));
 process.env.SPECTOR_DATA_DIR = dataDir;
+
+// "Sign in as" reads the local database for anyone outside the seeded firm (S2: local sign-ups): open it once here,
+// since migrating a new one takes longer than one test's time.
+beforeAll(async () => {
+  await localDbFromEnv(process.env);
+}, 120_000);
 
 afterAll(() => {
   rmSync(dataDir, { recursive: true, force: true });
@@ -76,7 +84,7 @@ const previewOf = (html: string) =>
   html.slice(html.indexOf("data-preview-form"), html.indexOf("</fieldset>"));
 
 describe("sign-in screen", () => {
-  it("has the heading, the banner above the email and password form, and a link to create an account", () => {
+  it("has the heading, the banner above the email and password form, and a link to start a trial", () => {
     const html = renderToString(<SignInScreen members={members} />);
     expect(html).toContain("Sign in</h1>");
     expect(html.indexOf(BANNER)).toBeGreaterThan(-1);
@@ -85,7 +93,9 @@ describe("sign-in screen", () => {
     expect(previewOf(html)).toMatch(
       /<button[^>]*type="button"[^>]*aria-disabled="true"[^>]*>Sign in<\/button>/,
     );
-    expect(html).toMatch(/<a[^>]*href="\/sign-up"[^>]*>Create account<\/a>/);
+    expect(html).toMatch(/<a[^>]*href="\/sign-up"[^>]*>Start free trial<\/a>/);
+    // Someone who came to make a page keeps going there.
+    expect(renderToString(<SignInScreen members={members} intent="claim" />)).toMatch(/<a[^>]*href="\/sign-up\?intent=claim"[^>]*>Create your free profile<\/a>/);
   });
 
   it("keeps the working local sign-in in its own Local testing section, under the form", () => {
@@ -104,26 +114,8 @@ describe("sign-in screen", () => {
   });
 });
 
-describe("create-account screen", () => {
-  it("has the heading, the banner above the form, its four fields and button, and a link to sign in", () => {
-    const html = renderToString(<SignUpScreen />);
-    expect(html).toContain("Create account</h1>");
-    expect(html.indexOf(BANNER)).toBeGreaterThan(-1);
-    expect(html.indexOf(BANNER)).toBeLessThan(html.indexOf(">Name</label>"));
-    for (const label of ["Name", "Work email", "Password", "Firm name"])
-      expect(html).toContain(`>${label}</label>`);
-    expect(previewOf(html)).toMatch(
-      /<button[^>]*type="button"[^>]*aria-disabled="true"[^>]*>Create account<\/button>/,
-    );
-    expect(html).toMatch(/<a[^>]*href="\/sign-in"[^>]*>Sign in<\/a>/);
-  });
-});
-
 describe("the email and password forms submit nothing and keep nothing typed", () => {
-  it.each([
-    ["sign in", () => renderToString(<SignInScreen members={members} />), 2],
-    ["create account", () => renderToString(<SignUpScreen />), 4],
-  ] as const)("%s", (_name, render, fields) => {
+  it.each([["sign in", () => renderToString(<SignInScreen members={members} />), 2]] as const)("%s", (_name, render, fields) => {
     const preview = previewOf(render());
     expect(preview.length).toBeGreaterThan(0);
     // No form to submit, no field a form could send, every field read-only, the one button inert.
@@ -158,10 +150,10 @@ describe("where sign-in and create account open", () => {
     await expect(SignUpGate()).rejects.toThrow("not-found");
   });
 
-  it("create account opens on this computer", async () => {
-    expect(renderToString((await SignUpGate()) as React.ReactElement)).toContain(
-      "Create account</h1>",
-    );
+  it("create account opens on this computer, as the working local form (S2)", async () => {
+    const html = renderToString((await SignUpGate()) as React.ReactElement);
+    expect(html).toContain("Start your free trial</h1>");
+    expect(html).toMatch(/<input[^>]*name="email"/);
   });
 });
 

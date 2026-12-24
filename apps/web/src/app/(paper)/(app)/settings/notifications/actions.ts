@@ -10,7 +10,7 @@ import { tryAsViewer } from "@/server/sql";
 
 export type PreferenceSaved = { ok: boolean };
 
-const KINDS = ["mentions", "assignments", "follows", "agreements"] as const;
+const KINDS = ["mentions", "assignments", "follows", "agreements", "requests"] as const;
 const Preference = z.object({ kind: z.enum(KINDS), on: z.boolean() });
 
 /** Turns one kind on or off. The first change makes the person's row, with the others still on. */

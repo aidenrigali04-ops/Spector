@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
   // side sheet. Compile errors, runtime errors and issues still show theirs.
   devIndicators: false,
   partialPrefetching: true,
+  // An address that matches nothing gets src/app/global-not-found.tsx, one still page, not Next's plain "404".
+  experimental: { globalNotFound: true },
   async redirects() {
     return REDIRECTS;
   },

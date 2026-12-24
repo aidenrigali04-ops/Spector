@@ -10,6 +10,7 @@ import { useRecentChats } from "@/lib/use-recent-chats";
 import { LOAD_FAILED_COPY, RECENT_LIMIT, useRecentChecks } from "@/lib/use-recent-checks";
 import { useViewerOrNull } from "../viewer";
 import { ChatMenu, RenameField, renameChat } from "./chat-menu";
+import { historyOn } from "./nav";
 import { useShell } from "./shell-context";
 
 /** A chat in Recent. */
@@ -103,7 +104,8 @@ export function RailRecent({ pathname }: { pathname: string | null }) {
   const { nav, recentKey } = useShell();
   const viewer = useViewerOrNull();
   const chatsOn = nav.chatOn === true && viewer !== null;
-  const checksOn = nav.history && (viewer !== null || nav.visitorHistory === true);
+  // Where checks are off there's nothing to load, so nothing to say couldn't be loaded.
+  const checksOn = historyOn(nav) && (viewer !== null || nav.visitorHistory === true);
   const fetched = useRecentChecks(RECENT_LIMIT, { enabled: checksOn, refresh: recentKey });
   const chats = useRecentChats(RECENT_LIMIT, { enabled: chatsOn, refresh: recentKey });
   if (!checksOn && !chatsOn) return null;
