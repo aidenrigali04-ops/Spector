@@ -245,12 +245,14 @@ export function ChatThread({
   const view = threadView(chat.turns);
   const settled = chat.turns.every((t) => t.reply.kind !== "answer" || t.reply.final);
   const last = chat.turns.at(-1);
+  // A chat is called by its first question, here as in the list (`conversations.title`), until someone renames it.
+  const called = title ?? chat.turns[0]?.question ?? NEW_CHAT_TITLE;
   // Where a selection in this chat's answers or sources came from, when added to the matter's context.
   const chatSource: SelectionSource = {
     kind: "chat",
     ref: chatId ? `/chats/${chatId}` : "/",
     // The fact sheet keeps at most 300 characters of a source's title; a long first question is cut.
-    title: Array.from(title ?? last?.question ?? NEW_CHAT_TITLE)
+    title: Array.from(called)
       .slice(0, 300)
       .join(""),
   };
@@ -261,7 +263,7 @@ export function ChatThread({
       <AppFrame
         preview={preview}
         nav={nav}
-        title={title ?? last?.question ?? NEW_CHAT_TITLE}
+        title={called}
         titleIn="bar"
         hideTitle={Boolean(menu && chatId)}
         recentKey={`${chatId ?? "new"}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
@@ -285,7 +287,7 @@ export function ChatThread({
           <ChatBar
             chat={{
               id: chatId,
-              title: title ?? last?.question ?? NEW_CHAT_TITLE,
+              title: called,
               matter,
               client: clientChat ? client : null,
               ...menu,
