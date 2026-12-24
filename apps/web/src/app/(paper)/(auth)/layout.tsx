@@ -1,4 +1,5 @@
 import type { Viewport } from "next";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { SiteTheme } from "@/components/site/site-theme";
 
 export const viewport: Viewport = { themeColor: "#ffffff" };
@@ -12,7 +13,7 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="theme-light bg-paper text-ink [color-scheme:light]">
       <SiteTheme />
-      {children}
+      <KeepsEarly>{children}</KeepsEarly>
     </div>
   );
 }

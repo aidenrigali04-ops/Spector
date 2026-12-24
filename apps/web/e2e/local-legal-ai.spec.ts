@@ -81,11 +81,8 @@ test("the calculator works out the day, and its link opens on the same numbers",
   const home = page.locator(".stage-panel").getByText(/^\d{1,2}:\d\d PM$/);
   await expect(home).toHaveText("6:45 PM");
   const target = page.getByRole("textbox", { name: "Your target for the year" });
-  // What's typed before the page is awake is lost, so type until it's heard.
-  await expect(async () => {
-    await target.fill("2300");
-    await expect(home).toHaveText("9:35 PM", { timeout: 500 });
-  }).toPass();
+  await target.fill("2300");
+  await expect(home).toHaveText("9:35 PM");
   await expect(page).toHaveURL(/target=2300/);
   await page.reload();
   await expect(target).toHaveValue("2,300");

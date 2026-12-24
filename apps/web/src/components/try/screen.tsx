@@ -3,8 +3,8 @@
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { Fragment, useEffect, useState, type ComponentType } from "react";
+import { KeepsEarly } from "@/components/shell/keeps-early";
 import { Skeleton } from "@/components/ui";
-import { KeepsPress } from "./early";
 import { useDemoOrNull, useStarts } from "./store";
 import { Missing, TRY } from "./ui";
 
@@ -40,9 +40,9 @@ const atOnce = (Screen: Draw): Draw =>
   function AtOnce(props) {
     useOthersLater();
     return (
-      <KeepsPress>
+      <KeepsEarly>
         <Screen {...props} />
-      </KeepsPress>
+      </KeepsEarly>
     );
   };
 /** Any other screen, once the browser has the sample: its dates are counted from the visitor's own today, which the server can't know. */
