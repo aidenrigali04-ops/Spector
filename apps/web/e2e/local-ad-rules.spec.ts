@@ -119,7 +119,8 @@ test("every version that was up is kept, to read and print, for its lawyer only"
   await versions.first().click();
   await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeVisible();
   await expect(page.getByText("Still up")).toBeVisible();
-  await expect(page.getByText("Immigration and nationality law")).toBeVisible();
+  // By role: the settings page they came from is still in the document, hidden, with its own preview.
+  await expect(page.getByRole("article").getByText("Immigration and nationality law")).toBeVisible();
   await expectAccessible(page);
   // The app's frame stays in the document, hidden, and mustn't hold this page still.
   await page.mouse.move(200, 500);
