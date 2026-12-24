@@ -172,7 +172,7 @@ const STEPS = [
   ["Sign up with your email", "Free, with a code sent to your inbox. No card."],
   ["Add your studies", "Your school and your year."],
   ["Say what you’re looking for", "Practice areas, city, and when you can start."],
-  ["Add your experience", "Jobs, clinics and moot court. Then press Publish and share your link."],
+  ["Add your experience", "Jobs, clinics and moot court. Then press Publish, and share your link or your card."],
 ] as const;
 
 export function HowToClaimIntern() {

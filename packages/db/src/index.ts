@@ -14,19 +14,23 @@ export { firmsOf, listFirmPeople, listLocalSignUps, listSeedMembers, memberOf, r
 export {
   decideBarAdmission,
   countDirectory,
+  countProfileVisit,
   directoryPhoto,
   lawyerChoices,
   listDirectory,
   listedPlaces,
   listedSlugs,
+  pagePhoto,
   pendingBarAdmissions,
   publishedProfile,
   requestConsultation,
+  VISIT_KINDS,
   type BarAdmissionCheck,
   type DirectoryEntry,
   type DirectorySearch,
   type PublishedContent,
   type PublishedProfile,
+  type VisitKind,
 } from "./repo/directory";
 export { createLocalPerson, onboardNewFirm, personWithoutFirm, type NewPerson, type OnboardingAnswers } from "./repo/onboarding";
 export {

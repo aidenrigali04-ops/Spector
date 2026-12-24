@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { CountVisit } from "@/components/directory/count-visit";
 import { publicPhotoSrc, stateName, whoLine } from "@/components/directory/person";
 import { ProfileSkeleton, ProfileView } from "@/components/directory/profile-view";
 import { ConsultationForm } from "@/components/directory/request-forms";
@@ -98,6 +99,7 @@ async function Lawyer({ params }: Pick<Props, "params">) {
     <>
       {/* `<` is escaped so nothing a person typed can close the script. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData(p)).replace(/</g, "\\u003c") }} />
+      <CountVisit slug={p.slug} />
       <ProfileView
         profile={p}
         notice={

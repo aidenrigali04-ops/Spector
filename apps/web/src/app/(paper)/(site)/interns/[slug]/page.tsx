@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { CountVisit } from "@/components/directory/count-visit";
 import { ProfileSkeleton, ProfileView } from "@/components/directory/profile-view";
 import { InviteForm } from "@/components/directory/request-forms";
 import { SitePage } from "@/components/directory/site-page";
@@ -45,6 +46,7 @@ async function Intern({ params }: Pick<Props, "params">) {
   const first = p.content.name.split(" ")[0];
   return (
     <ProfileView profile={p}>
+      <CountVisit slug={p.slug} />
       {!p.open ? (
         <Note title="Not looking right now">{first} isn&rsquo;t taking invitations at the moment.</Note>
       ) : viewer.kind === "firm" ? (

@@ -2,11 +2,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { newRequestCount } from "@/server/directory";
 
-/** Your profile, and the requests it brings in. */
-export function ProfileTabs({ current }: { current: "profile" | "requests" }) {
+/** Your profile, the requests it brings in, and ways to send people to it. */
+export function ProfileTabs({ current }: { current: "profile" | "requests" | "share" }) {
   const tabs = [
     { id: "profile", href: "/settings/profile", label: "Profile" },
     { id: "requests", href: "/settings/profile/requests", label: "Requests" },
+    { id: "share", href: "/settings/profile/share", label: "Share" },
   ];
   return (
     <nav aria-label="Your profile views" className="mb-5 border-b border-line">
