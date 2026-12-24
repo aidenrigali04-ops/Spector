@@ -1,23 +1,23 @@
 {
  "set-up-my-firm": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/set-up-my-firm-1.avif",
     "box": [
-     970,
-     732,
-     115,
-     28
+     973,
+     72,
+     171,
+     32
     ]
    },
    {
     "src": "/site/help/set-up-my-firm-2.avif",
     "box": [
-     400,
-     782,
-     357,
-     28
+     277,
+     140,
+     240,
+     32
     ]
    },
    {
@@ -59,7 +59,7 @@
   ]
  },
  "invite-my-team": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/invite-my-team-1.avif",
@@ -127,7 +127,7 @@
   ]
  },
  "add-our-logo": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/add-our-logo-1.avif",
@@ -177,7 +177,7 @@
   ]
  },
  "find-anything": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/find-anything-1.avif",
@@ -198,7 +198,7 @@
     ]
    },
    {
-    "src": "/site/help/find-anything-3.avif",
+    "src": "/site/help/find-anything-2.avif",
     "box": [
      346,
      271,
@@ -218,7 +218,7 @@
   ]
  },
  "choose-my-notifications": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/choose-my-notifications-1.avif",
@@ -241,7 +241,7 @@
   ]
  },
  "add-a-client": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/add-a-client-1.avif",
@@ -282,7 +282,7 @@
   ]
  },
  "import-my-clients": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/import-my-clients-1.avif",
@@ -332,7 +332,7 @@
   ]
  },
  "open-a-matter": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/open-a-matter-1.avif",
@@ -427,7 +427,7 @@
   ]
  },
  "check-for-conflicts": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/check-for-conflicts-1.avif",
@@ -495,10 +495,10 @@
   ]
  },
  "write-down-a-call": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
-    "src": "/site/help/check-for-conflicts-1.avif",
+    "src": "/site/help/write-down-a-call-1.avif",
     "box": [
      401,
      268,
@@ -507,7 +507,7 @@
     ]
    },
    {
-    "src": "/site/help/find-anything-4.avif",
+    "src": "/site/help/write-down-a-call-2.avif",
     "box": [
      306,
      265,
@@ -554,7 +554,7 @@
   ]
  },
  "give-someone-a-task": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/check-for-conflicts-1.avif",
@@ -605,15 +605,15 @@
     "src": "/site/help/give-someone-a-task-6.avif",
     "box": [
      569,
-     202,
+     352,
      687,
-     444
+     440
     ]
    }
   ]
  },
  "keep-track-of-what-im-waiting-for": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/check-for-conflicts-1.avif",
@@ -666,13 +666,13 @@
      569,
      512,
      687,
-     94
+     128
     ]
    }
   ]
  },
  "see-where-every-matter-stands": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/check-for-conflicts-1.avif",
@@ -704,7 +704,7 @@
   ]
  },
  "keep-a-matter-private": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/check-for-conflicts-1.avif",
@@ -745,16 +745,75 @@
    {
     "src": "/site/help/keep-a-matter-private-5.avif",
     "box": [
-     309,
-     440,
-     245,
+     456,
+     142,
+     69,
+     20
+    ]
+   }
+  ]
+ },
+ "have-someone-cover-for-me": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/have-someone-cover-for-me-1.avif",
+    "box": [
+     1149,
+     168,
+     99,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/have-someone-cover-for-me-2.avif",
+    "box": [
+     384,
+     242,
+     512,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/have-someone-cover-for-me-3.avif",
+    "box": [
+     380,
+     278,
+     16,
+     16
+    ]
+   },
+   {
+    "src": "/site/help/have-someone-cover-for-me-4.avif",
+    "box": [
+     380,
+     366,
+     520,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/have-someone-cover-for-me-5.avif",
+    "box": [
+     801,
+     736,
+     99,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/have-someone-cover-for-me-6.avif",
+    "box": [
+     510,
+     233,
+     437,
      20
     ]
    }
   ]
  },
  "keep-our-own-fields": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/keep-our-own-fields-1.avif",
@@ -795,7 +854,7 @@
   ]
  },
  "get-back-something-i-deleted": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/get-back-something-i-deleted-1.avif",
@@ -809,16 +868,25 @@
    {
     "src": "/site/help/get-back-something-i-deleted-2.avif",
     "box": [
-     309,
-     64,
-     154,
+     1170,
+     171,
+     69,
      28
+    ]
+   },
+   {
+    "src": "/site/help/get-back-something-i-deleted-3.avif",
+    "box": [
+     297,
+     433,
+     264,
+     40
     ]
    }
   ]
  },
  "start-from-a-template": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/start-from-a-template-1.avif",
@@ -842,7 +910,7 @@
     "src": "/site/help/start-from-a-template-3.avif",
     "box": [
      805,
-     528,
+     558,
      65,
      32
     ]
@@ -853,13 +921,13 @@
      451,
      175,
      624,
-     1833
+     617
     ]
    }
   ]
  },
  "open-a-word-file": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/open-a-word-file-1.avif",
@@ -894,13 +962,13 @@
      451,
      175,
      624,
-     864
+     617
     ]
    }
   ]
  },
  "suggest-a-change": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/suggest-a-change-1.avif",
@@ -949,14 +1017,73 @@
    }
   ]
  },
+ "leave-a-comment": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/leave-a-comment-1.avif",
+    "box": [
+     313,
+     706,
+     373,
+     20
+    ]
+   },
+   {
+    "src": "/site/help/leave-a-comment-2.avif",
+    "box": [
+     451,
+     444,
+     624,
+     72
+    ]
+   },
+   {
+    "src": "/site/help/leave-a-comment-3.avif",
+    "box": [
+     432,
+     299,
+     248,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/leave-a-comment-4.avif",
+    "box": [
+     905,
+     98,
+     334,
+     84
+    ]
+   },
+   {
+    "src": "/site/help/leave-a-comment-4.avif",
+    "box": [
+     1157,
+     195,
+     82,
+     28
+    ]
+   },
+   {
+    "src": "/site/help/leave-a-comment-6.avif",
+    "box": [
+     905,
+     284,
+     334,
+     40
+    ]
+   }
+  ]
+ },
  "share-a-document": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/share-a-document-1.avif",
     "box": [
      313,
-     706,
+     562,
      373,
      20
     ]
@@ -1000,13 +1127,13 @@
   ]
  },
  "go-back-to-an-earlier-version": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/go-back-to-an-earlier-version-1.avif",
     "box": [
      313,
-     518,
+     562,
      373,
      20
     ]
@@ -1053,16 +1180,16 @@
      451,
      175,
      624,
-     864
+     617
     ]
    }
   ]
  },
  "get-a-word-or-pdf-copy": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
-    "src": "/site/help/get-a-word-or-pdf-copy-1.avif",
+    "src": "/site/help/go-back-to-an-earlier-version-1.avif",
     "box": [
      313,
      610,
@@ -1091,7 +1218,7 @@
   ]
  },
  "make-a-document-template": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/make-a-document-template-1.avif",
@@ -1141,7 +1268,7 @@
   ]
  },
  "get-an-agreement-signed": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/get-an-agreement-signed-1.avif",
@@ -1174,7 +1301,7 @@
     "src": "/site/help/get-an-agreement-signed-4.avif",
     "box": [
      937,
-     742,
+     520,
      327,
      32
     ]
@@ -1192,7 +1319,7 @@
     "src": "/site/help/get-an-agreement-signed-6.avif",
     "box": [
      855,
-     228,
+     204,
      32,
      18
     ]
@@ -1218,13 +1345,13 @@
   ]
  },
  "see-who-has-signed": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/see-who-has-signed-1.avif",
     "box": [
      871,
-     784,
+     672,
      131,
      16
     ]
@@ -1250,8 +1377,8 @@
    {
     "src": "/site/help/see-who-has-signed-4.avif",
     "box": [
-     740,
-     403,
+     634,
+     362,
      98,
      28
     ]
@@ -1259,13 +1386,13 @@
   ]
  },
  "have-someone-sign-in-person": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/have-someone-sign-in-person-1.avif",
     "box": [
      269,
-     784,
+     672,
      131,
      16
     ]
@@ -1300,13 +1427,13 @@
   ]
  },
  "change-an-agreement-i-sent": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
-    "src": "/site/help/have-someone-sign-in-person-1.avif",
+    "src": "/site/help/change-an-agreement-i-sent-1.avif",
     "box": [
      269,
-     784,
+     672,
      131,
      16
     ]
@@ -1341,7 +1468,7 @@
   ]
  },
  "make-our-own-agreement-template": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/make-our-own-agreement-template-1.avif",
@@ -1374,13 +1501,13 @@
     "src": "/site/help/make-our-own-agreement-template-4.avif",
     "box": [
      325,
-     757,
+     439,
      515,
      23
     ]
    },
    {
-    "src": "/site/help/make-our-own-agreement-template-4.avif",
+    "src": "/site/help/make-our-own-agreement-template-5.avif",
     "box": [
      1084,
      58,
@@ -1391,7 +1518,7 @@
   ]
  },
  "keep-a-clause-to-use-again": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/keep-a-clause-to-use-again-1.avif",
@@ -1441,7 +1568,7 @@
   ]
  },
  "record-my-time": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/record-my-time-1.avif",
@@ -1500,7 +1627,7 @@
   ]
  },
  "time-my-work-as-i-go": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/time-my-work-as-i-go-1.avif",
@@ -1532,16 +1659,16 @@
    {
     "src": "/site/help/time-my-work-as-i-go-4.avif",
     "box": [
-     270,
-     361,
-     985,
-     114
+     337,
+     533,
+     729,
+     20
     ]
    }
   ]
  },
  "set-our-rates": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/record-my-time-1.avif",
@@ -1594,13 +1721,81 @@
      771,
      238,
      486,
-     103
+     156
+    ]
+   }
+  ]
+ },
+ "invoice-my-time": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/record-my-time-1.avif",
+    "box": [
+     1124,
+     172,
+     132,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invoice-my-time-2.avif",
+    "box": [
+     773,
+     456,
+     87,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invoice-my-time-3.avif",
+    "box": [
+     374,
+     379,
+     169,
+     28
+    ]
+   },
+   {
+    "src": "/site/help/invoice-my-time-4.avif",
+    "box": [
+     1156,
+     748,
+     96,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invoice-my-time-5.avif",
+    "box": [
+     752,
+     255,
+     464,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invoice-my-time-6.avif",
+    "box": [
+     990,
+     748,
+     117,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/invoice-my-time-7.avif",
+    "box": [
+     568,
+     242,
+     101,
+     32
     ]
    }
   ]
  },
  "send-an-invoice": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/send-an-invoice-1.avif",
@@ -1641,13 +1836,13 @@
   ]
  },
  "record-a-check": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/record-a-check-1.avif",
     "box": [
      498,
-     784,
+     453,
      93,
      16
     ]
@@ -1691,7 +1886,7 @@
   ]
  },
  "remind-a-client-to-pay": {
-  "taken": "2026-12-24",
+  "taken": "2026-12-23",
   "shots": [
    {
     "src": "/site/help/remind-a-client-to-pay-1.avif",
@@ -1705,8 +1900,8 @@
    {
     "src": "/site/help/remind-a-client-to-pay-2.avif",
     "box": [
-     498,
-     541,
+     480,
+     548,
      93,
      16
     ]
@@ -1736,6 +1931,616 @@
      502,
      987,
      250
+    ]
+   }
+  ]
+ },
+ "add-a-deadline": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/add-a-deadline-1.avif",
+    "box": [
+     263,
+     189,
+     180,
+     36
+    ]
+   },
+   {
+    "src": "/site/help/add-a-deadline-2.avif",
+    "box": [
+     451,
+     125,
+     624,
+     41
+    ]
+   },
+   {
+    "src": "/site/help/add-a-deadline-3.avif",
+    "box": [
+     451,
+     698,
+     96,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/add-a-deadline-4.avif",
+    "box": [
+     455,
+     474,
+     616,
+     48
+    ]
+   },
+   {
+    "src": "/site/help/add-a-deadline-5.avif",
+    "box": [
+     1211,
+     58,
+     53,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/add-a-deadline-6.avif",
+    "box": [
+     766,
+     169,
+     99,
+     22
+    ]
+   }
+  ]
+ },
+ "find-a-time": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/find-a-time-1.avif",
+    "box": [
+     263,
+     153,
+     180,
+     36
+    ]
+   },
+   {
+    "src": "/site/help/find-a-time-2.avif",
+    "box": [
+     451,
+     173,
+     624,
+     41
+    ]
+   },
+   {
+    "src": "/site/help/find-a-time-3.avif",
+    "box": [
+     455,
+     726,
+     616,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/find-a-time-4.avif",
+    "box": [
+     548,
+     113,
+     67,
+     36
+    ]
+   },
+   {
+    "src": "/site/help/find-a-time-5.avif",
+    "box": [
+     451,
+     217,
+     163,
+     28
+    ]
+   },
+   {
+    "src": "/site/help/find-a-time-6.avif",
+    "box": [
+     1211,
+     58,
+     53,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/find-a-time-7.avif",
+    "box": [
+     868,
+     250,
+     88,
+     47
+    ]
+   }
+  ]
+ },
+ "see-a-colleagues-calendar": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/see-a-colleagues-calendar-1.avif",
+    "box": [
+     265,
+     643,
+     16,
+     16
+    ]
+   },
+   {
+    "src": "/site/help/see-a-colleagues-calendar-2.avif",
+    "box": [
+     265,
+     643,
+     16,
+     16
+    ]
+   }
+  ]
+ },
+ "take-notes-in-a-meeting": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/take-notes-in-a-meeting-1.avif",
+    "box": [
+     1125,
+     270,
+     87,
+     28
+    ]
+   },
+   {
+    "src": "/site/help/take-notes-in-a-meeting-2.avif",
+    "box": [
+     277,
+     300,
+     651,
+     220
+    ]
+   },
+   {
+    "src": "/site/help/take-notes-in-a-meeting-3.avif",
+    "box": [
+     294,
+     601,
+     617,
+     56
+    ]
+   },
+   {
+    "src": "/site/help/take-notes-in-a-meeting-3.avif",
+    "box": [
+     973,
+     276,
+     295,
+     70
+    ]
+   }
+  ]
+ },
+ "turn-a-note-into-a-task": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/turn-a-note-into-a-task-1.avif",
+    "box": [
+     277,
+     288,
+     651,
+     28
+    ]
+   },
+   {
+    "src": "/site/help/turn-a-note-into-a-task-1.avif",
+    "box": [
+     835,
+     666,
+     93,
+     28
+    ]
+   },
+   {
+    "src": "/site/help/turn-a-note-into-a-task-3.avif",
+    "box": [
+     775,
+     554,
+     85,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/turn-a-note-into-a-task-4.avif",
+    "box": [
+     277,
+     492,
+     651,
+     116
+    ]
+   }
+  ]
+ },
+ "check-citations": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/find-anything-1.avif",
+    "box": [
+     626,
+     152,
+     93,
+     40
+    ]
+   },
+   {
+    "src": "/site/help/check-citations-2.avif",
+    "box": [
+     388,
+     298,
+     85,
+     36
+    ]
+   },
+   {
+    "src": "/site/help/check-citations-3.avif",
+    "box": [
+     973,
+     336,
+     157,
+     40
+    ]
+   },
+   {
+    "src": "/site/help/check-citations-4.avif",
+    "box": [
+     290,
+     253,
+     504,
+     272
+    ]
+   }
+  ]
+ },
+ "ask-about-a-document": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/ask-about-a-document-1.avif",
+    "box": [
+     388,
+     298,
+     85,
+     36
+    ]
+   },
+   {
+    "src": "/site/help/ask-about-a-document-2.avif",
+    "box": [
+     485,
+     152,
+     296,
+     56
+    ]
+   },
+   {
+    "src": "/site/help/ask-about-a-document-3.avif",
+    "box": [
+     1041,
+     336,
+     88,
+     40
+    ]
+   },
+   {
+    "src": "/site/help/ask-about-a-document-4.avif",
+    "box": [
+     413,
+     152,
+     699,
+     184
+    ]
+   }
+  ]
+ },
+ "see-where-an-answer-came-from": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/see-where-an-answer-came-from-1.avif",
+    "box": [
+     413,
+     152,
+     699,
+     184
+    ]
+   },
+   {
+    "src": "/site/help/see-where-an-answer-came-from-2.avif",
+    "box": [
+     413,
+     289,
+     94,
+     20
+    ]
+   },
+   {
+    "src": "/site/help/see-where-an-answer-came-from-3.avif",
+    "box": [
+     437,
+     48,
+     159,
+     28
+    ]
+   }
+  ]
+ },
+ "change-how-spector-answers": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/change-how-spector-answers-1.avif",
+    "box": [
+     277,
+     393,
+     176,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/change-how-spector-answers-2.avif",
+    "box": [
+     538,
+     402,
+     665,
+     44
+    ]
+   },
+   {
+    "src": "/site/help/change-how-spector-answers-3.avif",
+    "box": [
+     538,
+     550,
+     665,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/change-how-spector-answers-4.avif",
+    "box": [
+     538,
+     485,
+     61,
+     40
+    ]
+   },
+   {
+    "src": "/site/help/change-how-spector-answers-5.avif",
+    "box": [
+     611,
+     495,
+     137,
+     20
+    ]
+   }
+  ]
+ },
+ "see-what-the-ai-was-used-for": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/see-what-the-ai-was-used-for-1.avif",
+    "box": [
+     277,
+     327,
+     176,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/see-what-the-ai-was-used-for-2.avif",
+    "box": [
+     494,
+     208,
+     753,
+     584
+    ]
+   }
+  ]
+ },
+ "publish-my-profile": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/see-what-the-ai-was-used-for-1.avif",
+    "box": [
+     277,
+     195,
+     176,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/publish-my-profile-2.avif",
+    "box": [
+     831,
+     423,
+     32,
+     18
+    ]
+   },
+   {
+    "src": "/site/help/publish-my-profile-3.avif",
+    "box": [
+     514,
+     607,
+     349,
+     128
+    ]
+   },
+   {
+    "src": "/site/help/publish-my-profile-4.avif",
+    "box": [
+     612,
+     720,
+     94,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/publish-my-profile-5.avif",
+    "box": [
+     514,
+     480,
+     116,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/publish-my-profile-6.avif",
+    "box": [
+     514,
+     517,
+     110,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/publish-my-profile-7.avif",
+    "box": [
+     514,
+     345,
+     169,
+     20
+    ]
+   }
+  ]
+ },
+ "make-a-firm-page": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/make-a-firm-page-1.avif",
+    "box": [
+     1151,
+     72,
+     97,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/make-a-firm-page-2.avif",
+    "box": [
+     514,
+     311,
+     369,
+     172
+    ]
+   },
+   {
+    "src": "/site/help/make-a-firm-page-3.avif",
+    "box": [
+     768,
+     704,
+     55,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/make-a-firm-page-4.avif",
+    "box": [
+     835,
+     704,
+     69,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/make-a-firm-page-5.avif",
+    "box": [
+     949,
+     93,
+     278,
+     22
+    ]
+   }
+  ]
+ },
+ "answer-someone-who-wrote": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/answer-someone-who-wrote-1.avif",
+    "box": [
+     553,
+     168,
+     105,
+     40
+    ]
+   },
+   {
+    "src": "/site/help/answer-someone-who-wrote-2.avif",
+    "box": [
+     514,
+     446,
+     109,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/answer-someone-who-wrote-3.avif",
+    "box": [
+     586,
+     129,
+     276,
+     20
+    ]
+   }
+  ]
+ },
+ "invite-a-student-to-interview": {
+  "taken": "2026-12-23",
+  "shots": [
+   {
+    "src": "/site/help/invite-a-student-to-interview-1.avif",
+    "box": [
+     569,
+     401,
+     82,
+     16
+    ]
+   },
+   {
+    "src": "/site/help/invite-a-student-to-interview-2.avif",
+    "box": [
+     164,
+     493,
+     104,
+     23
+    ]
+   },
+   {
+    "src": "/site/help/invite-a-student-to-interview-3.avif",
+    "box": [
+     872,
+     598,
+     332,
+     44
+    ]
+   },
+   {
+    "src": "/site/help/invite-a-student-to-interview-4.avif",
+    "box": [
+     904,
+     164,
+     251,
+     20
     ]
    }
   ]

@@ -41,7 +41,8 @@ export const CALENDAR: HelpArticle[] = [
     from: "/calendar",
     steps: [
       { say: "On **Calendar**, press **Create**, then **Event**.", first: [{ at: button("Create") }], at: item("Event") },
-      { say: "Give it a title.", at: field("Title"), type: "Prepare for the settlement conference" },
+      // A new event starts at the next hour, which may be the middle of the night while the pictures are taken.
+      { say: "Give it a title.", first: [{ at: field("Start time"), type: "10:00" }], at: field("Title"), type: "Prepare for the settlement conference" },
       {
         say: "Under **Guests**, add each colleague by name.",
         first: [{ at: picker("Guests"), type: "Priya" }, { at: option("Priya Natarajan", { begins: true }) }, { at: picker("Guests"), type: "Sam" }],

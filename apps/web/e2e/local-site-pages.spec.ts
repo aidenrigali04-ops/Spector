@@ -382,6 +382,10 @@ test("An address nobody made is a real 404", async ({ request }) => {
   for (const path of ["/help/fly-a-kite", "/find-a-lawyer/family/atlantis", "/find-a-lawyer/plumbing/new-york", "/templates/nothing-here", "/blog/nothing-here"]) {
     expect((await request.get(path)).status(), path).toBe(404);
   }
+  // A real one beside each of the first three still opens.
+  for (const path of ["/help/open-a-matter", "/find-a-lawyer/family/new-york", "/find-a-lawyer/immigration/new-jersey"]) {
+    expect((await request.get(path)).status(), path).toBe(200);
+  }
   // A person's page has begun before Spector knows whether there is one, so it says so and stays out of search.
   for (const path of ["/lawyers/nobody-here", "/firms/nobody-here", "/interns/nobody-here"]) {
     const html = await (await request.get(path)).text();

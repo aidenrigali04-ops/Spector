@@ -1,4 +1,4 @@
-import { button, choice, field, link, option, picker, region, row, tab, words } from "../controls";
+import { button, choice, field, link, option, picker, region, tab, table, words } from "../controls";
 import type { Act, HelpArticle } from "../types";
 
 const QUESTION = "When does this lease end, and can we renew it?";
@@ -88,7 +88,7 @@ export const ANSWERS: HelpArticle[] = [
       { say: "Write your **Default jurisdiction**. It’s used when a matter doesn’t set one.", at: field("Default jurisdiction"), type: "New Jersey" },
       { say: "Choose a **Citation style**, then press **Save**.", at: button("Save") },
     ],
-    done: { say: "It counts from your next question, and only for you.", at: words("Saved", { begins: true }) },
+    done: { say: "It counts from your next question, and only for you.", at: words("Answer settings saved.") },
     notes: [
       { title: "Things to remember", body: "Type /remember in a chat, then what you want Spector to keep in mind. Everything it remembers is listed at the bottom of this page, where you can delete it." },
       { title: "One question, another length", body: "Say so in the question: “in two sentences”, or “in detail”." },
@@ -102,8 +102,14 @@ export const ANSWERS: HelpArticle[] = [
     short: "In Settings, open AI work log. It lists every AI call: who asked, what it was for and what it cost.",
     also: "ai work log usage cost spend record audit supervise supervision ethics policy who used compliance track",
     from: "/settings",
+    before: [
+      { at: button("New chat", { begins: true }) },
+      { at: picker("Message Spector"), type: "Write a short note telling a client their hearing moved to next Tuesday." },
+      { at: button("Send") },
+      { at: link("Defense Report"), look: true },
+    ],
     steps: [{ say: "In Settings, open **AI work log**.", at: link("AI work log") }],
-    done: { say: "The newest is at the top, with what the firm has spent this month above it.", at: row("When Person For Outcome Tokens Time Cost") },
+    done: { say: "The newest is at the top, with what the firm has spent this month above it.", at: table("AI calls") },
     notes: [
       { title: "Who sees what", body: "Owners and admins see the whole firm’s. Everyone else sees their own." },
       { title: "It can’t be changed", body: "Nobody can edit or delete an entry, so it’s a record you can point to if a client or a court asks." },

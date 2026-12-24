@@ -17,6 +17,8 @@ import { AUTH_STATE, expectHydrated } from "./docs-support";
 
 const RECORD = process.env.SPECTOR_HELP_RECORD === "1";
 const WINDOW = { width: 1280, height: 800 };
+/** How near the window's edge a place to look may be, before the page is moved to bring it in. */
+const EDGE = 28;
 const FILES = join(__dirname, "help-files");
 const OUT = join(__dirname, "../public/site/help");
 const LIST = join(__dirname, "../src/components/site/help/pictures.json");
@@ -41,6 +43,7 @@ function find(page: Page, c: Control): Locator {
 async function settled(at: Locator): Promise<[number, number, number, number]> {
   await expect(at).toBeVisible({ timeout: 60_000 });
   let last = "";
+  let moved = false;
   let box: [number, number, number, number] = [0, 0, 0, 0];
   await expect
     .poll(
@@ -51,6 +54,11 @@ async function settled(at: Locator): Promise<[number, number, number, number]> {
           () => null,
         );
         box = b ? [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)] : [0, 0, 0, 0];
+        if (b && !moved && b.height < WINDOW.height / 2 && (b.y < EDGE || b.y + b.height > WINDOW.height - EDGE)) {
+          moved = true;
+          await at.evaluate((el) => el.scrollIntoView({ block: "center" }));
+          return false;
+        }
         const same = box.join() === last;
         last = box.join();
         return same && box[2] > 0;
@@ -58,16 +66,20 @@ async function settled(at: Locator): Promise<[number, number, number, number]> {
       { intervals: [120], timeout: 20_000 },
     )
     .toBe(true);
+  const [, y, , h] = box;
+  expect(h > WINDOW.height / 2 || (y >= 0 && y + h <= WINDOW.height), `${at} can be scrolled into the window: it's from ${y} to ${y + h}`).toBe(true);
   return box;
 }
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+/** The day in New York, where the sample firm is and the site's own calendar runs. */
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+
 /** What goes in a date box, said in words and worked out on the day the test runs, so it's never long past or on a weekend. */
 function dateOf(when: string): string {
   const [day, time] = when.split(" at ") as [string, string?];
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
-  const d = new Date(`${today}T12:00:00Z`);
+  const d = new Date(`${today()}T12:00:00Z`);
   const weekday = DAYS.indexOf(day.replace("next ", ""));
   if (day === "yesterday") d.setUTCDate(d.getUTCDate() - 1);
   else if (weekday < 0) throw new Error(`A date box can take "yesterday" or "next Wednesday", not "${when}"`);
@@ -99,6 +111,13 @@ async function put(page: Page, act: Act): Promise<boolean> {
   return true;
 }
 
+/** One thing with no picture of its own. */
+async function carryOut(page: Page, act: Act): Promise<void> {
+  if (!act.look && (await put(page, act))) return;
+  await settled(find(page, act.at));
+  if (!act.look) await press(page, act);
+}
+
 async function press(page: Page, act: Act): Promise<void> {
   const at = find(page, act.at);
   // A page that would open beside this one opens here, where the next step looks for it.
@@ -121,13 +140,101 @@ async function wordsAreThere(page: Page, say: string): Promise<void> {
 
 /** Only this computer has these: a visitor's Spector never shows them, so neither does a picture. */
 const LOCAL_ONLY = `[data-local-only], nextjs-portal { display: none !important; }`;
+/** Not finished: rows still loading, or a button still saving. */
+const UNFINISHED = '[aria-busy="true"], .animate-breathe';
 
-async function shoot(page: Page, article: HelpArticle, n: number, box: Shot["box"]): Promise<Shot> {
-  await page.addStyleTag({ content: LOCAL_ONLY });
+/**
+ * Waits until nothing on the screen is about to change: what was typed has been answered, nothing is loading, no
+ * message lies over the place to look, and no hint is left from the last thing pressed.
+ */
+async function quiet(page: Page, at: Locator, step: HelpStep): Promise<void> {
+  // A list that finds as you type waits for a pause first.
+  if (step.type !== undefined || step.write !== undefined) await page.waitForTimeout(600);
   // Until it goes quiet, or for a moment: a page that checks for news every few seconds never does.
   await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => undefined);
+  await expect(page.locator(UNFINISHED).filter({ visible: true })).toHaveCount(0, { timeout: 20_000 });
+  const hints = page.getByRole("tooltip").filter({ visible: true });
+  if (!step.hover && (await hints.count())) {
+    // It's under the pointer, or its button has the keyboard.
+    await page.mouse.move(WINDOW.width / 2, 2);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(hints).toHaveCount(0);
+  }
+  // A menu that closes gives the keyboard back to its button, and the outline there looks like a second place to look.
+  await page.evaluate(() => {
+    const on = document.activeElement as HTMLElement | null;
+    if (on?.matches("button:not([role]), a:not([role])")) on.blur();
+  });
+  const messages = page.getByRole("status", { name: "Notifications" }).locator(":scope > *");
+  await expect
+    .poll(
+      async () => {
+        const place = await at.boundingBox();
+        const over = await messages.evaluateAll((all) => all.map((m) => m.getBoundingClientRect().toJSON() as DOMRect));
+        return !!place && over.some((m) => m.left < place.x + place.width && place.x < m.right && m.top < place.y + place.height && place.y < m.bottom);
+      },
+      { timeout: 12_000 },
+    )
+    .toBe(false);
   await page.evaluate(() => document.fonts.ready);
-  const png = await page.screenshot({ animations: "disabled", caret: "hide", scale: "device" });
+}
+
+/**
+ * As a lawyer in the U.S. sees it on Spector's own site. A date box shows the day the way this computer is set, which
+ * may be day first, so for the picture it's given the words with the month first; and this computer's address gives way
+ * to the site's. Then everything is put back as it was.
+ */
+async function asVisitorsSeeIt<T>(page: Page, picture: () => Promise<T>): Promise<T> {
+  const undo = await page.evaluateHandle(() => {
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('input[type="date"], input[type="datetime-local"]')].filter((el) => el.getClientRects().length);
+    const icon = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 3h-1V1h-2v2H7V1H5v2H4a2 2 0 0 0-2 2v16c0 1.1.9 2 2 2h16a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 18H4V8h16z"/></svg>')}")`;
+    const back = boxes.map((el) => {
+      const { type, value } = el;
+      const style = el.getAttribute("style");
+      const [day = "", time = ""] = value.split("T");
+      const [y, m, d] = day.split("-");
+      const hour = Number(time.slice(0, 2));
+      const said = value ? `${m}/${d}/${y}${time ? `, ${String(hour % 12 || 12).padStart(2, "0")}:${time.slice(3, 5)} ${hour < 12 ? "AM" : "PM"}` : ""}` : `mm/dd/yyyy${type === "date" ? "" : ", --:-- --"}`;
+      const right = getComputedStyle(el).paddingRight;
+      el.type = "text";
+      el.value = said;
+      el.style.background = `${icon} no-repeat right ${right} center / 14px`;
+      el.style.fontVariantNumeric = "tabular-nums";
+      return () => {
+        el.type = type;
+        el.value = value;
+        if (style === null) el.removeAttribute("style");
+        else el.setAttribute("style", style);
+      };
+    });
+    const here = /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/g;
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const node = texts.currentNode;
+      const was = node.nodeValue ?? "";
+      if (was.search(here) < 0) continue;
+      node.nodeValue = was.replace(here, "https://spector.example");
+      back.push(() => void (node.nodeValue = was));
+    }
+    return () => back.forEach((put) => put());
+  });
+  const taken = await picture();
+  await undo.evaluate((put) => put());
+  return taken;
+}
+
+/** The part of the place to look that the window shows: a document runs on below it. */
+const inWindow = ([x, y, w, h]: Shot["box"]): Shot["box"] => {
+  const [left, top] = [Math.max(x, 8), Math.max(y, 8)];
+  return [left, top, Math.min(x + w, WINDOW.width - 8) - left, Math.min(y + h, WINDOW.height - 8) - top];
+};
+
+async function shoot(page: Page, article: HelpArticle, n: number, step: HelpStep): Promise<Shot> {
+  const at = find(page, step.at);
+  await page.addStyleTag({ content: LOCAL_ONLY });
+  await quiet(page, at, step);
+  const box = inWindow(await settled(at));
+  const png = await asVisitorsSeeIt(page, () => page.screenshot({ animations: "disabled", caret: "hide", scale: "device" }));
   const key = createHash("sha256").update(png).digest("hex");
   let src = saved.get(key);
   if (!src) {
@@ -157,7 +264,7 @@ async function signInAs(page: Page, first: string): Promise<void> {
   await page.waitForURL((u) => u.pathname === "/dashboard", { timeout: 120_000 });
 }
 
-/** What has to have happened before a lawyer can do it, by article. */
+/** What someone outside the firm has done first, by article. What the firm itself has done is the article's `before`. */
 const BEFORE: Record<string, (browser: Browser) => Promise<void>> = {
   // Somebody found Elena in the directory and wrote to her.
   "answer-someone-who-wrote": async (browser) => {
@@ -180,25 +287,32 @@ for (const article of ARTICLES) {
     const shots: Shot[] = [];
     await BEFORE[article.slug]?.(browser);
     if (article.as) await signInAs(page, article.as);
-    await page.goto(article.from);
-    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible({ timeout: 60_000 });
+    const begin = async () => {
+      await page.goto(article.from);
+      await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible({ timeout: 60_000 });
+    };
+    if (article.before) {
+      await begin();
+      for (const act of article.before) await carryOut(page, act);
+    }
+    await begin();
     const steps: HelpStep[] = [...article.steps, { ...article.done, look: true }];
     for (const [i, step] of steps.entries()) {
       const last = i === article.steps.length;
       await test.step(`${last ? "Done" : i + 1}: ${step.say}`, async () => {
-        for (const act of step.first ?? []) if (!(await put(page, act))) await settled(find(page, act.at)).then(() => press(page, act));
+        for (const act of step.first ?? []) await carryOut(page, act);
         const filled = last ? false : await put(page, step);
-        const box = await settled(find(page, step.at));
+        if (step.hover) await find(page, step.at).hover();
+        await settled(find(page, step.at));
         await wordsAreThere(page, step.say);
-        if (RECORD) shots.push(await shoot(page, article, i + 1, box));
+        if (RECORD) shots.push(await shoot(page, article, i + 1, step));
         if (step.look) return;
         if (!filled) await press(page, step);
         else if (step.key) await find(page, step.at).press(step.key);
       });
     }
     if (RECORD) {
-      const taken = new Date().toISOString().slice(0, 10);
-      writeFileSync(LIST, `${JSON.stringify({ ...pictures(), [article.slug]: { taken, shots } }, null, 1)}\n`);
+      writeFileSync(LIST, `${JSON.stringify({ ...pictures(), [article.slug]: { taken: today(), shots } }, null, 1)}\n`);
     } else expect(pictures()[article.slug]?.shots ?? [], "Take this article's pictures with pnpm help:pictures").toHaveLength(article.steps.length + 1);
   });
 }

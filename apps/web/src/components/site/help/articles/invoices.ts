@@ -48,7 +48,7 @@ export const INVOICES: HelpArticle[] = [
       },
       { say: "When you’re done, press the clock again, then **Stop and save**.", at: button("Stop and save") },
     ],
-    done: { say: "The time goes on your week. Open it there to change the minutes or the words.", at: table("Timesheet") },
+    done: { say: "The time goes on your week. Open it there to change the minutes or the words.", at: words("Drafting the reply to the landlord") },
     notes: [{ title: "It keeps going", body: "The clock runs while you work anywhere in Spector, and it’s still running if you close the page." }],
     next: ["record-my-time", "invoice-my-time"],
   },
@@ -84,7 +84,7 @@ export const INVOICES: HelpArticle[] = [
         first: [{ at: picker("Matter", { inside: dialog("New invoice") }) }, { at: option("Bellhaven Marine Supply Inc. · Bellhaven lease renewal") }],
         at: button("Start draft"),
       },
-      { say: "Press **Add unbilled work**. It’s the time and expenses nobody has billed yet.", at: button("Add unbilled work", { begins: true }) },
+      { say: "Press **Add unbilled work**. It’s the time and expenses nobody has billed yet.", first: [{ at: button("Hide preview") }], at: button("Add unbilled work", { begins: true }) },
       { say: "Untick what you don’t want to bill yet, then press **Add**.", at: button("Add", { begins: true, inside: dialog("Add unbilled work") }) },
       {
         say: "Under **Bill to**, press **Add recipient** and put in who it goes to.",

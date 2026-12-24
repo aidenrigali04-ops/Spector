@@ -55,13 +55,15 @@ export interface Act {
   select?: true;
   /** Typed where the cursor already is. */
   write?: string;
+  /** Only waited for: the test touches nothing. */
+  look?: true;
 }
 
 export interface HelpStep extends Act {
   /** What to do. Words between ** are on the screen exactly as written. */
   say: string;
-  /** The step is only to look: the test touches nothing. */
-  look?: true;
+  /** Its control only shows under the pointer, so the pointer goes there before the picture. */
+  hover?: true;
   /** Done before the picture is taken, with no picture of their own: opening a menu, filling in the rest of a form. */
   first?: Act[];
   /** How close the picture comes. 1 is the product's own size. */
@@ -83,6 +85,8 @@ export interface HelpArticle {
   from: `/${string}`;
   /** Who does it in the test, by first name, when it isn't Dana. */
   as?: string;
+  /** Done at the firm before the first step, so there's something to show. The reader isn't told. */
+  before?: Act[];
   steps: HelpStep[];
   /** What it looks like when it's done. */
   done: Omit<HelpStep, "look" | "type" | "choose" | "attach" | "key" | "select" | "write">;

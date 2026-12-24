@@ -82,7 +82,8 @@ export function ChatColumn({
   const remember = useComposerGlide(dock, empty);
   if (pending) return <div aria-busy="true" className={cn("min-h-0 flex-1", className)} />;
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
+    // The frame around this never scrolls, so the first screen does it itself.
+    <div className={cn("flex min-h-0 flex-1 flex-col", empty && "overflow-y-auto", className)}>
       <div
         className={cn(
           "flex flex-col items-center px-4 md:px-6",

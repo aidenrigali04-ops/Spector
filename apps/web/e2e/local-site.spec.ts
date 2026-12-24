@@ -161,6 +161,17 @@ test("someone signed in who opens / goes to their workspace", async ({ browser }
   await context.close();
 });
 
+test("everything on Home can be reached on a small screen", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: AUTH_STATE.dana, viewport: { width: 390, height: 640 } });
+  const page = await context.newPage();
+  await page.goto("/dashboard");
+  // The frame around it never scrolls, so Home does: the last of these once sat under the window with no way down to it.
+  const last = page.getByRole("region", { name: "Quick actions" }).getByRole("button").last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await context.close();
+});
+
 test("an old link to a matter's chat opens it in the workspace", async ({ browser }) => {
   const context = await browser.newContext({ storageState: AUTH_STATE.dana });
   const page = await context.newPage();

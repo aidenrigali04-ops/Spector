@@ -94,4 +94,14 @@ describe("the command palette's actions", () => {
     act(() => option!.click());
     expect(openShortcuts).toHaveBeenCalledTimes(1);
   });
+
+  it("offers Help, which opens beside the work", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    await typeInto(MEMBER, "help");
+    const option = [...document.querySelectorAll("[role=option]")].find((o) => o.textContent?.includes("Help: how do I")) as HTMLElement | undefined;
+    expect(option).toBeDefined();
+    act(() => option!.click());
+    expect(open).toHaveBeenCalledExactlyOnceWith("/help", "_blank", "noopener");
+    open.mockRestore();
+  });
 });

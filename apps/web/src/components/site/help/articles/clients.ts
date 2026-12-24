@@ -1,4 +1,4 @@
-import { button, card, choice, dialog, field, heading, item, link, option, pick, picker, region, search, tick, words } from "../controls";
+import { button, card, choice, dialog, field, heading, item, link, option, pick, picker, region, search, tab, tick, words } from "../controls";
 import type { HelpArticle } from "../types";
 
 export const CLIENTS: HelpArticle[] = [
@@ -123,7 +123,8 @@ export const CLIENTS: HelpArticle[] = [
     steps: [
       { say: "Open the matter, or the client.", at: link("Bellhaven contract dispute") },
       { say: "Press **Call**.", at: button("Call") },
-      { say: "Pick the **Person** you spoke to.", first: [{ at: picker("Person") }], at: option("Marcus Hale", { begins: true }) },
+      // It opens at this minute, which may be the middle of the night while the pictures are taken.
+      { say: "Pick the **Person** you spoke to.", first: [{ at: field("Date"), type: "yesterday" }, { at: field("Time"), type: "15:20" }, { at: picker("Person") }], at: option("Marcus Hale", { begins: true }) },
       { say: "Write what was said under **Notes**.", at: field("Notes Optional"), type: "He’ll send the signed purchase orders by Friday. Coastline has offered a partial refund, and he won’t take it." },
       { say: "Press **Log call**.", at: button("Log call", { inside: dialog("Log call") }) },
     ],
@@ -150,7 +151,11 @@ export const CLIENTS: HelpArticle[] = [
       { say: "Choose who does it under **Assigned to**.", first: [{ at: picker("Assigned to") }], at: option("Priya Natarajan") },
       { say: "Check when it’s **Due**, then press **Create task**.", at: button("Create task", { inside: dialog("Create task") }) },
     ],
-    done: { say: "It’s under **Upcoming** on the matter, and on Priya’s own list.", at: region("Upcoming") },
+    done: {
+      say: "It’s under **Upcoming** on the matter, and on Priya’s own list.",
+      first: [{ at: words("Get the purchase orders from Marcus", { inside: region("Upcoming") }), look: true }],
+      at: region("Upcoming"),
+    },
     notes: [
       { title: "Your own tasks", body: "They’re all in one place: open Clients, then My tasks." },
       { title: "Deadlines aren’t tasks", body: "For anything a court or a statute sets, add a deadline in Calendar. It has a backup person and a second lawyer who confirms the date." },
@@ -172,7 +177,11 @@ export const CLIENTS: HelpArticle[] = [
       { say: "Say who owes it.", at: field("From"), type: "Marcus Hale, Bellhaven" },
       { say: "Pick the day to look again under **Review on**, then press **Add waiting item**.", at: button("Add waiting item") },
     ],
-    done: { say: "It stays here until what you asked for arrives. A reply that says “soon” doesn’t close it.", at: region("Waiting on") },
+    done: {
+      say: "It stays here until what you asked for arrives. A reply that says “soon” doesn’t close it.",
+      first: [{ at: words("Signed purchase orders for March and April", { inside: region("Waiting on") }), look: true }],
+      at: region("Waiting on"),
+    },
     notes: [{ title: "Across all your matters", body: "Open Clients, then Waiting on, for everything the firm is waiting for, the most overdue first." }],
     next: ["give-someone-a-task", "add-a-deadline"],
   },
@@ -185,7 +194,7 @@ export const CLIENTS: HelpArticle[] = [
     from: "/matters",
     steps: [
       { say: "On **Matters**, press **Board**.", at: choice("Board") },
-      { say: "To move one along, press the button on its card.", at: button("Move Bellhaven lease renewal") },
+      { say: "To move one along, press the button on its card.", at: button("Move Bellhaven lease renewal"), hover: true },
     ],
     done: { say: "Pick the stage. Spector writes down who moved it and when.", at: pick("Consultation") },
     notes: [
@@ -229,7 +238,7 @@ export const CLIENTS: HelpArticle[] = [
       { say: "Set the **Last day of cover**.", at: field("Last day of cover"), type: "next Friday" },
       { say: "Press **Set up cover**.", at: button("Set up cover", { inside: dialog("Set up cover") }) },
     ],
-    done: { say: "They can open those matters now. At midnight after the last day, they can’t.", at: heading("Cover") },
+    done: { say: "They can open those matters now. At midnight after the last day, they can’t.", at: words("Sam Reyes covers for Dana Okafor") },
     notes: [
       { title: "What they can do", body: "Read the matters and work on the tasks. You decide whether they can log calls, notes and meetings too." },
       { title: "When you’re back", body: "Tasks nobody touched come back to you. Finished ones stay finished, and the ones they changed are marked for you to look at." },
@@ -262,10 +271,25 @@ export const CLIENTS: HelpArticle[] = [
     short: "On Clients, open Actions, then Recently deleted, and press Restore. Clients, people and matters stay there for 90 days.",
     also: "undo delete restore recover trash bin deleted client matter person by mistake accidentally removed",
     from: "/clients",
+    before: [
+      { at: button("Create client") },
+      { at: field("Name", { inside: dialog("Create client") }), type: "Quayside Rentals" },
+      { at: button("Create client", { inside: dialog("Create client") }) },
+      { at: link("Open record") },
+      { at: tab("Overview"), look: true },
+      { at: button("Actions") },
+      { at: item("Delete") },
+      { at: words("Quayside Rentals deleted"), look: true },
+    ],
     steps: [
       { say: "On **Clients**, press **Actions**, then **Recently deleted**.", first: [{ at: button("Actions") }], at: item("Recently deleted") },
+      { say: "Find it in the list and press **Restore**.", at: button("Restore Quayside Rentals") },
     ],
-    done: { say: "Press Restore beside it. It comes back as it was.", at: heading("Recently deleted") },
+    done: {
+      say: "It’s back in **Clients**, with everything that was in it.",
+      first: [{ at: words("Quayside Rentals restored"), look: true }, { at: link("Clients") }],
+      at: link("Quayside Rentals"),
+    },
     notes: [
       { title: "Documents and calendar events", body: "They have a trash of their own, on Docs and on Calendar, and keep things for 30 days." },
       { title: "A document you wrote over", body: "It isn’t deleted. Every version of a document is kept, and you can go back to any of them." },

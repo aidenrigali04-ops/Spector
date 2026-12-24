@@ -102,7 +102,7 @@ export function UnbilledWork({ matterId, initial, linked, room, onAdd }: { matte
             {groups.map((g) => {
               const all = g.list.every((w) => picked.has(w.id));
               return (
-                <fieldset key={g.title} className="flex flex-col gap-1">
+                <fieldset key={g.title} className="flex min-w-0 flex-col gap-1">
                   <legend className="mb-1 flex w-full items-center text-sm font-semibold text-ink">
                     {g.title}
                     <button
