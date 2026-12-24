@@ -71,7 +71,7 @@ Last brought up to date on Dec 22, after #169 merged, when the newest migration 
 - 🔒 O5: closing a matter. Waits on O3 (O4 has merged).
 - ✅ Intake form: a web inquiry becomes a lead (#122)
 - ✅ Firm setup Slices 1 to 3: the firm profile, the brand kit (#64) and guided setup (#68). Their small deferred items are at the end of [phase-1-brand-kit.md](phase-1-brand-kit.md) and [phase-1-guided-setup.md](phase-1-guided-setup.md).
-- ⬜ Firm setup Slice 4: shares and access requests
+- 🔄 Firm setup Slice 4: shares and access requests. WIP branch `m1/firm-setup4-shares`, no PR yet; migration `20261224005810_access_shares.sql`. Built: matter and client shares with end days, Ask for access from a matter's link or a conflict result, one-click approve or decline, and Settings → Access (requests, your shares, and the owner's and admins' "Who can see what" review). Passing: typecheck, eslint, db `access-shares` 8/8 plus the walls and access tests, e2e `local-access` 11/11. Stopped 2026-12-24 at: rebase on origin/main and re-check the migration version; one web vitest file failed 4 tests in a full-suite run under load (not identified; check `settings-nav.test.tsx` first); write the plan notes in [phase-1-firm-setup.md](phase-1-firm-setup.md) and OPEN-ITEMS; then the PR. Deferred to a Slice 4b: the read-only Viewer level (needs write rules on other modules' tables) and notifying the lead of a request.
 - ⬜ Firm setup Slice 5: documents and search
 
 ### M2. Calendar
