@@ -226,7 +226,7 @@ export const CLIENTS: HelpArticle[] = [
       { say: "In Settings, open **Cover** and press **Set up cover**.", at: button("Set up cover") },
       { say: "Choose **Who covers**.", first: [{ at: picker("Who covers") }], at: option("Sam Reyes", { begins: true }) },
       { say: "Tick the **Matters** they’ll look after.", at: tick("Bellhaven contract dispute", { begins: true }) },
-      { say: "Set the **Last day of cover**.", at: field("Last day of cover"), type: "2027-01-08" },
+      { say: "Set the **Last day of cover**.", at: field("Last day of cover"), type: "next Friday" },
       { say: "Press **Set up cover**.", at: button("Set up cover", { inside: dialog("Set up cover") }) },
     ],
     done: { say: "They can open those matters now. At midnight after the last day, they can’t.", at: heading("Cover") },

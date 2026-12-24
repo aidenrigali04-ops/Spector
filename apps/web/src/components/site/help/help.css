@@ -11,16 +11,19 @@
 
 .help-view { container-type: size; position: relative; overflow: hidden; overflow: clip; background: #fff; }
 .help-cam {
-  --hu: calc(var(--hz) * 1px);
+  /* How big a pixel of the picture is: its own size, or smaller so the whole of a wide field fits. It always covers the view. */
+  --hu: min(var(--hz) * var(--hs, 1px), max(0.6px, 100cqw / 1280, 100cqh / 800, (100cqw - 44px) / max(var(--hw), 1)));
   --hcx: calc((var(--hx) + var(--hw) / 2) * var(--hu));
   --hcy: calc((var(--hy) + var(--hh) / 2) * var(--hu));
+  /* The place to look goes to the middle, but never so far that the picture's edge comes in. One that's still too wide starts at the left. */
+  --htx: clamp(min(100cqw - 1280 * var(--hu), 0px), max(50cqw - var(--hcx), 22px - var(--hx) * var(--hu)), 0px);
+  --hty: clamp(min(100cqh - 800 * var(--hu), 0px), max(50cqh - var(--hcy), 22px - var(--hy) * var(--hu)), 0px);
   position: absolute;
   left: 0;
   top: 0;
   width: calc(1280 * var(--hu));
   height: calc(800 * var(--hu));
-  /* The place to look goes to the middle, but never so far that the picture's edge comes in. */
-  transform: translate(clamp(min(100cqw - 1280 * var(--hu), 0px), 50cqw - var(--hcx), 0px), clamp(min(100cqh - 800 * var(--hu), 0px), 50cqh - var(--hcy), 0px));
+  transform: translate(var(--htx), var(--hty));
   transition: --hx 0.75s, --hy 0.75s, --hw 0.75s, --hh 0.75s, --hz 0.75s;
   transition-timing-function: cubic-bezier(0.4, 0.05, 0.15, 1);
 }
@@ -39,18 +42,18 @@
   --hb: calc(var(--hcy) + var(--hpy));
   position: absolute;
   inset: 0;
-  background: rgb(226 236 254 / 0.82);
+  background: rgb(226 236 254 / 0.62);
   -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--hl) - var(--hf)), rgb(0 0 0 / 0.86) calc(var(--hl) - var(--hf) * 0.75), rgb(0 0 0 / 0.5) calc(var(--hl) - var(--hf) * 0.45), rgb(0 0 0 / 0.14) calc(var(--hl) - var(--hf) * 0.18), transparent var(--hl) var(--hr), rgb(0 0 0 / 0.14) calc(var(--hr) + var(--hf) * 0.18), rgb(0 0 0 / 0.5) calc(var(--hr) + var(--hf) * 0.45), rgb(0 0 0 / 0.86) calc(var(--hr) + var(--hf) * 0.75), #000 calc(var(--hr) + var(--hf))), linear-gradient(180deg, #000 calc(var(--ht) - var(--hf)), rgb(0 0 0 / 0.86) calc(var(--ht) - var(--hf) * 0.75), rgb(0 0 0 / 0.5) calc(var(--ht) - var(--hf) * 0.45), rgb(0 0 0 / 0.14) calc(var(--ht) - var(--hf) * 0.18), transparent var(--ht) var(--hb), rgb(0 0 0 / 0.14) calc(var(--hb) + var(--hf) * 0.18), rgb(0 0 0 / 0.5) calc(var(--hb) + var(--hf) * 0.45), rgb(0 0 0 / 0.86) calc(var(--hb) + var(--hf) * 0.75), #000 calc(var(--hb) + var(--hf)));
   mask-image: linear-gradient(90deg, #000 calc(var(--hl) - var(--hf)), rgb(0 0 0 / 0.86) calc(var(--hl) - var(--hf) * 0.75), rgb(0 0 0 / 0.5) calc(var(--hl) - var(--hf) * 0.45), rgb(0 0 0 / 0.14) calc(var(--hl) - var(--hf) * 0.18), transparent var(--hl) var(--hr), rgb(0 0 0 / 0.14) calc(var(--hr) + var(--hf) * 0.18), rgb(0 0 0 / 0.5) calc(var(--hr) + var(--hf) * 0.45), rgb(0 0 0 / 0.86) calc(var(--hr) + var(--hf) * 0.75), #000 calc(var(--hr) + var(--hf))), linear-gradient(180deg, #000 calc(var(--ht) - var(--hf)), rgb(0 0 0 / 0.86) calc(var(--ht) - var(--hf) * 0.75), rgb(0 0 0 / 0.5) calc(var(--ht) - var(--hf) * 0.45), rgb(0 0 0 / 0.14) calc(var(--ht) - var(--hf) * 0.18), transparent var(--ht) var(--hb), rgb(0 0 0 / 0.14) calc(var(--hb) + var(--hf) * 0.18), rgb(0 0 0 / 0.5) calc(var(--hb) + var(--hf) * 0.45), rgb(0 0 0 / 0.86) calc(var(--hb) + var(--hf) * 0.75), #000 calc(var(--hb) + var(--hf)));
 }
 
-/* Around the thing to press. On a page you can press, it's a real button and goes on to the next step. */
+/* Around the thing to press, and closed at the view's edge when that thing runs past it. On a page you can press, it's a real button and goes on to the next step. */
 .help-ring {
   position: absolute;
   left: calc(var(--hx) * var(--hu) - 7px);
   top: calc(var(--hy) * var(--hu) - 7px);
-  width: calc(var(--hw) * var(--hu) + 14px);
-  height: calc(var(--hh) * var(--hu) + 14px);
+  width: min(var(--hw) * var(--hu) + 14px, 100cqw - 5px - var(--htx) - var(--hx) * var(--hu));
+  height: min(var(--hh) * var(--hu) + 14px, 100cqh - 5px - var(--hty) - var(--hy) * var(--hu));
   border: 3px solid #2457f5;
   border-radius: 12px;
   box-shadow: 0 0 0 5px rgb(36 87 245 / 0.18);
@@ -104,7 +107,7 @@ button.help-ring:focus-visible { outline: 3px solid #0b1f66; outline-offset: 3px
 .help-none b { font-size: 17.5px; font-weight: 500; color: var(--ink); }
 .help-none p + p { margin-top: 6px; }
 .help-none a { display: inline; padding: 0; font-weight: 500; color: var(--cta-ink); text-decoration: underline; text-decoration-color: #9db2e8; text-underline-offset: 4px; }
-.help-panel > .help-view { min-height: 270px; }
+.help-panel > .help-view { --hs: 0.84px; height: 270px; }
 
 /* ---- one answer ---- */
 .help-crumbs ol { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 14.5px; color: rgb(255 255 255 / 0.95); }
@@ -120,7 +123,7 @@ button.help-ring:focus-visible { outline: 3px solid #0b1f66; outline-offset: 3px
 .help-steps b { font-weight: 600; color: var(--ink); }
 .help-n { font-variant-numeric: tabular-nums; font-weight: 500; color: var(--muted); }
 .help-n svg { width: 17px; height: 17px; margin-top: 4px; }
-.help-still { height: 220px; margin: 2px 14px 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.help-still { --hs: 0.84px; height: 200px; margin: 2px 14px 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
 .help-walk > .help-big { display: none; }
 
 /* ---- everything else ---- */
@@ -148,7 +151,7 @@ button.help-ring:focus-visible { outline: 3px solid #0b1f66; outline-offset: 3px
 @media (min-width: 640px) { .help-group ul { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 1024px) {
   .help-panel { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); min-height: 520px; }
-  .help-panel > .help-view { min-height: 0; border-left: 1px solid var(--line); }
+  .help-panel > .help-view { --hs: 1px; height: auto; border-left: 1px solid var(--line); }
   .help-steps button[aria-current] { background: #edf2ff; color: var(--ink); }
   .help-steps button[aria-current] .help-n { color: var(--cta-ink); }
   .help-still { display: none; }

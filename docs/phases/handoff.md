@@ -53,7 +53,7 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M6. Agreements and the portal** | Slices 1 to 24 and 26 merged. 🌿 Slice 27 | Slice 25 and Slice 27; then the portal's Slices 3 to 5 |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R4 and R5 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
-| **S. Site and directory** | ✅ S1 to S21 and S23 merged. 🌿 S22 (help center) | S22. About waits for the owner. |
+| **S. Site and directory** | ✅ S1 to S23 merged | About waits for the owner. |
 
 Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #184, #151, #145.
 
@@ -187,7 +187,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 
 - ✅ **The site** (`site/public`): S1 to S21, and S23, which decides what comes out when.
 - ✅ **The article library and the Legal AI pages** (S12, `site/launch`): 180 articles and 8 more pages. Six articles are out from the first day and 34 follow, two a week, until April 22, 2027. The other 140 state law and wait for an attorney to read them. **Adding or moving an article:** [content-library.md](../content-library.md).
-- 🌿 **Help center** (S22, `site/help-center`, still on the owner's computer): started. Two of about 38 articles are written.
+- ✅ **Help center** (S22, `site/help-center`): `/help` and 53 answers, each with the steps beside the product's real screen.
 - ⬜ **About**: waits for the owner's story and names.
 - ⬜ **S7** (ad-rule checks and sharing), and the statistics for lawyers from S6.
 
@@ -224,6 +224,8 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - **S19, five kinds of practice under `/for/`:** their tools (court dates from the day of service, nights per parent, a deed checker, a version compare, an ownership table) run in the visitor's browser and are **not in the product**. If your slice builds one for real, start from the tested file in `components/site/practice/` and tell the S owner, because the page's questions say Spector doesn't do it yet.
 - **S20, `/product/meetings` and `/product/messages`.** **M7:** the page says Spector doesn't record or transcribe yet, and shows the five templates' headings word for word (`meeting-kinds.ts`). If you ship recording, transcripts or AI notes, or change a heading in `packages/core/src/meetings`, tell the S owner. **M3:** Messages isn't on `main` yet, and its page says it's on its way. The page promises what your plan says: a channel opens with every client and matter, takes its name, and is read-only while the matter is closed; someone who can't open a matter can't tell its channel exists; edits and deletions stay on record. If a slice of yours does one of these differently, tell the S owner before it merges.
 - **S21, `/citation-checker`:** free, without an account. **Three things moved, and the old imports still work.** The cite check's name rule (`names.ts`, `name-anchor.ts`) is now in `packages/core/src/case-names/`, because the free checker runs it in the browser: import it from `@spector/core/case-names`, and if you change it, run the tests in `packages/brain` and in `apps/web/src/components/site/cites`. `openZip` left the Excel import for `@spector/core/zip`. `@spector/sources` has a second reader of Harvard's volumes, `getVolumeIndex`, for the public page only: it answers "whose case is on this page?", and the product's cite check keeps `getCapVolume`.
+- **S22, `/help`:** **if you rename, move or remove a control, run `pnpm e2e:help`** (from `apps/web`, about 10 minutes, one browser). It does what each of the 53 articles says and names the step that no longer works. Change the words in `components/site/help/articles`, then take that article's pictures again with `pnpm help:pictures -g "<part of the question>"`. When you ship something people will ask about, write its article there too: about 15 lines, and the test takes the pictures. Mark what only exists on a developer's computer (a test clock, say) with `data-local-only`, and the pictures leave it out.
+- **Your local copy can now say "Verified".** Its citation check used to stop at "Needs review" for every correct case. It now accepts a citation when the words your brief quotes are in the recorded opinion, word for word. The evaluation runs are unchanged.
 
 **Working on it:**
 

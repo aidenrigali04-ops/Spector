@@ -40,13 +40,16 @@ function find(page: Page, c: Control): Locator {
 /** Waits until it's there, whole and still: drawers slide in, and next dev builds a page the first time it's opened. */
 async function settled(at: Locator): Promise<[number, number, number, number]> {
   await expect(at).toBeVisible({ timeout: 60_000 });
-  await at.scrollIntoViewIfNeeded();
   let last = "";
   let box: [number, number, number, number] = [0, 0, 0, 0];
   await expect
     .poll(
       async () => {
-        const b = await at.boundingBox();
+        // A list that loads again puts a new row where the old one was, so every look finds it afresh.
+        const b = await at.scrollIntoViewIfNeeded({ timeout: 2_000 }).then(
+          () => at.boundingBox({ timeout: 2_000 }),
+          () => null,
+        );
         box = b ? [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)] : [0, 0, 0, 0];
         const same = box.join() === last;
         last = box.join();
@@ -121,7 +124,8 @@ const LOCAL_ONLY = `[data-local-only], nextjs-portal { display: none !important;
 
 async function shoot(page: Page, article: HelpArticle, n: number, box: Shot["box"]): Promise<Shot> {
   await page.addStyleTag({ content: LOCAL_ONLY });
-  await page.waitForLoadState("networkidle");
+  // Until it goes quiet, or for a moment: a page that checks for news every few seconds never does.
+  await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => undefined);
   await page.evaluate(() => document.fonts.ready);
   const png = await page.screenshot({ animations: "disabled", caret: "hide", scale: "device" });
   const key = createHash("sha256").update(png).digest("hex");

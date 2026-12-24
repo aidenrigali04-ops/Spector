@@ -110,7 +110,6 @@
 .lib-sources ol { margin-top: 14px !important; font-size: 15px; line-height: 1.55; }
 .lib-sources li + li { margin-top: 7px; }
 
-.lib-words .lib-figure { margin-block: 40px; }
 /* The shelf: volumes stand on a ledge, and the one that's open is pulled forward. */
 .shelf { display: flex; align-items: flex-end; justify-content: center; gap: 3px; border-bottom: 14px solid #f4f7fd; }
 .spine { position: relative; flex: none; background: linear-gradient(to right, #ccd6e8, #f6f8fd 22%, #eaeff8 72%, #bccae2); border-radius: 3px 3px 0 0; }
