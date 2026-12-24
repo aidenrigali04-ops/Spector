@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
-import { BlogIndex } from "@/components/site/blog/index-page";
-import { blogMetadata } from "@/components/site/blog/posts";
+import { HubPage } from "@/components/site/blog/hub-page";
+import { hubMetadata } from "@/components/site/blog/seo";
 
 export const ensureStatic = "navigation";
 
-export function generateMetadata(): Metadata {
-  return blogMetadata();
-}
+export const generateMetadata = (): Promise<Metadata> => hubMetadata("blog");
 
 export default function Page() {
-  return <BlogIndex />;
+  return <HubPage section="blog" />;
 }

@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="icon" href="data:," />
+<style>
+  * { margin: 0; box-sizing: border-box; }
+  body { position: relative; overflow: hidden; width: 100vw; height: 100vh; background: #0a4fdc; }
+  #sky { position: absolute; inset: 0; overflow: hidden; }
+  #sky img { position: absolute; }
+  canvas { position: absolute; inset: 0; filter: saturate(1.04); }
+</style>
+<div id="sky"></div>
+<script type="importmap">{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }</script>
+<script type="module">
+  import { render } from "/kit.js";
+  import { SCENES } from "/scenes.js";
+  const q = new URLSearchParams(location.search), slug = q.get("scene"), shape = q.get("shape");
+  /* `wide`: how much smaller an object that runs sideways is drawn on the page's hero, where the title has the left. */
+  const { build, zoom = 1, wide: narrower = 1, ...rest } = SCENES[slug];
+  const seed = [...slug].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
+  /* The same photograph as the front page, cropped clear of the courthouse and framed differently each time. */
+  const img = Object.assign(new Image(), { src: "/sky.webp" });
+  await img.decode();
+  const W = innerWidth, H = innerHeight, flip = seed % 2 ? -1 : 1;
+  const wide = 1060, scale = Math.max(W / wide, H / 760) * (1 + (seed % 5) * 0.05);
+  Object.assign(img.style, { width: `${1672 * scale}px`, left: flip > 0 ? "0" : `${W - 1672 * scale}px`, bottom: `${-(40 + (seed % 7) * 16) * scale + H * 0.06}px`, transform: `scaleX(${flip})` });
+  document.querySelector("#sky").append(img);
+  const shift = shape === "card" ? 0 : 0.235 + (1 - narrower) * 0.14;
+  await render({ scene: build, seed, width: W, height: H, shift, zoom: zoom * (shape === "card" ? 1 : 1.02 * narrower), samples: Number(q.get("samples") ?? 220), ...rest });
+  document.title = "done";
+</script>

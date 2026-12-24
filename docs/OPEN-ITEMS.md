@@ -1026,7 +1026,39 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **PDFs.** The page asks people to paste the text. Reading them needs a new library.
 - **The example case.** *Quill* and *Wayfair* are used because Spector's own list of overruled decisions has them (`packages/sources/data/loc-overruled.json`). Keep the example on that list.
 - **Privacy** (section 2, "What we keep") says how the checker works and what we count. Change it with the code.
-- **When the article library joins:** `components/site/blog/check-ai-citations.tsx` gained a paragraph that links here. The blog library branch (`site/blog-library`) may carry its own version of that file, so keep the paragraph when the two meet.
+
+### From S, Slice 12 (article library and Legal AI pages; 2026-12-23)
+
+**For the attorney who reads the library.** 140 articles state law, and none comes out until someone has read it. [content-library.md](content-library.md) has the reading order, and how to sign one off and give it a day. At two a week, 140 articles take 70 weeks. Two other pages show without it and need the same reading: the AI policy on `/ai-for-law-firms` and the table of duties on `/ai-for-lawyers`. This is the law that changed lately, or is about to:
+
+- **AI and lawyers.** California's Senate Bill 574, from January 1, 2027 (`chatgpt-for-lawyers`, `generative-ai-for-lawyers`, `how-to-use-ai-for-contract-review`, `legal-disclaimer`, and the pages `/ai-for-lawyers` and `/ai-for-law-firms`). The New York State Bar Association's October 2026 guidelines, and the February 2026 ruling on privilege and public AI tools (`chatgpt-for-lawyers`).
+- **Hiring.** The federal contractor rule from January 22, 2027, and the $2,000 threshold for Form 1099-NEC (`independent-contractor-agreement`). Washington's ban on non-competes from June 30, 2027, and Illinois's new pay limit from January 1, 2027 (`non-compete-agreement`, `employment-agreement`). The labor board's severance rule, which its general counsel asked the Board in August 2026 to overrule (`separation-agreement`, `non-disparagement`).
+- **Building.** California's 5% limit on retainage, for contracts since January 1, 2026 (`construction-contract`).
+- **Privacy.** The California revenue test, which rises on January 1, 2027 (`privacy-policy`).
+- **Companies and courts.** Delaware's 2025 change to which records count (`board-minutes`). New York's affirmations in place of affidavits, since 2024 (`affidavit`). Florida Bar filing fees since July 2026 (`lawyer-advertising-rules`).
+
+**For the owner:**
+
+- The Legal AI pages and the Privacy draft say "We don't use your work to train AI models". Confirm it against the signed Anthropic terms.
+- `hipaa-compliance-for-law-firms` tells a firm to talk to us before it puts patient information into Spector. Decide whether we sign a business associate agreement, and who answers.
+- `/try` answers "What's due in the next two weeks?" and "Who hasn't paid us?", and shows suggested edits written by Spector. The real chat can't read the calendar or invoices, and people write suggested edits. `/features/ai-legal-assistant` says so, so the two pages disagree until the product catches up.
+- Nothing counts visits, template downloads or sign-ups from an article. The blueprint asks for Vercel Analytics and Google Search Console, and without them nobody can tell which pages work. Adding them needs a yes, and a line in the Privacy draft, which says we use no analytics cookies.
+
+**When a feature ships, these lines change.** `grep -rn "Spector doesn" apps/web/content/library` finds most of them.
+
+- Online payment (Stripe's keys): `law-firm-credit-card-processing`, `engagement-letter-automation`, and the first question on `/product/invoices`.
+- Email (`SPECTOR_SMTP_URL`): the same question on `/product/invoices`, the lines that say to send the PDF yourself (`law-firm-billing-guidelines`, `ledes-billing`, `retainer-invoice`), and the lines that say the firm sends the signing link itself (`docusign-for-lawyers`, `legal-client-onboarding`, `offer-letter`, `independent-contractor-agreement`).
+- Trust accounting or LEDES files: `best-legal-ai`, `law-firm-billing-software`, `ledes-billing`, `law-firm-billing-guidelines`, `iolta-accounting`, `trust-account-reconciliation`, `evergreen-retainer`, `attorney-retainer-fee`, `virtual-law-firm`, `retainer-invoice`.
+- Client sign-in: `client-portal-for-law-firms`. Live calendar sync: `google-workspace-for-lawyers`, `microsoft-365-vs-google-workspace-for-lawyers`.
+- AI drafting or AI edits in Docs: `/features/ai-contract-drafting`, `spellbook-ai-pricing`. Chat that reads the calendar or invoices: `/features/ai-legal-assistant`.
+- Single sign-on, SOC 2, retention rules: `/ai-for-law-firms`, and "Not yet" in `components/site/ai/shell.tsx`.
+
+**Smaller things left:**
+
+- Prices on 32 pages were checked on December 23, 2026. Nothing rechecks them, or the links to sources.
+- Clio's price page refuses automated visits, so its prices and plans come from a November 2026 review by Solo Practice University. A person should open <https://www.clio.com/pricing/> and confirm them. `grep -rln "coop/clio-manage" apps/web/content/library` lists the pages.
+- The blog page holds all 180 cards, so a search engine reads every one. Search and Subject narrow them in the browser. Without JavaScript, a link to a subject opens the whole list.
+- A number typed into the billable hours calculator in the first moment, before the page has woken up, is lost.
 
 ### From S, Slice 23 (what comes out, and when; 2026-12-23)
 

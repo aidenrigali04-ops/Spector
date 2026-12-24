@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { DemoShell } from "@/components/try/shell";
 
 export const metadata: Metadata = {
-  title: "Try Spector",
+  title: { absolute: "Try Spector in a sample law firm" },
   description: "Look around a sample law firm in Spector. No account needed.",
   robots: { index: false },
 };

@@ -1,0 +1,73 @@
+/* The Legal AI pages. Each hero is a stage: the site's sky with its courthouse left out, and the covers' stone ledge at
+ * the bottom with the working sample standing on it. */
+.stage { position: relative; isolation: isolate; overflow: hidden; background: #0a4fdc; padding: 118px 0 clamp(104px, 8.4vw, 220px); color: #fff; }
+.stage-sky { position: absolute; inset: 0 0 96px; z-index: -2; overflow: hidden; }
+.stage-sky img { position: absolute; left: 0; bottom: 0; width: 158%; max-width: none; height: 100%; object-fit: cover; object-position: 0 100%; }
+/* White words need a blue behind them, never a cloud. */
+.stage-sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, #0a45d2d9 0, #0a48d8b8 280px, #0a48d85c 430px, transparent 660px); }
+.stage-ledge { position: absolute; left: 50%; bottom: 0; z-index: -1; width: max(100%, 1500px); transform: translateX(-50%); }
+.stage-ledge img { display: block; width: 100%; height: auto; }
+.stage-ledge::after { content: ""; position: absolute; inset: auto 0 0; height: 46%; background: linear-gradient(to bottom, transparent, #fff 92%); }
+/* What stands on it, and the shadow it throws to the right. */
+.stage-set { position: relative; margin-top: 44px; color: var(--ink); }
+.stage-set::before { content: ""; position: absolute; left: -6px; right: -36px; bottom: -30px; height: 42px; z-index: -1; border-radius: 12px; background: rgb(30 45 90 / 0.42); filter: blur(15px); transform: skewX(-38deg); }
+.stage-panel { position: relative; background: #fff; border-radius: 10px; overflow: clip; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.05), 0 30px 70px -40px rgb(6 24 90 / 0.6); }
+
+@media (max-width: 1023px) {
+  .stage { padding-top: 104px; }
+  .stage-sky::after { background: linear-gradient(to bottom, #0a45d2e6 0, #0a48d8cc 420px, #0a48d866 620px, transparent 860px); }
+}
+
+/* The passage an answer rests on, in the contract beside it. */
+.ai-doc mark { transition: background-color 0.3s; }
+@media (prefers-reduced-motion: reduce) { .ai-doc mark { transition: none; } }
+
+/* A field in an agreement: filled from the client and matter, or still blank. */
+.field { padding: 1px 3px; margin: 0 -1px; border-radius: 3px; background: #e3ecff; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.field-blank { background: var(--warn-soft); box-shadow: 0 0 0 1px var(--warn-line); }
+.field-new { animation: field-new 0.9s ease-out; }
+@keyframes field-new { from { background: #8fb2ff; } }
+@media (prefers-reduced-motion: reduce) { .field-new { animation: none; } }
+
+/* A place an answer used comes forward with its words; pressing its source rings it once. */
+.took { animation: took 0.42s ease-out; }
+@keyframes took { from { opacity: 0; transform: translateY(6px); } }
+.took-words { padding: 0 2px; border-radius: 2px; background: var(--warn-soft); box-shadow: 0 0 0 1px var(--warn-line); color: var(--ink); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.took-words-now { animation: took-words 1.6s ease-out; }
+@keyframes took-words { from { background: #ffd66b; box-shadow: 0 0 0 3px #ffd66b; } }
+.took-ring { position: absolute; inset: 0; border-radius: 8px; pointer-events: none; animation: took-ring 1.6s ease-out forwards; }
+@keyframes took-ring { from { box-shadow: 0 0 0 2px var(--cta), 0 0 0 7px rgb(29 78 216 / 0.18); } to { box-shadow: 0 0 0 2px transparent, 0 0 0 7px transparent; } }
+@media (prefers-reduced-motion: reduce) { .took { animation: none; } .took-ring { animation: none; box-shadow: 0 0 0 2px var(--cta); } .took-words-now { animation: none; background: #ffe49a; } }
+
+/* A file as its pages: each a sheet with a few lines on it. Search lights some; a review tints every one, in reading order. */
+.wall { display: grid; grid-template-columns: repeat(auto-fill, 16px); gap: 5px; }
+.pg { --sheet: #fff; --rule: #d5deec; --edge: #c9d4e6; display: block; width: 16px; height: 21px; border-radius: 1.5px; background: linear-gradient(var(--rule) 0 0) 3px 5px / 10px 1px, linear-gradient(var(--rule) 0 0) 3px 9px / 10px 1px, linear-gradient(var(--rule) 0 0) 3px 13px / 7px 1px, var(--sheet); background-repeat: no-repeat; box-shadow: 0 0 0 1px var(--edge); }
+.pg-hit { --sheet: #cfdeff; --rule: #7f9eee; --edge: #7f9eee; }
+.pg-quoted { --sheet: var(--cta); --rule: #fff; --edge: var(--cta); position: relative; z-index: 1; transform: scale(1.22); }
+.pg-rough { --sheet: #e8a317; --rule: #fff; --edge: #c98a0c; position: relative; z-index: 1; transform: scale(1.22); }
+.pg-read { --sheet: #cfdeff; --rule: #8fabef; --edge: #a9c0f5; }
+.pg-out { --rule: transparent; --edge: #b9c4d6; --sheet: transparent; box-shadow: inset 0 0 0 1px var(--edge); background-image: linear-gradient(to top right, transparent calc(50% - 0.6px), #b9c4d6 0 calc(50% + 0.6px), transparent 0); background-size: 100% 100%; background-position: 0 0; }
+.pg-open { outline: 2px solid #14284a; outline-offset: 2px; }
+.pg-key { width: 12px; height: 16px; transform: none; background-image: none; background-color: var(--sheet); }
+.pg-key.pg-out { background-image: linear-gradient(to top right, transparent calc(50% - 0.6px), #b9c4d6 0 calc(50% + 0.6px), transparent 0); }
+[data-phase="reviewing"] .pg-read { animation: pg-read 0.3s ease-out var(--d) backwards; }
+@keyframes pg-read { from { --sheet: #fff; --rule: #d5deec; --edge: #c9d4e6; background-color: #fff; box-shadow: 0 0 0 1px #c9d4e6; } }
+@media (max-width: 639px) { .wall { grid-template-columns: repeat(auto-fill, 13px); gap: 4px; } .wall .pg { width: 13px; height: 17px; background-size: 7px 1px, 7px 1px, 5px 1px; background-position: 3px 4px, 3px 8px, 3px 12px; } .wall .pg-out { background-size: 100% 100%; background-position: 0 0; } }
+/* A page that scanned badly. */
+.scan-soft { filter: blur(0.45px); opacity: 0.9; }
+/* The scan itself: a fax, a little crooked, with the noise a fax has. */
+.scan-desk { background: #dde4ef; }
+.scan { flex: 1; padding: clamp(20px, 3vw, 40px); background: #fbfbf8; color: #2c2f36; font: 500 clamp(14px, 1.35vw, 18px) / 1.75 "Courier New", Courier, monospace; transform: rotate(-1.1deg); box-shadow: 0 1px 2px rgb(16 34 54 / 0.14), 0 22px 40px -28px rgb(16 34 54 / 0.6); position: relative; overflow: hidden; }
+.scan > * { filter: blur(0.55px); }
+.scan-head { letter-spacing: 0.16em; font-weight: 700; }
+.scan::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.4; mix-blend-mode: multiply; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='2' seed='8'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .2 0 0 0 0 .24 0 0 0 -7 3.1'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.scan-size { white-space: nowrap; transition: background-color 0.3s, box-shadow 0.3s; border-radius: 2px; }
+.scan-size-now { background: #ffe49a; box-shadow: 0 0 0 4px #ffe49a; }
+
+/* From work that's checked in seconds to work that can't be: the rail beside the list gets heavier as it goes down. */
+.check-scale { margin: 44px 0; border-radius: 99px; background: linear-gradient(to bottom, var(--cta) 0, #14284a 72%, #c4cddb 100%); clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%); }
+
+/* The wall on the law-firms page: it slides across the matter it keeps from the person asking. */
+.wall-block { display: flex; flex-direction: column; justify-content: center; min-height: 168px; padding: 24px 88px 24px 24px; margin-right: -64px; border-radius: 8px 0 0 8px; background: #0a45d2; color: #fff; animation: wall-block 0.5s cubic-bezier(0.22, 0.8, 0.3, 1); }
+@keyframes wall-block { from { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .wall-block { animation: none; } }
