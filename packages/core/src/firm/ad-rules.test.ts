@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AD_RULES_READ, adNotes, adStates, certificationLines, closingLines, feeMeans, keepLongest, STATE_AD_RULES, stateNames, tellsResults } from "./ad-rules";
+import { AD_RULES_READ, adNotes, adStates, certificationLines, certifiedBy, closingLines, feeMeans, keepLongest, STATE_AD_RULES, stateNames, tellsResults } from "./ad-rules";
 import { EMPTY_MEMBER_PROFILE, parseCertifications, parseMemberProfile, profileCopy, type MemberProfile } from "./member-profile";
 import { US_STATES } from "./profile";
 
@@ -133,6 +133,11 @@ describe("what a page says by itself", () => {
     expect(certificationLines([cert], ["RI", "ND"])).toHaveLength(1);
     expect(certificationLines([{ ...cert, approved: "none" }], ["RI", "ND"])).toHaveLength(2);
     expect(certificationLines([], ["RI", "ND", "IL"])).toEqual([]);
+    expect(["National Board of Trial Advocacy", "The Supreme Court of New Jersey", "NBTA"].map((by) => certifiedBy({ by }))).toEqual([
+      "Certified by the National Board of Trial Advocacy",
+      "Certified by the Supreme Court of New Jersey",
+      "Certified by NBTA",
+    ]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { isTerm, parseBarAdmission, SCHOOL_MAX, SCHOOL_YEARS, SKILL_MAX, SKILLS_MAX, type BarAdmissionInput, type SchoolYear } from "./directory";
 import { CONSULT_FEE_MAX, CONSULT_LENGTHS, MEETS, type MeetId } from "./legal-needs";
-import { BIO_MAX, HEADLINE_MAX, parseExperience, splitLanguages, type Experience } from "./member-profile";
+import { BIO_MAX, HEADLINE_MAX, parseCertifications, parseExperience, splitLanguages, type Certification, type Experience } from "./member-profile";
 import { FIRM_NAME_MAX, FIRM_SIZES, isTimeZone, PRACTICE_AREAS, US_STATES, type PracticeAreaId } from "./profile";
 
 /*
@@ -67,6 +67,8 @@ export interface Onboarding {
   headline: string | null;
   bio: string | null;
   experience: Experience[];
+  /** Who certified a lawyer, asked only when what they wrote says someone did (S7). */
+  certifications: Certification[];
   /** A student's, from a typed list. */
   skills: string[];
   /** What clients ask first, for a lawyer's page: the first consultation, how they meet. */
@@ -108,7 +110,7 @@ function barRows(raw: unknown): BarRow[] {
   });
 }
 
-export type OnboardingField = "name" | "role" | "school" | "setup" | "firmName" | "size" | "states" | "practiceAreas" | "bars" | "headline" | "bio" | "experience" | "skills" | "consultFee" | "answerLength" | "citationStyle";
+export type OnboardingField = "name" | "role" | "school" | "setup" | "firmName" | "size" | "states" | "practiceAreas" | "bars" | "headline" | "bio" | "experience" | "certifications" | "skills" | "consultFee" | "answerLength" | "citationStyle";
 
 const STATE_CODES: readonly string[] = US_STATES.map((s) => s.code);
 const PRACTICE_IDS: readonly string[] = PRACTICE_AREAS.map((p) => p.id);
@@ -216,6 +218,8 @@ export function parseOnboarding(
   if ([...bio].length > BIO_MAX) errors.bio = `Keep it to ${BIO_MAX.toLocaleString("en-US")} characters`;
   const experience = parseExperience(lawyer || student ? r.experience : []);
   if (!experience.ok) errors.experience = experience.error;
+  const certifications = parseCertifications(lawyer ? r.certifications : [], now);
+  if (!certifications.ok) errors.certifications = certifications.error;
   const skills = student && typeof r.skills === "string" ? splitLanguages(r.skills) : [];
   if (skills.length > SKILLS_MAX) errors.skills = `List up to ${SKILLS_MAX} skills`;
   else if (skills.some((s) => [...s].length > SKILL_MAX)) errors.skills = `Keep each skill to ${SKILL_MAX} characters`;
@@ -258,6 +262,7 @@ export function parseOnboarding(
       headline: headline || null,
       bio: bio || null,
       experience: experience.ok ? experience.value : [],
+      certifications: certifications.ok ? certifications.value : [],
       skills,
       consultFee,
       consultMinutes,

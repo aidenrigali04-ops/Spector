@@ -19,7 +19,10 @@ interface SeedListing {
   bio: string;
   photo?: keyof typeof SEED_PHOTOS;
   /** What a first consultation costs (0 is free) and its length, how they charge, how they meet. */
-  clients?: { fee: number; minutes: number; fees: string[]; meets: string[] };
+  clients?: { fee: number; minutes: number; fees: string[]; meets: string[]; costs?: "client" | "firm" | "depends"; base?: "before" | "after" };
+  /** Where clients reach them, and who certified them (S7). */
+  office?: { street: string; phone: string };
+  certified?: { field: string; by: string; year?: number; approved: "aba" | "state" | "none" }[];
   bar?: { state: string; number: string; year: number; checked: boolean }[];
   /** Joins the firm of another person here instead of having one. */
   at?: number;
@@ -32,6 +35,7 @@ const PEOPLE: SeedListing[] = [
     headline: "Divorce, custody and the agreements that come before and after",
     bio: "I help families in Brooklyn and Queens through divorce, custody and prenuptial agreements.\n\nMost of my clients have never hired a lawyer, so I explain each step plainly and tell you what it will cost before we start.",
     clients: { fee: 0, minutes: 30, fees: ["hourly", "flat"], meets: ["office", "video"] },
+    office: { street: "210 Willow Street, Suite 4", phone: "(718) 555-0118" },
     bar: [{ state: "NY", number: "0000101", year: 2014, checked: true }, { state: "NJ", number: "0000102", year: 2016, checked: true }],
   },
   {
@@ -59,7 +63,8 @@ const PEOPLE: SeedListing[] = [
     n: 5, name: "Ruth Adeyemi", firm: "Adeyemi Tenant Law", practiceAreas: ["real_estate", "litigation"], languages: ["English", "French"], city: "Newark", state: "NJ",
     headline: "Tenants, deposits and evictions",
     bio: "I represent tenants. If your landlord kept your deposit or wants you out, bring me the lease and any letters and I'll tell you where you stand.",
-    clients: { fee: 0, minutes: 30, fees: ["flat", "contingency"], meets: ["office", "video", "phone"] },
+    clients: { fee: 0, minutes: 30, fees: ["flat", "contingency"], meets: ["office", "video", "phone"], costs: "firm", base: "after" },
+    office: { street: "15 Harbor Row", phone: "(973) 555-0167" },
     bar: [{ state: "NJ", number: "0000501", year: 2012, checked: true }, { state: "NY", number: "0000502", year: 2013, checked: true }],
   },
   {
@@ -67,6 +72,8 @@ const PEOPLE: SeedListing[] = [
     headline: "Criminal defense, from the first call to the last hearing",
     bio: "I was a public defender for nine years. I now take a small number of cases so I can be in court for every one of them.",
     clients: { fee: 0, minutes: 30, fees: ["flat", "retainer"], meets: ["office", "phone"] },
+    office: { street: "88 Orchard Lane, Floor 6", phone: "(212) 555-0193" },
+    certified: [{ field: "Criminal trial law", by: "Hudson Board of Trial Lawyers", year: 2013, approved: "none" }],
     bar: [{ state: "NY", number: "0000601", year: 2006, checked: true }],
   },
   {
@@ -151,10 +158,12 @@ export async function seedLocalDirectory(db: SpectorDb): Promise<void> {
       }
       await q.query(
         `insert into public.member_profiles (user_id, practicing_lawyer, law_student, headline, bio, practice_areas, languages, city, state,
-           visibility, photo, school, school_year, intern_term, skills, consult_fee, consult_minutes, fee_models, meets)
-         values ($1, $2, not $2, $3, $4, $5, $6, $7, $8, 'public', $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+           visibility, photo, school, school_year, intern_term, skills, consult_fee, consult_minutes, fee_models, meets,
+           contingency_costs, contingency_base, street, phone, certifications)
+         values ($1, $2, not $2, $3, $4, $5, $6, $7, $8, 'public', $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22::jsonb)`,
         [user, !student, p.headline, p.bio, p.practiceAreas, p.languages, p.city, p.state, photo, student?.school ?? null, student?.year ?? null, student?.term ?? null, student?.skills ?? [],
-          p.clients?.fee ?? null, p.clients?.minutes ?? null, p.clients?.fees ?? [], p.clients?.meets ?? []],
+          p.clients?.fee ?? null, p.clients?.minutes ?? null, p.clients?.fees ?? [], p.clients?.meets ?? [],
+          p.clients?.costs ?? null, p.clients?.base ?? null, p.office?.street ?? null, p.office?.phone ?? null, JSON.stringify(p.certified ?? [])],
       );
       for (const b of p.bar ?? [])
         await q.query(

@@ -2,11 +2,9 @@ import { placeLine, PRACTICE_AREAS } from "@spector/core";
 import { ArrowUpRight } from "lucide-react";
 import type { CSSProperties } from "react";
 import { Shell } from "@/components/site/heading";
+import { mapHref, telHref } from "@/lib/reach";
 import type { PublishedFirm } from "@/server/firm-page";
 import { FirmLawyers } from "./firm-lawyers";
-
-/** Where the firm is on a map: a search for its address, opened only when someone asks. */
-const mapHref = (f: PublishedFirm) => `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: [f.street, f.city, f.state].filter(Boolean).join(", ") })}`;
 
 /** What the firm's listed lawyers do between them, in the usual order. */
 export const areasOf = (f: PublishedFirm): string[] => PRACTICE_AREAS.map((p) => p.id).filter((id) => f.lawyers.some((l) => l.content.practiceAreas?.includes(id)));
@@ -38,7 +36,7 @@ export function FirmView({ firm }: { firm: PublishedFirm }) {
           {reach ? (
             <address className="mt-10 flex flex-col gap-x-14 gap-y-3 border-t border-white/30 pt-6 text-[17px] leading-7 not-italic sm:flex-row sm:flex-wrap lg:mt-14">
               {firm.phone ? (
-                <a href={`tel:${firm.phone.replace(/[^\d+]/g, "")}`} className={LINK}>
+                <a href={telHref(firm.phone)} className={LINK}>
                   {firm.phone}
                 </a>
               ) : null}

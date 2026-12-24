@@ -1,6 +1,6 @@
-import { placeLine, practiceLabel, studentLine, termLabel, type Experience } from "@spector/core";
+import { certifiedBy, placeLine, practiceLabel, studentLine, termLabel, type Certification, type Experience } from "@spector/core";
 import { clsx } from "clsx";
-import { Languages, Mail, MapPin } from "lucide-react";
+import { Languages, Mail, MapPin, Phone } from "lucide-react";
 
 /** What a profile card shows: a published copy, or the whole profile as colleagues see it. */
 export interface ProfileCardData {
@@ -17,10 +17,13 @@ export interface ProfileCardData {
   headline?: string | null;
   bio?: string | null;
   experience?: readonly Experience[] | null;
+  certifications?: readonly Certification[] | null;
   practiceAreas?: readonly string[] | null;
   languages?: readonly string[] | null;
+  street?: string | null;
   city?: string | null;
   state?: string | null;
+  phone?: string | null;
   email?: string | null;
 }
 
@@ -55,7 +58,7 @@ export function PersonAvatar({ name, photo, size = 48 }: { name: string; photo?:
  * languages and email, each only when there is one. `compact` is the people directory's tile: no about, no email.
  */
 export function ProfileCard({ data, compact = false, className }: { data: ProfileCardData; compact?: boolean; className?: string }) {
-  const place = placeLine(data.city, data.state);
+  const place = [compact ? null : data.street, placeLine(data.city, data.state)].filter(Boolean).join(", ");
   const role = data.kind === "student" ? studentLine(data.school, data.schoolYear) : [data.title, data.firm].filter(Boolean).join(" · ");
   return (
     <article className={clsx("flex flex-col gap-4 rounded-xl border border-line bg-paper p-5 shadow-xs", className)}>
@@ -69,8 +72,8 @@ export function ProfileCard({ data, compact = false, className }: { data: Profil
       {data.headline ? <p className="font-serif text-[17px] leading-snug text-ink">{data.headline}</p> : null}
       {data.kind === "student" ? <p className="text-sm text-ink">{data.term ? `Available ${termLabel(data.term).toLowerCase()}` : "Looking for an internship or a first job"}</p> : null}
       {place ? (
-        <p className="flex items-center gap-1.5 text-sm text-muted">
-          <MapPin aria-hidden className="size-4 text-icon" />
+        <p className="flex items-start gap-1.5 text-sm text-muted">
+          <MapPin aria-hidden className="mt-0.5 size-4 shrink-0 text-icon" />
           {place}
         </p>
       ) : null}
@@ -95,7 +98,19 @@ export function ProfileCard({ data, compact = false, className }: { data: Profil
           ))}
         </ul>
       ) : null}
-      {!compact && ((data.languages && data.languages.length > 0) || data.email) ? (
+      {!compact && data.certifications && data.certifications.some((c) => c.field.trim() && c.by.trim()) ? (
+        <ul aria-label="Certifications" className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
+          {data.certifications
+            .filter((c) => c.field.trim() && c.by.trim())
+            .map((c, i) => (
+              <li key={i}>
+                <p className="font-medium text-ink">{c.field}</p>
+                <p className="text-muted">{certifiedBy(c)}</p>
+              </li>
+            ))}
+        </ul>
+      ) : null}
+      {!compact && ((data.languages && data.languages.length > 0) || data.phone || data.email) ? (
         <dl className="flex flex-col gap-1.5 border-t border-line pt-3 text-sm">
           {data.languages && data.languages.length > 0 ? (
             <div className="flex items-center gap-1.5 text-muted">
@@ -104,6 +119,15 @@ export function ProfileCard({ data, compact = false, className }: { data: Profil
                 <span className="sr-only">Languages</span>
               </dt>
               <dd className="text-ink">{data.languages.join(", ")}</dd>
+            </div>
+          ) : null}
+          {data.phone ? (
+            <div className="flex items-center gap-1.5 text-muted">
+              <dt>
+                <Phone aria-hidden className="size-4 text-icon" />
+                <span className="sr-only">Phone</span>
+              </dt>
+              <dd className="truncate text-ink">{data.phone}</dd>
             </div>
           ) : null}
           {data.email ? (

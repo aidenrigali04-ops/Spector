@@ -78,7 +78,7 @@ export interface Certification {
 export const CERTIFICATION_APPROVALS = [
   { id: "aba", label: "The American Bar Association" },
   { id: "state", label: "A state’s court or bar" },
-  { id: "none", label: "Neither, or I’m not sure" },
+  { id: "none", label: "Nobody, or I’m not sure" },
 ] as const satisfies readonly { id: Certification["approved"]; label: string }[];
 /** The database holds the same limits (20261224012090_advertising_rules). */
 export const CERTIFICATIONS_MAX = 4;

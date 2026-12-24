@@ -54,6 +54,8 @@ export interface OwnProfileView {
   live: CopyState | null;
   /** The newest copy that isn't live: waiting, or turned down (with the reason). */
   latest: CopyState | null;
+  /** How many copies have ever been up. */
+  copies: number;
   admissions: OwnBarAdmission[];
   /** The firm asks owners and admins to approve copies first. */
   needsApproval: boolean;
@@ -81,6 +83,7 @@ export const ownProfile = cache(
          from public.bar_admissions where user_id = $1 order by submitted_at`,
         [viewer.id],
       );
+      const past = await row<{ n: number }>(q, "select count(*)::int as n from public.member_profile_versions where user_id = $1 and live_from is not null", [viewer.id]);
       const rule = await row<{ needs: boolean }>(q, `select profiles_need_approval as needs from public.workspaces where id = $1`, [viewer.firm.id]);
       const office = await row<FirmOffice>(
         q,
@@ -98,6 +101,7 @@ export const ownProfile = cache(
         live,
         // A turned-down copy older than the live one is history, not news.
         latest: latest && (!live || latest.submittedAt > live.submittedAt) ? latest : null,
+        copies: past?.n ?? 0,
         admissions,
         needsApproval: rule?.needs ?? false,
         administers: administers(viewer.role),
@@ -133,12 +137,15 @@ export async function writeOwnProfile(q: Queryable, userId: string, p: MemberPro
 /** What a copy records of the notes its lawyer kept: which they were and the words, not the advice. */
 export type KeptNote = Pick<AdNote, "id" | "field" | "words" | "entry">;
 
-/** What the states' rules on advertising say about the saved profile (S7), read and worked out here: a browser's own list isn't taken for it. */
-export async function savedNotes(q: Queryable, userId: string): Promise<AdNote[]> {
+/**
+ * What the states' rules on advertising say about the saved profile (S7), read and worked out here: a browser's own
+ * list isn't taken for it. `practices` adds the states someone just gave in onboarding, before any admission is entered.
+ */
+export async function savedNotes(q: Queryable, userId: string, practices: readonly string[] = []): Promise<AdNote[]> {
   const p = await row<MemberProfile>(q, `select ${PROFILE_COLUMNS} from public.member_profiles where user_id = $1`, [userId]);
   if (!p) return [];
   const admissions = await rows<{ state: string; status: string }>(q, "select state, status from public.bar_admissions where user_id = $1", [userId]);
-  return adNotes(p, adStates(admissions, p.state));
+  return adNotes(p, adStates([...practices.map((state) => ({ state })), ...admissions], p.state));
 }
 
 /** Publishes the saved profile under a firm, with the notes its person was shown and kept. */
@@ -178,11 +185,14 @@ export async function ownCopy(id: string): Promise<{ copy: PastCopy & { slug: st
   });
 }
 
+/** The states whose rules a lawyer's page answers to. None for a student: theirs doesn't advertise legal work. */
 async function statesOf(q: Queryable, userId: string): Promise<string[]> {
   const found = await rows<{ state: string }>(
     q,
-    `select b.state from public.bar_admissions b where b.user_id = $1 and b.status <> 'rejected'
-     union select m.state from public.member_profiles m where m.user_id = $1 and m.state is not null`,
+    `select s.state from public.member_profiles m cross join lateral (
+       select b.state from public.bar_admissions b where b.user_id = m.user_id and b.status <> 'rejected'
+       union select m.state where m.state is not null) s
+     where m.user_id = $1 and m.practicing_lawyer`,
     [userId],
   );
   return found.map((f) => f.state);

@@ -124,6 +124,20 @@ export interface AdNote {
   must?: true;
 }
 
+/** What each note was about, for the owner or admin who approves a page after its lawyer kept the words. */
+export const AD_NOTE_ABOUT: Record<AdNote["id"], string> = {
+  certified: "Says they’re certified, with nobody named",
+  specialist: "Uses a word some states keep for certified lawyers",
+  promise: "May read as a promise about the result",
+  comparison: "Compares them with other lawyers",
+  fee: "Mentions the fee but not who pays the costs",
+  award: "Names an award or a rating",
+  amount: "Gives an amount of money",
+  certifier: "Their state may not count this certificate",
+  costs: "Doesn’t say who pays the costs of a lost case",
+  reach: "Leaves out contact details their state asks for",
+};
+
 const LAWYER = "(?:lawyers?|attorneys?|law firms?|firms?|litigators?|advocates?|counsel|trial (?:lawyers?|teams?)|representation|legal (?:team|services|help))";
 // "Certified in 2019" is a class action. "Certified in family law" is a claim. (No look-behind here: Safari before 16.4 can't read one.)
 const CERTIFIED = /\bboard[- ]certified\b|\bcertified (?:[\w'’-]+ ){0,3}(?:specialists?|experts?)\b|\bcertified (?:as a specialist )?in (?:[\w'’-]+ ){0,3}(?:law|advocacy|trials?|litigation|planning)\b/i;
@@ -290,6 +304,12 @@ const HAWAII = "The Supreme Court of Hawai‘i grants Hawai‘i certification on
 const ILLINOIS = (what: string) => `The Supreme Court of Illinois does not recognize certifications of specialties in the practice of law, and ${what} is not a requirement to practice law in Illinois.`;
 const MISSOURI = "Neither the Supreme Court of Missouri nor The Missouri Bar reviews or approves certifying organizations or specialist designations.";
 const RHODE_ISLAND = "The Rhode Island Supreme Court licenses all lawyers in the general practice of law. The court does not license or certify any lawyer as an expert or specialist in any particular field of practice.";
+
+/** "Certified by the National Board of Trial Advocacy", or "Certified by NBTA": a board or a court takes "the". */
+export function certifiedBy(c: Pick<Certification, "by">): string {
+  const name = c.by.trim().replace(/^the\s+/i, "");
+  return `Certified by ${name !== c.by.trim() || /\b(?:board|association|court|bar|college|academy|institute|council|commission|society|foundation|center)\b/i.test(name) ? "the " : ""}${name}`;
+}
 
 /** What stands beside one certification: who approves the organization that gave it. */
 export function certificationStanding(c: Certification): string {

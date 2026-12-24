@@ -1,8 +1,12 @@
 "use client";
 
 import {
+  adNotes,
+  adStates,
   BIO_MAX,
   CONSULT_LENGTHS,
+  CONTINGENCY_BASES,
+  CONTINGENCY_COSTS,
   FEE_MODELS,
   HEADLINE_MAX,
   MEETS,
@@ -11,23 +15,29 @@ import {
   PROFILE_VISIBILITIES,
   SCHOOL_MAX,
   SCHOOL_YEARS,
+  STREET_MAX,
   STUDENT_VISIBILITIES,
   US_STATES,
   profileCopy,
   splitLanguages,
+  stateNames,
   termLabel,
   upcomingTerms,
+  type AdNote,
   type MemberProfile,
   type MemberProfileField,
   type ProfileHideable,
 } from "@spector/core";
-import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { publishOwnProfile, removeOwnPhoto, saveOwnProfile, uploadOwnPhoto, withdrawOwnProfile } from "@/app/(paper)/(app)/settings/profile/actions";
 import { ChoiceCards } from "@/components/onboarding/choice-cards";
 import { ToggleGroup } from "@/components/settings/firm-profile-form";
 import { Section } from "@/components/settings/settings-form";
 import { Button, Callout, Checkbox, Field, Input, Segmented, Select, Switch, Textarea } from "@/components/ui";
-import type { CopyState, OwnProfileView } from "@/server/member-profiles";
+import type { CopyState, FirmOffice, OwnProfileView } from "@/server/member-profiles";
+import { AdNotes, goTo, goToNote, placeOf, useAdNotes } from "./ad-notes";
+import { CertificationFields, NEW_CERTIFICATION } from "./certification-fields";
 import { ExperienceFields } from "./experience-fields";
 import { PhotoProblem, squarePhoto } from "./square-photo";
 import { BarAdmissions } from "./bar-admissions";
@@ -36,7 +46,8 @@ import { PersonAvatar, ProfileCard } from "./profile-card";
 /*
  * Settings → Your profile (S3): the editor on the left, a live preview on the right. The preview shows the profile as
  * colleagues see it (everything) or as it would be published (without the hidden fields). Saving keeps the profile;
- * publishing makes a copy for the web, live at once or after the firm's approval.
+ * publishing makes a copy for the web, live at once or after the firm's approval. A lawyer's page is an advertisement,
+ * so what the states' rules say about it (S7) shows under each field as they type, and again before it goes out.
  */
 
 const PRACTICE_IDS = PRACTICE_AREAS.map((p) => p.id);
@@ -55,6 +66,9 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
   const [photo, setPhoto] = useState(view.photo);
   const [pending, start] = useTransition();
   const dirty = !same(saved, draft);
+  const states = useMemo(() => adStates(view.admissions, draft.state), [view.admissions, draft.state]);
+  const notes = useAdNotes(draft, states);
+  const notesOn = (field: AdNote["field"]) => notes.filter((n) => n.field === field);
 
   const change = <K extends keyof MemberProfile>(key: K, value: MemberProfile[K]) => {
     setDraft((d) => {
@@ -88,6 +102,12 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
       }
     });
 
+  /** Opens an entry for who certified them and goes to it, or to the one already started. */
+  const certify = () => {
+    if (draft.certifications.length === 0) change("certifications", [NEW_CERTIFICATION]);
+    goTo('[data-ad="certifications"] input');
+  };
+
   const person = view.person;
   const shown = preview === "firm" ? { ...draft, hidden: [] } : draft;
   const card = profileCopy(shown, { ...person, photo }, view.firm.name);
@@ -118,39 +138,61 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
             {draft.lawStudent ? (
               <StudentFields draft={draft} errors={errors} skillsText={skillsText} onSkillsText={setSkillsText} change={change} />
             ) : null}
-            <Field label="Headline" error={errors.headline} hint={`One line on what you do. ${HEADLINE_MAX - [...draft.headline].length} characters left.`} optional>
-              {(ids) => (
-                <Input
-                  id={ids.id}
-                  aria-describedby={ids.describedBy}
-                  invalid={ids.invalid}
-                  value={draft.headline}
-                  maxLength={HEADLINE_MAX}
-                  placeholder={draft.lawStudent ? "Second-year student drawn to family law" : "Employment lawyer for growing companies"}
-                  onChange={(e) => change("headline", e.target.value)}
-                />
-              )}
-            </Field>
-            <Field label="About" error={errors.bio} hint={`${BIO_MAX - [...draft.bio].length} characters left.`} optional>
-              {(ids) => (
-                <Textarea
-                  id={ids.id}
-                  aria-describedby={ids.describedBy}
-                  invalid={ids.invalid}
-                  value={draft.bio}
-                  maxLength={BIO_MAX}
-                  rows={5}
-                  placeholder={draft.lawStudent ? "What you study, work you're proud of, and what you want to learn." : "Who you help, how you work, and what clients can expect."}
-                  onChange={(e) => change("bio", e.target.value)}
-                />
-              )}
-            </Field>
+            <div data-ad="headline" className="flex flex-col gap-2">
+              <Field label="Headline" error={errors.headline} hint={`One line on what you do. ${HEADLINE_MAX - [...draft.headline].length} characters left.`} optional>
+                {(ids) => (
+                  <Input
+                    id={ids.id}
+                    aria-describedby={ids.describedBy}
+                    invalid={ids.invalid}
+                    value={draft.headline}
+                    maxLength={HEADLINE_MAX}
+                    placeholder={draft.lawStudent ? "Second-year student drawn to family law" : "Employment lawyer for growing companies"}
+                    onChange={(e) => change("headline", e.target.value)}
+                  />
+                )}
+              </Field>
+              <AdNotes notes={notesOn("headline")} onText={(text) => change("headline", text)} onCertify={certify} />
+            </div>
+            <div data-ad="bio" className="flex flex-col gap-2">
+              <Field label="About" error={errors.bio} hint={`${BIO_MAX - [...draft.bio].length} characters left.`} optional>
+                {(ids) => (
+                  <Textarea
+                    id={ids.id}
+                    aria-describedby={ids.describedBy}
+                    invalid={ids.invalid}
+                    value={draft.bio}
+                    maxLength={BIO_MAX}
+                    rows={5}
+                    placeholder={draft.lawStudent ? "What you study, work you're proud of, and what you want to learn." : "Who you help, how you work, and what clients can expect."}
+                    onChange={(e) => change("bio", e.target.value)}
+                  />
+                )}
+              </Field>
+              <AdNotes notes={notesOn("bio")} onText={(text) => change("bio", text)} onCertify={certify} />
+            </div>
           </div>
         </Section>
 
         {draft.practicingLawyer || draft.lawStudent ? (
           <Section title="Experience" description={draft.lawStudent ? "Jobs, clinics, moot court or anything you've written." : "Roles, cases and writing you'd like clients to know about. Leave out client names and anything confidential."}>
-            <ExperienceFields student={draft.lawStudent} value={draft.experience} onChange={(v) => change("experience", v)} error={errors.experience} />
+            <ExperienceFields
+              student={draft.lawStudent}
+              value={draft.experience}
+              onChange={(v) => change("experience", v)}
+              error={errors.experience}
+              notes={notesOn("experience")}
+              onCertify={certify}
+            />
+          </Section>
+        ) : null}
+
+        {draft.practicingLawyer ? (
+          <Section title="Certifications" description="Only if an organization certified you in a specialty. Being admitted to practice isn't a certification.">
+            <div data-ad="certifications" className="flex flex-col gap-3">
+              <CertificationFields value={draft.certifications} onChange={(v) => change("certifications", v)} error={errors.certifications} />
+              <AdNotes notes={notesOn("certifications")} />
+            </div>
           </Section>
         ) : null}
 
@@ -182,29 +224,16 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
                 />
               )}
             </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="City" error={errors.city} optional>
-                {(ids) => (
-                  <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={draft.city} maxLength={80} onChange={(e) => change("city", e.target.value)} />
-                )}
-              </Field>
-              <Field label="State" error={errors.state} optional>
-                {(ids) => (
-                  <Select
-                    id={ids.id}
-                    aria-describedby={ids.describedBy}
-                    invalid={ids.invalid}
-                    value={draft.state ?? "none"}
-                    onValueChange={(v) => change("state", v === "none" ? null : v)}
-                    options={STATE_OPTIONS}
-                  />
-                )}
-              </Field>
-            </div>
+            {draft.practicingLawyer ? null : <PlaceFields draft={draft} errors={errors} change={change} />}
           </div>
         </Section>
 
-        {draft.practicingLawyer ? <ClientFields draft={draft} errors={errors} change={change} /> : null}
+        {draft.practicingLawyer ? (
+          <>
+            <ClientFields draft={draft} errors={errors} change={change} notes={notesOn("fees")} />
+            <OfficeFields draft={draft} errors={errors} change={change} office={view.office} notes={notesOn("contact")} />
+          </>
+        ) : null}
 
         <Section id="profile-visibility" title="Who can see it" description="Colleagues at your firm always see your whole profile.">
           <div className="flex flex-col gap-5">
@@ -273,7 +302,7 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
         </div>
 
         {saved.practicingLawyer ? <BarAdmissions admissions={view.admissions} name={person.name} /> : null}
-        <PublishPanel view={view} saved={saved} dirty={dirty} />
+        <PublishPanel view={view} saved={saved} dirty={dirty} onCertify={certify} />
       </div>
 
       <aside aria-label="Preview" className="flex flex-col gap-3 lg:sticky lg:top-4 lg:self-start">
@@ -302,16 +331,68 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
 const FEE_IDS = FEE_MODELS.map((f) => f.id);
 const MEET_IDS = MEETS.map((m) => m.id);
 
-/** What someone choosing a lawyer asks first. All optional: the page shows only what's said here. */
-function ClientFields({
-  draft,
-  errors,
-  change,
-}: {
+interface Fields {
   draft: MemberProfile;
   errors: Partial<Record<MemberProfileField, string>>;
   change: <K extends keyof MemberProfile>(key: K, value: MemberProfile[K]) => void;
-}) {
+}
+
+function PlaceFields({ draft, errors, change }: Fields) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="City" error={errors.city} optional>
+        {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={draft.city} maxLength={80} onChange={(e) => change("city", e.target.value)} />}
+      </Field>
+      <Field label="State" error={errors.state} optional>
+        {(ids) => (
+          <Select
+            id={ids.id}
+            aria-describedby={ids.describedBy}
+            invalid={ids.invalid}
+            value={draft.state ?? "none"}
+            onValueChange={(v) => change("state", v === "none" ? null : v)}
+            options={STATE_OPTIONS}
+          />
+        )}
+      </Field>
+    </div>
+  );
+}
+
+/** Where a lawyer's clients find them. Most states ask for some of it on a lawyer's page. */
+function OfficeFields({ draft, errors, change, office, notes }: Fields & { office: FirmOffice | null; notes: AdNote[] }) {
+  const differs = office && (["phone", "street", "city", "state"] as const).some((k) => office[k] && office[k] !== draft[k]);
+  const useFirms = () => {
+    if (!office) return;
+    if (office.phone) change("phone", office.phone);
+    if (office.street) for (const k of ["street", "city", "state"] as const) change(k, office[k]);
+  };
+  return (
+    <Section id="profile-office" title="Your office" description="How clients reach you. Most states ask for some of this on a lawyer's page.">
+      <div data-ad="contact" className="flex flex-col gap-4">
+        {differs ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-surface px-3.5 py-2.5">
+            <p className="text-sm text-ink-2">Your firm&apos;s page has a phone number and address.</p>
+            <Button type="button" variant="secondary" size="sm" onClick={useFirms}>
+              Use the firm&apos;s
+            </Button>
+          </div>
+        ) : null}
+        <Field label="Street address" error={errors.street} hint="Use your office, not your home." optional>
+          {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} invalid={ids.invalid} value={draft.street} maxLength={STREET_MAX} autoComplete="work street-address" onChange={(e) => change("street", e.target.value)} />}
+        </Field>
+        <PlaceFields draft={draft} errors={errors} change={change} />
+        <Field label="Phone" error={errors.phone} optional>
+          {(ids) => <Input id={ids.id} type="tel" aria-describedby={ids.describedBy} invalid={ids.invalid} value={draft.phone} maxLength={40} autoComplete="work tel" onChange={(e) => change("phone", e.target.value)} />}
+        </Field>
+        <AdNotes notes={notes} />
+      </div>
+    </Section>
+  );
+}
+
+/** What someone choosing a lawyer asks first. All optional: the page shows only what's said here. */
+function ClientFields({ draft, errors, change, notes }: Fields & { notes: AdNote[] }) {
   const kind = draft.consultFee === null ? "none" : draft.consultFee === 0 ? "free" : "paid";
   const toggled = <T extends string>(order: readonly T[], now: readonly T[], id: T) => order.filter((x) => (x === id ? !now.includes(id) : now.includes(x)));
   return (
@@ -361,6 +442,34 @@ function ClientFields({
           ) : null}
         </div>
         <ToggleGroup label="How you charge" options={FEE_MODELS} value={draft.feeModels} groupRef={() => {}} onToggle={(id) => change("feeModels", toggled(FEE_IDS, draft.feeModels, id))} />
+        {draft.feeModels.includes("contingency") ? (
+          <div data-ad="fees" className="flex flex-col gap-3">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="If you lose, who pays the costs?" hint="Filing fees, experts and the like.">
+                {(ids) => (
+                  <Select
+                    id={ids.id}
+                    aria-describedby={ids.describedBy}
+                    value={draft.contingencyCosts ?? "none"}
+                    onValueChange={(v) => change("contingencyCosts", v === "none" ? null : (v as MemberProfile["contingencyCosts"]))}
+                    options={[{ value: "none", label: "Not said" }, ...CONTINGENCY_COSTS.map((c) => ({ value: c.id, label: c.label }))]}
+                  />
+                )}
+              </Field>
+              <Field label="Your share is worked out">
+                {(ids) => (
+                  <Select
+                    id={ids.id}
+                    value={draft.contingencyBase ?? "none"}
+                    onValueChange={(v) => change("contingencyBase", v === "none" ? null : (v as MemberProfile["contingencyBase"]))}
+                    options={[{ value: "none", label: "Not said" }, ...CONTINGENCY_BASES.map((c) => ({ value: c.id, label: c.label }))]}
+                  />
+                )}
+              </Field>
+            </div>
+            <AdNotes notes={notes} />
+          </div>
+        ) : null}
         <ToggleGroup label="How you meet clients" options={MEETS} value={draft.meets} groupRef={() => {}} onToggle={(id) => change("meets", toggled(MEET_IDS, draft.meets, id))} />
       </div>
     </Section>
@@ -512,7 +621,7 @@ const STATUS_WORDS: Record<CopyState["status"], string> = {
 };
 
 /** Publishing: what is live, what is waiting or was turned down, and the buttons. */
-function PublishPanel({ view, saved, dirty }: { view: OwnProfileView; saved: MemberProfile; dirty: boolean }) {
+function PublishPanel({ view, saved, dirty, onCertify }: { view: OwnProfileView; saved: MemberProfile; dirty: boolean; onCertify: () => void }) {
   const [pending, start] = useTransition();
   const [answer, setAnswer] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
   const student = saved.lawStudent;
@@ -521,10 +630,17 @@ function PublishPanel({ view, saved, dirty }: { view: OwnProfileView; saved: Mem
   const firmOnly = saved.visibility === "firm";
   const live = view.live;
   const latest = view.latest;
+  const states = adStates(view.admissions, saved.state);
+  const notes = adNotes(saved, states);
+  const must = notes.some((n) => n.must);
+  // What they've read is these notes and no others: change the page and the box is empty again.
+  const [read, setRead] = useState<string | null>(null);
+  const about = JSON.stringify(notes);
+  const looked = read === about;
 
   const publish = () =>
     start(async () => {
-      const r = await publishOwnProfile();
+      const r = await publishOwnProfile({ looked });
       setAnswer(
         r.ok
           ? { tone: "ok", text: r.status === "published" ? "Published." : "Sent to your firm's owners and admins for approval." }
@@ -572,13 +688,18 @@ function PublishPanel({ view, saved, dirty }: { view: OwnProfileView; saved: Mem
               : "Your newest copy waits for your firm's owner or an admin. What's live stays live until then."}
           </Callout>
         ) : null}
+        {firmOnly || dirty || student ? null : notes.length > 0 ? (
+          <LookFirst notes={notes} must={must} looked={looked} onLooked={(on) => setRead(on ? about : null)} onCertify={onCertify} />
+        ) : (
+          <NothingFound states={states} />
+        )}
         {answer ? (
           <p role="status" className={answer.tone === "danger" ? "text-sm text-danger" : "text-sm text-muted"}>
             {answer.text}
           </p>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="primary" disabled={pending || dirty || firmOnly} onClick={publish}>
+          <Button type="button" variant="primary" disabled={pending || dirty || firmOnly || must || (notes.length > 0 && !looked)} onClick={publish}>
             {live ? "Publish changes" : "Publish profile"}
           </Button>
           {live || latest?.status === "pending" ? (
@@ -588,7 +709,63 @@ function PublishPanel({ view, saved, dirty }: { view: OwnProfileView; saved: Mem
           ) : null}
         </div>
         {firmOnly ? <p className="text-xs text-muted">Choose who can see it and save before publishing.</p> : dirty ? <p className="text-xs text-muted">Save your changes first.</p> : null}
+        {view.copies > 0 ? (
+          <p className="border-t border-line pt-3 text-sm">
+            <Link href="/settings/profile/copies" className="text-cta-ink underline-offset-4 hover:underline">
+              See every version you&apos;ve published
+            </Link>
+          </p>
+        ) : null}
       </div>
     </Section>
+  );
+}
+
+/** What the states' rules say about the saved page, each with a way to it, before it goes out. */
+function LookFirst({ notes, must, looked, onLooked, onCertify }: { notes: AdNote[]; must: boolean; looked: boolean; onLooked: (on: boolean) => void; onCertify: () => void }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="rounded-lg border border-line">
+        <h3 className="border-b border-line px-4 py-2.5 text-sm font-medium text-ink">{notes.length === 1 ? "One thing to look at first" : `${notes.length} things to look at first`}</h3>
+        <ul className="divide-y divide-line">
+          {notes.map((n, i) => (
+            <li key={i} className="flex items-start justify-between gap-4 px-4 py-3">
+              <p className="min-w-0 text-sm text-ink-2">
+                {n.words ? (
+                  <span className="block font-medium text-ink">
+                    “{n.words}” <span className="font-normal text-muted">in {placeOf(n)}</span>
+                  </span>
+                ) : null}
+                {n.says}
+              </p>
+              <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={() => (n.id === "certified" ? onCertify() : goToNote(n))}>
+                {n.id === "certified" ? "Name them" : "Show me"}
+                <span className="sr-only">{n.words ? `: “${n.words}”` : `: ${placeOf(n)}`}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {must ? (
+        <p className="text-sm text-ink-2">Your page can go out once it says who certified you.</p>
+      ) : (
+        <label className="flex items-start gap-2.5 text-sm text-ink">
+          <Checkbox className="mt-0.5" checked={looked} onCheckedChange={(on) => onLooked(on === true)} />
+          I&apos;ve read these, and what my page says is right.
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** Nothing to look at, said without promising more than was looked for. */
+function NothingFound({ states }: { states: string[] }) {
+  const where = states.length === 0 ? null : states.length > 3 ? `the ${states.length} states you're admitted in` : stateNames(states);
+  return (
+    <p className="text-sm text-ink-2">
+      {where
+        ? `We read your page against the lawyer advertising rules in ${where}, and nothing stood out. We look for common problems, not every one, so what it says is still up to you.`
+        : "Add your state and we'll read your page against its rules on lawyer advertising."}
+    </p>
   );
 }

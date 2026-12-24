@@ -1,4 +1,4 @@
-import { consultLine, FEE_MEANS, FEE_MODELS } from "@spector/core";
+import { certificationLines, certificationStanding, certifiedBy, closingLines, consultLine, feeMeans, FEE_MODELS, PAST_RESULTS, placeLine } from "@spector/core";
 import { BadgeCheck } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -6,6 +6,7 @@ import { siteButton } from "@/components/site/buttons";
 import { Shell } from "@/components/site/heading";
 import { SITE_LINKS } from "@/components/site/links";
 import { barLookup } from "@/lib/bar-lookup";
+import { telHref } from "@/lib/reach";
 import type { PublishedProfile } from "@/server/directory";
 import { AreaTags, lookingFor, Marks, meetList, PublicPhoto, stateName, whoLine } from "./person";
 
@@ -77,7 +78,7 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
                 </li>
               ))}
             </ul>
-            {student ? null : <p className="mt-5 text-[13px] text-muted">Past results don&rsquo;t mean another case will end the same way.</p>}
+            {student ? null : <p className="mt-5 max-w-[70ch] text-[13px] leading-5 text-muted">{PAST_RESULTS}</p>}
           </section>
         ) : null}
         {c.practiceAreas ? (
@@ -97,7 +98,7 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
               {fees.map((f) => (
                 <div key={f.id} className="flex gap-x-4 py-1 text-[16px] leading-6 max-sm:flex-col">
                   <dt className="w-32 shrink-0 font-medium text-ink">{f.label}</dt>
-                  <dd className="text-ink-2">{FEE_MEANS[f.id]}</dd>
+                  <dd className="text-ink-2">{feeMeans(f.id, c, profile.answersTo)}</dd>
                 </div>
               ))}
             </dl>
@@ -140,10 +141,40 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
             </ul>
           </section>
         ) : null}
+        {c.certifications ? (
+          <section aria-labelledby="certified-title" className="mt-9 border-t border-line pt-7">
+            <h2 id="certified-title" className="text-[13px] font-medium text-muted">
+              Certifications
+            </h2>
+            <ul className="mt-2 flex flex-col gap-4">
+              {c.certifications.map((x, i) => (
+                <li key={i} className="text-[16px] leading-6">
+                  <p className="font-medium text-ink">
+                    {x.field}
+                    {x.year ? `, since ${x.year}` : ""}
+                  </p>
+                  <p className="text-ink-2">{certifiedBy(x)}</p>
+                  <p className="mt-1 max-w-[70ch] text-[13px] leading-5 text-muted">{certificationStanding(x)}</p>
+                </li>
+              ))}
+            </ul>
+            {[...certificationLines(c.certifications, profile.answersTo), `As ${c.name} entered ${c.certifications.length > 1 ? "them" : "it"}. Spector doesn’t check certifications.`].map((line) => (
+              <p key={line} className="mt-3 max-w-[70ch] text-[13px] leading-5 text-muted">
+                {line}
+              </p>
+            ))}
+          </section>
+        ) : null}
         {student ? <p className="mt-8 text-[13px] text-muted">School and year are as {c.name} entered them. Spector doesn&rsquo;t check them.</p> : null}
+        {student ? null : <Responsible profile={profile} />}
         {profile.open && !student ? (
-          <div className="sticky bottom-0 z-10 -mx-6 mt-8 -mb-6 rounded-b-[inherit] border-t border-line bg-white px-6 py-4 sm:-mx-10 sm:-mb-10 sm:px-10 lg:hidden">
-            <a href="#consult-title" className={siteButton("primary", "flex w-full")}>
+          <div className="sticky bottom-0 z-10 -mx-6 mt-8 -mb-6 flex gap-2 rounded-b-[inherit] border-t border-line bg-white px-6 py-4 sm:-mx-10 sm:-mb-10 sm:px-10 lg:hidden">
+            {c.phone ? (
+              <a href={telHref(c.phone)} className={siteButton("secondary", "shrink-0")}>
+                Call
+              </a>
+            ) : null}
+            <a href="#consult-title" className={siteButton("primary", "flex min-w-0 flex-1")}>
               Request a consultation
             </a>
           </div>
@@ -153,6 +184,22 @@ export function ProfileView({ profile, notice, children }: { profile: PublishedP
         {children}
       </aside>
     </Shell>
+  );
+}
+
+/** The foot of a lawyer's page (S7): who answers for it, how to reach them, and the sentences their states ask for. */
+function Responsible({ profile }: { profile: PublishedProfile }) {
+  const c = profile.content;
+  const office = [c.firm, c.street, placeLine(c.city, c.state), c.phone].filter(Boolean).join(", ");
+  return (
+    <footer className="mt-9 flex flex-col gap-2 border-t border-line pt-6 text-[13px] leading-5 text-muted *:max-w-[70ch]">
+      <p>
+        {c.name} is responsible for what this page says.{office ? ` ${office}.` : ""}
+      </p>
+      {closingLines(c, profile.answersTo).map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </footer>
   );
 }
 

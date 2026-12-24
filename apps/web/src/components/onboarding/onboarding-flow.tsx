@@ -6,6 +6,7 @@ import {
   CITATION_STYLES,
   CONSULT_FEE_MAX,
   CONSULT_LENGTHS,
+  EMPTY_MEMBER_PROFILE,
   HEADLINE_MAX,
   MEETS,
   ONBOARDING_BARS_MAX,
@@ -16,24 +17,31 @@ import {
   SCHOOL_YEARS,
   TEAM_SIZES,
   US_STATES,
+  adNotes,
+  adStates,
   parseBarRows,
   parseOnboarding,
   suggestedFirmName,
   upcomingTerms,
+  type AdField,
   type BarRow,
   type BarRowErrors,
+  type Certification,
   type Experience,
   type MeetId,
+  type MemberProfile,
   type OnboardingField,
   type OnboardingRole,
   type OnboardingSetup,
   type PracticeAreaId,
 } from "@spector/core";
 import { ArrowLeft, Camera, Plus } from "lucide-react";
-import { useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { finishOnboarding, type OnboardingResult } from "@/app/(paper)/(onboarding)/onboarding/actions";
 import { canClaim, type SignUpIntent } from "@/lib/sign-up-intent";
+import { AdNotes, goTo, useAdNotes } from "@/components/profile/ad-notes";
 import { BarFields } from "@/components/profile/bar-fields";
+import { CertificationFields, NEW_CERTIFICATION } from "@/components/profile/certification-fields";
 import { ExperienceFields } from "@/components/profile/experience-fields";
 import { PhotoProblem, squarePhoto } from "@/components/profile/square-photo";
 import { TRIAL_DAYS } from "@/components/site/links";
@@ -63,7 +71,7 @@ const fieldsOf = (step: FormStep, page: boolean): OnboardingField[] =>
     you: page ? ["name", "role", "school", "firmName"] : ["name", "role", "school"],
     practice: page ? ["states", "practiceAreas"] : ["setup", "firmName", "size", "states", "practiceAreas"],
     bar: ["bars"],
-    work: ["headline", "bio", "experience", "skills"],
+    work: ["headline", "bio", "experience", "certifications", "skills"],
     clients: ["consultFee"],
     answers: ["answerLength", "citationStyle"],
   } satisfies Record<FormStep, OnboardingField[]>)[step];
@@ -96,6 +104,8 @@ interface Draft {
   headlineTouched: boolean;
   bio: string;
   experience: Experience[];
+  /** Who certified a lawyer: asked only when what they write says someone did. */
+  certifications: Certification[];
   /** As typed, for a student. */
   skills: string;
   consult: Consult | null;
@@ -157,6 +167,7 @@ export function OnboardingFlow({ person, intent, top }: { person: { name: string
     headlineTouched: false,
     bio: "",
     experience: [],
+    certifications: [],
     skills: "",
     consult: null,
     consultPrice: "",
@@ -211,7 +222,32 @@ export function OnboardingFlow({ person, intent, top }: { person: { name: string
 
   const change = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
-    setShown((s) => (key in s ? without(s, key as OnboardingField) : s));
+    // Changing the words can settle who has to be named, too.
+    setShown((s) => without(s, key as OnboardingField, ...(key === "bio" || key === "experience" ? (["certifications"] as const) : [])));
+  };
+
+  // A lawyer's page is an advertisement: what their states' rules say about it shows under the words (S7).
+  const lawyerPage = claims && !student;
+  const suggested = headlineFor(draft);
+  const { bio, experience, certifications } = draft;
+  const advert = useMemo<MemberProfile>(
+    () => ({ ...EMPTY_MEMBER_PROFILE, practicingLawyer: lawyerPage, headline: suggested, bio, experience, certifications }),
+    [lawyerPage, suggested, bio, experience, certifications],
+  );
+  const rules = useMemo(() => adStates([...draft.states.map((state) => ({ state })), ...draft.bars.filter((b) => b.state && b.barNumber.trim())]), [draft.states, draft.bars]);
+  const notes = useAdNotes(advert, rules);
+  const notesOn = (field: AdField) => (lawyerPage ? notes.filter((n) => n.field === field) : []);
+  const [naming, setNaming] = useState(false);
+  /** Asks who certified them, right under what they wrote. */
+  const certify = () => {
+    setNaming(true);
+    if (certifications.length === 0) setDraft((d) => ({ ...d, certifications: [NEW_CERTIFICATION] }));
+    goTo('[data-ad="certifications"] input');
+  };
+
+  const writeHeadline = (headline: string) => {
+    setDraft((d) => ({ ...d, headline, headlineTouched: true }));
+    setShown((s) => without(s, "headline", "certifications"));
   };
 
   const chooseRole = (role: OnboardingRole) => {
@@ -262,6 +298,12 @@ export function OnboardingFlow({ person, intent, top }: { person: { name: string
   /** Whether the step's own answers pass, showing what doesn't. */
   const complete = (from: FormStep): boolean => {
     const errors = stepErrors(answers, from, claims);
+    // A page that says "certified" with nobody named can't go out, so it's asked here, where the words are.
+    if (from === "work" && lawyerPage && !errors.certifications && adNotes(advert, rules).some((n) => n.must)) {
+      errors.certifications = "Say who certified you, or take that word out of your page";
+      setNaming(true);
+      if (certifications.length === 0) setDraft((d) => ({ ...d, certifications: [NEW_CERTIFICATION] }));
+    }
     setShown(errors);
     if (Object.keys(errors).length === 0) return true;
     setStopped((n) => n + 1);
@@ -577,42 +619,51 @@ export function OnboardingFlow({ person, intent, top }: { person: { name: string
           title={student ? "What have you done so far?" : "What should people know about you?"}
           lead={student ? "Classes count. So do clinics, moot court and part-time jobs." : "A few lines are plenty. Leave out client names and anything confidential."}
         >
-          <Field label="One line about you" error={shown.headline} hint={student ? undefined : "We started this from your practice areas. Make it yours."} optional>
-            {(ids) => (
-              <Input
-                id={ids.id}
-                aria-describedby={ids.describedBy}
-                invalid={ids.invalid}
-                value={headlineFor(draft)}
-                maxLength={HEADLINE_MAX}
-                placeholder={student ? "Second-year student drawn to family law" : undefined}
-                onChange={(e) => {
-                  setDraft((d) => ({ ...d, headline: e.target.value, headlineTouched: true }));
-                  setShown((s) => without(s, "headline"));
-                }}
-              />
-            )}
-          </Field>
-          <Field label="About" error={shown.bio} optional>
-            {(ids) => (
-              <Textarea
-                id={ids.id}
-                aria-describedby={ids.describedBy}
-                invalid={ids.invalid}
-                value={draft.bio}
-                maxLength={BIO_MAX}
-                rows={4}
-                placeholder={student ? "What you study, what you’re good at and what you want to learn." : "Who you help, how you work and what clients can expect."}
-                onChange={(e) => change("bio", e.target.value)}
-              />
-            )}
-          </Field>
+          <div className="flex flex-col gap-2">
+            <Field label="One line about you" error={shown.headline} hint={student ? undefined : "We started this from your practice areas. Make it yours."} optional>
+              {(ids) => (
+                <Input
+                  id={ids.id}
+                  aria-describedby={ids.describedBy}
+                  invalid={ids.invalid}
+                  value={suggested}
+                  maxLength={HEADLINE_MAX}
+                  placeholder={student ? "Second-year student drawn to family law" : undefined}
+                  onChange={(e) => writeHeadline(e.target.value)}
+                />
+              )}
+            </Field>
+            <AdNotes notes={notesOn("headline")} onText={writeHeadline} onCertify={certify} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Field label="About" error={shown.bio} optional>
+              {(ids) => (
+                <Textarea
+                  id={ids.id}
+                  aria-describedby={ids.describedBy}
+                  invalid={ids.invalid}
+                  value={draft.bio}
+                  maxLength={BIO_MAX}
+                  rows={4}
+                  placeholder={student ? "What you study, what you’re good at and what you want to learn." : "Who you help, how you work and what clients can expect."}
+                  onChange={(e) => change("bio", e.target.value)}
+                />
+              )}
+            </Field>
+            <AdNotes notes={notesOn("bio")} onText={(text) => change("bio", text)} onCertify={certify} />
+          </div>
           <div className="flex flex-col gap-2">
             <h2 className="text-sm font-medium text-ink">
               Experience<span className="ml-0.5 font-normal text-muted"> Optional</span>
             </h2>
-            <ExperienceFields student={student} value={draft.experience} error={shown.experience} onChange={(v) => change("experience", v)} />
+            <ExperienceFields student={student} value={draft.experience} error={shown.experience} onChange={(v) => change("experience", v)} notes={notesOn("experience")} onCertify={certify} />
           </div>
+          {lawyerPage && (naming || certifications.length > 0) ? (
+            <div data-ad="certifications" className="flex flex-col gap-2">
+              <h2 className="text-sm font-medium text-ink">Who certified you?</h2>
+              <CertificationFields value={certifications} error={shown.certifications} onChange={(v) => change("certifications", v)} />
+            </div>
+          ) : null}
           {student ? (
             <Field label="Skills" error={shown.skills} hint="Separate them with commas." optional>
               {(ids) => (
@@ -896,6 +947,7 @@ function Hidden({ draft, timezone, intent }: { draft: Draft; timezone: string; i
           <input type="hidden" name="headline" value={headlineFor(draft)} />
           <input type="hidden" name="bio" value={draft.bio} />
           <input type="hidden" name="experience" value={JSON.stringify(draft.experience)} />
+          <input type="hidden" name="certifications" value={JSON.stringify(draft.certifications)} />
           <input type="hidden" name="skills" value={draft.skills} />
         </>
       ) : null}

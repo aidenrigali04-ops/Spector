@@ -25,10 +25,16 @@ export interface PublishedContent {
   consultFee?: number;
   consultMinutes?: number;
   feeModels?: string[];
+  /** Who pays the costs of a case lost on a contingent fee, and whether the share comes off before or after them. */
+  contingencyCosts?: "client" | "firm" | "depends";
+  contingencyBase?: "before" | "after";
+  certifications?: { field: string; by: string; year?: number; approved: "aba" | "state" | "none" }[];
   meets?: string[];
   languages?: string[];
+  street?: string;
   city?: string;
   state?: string;
+  phone?: string;
   email?: string;
 }
 
@@ -153,6 +159,11 @@ export interface PublishedProfile extends DirectoryEntry {
   listed: boolean;
   /** The address of their firm's own page, while that is public. */
   firmSlug: string | null;
+  /**
+   * The states whose advertising rules a lawyer's page answers to (S7): where they work and every admission they gave,
+   * checked or not. It decides which sentences the page carries. Never shown as where they're admitted.
+   */
+  answersTo: string[];
 }
 
 /** The published page at an address, or null: never published, taken down, or the other kind. */
@@ -160,7 +171,10 @@ export async function publishedProfile(db: SpectorDb, kind: "lawyer" | "student"
   const r = await db.asServer((q) =>
     q.query<PublishedProfile>(
       `select ${ENTRY}, (${LISTED}) as listed,
-         case when $2 = 'lawyer' then (select f.slug from public.firm_pages f where f.workspace_id = v.workspace_id and ${firmIsPublic("f")}) end as "firmSlug" ${FROM} where v.slug = $1 and v.status = 'published' and v.content ->> 'kind' = $2`,
+         case when $2 = 'lawyer' then (select f.slug from public.firm_pages f where f.workspace_id = v.workspace_id and ${firmIsPublic("f")}) end as "firmSlug",
+         case when $2 = 'lawyer' then coalesce((select json_agg(distinct s order by s) from (
+           select b.state as s from public.bar_admissions b where b.user_id = v.user_id and b.status <> 'rejected'
+           union select coalesce(v.content ->> 'state', m.state) where coalesce(v.content ->> 'state', m.state) is not null) a), '[]'::json) else '[]'::json end as "answersTo" ${FROM} where v.slug = $1 and v.status = 'published' and v.content ->> 'kind' = $2`,
       [slug, kind],
     ),
   );

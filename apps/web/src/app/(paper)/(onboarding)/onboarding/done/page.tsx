@@ -1,3 +1,4 @@
+import { adNotes, adStates } from "@spector/core";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -28,6 +29,7 @@ async function Done() {
   const [view, trial] = await Promise.all([ownProfile(), canStartTrial()]);
   if (!view.slug || view.profile.visibility === "firm") redirect(HOME_PATH);
   const student = view.profile.lawStudent;
+  const notes = adNotes(view.profile, adStates(view.admissions, view.profile.state));
   return (
     <>
       <SiteTheme />
@@ -52,6 +54,8 @@ async function Done() {
         state={view.live ? "live" : view.latest?.status === "pending" ? "waiting" : "saved"}
         bar={view.admissions.some((a) => a.status === "verified") ? "verified" : view.admissions.length > 0 ? "checking" : "none"}
         trial={trial}
+        notes={notes.length}
+        missing={notes.find((n) => n.id === "reach")?.says ?? null}
       />
     </>
   );
