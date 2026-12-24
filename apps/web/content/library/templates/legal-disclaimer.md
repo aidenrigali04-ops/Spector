@@ -7,7 +7,7 @@ secondary: law firm website disclaimer, legal disclaimer template
 pillar: Running a firm
 standfirst: A disclaimer nobody sees protects nobody. Eight short ones, each in the place where it matters.
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 legal: yes
 ---
 
@@ -59,7 +59,7 @@ The law is moving too. California makes it [unlawful](https://california.public.
 
 ## Placement matters more than wording
 
-New York's bar association has explained the test for past results. In [Opinion 771](https://nysba.org/ethics-opinion-771/), it said that a disclaimer should be somewhere prominent enough that a reader will see it along with the claim. Size and closeness both count. It also said that a disclaimer can't cure a statement that's false.
+New York's bar association has explained the test for past results. In [Opinion 771](https://nysba.org/ethics-opinion-771/), written in 2003 under an older rule, it said that a disclaimer should be somewhere prominent enough that a reader will see it along with the claim. Size and closeness both count. It also said that a disclaimer can't cure a statement that's false.
 
 | Works | Doesn't |
 | --- | --- |
@@ -113,9 +113,9 @@ Let a new inquiry fill in Spector's intake form, and the conflict search has alr
 
 ## State notes
 
-**New York** requires many advertisements, a website's home page included, to carry the words ["Attorney Advertising"](https://www.law.cornell.edu/regulations/new-york/22-NYCRR-1200.7.1). It also prescribes "Prior results do not guarantee a similar outcome" for certain content.
+**New York** dropped its "Attorney Advertising" label on [June 1, 2026](https://nysba.org/wp-content/uploads/2026/08/The-Amendments-to-the-Advertising-Rules.pdf). It also stopped requiring the words "Prior results do not guarantee a similar outcome", though the state bar's article on the change says lawyers may still want them. The rule now asks for the name of a lawyer or firm responsible for the content, with a telephone number or an office address. Notices 1, 2 and 7 have a place for them.
 
-**Other states** may require filing, a responsible lawyer's name or an office address. Our guide to [lawyer advertising rules](/blog/lawyer-advertising-rules) covers these.
+**Other states** may require filing, a label such as "Advertisement" on letters nobody asked for, a responsible lawyer's name or an office address. Our guide to [lawyer advertising rules](/blog/lawyer-advertising-rules) covers these.
 
 **California**, from January 1, 2027, requires lawyers to [consider whether to disclose](https://www.wilmerhale.com/en/insights/blogs/wilmerhale-privacy-and-cybersecurity-law/20261020-california-adopts-law-to-impose-new-guardrails-on-attorneys-and-arbitrators-use-of-ai) the use of generative AI in content that they provide to the public.
 
@@ -154,3 +154,4 @@ If you write about legal topics for a business or blog, say that it's general in
 5. [Moffatt v. Air Canada, case comment, Barry Sookman](https://barrysookman.com/2024/02/16/moffatt-v-air-canada-a-misrepresentation-by-an-ai-chatbot/)
 6. [Rule 1.18, duties to prospective client, D.C. Bar](https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct/client-lawyer-relationship/duties-to-prospective-client)
 7. [California's new guardrails on attorneys' use of AI, WilmerHale](https://www.wilmerhale.com/en/insights/blogs/wilmerhale-privacy-and-cybersecurity-law/20261020-california-adopts-law-to-impose-new-guardrails-on-attorneys-and-arbitrators-use-of-ai)
+8. [The amendments to the advertising rules, New York State Bar Association](https://nysba.org/wp-content/uploads/2026/08/The-Amendments-to-the-Advertising-Rules.pdf)

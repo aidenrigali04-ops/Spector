@@ -20,13 +20,13 @@
 
 1.6 **Links.** We link to other sites because they may be useful. We do not control them.
 
-1.7 **Responsible lawyer.** [Name], [office address], is responsible for the content of this site.
+1.7 **Responsible lawyer.** [Name], [office address and telephone number], is responsible for the content of this site.
 
-1.8 [**Attorney Advertising.**]
+1.8 [Any label or sentence that your state requires, word for word.]
 
 ## 2. One-Line Footer
 
-[Attorney Advertising.] General information, not legal advice. © [year] [firm name]. [Link: Legal notice] [Link: Privacy]
+General information, not legal advice. © [year] [firm name], [telephone number or office address]. [Any label that your state requires.] [Link: Legal notice] [Link: Privacy]
 
 ## 3. Newsletter or Client Alert
 
@@ -58,7 +58,7 @@ This program is for general education. The speakers are giving their own views. 
 
 ## 7. Social Media Profile
 
-General info, not legal advice. Messages here are not confidential, and we do not take new matters by DM. Licensed in [states].
+General info, not legal advice. Messages here are not confidential, and we do not take new matters by DM. Licensed in [states]. [Firm name and telephone number.]
 
 ## 8. Calculator or Online Form Tool
 
