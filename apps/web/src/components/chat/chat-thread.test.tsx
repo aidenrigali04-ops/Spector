@@ -293,7 +293,8 @@ describe("ChatThread", () => {
     expect(chips[0]!.type).toBe("button");
     await act(async () => chips[0]!.click());
     await flush();
-    expect(sent).toEqual([{ text: "Draft the trust amendment", mode: "quick" }]);
+    // It asks for a text, so it goes as if it had been typed: something to write.
+    expect(sent).toEqual([{ text: "Draft the trust amendment", mode: "quick", writes: true }]);
     // The new question is on its way: no chips while it is answered.
     expect(document.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
     expect([...document.querySelectorAll("[data-testid=chat-turn]")].at(-1)!.textContent).toContain("Draft the trust amendment");

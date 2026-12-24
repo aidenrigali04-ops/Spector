@@ -415,6 +415,16 @@ describe("ChatAnswerCard: a general answer (chat phase 1)", () => {
     expect(document.querySelector('[data-testid="answer-foot"]')).toBeNull();
   });
 
+  it("a text written from documents says which, while it's written and after; one written from none is a general answer", () => {
+    const label = () => document.querySelector('[data-testid="general-label"]')!.textContent;
+    render({ answer: { ...general, writtenFrom: ["Lease amendment"] } });
+    expect(label()).toBe("Written from Lease amendment, not checked against it");
+    render({ answer: { ...general, writtenFrom: ["Lease amendment", "Demand letter"] }, final: true });
+    expect(label()).toBe("Written from Lease amendment and Demand letter, not checked against them");
+    render({ answer: { ...general, writtenFrom: [] }, final: true });
+    expect(label()).toBe(GENERAL_ANSWER_LABEL);
+  });
+
   it("the label shows whatever the answer's flag says", () => {
     render({ answer: { ...general, general: false } });
     expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(

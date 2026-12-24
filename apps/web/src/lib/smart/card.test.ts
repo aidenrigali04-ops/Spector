@@ -48,7 +48,7 @@ describe("a chip's card", () => {
     expect(card(chipFor(ENTRIES[4]!), { document: null })).toMatchObject({ tone: "warn", loading: false });
   });
 
-  it("a document in a message or a letter is only named: its card says so, and offers no part to read", () => {
+  it("a document in a sentence that opens another page is only named: its card says so, and offers no part to read", () => {
     const c = card(chipFor(ENTRIES[4]!, "the lease"), { reads: false });
     expect(c.about).toBe("Bellhaven lease renewal · Named here, not read");
     expect(c.loading).toBe(false);

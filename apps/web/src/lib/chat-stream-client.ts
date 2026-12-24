@@ -40,7 +40,7 @@ export const RecordScopeSchema = z.object({
 });
 
 export const ChatEventSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("routed"), intent: Intent }),
+  z.object({ type: z.literal("routed"), intent: Intent, writtenFrom: z.array(z.string()).optional() }),
   z.object({ type: z.literal("recalled"), source: RecallSource }),
   z.object({ type: z.literal("clarify"), question: z.string() }),
   z.object({ type: z.literal("start_check") }),

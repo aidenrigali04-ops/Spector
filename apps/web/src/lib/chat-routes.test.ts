@@ -563,6 +563,28 @@ describe("a question that names the firm's own records", () => {
     expect(of(wanted.events, "clarify")).toHaveLength(0);
     expect((await questions(id)).map((c) => (c as { writes?: true }).writes)).toEqual([undefined, true]);
   });
+
+  it("writes an email from the document it names, says which, and still knows it when the email is changed", async () => {
+    const id = await newChat();
+    const from = ["Harbor Road lease"];
+    const answers = async () => (await getConversation(db, dana, id))!.messages.flatMap((m) => (m.role === "assistant" && m.content.kind === "answer" ? [m.content.answer] : []));
+    const { events: got, raw } = await events(await send(id, { text: "Email the tenant the date the lease ends.", mode: "quick", chips: [chip], reads: [read(LEASE, "Harbor Road lease")], writes: true }));
+    expect(of(got, "routed")).toEqual([{ type: "routed", intent: "general", writtenFrom: from }]);
+    expect(of(got, "text_delta").length).toBeGreaterThan(0);
+    expect(of(got, "answer")[0]!.answer).toMatchObject({ kind: "general", writtenFrom: from, text: expect.stringContaining("ends on 31 March 2027") });
+    // The document's own words go to the model and nowhere else.
+    expect(raw).not.toContain("12 Harbor Road");
+    expect(await answers()).toMatchObject([{ kind: "general", writtenFrom: from }]);
+    // Changed in plain words, with the document let go: it is still a text made from it.
+    const changed = await events(await send(id, { text: "Make the email shorter and ask for a call.", mode: "quick" }));
+    expect(of(changed.events, "routed")).toEqual([{ type: "routed", intent: "general", writtenFrom: from }]);
+    // Anything else after it is an answer like any other.
+    const other = await events(await send(id, { text: "What is the capital of Australia?", mode: "quick" }));
+    expect(of(other.events, "routed")).toEqual([{ type: "routed", intent: "general" }]);
+    const [email, shorter, capital] = await answers();
+    expect([email, shorter]).toMatchObject([{ writtenFrom: from }, { writtenFrom: from }]);
+    expect(capital).not.toHaveProperty("writtenFrom");
+  }, 60_000);
 });
 
 describe("fix round 1", () => {

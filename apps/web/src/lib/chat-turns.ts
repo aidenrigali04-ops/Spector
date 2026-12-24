@@ -65,6 +65,8 @@ export interface Turn extends SentWith {
   recalled?: RecallSource;
   /** Which of the matter's record pages the answer could quote (phase D, slice 5). Stored with the answer. */
   recordScope?: RecordScope;
+  /** The documents its text is being written from, for the label over it until the whole answer, which has them too, is here. */
+  writtenFrom?: string[];
 }
 
 export const sourceKey = (item: "why" | "missing", index: number) => `${item}:${index}`;
@@ -80,7 +82,7 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
   const reply = turn.reply;
   switch (e.type) {
     case "routed":
-      return turn;
+      return e.writtenFrom ? { ...turn, writtenFrom: e.writtenFrom } : turn;
     case "recalled":
       return { ...turn, recalled: e.source };
     case "record_scope":
@@ -93,7 +95,7 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
         reply: {
           kind: "answer",
           messageId: "",
-          answer: { kind: "general", text: soFar + e.text, general: true, citations: [], quotes: [] },
+          answer: { kind: "general", text: soFar + e.text, general: true, citations: [], quotes: [], ...(turn.writtenFrom ? { writtenFrom: turn.writtenFrom } : {}) },
           sources: {},
           mentions: [],
           textUnchecked: false,

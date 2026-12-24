@@ -219,13 +219,42 @@ test("a question reads the document it names, and so does the next one until it'
   await page.getByRole("button", { name: `Remove ${title}` }).click();
   await expect(kept).toHaveCount(0);
 
-  // A message is written from what they type: it says what it doesn't read, and reads nothing.
+  await done();
+});
+
+test("an email is written from the document it names, and says so for as long as it's changed", async ({ browser }) => {
+  const { page, box, done } = await home(browser);
+  const { title } = SEEDED.lease;
+  const sent = async (text: string) => {
+    const answered = page.waitForEvent("requestfinished", { predicate: (r) => r.url().endsWith("/messages"), timeout: 45_000 });
+    const body = await asked(page, () => page.keyboard.press("Enter"));
+    expect(body).toMatchObject({ text, reads: [{ name: title, part: null }] });
+    await answered;
+    return body;
+  };
   await box.click();
   await page.keyboard.type("Email Marcus Hale about the lease amendment");
-  await expect(status).toHaveText(`Writes from what you type. ${title} isn’t read yet · Quick`);
-  const message = await asked(page, () => page.keyboard.press("Enter"));
-  expect(message).toMatchObject({ writes: true });
-  expect(message).not.toHaveProperty("reads");
+  await expect(page.getByTestId("composer-status")).toHaveText(`Writes from what you type and ${title} · Quick`);
+  expect(await sent(`Email Marcus Hale about the ${title}`)).toMatchObject({ writes: true });
+
+  // Said above the text. The words it takes from the document are found there, and one it can't fill is left blank.
+  const labels = page.getByTestId("general-label");
+  const texts = page.getByTestId("general-text");
+  const written = `Written from ${title}, not checked against it`;
+  await expect(labels).toHaveText([written]);
+  await expect(texts).toContainText('"The term is extended by five years."');
+  await expect(texts).not.toContainText("[quote not checked]");
+  await expectAccessible(page);
+
+  // Changed, it is still that email, still from that document. So it is after a reload.
+  await box.click();
+  await page.keyboard.type("Make it shorter");
+  await sent("Make it shorter");
+  await expect(labels).toHaveText([written, written]);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Email Marcus Hale about the ${title}`);
+  await page.reload();
+  await expect(labels).toHaveText([written, written]);
+  await expect(page.getByTestId("context-chips")).toHaveText(title);
   await done();
 });
 
