@@ -66,7 +66,7 @@ export function LiveDrawer({ caption, name, line, children }: { caption: string;
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <aside aria-label={caption} className="sticky bottom-0 z-10 -mx-5 mt-8 border-t border-line bg-paper sm:-mx-10 lg:hidden">
+    <aside aria-label={caption} data-bottom-bar className="sticky bottom-0 z-10 -mx-5 mt-8 border-t border-line bg-paper sm:-mx-10 lg:hidden">
       {/* Longer than the screen once there's a page to show, so the arrow keys can scroll it too. */}
       <div id={id} hidden={!open} role="group" aria-label={caption} tabIndex={0} className="max-h-[60dvh] overflow-y-auto bg-cta p-4 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white">
         {children}

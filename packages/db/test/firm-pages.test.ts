@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { publishedProfile } from "../src/repo/directory";
-import { firmLogo, firmPageSlugs, firmRoster, publishedFirm } from "../src/repo/firm-pages";
+import { firmAdStates, firmLogo, firmPageSlugs, firmRoster, publishedFirm } from "../src/repo/firm-pages";
 import type { Queryable, SpectorDb } from "../src/types";
 import { asAnon, createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
 
@@ -75,6 +75,17 @@ describe("the public page", () => {
     expect(await firmPageSlugs(sdb)).toEqual(["hale-ortiz"]);
     expect((await publishedProfile(sdb, "lawyer", "priya-shah"))!.firmSlug).toBe("hale-ortiz");
     expect(await firmLogo(sdb, "hale-ortiz")).toBeNull();
+  });
+
+  it("answers to the states its people are admitted in, or say they are, and to no other firm's (S7)", async () => {
+    const admit = (who: string, state: string, status: string) =>
+      db.query("insert into public.bar_admissions (user_id, state, bar_number, status, decided_at) values ($1, $2, '2', $3, case when $3 = 'pending' then null else now() end)", [who, state, status]);
+    await admit(OWNER, "CT", "pending");
+    await admit(OWNER, "NJ", "rejected");
+    await admit(OTHER, "FL", "pending");
+    expect(await firmAdStates(sdb, FIRM)).toEqual(["CT", "NY"]);
+    expect(await firmAdStates(sdb, TWIN)).toEqual(["FL"]);
+    await db.query("delete from public.bar_admissions where bar_number = '2'");
   });
 
   it("comes down when it's taken down, or when the last lawyer leaves", async () => {

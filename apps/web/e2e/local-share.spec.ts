@@ -67,11 +67,16 @@ test("a lawyer takes their link, card, signature and badge", async ({ browser })
   const url = await copied();
   expect(url).toMatch(/^https?:\/\/[^/]+\/lawyers\/elena-park$/);
 
-  // The proof is drawn from the page, and follows what's typed.
+  // The proof is drawn from the page, its phone and address included, and follows what's typed.
   await expect.poll(() => drawn(page, /^Front of the card: Elena Park, Attorney, Park Family Law/)).toBeGreaterThan(200);
   await expect.poll(() => drawn(page, /^Back of the card: a code that opens/)).toBeGreaterThan(1000);
+  const phone = page.getByRole("textbox", { name: "Phone" });
+  await expect(phone).toHaveValue("(718) 555-0118");
+  await expect(page.getByRole("img", { name: /^Front of the card: .*210 Willow Street, Suite 4, Brooklyn, New York/ })).toBeVisible();
+  await phone.fill("");
+  await expect(page.getByRole("img", { name: /^Front of the card: .*555-0118/ })).toHaveCount(0);
   const before = await drawn(page, /^Front of the card/);
-  await page.getByRole("textbox", { name: "Phone" }).fill("(718) 555-0142");
+  await phone.fill("(718) 555-0142");
   await expect.poll(() => drawn(page, /^Front of the card: .*\(718\) 555-0142/)).toBeGreaterThan(before);
   // Pressing the name on the card goes to its field.
   const front = (await page.getByRole("img", { name: /^Front of the card/ }).boundingBox())!;
@@ -90,7 +95,7 @@ test("a lawyer takes their link, card, signature and badge", async ({ browser })
 
   await page.getByRole("button", { name: "Copy signature" }).click();
   await expect(page.getByText("Signature copied")).toBeAttached();
-  expect(await copied()).toBe(`Elena Park\nAttorney, Park Family Law\n(718) 555-0142\nBrooklyn, New York\nAsk me for a consultation: ${url}?from=signature`);
+  expect(await copied()).toBe(`Elena Park\nAttorney, Park Family Law\n(718) 555-0142\n210 Willow Street, Suite 4, Brooklyn, New York\nAsk me for a consultation: ${url}?from=signature`);
   const html = await page.evaluate(async () => (await (await navigator.clipboard.read())[0]!.getType("text/html")).text());
   expect(html).toContain("/api/directory/people/elena-park/photo");
   await page.getByRole("radio", { name: "Outlook" }).click();
@@ -102,9 +107,9 @@ test("a lawyer takes their link, card, signature and badge", async ({ browser })
 
   // Kept for next time, until they start over.
   await page.reload();
-  await expect(page.getByRole("textbox", { name: "Phone" })).toHaveValue("(718) 555-0142");
+  await expect(phone).toHaveValue("(718) 555-0142");
   await page.getByRole("button", { name: "Start over" }).click();
-  await expect(page.getByRole("textbox", { name: "Phone" })).toHaveValue("");
+  await expect(phone).toHaveValue("(718) 555-0118");
   await context.close();
 });
 

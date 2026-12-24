@@ -13,6 +13,7 @@ import { siteButton } from "@/components/site/buttons";
 import { Shell } from "@/components/site/heading";
 import { SITE_LINKS } from "@/components/site/links";
 import { NO_PAGE } from "@/components/site/site-pages";
+import { mapHref, telHref } from "@/lib/reach";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { profileAt, type PublishedProfile } from "@/server/directory";
 
@@ -81,11 +82,15 @@ function structuredData(p: PublishedProfile) {
       description: c.headline ?? undefined,
       image: c.photo ? new URL(publicPhotoSrc(c.photo), siteUrl()).toString() : undefined,
       worksFor: c.firm ? { "@type": "LegalService", name: c.firm, url: p.firmSlug ? new URL(`/firms/${p.firmSlug}`, siteUrl()).toString() : undefined } : undefined,
-      address: c.city || c.state ? { "@type": "PostalAddress", addressLocality: c.city, addressRegion: c.state, addressCountry: "US" } : undefined,
+      telephone: c.phone,
+      address: c.city || c.state ? { "@type": "PostalAddress", streetAddress: c.street, addressLocality: c.city, addressRegion: c.state, addressCountry: "US" } : undefined,
       knowsAbout: c.practiceAreas?.map(practiceLabel),
       knowsLanguage: c.languages,
       email: c.email,
-      hasCredential: p.admissions.map((a) => ({ "@type": "EducationalOccupationalCredential", credentialCategory: "Bar admission", name: `Admitted to practice in ${stateName(a.state)}` })),
+      hasCredential: [
+        ...p.admissions.map((a) => ({ "@type": "EducationalOccupationalCredential", credentialCategory: "Bar admission", name: `Admitted to practice in ${stateName(a.state)}` })),
+        ...(c.certifications ?? []).map((x) => ({ "@type": "EducationalOccupationalCredential", credentialCategory: "Certification", name: x.field, recognizedBy: { "@type": "Organization", name: x.by } })),
+      ],
     },
   };
 }
@@ -116,15 +121,38 @@ async function Lawyer({ params }: Pick<Props, "params">) {
             <p className="mt-1 text-[14.5px] leading-6 text-ink-2">{first} isn&rsquo;t taking requests right now. You can still look through the directory.</p>
           </section>
         )}
-        {p.content.email ? (
-          <a href={`mailto:${p.content.email}`} className="truncate px-1 text-[15px] font-medium text-cta-ink underline-offset-4 hover:underline">
-            {p.content.email}
-          </a>
-        ) : null}
+        <Reach content={p.content} />
         <a href={`/lawyers/${p.slug}/contact`} download className={siteButton("secondary", "w-full")}>
           Save contact
         </a>
       </ProfileView>
     </>
+  );
+}
+
+/** Phone, email and office, each a press away. */
+function Reach({ content: c }: { content: PublishedProfile["content"] }) {
+  const link = "font-medium text-cta-ink underline-offset-4 hover:underline";
+  const place = placeLine(c.city, c.state);
+  if (!c.phone && !c.email && !c.street) return null;
+  return (
+    <address className="flex flex-col gap-2 px-1 text-[15px] leading-6 not-italic">
+      {c.phone ? (
+        <a href={telHref(c.phone)} className={link}>
+          {c.phone}
+        </a>
+      ) : null}
+      {c.email ? (
+        <a href={`mailto:${c.email}`} className={`truncate ${link}`}>
+          {c.email}
+        </a>
+      ) : null}
+      {c.street ? (
+        <a href={mapHref(c)} target="_blank" rel="noreferrer" className={link}>
+          {[c.street, place].filter(Boolean).join(", ")}
+          <span className="sr-only"> (map, in a new tab)</span>
+        </a>
+      ) : null}
+    </address>
   );
 }

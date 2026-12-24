@@ -507,12 +507,26 @@
     color: var(--ink);
   }
 
-  /* The app shell is a fixed frame: the page under it never scrolls, only the panes inside it do. */
-  html:has([data-app-frame]),
-  html:has([data-app-frame]) body {
+  /*
+   * The app shell is a fixed frame: the page under it never scrolls, only the panes inside it do. A page without the
+   * shell does scroll, and when it's opened by a link from inside the app, React keeps the shell in the document,
+   * hidden with an inline style. A hidden frame doesn't count.
+   *
+   * Each of the two asks for itself, and looks only at the top of the page, where the frame is. `html:has([…]) body` had
+   * the browser style every element on the page again whenever one was added anywhere or an inline style changed.
+   */
+  html:has(> body > [data-app-frame]:not([style*="display: none"])),
+  body:has(> [data-app-frame]:not([style*="display: none"])) {
     height: 100%;
     overflow: hidden;
     overscroll-behavior: none;
+  }
+
+  /* A bar stuck to the bottom of a small screen covers the page under it, so a field that takes the cursor stops above it. */
+  @media (width < 64rem) {
+    html:has([data-bottom-bar]) {
+      scroll-padding-bottom: 8rem;
+    }
   }
 
   /* One focus ring everywhere: blue, outside the control, and only for the keyboard. */

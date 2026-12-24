@@ -1,10 +1,12 @@
 "use client";
 
+import { AD_NOTE_ABOUT } from "@spector/core";
 import { useState, useTransition } from "react";
 import { decideCopy, setProfilesNeedApproval } from "@/app/(paper)/(app)/settings/profile/actions";
 import { Section } from "@/components/settings/settings-form";
 import { Button, Switch, Textarea } from "@/components/ui";
 import type { WaitingCopy } from "@/server/member-profiles";
+import { placeOf } from "./ad-notes";
 import { ProfileCard } from "./profile-card";
 
 /** A waiting copy with when it was sent, worded on the server. */
@@ -119,6 +121,21 @@ function WaitingItem({ copy, done, onDecided }: { copy: WaitingRow; done: Outcom
       {open ? (
         <div className="flex flex-col gap-4 border-t border-line px-4 py-4">
           <ProfileCard data={copy.content} className="max-w-[420px]" />
+          {copy.kept.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <h4 className="text-sm font-medium text-ink">Look at these against your state&apos;s advertising rules</h4>
+              <p className="text-sm text-muted">Spector pointed them out, and {copy.name.split(" ")[0] || "they"} kept them.</p>
+              <ul className="flex flex-col gap-2 border-l-2 border-warn-mark py-0.5 pl-3 text-sm text-ink-2">
+                {copy.kept.map((n, i) => (
+                  <li key={i}>
+                    {n.words ? <span className="font-medium text-ink">“{n.words}” </span> : null}
+                    {AD_NOTE_ABOUT[n.id]}
+                    {n.words ? <span className="text-muted"> ({placeOf(n).replace(/^your /, "")})</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {turningDown ? (
             <div className="flex flex-col gap-2">
               <label htmlFor={`note-${copy.id}`} className="text-sm font-medium text-ink">

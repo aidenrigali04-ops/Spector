@@ -3,7 +3,7 @@
 import { parseBarAdmission, parseMemberProfile, type BarAdmissionInput, type MemberProfile, type MemberProfileField } from "@spector/core";
 import { refresh } from "next/cache";
 import { checkPhoto } from "@/lib/member-photo";
-import { clearOwnPhoto, setOwnPhoto, writeOwnProfile } from "@/server/member-profiles";
+import { clearOwnPhoto, publishCopy, savedNotes, setOwnPhoto, writeOwnProfile } from "@/server/member-profiles";
 import { tryAsViewer } from "@/server/sql";
 
 /*
@@ -126,11 +126,17 @@ export async function addRequestToClients(id: string): Promise<{ ok: true; clien
 
 export type PublishAnswer = { ok: true; status: "published" | "pending" } | { ok: false; message: string };
 
-/** Publishes the saved profile under the person's firm: live at once, or waiting for the firm's approval. */
-export async function publishOwnProfile(): Promise<PublishAnswer> {
+/**
+ * Publishes the saved profile under the person's firm: live at once, or waiting for the firm's approval. The page is
+ * their advertisement, so what the states' rules say about it (S7) is theirs to settle: `looked` says they've read the
+ * notes and keep the words, which is saved with the copy. Being "certified" by nobody named is the one thing that stops it.
+ */
+export async function publishOwnProfile(input?: { looked?: boolean }): Promise<PublishAnswer> {
   const { data, error } = await tryAsViewer(async (q, viewer) => {
-    const r = await q.query<{ status: "published" | "pending" }>("select status from public.publish_member_profile($1)", [viewer.firm.id]);
-    return r.rows[0]?.status ?? null;
+    const notes = await savedNotes(q, viewer.id);
+    if (notes.some((n) => n.must)) return "must" as const;
+    if (notes.length > 0 && input?.looked !== true) return "look" as const;
+    return publishCopy(q, viewer.firm.id, notes);
   });
   if (error) {
     if (error.code === "22023") return { ok: false, message: "A firm-only profile isn't published. Choose Link only or Public, save, then publish." };
@@ -139,6 +145,8 @@ export async function publishOwnProfile(): Promise<PublishAnswer> {
     return { ok: false, message: "Couldn't publish. Try again." };
   }
   if (!data) return { ok: false, message: "Couldn't publish. Try again." };
+  if (data === "must") return { ok: false, message: "Your page says you're certified. Add who certified you to your profile first." };
+  if (data === "look") return { ok: false, message: "Your state's advertising rules have something to say about this page. Open your profile to see it." };
   refresh();
   return { ok: true, status: data };
 }

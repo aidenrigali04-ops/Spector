@@ -1,9 +1,10 @@
 "use client";
 
-import { EXPERIENCE_LIMITS, EXPERIENCE_MAX, type Experience } from "@spector/core";
+import { EXPERIENCE_LIMITS, EXPERIENCE_MAX, type AdNote, type Experience } from "@spector/core";
 import { Plus } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Button, Field, Input, Textarea } from "@/components/ui";
+import { AdNotes } from "./ad-notes";
 
 const EXAMPLE = {
   lawyer: { title: "Partner, family law", place: "Park & Lane LLP", detail: "Custody and support cases, most of them settled before trial." },
@@ -14,7 +15,22 @@ const EXAMPLE = {
  * What someone has done, one entry at a time (Settings and onboarding). It starts as one button, so a page with nothing
  * to add stays short. An entry left empty is dropped when it's saved.
  */
-export function ExperienceFields({ student, value, onChange, error }: { student: boolean; value: Experience[]; onChange: (v: Experience[]) => void; error?: string }) {
+export function ExperienceFields({
+  student,
+  value,
+  onChange,
+  error,
+  notes = [],
+  onCertify,
+}: {
+  student: boolean;
+  value: Experience[];
+  onChange: (v: Experience[]) => void;
+  error?: string;
+  /** What the advertising rules say about the entries (S7), each under its own. */
+  notes?: AdNote[];
+  onCertify?: () => void;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const goTo = useRef<string | null>(null);
   const eg = student ? EXAMPLE.student : EXAMPLE.lawyer;
@@ -54,6 +70,7 @@ export function ExperienceFields({ student, value, onChange, error }: { student:
           <Field label="What you did" optional>
             {(ids) => <Textarea id={ids.id} rows={2} value={r.detail ?? ""} maxLength={EXPERIENCE_LIMITS.detail} placeholder={i === 0 ? eg.detail : undefined} onChange={(e) => set(i, { detail: e.target.value })} />}
           </Field>
+          <AdNotes notes={notes.filter((n) => n.entry === i)} onCertify={onCertify} />
           <Button type="button" variant="ghost" size="sm" className="self-start" aria-label={`Remove experience ${i + 1}`} onClick={() => remove(i)}>
             Remove
           </Button>

@@ -41,6 +41,10 @@ const QUESTIONS: Question[] = [
     a: "You give your state and bar number. We check them against the state bar's public records before your profile is listed.",
   },
   {
+    q: "What about my state’s advertising rules?",
+    a: "As you write, Spector points out words your state’s rules cover, like “specialist” or a promise about results. Your page adds the sentences some states ask for, and every version you publish is kept for your records. What it says is still up to you.",
+  },
+  {
     q: "Can my firm see or change my profile?",
     a: "Colleagues at your firm can see it, and your firm can ask to approve profiles before they're published. Only you can edit yours.",
   },

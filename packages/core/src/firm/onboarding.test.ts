@@ -43,6 +43,7 @@ describe("parseOnboarding", () => {
         headline: null,
         bio: null,
         experience: [],
+        certifications: [],
         skills: [],
         consultFee: null,
         consultMinutes: null,
@@ -51,6 +52,18 @@ describe("parseOnboarding", () => {
     });
   });
 
+  it("takes who certified someone from a lawyer only, and says when it's half answered", () => {
+    const certifications = [{ field: " Civil trial  law ", by: "Hudson Board", year: 2016, approved: "aba" }, { field: "", by: "" }];
+    const of = (role: string, certs: unknown = certifications) => parseOnboarding({ ...valid, role, school: "Rutgers", certifications: certs });
+    const lawyer = of("attorney");
+    expect(lawyer.ok && lawyer.value.certifications).toEqual([{ field: "Civil trial law", by: "Hudson Board", year: 2016, approved: "aba" }]);
+    for (const role of ["paralegal", "student"]) {
+      const other = of(role);
+      expect(other.ok && other.value.certifications).toEqual([]);
+    }
+    const half = of("attorney", [{ field: "Civil trial law", by: "" }]);
+    expect(half.ok ? {} : half.errors).toEqual({ certifications: "Say what each certificate is in, and who gave it" });
+  });
   it("takes a page's words and experience from a lawyer or a student, and reports what's wrong with them", () => {
     const page = { bio: " One.\n\nTwo. ", experience: [{ title: " Housing  clinic ", place: "Rutgers", years: "", link: "x" }, { title: "", place: "" }], skills: "Research, research, Moot court" };
     const student = parseOnboarding({ ...valid, role: "student", school: "Eastmoor", setup: "solo", ...page });
