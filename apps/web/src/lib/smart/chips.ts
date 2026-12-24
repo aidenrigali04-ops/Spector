@@ -33,16 +33,55 @@ export const chipOf = (chip: Pick<SmartChip, "kind" | "label"> & Partial<SmartCh
 /** A chip in the text the rules read: one character, so places in the text are places in the document. */
 export const OBJ = "\uFFFC";
 
+/** A stretch of the sentence, by its places in it. */
+export interface Span {
+  from: number;
+  to: number;
+}
+
 /** The sentence as the rules read it: its text with `OBJ` for each chip and a line break between lines, and the chips by place. */
 export interface Sentence {
   scan: string;
   chips: readonly { at: number; chip: SmartChip }[];
+  /** Stretches pasted in that are longer than something said: most often a text to read, which asks for nothing itself (`quotedIn`). Left out when there are none. */
+  pasted?: readonly Span[];
+  /** Words the person has said are only words, in lower case. Left out when there are none. */
+  plain?: readonly string[];
 }
 
 export const EMPTY_SENTENCE: Sentence = { scan: "", chips: [] };
 
 /** The same words with the same chips: only the caret moved. */
 export const sameSentence = (a: Sentence, b: Sentence): boolean => a === b || (a.scan === b.scan && JSON.stringify(a.chips) === JSON.stringify(b.chips));
+
+/** What goes with the words is the same too: which of them were pasted, and which are only words. */
+export const sameMarks = (a: Sentence, b: Sentence): boolean => JSON.stringify([a.pasted ?? [], a.plain ?? []]) === JSON.stringify([b.pasted ?? [], b.plain ?? []]);
+
+/** One stretch of the sentence as a sentence of its own. */
+export function partOfSentence(s: Sentence, from: number, to: number): Sentence {
+  const pasted = (s.pasted ?? []).flatMap((p) => (p.to > from && p.from < to ? [{ from: Math.max(p.from, from) - from, to: Math.min(p.to, to) - from }] : []));
+  return {
+    scan: s.scan.slice(from, to),
+    chips: s.chips.filter((c) => c.at >= from && c.at < to).map((c) => ({ ...c, at: c.at - from })),
+    ...(pasted.length > 0 ? { pasted } : {}),
+    ...(s.plain ? { plain: s.plain } : {}),
+  };
+}
+
+/** The sentence without these stretches, a line break where each one was. */
+export function sentenceWithout(s: Sentence, spans: readonly Span[]): Sentence {
+  if (spans.length === 0) return s;
+  let [scan, from] = ["", 0];
+  const chips: { at: number; chip: SmartChip }[] = [];
+  for (const span of [...[...spans].sort((a, b) => a.from - b.from), { from: s.scan.length, to: s.scan.length }]) {
+    const kept = partOfSentence(s, from, span.from);
+    chips.push(...kept.chips.map((c) => ({ ...c, at: c.at + scan.length })));
+    scan += kept.scan;
+    if (span.from < s.scan.length) scan += "\n";
+    from = Math.max(from, span.to);
+  }
+  return { scan, chips };
+}
 
 /** What the sentence says, a chip reading as its label. */
 export function flatText(s: Sentence): string {

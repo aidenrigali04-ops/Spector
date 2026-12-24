@@ -114,6 +114,21 @@ describe("the box's state", () => {
     expect(run(start(), say("Write a message"), { type: "wave", want: "who" }).fn).toBe("message");
   });
 
+  it("keeps a note in the chat, whatever was chosen and whatever it says", () => {
+    const note = "/remember Bellhaven pays late. Email them on the 1st.";
+    expect(run(start(), say(note)).fn).toBe("ask");
+    expect(run(start(), { type: "pin", pin: { fn: "message" } }, say(note)).fn).toBe("ask");
+    expect(run(start(), say("/remember Bell Atl. Corp. v. Twombly, 550 U.S. 544 (2007); Ashcroft v. Iqbal, 556 U.S. 662 (2009)")).fn).toBe("ask");
+  });
+
+  it("keeps what was pasted and what is only words, without reading the sentence again", () => {
+    const typed = run(start(), say("Email Dana the lease"));
+    const marked = run(typed, { type: "say", sentence: { ...s("Email Dana the lease"), plain: ["dana"] }, typing: true });
+    expect(marked.sentence.plain).toEqual(["dana"]);
+    expect(marked.box).toBe(typed.box);
+    expect(run(marked, { type: "say", sentence: { ...s("Email Dana the lease"), plain: ["dana"] }, typing: true })).toBe(marked);
+  });
+
   it("empties once sent, and Up brings the sentence back with its chips", () => {
     const typed = run(start(), { type: "pin", pin: { fn: "message" } }, { type: "say", sentence: { scan: `Email ${OBJ}`, chips: [{ at: 6, chip: DANA }] } });
     const sent = run(typed, { type: "box", action: { type: "askSent" } });

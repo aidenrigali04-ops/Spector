@@ -1,9 +1,9 @@
-import { chipOf, OBJ, SMART_KINDS, type Sentence, type SmartChip, type SmartKind } from "@/lib/smart/chips";
+import { chipOf, OBJ, SMART_KINDS, type Sentence, type SmartChip, type SmartKind, type Span } from "@/lib/smart/chips";
 import type { Reading } from "@/lib/smart/recognize";
 import { baseKeymap, chainCommands, splitBlock } from "@tiptap/pm/commands";
 import { closeHistory, history, isHistoryTransaction, redo, undo } from "@tiptap/pm/history";
 import { keydownHandler } from "@tiptap/pm/keymap";
-import { DOMSerializer, Fragment, Schema, Slice, type Node as DocNode } from "@tiptap/pm/model";
+import { DOMSerializer, Fragment, Schema, Slice, type Mark, type Node as DocNode } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Command, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, EditorView, type NodeView } from "@tiptap/pm/view";
 
@@ -56,10 +56,15 @@ export const schema = new Schema({
       parseDOM: [{ tag: CLIP, getAttrs: (el) => chipFromClip(el) ?? false }],
     },
   },
+  marks: {
+    /** Pasted in, and longer than something said. It looks like any other words, and goes wherever they do: through Undo, a cut, and a sentence brought back. */
+    pasted: { inclusive: false, toDOM: () => ["span", 0] },
+  },
   topNode: "doc",
 });
 
-const chipNode = (chip: SmartChip) => schema.nodes.chip!.create(chip);
+const PASTED = schema.marks.pasted!.create();
+const chipNode = (chip: SmartChip, marks: readonly Mark[] = []) => schema.nodes.chip!.create(chip, null, marks);
 const lineOf = (content: DocNode[]) => schema.nodes.line!.create(null, content);
 const clean = (text: string) => text.replaceAll(OBJ, "").replace(/\r\n?/g, "\n").replace(/\t/g, "  ");
 
@@ -69,30 +74,48 @@ const clean = (text: string) => text.replaceAll(OBJ, "").replace(/\r\n?/g, "\n")
 export function sentenceOf(doc: DocNode): Sentence {
   let scan = "";
   const chips: { at: number; chip: SmartChip }[] = [];
+  const pasted: Span[] = [];
   doc.forEach((line, _offset, i) => {
     if (i > 0) scan += "\n";
     line.forEach((node) => {
+      const from = scan.length;
       if (node.isText) scan += node.text;
       else {
-        chips.push({ at: scan.length, chip: { ...(node.attrs as SmartChip) } });
+        chips.push({ at: from, chip: { ...(node.attrs as SmartChip) } });
         scan += OBJ;
       }
+      if (!PASTED.isInSet(node.marks)) return;
+      // The lines of one paste are one stretch.
+      const last = pasted.at(-1);
+      if (last && /^\n*$/.test(scan.slice(last.to, from))) last.to = scan.length;
+      else pasted.push({ from, to: scan.length });
     });
   });
-  return { scan, chips };
+  return { scan, chips, ...(pasted.length > 0 ? { pasted } : {}) };
 }
 
 export function docOf(s: Sentence): DocNode {
-  let next = 0;
-  const lines = s.scan.split("\n").map((line) =>
-    lineOf(
-      line.split(new RegExp(`(${OBJ})`)).flatMap((piece) => {
-        if (piece !== OBJ) return piece ? [schema.text(piece)] : [];
-        const chip = s.chips[next++]?.chip;
-        return chip ? [chipNode(chip)] : [];
-      }),
-    ),
-  );
+  const pasted = s.pasted ?? [];
+  let [next, start] = [0, 0];
+  const lines = s.scan.split("\n").map((line) => {
+    const end = start + line.length;
+    // The line, cut where a pasted stretch begins or ends in it.
+    const cuts = [start, ...pasted.flatMap((p) => [p.from, p.to]).filter((at) => at > start && at < end), end].sort((a, b) => a - b);
+    const nodes = cuts.slice(1).flatMap((to, i) => {
+      const from = cuts[i]!;
+      const marks = pasted.some((p) => p.from <= from && p.to >= to) ? [PASTED] : [];
+      return s.scan
+        .slice(from, to)
+        .split(new RegExp(`(${OBJ})`))
+        .flatMap((piece) => {
+          if (piece !== OBJ) return piece ? [schema.text(piece, marks)] : [];
+          const chip = s.chips[next++]?.chip;
+          return chip ? [chipNode(chip, marks)] : [];
+        });
+    });
+    start = end + 1;
+    return lineOf(nodes);
+  });
   return schema.nodes.doc!.create(null, lines);
 }
 
@@ -150,9 +173,15 @@ export interface EditorHooks {
   colleague: (id: string) => boolean;
 }
 
+/** What an editor leaves behind for the next one to go on from: the text with its Undo and its caret, and the words that are only words. */
+export interface Left {
+  state: EditorState;
+  plain: readonly string[];
+}
+
 /** How long a pause is: the word at the caret is then finished. */
 export const PAUSE = 550;
-/** Longer than this, pasted words are something to read, not something said: names in them stay words. */
+/** Longer than this, pasted words are kept marked: they may be a text to read, and not what the person says (`quotedIn`). */
 export const QUOTED = 200;
 
 /** How far the line being written keeps from the top and bottom of a box that scrolls (smart.css fades them). */
@@ -160,8 +189,19 @@ const EDGE = 26;
 
 /** Our own change: nothing is read again after it. */
 const OURS = "spector:ours";
-const DRAWN = new PluginKey<{ marks: DecorationSet; quoted: DecorationSet }>("spectorDrawn");
-type DrawMeta = { marks?: Decoration[]; quote?: { from: number; to: number } };
+const DRAWN = new PluginKey<DecorationSet>("spectorDrawn");
+/** What is drawn over the text, kept where it stands as the text changes. */
+const drawing = new Plugin<DecorationSet>({
+  key: DRAWN,
+  state: {
+    init: () => DecorationSet.empty,
+    apply: (tr, held) => {
+      const marks = tr.getMeta(DRAWN) as Decoration[] | undefined;
+      return marks ? DecorationSet.create(tr.doc, marks) : held.map(tr.mapping, tr.doc);
+    },
+  },
+  props: { decorations: (state) => DRAWN.getState(state) },
+});
 
 const said = (raw: string) => raw.toLowerCase().replace(/^@/, "");
 
@@ -177,18 +217,21 @@ export class SmartEditor {
   private drawn = JSON.stringify(NOTHING_DRAWN);
   private told = false;
 
-  constructor(mount: HTMLElement, hooks: EditorHooks, start: Sentence, caret?: { from: number; to: number }) {
+  constructor(mount: HTMLElement, hooks: EditorHooks, start: Sentence, r: { caret?: { from: number; to: number }; left?: Left } = {}) {
     this.hooks = hooks;
     this.tail = document.createElement("span");
     this.tail.className = "smart-tail";
+    for (const words of r.left?.plain ?? start.plain ?? []) this.dismissed.add(words);
     this.view = new EditorView(mount, {
-      state: this.stateOf(start, caret),
+      state: r.left?.state ?? this.stateOf(start, r.caret),
       dispatchTransaction: (tr) => this.apply(tr),
       nodeViews: { chip: (node, _view, getPos) => this.chipView(node, getPos) },
       handleKeyDown: (_view, e) => this.key(e),
       handlePaste: (_view, e) => this.paste(e),
       handleScrollToSelection: () => this.showCaret(),
       clipboardTextParser: (text) => slice(text),
+      // Dropped, or pasted with chips in it. What is only moved about in here stays what it was.
+      transformPasted: (put) => (this.view.dragging ? put : marked(put)),
       clipboardTextSerializer: (copied) => copied.content.textBetween(0, copied.content.size, "\n"),
       clipboardSerializer: this.clipboard(),
       handleDOMEvents: {
@@ -204,8 +247,15 @@ export class SmartEditor {
     this.view.destroy();
   }
 
+  /** What is here, for the editor that takes its place. Nothing drawn over it goes along: that is this one's. */
+  leave(): Left {
+    const { state } = this.view;
+    return { state: state.apply(state.tr.setMeta(DRAWN, [])), plain: [...this.dismissed] };
+  }
+
   get sentence(): Sentence {
-    return sentenceOf(this.view.state.doc);
+    const s = sentenceOf(this.view.state.doc);
+    return this.dismissed.size > 0 ? { ...s, plain: [...this.dismissed] } : s;
   }
 
   get caret(): Caret {
@@ -222,6 +272,7 @@ export class SmartEditor {
   reset(s: Sentence) {
     clearTimeout(this.pause);
     this.dismissed.clear();
+    for (const words of s.plain ?? []) this.dismissed.add(words);
     this.view.updateState(this.stateOf(s));
     this.drawn = JSON.stringify(NOTHING_DRAWN);
     this.hooks.onChange(this.sentence, this.caret);
@@ -241,9 +292,10 @@ export class SmartEditor {
     this.rest();
   }
 
-  /** Puts words at the caret as if they were typed: the names in them become chips as they're finished. */
-  type(text: string) {
-    this.view.dispatch(this.view.state.tr.insertText(text));
+  /** Puts words at the end as if they were typed there: the names in them become chips as they're finished. A caret at the end goes along, and one anywhere else stays. */
+  append(text: string) {
+    const { state } = this.view;
+    this.view.dispatch(state.tr.insertText(text, state.doc.content.size - 1));
     this.showCaret();
   }
 
@@ -293,7 +345,7 @@ export class SmartEditor {
     if (d.query && d.query.to <= scan.length) marks.push(Decoration.inline(posAt(scan, d.query.from), posAt(scan, d.query.to), { class: "smart-query" }));
     // The box draws it and answers its clicks; the caret stays before it.
     if (d.tail) marks.push(Decoration.widget(doc.content.size - 1, this.tail, { side: 1, key: "tail", ignoreSelection: true, stopEvent: () => true }));
-    this.view.dispatch(this.view.state.tr.setMeta(DRAWN, { marks } satisfies DrawMeta).setMeta(OURS, true));
+    this.view.dispatch(this.view.state.tr.setMeta(DRAWN, marks).setMeta(OURS, true));
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -305,24 +357,7 @@ export class SmartEditor {
     return EditorState.create({
       doc,
       selection: TextSelection.create(doc, at(caret?.from ?? scan.length), at(caret?.to ?? scan.length)),
-      plugins: [
-        history({ newGroupDelay: 500 }),
-        new Plugin({
-          key: DRAWN,
-          state: {
-            init: () => ({ marks: DecorationSet.empty, quoted: DecorationSet.empty }),
-            apply: (tr, held) => {
-              const meta = tr.getMeta(DRAWN) as DrawMeta | undefined;
-              const quoted = held.quoted.map(tr.mapping, tr.doc);
-              return {
-                marks: meta?.marks ? DecorationSet.create(tr.doc, meta.marks) : held.marks.map(tr.mapping, tr.doc),
-                quoted: meta?.quote ? quoted.add(tr.doc, [Decoration.inline(meta.quote.from, meta.quote.to, {}, { inclusiveEnd: false })]) : quoted,
-              };
-            },
-          },
-          props: { decorations: (state) => DRAWN.getState(state)?.marks },
-        }),
-      ],
+      plugins: [history({ newGroupDelay: 500 }), drawing],
     });
   }
 
@@ -379,13 +414,14 @@ export class SmartEditor {
     const { state } = this.view;
     const s = this.sentence;
     const { found, strangers } = this.hooks.read(s, { caret, settled, dismissed: this.dismissed });
-    const quoted = DRAWN.getState(state)?.quoted;
-    const make = found.filter((f) => !s.scan.slice(f.from, f.to).includes("\n") && !quoted?.find(posAt(s.scan, f.from), posAt(s.scan, f.to)).length);
+    const make = found.filter((f) => !s.scan.slice(f.from, f.to).includes("\n"));
     const open = s.chips.filter(({ at }) => strangers.includes(at) && !make.some((f) => at >= f.from && at < f.to));
     if (make.length + open.length === 0) return null;
+    // A chip made of pasted words is still among them.
+    const marksIn = (from: number, to: number) => (s.pasted?.some((p) => p.from <= from && p.to >= to) ? [PASTED] : []);
     const edits = [
-      ...make.map((f) => ({ from: f.from, to: f.to, node: chipNode(f.chip) })),
-      ...open.map(({ at, chip }) => ({ from: at, to: at + 1, node: schema.text(chip.raw) })),
+      ...make.map((f) => ({ from: f.from, to: f.to, node: chipNode(f.chip, marksIn(f.from, f.to)) })),
+      ...open.map(({ at, chip }) => ({ from: at, to: at + 1, node: schema.text(chip.raw, marksIn(at, at + 1)) })),
     ].sort((a, b) => b.from - a.from);
     const tr = state.tr;
     for (const e of edits) tr.replaceWith(posAt(s.scan, e.from), posAt(s.scan, e.to), e.node);
@@ -413,7 +449,7 @@ export class SmartEditor {
     if (!raw) dispatch?.(tr.setSelection(NodeSelection.create(state.doc, from)));
     else {
       this.dismissed.add(said(raw));
-      dispatch?.(closeHistory(tr.replaceWith(from, from + 1, schema.text(raw))).setMeta(OURS, true));
+      dispatch?.(closeHistory(tr.replaceWith(from, from + 1, schema.text(raw, chip.marks))).setMeta(OURS, true));
     }
     return true;
   };
@@ -451,11 +487,8 @@ export class SmartEditor {
     if (this.hooks.onPaste(text, text ? [] : files)) return true;
     // Chips from here or from a document stay chips; anything else is its words.
     if (/data-type=["']mention["']/.test(data.getData("text/html")) || !text) return false;
-    const { state } = this.view;
-    const from = state.selection.from;
-    const tr = state.tr.replaceSelection(slice(text));
-    if (text.length > QUOTED) tr.setMeta(DRAWN, { quote: { from, to: tr.selection.from } } satisfies DrawMeta);
-    this.view.dispatch(tr);
+    // One Undo takes it away again, and not what was typed just before it.
+    this.view.dispatch(closeHistory(this.view.state.tr).replaceSelection(marked(slice(text))));
     this.showCaret();
     return true;
   }
@@ -546,4 +579,15 @@ function slice(text: string): Slice {
     .split("\n")
     .map((line) => lineOf(line ? [schema.text(line)] : []));
   return new Slice(Fragment.from(lines), 1, 1);
+}
+
+/** What is pasted, marked as such when it's longer than something said. */
+function marked(put: Slice): Slice {
+  if (put.content.textBetween(0, put.content.size, "\n").length <= QUOTED) return put;
+  const mark = (nodes: Fragment): Fragment => {
+    const out: DocNode[] = [];
+    nodes.forEach((node) => out.push(node.isInline ? node.mark(PASTED.addToSet(node.marks)) : node.copy(mark(node.content))));
+    return Fragment.from(out);
+  };
+  return new Slice(mark(put.content), put.openStart, put.openEnd);
 }

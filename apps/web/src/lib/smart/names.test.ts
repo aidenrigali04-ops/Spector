@@ -75,6 +75,38 @@ describe("people", () => {
   });
 });
 
+describe("names that are ordinary words", () => {
+  const entries: NameEntry[] = [
+    { kind: "client", id: "commercial", name: "Commercial Real Estate LLC", detail: null },
+    { kind: "client", id: "general", name: "General Dynamics Supply Co.", detail: null },
+    { kind: "client", id: "harbor", name: "Harbor", detail: null },
+    { kind: "matter", id: "injury", name: "Personal injury", detail: null, number: "2026-0009", clientId: "harbor", clientName: "Harbor" },
+    { kind: "matter", id: "estate", name: "Estate of Mary Cole", detail: null, clientId: "harbor", clientName: "Harbor" },
+    { kind: "matter", id: "smith", name: "Smith v. Jones", detail: null, clientId: "harbor", clientName: "Harbor" },
+    { kind: "person", id: "will", name: "Will Grant", detail: null },
+  ];
+  const names = buildNames(entries, new Set("commercial real estate general supply personal injury harbor".split(" ")));
+  const ids = (text: string) => namesIn(text, names, read()).map((f) => f.entry.id);
+
+  it("leaves the words alone where they say what they mean", () => {
+    for (const text of ["our commercial real estate practice", "Commercial leases in Ohio", "a personal injury claim", "Personal injury claims in Texas?", "the general rule", "General contractors need a license", "a safe harbor for the filing", "the judge will grant the motion", "Will grant money be taxed?"])
+      expect([text, ids(text)]).toEqual([text, []]);
+  });
+
+  it("knows them written as names", () => {
+    expect(ids("Bill Commercial Real Estate for June")).toEqual(["commercial"]);
+    expect(ids("bill commercial real estate llc")).toEqual(["commercial"]);
+    expect(ids("Is General Dynamics Supply a client?")).toEqual(["general"]);
+    expect(ids("What is due on Personal injury?")).toEqual(["injury"]);
+    expect(ids("open @personal injury")).toEqual(["injury"]);
+    expect(ids("open 2026-0009")).toEqual(["injury"]);
+    expect(ids("Email Will Grant")).toEqual(["will"]);
+    // Parties, or somebody's name in it: nothing else is called that.
+    expect(ids("where are we on smith v. jones")).toEqual(["smith"]);
+    expect(ids("Ask Harbor about it")).toEqual(["harbor"]);
+  });
+});
+
 describe("clients and matters", () => {
   it("knows a client without its Inc., or by a first word that is only theirs", () => {
     expect(found("Bill Bellhaven Marine Supply, Inc. for June")).toEqual([["Bellhaven Marine Supply, Inc", "bell"]]);
@@ -122,7 +154,6 @@ describe("while typing", () => {
 describe("documents", () => {
   it("knows one after the, my or a reading verb, or by its whole title", () => {
     expect(docs("send her the demand letter")).toEqual([["demand letter", "demand"]]);
-    expect(docs("what does my memo say")).toEqual([["memo", "memo"]]);
     expect(docs("Review the lease amendment")).toEqual([["lease amendment", "lease"]]);
     expect(docs("is the litigation hold still on")).toEqual([["litigation hold", "hold"]]);
     expect(docs("Research memo: notice and cure needs an update")).toEqual([["Research memo: notice and cure", "memo"]]);
@@ -148,6 +179,31 @@ describe("documents", () => {
       expect([text, docs(text)]).toEqual([text, []]);
     }
     expect(docs("the letter", { about: { matterId: "m1" } })).toEqual([["letter", "demand"]]);
+  });
+
+  it("takes one word for the client's only one, and never for somebody else's", () => {
+    const near = (clients: string[], matters: string[] = []) => ({ near: { clients: new Set(clients), matters: new Set(matters) } });
+    // No client to go by: it could be anyone's.
+    expect(docs("what does my memo say")).toEqual([]);
+    expect(docs("is the amendment signed")).toEqual([]);
+    expect(docs("what does my memo say", near(["bell"]))).toEqual([["memo", "memo"]]);
+    expect(docs("is the amendment signed", near(["bell"]))).toEqual([["amendment", "lease"]]);
+    expect(docs("is the amendment signed", near(["ridge"]))).toEqual([]);
+    // An amendment isn't the lease.
+    expect(docs("is the lease signed", near(["bell"]))).toEqual([]);
+    // One is here already, so "the amendment" is that one.
+    expect(docs("what does the amendment say", { ...near(["bell"]), held: ["Harbor Point.pdf"] })).toEqual([]);
+    expect(docs("what does @amendment say")).toEqual([["@amendment", "lease"]]);
+  });
+
+  it("keeps to the client in view, and to the file that's attached", () => {
+    const ridge = { near: { clients: new Set(["ridge"]), matters: new Set<string>() } };
+    // Bellhaven's demand letter isn't Ridgeway's.
+    expect(docs("read the demand letter", ridge)).toEqual([]);
+    expect(docs("read the Bellhaven lease amendment", ridge)).toEqual([["Bellhaven lease amendment", "lease"]]);
+    expect(docs("read Research memo: notice and cure", ridge)).toEqual([["Research memo: notice and cure", "memo"]]);
+    expect(docs("read the demand letter", { held: ["Demand letter from Harbor Point.docx"] })).toEqual([]);
+    expect(docs("compare it with the demand letter", { held: ["Harbor Point lease.pdf"] })).toEqual([["demand letter", "demand"]]);
   });
 
   it("offers the documents beside it", () => {

@@ -75,6 +75,36 @@ describe("chips in a sentence", () => {
     expect(readSentence(s, view()).found.map((f) => f.chip.label)).toEqual(["Aiden Rigali", "Dana Okafor"]);
   });
 
+  it("reads a day alone only where something is booked", () => {
+    const days = (scan: string, fn: View["fn"]) => read(plain(scan), { fn }).filter(([, kind]) => kind === "date").map(([raw]) => raw);
+    expect(days("Schedule a call Friday", "event")).toEqual(["Friday"]);
+    // As likely last Friday, and a chip would say the next one.
+    expect(days("Tell them we filed it Friday", "message")).toEqual([]);
+    expect(days("Tell them the hearing is Friday at 10", "message")).toEqual(["Friday at 10"]);
+    expect(days("Notes from the call: he paid on Friday", "debrief")).toEqual([]);
+  });
+
+  it("knows a file by one word once the sentence says whose", () => {
+    const files = (s: Sentence, over?: Partial<View>) => recognize(s, view({ fn: "ask", ...over })).filter((f) => f.chip.kind === "document").map((f) => s.scan.slice(f.from, f.to));
+    const about = (kind: "client" | "person", id: string): Sentence => ({ scan: `What does the amendment say about ${OBJ}?`, chips: [{ at: 34, chip: chipFor(ENTRIES.find((e) => e.kind === kind && e.id === id)!) }] });
+    expect(files(plain("What does the amendment say?"))).toEqual([]);
+    expect(files(plain("What does the amendment say?"), { about: { clientId: "bell" } })).toEqual(["amendment"]);
+    expect(files(about("client", "bell"))).toEqual(["amendment"]);
+    // A colleague is nobody's client.
+    expect(files(about("person", "dana"))).toEqual([]);
+    expect(files(about("client", "bell"), { held: ["Harbor Point.pdf"] })).toEqual([]);
+  });
+
+  it("makes no chip of anything inside a text pasted in to be read", () => {
+    const letter = `Dear Aiden, Dana Okafor asked about the Bellhaven contract dispute.\nPlease write by Friday at 10.`;
+    const own = "Ask Dana what this means:\n";
+    const scan = own + letter;
+    const s: Sentence = { scan, chips: [], pasted: [{ from: own.length, to: scan.length }] };
+    expect(readSentence(s, view()).found.map((f) => scan.slice(f.from, f.to))).toEqual(["Dana"]);
+    // The same words typed are the person's own.
+    expect(readSentence(plain(scan), view()).found.length).toBeGreaterThan(3);
+  });
+
   it("reads the same whether or not chips came first", () => {
     const s: Sentence = { scan: `Email ${OBJ} and Dana`, chips: [{ at: 6, chip: chipFor(ENTRIES[1]!, "Aiden") }] };
     expect(read(s)).toEqual([["Email", "app", "Email"], ["Dana", "person", "Dana Okafor"]]);

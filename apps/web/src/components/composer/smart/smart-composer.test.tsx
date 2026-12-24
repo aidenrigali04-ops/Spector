@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, Activity } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -10,6 +10,7 @@ import type { NameEntry } from "@/lib/smart/names";
 import type { ConflictHit } from "@/server/crm/conflicts";
 import { READS_LIMIT, READS_LIMIT_COPY, type NamedRead } from "@/lib/smart/sent";
 import { PICK_LIMIT_COPY } from "../chat-picker";
+import { focusComposer } from "../../shell/focus-composer";
 import { Composer, type ComposerChat, type ComposerProps } from "../composer";
 import { PAUSE, type SmartEditor } from "./editor";
 import type { SmartServices } from "./services";
@@ -51,7 +52,7 @@ const ENTRIES: NameEntry[] = [
   { kind: "document", id: "lease", name: "Lease amendment", detail: "Edited Dec 20", ...BELLHAVEN },
   { kind: "document", id: "demand", name: "Demand letter", detail: "Edited Dec 19", ...BELLHAVEN },
 ];
-const FIRM: ComposerNames = { entries: ENTRIES, more: false, timeZone: "America/New_York", connected: [], invoices: true };
+const FIRM: ComposerNames = { entries: ENTRIES, more: false, ordinary: [], timeZone: "America/New_York", connected: [], invoices: true };
 
 const CHATS = {
   current: "55555555-5555-4555-8555-555555555555",
@@ -160,6 +161,11 @@ async function press(key: string, on: Element = page.editor!.view.dom, more: Key
   await wait();
   return event;
 }
+async function paste(text: string) {
+  const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [], getData: (type: string) => (type === "text/plain" || type === "text" ? text : "") } });
+  act(() => void page.editor!.view.dom.dispatchEvent(event));
+  await wait(PAUSE);
+}
 async function click(el: Element | undefined | null) {
   if (!el) throw new Error("Nothing to press there");
   act(() => (el as HTMLElement).click());
@@ -235,6 +241,152 @@ describe("the text", () => {
   });
 });
 
+/** An email someone wrote, with the firm's own names all through it. */
+const MAIL =
+  "Hello,\n\nMarcus Hale called on Friday about the lease amendment and the demand letter. He says Bellhaven will pay what it owes by January 5, and that Sam Reyes agreed to it on the phone. Could you look at what he sent and tell me whether that holds?\n\nThanks";
+
+describe("a page that is left and shown again", () => {
+  /** The box on a page the app keeps while another is in front of it. */
+  async function keep(props: Partial<ComposerProps> = {}, smart = services()) {
+    const onAsk = vi.fn<ComposerChat["onAsk"]>(async () => true);
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    const show = async (mode: "visible" | "hidden") => {
+      act(() =>
+        root!.render(
+          <Activity mode={mode}>
+            <div data-composer-dock="">
+              <TooltipProvider>
+                <Composer onStart={async () => true} starting={false} running={false} onStop={() => undefined} chat={{ onAsk, smart }} {...props} />
+              </TooltipProvider>
+            </div>
+          </Activity>,
+        ),
+      );
+      await act(async () => {
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(50);
+      });
+    };
+    await show("visible");
+    act(() => page.editor!.focus());
+    /** Somewhere else, and back. */
+    const away = async () => {
+      const before = page.editor;
+      await show("hidden");
+      await show("visible");
+      expect(page.editor).not.toBe(before);
+    };
+    return { onAsk, smart, away };
+  }
+
+  it("has the sentence with its chips, and typing goes on where it was", async () => {
+    const { onAsk, away } = await keep();
+    await say("What does the lease amendment say about rent");
+    act(() => page.editor!.select(4));
+    await away();
+    expect(chips()).toEqual(["Lease amendment"]);
+    expect(document.querySelectorAll(".ProseMirror")).toHaveLength(1);
+    // "New chat" and "/" put the keyboard in the box: where the caret was, not before the first word.
+    act(() => void focusComposer());
+    expect(document.activeElement).toBe(page.editor!.view.dom);
+    expect(page.editor!.caret).toEqual({ from: 4, to: 4, chip: null });
+    act(() => page.editor!.select(page.editor!.sentence.scan.length));
+    await away();
+    act(() => void focusComposer());
+    await say(" in March?");
+    await press("Enter");
+    expect(onAsk).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: "What does the Lease amendment say about rent in March?" }), { kind: "unfiled" });
+  });
+
+  it("still has the words left as words, what was pasted, and Undo", async () => {
+    const { onAsk, away } = await keep();
+    await say("Is this right about Sam");
+    await press("Backspace");
+    expect(chips()).toEqual([]);
+    await say("? ");
+    await paste(MAIL);
+    expect(chips()).toEqual([]);
+    await away();
+    await wait(PAUSE);
+    expect(chips()).toEqual([]);
+    expect(send().textContent).toBe("Ask");
+    await press("z", page.editor!.view.dom, { ctrlKey: true });
+    expect(said()).toBe("Is this right about Sam? ");
+    await press("Z", page.editor!.view.dom, { ctrlKey: true, shiftKey: true });
+    await press("Enter");
+    // Not one of the names in it was taken for something to read or to file under.
+    expect(onAsk).toHaveBeenCalledExactlyOnceWith({ text: `Is this right about Sam? ${MAIL}`, mode: "quick", document: null, matterId: null }, { kind: "unfiled" });
+  });
+
+  it("a sentence the box was still writing out is all there", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }));
+    const { away } = await keep({ firstRun: true });
+    await click(tile("Message"));
+    await wait(60);
+    expect(flat().length).toBeLessThan("Write a message to ".length);
+    await away();
+    expect(flat()).toBe("Write a message to ");
+    // And it is still the box's own: the next tile changes it.
+    await click(tile("Event"));
+    await wait(3_000);
+    expect(flat()).toBe("Schedule a call with ");
+  });
+});
+
+describe("a sentence the box writes out", () => {
+  // Letter by letter, as it is where motion is wanted.
+  beforeEach(() => vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })));
+  const example = (says: RegExp) => [...document.querySelectorAll<HTMLElement>('section[aria-label="Sentences to try"] button')].find((b) => says.test(b.textContent!));
+
+  it("is whole before any key does anything to it, and is written once", async () => {
+    await mount({}, { firstRun: true });
+    await click(example(/^Email/));
+    await wait(100);
+    const begun = flat();
+    expect(begun.length).toBeGreaterThan(0);
+    await press("End");
+    expect(flat()).toBe("Email Marcus Hale about the lease amendment");
+    // The last name is finished when they stop, as it is when they type it.
+    await wait(3_000);
+    expect(flat()).toBe("Email Marcus Hale about the Lease amendment");
+    expect(chips()).toEqual(["Email", "Marcus Hale", "Lease amendment"]);
+  });
+
+  it("goes out whole when Enter or Send comes halfway, once", async () => {
+    for (const go of [() => press("Enter"), () => click(send())]) {
+      const { onAsk } = await mount({}, { firstRun: true });
+      await click(example(/^Email/));
+      await wait(200);
+      await go();
+      expect(onAsk).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: expect.stringMatching(/^Email Marcus Hale about the \w+ \w+$/) }), expect.anything());
+      await wait(3_000);
+      expect(said()).toBe("");
+      act(() => root!.unmount());
+      document.body.replaceChildren();
+    }
+  });
+
+  it("an example is read for itself, whatever was held for other words", async () => {
+    await mount({}, { firstRun: true });
+    await click(verb("Do"));
+    await click(example(/^Email/));
+    await wait(3_000 + PAUSE);
+    expect(send().textContent).toBe("Write email");
+    expect(button("Mode: Auto, Quick")).toBeDefined();
+  });
+
+  it("the @ button adds to the whole of it", async () => {
+    await mount({}, { firstRun: true });
+    await click(tile("Message"));
+    await wait(60);
+    await click(button("Add a name, file or date"));
+    expect(flat()).toBe("Write a message to @");
+    expect(options().length).toBeGreaterThan(0);
+    await wait(3_000);
+    expect(flat()).toBe("Write a message to @");
+  });
+});
+
 describe("sending", () => {
   it("a question with no names in it goes as it always did", async () => {
     const { onAsk } = await mount();
@@ -283,6 +435,30 @@ describe("sending", () => {
     expect(said()).toBe("");
     await press("ArrowUp");
     expect(chips()).toEqual(["Email", "Sam Reyes"]);
+  });
+
+  it("Up brings back what was pasted as pasted, and the words left as words", async () => {
+    const { onAsk } = await mount();
+    await say("Ask Sam if this is right: ");
+    act(() => page.editor!.select(5));
+    await press("Backspace");
+    act(() => page.editor!.select(page.editor!.sentence.scan.length));
+    await paste(MAIL);
+    await press("Enter");
+    await press("ArrowUp");
+    await say(" Be brief.");
+    expect(chips()).toEqual([]);
+    await press("Enter");
+    expect(onAsk).toHaveBeenLastCalledWith({ text: `Ask Sam if this is right: ${MAIL} Be brief.`, mode: "quick", document: null, matterId: null }, { kind: "unfiled" });
+  });
+
+  it("'the lease' with a document here is that one, not a client's", async () => {
+    const { onAsk } = await mount({ reads: true, initialDocument: { name: "Lease amendment, signed.pdf", text: "The lease." } });
+    await say("Does the lease amendment say who pays?");
+    expect(chips()).toEqual([]);
+    await press("Enter");
+    expect(onAsk.mock.lastCall![0]).toMatchObject({ document: { name: "Lease amendment, signed.pdf" } });
+    expect(onAsk.mock.lastCall![0]).not.toHaveProperty("reads");
   });
 
   it("research goes with its jurisdiction at Thorough, and the next question is a plain one", async () => {
@@ -411,6 +587,22 @@ describe("sending", () => {
     expect(Object.fromEntries(opened.searchParams)).toMatchObject({ start: "2026-12-24T19:00:00.000Z", title: "Call with Sam Reyes", guest: "sam" });
   });
 
+  it("a time is this computer's until the calendar's own clock is known", async () => {
+    const at = (href: string) => new URL(href, "https://x.test").searchParams.get("start");
+    const { smart } = await mount({}, {}, services({ names: null, settled: false }));
+    await say("Schedule a call tomorrow at 2pm");
+    await press("Enter");
+    const now = new Date();
+    expect(at(smart.open.mock.lastCall![0])).toBe(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 14).toISOString());
+  });
+
+  it("looks up every name a conflict check gives", async () => {
+    const { smart } = await mount();
+    await say("Check for conflicts with Jordan Pike, Coastline Freight LLC and Elena Voss");
+    await press("Enter");
+    expect(smart.conflicts).toHaveBeenLastCalledWith("Jordan Pike, Coastline Freight LLC and Elena Voss");
+  });
+
   it("looks a name up for conflicts under the box, and again when the search failed", async () => {
     const { smart, onAsk } = await mount();
     smart.conflicts.mockResolvedValueOnce(null).mockResolvedValueOnce([HIT]);
@@ -483,6 +675,26 @@ describe("what is missing", () => {
     expect(send().textContent).toBe("Review file");
     await press("Enter");
     expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ text: "Review this for deadlines" }), { kind: "unfiled" });
+  });
+
+  it("a chip being changed is given back by Esc, whatever was typed to find another", async () => {
+    await mount();
+    await say("Review the lease amendment");
+    expect(chips()).toEqual(["Lease amendment"]);
+    await click(document.querySelector(".smart-chip"));
+    await click(button("Choose another file"));
+    expect(list("Which file?") ?? options()[0]).toBeTruthy();
+    await say("dem");
+    expect(options()[0]!.textContent).toContain("Demand letter");
+    await press("Escape");
+    expect(chips()).toEqual(["Lease amendment"]);
+    expect(flat()).toBe("Review the Lease amendment");
+    // And another one, when that is what they choose.
+    await click(document.querySelector(".smart-chip"));
+    await click(button("Choose another file"));
+    await say("dem");
+    await press("Enter");
+    expect(chips()).toEqual(["Demand letter"]);
   });
 
   it("opens the file picker from the list, with the words as they were", async () => {
@@ -594,6 +806,22 @@ describe("the @ list", () => {
     await say("Use @landlo");
     expect(options()).toHaveLength(0);
     expect(asked.some((url) => url.startsWith("/api/chats"))).toBe(false);
+  });
+
+  it("never offers what was found for other letters", async () => {
+    let come: (found: NameEntry[]) => void = () => {};
+    const search = vi.fn<SmartServices["search"]>().mockResolvedValueOnce([{ kind: "person", id: "p9", name: "Jordan Pike", detail: null }]).mockImplementation(() => new Promise((found) => (come = found)));
+    await mount({}, {}, services({ names: { ...FIRM, more: true }, search }));
+    await say("Tell @jord");
+    expect(options().map((o) => o.textContent)).toEqual([expect.stringContaining("Jordan Pike")]);
+    for (let i = 0; i < 4; i++) await press("Backspace");
+    act(() => page.editor!.select(6, 10));
+    await say("anas");
+    expect(search).toHaveBeenLastCalledWith("anas", expect.anything());
+    expect(options()).toHaveLength(0);
+    // Nothing is in front, so Enter picks nobody by mistake.
+    await act(async () => come([{ kind: "person", id: "p8", name: "Anastasia Vale", detail: null }]));
+    expect(options().map((o) => o.textContent)).toEqual([expect.stringContaining("Anastasia Vale")]);
   });
 
   it("asks the server when there are more names than were sent", async () => {

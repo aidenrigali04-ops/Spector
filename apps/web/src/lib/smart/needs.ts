@@ -1,6 +1,7 @@
 import { fold } from "@spector/core";
 import { OBJ, type Sentence, type SmartChip, type SmartKind } from "./chips";
-import { carriesMessages, type FunctionId } from "./functions";
+import { conflictIn, wholeAsName } from "./conflicts";
+import { carriesMessages, sentencesOf, spokenOf, type FunctionId } from "./functions";
 
 /*
  * What the sentence still needs: "Email" and nobody yet, "Call Aiden" and no time. The box shows it as an empty chip
@@ -57,6 +58,8 @@ export interface NeedReading {
   waved: ReadonlySet<Want>;
 }
 
+/** Notes on one of these aren't a talk with someone: "Summarize the deposition". */
+const ON_RECORD = /\b(?:depositions?|hearings?|trial|notes|transcript|mediation|arguments?)\b/;
 /** What goes on a calendar without anyone to go with it. */
 const NOBODY = /\b(?:block|deadlines?|hearings?|trial|filing|due|remind|reminder)\b/;
 
@@ -74,10 +77,13 @@ function inWords(s: Sentence, word: (chip: SmartChip, verb: boolean) => string):
 }
 
 /** What the sentence still needs, or null. One at a time: who before when. */
-export function needOf(s: Sentence, r: NeedReading): Need | null {
+export function needOf(whole: Sentence, r: NeedReading): Need | null {
+  // A text pasted in to be read names people and times of its own.
+  const s = spokenOf(whole);
+  const quotes = s !== whole;
   const words = inWords(s, (_, verb) => (verb ? "email" : ""));
   const end = inWords(s, (chip, verb) => (verb && carriesMessages(chip) ? "email" : "¤"));
-  if (!end || /[?!]$/.test(end)) return null;
+  if (!end) return null;
   const has = (want: Want) => s.chips.some(({ chip }) => ANSWERS[want].includes(chip.kind));
   // Someone nobody here knows is still somebody: "Email the clerk", "Call with Jordan".
   const someone = /\b(?:to|with|for|email|tell|message|text|call|bill|invoice|remind|meet|against)(?: (?:a|an|the|my|our|her|his|their))? (?!a\b|an\b|the\b|my\b|our\b|email\b|e-mail\b|message\b|note\b|text\b|call\b|meeting\b|time\b|letter\b|with\b|to\b|for\b|about\b|on\b|at\b|and\b|quick\b|short\b|zoom\b|conflicts?\b)[\p{L}\d]/u.test(words);
@@ -85,13 +91,14 @@ export function needOf(s: Sentence, r: NeedReading): Need | null {
   const first = (): Need | null => {
     switch (r.fn) {
       case "message":
-        return has("who") || someone ? null : need("who", lead("to"));
+        // With a text to answer, it goes to whoever wrote that.
+        return has("who") || someone || quotes ? null : need("who", lead("to"));
       case "event":
         if (!has("who") && !someone && !NOBODY.test(words)) return need("who", lead("with"));
         return has("time") ? null : need("time", "");
       case "debrief":
-        if (!has("who") && !someone) return need("who", lead("with"));
-        return has("file") || r.attached || words.split(" ").length > NOTED ? null : { ...NOTES, lead: lead("from") };
+        if (!has("who") && !someone && !quotes && !ON_RECORD.test(words)) return need("who", lead("with"));
+        return has("file") || r.attached || quotes || words.split(" ").length > NOTED ? null : { ...NOTES, lead: lead("from") };
       case "invoice":
         return has("client") || someone || r.scoped ? null : need("client", lead("for"));
       case "agreement":
@@ -103,7 +110,7 @@ export function needOf(s: Sentence, r: NeedReading): Need | null {
       case "citations":
         return has("file") || r.attached || s.chips.some(({ chip }) => chip.kind === "case") ? null : need("file", lead("in"), true);
       case "conflicts":
-        return has("name") || conflictName(s) ? null : need("name", lead("with"), true);
+        return conflictName(s) ? null : need("name", /conflict.*\b(?:with|on|for|against|between)\b/.test(words) ? "" : lead("with"), true);
       case "draft":
         // Only once the words leave a place for a name: "a letter to". A motion to dismiss has none.
         return !has("who") && !someone && /\b(?:letter|demand|reply|response|note|memo)\b.* to$|\b(?:letter|memo|will|trust|contract|lease|deed|agreement)\b.* for$/.test(end) ? need("who", "") : null;
@@ -112,13 +119,25 @@ export function needOf(s: Sentence, r: NeedReading): Need | null {
     }
   };
   const wanted = first();
-  return wanted && !r.waved.has(wanted.want) ? wanted : null;
+  if (!wanted || r.waved.has(wanted.want)) return null;
+  // "Email them the news!" is finished. What nothing can be done without is still missing, however it ends.
+  return wanted.must || !/[?!]$/.test(end) ? wanted : null;
 }
 
-/** The name to look up for conflicts: a chip's, or the plain words after "with" or "on". */
-export function conflictName(s: Sentence): string {
-  const named = s.chips.find(({ chip }) => chip.kind === "person" || chip.kind === "client");
-  if (named) return named.chip.label;
-  const said = /\bconflicts?\b(?:\s+(?:check|search|of interest))?\s+(?:with|on|for|against|between|involving)\s+(.+?)[\s.?!]*$/i.exec(s.scan) ?? /^\s*(?:run|check|search)\s+(.+?)\s+for\s+(?:any\s+)?conflicts?\b/i.exec(s.scan);
-  return said?.[1]?.replaceAll(OBJ, "").trim() ?? "";
+/** The shortest thing worth looking up: the search finds nothing for less, and "nothing found" must never be said of that. */
+const SHORTEST_NAME = 2;
+
+/** Everything the sentence wants looked up for conflicts, or "" when it names no one yet. */
+export function conflictName(whole: Sentence): string {
+  const s = spokenOf(whole);
+  const all = sentencesOf(s);
+  const asked = all.map(conflictIn).filter((name) => name !== null);
+  const name =
+    asked.find(Boolean) ??
+    (asked.length > 0
+      ? // "Can we act for [Jane Doe]? Check conflicts." The names are beside it.
+        [...new Set(s.chips.flatMap(({ chip }) => (ANSWERS.name.includes(chip.kind) ? [chip.label] : [])))].join(", ")
+      : // Conflicts was chosen, and this is only the name.
+        (all.map(wholeAsName).find(Boolean) ?? ""));
+  return name.length >= SHORTEST_NAME ? name : "";
 }

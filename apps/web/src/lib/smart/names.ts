@@ -1,9 +1,9 @@
 import {
+  FOLLOWS_A_NAME,
   isAcronym,
   isAlsoAPlace,
   isAlsoAWord,
   isCapitalized,
-  isGeneral,
   joined,
   LEGAL_FORMS,
   MONTHS,
@@ -19,7 +19,8 @@ import {
 /*
  * The names the box knows, as the member may see them, and where a sentence says one. A person by their first, last or
  * full name; a client without its "Inc.", or by a first word that is only theirs; a matter by its name, its number or
- * "the Bellhaven matter"; a document after "the" or "my", or by its whole title. A word that is only a word is left alone.
+ * "the Bellhaven matter"; a document after "the" or "my", or by its whole title. A word that is only a word is left
+ * alone: what a name says goes into the sentence, so taking "superior court" for a client would change what was asked.
  */
 
 export interface NameEntry {
@@ -51,6 +52,8 @@ interface Alias {
   entry: NameEntry;
   /** full: their whole name. part: one word of it, which other people may share. */
   how: "full" | "part";
+  /** For a name that is also a plain phrase ("Personal injury"): which of its words it writes with a capital. Typed without them, it is the phrase. */
+  capitals?: boolean[];
 }
 
 interface Title {
@@ -68,6 +71,8 @@ export interface Names {
   titled: ReadonlyMap<string, readonly Title[]>;
   /** The one-word names of clients, so "the Bellhaven matter" and "the Bellhaven lease" find theirs. */
   shorts: ReadonlyMap<string, readonly NameEntry[]>;
+  /** The words of these names that are ordinary ones too. */
+  ordinary: ReadonlySet<string>;
 }
 
 const words = (text: string) => wordsOf(text).map((w) => w.fold);
@@ -86,23 +91,31 @@ function headOf(title: string): string[] {
 /** "bellhaven_lease-v2.pdf" as words a person would type. */
 const readable = (title: string) => title.replace(/\.(?:pdf|docx?|txt|rtf|pages|odt)$/i, "").replace(/_+/g, " ");
 
-export function buildNames(entries: readonly NameEntry[]): Names {
+/** A case by its number or its parties can't be said by accident. */
+const DISTINCT = /\d|\bv(?:s|ersus)?\b/i;
+
+/** `ordinary`: the words of these names that people also use for other things (the server knows them: `ComposerNames`). */
+export function buildNames(entries: readonly NameEntry[], ordinary: ReadonlySet<string> = new Set()): Names {
   const aliases = new Map<string, Alias[]>();
   const shorts = new Map<string, NameEntry[]>();
   const documents: Title[] = [];
   const titled = new Map<string, Title[]>();
-  const add = (w: string[], entry: NameEntry, how: Alias["how"]) => {
+  const common = (w: string) => ordinary.has(w) || OPENERS.has(w);
+  const capitalsOf = (entry: NameEntry, count: number) => wordsOf(entry.name).slice(0, count).map((w) => isCapitalized(w.typed));
+  const add = (w: string[], entry: NameEntry, how: Alias["how"], capitals?: boolean[]) => {
     if (w.length === 0 || w.some((x) => !x)) return;
     const held = aliases.get(w[0]!) ?? [];
     if (held.some((a) => a.entry === entry && a.words.join(" ") === w.join(" "))) return;
-    aliases.set(w[0]!, [...held, { words: w, entry, how }].sort((a, b) => b.words.length - a.words.length));
+    aliases.set(w[0]!, [...held, { words: w, entry, how, ...(capitals ? { capitals } : {}) }].sort((a, b) => b.words.length - a.words.length));
   };
   const addPerson = (entry: NameEntry) => {
     const all = words(entry.name).filter((w) => !TITLES.has(w));
     const own = withoutForm(all);
-    add(own, entry, own.length > 1 ? "full" : "part");
+    // "The judge will grant it" isn't Will Grant.
+    const phrase = own.length > 1 && own.every((w) => common(w) || isAlsoAWord(w));
+    add(own, entry, own.length > 1 ? "full" : "part", phrase ? own.map(() => true) : undefined);
     if (own.length < 2) return;
-    add([own[0]!, own.at(-1)!], entry, "full");
+    add([own[0]!, own.at(-1)!], entry, "full", phrase ? [true, true] : undefined);
     add([own[0]!], entry, "part");
     add([own.at(-1)!], entry, "part");
   };
@@ -112,15 +125,20 @@ export function buildNames(entries: readonly NameEntry[]): Names {
       if (entry.individual) addPerson(entry);
       const all = words(entry.name);
       const own = withoutForm(all);
+      // "commercial real estate" is a kind of property until it's written as the company's name.
+      const phrase = own.length > 1 && own.every(common) ? capitalsOf(entry, own.length) : undefined;
+      add(own, entry, own.length > 1 ? "full" : "part", phrase);
       add(all, entry, all.length > 1 ? "full" : "part");
-      add(own, entry, own.length > 1 ? "full" : "part");
       const first = own[0];
-      if (!entry.individual && first && first.length >= 4 && !isGeneral(first)) {
+      if (!entry.individual && first && first.length >= 4 && !common(first) && !isAlsoAWord(first) && !isAlsoAPlace(first)) {
         add([first], entry, "part");
         shorts.set(first, [...(shorts.get(first) ?? []), entry]);
       }
     } else if (entry.kind === "matter") {
-      add(words(entry.name), entry, "full");
+      const name = words(entry.name);
+      // Its client's own name in it says which matter, whatever the case: "the bellhaven lease renewal".
+      const theirs = withoutForm(words(entry.clientName ?? "")).filter((w) => w.length > 2 && !common(w));
+      add(name, entry, "full", DISTINCT.test(entry.name) || name.some((w) => theirs.includes(w)) ? undefined : capitalsOf(entry, name.length));
       if (entry.number) add(words(entry.number), entry, "full");
     } else if (entry.kind === "document") {
       const name = readable(entry.name);
@@ -140,7 +158,7 @@ export function buildNames(entries: readonly NameEntry[]): Names {
     if (!first || !shorts.has(first)) continue;
     for (const noun of ["matter", "case", "file"]) add([first, noun], entry, "part");
   }
-  return { entries, aliases, documents, titled, shorts };
+  return { entries, aliases, documents, titled, shorts, ordinary };
 }
 
 export const NO_NAMES: Names = buildNames([]);
@@ -149,6 +167,12 @@ export const NO_NAMES: Names = buildNames([]);
 export interface About {
   clientId?: string | null;
   matterId?: string | null;
+}
+
+/** Whose documents are likely meant: the clients and matters the chat is about, and those of whoever the sentence names. */
+export interface Near {
+  clients: ReadonlySet<string>;
+  matters: ReadonlySet<string>;
 }
 
 /** The likelier first: the chat's own client and matter, then anyone but you, then the order the names came in. */
@@ -177,12 +201,19 @@ export interface Reading {
   about: About;
   /** Words the person has said are only words (lower case). */
   dismissed: ReadonlySet<string>;
+  /** Left out: whoever the chat is about. */
+  near?: Near;
+  /** Names of the documents that go with the sentence already: attached, or kept from the last question. */
+  held?: readonly string[];
 }
 
 const said = (text: string) => text.toLocaleLowerCase().replace(/^@/, "");
 
-/** Whether a word on its own is a name here, not a word that happens to be one. */
-function standsAlone(text: string, all: readonly Word[], i: number, names: Names): boolean {
+/** Right before a word that only describes or counts. */
+const NOT_A_NAME = /^(?:the|a|an|this|that|these|those|no|any|some|every|each|in|on|by|since|until|of|during|next|last|early|late|mid)$/;
+
+/** Whether a word on its own is a name here, not a word that happens to be one. `company`: it would be a client's. */
+function standsAlone(text: string, all: readonly Word[], i: number, names: Names, company: boolean): boolean {
   const w = all[i]!;
   if (w.at) return true;
   const prev = all[i - 1] && joined(text, all[i - 1]!, w) ? all[i - 1]! : null;
@@ -195,11 +226,13 @@ function standsAlone(text: string, all: readonly Word[], i: number, names: Names
   if (next && stranger(next) && text.slice(w.to, next.from) === " ") return false;
   if (prev && stranger(prev) && text.slice(prev.to, w.from) === " ") return false;
   if (isAlsoAPlace(w.fold)) return isCapitalized(w.typed) && prev !== null && TAKES_A_NAME.has(prev.fold);
-  if (isAlsoAWord(w.fold)) {
+  if (isAlsoAWord(w.fold) || names.ordinary.has(w.fold)) {
     if (!isCapitalized(w.typed) || starts) return false;
-    if (prev && /^(?:the|a|an|this|that|no|any|in|on|by|since|until|of|during|next|last|early|late|mid)$/.test(prev.fold)) return false;
+    if (prev && NOT_A_NAME.test(prev.fold)) return false;
     return !(next && /^\d/.test(next.typed));
   }
+  // A company may be called by any word there is. In lower case it's meant where only a name goes: "what does bellhaven owe".
+  if (company && !isCapitalized(w.typed)) return !(prev && NOT_A_NAME.test(prev.fold)) && (!next || text.slice(w.to, next.from) !== " " || FOLLOWS_A_NAME.has(next.fold));
   // Two letters in lower case ("al", "jo") are more often a slip than a person.
   return w.fold.length > 2 || isCapitalized(w.typed);
 }
@@ -242,8 +275,13 @@ export function namesIn(text: string, names: Names, r: Reading): NameFound[] {
     if (r.caret > from && r.caret <= to && !r.settled) continue;
     if (r.caret > from && r.caret < to) continue;
     if (growing) continue;
-    const matches = held.filter((a) => a.words.length === best && reach(a) === best);
-    if (best === 1 && matches.every((a) => a.how === "part") && !standsAlone(text, all, i, names)) continue;
+    const capital = all.slice(i, i + best).map((w) => isCapitalized(w.typed));
+    // A capital at the start of a sentence is the sentence's: it says nothing.
+    const written = (own: boolean[]) => all[i]!.at || (own.every((c, k) => !c || capital[k]) && capital.some((c, k) => c && (k > 0 || !startsSentence(text, all, i))));
+    const matches = held.filter((a) => a.words.length === best && reach(a) === best && (!a.capitals || words > best || written(a.capitals)));
+    if (matches.length === 0) continue;
+    const company = matches.every(({ entry }) => entry.kind === "client" && !entry.individual);
+    if (best === 1 && matches.every((a) => a.how === "part") && !standsAlone(text, all, i, names, company)) continue;
     if (r.dismissed.has(said(text.slice(from, to)))) continue;
     // "Mr. Reyes" is one name.
     const title = all[i - 1];
@@ -255,7 +293,7 @@ export function namesIn(text: string, names: Names, r: Reading): NameFound[] {
   return found;
 }
 
-/** Said alone after "the" or "my", these are enough when only one document is one. */
+/** Said alone after "the" or "my", these are enough when only one document of the client's is one. */
 const TYPES = new Set("letter memo memorandum lease contract agreement brief motion complaint amendment nda affidavit declaration retainer addendum petition deed subpoena".split(" "));
 /** After one of these comes something that exists. */
 const POINTS_AT = new Set("the my our this that your his her their attach attached send forward share review read compare check summarize summarise open redline proofread".split(" "));
@@ -265,6 +303,8 @@ const MAKES = new Set("draft write prepare create make generate start need want"
 /** Every document the text points at: "the demand letter", "my Bellhaven lease", or a whole title. */
 export function documentsIn(text: string, names: Names, r: Reading): NameFound[] {
   if (names.documents.length === 0) return [];
+  const near: Near = r.near ?? { clients: new Set(r.about.clientId ? [r.about.clientId] : []), matters: new Set(r.about.matterId ? [r.about.matterId] : []) };
+  const held = (r.held ?? []).map((name) => ` ${words(readable(name)).join(" ")} `);
   const all = wordsOf(text);
   const found: NameFound[] = [];
   for (let i = 0; i < all.length; i++) {
@@ -272,7 +312,7 @@ export function documentsIn(text: string, names: Names, r: Reading): NameFound[]
     const before = all[i - 2] && joined(text, all[i - 2]!, all[i - 1]!) ? all[i - 2]!.fold : null;
     // "the Bellhaven lease": the client's word, then the document's.
     const owner = names.shorts.get(all[i]!.fold)?.map((c) => c.id) ?? null;
-    let best: { count: number; whole: boolean; entries: NameEntry[] } | null = null;
+    let best: { count: number; whole: boolean; owned: boolean; entries: NameEntry[] } | null = null;
     let growing = false;
     const here = names.titled.get(all[i]!.fold) ?? [];
     const next = (owner && all[i + 1] && names.titled.get(all[i + 1]!.fold)) || [];
@@ -299,25 +339,36 @@ export function documentsIn(text: string, names: Names, r: Reading): NameFound[]
           if (!enough) continue;
           const count = k + skip;
           // As many words of two titles: the one they are all of.
-          if (!best || count > best.count || (count === best.count && whole && !best.whole)) best = { count, whole, entries: [doc.entry] };
+          if (!best || count > best.count || (count === best.count && whole && !best.whole)) best = { count, whole, owned: skip > 0, entries: [doc.entry] };
           else if (count === best.count && whole === best.whole && !best.entries.includes(doc.entry)) best.entries.push(doc.entry);
         }
       }
     }
     if (!best || growing) continue;
-    const { count, whole } = best;
-    const from = all[i]!.at ? all[i]!.from - 1 : all[i]!.from;
+    const { count, whole, owned } = best;
+    const at = all[i]!.at;
+    const from = at ? all[i]!.from - 1 : all[i]!.from;
     const to = all[i + count - 1]!.to;
     if (r.caret > from && (r.settled ? r.caret < to : r.caret <= to)) continue;
     // A whole title. One of two words is one only written as a name: "Exhibit B", not "demand letter".
     const named = whole && (count > 2 || (count === 2 && [i, i + 1].every((w) => isCapitalized(all[w]!.typed))));
     const pointed = prev !== null && POINTS_AT.has(prev) && !(before && MAKES.has(before));
     const made = prev !== null && (MAKES.has(prev) || /^(?:a|an|new|another|any)$/.test(prev));
-    if (made || !(pointed || named || all[i]!.at)) continue;
-    const entries = best.entries.sort(likelier(r.about));
-    // "the letter" with two letters to choose from says neither.
-    const near = r.about.matterId ? entries.filter((e) => e.matterId === r.about.matterId) : [];
-    if (count === 1 && entries.length > 1 && near.length !== 1) continue;
+    if (made || !(pointed || named || at)) continue;
+    let entries = best.entries.sort(likelier(r.about));
+    const onMatter = entries.filter((e) => e.matterId && near.matters.has(e.matterId));
+    const theirs = onMatter.length > 0 ? onMatter : entries.filter((e) => e.clientId && near.clients.has(e.clientId));
+    if (count === 1) {
+      // "the lease" is whichever one they're talking about: the client's only one, and never one beside a document that's
+      // here already. With no client to go by it could be anyone's, so it stays a word.
+      if (at ? entries.length > 1 && theirs.length !== 1 : held.length > 0 || theirs.length !== 1) continue;
+      if (theirs.length === 1) entries = theirs;
+    } else if (!named && !owned && !at) {
+      // "the demand letter" is the one that was attached, when that is its name, and never another client's in a chat about this one.
+      if (held.some((name) => name.includes(` ${all.slice(i, i + count).map((w) => w.fold).join(" ")} `))) continue;
+      if (theirs.length > 0) entries = [...theirs, ...entries.filter((e) => !theirs.includes(e))];
+      else if (near.clients.size > 0 && entries.every((e) => e.clientId)) continue;
+    }
     if (r.dismissed.has(said(text.slice(from, to)))) continue;
     found.push({ from, to, entry: entries[0]!, others: entries.length - 1 });
     i += count - 1;

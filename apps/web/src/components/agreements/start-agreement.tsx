@@ -52,6 +52,8 @@ export function useAgreementStarter({
   const [found, setFound] = useState<PickedClient | null>(null);
   const [open, setOpen] = useState(false);
   const loading = useRef<Promise<void> | null>(null);
+  /** Closed while the templates were on their way: they come for the next one, and open nothing. */
+  const shut = useRef(false);
   /** Who this one is for, when it was started for someone. */
   const [about, setAbout] = useState<AgreementAbout | null>(null);
   const named = about?.client ? about : null;
@@ -59,6 +61,7 @@ export function useAgreementStarter({
 
   const start = async (next?: AgreementAbout) => {
     setAbout(next ?? null);
+    shut.current = false;
     if (templates || !next) setOpen(true);
     // A second press while the templates load reads them only once.
     if (templates || loading.current) return loading.current ?? undefined;
@@ -70,12 +73,14 @@ export function useAgreementStarter({
       loading.current = null;
       if (!got) {
         setOpen(false);
+        // Nobody is waiting for them any more.
+        if (shut.current) return;
         shell?.notify("Couldn't load the templates. Try again.", { tone: "danger" });
         return;
       }
       setFound(matterClient);
       setTemplates(got);
-      setOpen(true);
+      if (!shut.current) setOpen(true);
     });
     return loading.current;
   };
@@ -83,7 +88,10 @@ export function useAgreementStarter({
   const dialog = (
     <NewAgreementDialog
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(on) => {
+        shut.current = !on;
+        setOpen(on);
+      }}
       templates={templates}
       initialTemplate={about && templates ? templateAsked(about.asks, templates) : null}
       initialClient={filedUnder}

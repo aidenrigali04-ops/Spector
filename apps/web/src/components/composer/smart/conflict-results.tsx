@@ -23,7 +23,9 @@ export function ConflictResults({ search, onRetry, onClose }: { search: Conflict
     <section aria-label={`Conflicts with ${name}`} className="flex animate-rise flex-col gap-2 rounded-2xl border border-line-strong bg-card p-4">
       <div className="flex items-center gap-3">
         <FunctionLogo fn="conflicts" size={24} />
-        <h3 className="min-w-0 flex-1 truncate text-base font-semibold text-ink">{name}</h3>
+        <h3 title={name} className="min-w-0 flex-1 truncate text-base font-semibold text-ink">
+          {name}
+        </h3>
         <button type="button" aria-label="Close" onClick={onClose} className={cn("tap-target inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-icon hover:bg-surface hover:text-ink", FOCUS_RING)}>
           <X aria-hidden className="size-4" />
         </button>

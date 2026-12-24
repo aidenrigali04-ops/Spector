@@ -2,11 +2,13 @@ import "server-only";
 import type { Queryable } from "@spector/db";
 import type { ComposerNames } from "@/lib/smart/load";
 import type { NameEntry } from "@/lib/smart/names";
+import { wordsOf } from "@/lib/smart/words";
 import { seesBillingOn } from "@/server/billing/invoices";
 import { calendarPrefsOn } from "@/server/calendar/preferences";
 import { docsSearchPattern } from "@/server/docs/queries";
 import { rows, tryAsViewer } from "@/server/sql";
 import { ROLE_LABELS, type FirmRole } from "@/server/viewer";
+import { ORDINARY } from "./ordinary";
 
 /*
  * The names the chat box turns into chips: the firm's people, its clients and their contacts, matters and documents,
@@ -125,13 +127,17 @@ export async function composerNamesOn(q: Queryable, viewer: { id: string; firm: 
   return { entries, more: by === null && more };
 }
 
+/** The words of these names that people use for other things too. A document is known by its title, never by one word of it. */
+export const ordinaryIn = (entries: readonly NameEntry[]): string[] =>
+  [...new Set(entries.flatMap((e) => (e.kind === "document" || e.kind === "chat" ? [] : wordsOf(e.name).map((w) => w.fold))))].filter((w) => ORDINARY.has(w));
+
 /** Everything the box needs to know before a word is typed. */
 export const composerNames = () =>
   tryAsViewer(async (q, viewer): Promise<ComposerNames> => {
     const { entries, more } = await composerNamesOn(q, viewer);
     const { timeZone } = await calendarPrefsOn(q, viewer);
     // No integration can be connected yet; when one can, its id goes here and "email" gets its logo.
-    return { entries, more, timeZone, connected: [], invoices: await seesBillingOn(q, viewer.firm.id) };
+    return { entries, more, ordinary: ordinaryIn(entries), timeZone, connected: [], invoices: await seesBillingOn(q, viewer.firm.id) };
   });
 
 /** The names that hold what's typed after an @. */

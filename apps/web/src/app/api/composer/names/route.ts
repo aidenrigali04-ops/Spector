@@ -7,7 +7,7 @@ const answer = (body: unknown, status = 200) => Response.json(body, { status, he
 const QUERY_MAX = 80;
 
 /**
- * The names the chat box knows, as the signed-in member may see them: `{ entries, more, timeZone, connected, invoices }`
+ * The names the chat box knows, as the signed-in member may see them: `{ entries, more, ordinary, timeZone, connected, invoices }`
  * (lib/smart/load.ts). With `q`, what's typed after an @: `{ entries }`, those that hold it. The app's own pages ask;
  * another site gets nothing.
  */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipOf, flatText, OBJ, pageOf, piecesOf, placedChips, sameSentence, writtenText, type Sentence } from "./chips";
+import { chipOf, flatText, OBJ, pageOf, partOfSentence, piecesOf, placedChips, sameMarks, sameSentence, sentenceWithout, writtenText, type Sentence } from "./chips";
 
 const priya = chipOf({ kind: "person", id: "p1", label: "Priya Natarajan", raw: "priya" });
 const memo = chipOf({ kind: "document", id: "d1", label: "Research memo", raw: "memo" });
@@ -22,6 +22,16 @@ describe("the sentence", () => {
     expect(sameSentence(said, { ...said, chips: [{ at: 7, chip: { ...priya, id: "p2" } }, said.chips[1]!] })).toBe(false);
   });
 
+  it("is marked the same with the same words pasted, and the same words left as words", () => {
+    const marked: Sentence = { ...said, pasted: [{ from: 2, to: 6 }], plain: ["today"] };
+    expect(sameMarks(said, { ...said, pasted: [], plain: [] })).toBe(true);
+    expect(sameMarks(marked, { ...marked, pasted: [{ from: 2, to: 6 }] })).toBe(true);
+    expect(sameMarks(marked, said)).toBe(false);
+    expect(sameMarks(marked, { ...marked, plain: ["memo"] })).toBe(false);
+    // The words are the same all the same: nothing is read again for it.
+    expect(sameSentence(marked, said)).toBe(true);
+  });
+
   it("places the chips in the text as it is sent, trimmed", () => {
     const text = flatText(said).trim();
     const placed = placedChips(said);
@@ -35,6 +45,31 @@ describe("the sentence", () => {
     expect(piecesOf(text, placed)).toEqual(["Send ", placed[0], " the ", placed[1], " today"]);
     expect(piecesOf(text, [{ ...placed[0]!, at: 3 }])).toEqual([text]);
     expect(piecesOf(text, [])).toEqual([text]);
+  });
+});
+
+describe("a stretch of it", () => {
+  // "Is this right?", a paste of two lines, then "Tell ⟨Priya⟩".
+  const scan = `Is this right?\n${OBJ} called.\nShe agreed.\nTell ${OBJ}`;
+  const [from, to] = [15, 36];
+  const all: Sentence = { scan, chips: [{ at: 15, chip: memo }, { at: 42, chip: priya }], pasted: [{ from, to }], plain: ["sam"] };
+
+  it("is a sentence of its own, with its own chips in their places", () => {
+    expect(scan.slice(from, to)).toBe(`${OBJ} called.\nShe agreed.`);
+    expect(partOfSentence(all, 37, scan.length)).toEqual({ scan: `Tell ${OBJ}`, chips: [{ at: 5, chip: priya }], plain: ["sam"] });
+    // Half in and half out of it: only what is in it is pasted.
+    expect(partOfSentence(all, 8, 24)).toEqual({ scan: `right?\n${OBJ} called.`.slice(0, 16), chips: [{ at: 7, chip: memo }], pasted: [{ from: 7, to: 16 }], plain: ["sam"] });
+  });
+
+  it("can be left out: a line ends where it was, and the rest keep their places", () => {
+    const rest = sentenceWithout(all, [{ from, to }]);
+    expect(rest).toEqual({ scan: `Is this right?\n\n\nTell ${OBJ}`, chips: [{ at: 22, chip: priya }] });
+    expect(flatText(rest)).toBe("Is this right?\n\n\nTell Priya Natarajan");
+    // In any order, and over one another.
+    expect(sentenceWithout(all, [{ from: 20, to }, { from: 0, to: 24 }]).scan).toBe(`\n\n\nTell ${OBJ}`);
+    // Nothing is left to say but a line that ended.
+    expect(sentenceWithout(all, [{ from: 0, to: scan.length }])).toEqual({ scan: "\n", chips: [] });
+    expect(sentenceWithout(all, [])).toBe(all);
   });
 });
 

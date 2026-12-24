@@ -1,10 +1,11 @@
 import { addDays, zonedTime, type EventKind } from "@spector/core";
 import { UNFILED, type ChatScope } from "../chat-scope";
 import { OBJ, type Sentence, type SmartChip, type SmartKind } from "./chips";
-import { functionOf, readFunction, type FunctionId } from "./functions";
+import { functionOf, readFunction, sentenceFor, spokenOf, type FunctionId } from "./functions";
 import { entryOf, type About, type Names } from "./names";
-import type { Need } from "./needs";
+import { conflictName, type Need } from "./needs";
 import type { Warning } from "./warn";
+import { FOLLOWS_A_NAME, isAcronym, isAlsoAPlace, isCapitalized, LEGAL_FORMS, MONTHS, OPENERS, WEEKDAYS } from "./words";
 
 /*
  * What a sentence amounts to once it's sent: what it carries (the line on a tile), whether anything is missing, and for
@@ -50,7 +51,7 @@ export function factsOf(fn: FunctionId, s: Sentence, attached: string | null = n
     strategy: [about, file && `with ${file}`],
     citations: [labels("case")[0] ?? file],
     review: [file],
-    conflicts: [who],
+    conflicts: [fn === "conflicts" && conflictName(s)],
     draft: [who ? `to ${who}` : matter, file && `about ${file}`],
     agreement: [who ? `for ${who}` : matter && `for ${matter}`],
     message: [who && `to ${who}`, app && `on ${app}`, file && `about ${file}`, date],
@@ -102,22 +103,91 @@ export function saying(s: Sentence, fn: FunctionId): Sentence {
   if (fn === "review" && BARE_REVIEW.test(s.scan)) return { ...s, scan: s.scan.replace(/[\s.]*$/, REVIEW_ASKS) };
   const intro = INTRO[fn];
   if (!intro || !s.scan.trim() || readFunction(s) === fn) return s;
-  return { scan: intro + s.scan, chips: s.chips.map((c) => ({ ...c, at: c.at + intro.length })) };
+  const along = (at: number) => at + intro.length;
+  return {
+    ...s,
+    scan: intro + s.scan,
+    chips: s.chips.map((c) => ({ ...c, at: along(c.at) })),
+    ...(s.pasted ? { pasted: s.pasted.map((p) => ({ from: along(p.from), to: along(p.to) })) } : {}),
+  };
 }
 
-/** The matter or client the sentence is about: what an invoice or an agreement is for. */
-export function aboutOf(s: Sentence, names: Names, scope: About): { client: { id: string; name: string } | null; matter: { id: string; name: string } | null } {
+/** Who an invoice or an agreement is for, and on which matter. */
+export interface Whose {
+  client: { id: string; name: string } | null;
+  matter: { id: string; name: string } | null;
+}
+const NOBODY: Whose = { client: null, matter: null };
+
+/** Before the name of whoever it is for, the surest first: "bill Acme", "an agreement for Acme", "with Acme", "to Acme". */
+const FOR_WHOM = [/\b(?:bill|invoice|charge)\s+/gi, /\bfor\s+/gi, /\bwith\s+/gi, /\bto\s+/gi];
+const SOMEONE_NEW = /^(?:(?:a|an|the|my|our|another)\s+)?(?:(?:brand[ -])?new|prospective|potential|possible)\s+(?:clients?|customers?|compan(?:y|ies)|person|leads?|prospects?)\b/i;
+const NEW_MATTER = /\bnew (?:matter|case|engagement)\b/i;
+
+/** The words right after "for" are the name of someone the box doesn't know: "Acme Corp.", "John Smith", never "Delaware filing" or "December". */
+function strangerIn(words: string): boolean {
+  if (SOMEONE_NEW.test(words)) return true;
+  const said = words.replace(/^(?:the|my|our|a|an|mr\.?|ms\.?|mrs\.?|dr\.?)\s+/i, "").match(/^@?[\p{L}\p{N}][^\s,;:!?\uFFFC]*(?:\s+[\p{L}\p{N}&][^\s,;:!?\uFFFC]*){0,3}/u)?.[0];
+  if (!said) return false;
+  const [first, next, ...rest] = said.split(/\s+/).map((w) => w.replace(/^@|['’]s$|[.'’]+$/g, "")) as [string, ...string[]];
+  // "acme corp" says it's a company whatever its letters.
+  if ([next, rest[0]].some((w) => w && LEGAL_FORMS.has(w.toLowerCase()) && w.length > 1)) return true;
+  const low = first.toLowerCase();
+  if (!isCapitalized(first) || MONTHS.includes(low) || WEEKDAYS.includes(low) || OPENERS.has(low)) return false;
+  // "IP work", "Delaware filing": the capital is a subject's.
+  return !((isAcronym(first) || isAlsoAPlace(low)) && next && !isCapitalized(next) && !FOLLOWS_A_NAME.has(next.toLowerCase()));
+}
+
+/**
+ * The client and matter an invoice or an agreement is for. The words right after "bill", "for", "with" or "to" say who:
+ * someone the box doesn't know there means nobody it knows, however many clients the rest of the sentence names.
+ */
+export function aboutOf(whole: Sentence, names: Names, scope: About): Whose {
+  const s = spokenOf(whole);
   const clientOf = (id: string | undefined, name: string | undefined) => (id && name ? { id, name } : null);
-  for (const chip of chipsOf(s, "matter", "client", "person")) {
+  /** Whose a chip says it is; null when it can't say (a colleague, a day, a file). */
+  const whose = (chip: SmartChip | undefined): Whose | null => {
+    if (!chip?.id) return null;
     const entry = entryOf(names, chip);
-    if (chip.kind === "client" && chip.id) return { client: { id: chip.id, name: entry?.name ?? chip.label }, matter: null };
-    if (chip.kind === "matter" && chip.id) return { client: clientOf(entry?.clientId, entry?.clientName), matter: { id: chip.id, name: entry?.name ?? chip.label } };
-    // Someone who works there. A colleague is nobody's client.
-    const client = clientOf(entry?.clientId, entry?.clientName);
-    if (client) return { client, matter: null };
+    if (chip.kind === "client") return { client: { id: chip.id, name: entry?.name ?? chip.label }, matter: null };
+    if (chip.kind === "matter") return { client: clientOf(entry?.clientId, entry?.clientName), matter: { id: chip.id, name: entry?.name ?? chip.label } };
+    if (chip.kind !== "person" || entry?.member) return null;
+    // Someone who works there, or someone who is no client's at all.
+    return { client: clientOf(entry?.clientId, entry?.clientName), matter: null };
+  };
+  const chipAt = (at: number) => s.chips.find((c) => c.at === at)?.chip;
+  /** On which of their matters, when another chip says. */
+  const onMatter = (found: Whose): Whose => {
+    if (found.matter || !found.client) return found;
+    const matter = chipsOf(s, "matter").map(whose).find((w) => w?.client?.id === found.client!.id);
+    return matter ? { ...found, matter: matter.matter } : found;
+  };
+  let unknown = false;
+  for (const before of FOR_WHOM) {
+    for (const m of s.scan.matchAll(before)) {
+      const at = m.index + m[0].length;
+      const words = s.scan.slice(at);
+      const near = /^(?:(?:the|my|our|a|an)\s+)?(?=\uFFFC)/i.exec(words);
+      if (near) {
+        const found = whose(chipAt(at + near[0].length));
+        if (found) return onMatter(found);
+      } else if (strangerIn(words)) {
+        // "Jane Smith at [Bellhaven]" is someone new there. "Acme's December hours" may still say whose client Acme is.
+        const there = /^[^\uFFFC,;:.!?\n]{1,60}?,? (?:at|of|from) (?:the )?(?=\uFFFC)/i.exec(words);
+        const found = there && whose(chipAt(at + there[0].length));
+        if (found?.client) return onMatter(found);
+        if (!/^\S+(?: \p{Lu}\S*)*['’]s\b/u.test(words)) return NOBODY;
+        unknown = true;
+      }
+    }
   }
+  const named = chipsOf(s, "matter", "client", "person").map(whose).filter((w) => w !== null);
+  const first = named.find((w) => w.client ?? w.matter);
+  if (first) return first;
+  if (unknown || named.length > 0) return NOBODY;
+  const fresh = NEW_MATTER.test(s.scan);
   const matter = scope.matterId ? names.entries.find((e) => e.kind === "matter" && e.id === scope.matterId) : undefined;
-  if (matter) return { client: clientOf(matter.clientId, matter.clientName), matter: { id: matter.id, name: matter.name } };
+  if (matter) return { client: clientOf(matter.clientId, matter.clientName), matter: fresh ? null : { id: matter.id, name: matter.name } };
   const client = scope.clientId ? names.entries.find((e) => e.kind === "client" && e.id === scope.clientId) : undefined;
   return { client: client ? { id: client.id, name: client.name } : null, matter: null };
 }
@@ -165,8 +235,16 @@ const SORTS = "call|meeting|zoom|lunch|coffee|breakfast|dinner|consult(?:ation)?
 const NAMED_SORT = new RegExp(`^(?:schedule|reschedule|book|set up|arrange|calendar|add|put|find|get|make|plan) (${SHORT}(?:${SORTS}))\\b(.*)$`, "i");
 const BARE_SORT = new RegExp(`^(${SHORT}(?:${SORTS}))\\b(.*)$`, "i");
 
-/** A name for the event, from the words: "Call with Dana Ellis about the lease". Its day is on the event already. */
-export function eventTitle(s: Sentence): string {
+/** The longest name an event gets from the words: past this they are notes about it. */
+const TITLE = 120;
+const cutAt = (text: string, most: number) => (text.length <= most ? text : text.slice(0, text.lastIndexOf(" ", most) > most / 2 ? text.lastIndexOf(" ", most) : most).replace(/[\s,.;:–—-]+$/, ""));
+
+/** A name for the event, from the sentence that asks for it: "Call with Dana Ellis about the lease". Its day is on the event already. */
+export function eventTitle(whole: Sentence): string {
+  return cutAt(titleOf(sentenceFor(spokenOf(whole), "event")), TITLE);
+}
+
+function titleOf(s: Sentence): string {
   // Days and apps go, with the little word before them: "on Friday at 10", "over Zoom".
   let next = 0;
   const rest = s.scan
@@ -205,7 +283,8 @@ const KINDS: readonly (readonly [EventKind, RegExp])[] = [
 ];
 
 /** How long it takes, when the words say ("for an hour"); half an hour for a call, an hour for anything else. */
-export function minutesOf(s: Sentence): number {
+export function minutesOf(whole: Sentence): number {
+  const s = spokenOf(whole);
   const n = /\b(?:for |a |an )?(\d{1,3}|half an|an|one|two|three) ?-?(minutes?|mins?|hours?|hrs?)\b/i.exec(s.scan);
   if (n) {
     const said = n[1]!.toLowerCase();
@@ -218,9 +297,11 @@ export function minutesOf(s: Sentence): number {
 }
 
 /** The new-event page with what the sentence says filled in. Colleagues are invited; anyone else is in its name. */
-export function eventHref(s: Sentence, names: Names, timeZone: string): string {
+export function eventHref(whole: Sentence, names: Names, timeZone: string): string {
   const params = new URLSearchParams();
-  const day = chipsOf(s, "date").find((c) => c.date !== null);
+  const s = spokenOf(whole);
+  const asked = sentenceFor(s, "event");
+  const day = [...chipsOf(asked, "date"), ...chipsOf(s, "date")].find((c) => c.date !== null);
   if (day?.date && day.time) {
     const start = zonedTime(day.date, day.time, timeZone);
     params.set("start", start);
@@ -231,8 +312,8 @@ export function eventHref(s: Sentence, names: Names, timeZone: string): string {
     params.set("end", addDays(day.date, 1));
   }
   const title = eventTitle(s);
-  if (title) params.set("title", title.slice(0, 300));
-  const kind = KINDS.find(([, words]) => words.test(s.scan))?.[0];
+  if (title) params.set("title", title);
+  const kind = KINDS.find(([, words]) => words.test(asked.scan))?.[0];
   if (kind) params.set("kind", kind);
   const place = chipsOf(s, "app").find((c) => /zoom|google meet|teams/i.test(c.label));
   if (place) params.set("location", place.label);

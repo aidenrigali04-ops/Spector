@@ -4,7 +4,7 @@ import { chipOf, EMPTY_SENTENCE, flatText, OBJ, type Sentence } from "@/lib/smar
 import { readFunction } from "@/lib/smart/functions";
 import { buildNames, type NameEntry } from "@/lib/smart/names";
 import { chipFor, readSentence } from "@/lib/smart/recognize";
-import { docOf, PAUSE, posAt, sentenceOf, SmartEditor, type Caret, type EditorHooks } from "./editor";
+import { docOf, PAUSE, posAt, QUOTED, sentenceOf, SmartEditor, type Caret, type EditorHooks, type Left } from "./editor";
 
 /*
  * The chat box's editor on a real ProseMirror view: the sentence and the document are one thing, words turn into chips
@@ -28,7 +28,7 @@ let editor: SmartEditor | null = null;
 let hooks: EditorHooks;
 let last: { s: Sentence; caret: Caret } | null;
 
-function open(start: Sentence = EMPTY_SENTENCE, over: Partial<EditorHooks> = {}): SmartEditor {
+function open(start: Sentence = EMPTY_SENTENCE, over: Partial<EditorHooks> = {}, r: { caret?: { from: number; to: number }; left?: Left } = {}): SmartEditor {
   hooks = {
     read: (s, r) => readSentence(s, { names: NAMES, now: { date: "2026-12-23", time: "10:00" }, fn: readFunction(s), connected: [], shelves: null, about: {}, ...r }),
     onChange: (s, caret) => (last = { s, caret }),
@@ -43,7 +43,13 @@ function open(start: Sentence = EMPTY_SENTENCE, over: Partial<EditorHooks> = {})
   };
   const mount = document.createElement("div");
   document.body.append(mount);
-  return (editor = new SmartEditor(mount, hooks, start));
+  return (editor = new SmartEditor(mount, hooks, start, r));
+}
+/** The page was left and shown again: another editor, from what this one leaves. */
+function comeBack(): SmartEditor {
+  const [left, s] = [editor!.leave(), editor!.sentence];
+  editor!.destroy();
+  return open(s, {}, { left });
 }
 /** Types one letter at a time, as a person does. */
 function type(text: string) {
@@ -80,6 +86,15 @@ describe("the sentence and the document", () => {
     expect(doc.nodeAt(posAt(s.scan, 6))?.attrs.label).toBe("Aiden Rigali");
     expect(doc.nodeAt(posAt(s.scan, 19))?.attrs.label).toBe("Bellhaven Marine Supply Inc.");
     expect(doc.textBetween(posAt(s.scan, 15), posAt(s.scan, 18))).toBe("and");
+  });
+
+  it("know which words were pasted, a paste of several lines as one stretch", () => {
+    const scan = `Is this right?\nHello,\n\n${OBJ} called.\nTell ${OBJ}`;
+    const s: Sentence = { scan, chips: [{ at: 23, chip: AIDEN }, { at: 38, chip: chipFor(ENTRIES[0]!) }], pasted: [{ from: 15, to: 32 }] };
+    expect(sentenceOf(docOf(s))).toEqual(s);
+    // Two of them, in one line.
+    const two: Sentence = { scan: "one two three", chips: [], pasted: [{ from: 0, to: 3 }, { from: 8, to: 13 }] };
+    expect(sentenceOf(docOf(two))).toEqual(two);
   });
 });
 
@@ -188,6 +203,32 @@ describe("changing the sentence", () => {
     expect(editor!.sentence).toEqual(EMPTY_SENTENCE);
   });
 
+  it("starts over with the words that are only words, and still leaves them alone", () => {
+    open();
+    editor!.reset({ ...plain("Email Dana"), plain: ["dana"] });
+    vi.advanceTimersByTime(PAUSE);
+    expect(editor!.sentence.plain).toEqual(["dana"]);
+    type(" now");
+    vi.advanceTimersByTime(PAUSE);
+    expect(labels(editor!)).toEqual(["Email"]);
+    // Another sentence says nothing of them.
+    editor!.reset(plain("Email Dana"));
+    type(" now");
+    expect(labels(editor!)).toEqual(["Email", "Dana Okafor"]);
+    expect(editor!.sentence).not.toHaveProperty("plain");
+  });
+
+  it("writes words at the end, and leaves a caret that is anywhere else where it is", () => {
+    open(plain("Email "));
+    editor!.append("Dana");
+    expect(editor!.sentence.scan).toBe(`${OBJ} Dana`);
+    expect(editor!.caret).toEqual({ from: 6, to: 6, chip: null });
+    editor!.select(1);
+    editor!.append(" now");
+    expect(said(editor!)).toBe("Email Dana Okafor now");
+    expect(editor!.caret).toEqual({ from: 1, to: 1, chip: null });
+  });
+
   it("breaks the line on Shift and Enter, and never on Enter alone", () => {
     open(plain("One"));
     press("Enter");
@@ -236,6 +277,59 @@ describe("paste and copy", () => {
     expect(labels(editor!)).toEqual(["Aiden Rigali"]);
   });
 
+  it("knows what was pasted from what is said around it, through Undo and back", () => {
+    open(plain("Is this right? "));
+    const mail = `Hello,\n\nMarcus called about the lease. ${"He would like an answer this week. ".repeat(6)}`.trim();
+    paste(mail);
+    const stretch = { from: 15, to: 15 + mail.length };
+    expect(mail.length).toBeGreaterThan(QUOTED);
+    expect(editor!.sentence.pasted).toEqual([stretch]);
+    // What is typed after it is the person's own again.
+    type(" Tell Aiden now");
+    expect(editor!.sentence.pasted).toEqual([stretch]);
+    expect(labels(editor!)).toEqual(["Aiden Rigali"]);
+    for (let i = 0; i < 4; i++) press("z", { ctrlKey: true });
+    // Undoing the chip said that "Aiden" is only a word; doing it all again takes that back.
+    expect(editor!.sentence).toEqual({ ...plain("Is this right? "), plain: ["aiden"] });
+    for (let i = 0; i < 4; i++) press("y", { ctrlKey: true });
+    expect(editor!.sentence).toMatchObject({ pasted: [stretch], chips: [{ chip: { label: "Aiden Rigali" } }] });
+    expect(editor!.sentence).not.toHaveProperty("plain");
+    // Put right in the middle of it, it is still that text.
+    editor!.select(20);
+    type("x");
+    expect(editor!.sentence.pasted).toEqual([{ from: 15, to: stretch.to + 1 }]);
+  });
+
+  it("a short paste is said, not quoted", () => {
+    open();
+    paste("Email Dana about the lease");
+    expect(editor!.sentence).not.toHaveProperty("pasted");
+  });
+
+  it("a long paragraph said by voice still gets its chips, and they are part of it", () => {
+    open();
+    const spoken = `Email Dana now. ${"The shipment is late and the client wants to know why. ".repeat(4)}`.trim();
+    paste(spoken);
+    vi.advanceTimersByTime(PAUSE);
+    expect(labels(editor!)).toEqual(["Email", "Dana Okafor"]);
+    expect(editor!.sentence.pasted).toEqual([{ from: 0, to: editor!.sentence.scan.length }]);
+    // Words given back are part of it too.
+    editor!.select(3);
+    press("Backspace");
+    expect(labels(editor!)).toEqual(["Email"]);
+    expect(editor!.sentence.pasted).toEqual([{ from: 0, to: editor!.sentence.scan.length }]);
+  });
+
+  it("knows a long paste with chips in it for one as well, and never what is only moved about", () => {
+    const chip = '<span data-type="mention" data-kind="person" data-id="dana" data-label="Dana Okafor">Dana Okafor</span>';
+    const rest = " called about the lease. ".repeat(10);
+    open();
+    paste(`Dana Okafor${rest}`, `<p>${chip}${rest}</p>`);
+    expect(labels(editor!)).toContain("Dana Okafor");
+    const { pasted, scan } = editor!.sentence;
+    expect(pasted).toEqual([{ from: 0, to: scan.length }]);
+  });
+
   it("hands the box a long brief or a file, and puts nothing in the text", () => {
     const onPaste = vi.fn(() => true);
     open(plain("Check"), { onPaste });
@@ -262,6 +356,43 @@ describe("paste and copy", () => {
     editor!.reset(EMPTY_SENTENCE);
     paste("Mallory", '<p><span data-type="mention" data-kind="robot" data-id="x">Mallory</span></p>');
     expect(editor!.sentence).toEqual(plain("Mallory"));
+  });
+});
+
+describe("leaving the page and coming back", () => {
+  it("goes on as it was: the caret, the words that are only words, what was pasted, and Undo", () => {
+    open();
+    type("Email Dana");
+    vi.advanceTimersByTime(PAUSE);
+    press("Backspace");
+    paste(` ${"the shipment is late. ".repeat(12)}`);
+    editor!.select(3);
+    const before = editor!.sentence;
+    expect(before).toMatchObject({ plain: ["dana"], pasted: [expect.anything()] });
+    comeBack();
+    expect(editor!.sentence).toEqual(before);
+    expect(editor!.caret).toEqual({ from: 3, to: 3, chip: null });
+    vi.advanceTimersByTime(PAUSE);
+    expect(labels(editor!)).toEqual(["Email"]);
+    press("z", { ctrlKey: true });
+    expect(said(editor!)).toBe("Email Dana");
+  });
+
+  it("takes nothing along that was only drawn", () => {
+    open({ scan: `Ask ${OBJ}`, chips: [{ at: 4, chip: AIDEN }] });
+    editor!.draw({ tones: [{ at: 4, tone: "open" }], query: null, tail: true });
+    const tail = editor!.tail;
+    comeBack();
+    expect(editor!.view.dom.querySelector(".smart-chip")!.className).not.toContain("is-open");
+    expect(editor!.view.dom.contains(tail)).toBe(false);
+  });
+
+  it("starts where the caret is said to be, and after the words when it isn't", () => {
+    open(plain("Email Dana now"), {}, { caret: { from: 5, to: 10 } });
+    expect(editor!.caret).toEqual({ from: 5, to: 10, chip: null });
+    editor!.destroy();
+    open(plain("Email Dana now"));
+    expect(editor!.caret).toEqual({ from: 14, to: 14, chip: null });
   });
 });
 

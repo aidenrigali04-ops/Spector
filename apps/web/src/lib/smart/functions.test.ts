@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chipOf, OBJ, type Sentence, type SmartKind } from "./chips";
-import { askedFor, FUNCTIONS, readFunction, sendLabel, type FunctionId } from "./functions";
+import { askedFor, FUNCTIONS, isNote, quotedIn, readFunction, sendLabel, sentenceFor, type FunctionId } from "./functions";
 
 const KINDS: Record<string, SmartKind> = { p: "person", c: "client", m: "matter", f: "document", d: "date", k: "case", a: "app", z: "app" };
 const LABELS: Record<string, string> = { a: "Gmail", z: "Zoom" };
@@ -47,6 +47,103 @@ describe("what a sentence asks for", () => {
     expect(askedFor(sentence("The client called."))).toBeNull();
     expect(askedFor(sentence("What did the client say?"))).toBe("ask");
     expect(askedFor(sentence("What about the lease?"), "write")).toBeNull();
+  });
+
+  it("reads a question as one, whatever word it opens with", () => {
+    for (const text of [
+      "Charge of discrimination deadline in California?",
+      "Charge conference in federal court: what do I bring?",
+      "Invoice factoring agreements, are they enforceable?",
+      "Invoice says net 30. When does interest start?",
+      "Bill my client for travel time, is that ethical?",
+      "Can I bill [c] for legal research?",
+      "Call the witness out of order, is that allowed?",
+      "Meeting of the minds, what does it require?",
+      "Hearing [d], when is my reply due?",
+      "Hearing notice was served [d]. When is the response due?",
+      "Deposition on [d], what objections can I make?",
+      "Lunch with a judge on [d], is that ex parte?",
+      "Schedule C income in a divorce, how is it treated?",
+      "Schedule A to the lease is missing. Is the lease still valid?",
+      "Text message evidence, how do I authenticate it?",
+      "[a] evidence, how is it authenticated?",
+      "Message to the jury: can I mention insurance?",
+      "Reply to a counterclaim due when?",
+      "Respond to a request for admission in how many days?",
+      "Draft bills: are they legislative history?",
+      "Prepare a witness for deposition, what can I say?",
+      "Create a trust or an LLC, which is better?",
+      "Review standard for an arbitration award?",
+      "Can you confirm that agency authority ends at death?",
+      "Get [p] to sign a waiver, what must it say?",
+      "Shepardize means what?",
+    ])
+      expect([text, read(text)]).toEqual([text, "ask"]);
+    // Not marked as one, and still one.
+    for (const text of ["Remind me what the elements of negligence are", "Remind me the difference between a lien and a mortgage", "Find time limits for a slip and fall in Florida", "Confirm the authority to sue under Section 1983", "Verify the statute of limitations for fraud in Texas", "Prepare for a hearing on a motion to dismiss on [d]", "Call options under the plan"])
+      expect([text, read(text)]).toEqual([text, "ask"]);
+  });
+
+  it("does what a question asks to be done", () => {
+    for (const [text, fn] of [["Can you draft an answer?", "draft"], ["Could you [a] [p] about the hearing?", "message"], ["Would you schedule a call with [p] [d]?", "event"], ["Can you please review [f]?", "review"], ["Is [k] real?", "citations"], ["Can you check the citations in [f]?", "citations"], ["Will you bill [c] for June?", "invoice"]])
+      expect([text, read(text!)]).toEqual([text, fn]);
+  });
+
+  it("tells a paper from a message, and an agreement to send from one to write", () => {
+    for (const [text, fn] of [
+      ["Can you draft an [a] policy for my firm?", "draft"],
+      ["Write a text message retention policy", "draft"],
+      ["Draft a response to the motion to compel", "draft"],
+      ["Prepare a response to interrogatories", "draft"],
+      ["Write a reply brief", "draft"],
+      ["Draft an update memo on [m]", "draft"],
+      ["Write a reply to [p]", "message"],
+      ["Draft an NDA clause for my employment contract", "draft"],
+      ["Write the signed contract's summary", "draft"],
+      ["Draft a deed to be signed by the seller", "draft"],
+      ["Prepare a settlement agreement for signature", "draft"],
+      ["Send an engagement letter to [p]", "agreement"],
+      ["Create a retainer agreement", "agreement"],
+      ["Write an [a] about the engagement letter", "message"],
+    ])
+      expect([text, read(text!)]).toEqual([text, fn]);
+  });
+
+  it("books what is told, and answers when a question goes with it", () => {
+    expect(read("Hearing [d]")).toBe("event");
+    expect(read("Hearing [d]. What do I file before then?")).toBe("ask");
+    // Said outright, it is booked all the same.
+    expect(read("Schedule a call with [p] [d]. What should I ask?")).toBe("event");
+  });
+
+  it("goes by the person's own words, not by the text they paste", () => {
+    const letter = "Dear counsel,\nPlease send us the signed lease by Friday. Schedule a call with my office. Draft the amendment and email it to me.\nYours, J. Pike";
+    const pasted = (before: string, text: string, after = ""): Sentence => ({ ...sentence(before + text + after), pasted: [{ from: before.length, to: before.length + text.length }] });
+    expect(readFunction(pasted("What does this ask us to do?\n", letter))).toBe("ask");
+    expect(readFunction(pasted("Reply to this:\n", letter))).toBe("message");
+    expect(readFunction(pasted("", letter, "\nSummarize it"))).toBe("ask");
+    // A letter on its own asks nothing of us.
+    expect(askedFor(pasted("", letter))).toBeNull();
+    // Dictated, one paragraph comes in as a paste: it is what they say.
+    const said = `Draft a letter to the landlord saying the notice was late and the lease runs until June. ${"Say it kindly. ".repeat(10)}`;
+    expect(readFunction(pasted("", said))).toBe("draft");
+    expect(quotedIn(pasted("", said))).toEqual([]);
+    expect(quotedIn(pasted("Also, ", said))).toEqual([]);
+    for (const own of ["What is this?\n", "Answer this: ", "Marcus wrote:\n", "Got the below from their counsel.\n"]) expect([own, quotedIn(pasted(own, said)).length]).toEqual([own, 1]);
+  });
+
+  it("keeps a note as a note, whatever it says", () => {
+    expect(read("/remember [c] pays late. Invoice them on the 1st.")).toBe("ask");
+    expect(isNote(sentence("/remember email [p] on Mondays"))).toBe(true);
+    expect(isNote(sentence("Remember to email [p]"))).toBe(false);
+  });
+
+  it("gives back the one sentence that asks for a thing", () => {
+    const s = sentence("The lease is up in May. Schedule a call with [p] [d]. Ask about the pier.");
+    const own = sentenceFor(s, "event");
+    expect(own.scan).toBe(`Schedule a call with ${OBJ} ${OBJ}.`);
+    expect(own.chips.map((c) => [c.at, c.chip.kind])).toEqual([[21, "person"], [23, "date"]]);
+    expect(sentenceFor(s, "invoice")).toBe(s);
   });
 
   it("stays with the verb the person chose", () => {

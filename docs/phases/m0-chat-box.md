@@ -21,8 +21,13 @@
 - **Only what works is shown.** Every integration is still "Coming soon", so an app's chip says that, and nothing pretends to send. Messages are written in the chat. Events, invoices and agreements open filled in, and nothing is saved until the person saves it.
 - **Everything is read as the member**, with row-level security: a name behind a wall is never offered, never recognized, and never sent to the model.
 - **A question without chips is sent and answered exactly as before**, byte for byte.
-- **Chips are guesses the person can see.** A word that is also a name (Will, Mark, Grant) needs its capital, and never at the start of a sentence. A document needs "the", "my", or its whole title (one of two words, with both capitals: "Exhibit B"). `@` always works.
+- **Chips are guesses the person can see.** A wrong chip changes what is asked, so a word that is only a word is left alone:
+  - A name that is also a word (Will, Mark, Grant) needs its capital, and never at the start of a sentence. So does a client called by ordinary words: "superior court" isn't Superior Roofing LLC. The server holds the list of ordinary words and tells the box which of its own names are on it.
+  - A document needs "the", "my", or its whole title (one of two words, with both capitals: "Exhibit B"). By one word ("the lease") it's only the one document of the client in view, and never one beside a file that's already here.
+  - A day or a time is a chip when the sentence books something. "We met Friday at 10" and "the hearing was moved to January 5" are words. "At 5 people were there" isn't five o'clock.
+  - `@` always works.
 - **What is typed stays in the browser** until it's sent. Names are matched there, against a list loaded once.
+- **A pasted text is something to read, not an order.** Past 200 characters it's marked as pasted. When the person's own words point at it ("is this right?"), its names stay words and it asks for nothing itself.
 
 ## How it's built
 
@@ -54,9 +59,16 @@
 - **The mode control reads "Auto"** until something is set by hand; then it names what holds, and "Auto" lets go of it.
 - **"/" opens at the text**, the same list as "@".
 - **An agreement opens on the template the words ask for**, for the client, matter and signer they name.
+- **An invoice or an agreement is for who the words say it's for.** For someone the firm doesn't know, it opens for nobody and the person chooses: never for another client who happens to be in the sentence.
+- **A conflict check looks up every name it was given**, known or not, in pieces when the list is long. If any piece fails, the check says it didn't run. "Run a conflict check on them" asks which name.
+- **A sentence the box writes itself is whole before anything is done with it.** A key, Send, or leaving the page halfway through an example puts the rest in first.
+- **Leaving the page keeps the box as it was**: the words, the chips, the caret, Undo, and which words were pasted or turned back into plain text.
 - **A document named in a question is read with it, and stays for the next one**, as a chip above the text, until it's taken out. A follow-up is most often about the same thing. A message or a letter reads none and lets them go, so "Make it shorter" is about the message.
 - **A question reads up to five documents**, all of each or one part, 4 MB together. Past five kept, the oldest falls off; a sentence that names more is told so and keeps its words.
 - **Asked to write, Spector writes.** A message, a letter or a write-up is written from what they type, never answered with "which document?". What it names is said under the box: "Lease amendment isn't read yet".
+- **"Is this still good law?" is a question.** The chat answers it from the case's own treatment. "Is this case real?" and "Shepardize" run the citation check.
+- **A matter is known by its whole name, its number, or "the Ridgeway matter".** Half a name can be followed by anything ("the Ridgeway acquisition agreement"), and a wrong chip is worse than none.
+- **A new chat is filed on the first client or matter its question names**, and the line under the box says when a matter's fact sheet is read.
 - **A sent question looks like the box did.** A record's chip opens its page. Copied, it is the sentence, and nothing that is only drawn.
 - **Typing never waits for the page.** Words typed while it loads are in the box, with the caret where it was.
 - **The sentences to try step aside** as soon as someone writes words of their own, and nothing on the page moves.

@@ -38,6 +38,8 @@ describe("what a sentence amounts to", () => {
     expect(factsOf("review", say("Review this"), "brief.pdf")).toBe("brief.pdf");
     expect(factsOf("message", say("Email ", by("ellis"), ", ", by("sam"), " and ", by("bell")))).toBe("To Dana Ellis and 2 others");
     expect(factsOf("ask", say("What is new?"))).toBe("");
+    // What is looked up, chip or not.
+    expect(factsOf("conflicts", say("Check for conflicts with Coastline Freight and ", by("ellis")))).toBe("Coastline Freight and Dana Ellis");
   });
 
   it("says whether it can go, the worst thing first", () => {
@@ -56,6 +58,8 @@ describe("what a sentence amounts to", () => {
     const said = say("Email ", by("ellis"));
     expect(saying(said, "message")).toBe(said);
     expect(saying(say("What is a lien?"), "ask")).toEqual(say("What is a lien?"));
+    // What was pasted moves along too.
+    expect(saying({ ...say("the hearing moved"), pasted: [{ from: 4, to: 11 }] }, "message").pasted).toEqual([{ from: 21, to: 28 }]);
   });
 
   it("asks for a whole review where the words say no more than which file", () => {
@@ -71,6 +75,55 @@ describe("what a sentence amounts to", () => {
     // A colleague is nobody's client.
     expect(aboutOf(say("Ask ", by("sam")), NAMES, {})).toEqual({ client: null, matter: null });
     expect(aboutOf(say("Bill them"), NAMES, { matterId: "m3" })).toMatchObject({ client: { id: "ridge" }, matter: { id: "m3" } });
+  });
+
+  it("bills and signs nobody it knows for someone it doesn't", () => {
+    const nobody = { client: null, matter: null };
+    const bellhaven = { clientId: "bell", matterId: "m1" };
+    const pike = chipFor({ kind: "person", id: "pike", name: "Jordan Pike", detail: "Opposing counsel" });
+    const names = buildNames([...ENTRIES, { kind: "person", id: "pike", name: "Jordan Pike", detail: "Opposing counsel" }]);
+    for (const s of [
+      say("Prepare an engagement letter for Jane Doe"),
+      say("Prepare an engagement letter for Jane Doe about the ", by("m1")),
+      say("Prepare an engagement letter for acme corp"),
+      say("Prepare an engagement letter for a new client"),
+      say("Draft a fee agreement with Coastal Freight Partners"),
+      say("Bill Acme for the ", by("bell"), " call"),
+      say("Send an NDA to IBM"),
+      say("Prepare an invoice for Acme's December work"),
+      say("Prepare an engagement letter for ", pike),
+      say("Prepare an engagement letter for ", pike, " about the ", by("m1")),
+    ])
+      expect([flatText(s), aboutOf(s, names, bellhaven)]).toEqual([flatText(s), nobody]);
+  });
+
+  it("goes by who it is for, not by who is named first", () => {
+    const bell = { id: "bell", name: "Bellhaven Marine Supply Inc." };
+    const at = (s: Sentence, scope = {}) => {
+      const { client, matter } = aboutOf(s, NAMES, scope);
+      return [client?.id ?? null, matter?.id ?? null];
+    };
+    expect(at(say("Send ", by("ridge"), " a copy and bill ", by("bell")))).toEqual(["bell", null]);
+    expect(at(say("Prepare an invoice for ", by("sam"), "'s time on the ", by("m1")))).toEqual(["bell", "m1"]);
+    expect(at(say("Prepare an engagement letter for ", by("bell"), " on the ", by("m2")))).toEqual(["bell", "m2"]);
+    expect(at(say("Prepare an engagement letter for ", by("ridge"), " like the ", by("m2")))).toEqual(["ridge", null]);
+    expect(at(say("Send ", by("ellis"), " an engagement letter"))).toEqual(["bell", null]);
+    // New at a client we have.
+    expect(aboutOf(say("Prepare an engagement letter for Jane Smith at ", by("bell")), NAMES, {})).toEqual({ client: bell, matter: null });
+    // A month, a subject and a colleague's hours name no one: it's the chat's own.
+    for (const text of ["Invoice for December", "Prepare an invoice for Delaware filing work", "Prepare an invoice for IP work"]) expect([text, at(say(text), { clientId: "bell", matterId: "m1" })]).toEqual([text, ["bell", "m1"]]);
+    expect(at(say("Prepare an engagement letter for a new matter"), { clientId: "bell", matterId: "m1" })).toEqual(["bell", null]);
+  });
+
+  it("reads who and what out of the person's own words, not a text they paste", () => {
+    const own = "Prepare an invoice\n";
+    const letter = "Please bill Acme Corp. for the storage. ".repeat(10);
+    const s: Sentence = { scan: own + letter, chips: [], pasted: [{ from: own.length, to: own.length + letter.length }] };
+    expect(aboutOf(s, NAMES, { clientId: "bell" })).toMatchObject({ client: { id: "bell" } });
+    const call: Sentence = { scan: `Schedule a call\nThe hearing took 3 hours. ${letter}`, chips: [], pasted: [{ from: 16, to: 42 + letter.length }] };
+    expect(eventTitle(call)).toBe("Call");
+    expect(minutesOf(call)).toBe(30);
+    expect(eventHref(call, NAMES, "America/New_York")).toBe("/calendar/event/new?title=Call");
   });
 
   it("files a new chat on the first client or matter named, never on a person or the other side", () => {
@@ -122,6 +175,13 @@ describe("what a sentence amounts to", () => {
     [say("Schedule the hearing for ", FRIDAY), "Hearing"],
     [say("Schedule closing ", FRIDAY), "Closing"],
   ])("names the event %#", (s, title) => expect(eventTitle(s)).toBe(title));
+
+  it("names the event by the sentence that asks for it, and never by a page of notes", () => {
+    expect(eventTitle(say("The lease is up in May. Schedule a call with ", by("ellis"), " ", FRIDAY, ". Ask about the pier."))).toBe("Call with Dana Ellis");
+    const long = eventTitle(say("Schedule a call with ", by("ellis"), ` about ${"the pier and the warehouse ".repeat(12)}`));
+    expect(long.length).toBeLessThanOrEqual(120);
+    expect(long).toMatch(/^Call with Dana Ellis about the pier .*\b(?:the|pier|and|warehouse)$/);
+  });
 
   it("opens the calendar's own page with the time, the length and the colleagues", () => {
     const url = new URL(eventHref(say("Call ", by("ellis"), " and ", by("sam"), " ", FRIDAY), NAMES, "America/New_York"), "https://x.test");

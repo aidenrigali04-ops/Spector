@@ -62,7 +62,7 @@ import { Glide, GlideMenus } from "./glide";
 import { SendButton } from "./send-button";
 import { SmartField, type FieldHandle } from "./smart-field";
 import { useAtList } from "./use-at-list";
-import { useCaseChecks, useNow, useOpenedDocument, useShelves } from "./use-reads";
+import { useCaseChecks, useNow, useOpenedDocument, useShelves, useTimeZone } from "./use-reads";
 
 export const STOP_ANSWER_LABEL = "Stop answering";
 const NOTHING_READ: Reading = { found: [], strangers: [] };
@@ -140,16 +140,19 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   // What the sentence says
 
   const named = services?.names ?? null;
-  const names = useMemo(() => (named ? buildNames(named.entries) : NO_NAMES), [named]);
+  const names = useMemo(() => (named ? buildNames(named.entries, new Set(named.ordinary)) : NO_NAMES), [named]);
   const connected = named?.connected ?? NO_APPS;
-  const now = useNow(named?.timeZone ?? null);
-  const timeZone = named?.timeZone ?? "UTC";
+  // The calendar's own clock, and until it's known this computer's: never another one's.
+  const timeZone = useTimeZone(named?.timeZone ?? null);
+  const now = useNow(timeZone);
   const [clientId, matterId] = [scope.kind === "client" ? scope.client.id : scope.kind === "matter" ? scope.clientId : null, scope.kind === "matter" ? scope.matter.id : null];
   const about: About = useMemo(() => ({ clientId, matterId }), [clientId, matterId]);
   const shelves = useShelves(able ? box.input : "");
   const cases = useCaseChecks(sentence);
 
   const document = box.chips.find((c) => isDocumentChip(c) || c.kind === "record");
+  /** What goes with the sentence already: "the lease" is that one. */
+  const held = [...box.chips.flatMap((c) => (isDocumentChip(c) || c.kind === "record" ? [c.name] : [])), ...(chat.currentDocument ? [chat.currentDocument.name] : [])];
   const needIn = (s: SmartState): Need | null =>
     s.fn === closed
       ? null
@@ -173,20 +176,21 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   const warnings = now
     ? warningsOf(sentence, { fn, names, now, cases: new Map([...cases].flatMap(([label, check]) => (check ? [[label, check] as const] : []))), day: list.checks })
     : [];
-  const quiet = able && focused && !listOpen && !menuOpen;
-  const found = quiet && caret.from === caret.to && caret.chip === null ? completionFor(sentence.scan, caret.from, names, fn) : null;
-  const ending = found && found.from !== unended ? found : null;
-  /** What it still needs, as an empty chip after the last word. */
-  const asks = able && paused && !listOpen && !menuOpen && !ending ? need : null;
   const typed = sentence.scan.trim() !== "";
   /** There is nothing in the box but its own words, so another press may change them. However they got there: typed, spoken or picked, anything else is the person's. */
   const lent = typed && wrote !== null && wrote.startsWith(writtenText(sentence));
+  const quiet = able && focused && !listOpen && !menuOpen;
+  // Nobody is asked to finish what the box is writing.
+  const found = quiet && !lent && caret.from === caret.to && caret.chip === null ? completionFor(sentence.scan, caret.from, names, fn) : null;
+  const ending = found && found.from !== unended ? found : null;
+  /** What it still needs, as an empty chip after the last word. */
+  const asks = able && paused && !listOpen && !menuOpen && !ending ? need : null;
 
   function read(s: Sentence, r: { caret: number; settled: boolean; dismissed: ReadonlySet<string> }): Reading {
     if (!now) return NOTHING_READ;
     const naming = list.naming(s, r.caret);
     const next = smartReducer(state, { type: "say", sentence: s, typing: !r.settled });
-    const { found: all, strangers } = readSentence(s, { names, now, fn: next.fn, connected, shelves, caret: r.caret, settled: r.settled && !naming, about, dismissed: r.dismissed });
+    const { found: all, strangers } = readSentence(s, { names, now, fn: next.fn, connected, shelves, caret: r.caret, settled: r.settled && !naming, about, held, dismissed: r.dismissed });
     if (!naming) return { found: all, strangers };
     const end = naming.at + 1 + naming.text.length;
     // Typed out in full with a space after it, a name needs no choosing.
@@ -225,9 +229,10 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   // The @ list, the empty chip and the rest of a name
 
   /** Opens the list where the words end (or at the caret), with the word the sentence is missing before it. */
-  function openList(want: ListWant, r: { lead?: string; from?: number } = {}) {
-    const from = r.from ?? sentence.scan.length;
-    const gap = from > 0 && !/\s/.test(sentence.scan[from - 1]!) ? " " : "";
+  function openList(want: ListWant, r: { lead?: string; atCaret?: true } = {}) {
+    const { scan } = field.current?.finish() ?? sentence;
+    const from = r.atCaret ? (field.current?.caret().to ?? caret.to) : scan.length;
+    const gap = from > 0 && !/\s/.test(scan[from - 1]!) ? " " : "";
     const put = `${gap}${r.lead ? `${r.lead} ` : ""}@`;
     focusInput();
     field.current?.replace(from, from, [put]);
@@ -244,12 +249,13 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
 
   function closeList(by: "escape" | "outside") {
     if (!at) return;
-    const own = list.opened?.at === at.at && at.text === "" ? list.opened : null;
+    // Opened to change a chip, it gives the chip back, whatever was typed to find another.
+    const own = list.opened?.at === at.at && (at.text === "" || list.opened.was.length > 0) ? list.opened : null;
     if (own) putBack();
     else list.close(at.at);
     if (by !== "escape") return;
     // They mean the words, and only the words.
-    if (at.text.trim()) field.current?.dismiss(at.text.trim());
+    if (!own && at.text.trim()) field.current?.dismiss(at.text.trim());
     // A list opened to change a chip, or from the bar, asked for nothing.
     if (need && (!own || (own.want === need.want && own.was.length === 0))) dispatch({ type: "wave", want: need.want });
   }
@@ -328,9 +334,8 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   /** Words of the box's own, letter by letter, in place of any it put there before. */
   function lend(text: string) {
     focusInput();
-    if (typed) field.current?.replace(0, sentence.scan.length, []);
-    field.current?.write(text);
     setWrote(text);
+    field.current?.write(text);
   }
 
   /** A tile, or a function chosen in a chat. With words in the box it holds what they'll be sent as; without, it starts them. */
@@ -342,7 +347,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
     if (chosen === fn && own && need) return askFor(need);
     if (own) dispatch({ type: "pin", pin: pinned ? null : { fn: chosen } });
     else if (chosen === "ask") {
-      if (typed) field.current?.replace(0, sentence.scan.length, []);
+      field.current?.clear();
       dispatch({ type: "pin", pin: pinned ? null : { fn: chosen } });
     } else {
       dispatch({ type: "pin", pin: null });
@@ -353,7 +358,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   }
 
   function chooseVerb(verb: VerbId, byPointer: boolean) {
-    if (lent) field.current?.replace(0, sentence.scan.length, []);
+    if (lent) field.current?.clear();
     dispatch({ type: "pin", pin: pin && "verb" in pin && pin.verb === verb ? null : { verb } });
     if (byPointer) focusInput();
   }
@@ -421,8 +426,17 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
       return input && (await onStart(input)) ? { type: "sent" } : null;
     });
 
+  /** An example is a whole sentence: what was chosen for other words says nothing about it. */
+  function tryExample(e: Example) {
+    dispatch({ type: "pin", pin: null });
+    lend(e.text);
+  }
+
   function send() {
-    const s = smartReducer(state, { type: "say", sentence: field.current?.finish() ?? sentence });
+    const say = { type: "say", sentence: field.current?.finish() ?? sentence } as const;
+    const s = smartReducer(state, say);
+    // Kept as it was read: it may come back.
+    dispatch(say);
     if (!ready(s) || starting || sending.current) return;
     setCard(null);
     setProblem(null);
@@ -722,7 +736,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
                 }}
               />
               {able ? (
-                <button type="button" aria-label="Add a name, file or date" title="Add a name, file or date" onMouseDown={holdMouse} onClick={() => openList(null, { from: caret.to })} className={ICON_BUTTON}>
+                <button type="button" aria-label="Add a name, file or date" title="Add a name, file or date" onMouseDown={holdMouse} onClick={() => openList(null, { atCaret: true })} className={ICON_BUTTON}>
                   <AtSign aria-hidden className="size-[18px]" />
                 </button>
               ) : null}
@@ -788,7 +802,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
               day={today}
               onPick={choose}
             />
-            <Examples examples={examples} day={today} away={typed && !lent} onPick={(e: Example) => lend(e.text)} />
+            <Examples examples={examples} day={today} away={typed && !lent} onPick={tryExample} />
           </>
         ) : null}
 

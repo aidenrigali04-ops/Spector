@@ -34,11 +34,34 @@ export interface SmartServices {
 let held: { whose: string; at: number; names: ComposerNames } | null = null;
 const FRESH_MS = 30_000;
 
-async function searchConflicts(q: string): Promise<ConflictHit[] | null> {
+/** As much of a name as one search reads (server/crm/conflicts.ts): what comes after is not looked at. */
+const SEARCHED = 200;
+
+/** The name in pieces one search can read, cut between words. */
+export function searchPieces(name: string): string[] {
+  const pieces: string[] = [];
+  let rest = name.trim();
+  while (rest.length > SEARCHED) {
+    const at = rest.lastIndexOf(" ", SEARCHED);
+    const cut = at > 0 ? at : SEARCHED;
+    pieces.push(rest.slice(0, cut));
+    rest = rest.slice(cut).trim();
+  }
+  return rest ? [...pieces, rest] : pieces;
+}
+
+async function searchConflicts(name: string): Promise<ConflictHit[] | null> {
   try {
-    // A POST, so the name a firm is checking stays out of addresses and access logs.
-    const res = await fetch("/api/crm/conflicts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q }) });
-    return res.ok ? ((await res.json()) as { hits: ConflictHit[] }).hits : null;
+    const read = await Promise.all(
+      searchPieces(name).map(async (q) => {
+        // A POST, so the name a firm is checking stays out of addresses and access logs.
+        const res = await fetch("/api/crm/conflicts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q }) });
+        return res.ok ? ((await res.json()) as { hits: ConflictHit[] }).hits : null;
+      }),
+    );
+    // One that failed leaves names nobody looked up: the whole check didn't run.
+    if (read.some((hits) => hits === null)) return null;
+    return [...new Map(read.flatMap((hits) => (hits ?? []).map((h) => [JSON.stringify(h), h] as const))).values()];
   } catch {
     return null;
   }

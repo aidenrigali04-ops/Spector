@@ -10,6 +10,8 @@ export interface ComposerNames {
   entries: NameEntry[];
   /** There are more than were sent: the @ list also asks the server. */
   more: boolean;
+  /** The words of those names that are ordinary ones too ("superior", "injury"): said alone, they are only words. */
+  ordinary: string[];
   /** The clock their calendar runs on: "Friday at 10" is read against it. */
   timeZone: string;
   /** Ids of the tools the firm has connected (components/integrations). */

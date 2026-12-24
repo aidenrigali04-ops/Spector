@@ -13,7 +13,7 @@ import { usualTimes, type ListChat } from "@/lib/smart/options";
 import { chipsOf, minutesOf, whoseTime } from "@/lib/smart/plan";
 import type { DayCheck } from "@/lib/smart/warn";
 import { zonedParts } from "@spector/core";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SmartServices } from "./services";
 
 /*
@@ -21,8 +21,15 @@ import type { SmartServices } from "./services";
  * for. Each is asked once and kept; an answer that never comes leaves the box as it was.
  */
 
-/** The time where the member's calendar runs, to the minute. Null before the page is live: the server can't know it. */
-export function useNow(timeZone: string | null): Now | null {
+const never = () => () => {};
+/** Where the member's calendar runs; this computer's own place until that is known. The server can only say UTC, and the page says its own once it's live. */
+export function useTimeZone(calendar: string | null): string {
+  const here = useSyncExternalStore(never, () => Intl.DateTimeFormat().resolvedOptions().timeZone, () => "UTC");
+  return calendar ?? here;
+}
+
+/** The time there, to the minute. Null before the page is live: the server can't know it. */
+export function useNow(timeZone: string): Now | null {
   const [at, setAt] = useState<Date | null>(null);
   useEffect(() => {
     const tick = () => setAt(new Date());
@@ -30,7 +37,7 @@ export function useNow(timeZone: string | null): Now | null {
     const timer = setInterval(tick, 30_000);
     return () => clearInterval(timer);
   }, []);
-  const parts = at ? zonedParts(at, timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone) : null;
+  const parts = at ? zonedParts(at, timeZone) : null;
   const [date, time] = [parts?.date, parts?.time];
   // The same object until the minute turns, so nothing is worked out again for a second that passed.
   return useMemo(() => (date && time ? { date, time } : null), [date, time]);
@@ -130,6 +137,7 @@ export function useListChats(wanted: boolean, current: string | null): ListChat[
   return useRecentChats(wanted, current).map((c) => ({ id: c.id, title: c.title, note: [shortDate(c.updatedAt), c.matterName, c.archived ? "Archived" : null].filter(Boolean).join(" · ") || "Chat" }));
 }
 
+const NOT_FOUND: readonly NameEntry[] = [];
 /** What the server finds for an @ when there are more names than were sent, and whether it's still looking. */
 export function useFound(query: string | null, services: SmartServices | undefined): { entries: readonly NameEntry[]; looking: boolean } {
   const [found, setFound] = useState<{ q: string; entries: readonly NameEntry[] }>({ q: "", entries: [] });
@@ -150,7 +158,8 @@ export function useFound(query: string | null, services: SmartServices | undefin
       asked.abort();
     };
   }, [q, search]);
-  return { entries: found.entries, looking: q !== null && found.q !== q };
+  // What was found for other letters says nothing of these: "Jordan" isn't offered for "Ana".
+  return { entries: found.q === q ? found.entries : NOT_FOUND, looking: q !== null && found.q !== q };
 }
 
 /** The documents opened from their chips: undefined while one is read, null when it can't be. */

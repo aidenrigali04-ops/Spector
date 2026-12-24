@@ -1077,4 +1077,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **"Busy then" reads the firm's calendars only,** the member's and those of colleagues in the sentence. Someone outside the firm is never shown as busy.
 - **Two boxes are still plain:** the one visitors use, and the drafting panel in Agreements. The parts in `components/composer/smart/` are built to be reused there and "on every page".
 - **Home can't be typed in until its scripts run.** Its first HTML is a placeholder until the page knows whether a check is open. A chat's page has the box from the start, and keeps what is typed while it loads.
+- **A range of times stays words.** "Friday 2-3pm" makes no time chip; the person picks the time on the event. "Friday at 2pm" works.
+- **"Bill Acme" is a question while Acme isn't a client.** Bill may be a person. "Bill" and a client's name starts an invoice.
+- **A browser test leaves a record behind.** `local-records.spec.ts` adds "Diligence medical summary.pdf" to matter 2026-0003 and keeps it, so `local-review-tables.spec.ts` counts three documents where it expects two when both run in one go (seen once, in a full run on 2026-12-23). Each passes alone, and this work changes neither.
 - **The help center's chat articles** (Slice 22) describe the old box. Once both are on `main`, run `pnpm e2e:help` and correct the steps that moved.

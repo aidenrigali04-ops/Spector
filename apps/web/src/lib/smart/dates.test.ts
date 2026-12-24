@@ -36,6 +36,28 @@ describe("days and times", () => {
     }
   });
 
+  it("tells a time from a number by what comes after it", () => {
+    expect(found("meet at 5 with Sam")).toEqual([["5", "2026-12-23 17:00"]]);
+    expect(found("call at 3 ET")).toEqual([["3", "2026-12-23 15:00"]]);
+    expect(found("Friday at 3 conference room B")).toEqual([["Friday at 3", "2026-12-25 15:00"]]);
+    expect(found("Friday at 3 upstairs")).toEqual([["Friday at 3", "2026-12-25 15:00"]]);
+    for (const text of ["meet at 5 Main Street", "the note runs at 5 percent", "visits at 2 a week", "inspections at 3 sites", "a call at 12 Pine Road"]) expect([text, found(text)]).toEqual([text, []]);
+    // The day is still a day.
+    expect(found("closing Friday at 5 Main Street")).toEqual([["Friday", "2026-12-25"]]);
+    expect(found("rates moved Friday at 5 percent")).toEqual([["Friday", "2026-12-25"]]);
+    expect(found("pay $5 a month")).toEqual([]);
+    expect(found("at 5p Friday")).toEqual([["5p Friday", "2026-12-25 17:00"]]);
+  });
+
+  it("leaves a day that has been in the past, outside a booking", () => {
+    const told = (text: string) => found(text, { plans: false });
+    for (const text of ["The hearing was Friday at 10", "Tell them we filed it Monday at 3pm", "I spoke with counsel Tuesday at 2", "He signed it last Friday at 10"]) expect([text, told(text)]).toEqual([text, []]);
+    expect(told("Tell them the hearing moved to Friday at 10")).toEqual([["Friday at 10", "2026-12-25 10:00"]]);
+    expect(told("The hearing was reset for Friday at 10")).toEqual([["Friday at 10", "2026-12-25 10:00"]]);
+    // Each sentence by its own words.
+    expect(told("We filed it. Can you meet Friday at 10?")).toEqual([["Friday at 10", "2026-12-25 10:00"]]);
+  });
+
   it("takes a day alone only where something is planned, and a past one never in a question", () => {
     expect(found("The lease was signed on January 5", { plans: false })).toEqual([]);
     expect(found("Can they evict her by Friday?", { plans: false })).toEqual([]);
@@ -44,10 +66,11 @@ describe("days and times", () => {
   });
 
   it("waits while the time could still be coming", () => {
-    for (const text of ["Friday", "Friday ", "Friday a", "Friday at ", "Friday at 1", "Friday at 10", "Friday at 10 ", "Friday at 10:", "Friday at 10 a", "tomorrow, ", "meet 9am ", "meet 9am on Mo"]) {
+    for (const text of ["Friday", "Friday ", "Friday a", "Friday at ", "Friday at 1", "Friday at 10", "Friday at 10 ", "Friday at 10:", "Friday at 10 a", "Friday at 10 w", "Friday at 5 Mai", "call at 5 pe", "tomorrow, ", "meet 9am ", "meet 9am on Mo"]) {
       expect([text, typing(text)]).toEqual([text, []]);
     }
-    expect(typing("Friday at 10 w")).toEqual([["Friday at 10", "2026-12-25 10:00"]]);
+    expect(typing("Friday at 10 with")).toEqual([["Friday at 10", "2026-12-25 10:00"]]);
+    expect(typing("Friday at 10 w/")).toEqual([["Friday at 10", "2026-12-25 10:00"]]);
     expect(typing("Friday about")).toEqual([["Friday", "2026-12-25"]]);
     expect(typing("Friday.")).toEqual([["Friday", "2026-12-25"]]);
     expect(found("Friday at 10", { caret: 12 })).toEqual([["Friday at 10", "2026-12-25 10:00"]]);

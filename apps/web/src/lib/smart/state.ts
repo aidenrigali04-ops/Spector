@@ -1,7 +1,7 @@
 import { briefPasteOffer, countCitations } from "@spector/core";
 import { composerReducer, isDocumentChip, isScopeChip, type ComposerAction, type ComposerState } from "../composer-state";
-import { EMPTY_SENTENCE, flatText, sameSentence, type Sentence } from "./chips";
-import { askedFor, asksOutright, FIRST_UNDER, FUNCTIONS, functionsUnder, readFunction, tabOf, verbOf, type FunctionId, type VerbId } from "./functions";
+import { EMPTY_SENTENCE, flatText, sameMarks, sameSentence, type Sentence } from "./chips";
+import { askedFor, asksOutright, FIRST_UNDER, FUNCTIONS, functionsUnder, isNote, readFunction, tabOf, verbOf, type FunctionId, type VerbId } from "./functions";
 import { needOf, type Want } from "./needs";
 
 /*
@@ -65,7 +65,10 @@ function settle(state: SmartState, hold = false): SmartState {
   const held = hold && asked === null && state.fn !== "ask" && (!verb || verbOf(state.fn) === verb);
   let fn = asked ?? (held ? state.fn : (first ?? "ask"));
   if (!offered.has(fn)) fn = first ?? "ask";
-  if (!pin && fn === "ask") {
+  // A note is kept in the chat, whatever was chosen and whatever it says.
+  const note = isNote(sentence);
+  if (note) fn = "ask";
+  if (!pin && !note && fn === "ask") {
     const text = box.input.trim();
     // As it always was here: a document with nothing said is checked, and so is a brief pasted in. Where checks aren't
     // open, the document is reviewed and the brief is a question.
@@ -95,7 +98,10 @@ export function smartReducer(state: SmartState, action: SmartAction): SmartState
   switch (action.type) {
     case "say": {
       const { sentence, typing = false } = action;
-      if (sameSentence(sentence, state.sentence)) return typing ? state : smartReducer(state, { type: "rest" });
+      if (sameSentence(sentence, state.sentence)) {
+        const same = sameMarks(sentence, state.sentence) ? state : { ...state, sentence };
+        return typing ? same : smartReducer(same, { type: "rest" });
+      }
       const box = composerReducer(state.box, { type: "input", value: flatText(sentence) });
       // What was chosen was chosen for the words that are gone.
       const over = startsOver(state.sentence.scan, sentence.scan);

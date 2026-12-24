@@ -30,7 +30,8 @@ vi.mock("@/lib/member", async (importActual) => {
 
 const { GET: NAMES } = await import("@/app/api/composer/names/route");
 const { GET: DOCUMENT } = await import("@/app/api/composer/documents/[id]/route");
-const { saysPrivileged } = await import("./names");
+const { ordinaryIn, saysPrivileged } = await import("./names");
+const { ORDINARY } = await import("./ordinary");
 const { readParts } = await import("./document");
 const { cantReadCopy, emptyDocumentCopy, namedInTurn, TOO_LONG_TOGETHER_COPY } = await import("./turn");
 
@@ -128,6 +129,27 @@ describe("the names the chat box knows", () => {
     expect(await entries(people.priya, "?q=closing")).toEqual([]);
     expect(await entries(people.dana, "?q=%25")).toEqual([]);
     expect(await entries(people.dana, `?q=${"x".repeat(200)}`)).toEqual([]);
+  });
+
+  it("come with those of their words that are ordinary ones too, and a document's title says nothing of them", async () => {
+    const named = (kind: NameEntry["kind"], name: string): NameEntry => ({ kind, id: name, name, detail: null });
+    expect(ordinaryIn([named("client", "Superior Roofing LLC"), named("matter", "Hale personal injury"), named("person", "Mark Reyes")]).sort()).toEqual(["injury", "mark", "personal", "roofing", "superior"]);
+    expect(ordinaryIn([named("document", "Superior lease"), named("chat", "Personal injury")])).toEqual([]);
+    const { ordinary } = (await (await names(people.dana)).json()) as ComposerNames;
+    // "Bellhaven contract dispute", and "Bellhaven" itself is nobody's word but theirs.
+    expect(ordinary).toContain("contract");
+    expect(ordinary).not.toContain("bellhaven");
+    expect(new Set(ordinary).size).toBe(ordinary.length);
+  });
+
+  it("leave the names people have out of the ordinary words: \"dana\" is found in lower case too", () => {
+    const people =
+      "james mary robert patricia john jennifer michael linda david elizabeth william barbara richard susan joseph jessica thomas sarah charles karen daniel nancy lisa anthony sandra steven paul andrew kevin brian george " +
+      "edward jason jeffrey laura ryan jacob amy eric anna larry emma scott helen ben samantha frank rachel patrick jerry adam henry peter kyle jeremy keith roger terry sean carl arthur jordan dana priya sam elena marcus aiden " +
+      "johnson williams jones garcia miller davis rodriguez martinez wilson anderson taylor moore martin lee perez thompson harris clark lewis walker allen wright torres nguyen flores adams nelson baker carter mitchell roberts turner parker " +
+      "cruz edwards collins reyes stewart morris murphy cook rogers morgan cooper bailey kelly howard ward cox gray bell hughes foster ross powell russell sullivan butler fisher graham west";
+    // Those that are words as well need their capital, and "west" is one.
+    expect(people.split(" ").filter((name) => ORDINARY.has(name))).toEqual(["west"]);
   });
 
   it("are nobody else's: a visitor is asked to sign in, and another site gets nothing", async () => {

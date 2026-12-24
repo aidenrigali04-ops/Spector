@@ -176,6 +176,29 @@ describe("an agreement a sentence asks for", () => {
     expect(dialog).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, initialTemplate: null, initialClient: CLIENT, initialMatter: MATTER, initialSigner: null }));
   });
 
+  it("closed while the templates are on their way, it stays closed, and says nothing if they never come", async () => {
+    const shut = () => act(() => (dialog.mock.lastCall![0] as { onOpenChange: (o: boolean) => void }).onOpenChange(false));
+    let [come, fail]: [(all: AgreementTemplate[]) => void, (e: Error) => void] = [() => {}, () => {}];
+    templates.mockImplementation(() => new Promise((r, no) => ([come, fail] = [r, no])));
+    render(CLIENT, MATTER);
+    act(() => start());
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+    shut();
+    await act(async () => fail(new Error("offline")));
+    await settle();
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(notify).not.toHaveBeenCalled();
+    act(() => start());
+    shut();
+    await act(async () => come(TEMPLATES));
+    await settle();
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    // They came for the next one, which opens at once.
+    act(() => start());
+    expect(dialog).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, templates: TEMPLATES }));
+    expect(templates).toHaveBeenCalledTimes(2);
+  });
+
   it("is the chat's own client's when the sentence names nobody", async () => {
     templates.mockResolvedValue(TEMPLATES);
     render(CLIENT, MATTER);

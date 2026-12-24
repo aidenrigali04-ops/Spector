@@ -1,24 +1,35 @@
 "use client";
 
 import { cn } from "@/lib/cn";
-import { flatText, type Sentence, type SmartChip } from "@/lib/smart/chips";
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { flatText, sameSentence, type Sentence, type SmartChip } from "@/lib/smart/chips";
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal, flushSync } from "react-dom";
-import type { Caret, ChipSpot, Drawn, EditorHooks, SmartEditor } from "./editor";
+import type { Caret, ChipSpot, Drawn, EditorHooks, Left, SmartEditor } from "./editor";
 import "./smart.css";
 
 /*
  * The box's text. It opens as a plain field, so it can be typed in before anything has loaded, and becomes the editor
  * (editor.ts) as soon as that has: the words, the focus and the caret carry over, and both are drawn alike, so nobody
  * sees it change. Where the box has no names to read with, it stays the plain field.
+ *
+ * The page keeps a route that is left and shows it again: its editor goes with the route, and the next one starts from
+ * what that one left behind, before anything is painted.
  */
+
+/** The editor, once it has loaded: from then on a box has it from the start. */
+let loaded: typeof SmartEditor | null = null;
 
 export interface FieldHandle {
   focus: () => void;
   /** Reads what is there as finished, and gives it back. */
   finish: () => Sentence;
   replace: (from: number, to: number, content: readonly (string | SmartChip)[]) => void;
-  /** Writes words at the end letter by letter, as if typed; at once where nothing should move. */
+  /** Empties the text. Undo brings it back. */
+  clear: () => void;
+  /**
+   * Writes words in place of all that is there, letter by letter as if typed; at once where nothing should move. A key,
+   * or anything else done to the text, has the rest written first: half a sentence is never read, sent or added to.
+   */
   write: (text: string) => void;
   /** Reads what is there again: the names, or the books, have come. */
   reread: () => void;
@@ -66,6 +77,10 @@ export function SmartField(props: SmartFieldProps) {
   const { ref, id, value, rich, drawn, tail, placeholder, describedBy, list, className } = props;
   const area = useRef<HTMLTextAreaElement>(null);
   const mount = useRef<HTMLDivElement>(null);
+  /** The plain field had the keyboard when it went: the editor takes it on. */
+  const hadFocus = useRef(false);
+  /** What the last editor left, while the page was away. */
+  const left = useRef<{ kept: Left; sentence: Sentence } | null>(null);
   const [editor, setEditor] = useState<SmartEditor | null>(null);
   const [spots, setSpots] = useState<readonly ChipSpot[]>([]);
   /** The sentences that came from the text itself: only others are put into it. */
@@ -75,7 +90,16 @@ export function SmartField(props: SmartFieldProps) {
     latest.current = props;
   });
   const composing = useRef(false);
-  const writing = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  /** The letters of a sentence still to be written out, and what writes them. */
+  const writing = useRef<{ rest: string; timer: ReturnType<typeof setInterval>; into: SmartEditor } | null>(null);
+  /** Writes what is left of it at once. */
+  const [writeRest] = useState(() => () => {
+    const now = writing.current;
+    if (!now) return;
+    clearInterval(now.timer);
+    writing.current = null;
+    now.into.append(now.rest);
+  });
 
   // Typed while the page was still on its way: the field has the words, and nobody was told.
   useLayoutEffect(() => {
@@ -87,79 +111,106 @@ export function SmartField(props: SmartFieldProps) {
     if (document.activeElement === el) latest.current.onFocus(true);
   }, [ours]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!rich) return;
     let gone = false;
     let made: SmartEditor | null = null;
     let wait: ReturnType<typeof setTimeout> | undefined;
-    void import("./editor").then(({ SmartEditor: Editor }) => {
-      const begin = () => {
-        if (gone || !mount.current) return;
-        // A letter being composed (an accent, a character) would be lost in the move.
-        if (composing.current) {
-          wait = setTimeout(begin, 200);
-          return;
-        }
-        const el = area.current;
-        const focused = el !== null && document.activeElement === el;
-        const now = latest.current;
-        made = new Editor(
-          mount.current,
-          {
-            read: (s, r) => latest.current.read(s, r),
-            onChange: (s, caret) => {
-              ours.add(s);
-              latest.current.onChange(s, caret);
-            },
-            onPause: () => latest.current.onPause(),
-            onKey: (e, caret) => {
-              stopWriting();
-              return latest.current.onKey(e, caret);
-            },
-            onPaste: (text, files) => latest.current.onPaste(text, files),
-            onSpots: setSpots,
-            onOpen: (at, by) => latest.current.onOpen(at, by),
-            onFocus: (on) => latest.current.onFocus(on),
-            colleague: (person) => latest.current.colleague(person),
+    const make = (Editor: typeof SmartEditor, on: HTMLElement): SmartEditor => {
+      const el = area.current;
+      const now = latest.current;
+      // What is in the field is what was typed, whether or not the box has heard of it yet.
+      const start: Sentence = el && el.value !== flatText(now.value) ? { scan: el.value, chips: [] } : now.value;
+      // The same words as when it went: as it was, caret, Undo and all.
+      const back = left.current && sameSentence(left.current.sentence, start) ? left.current.kept : undefined;
+      left.current = null;
+      const next: SmartEditor = new Editor(
+        on,
+        {
+          read: (s, r) => latest.current.read(s, r),
+          onChange: (s, caret) => {
+            ours.add(s);
+            latest.current.onChange(s, caret);
           },
-          now.value,
-          el ? caretOf(el) : undefined,
-        );
-        const dom = made.view.dom;
-        for (const [name, said] of Object.entries({
-          id: now.id,
-          role: "combobox",
-          "aria-label": LABEL,
-          "aria-autocomplete": "list",
-          "aria-haspopup": "listbox",
-          "data-composer-input": "",
-          enterkeyhint: "send",
-          spellcheck: "true",
-        })) dom.setAttribute(name, said);
-        // All in this one step: a key pressed halfway would go to the field that's leaving, and what is still hidden
-        // can't take the focus.
-        flushSync(() => setEditor(made));
-        if (focused) made.focus();
-        // What was typed, or handed over, before there was anything to read it with.
-        if (now.value.scan) made.reread();
-      };
-      begin();
-    });
-    const stopWriting = () => clearInterval(writing.current);
+          onPause: () => latest.current.onPause(),
+          onKey: (e) => {
+            // The box reads the key against the whole sentence, not the half it had drawn.
+            if (writing.current) flushSync(writeRest);
+            return latest.current.onKey(e, next.caret);
+          },
+          onPaste: (text, files) => {
+            writeRest();
+            return latest.current.onPaste(text, files);
+          },
+          onSpots: setSpots,
+          onOpen: (at, by) => latest.current.onOpen(at, by),
+          onFocus: (on) => latest.current.onFocus(on),
+          colleague: (person) => latest.current.colleague(person),
+        },
+        start,
+        // A field nobody is in says nothing of where they were: the end is where they go on from.
+        { caret: el && document.activeElement === el ? caretOf(el) : undefined, left: back },
+      );
+      for (const [name, said] of Object.entries({
+        id: now.id,
+        role: "combobox",
+        "aria-label": LABEL,
+        "aria-autocomplete": "list",
+        "aria-haspopup": "listbox",
+        "data-composer-input": "",
+        enterkeyhint: "send",
+        spellcheck: "true",
+      })) next.view.dom.setAttribute(name, said);
+      return next;
+    };
+    // What was typed, or handed over, before there was anything to read it with.
+    const readAgain = () => made?.sentence.scan && made.reread();
+    if (loaded && mount.current) {
+      made = make(loaded, mount.current);
+      setEditor(made);
+      readAgain();
+    } else {
+      void import("./editor").then(({ SmartEditor: Editor }) => {
+        loaded = Editor;
+        const begin = () => {
+          if (gone || !mount.current) return;
+          // A letter being composed (an accent, a character) would be lost in the move.
+          if (composing.current) {
+            wait = setTimeout(begin, 200);
+            return;
+          }
+          made = make(Editor, mount.current);
+          // All in this one step: a key pressed halfway would go to the field that's leaving.
+          flushSync(() => setEditor(made));
+          readAgain();
+        };
+        begin();
+      });
+    }
     return () => {
       gone = true;
       clearTimeout(wait);
-      stopWriting();
-      made?.destroy();
+      if (made) {
+        writeRest();
+        left.current = { kept: made.leave(), sentence: made.sentence };
+        made.destroy();
+      }
       setEditor(null);
       setSpots([]);
     };
-  }, [rich, ours]);
+  }, [rich, ours, writeRest]);
+
+  // What is still hidden can't take the focus: only now it can.
+  useLayoutEffect(() => {
+    if (editor && hadFocus.current) editor.focus();
+    hadFocus.current = false;
+  }, [editor]);
 
   // A sentence from outside: the box was sent, or the last one brought back.
   useLayoutEffect(() => {
     if (!editor || ours.has(value)) return;
-    clearInterval(writing.current);
+    if (writing.current) clearInterval(writing.current.timer);
+    writing.current = null;
     ours.add(value);
     editor.reset(value);
   }, [editor, value, ours]);
@@ -185,38 +236,57 @@ export function SmartField(props: SmartFieldProps) {
 
   useImperativeHandle(ref, (): FieldHandle => {
     const plain = (): Sentence => ({ scan: area.current?.value ?? "", chips: [] });
+    const put = (scan: string, caret = scan.length) => latest.current.onChange({ scan, chips: [] }, { from: caret, to: caret, chip: null });
+    const empty = (from: SmartEditor) => {
+      const { scan } = from.sentence;
+      if (scan) from.replace(0, scan.length, []);
+    };
     return {
       focus: () => (editor ? editor.focus() : area.current?.focus({ preventScroll: true })),
       finish: () => {
-        clearInterval(writing.current);
-        return editor ? editor.finish() : latest.current.value.chips.length > 0 ? latest.current.value : plain();
+        writeRest();
+        if (!editor) return latest.current.value.chips.length > 0 ? latest.current.value : plain();
+        const all = editor.finish();
+        ours.add(all);
+        return all;
       },
       replace: (from, to, content) => {
-        clearInterval(writing.current);
+        writeRest();
         if (editor) return editor.replace(from, to, content);
         const text = content.map((c) => (typeof c === "string" ? c : c.label)).join("");
         const now = area.current?.value ?? "";
-        const next: Sentence = { scan: now.slice(0, from) + text + now.slice(to), chips: [] };
-        latest.current.onChange(next, { from: from + text.length, to: from + text.length, chip: null });
+        put(now.slice(0, from) + text + now.slice(to), from + text.length);
+      },
+      clear: () => {
+        writeRest();
+        if (editor) empty(editor);
+        else put("");
       },
       write: (text) => {
-        clearInterval(writing.current);
-        const end = () => editor!.sentence.scan.length;
-        if (!editor || still()) {
-          if (editor) {
-            editor.type(text);
-            editor.finish();
-          } else latest.current.onChange({ scan: (area.current?.value ?? "") + text, chips: [] }, { from: text.length, to: text.length, chip: null });
+        writeRest();
+        if (!editor) return put(text);
+        empty(editor);
+        if (still() || !text) {
+          editor.append(text);
+          editor.finish();
           return;
         }
-        let next = 0;
-        editor.select(end());
-        writing.current = setInterval(() => {
-          editor.type(text[next++]!);
-          if (next < text.length) return;
-          clearInterval(writing.current);
-          editor.finish();
-        }, LETTER_MS);
+        const now = {
+          rest: text,
+          into: editor,
+          timer: setInterval(() => {
+            const letter = now.rest[0]!;
+            now.rest = now.rest.slice(1);
+            // Before it's put in: what it is read as may put in the rest.
+            if (!now.rest) {
+              clearInterval(now.timer);
+              writing.current = null;
+            }
+            editor.append(letter);
+            if (!now.rest) editor.finish();
+          }, LETTER_MS),
+        };
+        writing.current = now;
       },
       reread: () => editor?.reread(),
       dismiss: (words) => editor?.dismiss(words),
@@ -224,14 +294,20 @@ export function SmartField(props: SmartFieldProps) {
       rectAt: (offset) => editor?.rectAt(offset) ?? area.current?.getBoundingClientRect() ?? null,
       chipAt: (offset) => editor?.chipAt(offset) ?? null,
     };
-  }, [editor]);
+  }, [editor, ours, writeRest]);
 
   return (
     <div data-smart-scroll="" className={cn("smart-text relative max-h-[40dvh] overflow-y-auto overscroll-contain", className)}>
       <div ref={mount} hidden={!editor} className="min-h-[inherit]" />
       {editor ? null : (
         <textarea
-          ref={area}
+          ref={(el) => {
+            area.current = el;
+            return () => {
+              hadFocus.current = el !== null && document.activeElement === el;
+              area.current = null;
+            };
+          }}
           id={id}
           data-composer-input=""
           rows={1}

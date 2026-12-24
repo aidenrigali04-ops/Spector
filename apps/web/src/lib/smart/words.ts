@@ -71,19 +71,8 @@ const ALSO_PLACES = new Set(
     "savannah brooklyn paris london sydney florence vienna victoria chelsea devon kent lancaster hamilton columbia cleveland denver boston orlando raleigh trenton princeton israel jordan china india chad kenya america holland"
   ).split(" "),
 );
-/** First words too general to name one company. */
-const GENERAL = new Set(
-  (
-    "the a an and of for first second third national american united general global universal international north south east west northern southern eastern western new old city county state states federal bank capital group law legal trust " +
-    "estate estates pacific atlantic central royal premier advanced modern smart red blue green black white golden silver home homes health care medical dental auto tech digital data media design studio energy power water food " +
-    "fresh pure prime summit pioneer liberty freedom eagle star sun moon river ocean lake mountain valley harbor harbour park garden house center centre main street union guardian heritage legacy family children best great good real " +
-    "open clear bright one two three partners holdings services solutions systems management properties property development construction consulting insurance security quality standard total direct express community public private professional"
-  ).split(" "),
-);
-
-export const isAlsoAWord = (w: string) => ALSO_WORDS.has(w) || GENERAL.has(w) || MONTHS.includes(w) || WEEKDAYS.includes(w);
+export const isAlsoAWord = (w: string) => ALSO_WORDS.has(w) || OPENERS.has(w) || MONTHS.includes(w) || WEEKDAYS.includes(w);
 export const isAlsoAPlace = (w: string) => ALSO_PLACES.has(w);
-export const isGeneral = (w: string) => GENERAL.has(w) || ALSO_PLACES.has(w) || ALSO_WORDS.has(w);
 
 /** Right after one of these comes who it's for, or who it's about. */
 export const TAKES_A_NAME = new Set("to with ask tell email e-mail call text message remind meet cc bcc invite copy bill invoice charge book and".split(" "));
@@ -95,6 +84,16 @@ export const OPENERS = new Set(
     "the a an my our your his her their its this that these those each every any some no all both also then so as in on at by i we you he she it they"
   ).split(" "),
 );
+/** What comes after someone's name, and not after an ordinary word that describes the next one: "bellhaven owes", not "commercial lease". */
+export const FOLLOWS_A_NAME = new Set([
+  ...OPENERS,
+  ...WEEKDAYS,
+  ...MONTHS,
+  ...(
+    "owe owes owed want wants wanted pay pays paid need needs needed sign signs signed sends sent say says said calls called agree agrees agreed asks asked files filed sue sues sued gets got responds responded breached claims claimed refuses refused " +
+    "still now today tonight tomorrow yesterday again yet too might must being been not never just already really since until because while than there here instead please thanks asap"
+  ).split(" "),
+]);
 
 const CAPITAL = /^\p{Lu}/u;
 /** Written with a capital, as a name is: "Whitlock", not "NDA". */

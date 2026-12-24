@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chipOf, OBJ, type Sentence, type SmartKind } from "./chips";
-import { conflictName, needOf, type NeedReading, type Want } from "./needs";
+import { needOf, type NeedReading, type Want } from "./needs";
 import type { FunctionId } from "./functions";
 
 let app = "Email";
@@ -33,6 +33,30 @@ describe("what a sentence still needs", () => {
     expect(need("debrief", s(`Debrief my call with ${OBJ}`, "person"), { attached: true })).toBeNull();
     expect(need("debrief", s(`Debrief ${OBJ} from ${OBJ}`, "person", "document"))).toBeNull();
     expect(need("debrief", s(`Debrief ${OBJ}: wants to settle, will send the ledger by Friday, asked what a stay costs, call back Monday`, "person"))).toBeNull();
+    // Nobody was talked with: it's a record.
+    for (const said of ["Summarize the deposition", "Summarize the hearing notes"]) expect([said, need("debrief", s(said))]).toEqual([said, "from your notes?"]);
+  });
+
+  it("asks nothing of a text pasted in, nor what the text answers", () => {
+    const letter = `${"Please confirm receipt of the enclosed notice. ".repeat(6)}\nJ. Pike`;
+    const pasted = (own: string, ...kinds: SmartKind[]): Sentence => ({ ...s(own + letter, ...kinds), pasted: [{ from: own.length, to: own.length + letter.length }] });
+    // It goes to whoever wrote it.
+    expect(need("message", pasted("Reply to this:\n"))).toBeNull();
+    // The letter's own words name nobody for us, and give no time.
+    expect(need("event", pasted("Schedule a call\n"))).toBe("with who?");
+    expect(need("event", pasted(`Schedule a call with ${OBJ}\n`, "person"))).toBe("when?");
+    expect(need("debrief", pasted(`Debrief my call with ${OBJ}\n`, "person"))).toBeNull();
+    // Notes pasted in are the notes.
+    expect(need("debrief", pasted("Write a debrief\n"))).toBeNull();
+  });
+
+  it("still asks for what it can't do without when the sentence ends as a question", () => {
+    expect(need("citations", s("Can you check the citations?"))).toBe("in which file? must");
+    expect(need("review", s("Can you review this?"))).toBe("which file? must");
+    expect(need("conflicts", s("Can you run a conflict check?"))).toBe("with which name? must");
+    // Anything else is finished once it's asked, or cheered.
+    expect(need("message", s("Can you write a message?"))).toBeNull();
+    expect(need("event", s("Schedule a call!"))).toBeNull();
   });
 
   it("asks who, then when, for a meeting", () => {
@@ -85,10 +109,10 @@ describe("what a sentence still needs", () => {
     expect(need("event", s(`${OBJ} John Smith`, "app"))).toBe("when?");
   });
 
-  it("finds the name to look up", () => {
-    expect(conflictName(s("Run a conflict check on Coastline Freight."))).toBe("Coastline Freight");
-    expect(conflictName(s("check Jordan Pike for conflicts"))).toBe("Jordan Pike");
-    expect(conflictName(s(`Check for conflicts with ${OBJ}`, "client"))).toBe("It");
-    expect(conflictName(s("Check for conflicts with "))).toBe("");
+  it("asks for a name until there is one to look up", () => {
+    expect(need("conflicts", s(`Check for conflicts with ${OBJ}`, "client"))).toBeNull();
+    expect(need("conflicts", s(`Check for conflicts on ${OBJ}`, "matter"))).toBeNull();
+    expect(need("conflicts", s("Check for conflicts with J"))).toBe("which name? must");
+    expect(need("conflicts", s("Run a conflict check on the seller"))).toBe("which name? must");
   });
 });
