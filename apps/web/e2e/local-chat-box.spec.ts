@@ -182,6 +182,8 @@ test("a question reads the document it names, and so does the next one until it'
   await expect(chips).toHaveText([title, "Marcus Hale"]);
   await expect(status).toHaveText(`In context: ${title} · Quick`);
   const text = `What is the rent in the ${title}, and does Marcus Hale agree?`;
+  // An answer is kept once it's all there: a page that goes before that takes the question with it.
+  const answered = page.waitForEvent("requestfinished", { predicate: (r) => r.url().endsWith("/messages"), timeout: 45_000 });
   const first = await asked(page, () => page.keyboard.press("Enter"));
   expect(first).toMatchObject({ text, chips: [{ kind: "document", label: title, at: 24 }, { kind: "person", label: "Marcus Hale" }], reads: [{ name: title, part: null }] });
 
@@ -202,7 +204,10 @@ test("a question reads the document it names, and so does the next one until it'
   // The next question is about the same document, and the page says so; so does a reload.
   const kept = page.getByTestId("context-chips");
   for (const again of [false, true]) {
-    if (again) await page.reload();
+    if (again) {
+      await answered;
+      await page.reload();
+    }
     await expect(kept).toHaveText(title);
     await expect(status).toHaveText(`Reads ${title} · Quick`);
   }
