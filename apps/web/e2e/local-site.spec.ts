@@ -162,13 +162,18 @@ test("someone signed in who opens / goes to their workspace", async ({ browser }
 });
 
 test("everything on Home can be reached on a small screen", async ({ browser }) => {
-  const context = await browser.newContext({ storageState: AUTH_STATE.dana, viewport: { width: 390, height: 640 } });
+  // About what a phone has left with its keyboard up.
+  const context = await browser.newContext({ storageState: AUTH_STATE.dana, viewport: { width: 390, height: 480 } });
   const page = await context.newPage();
   await page.goto("/dashboard");
-  // The frame around it never scrolls, so Home does: the last of these once sat under the window with no way down to it.
-  const last = page.getByRole("region", { name: "Quick actions" }).getByRole("button").last();
-  await last.scrollIntoViewIfNeeded();
-  await expect(last).toBeInViewport({ ratio: 1 });
+  const home = page.getByRole("main");
+  await expect(home.getByRole("combobox", { name: "Message Spector" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  // The frame around it never scrolls, so Home does: what comes last once sat under the window with no way down to it.
+  // By the wheel, as a person does it: a script can move a box that a person can't.
+  await page.mouse.move(195, 240);
+  await page.mouse.wheel(0, 4_000);
+  await expect(home.locator("a, button").filter({ visible: true }).last()).toBeInViewport({ ratio: 0.95 });
   await context.close();
 });
 
