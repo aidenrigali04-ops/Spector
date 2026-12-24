@@ -37,3 +37,17 @@ export function searchEnginesAllowed(env: Env = process.env): boolean {
 
 /** The public pages a search engine may read, once it may read any. */
 export const PUBLIC_PATHS = ["/", "/product/", "/for/", "/features/", "/ai-for-lawyers", "/ai-for-law-firms", "/tools/", "/claim", "/lawyers", "/help/", "/find-a-lawyer/", "/firms", "/blog", "/compare", "/clauses", "/templates/", "/legal-templates/", "/library/", "/llms.txt", "/terms", "/privacy", "/site/"] as const;
+
+/** What a page needs to look like itself, and the icon a result shows beside it. A search engine that can't read these sees a bare page. */
+export const PAGE_FILES = ["/_next/static/", "/icon.png", "/apple-icon.png"] as const;
+
+/** Where the article library is, its downloads included. */
+export const ARTICLE_PATHS: readonly string[] = ["/blog", "/compare", "/clauses", "/templates/", "/library/"];
+
+/**
+ * The article library has a lock of its own, so that moving to the real domain doesn't open it to search engines with
+ * the rest of the site: the owner doesn't want it crawled yet (2026-12-23). SPECTOR_BLOG_INDEXING=open opens it.
+ */
+export function articlesIndexed(env: Env = process.env): boolean {
+  return searchEnginesAllowed(env) && env.SPECTOR_BLOG_INDEXING?.trim() === "open";
+}

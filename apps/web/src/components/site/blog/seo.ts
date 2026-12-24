@@ -1,13 +1,13 @@
 import "server-only";
 import type { Metadata } from "next";
-import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
+import { articlesIndexed, siteUrl } from "@/lib/site-url";
 import { breadcrumbs, faqPage, jsonLd, NO_PAGE } from "../site-pages";
 import { documentOf, openArticles, type Article } from "./library";
 import { SECTIONS, type ArticleCard, type Section } from "./sections";
 
 /* How the library reads to a search engine, an AI assistant and a shared link. */
 
-const robots = (allowed = true) => (allowed && searchEnginesAllowed() ? { index: true, follow: true, "max-image-preview": "large" as const, "max-snippet": -1 } : { index: false, follow: false });
+const robots = () => (articlesIndexed() ? { index: true, follow: true, "max-image-preview": "large" as const, "max-snippet": -1 } : { index: false, follow: false });
 const at = (path: string) => new URL(path, siteUrl()).toString();
 /** The company behind every page, by one id, so a search engine reads one Spector. */
 export const ORG = () => ({ "@type": "Organization", "@id": `${at("/")}#spector`, name: "Spector", url: at("/"), logo: at("/brand/spector-logo-badge.png") });

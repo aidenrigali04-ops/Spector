@@ -13,14 +13,14 @@ import { openLibrary, templatePath, type Template } from "@/components/site/temp
 import { SHELVES } from "@/components/site/templates/library";
 import { RELEASES } from "@/components/site/templates/releases";
 import { TOOL_LIST } from "@/components/site/tools/tools";
-import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
+import { articlesIndexed, searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { lawyerSlugs, listedAreasAndStates } from "@/server/directory";
 import { publicFirmSlugs } from "@/server/firm-page";
 
 /** The day the newest of these came out: a search engine learns from it which shelves to read again. */
 const lastDay = (templates: Template[]) => templates.flatMap((t) => RELEASES.get(t.slug) ?? []).sort().at(-1);
 
-/** The public pages, and every lawyer in the directory once search engines are let in. */
+/** The public pages, every lawyer in the directory once search engines are let in, and the articles once theirs are. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   await connection();
   const base = siteUrl();
@@ -45,8 +45,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...inState.map((path) => ({ url: new URL(path, base).toString(), changeFrequency: "weekly" as const, priority: 0.7 })),
     ...SHELVES.map((s) => ({ url: new URL(templatePath(s), base).toString(), lastModified: lastDay(library.on(s)), changeFrequency: "weekly" as const, priority: 0.8 })),
     ...library.all.map((t) => ({ url: new URL(templatePath(t), base).toString(), lastModified: lastDay([t]), changeFrequency: "monthly" as const, priority: 0.7 })),
-    ...articles.open.map((s) => ({ url: new URL(SECTIONS[s].hub, base).toString(), changeFrequency: "weekly" as const, priority: 0.8 })),
-    ...articles.all.map((a) => ({ url: new URL(a.path, base).toString(), lastModified: changedOn(a), changeFrequency: "monthly" as const, priority: 0.7, images: [new URL(`/site/blog/${a.slug}-1280.webp`, base).toString()] })),
+    ...(articlesIndexed() ? articles.open : []).map((s) => ({ url: new URL(SECTIONS[s].hub, base).toString(), changeFrequency: "weekly" as const, priority: 0.8 })),
+    ...(articlesIndexed() ? articles.all : []).map((a) => ({ url: new URL(a.path, base).toString(), lastModified: changedOn(a), changeFrequency: "monthly" as const, priority: 0.7, images: [new URL(`/site/blog/${a.slug}-1280.webp`, base).toString()] })),
     ...HELP.map((a) => ({ url: new URL(helpPath(a.slug), base).toString(), lastModified: picturesOf(a.slug).taken || undefined, changeFrequency: "monthly" as const, priority: 0.4 })),
     // Drafts stay out until they take effect.
     ...(EFFECTIVE ? ["/terms", "/privacy"] : []).map((path) => ({ url: new URL(path, base).toString(), changeFrequency: "yearly" as const, priority: 0.2 })),

@@ -3,9 +3,9 @@ import { openArticles } from "@/components/site/blog/library";
 import { SECTIONS, type Section } from "@/components/site/blog/sections";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
 import { TOOL_LIST } from "@/components/site/tools/tools";
-import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
+import { articlesIndexed, searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 
-/** The library as a plain list, for AI assistants that look for one (llmstxt.org). Closed until there's a real domain. */
+/** The site as a plain list, for AI assistants that look for one (llmstxt.org). Closed until there's a real domain; the articles join it once they're open. */
 export async function GET() {
   if (!searchEnginesAllowed()) return new Response("Not found", { status: 404 });
   const base = siteUrl();
@@ -16,7 +16,7 @@ export async function GET() {
     `## Product\n\n${PRODUCT_SLUGS.map((s) => line(PRODUCT_PAGES[s].name, PRODUCT_PAGES[s].path, PRODUCT_PAGES[s].description)).join("\n")}`,
   ];
   const articles = await openArticles();
-  const list = (Object.keys(SECTIONS) as Section[]).flatMap((s) => (articles.in(s).length ? [`## ${SECTIONS[s].name}\n\n${articles.in(s).map((a) => line(a.title, a.path, a.description)).join("\n")}`] : []));
+  const list = (articlesIndexed() ? (Object.keys(SECTIONS) as Section[]) : []).flatMap((s) => (articles.in(s).length ? [`## ${SECTIONS[s].name}\n\n${articles.in(s).map((a) => line(a.title, a.path, a.description)).join("\n")}`] : []));
   const about = "> Spector is the AI workspace for lawyers: clients, matters, documents, signing, deadlines and billing, with every citation checked before filing.";
   return new Response(["# Spector", about, ...pages, ...list].join("\n\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
 }
