@@ -12,7 +12,7 @@ not: Someone's just borrowing it for a while. Use the [car-rental-private].
 sign: Both of you, on the day the car changes hands. Fill in the title and the odometer reading then too.
 state: Every state | your claim on the car only counts against others if you're listed as **lienholder** on the title. Ask your motor vehicle office for the form.
 state: Many states | want a dealer's license from anyone who sells more than a few cars a year.
-state: Interest | has a legal limit, and it's low in some states. Keep to 8 percent or less, or leave it out.
+state: Interest | has a legal limit, and it's as low as 6 percent in some states. Stay under that, or leave it out.
 law: Taking the car back, without a fight | U.C.C. § 9-609 | https://www.law.cornell.edu/ucc/9/9-609
 law: Selling it afterwards | U.C.C. § 9-610 | https://www.law.cornell.edu/ucc/9/9-610
 law: Saying what the odometer reads | 49 U.S.C. § 32705 | https://www.law.cornell.edu/uscode/text/49/32705

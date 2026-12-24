@@ -113,6 +113,14 @@ const PEOPLE: SeedListing[] = [
 const idOf = (kind: "c" | "f", n: number) => `5eed0000-0000-4000-8000-0000000d1${kind}${String(n).padStart(2, "0")}`;
 
 /** Seeds the directory: each person once, so a database made before someone joined this list gets them too. */
+/** Days ago, what brought them, and how many: two evenings of handing out cards stand out. */
+const VISITS: [number, "card" | "signature" | "website" | "other" | "saved", number][] = [
+  [28, "other", 1], [27, "signature", 1], [25, "other", 2], [24, "card", 3], [24, "saved", 2], [23, "card", 2], [23, "other", 1], [21, "signature", 1], [20, "other", 1], [19, "signature", 2],
+  [17, "other", 2], [17, "website", 1], [16, "signature", 1], [14, "other", 1], [13, "card", 1], [12, "signature", 1], [12, "other", 2], [10, "card", 4], [10, "saved", 3], [9, "card", 3],
+  [9, "signature", 1], [9, "other", 1], [9, "saved", 1], [8, "other", 1], [6, "signature", 2], [6, "website", 1], [5, "other", 2], [4, "signature", 1], [3, "card", 1], [3, "other", 1],
+  [2, "signature", 1], [2, "website", 1], [1, "signature", 1], [1, "other", 1],
+];
+
 export async function seedLocalDirectory(db: SpectorDb): Promise<void> {
   await db.asServer(async (q) => {
     const there = new Set((await q.query<{ id: string }>("select id::text as id from auth.users where id = any ($1::uuid[])", [PEOPLE.map((p) => idOf("c", p.n))])).rows.map((r) => r.id));
@@ -159,6 +167,14 @@ export async function seedLocalDirectory(db: SpectorDb): Promise<void> {
       await q.query("select public.publish_member_profile($1)", [firm]);
       await q.query("select set_config('request.jwt.claim.sub', '', true)");
     }
+    // A month of people opening Elena Park's page, for the Share tab (S25). Once: the days don't move with the calendar.
+    await q.query(
+      `insert into public.member_profile_visits (user_id, day, kind, times)
+       select $1::uuid, (now() at time zone w.timezone)::date - (v ->> 0)::int, v ->> 1, (v ->> 2)::int
+       from jsonb_array_elements($2::jsonb) v join public.workspaces w on w.id = $3::uuid
+       where not exists (select 1 from public.member_profile_visits t where t.user_id = $1::uuid)`,
+      [idOf("c", 1), JSON.stringify(VISITS), idOf("f", 1)],
+    );
     // Three lawyers at one firm, with a page of its own.
     await q.query(
       `insert into public.firm_pages (workspace_id, headline, about, founded, phone, website, street, city, state, published)

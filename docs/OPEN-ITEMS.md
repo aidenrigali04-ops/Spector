@@ -977,7 +977,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
 
-- **59 are held back** because something they say wasn't confirmed at its source. `WAITING` in `components/site/templates/releases.ts` names each one and what to check. None of them is on the live site.
+- **The 59 that were held back have been read** (Dec 24, 2026) and have their Mondays. 23 changed on the way: `job-application` now prints Massachusetts's and Maryland's own notices about lie detector tests, `rent-increase-notice` has the 2027 limits, `booth-rental` names the two states that ban it, `donor-receipt` has Florida's and Pennsylvania's words.
+- **Start with these**, because an official summary or a law firm's stood in for the law's own text on one point: `layoff-notice` (New Jersey), `insurance-claim-dispute` (Texas), `injury-demand-letter` (Tennessee, Kentucky), `cease-desist-letter` (one year to sue in California, New York and Texas), `common-interest-agreement` (New York, Texas, Delaware), `business-associate-agreement` (Texas), `living-trust` (California), `horse-sale` (Kentucky), `known-donor-agreement`, `contingency-fee-agreement` (New Jersey, Connecticut), `rental-application` (New York), `activity-waiver` (Virginia), `cohost-agreement`, `aesthetic-consent` and `vehicle-payment-agreement` (Pennsylvania's 6 percent).
+- **These carry a figure that changes by the year:** `rent-increase-notice` (the states announce the next limit each September), `notice-of-appeal` (the fee), `small-claims-statement` (California's limit) and `personnel-file-request` (which states).
 - **These eleven were held for the same reason and confirmed on Dec 23:** `last-will`, `power-of-attorney`, `health-care-proxy`, `hipaa-authorization`, `offer-letter`, `independent-contractor-agreement`, `promissory-note`, `bill-of-sale`, `commercial-lease`, `discovery-plan` and `privilege-log`. Four were corrected on the way. `commercial-lease` had said Florida asks for witnesses on a long lease; nothing supports that, so it's gone.
 
 **Smaller things left:**
@@ -1084,3 +1086,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **A range of times stays words.** "Friday 2-3pm" makes no time chip; the person picks the time on the event. "Friday at 2pm" works.
 - **"Bill Acme" is a question while Acme isn't a client.** Bill may be a person. "Bill" and a client's name starts an invoice.
 - **A browser test leaves a record behind.** `local-records.spec.ts` adds "Diligence medical summary.pdf" to matter 2026-0003 and keeps it, so `local-review-tables.spec.ts` counts three documents where it expects two when both run in one go (seen once, in a full run on 2026-12-23). Each passes alone, and this work changes neither.
+
+### From S, Slice 25 (the Share tab; 2026-12-24)
+
+- **The numbers are close, not exact.** "The same visitor within half an hour" is remembered by each running server for itself, so two servers can each count one reload. An office behind one network address counts once in half an hour. A visitor whose browser runs no scripts isn't counted.
+- **The print file is a picture** at 600 dpi in RGB, so it looks the same in any alphabet and typeface. A shop that asks for CMYK or live type converts it, or asks for a designer's file.
+- **Nothing should be printed before the real domain.** While `SPECTOR_SITE_URL` is a temporary address, the card says so.
+- **What someone changes on their card stays in their browser**, so another computer starts from the page again.

@@ -189,9 +189,10 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 
 - ✅ **The site** (`site/public`): S1 to S21, and S23, which decides what comes out when.
 - ✅ **The article library and the Legal AI pages** (S12, `site/launch`): 180 articles and 8 more pages. Six articles are out from the first day and 34 follow, two a week, until April 22, 2027. The other 140 state law and wait for an attorney to read them. **Adding or moving an article:** [content-library.md](../content-library.md).
-- ✅ **Help center** (S22, `site/help-center`): `/help` and 52 answers, each with the steps beside the product's real screen.
+- ✅ **Help center** (S22, `site/help-center`): `/help` and 53 answers, each with the steps beside the product's real screen.
+- ✅ **Share tab** (S25, `site/profile-kit`, migration `20261224011990_profile_visits.sql`): a link, a business card ready to print, an email signature and a badge for a lawyer's page, and how often each brought someone. The numbers S6 left open are here.
 - ⬜ **About**: waits for the owner's story and names.
-- ⬜ **S7** (ad-rule checks and sharing), and the statistics for lawyers from S6.
+- ⬜ **S7**: ad-rule checks on what a lawyer writes, and showing the published copies that are kept.
 
 **What changed for everyone:**
 
@@ -204,11 +205,11 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - **There are two "not found" pages.** The app's, `(app)/not-found.tsx`, sits in the app's frame. The other, `components/site/not-found-page.tsx`, is for everywhere else, and for addresses that match nothing (`app/global-not-found.tsx`). **Never draw anything that needs the visitor's request in `(paper)/not-found.tsx`:** Next sends that file along with every page, and the app's frame in it had made every public page run a function on each visit.
 - **A public page that's the same for everyone says `ensureStatic = "navigation"`** and is served as a finished file. If your change makes the build stop on one, move what needs the request into the browser or onto another page.
 - **Nine migrations**, `20261224011090_site_inquiries.sql` to `20261224011890_site_letters.sql`. They replace nothing of yours.
-- **Every page carries what any page might open.** On Vercel all the pages share one server function, and all the route handlers another. Each holds every file the build thinks one of them could read, and naming a folder in `join()` is enough to pack all of it. The library's Word and PDF files had taken both past 40 MB, and the first visit after a quiet spell waited for them. **If your code reads files from disk:** keep big ones in a folder of their own, and give the route that serves them its own `maxDuration`, which gives it its own function (`/library/[file]` does both). `vercel inspect <address> --json` lists each function's size.
+- **Every page carries what any page might open.** On Vercel all the pages share one server function, and all the route handlers another. Each holds every file the build thinks one of them could read, and naming a folder in `join()` is enough to pack all of it. The library's Word and PDF files had taken both past 40 MB (10 MB and 7 MB since #206). **If your code reads files from disk:** keep big ones in a folder of their own, and give the route that serves them its own `maxDuration`, which gives it its own function (`/library/[file]` does both). `vercel inspect <address> --json` lists each function's size.
 
 **What's out, and when (S23).** The owner doesn't want templates and articles released all at once, and Google treats a flood of pages made for search as spam.
 
-- 425 legal templates are written. **101 come out with the site, 265 more come out eight at a time each Monday from January 4 to August 23, 2027, and 59 wait** until someone reads a point of law at its source. Each one's day, and what to check for the 59, is in `components/site/templates/releases.ts`.
+- 425 legal templates are written. **101 come out with the site, and 324 more come out eight at a time each Monday from January 4 to October 11, 2027.** Each one's day is in `components/site/templates/releases.ts`. A new one waits in its `WAITING` list until what it says about the law has been read.
 - On the live site, a page whose day hasn't come can't be opened, isn't in the sitemap, and is named but not linked by other pages. It comes out at midnight in New York, with no deployment.
 - On your computer and on previews everything shows. To see the site as it will be on some day, start it with `SPECTOR_RELEASE_DAY=2027-01-15`.
 - **If you add pages in numbers, give each one a day the same way.** `lib/release.ts` is all it takes: `await release()`, then `isOut(day, r)`.
@@ -444,7 +445,7 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 7. **When does sign-up open?** Four things come first: billing (nothing charges $195 yet), `SPECTOR_STAFF_EMAILS` in Vercel (without it nobody can read letters, requests or bar admissions), "Allow new users to sign up" in Supabase, then `SPECTOR_SIGN_UP=open` in Vercel. Until then people can leave an email, and someone has to write to them when it opens.
 8. **What's the site's own domain?** Search engines are kept out until `SPECTOR_SITE_URL` is one. Setting it also opens the site to them, all but the articles.
 9. **When may Google read the articles?** Not yet (owner, Dec 23). On the owner's word, set `SPECTOR_BLOG_INDEXING=open` in Vercel and deploy again.
-10. **Who reads the 59 held templates, and the 140 articles that state law?** Neither goes out until someone has.
+10. **Which lawyer reads the 140 articles that state law, and the templates?** The articles wait for one. The templates don't: we read the law behind each, but no lawyer has. `docs/OPEN-ITEMS.md` (From S, Slice 18) says where to start.
 
 ## Your first message to Claude Code
 

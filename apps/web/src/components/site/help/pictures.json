@@ -2346,7 +2346,7 @@
   ]
  },
  "publish-my-profile": {
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "shots": [
    {
     "src": "/site/help/see-what-the-ai-was-used-for-1.avif",
@@ -2388,7 +2388,7 @@
     "src": "/site/help/publish-my-profile-5.avif",
     "box": [
      514,
-     480,
+     670,
      116,
      32
     ]
@@ -2397,7 +2397,7 @@
     "src": "/site/help/publish-my-profile-6.avif",
     "box": [
      514,
-     517,
+     643,
      110,
      32
     ]
@@ -2406,7 +2406,7 @@
     "src": "/site/help/publish-my-profile-7.avif",
     "box": [
      514,
-     345,
+     417,
      169,
      20
     ]
@@ -2464,7 +2464,7 @@
   ]
  },
  "answer-someone-who-wrote": {
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "shots": [
    {
     "src": "/site/help/answer-someone-who-wrote-1.avif",
@@ -2496,7 +2496,7 @@
   ]
  },
  "invite-a-student-to-interview": {
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "shots": [
    {
     "src": "/site/help/invite-a-student-to-interview-1.avif",
@@ -2532,6 +2532,56 @@
      164,
      251,
      20
+    ]
+   }
+  ]
+ },
+ "share-my-page": {
+  "taken": "2026-12-24",
+  "shots": [
+   {
+    "src": "/site/help/share-my-page-1.avif",
+    "box": [
+     629,
+     168,
+     35,
+     40
+    ]
+   },
+   {
+    "src": "/site/help/share-my-page-2.avif",
+    "box": [
+     1003,
+     268,
+     102,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/share-my-page-3.avif",
+    "box": [
+     514,
+     538,
+     180,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/share-my-page-4.avif",
+    "box": [
+     514,
+     408,
+     140,
+     32
+    ]
+   },
+   {
+    "src": "/site/help/share-my-page-5.avif",
+    "box": [
+     514,
+     325,
+     713,
+     28
     ]
    }
   ]

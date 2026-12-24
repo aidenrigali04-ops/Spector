@@ -13,7 +13,7 @@ sign: The client, before the first session. For a child, a parent or guardian wh
 state: California | requires you to protect someone a client seriously threatens. You must also say in writing, before you start, which board takes complaints.
 state: Texas | lets you warn the police or a doctor about a threat, but doesn't make you.
 state: Sessions by video | you usually need a license in the state where the client is sitting, not only where you are.
-state: Teenagers | can agree to their own therapy in many states, at ages from 12 to 16.
+state: Teenagers | can agree to their own therapy in many states, at ages from 12 to 16. A few states have taken that back since 2024, so look yours up.
 law: Prices in writing for people who don't use insurance | 45 C.F.R. § 149.610 | https://www.law.cornell.edu/cfr/text/45/149.610
 law: Private notes have extra protection | 45 C.F.R. § 164.508 | https://www.law.cornell.edu/cfr/text/45/164.508
 law: Threats, in California | Cal. Civ. Code § 43.92 | https://california.public.law/codes/civil_code_section_43.92
