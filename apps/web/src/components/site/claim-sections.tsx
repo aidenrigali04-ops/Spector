@@ -3,6 +3,7 @@ import { BadgeCheck, CircleCheck, Search, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ProductLogo, SpectorMark } from "@/components/brand/logos";
+import { visitsWords } from "@/components/profile/share/visits";
 import { siteButton } from "./buttons";
 import { Bar, BrowserFrame, FRAME, FRAME_SHADOW, Tag } from "./frame";
 import { SampleNote, SECTION_Y, SectionHead, Shell, Soft } from "./heading";
@@ -230,68 +231,70 @@ function AnswerPicture() {
   );
 }
 
-/** The request in Clients, with what the profile brought in this month. */
+const SAMPLE_VISITS = [1, 0, 2, 1, 0, 0, 3, 2, 1, 1, 0, 0, 2, 4, 1, 2, 1, 0, 0, 3, 2, 2, 1, 5, 1, 0, 2, 3, 2, 3];
+
+/** What the Share tab says about a page, and the request in Clients that came of it. */
 function ClientsPicture() {
-  const stats: [string, string][] = [
-    ["Profile views", "312"],
-    ["Consultation clicks", "14"],
-    ["Requests", "5"],
-  ];
-  const rows = [
-    { i: "DO", name: "Daniel Osei", what: "A prenuptial agreement before a June wedding", when: "Yesterday" },
-    { i: "RJ", name: "Rosa Jimenez", what: "Mediation for a parenting plan", when: "Dec 18" },
-  ];
+  const words = visitsWords({
+    opened: SAMPLE_VISITS.reduce((a, b) => a + b, 0),
+    from: { card: 14, signature: 12, website: 0, other: 19 },
+    saved: 0,
+    asked: 0,
+    days: [],
+  });
   return (
-    <div className={clsx(FRAME, FRAME_SHADOW, "text-[13.5px]")}>
-      <Bar>
-        <ProductLogo product="clients" size={16} /> Clients
-        <Tag className="ml-auto bg-cta-soft text-cta-ink">1 new request</Tag>
-      </Bar>
-      <dl className="grid grid-cols-3 border-b border-line">
-        {stats.map(([k, v]) => (
-          <div key={k} className="border-l border-line px-4 py-3.5 first:border-l-0 sm:px-5">
-            <dt className="truncate text-[12px] text-muted">{k}</dt>
-            <dd className="mt-0.5 text-[24px] font-semibold tracking-[-0.03em] text-ink">{v}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="px-5 pt-3 text-[12px] text-muted">From your profile, this month</p>
-      <ul className="p-2">
-        <li className="flex gap-3 rounded-xl bg-[#fafbfc] px-3 py-3.5 ring-1 ring-line">
-          <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-[#dbe5ff] text-[12px] font-semibold text-cta-ink">
-            MC
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="flex items-baseline justify-between gap-3">
-              <b className="font-semibold text-ink">Maya Chen</b>
-              <span className="shrink-0 text-[12.5px] text-muted">Today, 9:14 AM</span>
-            </p>
-            <p className="text-ink-2">Changing a custody schedule after a move</p>
-            <p className="mt-1.5 flex items-center gap-1.5 text-[12.5px] font-medium text-ok">
-              <CircleCheck className="size-3.5 text-ok-mark" aria-hidden="true" /> No conflicts found
-            </p>
-            <p aria-hidden="true" className="mt-3 flex gap-2">
-              <span className="grid h-8 place-items-center rounded-md bg-cta px-3.5 text-[13px] font-medium text-cta-fg">Reply</span>
-              <span className="grid h-8 place-items-center rounded-md border border-line-strong bg-paper px-3.5 text-[13px] font-medium text-ink">Book a call</span>
-            </p>
-          </div>
-        </li>
-        {rows.map((r) => (
-          <li key={r.name} className="flex gap-3 border-t border-line px-3 py-3 first:border-t-0">
-            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-surface text-[12px] font-semibold text-ink-2">
-              {r.i}
+    <div className="flex flex-col gap-4 text-[13.5px]">
+      <div className={clsx(FRAME, FRAME_SHADOW, "flex flex-col gap-5 p-5 sm:flex-row sm:items-end sm:gap-10")}>
+        <div className="min-w-0 sm:flex-1">
+          <p className="text-[15px] font-semibold text-ink">{words.lead}</p>
+          <p className="mt-1 text-ink-2">{words.rest}</p>
+        </div>
+        <div aria-hidden="true" className="flex h-14 items-end gap-[2px] border-b border-line-strong sm:w-[42%]">
+          {SAMPLE_VISITS.map((n, i) => (
+            <span key={i} className="flex-1 rounded-t-[2px] bg-cta" style={{ height: `${n * 20}%` }} />
+          ))}
+        </div>
+      </div>
+      <div className={clsx(FRAME, FRAME_SHADOW)}>
+        <Bar>
+          <ProductLogo product="clients" size={16} /> Clients
+          <Tag className="ml-auto bg-cta-soft text-cta-ink">1 new request</Tag>
+        </Bar>
+        <ul className="p-2">
+          <li className="flex gap-3 rounded-xl bg-[#fafbfc] px-3 py-3.5 ring-1 ring-line">
+            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-[#dbe5ff] text-[12px] font-semibold text-cta-ink">
+              MC
             </span>
             <div className="min-w-0 flex-1">
               <p className="flex items-baseline justify-between gap-3">
-                <b className="font-semibold text-ink">{r.name}</b>
-                <span className="shrink-0 text-[12.5px] text-muted">{r.when}</span>
+                <b className="font-semibold text-ink">Maya Chen</b>
+                <span className="shrink-0 text-[12.5px] text-muted">Today, 9:14 AM</span>
               </p>
-              <p className="truncate text-ink-2">{r.what}</p>
+              <p className="text-ink-2">Changing a custody schedule after a move</p>
+              <p className="mt-1.5 flex items-center gap-1.5 text-[12.5px] font-medium text-ok">
+                <CircleCheck className="size-3.5 text-ok-mark" aria-hidden="true" /> No conflicts found
+              </p>
+              <p aria-hidden="true" className="mt-3 flex gap-2">
+                <span className="grid h-8 place-items-center rounded-md bg-cta px-3.5 text-[13px] font-medium text-cta-fg">Reply</span>
+                <span className="grid h-8 place-items-center rounded-md border border-line-strong bg-paper px-3.5 text-[13px] font-medium text-ink">Book a call</span>
+              </p>
+            </div>
+          </li>
+          <li className="flex gap-3 px-3 py-3">
+            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-surface text-[12px] font-semibold text-ink-2">
+              DO
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="flex items-baseline justify-between gap-3">
+                <b className="font-semibold text-ink">Daniel Osei</b>
+                <span className="shrink-0 text-[12.5px] text-muted">Yesterday</span>
+              </p>
+              <p className="truncate text-ink-2">A prenuptial agreement before a June wedding</p>
               <p className="mt-1 text-[12.5px] font-medium text-ink-2">Replied</p>
             </div>
           </li>
-        ))}
-      </ul>
+        </ul>
+      </div>
     </div>
   );
 }
@@ -440,7 +443,10 @@ export function ClaimOutcomes() {
               Clients request a consultation from your page, without making an account. The request arrives in Clients with a
               conflict check already run, and you reply or book a call from there.
             </p>
-            <p>You see how many people viewed your page and asked to talk.</p>
+            <p>
+              Your business card and email signature come with your page and lead back to it, and you see how often each one is
+              used.
+            </p>
           </Outcome>
 
           <Outcome
@@ -465,7 +471,7 @@ const STEPS = [
   ["Sign up with your email", "Free, with a code sent to your inbox. No card."],
   ["Describe your practice", "Your firm, practice areas and where you work, with work you’re proud of."],
   ["Add your bar number", "We check it against the state bar's records before you're listed."],
-  ["Press Publish", "You get a link to share right away, and can take it down any time."],
+  ["Press Publish", "You get a link, a business card and an email signature to share. Take the page down any time."],
 ] as const;
 
 export function HowToClaim() {
