@@ -1,6 +1,6 @@
 import type { CheckInput } from "@/lib/check-session";
 import type { ChatAsk } from "@/lib/composer-state";
-import { chipOf, EMPTY_SENTENCE, flatText, OBJ, type Sentence } from "@/lib/smart/chips";
+import { chipped, EMPTY_SENTENCE, flatText, type Sentence } from "@/lib/smart/chips";
 import type { Now } from "@/lib/smart/dates";
 import type { Example } from "@/lib/smart/examples";
 import { readFunction } from "@/lib/smart/functions";
@@ -27,17 +27,7 @@ export const nowHere = (d: Demo): Now => ({ date: d.today, time: "09:00" });
 /** The words with every name in them made a chip, as if they had just been typed. */
 export function sentenceFrom(text: string, names: Names, now: Now): Sentence {
   const fn = readFunction({ ...EMPTY_SENTENCE, scan: text });
-  const found = recognize({ scan: text, chips: [] }, { names, now, fn, connected: null, shelves: null, caret: -1, settled: true, about: { clientId: null, matterId: null }, dismissed: new Set() });
-  let scan = "";
-  let from = 0;
-  const chips: Sentence["chips"][number][] = [];
-  for (const f of found) {
-    scan += text.slice(from, f.from);
-    chips.push({ at: scan.length, chip: chipOf(f.chip) });
-    scan += OBJ;
-    from = f.to;
-  }
-  return { scan: scan + text.slice(from), chips };
+  return chipped(text, recognize({ scan: text, chips: [] }, { names, now, fn, connected: null, shelves: null, caret: -1, settled: true, about: { clientId: null, matterId: null }, dismissed: new Set() }));
 }
 
 /** Of several documents, the one that cites anything. */

@@ -21,3 +21,6 @@ export function tryHref(href: string): string {
   if (path === "/calendar/event/new") return filled("calendar");
   return /^\/(?:clients|matters|docs|chats|agreements|invoices|meetings|calendar)(?:\/|$)/.test(path) ? `${TRY}${href}` : href;
 }
+
+/** The pages people land on, in the shape Next takes them. They're drawn when the site is built; a record's page is drawn when somebody first asks for it. */
+export const DRAWN_AHEAD: readonly { path: string[] }[] = ["", "clients", "matters", "docs", "agreements", "agreements/templates", "agreements/clauses", "invoices", "calendar", "meetings", "messages"].map((page) => ({ path: page.split("/").filter(Boolean) }));

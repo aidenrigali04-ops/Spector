@@ -1,7 +1,8 @@
 "use client";
 
+import { useHydrated } from "@/components/shell/use-layout";
 import { cn } from "@/lib/cn";
-import { flatText, sameSentence, type Sentence, type SmartChip } from "@/lib/smart/chips";
+import { chipped, flatText, sameMarks, sameSentence, type Sentence, type SmartChip } from "@/lib/smart/chips";
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { Caret, ChipSpot, Drawn, EditorHooks, Left, SmartEditor } from "./editor";
@@ -70,6 +71,7 @@ const LABEL = "Message Spector";
 /** One letter of a sentence being written out. */
 const LETTER_MS = 26;
 
+const NO_WORDS: ReadonlySet<string> = new Set();
 const caretOf = (el: HTMLTextAreaElement): Caret => ({ from: el.selectionStart, to: el.selectionEnd, chip: null });
 const still = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 
@@ -83,6 +85,7 @@ export function SmartField(props: SmartFieldProps) {
   const left = useRef<{ kept: Left; sentence: Sentence } | null>(null);
   const [editor, setEditor] = useState<SmartEditor | null>(null);
   const [spots, setSpots] = useState<readonly ChipSpot[]>([]);
+  const live = useHydrated();
   /** The sentences that came from the text itself: only others are put into it. */
   const [ours] = useState(() => new WeakSet<Sentence>());
   const latest = useRef(props);
@@ -206,13 +209,14 @@ export function SmartField(props: SmartFieldProps) {
     hadFocus.current = false;
   }, [editor]);
 
-  // A sentence from outside: the box was sent, or the last one brought back.
+  // A sentence from outside: the box was sent, or the last one brought back. Just after the page has loaded React may
+  // work out the box's state again on every draw, so the same sentence can come here many times as a new object.
   useLayoutEffect(() => {
     if (!editor || ours.has(value)) return;
     if (writing.current) clearInterval(writing.current.timer);
     writing.current = null;
     ours.add(value);
-    editor.reset(value);
+    if (!sameSentence(value, editor.sentence) || !sameMarks(value, editor.sentence)) editor.reset(value);
   }, [editor, value, ours]);
 
   useLayoutEffect(() => {
@@ -245,7 +249,13 @@ export function SmartField(props: SmartFieldProps) {
       focus: () => (editor ? editor.focus() : area.current?.focus({ preventScroll: true })),
       finish: () => {
         writeRest();
-        if (!editor) return latest.current.value.chips.length > 0 ? latest.current.value : plain();
+        if (!editor) {
+          const { value: now, rich, read } = latest.current;
+          if (now.chips.length > 0 || !rich) return now.chips.length > 0 ? now : plain();
+          // Sent before the editor has come: the names in it are read all the same.
+          const s = plain();
+          return chipped(s.scan, read(s, { caret: -1, settled: true, dismissed: NO_WORDS }).found.filter((f) => !s.scan.slice(f.from, f.to).includes("\n")));
+        }
         const all = editor.finish();
         ours.add(all);
         return all;
@@ -312,6 +322,8 @@ export function SmartField(props: SmartFieldProps) {
           data-composer-input=""
           rows={1}
           value={text}
+          // Words the page came with: React puts them back as it takes the field over, so nothing typed before that would stay.
+          readOnly={!live && !empty}
           onChange={(e) => {
             const next: Sentence = { scan: e.target.value, chips: [] };
             ours.add(next);

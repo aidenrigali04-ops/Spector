@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import type { CitationView } from "@spector/core";
 import { sourceKey, type SourceState } from "@/lib/chat-turns";
 import { recorded, sayTo, type CaseRead, type Recorded } from "./answers";
-import { newId, update } from "./store";
+import { asTyped } from "./sentence";
+import { current, newId, update } from "./store";
 import type { Asked, Chat, Demo, Said, Turn } from "./types";
 
 /*
@@ -16,8 +17,9 @@ const CHATS_KEPT = 20;
 
 const turnOf = (asked: Asked, d: Demo): Turn => ({ id: newId("turn"), ...asked, said: sayTo(asked, d), answered: false });
 
-/** A new chat holding one question, at the top of the rail's list. */
-export function startChat(asked: Asked): string {
+/** A new chat holding one question, at the top of the rail's list. A page's own question is read as if it had been typed. */
+export function startChat(question: Asked | string): string {
+  const asked = typeof question === "string" ? asTyped(question, current()) : question;
   const id = newId("chat");
   update((d) => ({ ...d, chats: [{ id, title: asked.question.slice(0, 80), turns: [turnOf(asked, d)] }, ...d.chats].slice(0, CHATS_KEPT) }));
   return id;

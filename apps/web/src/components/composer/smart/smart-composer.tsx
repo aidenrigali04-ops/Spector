@@ -472,6 +472,16 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
     }
   }
 
+  // Send was pressed before the page was live. A form with an action has its press kept by React, and it's made here once the box can read what it holds.
+  const [early, setEarly] = useState(0);
+  const earlySent = useRef(0);
+  const readable = now !== null && services?.settled !== false;
+  useEffect(() => {
+    if (early === earlySent.current || !readable) return;
+    earlySent.current = early;
+    send();
+  }, [early, readable]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // A next prompt picked under an answer is sent once, as a plain question, whatever is in the box.
   const promptSent = useRef<number | null>(null);
   const prompt = chat.prompt ?? null;
@@ -646,6 +656,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
         <form
           ref={form}
           data-smart={firstRun ? "home" : "chat"}
+          action={() => setEarly((n) => n + 1)}
           onSubmit={(e) => {
             e.preventDefault();
             send();
