@@ -15,13 +15,19 @@ const sans = Instrument_Sans({ variable: "--font-instrument", subsets: ["latin"]
 /*
  * Source Serif 4 for legal work product (documents, quotes, case names), so a contract reads like
  * one. Chosen over Literata, Spectral and Newsreader. Weight axis only: the optical-size axis
- * roughly doubled the two serif files preloaded on every page (owner, 2026-12-22).
+ * roughly doubled the two serif files (owner, 2026-12-22). Not preloaded: 100 KB fetched ahead of the
+ * styles held up the first paint of every page, most of which show no document. It comes with the
+ * first words set in it.
  */
-const serif = Source_Serif_4({
-  variable: "--font-source-serif",
-  subsets: ["latin"],
-  style: ["normal", "italic"],
-});
+const serif = Source_Serif_4({ variable: "--font-source-serif", subsets: ["latin"], preload: false });
+
+/*
+ * Its italic, a rule for each weight in use and one file for them all. Apart from the roman so that
+ * the public site can fetch a smaller file for its headlines, one weight only ((site)/layout.tsx):
+ * two rules for the same weight and the later one wins, where a rule for a range of weights and a
+ * rule for one of them would leave the choice to the browser.
+ */
+const serifItalic = Source_Serif_4({ variable: "--font-source-serif-italic", subsets: ["latin"], style: "italic", weight: ["400", "500", "600", "700", "900"], preload: false });
 
 /**
  * A typed signature, on an agreement and the page that signs it, in the hand the signer chose: script (the default),
@@ -47,7 +53,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // The boot script adds the stored theme's class before the first paint, so React's render differs from the DOM.
-    <html lang="en" className={`${sans.variable} ${serif.variable} ${signature.variable} ${signatureFormal.variable} ${signatureCasual.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="en" className={`${sans.variable} ${serif.variable} ${serifItalic.variable} ${signature.variable} ${signatureFormal.variable} ${signatureCasual.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>

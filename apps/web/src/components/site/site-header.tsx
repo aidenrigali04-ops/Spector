@@ -73,7 +73,7 @@ export function SiteHeader({ overHero = true }: { overHero?: boolean }) {
           <span className="relative size-7 shrink-0">
             {/* eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed. */}
             <img
-              src="/brand/spector-logo-white.png"
+              src="/brand/spector-logo-white-112.png"
               alt=""
               width={28}
               height={28}

@@ -1,3 +1,11 @@
+import { Source_Serif_4 } from "next/font/google";
+
+/**
+ * The one phrase of a headline that's in the serif, fetched ahead so it never changes face in front of the reader. A
+ * single weight: 20 KB, where the whole italic is 52 (it's named again here, after the root layout's, so it's the one used).
+ */
+const headline = Source_Serif_4({ variable: "--font-headline", subsets: ["latin"], style: "italic", weight: "400" });
+
 /**
  * The public site: the landing page, and later the lawyer directory and its profiles (S1–S4). No app frame, light
  * only (`theme-light` holds the light palette whatever the device prefers), and a larger reading size than the app.
@@ -7,5 +15,5 @@
  * directory's pages read who's listed, so they don't say it.
  */
 export default function SiteLayout({ children }: LayoutProps<"/">) {
-  return <div className="theme-light min-h-dvh bg-paper text-[15px] text-ink [color-scheme:light]">{children}</div>;
+  return <div className={`${headline.variable} theme-light min-h-dvh bg-paper text-[15px] text-ink [color-scheme:light]`}>{children}</div>;
 }
