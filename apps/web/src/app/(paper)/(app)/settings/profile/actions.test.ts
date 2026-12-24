@@ -12,7 +12,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
  */
 
 let db: SpectorDb | null = null;
-let viewer = SEED.people.sam;
+let viewer: string = SEED.people.sam;
 
 vi.mock("next/cache", () => ({ refresh: () => {} }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));

@@ -93,6 +93,7 @@ export const TERMS: LegalDocument = {
       short: "Tell the truth on yours. A request isn’t a retainer.",
       body: [
         "If you publish a profile, you confirm that it’s true and current, that you hold the bar admissions it lists and that it follows the advertising rules that apply to you. Students confirm that what they say about their school and experience is true.",
+        "While you write, Spector points out wording that states’ advertising rules talk about. It doesn’t cover every rule and it isn’t legal advice, so what your page says is still up to you.",
         "When a profile says an admission was checked, it means a person at Spector found that name and number on the state bar’s own lookup on that day. It isn’t an endorsement, and an admission can change later.",
         "Spector doesn’t recommend lawyers, take a share of fees or charge for a place in the directory. A visitor who asks for a consultation doesn’t become a client by asking. That happens only when they and the lawyer agree to it.",
         "We may take down a profile that’s false, misleading or against these terms.",
@@ -211,7 +212,7 @@ export const PRIVACY: LegalDocument = {
           rows: [
             ["Your account", "Name, email, password (stored so that nobody can read it), role and firm."],
             ["Your work", "Clients, matters, documents, calendars, time, invoices, agreements, questions you ask and the answers."],
-            ["Your profile", "If you make one: photo, bio, practice areas, languages, school, experience and contact details. For lawyers, bar number and state."],
+            ["Your profile", "If you make one: photo, bio, practice areas, languages, school, experience and contact details. For lawyers, also bar number and state, certifications, how you charge, and your office’s phone and address."],
             ["Requests", "If you ask a lawyer for a consultation: your name, email, phone if you add it, your message and the other people you name."],
             ["Visits to a public profile", "How many times it was opened each day, and whether from the person’s business card, email signature or website badge. Not who opened it."],
             ["Forms and booking", "What you type into a firm’s intake form, and the time you pick. It goes to that firm."],
@@ -300,6 +301,7 @@ export const PRIVACY: LegalDocument = {
         "We keep a workspace and its records for as long as the firm uses Spector.",
         "Citation checks are different. A finished check is removed once it’s more than 30 days old, the next time checks are used, or sooner if you delete it.",
         "A client or matter you delete can be restored for 90 days. Permanent deletion after that isn’t automatic yet, so write to us if you need something gone for good.",
+        "Every version of a profile that was published is kept, with the days it was up, even after it’s changed or taken down. Several states ask lawyers to keep copies of their advertising. Only the person whose profile it is and their firm’s owners and admins can open them in Spector.",
         "Signed agreements and the record of who did what are kept as evidence, even if other things are deleted, unless the firm closes its workspace or the law says otherwise.",
       ],
     },

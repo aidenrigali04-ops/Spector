@@ -187,10 +187,10 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 
 - ✅ **The site** (`site/public`): S1 to S21, and S23, which decides what comes out when.
 - ✅ **The article library and the Legal AI pages** (S12, `site/launch`): 180 articles and 8 more pages. Six articles are out from the first day and 34 follow, two a week, until April 22, 2027. The other 140 state law and wait for an attorney to read them. **Adding or moving an article:** [content-library.md](../content-library.md).
-- ✅ **Help center** (S22, `site/help-center`): `/help` and 53 answers, each with the steps beside the product's real screen.
+- ✅ **Help center** (S22, `site/help-center`): `/help` and 54 answers, each with the steps beside the product's real screen.
 - ✅ **Share tab** (S25, `site/profile-kit`, migration `20261224011990_profile_visits.sql`): a link, a business card ready to print, an email signature and a badge for a lawyer's page, and how often each brought someone. The numbers S6 left open are here.
 - ⬜ **About**: waits for the owner's story and names.
-- ⬜ **S7**: ad-rule checks on what a lawyer writes, and showing the published copies that are kept.
+- ✅ **Advertising rules** (S7, `site/ad-rules`, migration `20261224012090_advertising_rules.sql`): notes under a lawyer's words while they write, a look before publishing, the sentences some states ask for, and every published version kept to print.
 
 **What changed for everyone:**
 
@@ -203,6 +203,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - **There are two "not found" pages.** The app's, `(app)/not-found.tsx`, sits in the app's frame. The other, `components/site/not-found-page.tsx`, is for everywhere else, and for addresses that match nothing (`app/global-not-found.tsx`). **Never draw anything that needs the visitor's request in `(paper)/not-found.tsx`:** Next sends that file along with every page, and the app's frame in it had made every public page run a function on each visit.
 - **A public page that's the same for everyone says `ensureStatic = "navigation"`** and is served as a finished file. If your change makes the build stop on one, move what needs the request into the browser or onto another page.
 - **Nine migrations**, `20261224011090_site_inquiries.sql` to `20261224011890_site_letters.sql`. They replace nothing of yours.
+- **A bar that sticks to the bottom of a phone's screen** gets `data-bottom-bar`. Without it, a field that takes the focus can end up hidden behind the bar.
 - **Every page carries what any page might open.** On Vercel all the pages share one server function, and all the route handlers another. Each holds every file the build thinks one of them could read, and naming a folder in `join()` is enough to pack all of it. The library's Word and PDF files had taken both past 40 MB (10 MB and 7 MB since #206). **If your code reads files from disk:** keep big ones in a folder of their own, and give the route that serves them its own `maxDuration`, which gives it its own function (`/library/[file]` does both). `vercel inspect <address> --json` lists each function's size.
 
 **What's out, and when (S23).** The owner doesn't want templates and articles released all at once, and Google treats a flood of pages made for search as spam.
@@ -215,6 +216,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 
 **What each page promises, and who has to know:**
 
+- **S7, a lawyer's public page:** it's an advertisement, and the states have rules for those. **If you add anything a lawyer types that ends up on it,** pass it through `adNotes()` in `packages/core/src/firm/ad-rules.ts` and add it to `private.member_profile_copy`. What a page holds is fixed when it's published, and every version is kept.
 - **S8, `/try`:** a full sample firm in the visitor's own tab, with recorded answers and no server. It copies the look of each product, so when you change how yours looks, tell the S owner.
 - **S9, the product pages:** they state what each product does and doesn't do yet. When you ship something they list as missing, tell the S owner.
 - **S10, Terms and Privacy:** written, not in effect. The Privacy policy states what the code does, so if your slice collects, keeps, sends out or stores something new, change `components/site/legal/documents.ts` in the same PR.
@@ -227,7 +229,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - **S19, five kinds of practice under `/for/`:** their tools (court dates from the day of service, nights per parent, a deed checker, a version compare, an ownership table) run in the visitor's browser and are **not in the product**. If your slice builds one for real, start from the tested file in `components/site/practice/` and tell the S owner, because the page's questions say Spector doesn't do it yet.
 - **S20, `/product/meetings` and `/product/messages`.** **M7:** the page says Spector doesn't record or transcribe yet, and shows the five templates' headings word for word (`meeting-kinds.ts`). If you ship recording, transcripts or AI notes, or change a heading in `packages/core/src/meetings`, tell the S owner. **M3:** Messages isn't on `main` yet, and its page says it's on its way. The page promises what your plan says: a channel opens with every client and matter, takes its name, and is read-only while the matter is closed; someone who can't open a matter can't tell its channel exists; edits and deletions stay on record. If a slice of yours does one of these differently, tell the S owner before it merges.
 - **S21, `/citation-checker`:** free, without an account. **Three things moved, and the old imports still work.** The cite check's name rule (`names.ts`, `name-anchor.ts`) is now in `packages/core/src/case-names/`, because the free checker runs it in the browser: import it from `@spector/core/case-names`, and if you change it, run the tests in `packages/brain` and in `apps/web/src/components/site/cites`. `openZip` left the Excel import for `@spector/core/zip`. `@spector/sources` has a second reader of Harvard's volumes, `getVolumeIndex`, for the public page only: it answers "whose case is on this page?", and the product's cite check keeps `getCapVolume`.
-- **S22, `/help`:** **if you rename, move or remove a control, run `pnpm e2e:help`** (from `apps/web`, about 10 minutes, one browser). It does what each of the 52 articles says and names the step that no longer works. Change the words in `components/site/help/articles`, then take that article's pictures again with `pnpm help:pictures -g "<part of the question>"`. When you ship something people will ask about, write its article there too: about 15 lines, and the test takes the pictures. Mark what only exists on a developer's computer (a test clock, say) with `data-local-only`, and the pictures leave it out. Help in the account menu opens at the subject of the page someone is on: a new part of the app gets its subject in `components/shell/help-link.ts`.
+- **S22, `/help`:** **if you rename, move or remove a control, run `pnpm e2e:help`** (from `apps/web`, about 10 minutes, one browser). It does what each article says and names the step that no longer works. Change the words in `components/site/help/articles`, then take that article's pictures again with `pnpm help:pictures -g "<part of the question>"`. When you ship something people will ask about, write its article there too: about 15 lines, and the test takes the pictures. Mark what only exists on a developer's computer (a test clock, say) with `data-local-only`, and the pictures leave it out. Help in the account menu opens at the subject of the page someone is on: a new part of the app gets its subject in `components/shell/help-link.ts`.
 - **Your local copy can now say "Verified".** Its citation check used to stop at "Needs review" for every correct case. It now accepts a citation when the words your brief quotes are in the recorded opinion, word for word. The evaluation runs are unchanged.
 
 **Working on it:**
@@ -444,6 +446,7 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 8. **What's the site's own domain?** Search engines are kept out until `SPECTOR_SITE_URL` is one. Setting it also opens the site to them, all but the articles.
 9. **When may Google read the articles?** Not yet (owner, Dec 23). On the owner's word, set `SPECTOR_BLOG_INDEXING=open` in Vercel and deploy again.
 10. **Who reads the 59 held templates, and the 140 articles that state law?** Neither goes out until someone has.
+11. **May Florida lawyers be listed?** Florida's Rule 4-7.22 has requirements for anyone who publishes lawyers' listings together and gains from the referrals. A lawyer should say whether a free directory beside a paid workspace is one, before the first Florida lawyer is listed.
 
 ## Your first message to Claude Code
 

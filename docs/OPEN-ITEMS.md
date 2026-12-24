@@ -1074,3 +1074,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **The print file is a picture** at 600 dpi in RGB, so it looks the same in any alphabet and typeface. A shop that asks for CMYK or live type converts it, or asks for a designer's file.
 - **Nothing should be printed before the real domain.** While `SPECTOR_SITE_URL` is a temporary address, the card says so.
 - **What someone changes on their card stays in their browser**, so another computer starts from the page again.
+
+### From S, Slice 7 (advertising rules; 2026-12-24)
+
+- **Florida's Rule 4-7.22** has requirements for anyone who publishes lawyers' listings together and gains from the referrals. A lawyer should say whether the directory is one, before Florida lawyers are listed.
+- **The rules were read by us, not by a lawyer.** All 51 were read on December 24, 2026, in each state's own words. Read them again each year: California's changed in January 2026 and New York's in June.
+- **It looks for common problems, not every one.** A sentence can break a rule in words the list doesn't know, and a page with no notes hasn't been approved by anyone. The screens say so.
+- **A firm page's words aren't read yet** (`/firms/[slug]`: its headline and "About the firm"). The same notes would work there, with the states its listed lawyers are admitted in.
+- **There are no reviews or testimonials on a page.** If they're ever added, start with the rules: Arkansas doesn't allow testimonials, and Florida and South Dakota ask for a sentence beside each one.
+- **New Jersey asks for a copy of a website every month, and Connecticut every three months.** Spector keeps every version with the days it was up instead, which shows the same thing. A lawyer should say whether that's enough.
+- **Filing an advertisement with a state isn't covered.** Florida, Nevada and Mississippi don't ask for it for a website. Connecticut and Louisiana weren't checked.
+- **Copies published before this have close dates, not exact ones.** Where a firm approved a copy that was later replaced, the day it was sent for approval stands in for the day it went up.
+- **Spector doesn't check certifications**, and the page says so beside each one.

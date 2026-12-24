@@ -225,7 +225,7 @@ test("a lawyer creates a page in five steps, publishes it, gets its link, then s
   await visitor.goto(path);
   await expect(visitor.getByRole("heading", { level: 1, name: "Ada Quill" })).toBeVisible();
   await expect(visitor.getByText("Partner, family law")).toBeVisible();
-  await expect(visitor.getByText("Past results don’t mean another case will end the same way.")).toBeVisible();
+  await expect(visitor.getByText(/^Past results do not guarantee, warrant or predict future results\./)).toBeVisible();
   await expect(visitor.getByText(/Bar admission not verified yet/)).toBeVisible();
   await visitor.context().close();
 

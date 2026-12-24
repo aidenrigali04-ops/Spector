@@ -641,10 +641,12 @@ function PublishPanel({ view, saved, dirty, onCertify }: { view: OwnProfileView;
   const about = JSON.stringify(notes);
   const looked = read === about;
 
+  // The answer comes up together with what it changed in the panel, so nothing moves a moment later.
+  const answered = (a: NonNullable<typeof answer>) => start(() => setAnswer(a));
   const publish = () =>
     start(async () => {
       const r = await publishOwnProfile({ looked });
-      setAnswer(
+      answered(
         r.ok
           ? { tone: "ok", text: r.status === "published" ? "Published." : "Sent to your firm's owners and admins for approval." }
           : { tone: "danger", text: r.message },
@@ -653,7 +655,7 @@ function PublishPanel({ view, saved, dirty, onCertify }: { view: OwnProfileView;
   const withdraw = () =>
     start(async () => {
       const r = await withdrawOwnProfile();
-      setAnswer(r.ok ? { tone: "ok", text: "Taken down. Your profile is back inside the firm." } : { tone: "danger", text: r.message ?? "" });
+      answered(r.ok ? { tone: "ok", text: "Taken down. Your profile is back inside the firm." } : { tone: "danger", text: r.message ?? "" });
     });
 
   return (

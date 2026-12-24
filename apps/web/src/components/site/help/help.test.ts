@@ -1,3 +1,4 @@
+import { AD_RULES_READ } from "@spector/core";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -66,6 +67,13 @@ describe("the help center's articles", () => {
   });
 });
 
+describe("what the advertising article says about the rules", () => {
+  it("gives the day they were last read", () => {
+    const day = new Date(`${AD_RULES_READ}T12:00:00Z`).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" });
+    expect(JSON.stringify(helpAt("follow-the-advertising-rules")!.notes)).toContain(day);
+  });
+});
+
 describe("finding an answer", () => {
   const first = (typed: string) => findHelp(ARTICLES, typed)[0]?.slug;
 
@@ -88,6 +96,8 @@ describe("finding an answer", () => {
     ["my matter won't open", "open-a-matter"],
     ["bar number", "publish-my-profile"],
     ["hire an intern", "invite-a-student-to-interview"],
+    ["attorney advertising", "follow-the-advertising-rules"],
+    ["can I say specialist", "follow-the-advertising-rules"],
   ])("“%s” finds %s", (typed, slug) => expect(first(typed)).toBe(slug));
 
   it("forgives a slip of the finger", () => {
