@@ -10,7 +10,7 @@ export const CASE_FILE = {
   court: "United States District Court, District of Maine",
   caption: "Bellhaven Marine Supply Inc. v. Coastline Freight LLC",
   docket: "Sample case, not a real filing",
-  prompt: "Read this motion to dismiss. Where is it weak, and what should our opposition say?",
+  prompt: "Read this motion to dismiss against the supply agreement. Where is it weak, and what should our opposition say?",
 };
 
 export const CASE_PAGES: string[] = [

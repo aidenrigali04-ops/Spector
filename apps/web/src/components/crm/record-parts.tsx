@@ -1,12 +1,11 @@
 "use client";
 
-import { calendarDate, dueLabel, type ClientStatus } from "@spector/core";
+import { calendarDate, dueLabel } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, Copy, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import type { ContactRole, MatterStatus, TaskItem, TimelineItem } from "@/server/crm/client-record";
-import type { PartyRole } from "@/server/crm/conflicts";
+import type { TaskItem, TimelineItem } from "@/server/crm/client-record";
 import { Avatar, Badge, Tip } from "../ui";
 import { EmptyCell } from "./cells";
 import { TaskCheck, TaskMenu, useTaskActions, useTaskChecks, type TaskContext } from "./task-sheet";
@@ -17,46 +16,7 @@ import { TaskCheck, TaskMenu, useTaskActions, useTaskChecks, type TaskContext } 
  * and an open task.
  */
 
-export const KIND_LABEL = { organization: "Organization", person: "Person" } as const;
-export const STATUS_WORD: Record<ClientStatus, string> = { lead: "Lead", client: "Client", former: "Former client" };
-export const MATTER_STATUS: Record<MatterStatus, string> = { intake: "Intake", open: "Open", closed: "Closed" };
-export const ROLE_LABEL: Record<ContactRole, string> = {
-  primary_contact: "Primary contact",
-  billing_contact: "Billing contact",
-  decision_maker: "Decision maker",
-};
-
-/** The role someone plays on a matter, as a party to it. */
-export const PARTY_ROLE: Record<PartyRole, string> = {
-  billing_contact: "Billing contact",
-  decision_maker: "Decision maker",
-  adverse_party: "Adverse party",
-  opposing_counsel: "Opposing counsel",
-  co_counsel: "Co-counsel",
-  related_party: "Related party",
-  witness: "Witness",
-  expert: "Expert",
-  referral_source: "Referral source",
-};
-
-/** Roles on the other side of a matter: marked wherever they're listed, as the likeliest conflicts. */
-export const OPPOSED = new Set<PartyRole>(["adverse_party", "opposing_counsel"]);
-
-/** The roles a matter's conflict search looks for: the other side, counsel beside the firm, related parties. */
-export const SEARCHED = new Set<PartyRole>(["adverse_party", "opposing_counsel", "co_counsel", "related_party"]);
-
-/** Roles as Add party and a party's menu offer them: the likeliest first. */
-export const PARTY_ROLE_ORDER: PartyRole[] = [
-  "adverse_party",
-  "opposing_counsel",
-  "co_counsel",
-  "related_party",
-  "witness",
-  "expert",
-  "referral_source",
-  "decision_maker",
-  "billing_contact",
-];
+export { KIND_LABEL, MATTER_STATUS, OPPOSED, PARTY_ROLE, PARTY_ROLE_ORDER, ROLE_LABEL, SEARCHED, STATUS_WORD } from "./record-words";
 
 /** A calendar date ("2021-03-15") as written, never shifted a day by a time zone. */
 export const dateOnly = (day: string) => calendarDate(new Date(`${day}T12:00:00Z`), "UTC");

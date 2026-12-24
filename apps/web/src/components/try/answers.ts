@@ -1,364 +1,268 @@
-import type { Answer } from "@spector/core";
+import { fold, type Answer } from "@spector/core";
+import { SITE_LINKS, TRIAL_NOTE } from "@/components/site/links";
+import { DOCUMENT_ANSWERS } from "./data/answers";
 import { CASE_FILE } from "./data/case-file";
-import { termsFor } from "./data/work";
-import { AGREEMENT_TEMPLATES } from "./data/templates";
-import { addDays, longDate, money, nearDate, shortDate, workday } from "./dates";
-import { toDoc } from "./markup";
-import { clientName, invoiceTotal, isOverdue, matterName } from "./store";
-import type { Agreement, Demo, Doc } from "./types";
+import { docsFor } from "./data/docs";
+import { TEXTS } from "./data/texts";
+import { docText } from "./markup";
+import { TRY, tryHref } from "./paths";
+import type { Asked, CiteRow, Demo, Note, Said } from "./types";
 
-/**
- * What Spector says in the demo. No model is called at `/try`: these answers were written ahead of time about the
- * sample documents, and every quote in them is checked against the document by a test (answers.test.ts). The lists
- * (what's due, who owes, who hasn't signed) are worked out from the sample as the visitor has changed it.
+/*
+ * What Spector says in the sample firm. No model is called at /try: the answers were written ahead of time, each from
+ * the documents its question names or attaches and from nothing else, which is all the real chat would have read. A
+ * test holds every quote, name, date and amount in them to those documents (answers.test.ts). A question with no
+ * recorded answer is told so, with the nearest ones that have one: the sample never makes one up.
  */
 
-export interface CiteRow {
-  cite: string;
-  status: "verified" | "mismatch" | "not_found";
-  says: string;
-  /** What the brief wrote and what the opinion says, when they differ. */
-  wrote?: string;
-  opinion?: string;
-}
-export interface ListRow {
-  title: string;
-  detail: string;
-  at: string;
-  tone: "danger" | "warn" | "plain";
-  href: string;
+/** A case an answer quotes, and where it's printed: the book, the volume and its first page. */
+export interface CaseRead {
+  citation: string;
+  name: string;
+  at: readonly [book: string, volume: number, first: number];
+  page: number;
 }
 
 export type Reply =
-  | { kind: "answer"; doc: string; answer: Answer }
-  | { kind: "check"; doc: string; lead: string; rows: CiteRow[] }
-  | { kind: "list"; list: (d: Demo) => { lead: string; rows: ListRow[] } }
-  | { kind: "doc"; lead: string; make: (d: Demo) => Omit<Doc, "id" | "updated" | "comments" | "suggestions"> }
-  | { kind: "agreement"; lead: string; make: (d: Demo) => Omit<Agreement, "id" | "updated"> };
+  | { form: "answer"; answer: Answer; cases?: readonly CaseRead[] }
+  | { form: "text"; write: (d: Demo) => string }
+  | { form: "check"; doc: string; rows: readonly CiteRow[] };
 
 export interface Recorded {
   id: string;
+  /** The sentence that asks for it. */
   ask: string;
-  /** The question holds one word of every group. */
-  when: RegExp[];
+  kind: "question" | "research" | "strategy" | "text" | "check";
+  /** The documents it was written from: the question names or attaches every one of them. */
+  reads: readonly string[];
+  /** The case PDF is one of them. */
+  file?: true;
+  /** Never beside these: it says it hasn't read them. */
+  without?: readonly string[];
+  /** Whoever a text goes to: a person's or a client's id. */
+  to?: string;
+  /** What else the words have to say, read without the documents' own names. */
+  when: readonly RegExp[];
+  /** It also answers "review this", "what are the risks" and the like. */
+  whole?: true;
   reply: Reply;
-  next: string[];
+  next: readonly string[];
 }
 
-const q = (quote: string) => ({ kind: "document" as const, quote });
-const none = { kind: "none" as const };
+export const RECORDED: readonly Recorded[] = [...DOCUMENT_ANSWERS, ...TEXTS];
+const BY_ID = new Map(RECORDED.map((r) => [r.id, r]));
+export const recorded = (id: string): Recorded | null => BY_ID.get(id) ?? null;
 
-export const RECORDED: Recorded[] = [
-  {
-    id: "cites", ask: "Check the citations in our opposition brief",
-    when: [/\b(cit(e|es|ed|ation|ations)|authorit|cases? (in|cited))/i],
-    reply: { kind: "check", doc: "opposition", lead: "I checked all three citations in the opposition. Two need you before this is filed.", rows: [
-      { cite: "Harlow Marine Co. v. Pine Ridge Supply, 512 F.3d 881, 884 (1st Cir. 2008)", status: "not_found", says: "I couldn’t find a case by this name. Take it out, or send me where it came from." },
-      { cite: "Ashcroft v. Iqbal, 556 U.S. 662, 678 (2009)", status: "mismatch", says: "The case and page are right. The quote isn’t word for word.", wrote: "threadbare recitals of a cause of action, supported by conclusory statements", opinion: "Threadbare recitals of the elements of a cause of action, supported by mere conclusory statements" },
-      { cite: "Bell Atlantic Corp. v. Twombly, 550 U.S. 544, 570 (2007)", status: "verified", says: "The case, the page and the quote all match." },
-    ] },
-    next: ["notice", "due", "settle"],
-  },
-  {
-    id: "motion", ask: CASE_FILE.prompt,
-    when: [/\b(motion|dismiss\w*|this (case|file|pdf|document|brief)|the (case|pdf)|weak\w*|opposition should|(their|coastline’s) arguments?|summar\w*)/i],
-    reply: { kind: "answer", doc: CASE_FILE.doc, answer: {
-      bottomLine: "The motion is weak. Its best argument quotes the liability cap and leaves out the exception that defeats it.",
-      why: [
-        { point: "The motion starts Section 5 in the middle. In the supply agreement the sentence begins “Except for breach of Section 3”, which is the warranty Bellhaven is suing on. The cap doesn’t apply.", source: q("neither party’s liability will exceed the amounts paid under this agreement in the six months before the claim arose") },
-        { point: "Coastline admits it got our letter. Section 4 asks for a description of the breach, and nothing in it asks for lot numbers.", source: q("Coastline does not dispute that it received a letter from Bellhaven’s counsel by email.") },
-        { point: "Who hired the inspector goes to how much weight the report gets. That’s a question for trial, not a reason to dismiss.", source: q("the report was prepared by an inspector Bellhaven chose") },
-      ],
-      missing: [
-        { flag: "Coastline leans on its own manager’s declaration, which isn’t part of the complaint. Object, and ask the Court to leave it out.", severity: "high", source: q("states that every crate left its site in good condition") },
-        { flag: "They want the case dismissed for good. Ask for leave to amend, in case the Court agrees with any point.", severity: "medium", source: q("dismiss the complaint with prejudice") },
-        { flag: "The pier is their best fact. Have the inspector explain how salt exposure after delivery was ruled out.", severity: "medium", source: q("at a warehouse that stands on a pier") },
-      ],
-      nextStep: "Lead the opposition with Section 5 and quote the whole sentence. Our draft in Docs doesn’t raise it yet.",
-      notInRecord: false,
-    } },
-    next: ["cites", "cap", "settle"],
-  },
-  {
-    id: "leasereply", ask: "Draft a reply to Harbor Point about repairs",
-    when: [/\b(draft|write|reply|respond|letter|email)/i, /\b(harbor point|landlord|repairs?|pier 4|roof)/i],
-    reply: { kind: "doc", lead: "Here’s a letter to Harbor Point that offers a split on repairs. It’s saved in Docs as a draft, and it goes nowhere until you send it.", make: (d) => ({
-      title: "Letter to Harbor Point on repairs", kind: "Letter", client: "bellhaven", matter: "pier4", owner: "dana", status: "Draft",
-      body: toDoc(`# Repairs at Pier 4
+/** What to ask about a document from its own page: the first recorded question about it alone. */
+export const questionAbout = (doc: string): string | null => RECORDED.find((r) => !r.file && r.reads.length === 1 && r.reads[0] === doc)?.ask ?? null;
 
-${longDate(d.today)}
+/** Offered where nothing nearer fits. */
+const STARTERS = ["lease", "cites", "emailelena"] as const;
 
-Harbor Point Properties
+/** Three questions to ask next, none of which this chat has had: these, then the ones they lead to. */
+export function nextOf(from: readonly string[], seen: ReadonlySet<string>): Recorded[] {
+  const line = [...from];
+  for (const id of line) for (const next of BY_ID.get(id)?.next ?? []) if (!line.includes(next)) line.push(next);
+  return [...new Set([...line, ...STARTERS])].flatMap((id) => (seen.has(id) ? [] : (BY_ID.get(id) ?? []))).slice(0, 3);
+}
 
-Re: Bellhaven Marine Supply Inc., Pier 4 warehouse
+// ---------------------------------------------------------------------------------------------------------------------
+// Things people ask a firm that the chat has no way to know, and things they ask of Spector itself
 
-Thank you for agreeing to a cap on rent increases. Repairs are the last large point between us.
+interface Topic {
+  when: RegExp;
+  text: string;
+  link: Note["link"];
+}
 
-Section 4 of your draft puts every repair on Bellhaven, including the roof, the foundation and the structure. We suggest this split:
-
-- Harbor Point repairs the roof, the foundation and the structure
-- Bellhaven repairs everything inside, including the loading doors and the lighting
-- Bellhaven pays for structural damage it causes
-
-If that works, we can send a clean copy for signature by ${longDate(workday(d.today, 5))}.
-
-Sincerely,
-
-Dana Okafor
-Marrow & Lisle LLP`) }) },
-    next: ["lease", "waiting"],
-  },
-  {
-    id: "update", ask: "Write a client update for Elena Vasquez",
-    when: [/\b(draft|write|update|letter|email)/i, /\b(elena|vasquez)/i],
-    reply: { kind: "doc", lead: "Here’s an update for Elena, from the matter’s documents and calendar. It’s a draft in Docs for you to read first.", make: (d) => ({
-      title: "Update for Elena Vasquez", kind: "Letter", client: "vasquez", matter: "halden", owner: "dana", status: "Draft",
-      body: toDoc(`# Where your case stands
-
-${longDate(d.today)}
-
-Dear Elena:
-
-## What happened
-
-Halden sent a separation agreement that pays $18,500. We’ve read it closely, and we don’t think you should sign it as written.
-
-## Why
-
-- It has you give up claims that haven’t happened yet
-- It would keep you out of the food industry in New England for two years
-- It gives you only seven days to decide
-
-## What’s next
-
-We’ve drafted a reply that asks for $41,000, a shorter release, no ban on where you work, and a fair reference.
-
-## What we need from you
-
-Please tell us if $41,000 is a number you’d accept, and send us your last performance review.
-
-Dana Okafor`) }) },
-    next: ["halden", "due"],
-  },
-  {
-    id: "engage", ask: "Prepare an engagement letter for Marisol Dean",
-    when: [/\b(prepare|draft|write|create|send|make)/i, /\b(engagement|marisol|dean|fee agreement)/i],
-    reply: { kind: "agreement", lead: "The engagement letter for Marisol Dean is ready to read. I filled it from their intake and your usual rates. Nobody gets it until you approve and send it.", make: (d) => {
-      const t = AGREEMENT_TEMPLATES.find((x) => x.id === "a-engagement")!;
-      const c = d.clients.find((x) => x.id === "dean");
-      return {
-        name: t.name, template: t.id, client: "dean", matter: "deposit", status: "draft", approval: null, value: 1500, body: t.body,
-        terms: { ...termsFor(d.today, "dean", "deposit"), "Engagement.Scope": "recovering your $3,200 security deposit from Alder Property Group", "Fee.Retainer": "$1,500" },
-        signers: [
-          { key: "client", name: c?.contact ?? "Marisol Dean", email: c?.email ?? "", status: "pending", on: null },
-          { key: "firm", name: "Dana Okafor", email: "dana@marrowlisle.example", status: "pending", on: null },
-        ],
-        history: [{ on: d.today, what: "Spector prepared this from Engagement letter" }],
-      };
-    } },
-    next: ["waiting", "due"],
-  },
-  {
-    id: "lease", ask: "What are the risks in the Pier 4 lease?",
-    when: [/\b(pier|warehouse|harbor point|lease)/i],
-    reply: { kind: "answer", doc: "pier4lease", answer: {
-      bottomLine: "Don’t sign this draft yet. Rent can rise without a limit, and Bellhaven pays for the roof.",
-      why: [
-        { point: "The landlord can raise the rent every January by whatever it likes.", source: q("Landlord may increase the rent each January by any amount it considers reasonable.") },
-        { point: "Bellhaven would pay for structural repairs, which usually fall to the building’s owner.", source: q("Tenant is responsible for all repairs, including the roof, the foundation and the building’s structure.") },
-        { point: "One late payment could end the lease in under a week.", source: q("Landlord may end this lease after giving Tenant five days’ written notice.") },
-      ],
-      missing: [
-        { flag: "The lease renews for five more years by itself. Bellhaven has to say no about six months before it ends.", severity: "high", source: q("unless Tenant gives written notice at least one hundred eighty days before it ends") },
-        { flag: "The landlord can walk in at any time, with customer stock on the floor.", severity: "medium", source: q("Landlord may enter the premises at any time without notice.") },
-        { flag: "The lease can’t move with the business if Bellhaven sells part of it.", severity: "low", source: q("Tenant may not assign this lease or sublet any part of the premises.") },
-      ],
-      nextStep: "Open the lease in Docs. Four suggested edits are waiting there for you to accept or turn down.",
-      notInRecord: false,
-    } },
-    next: ["leasereply", "waiting"],
-  },
-  {
-    id: "halden", ask: "What’s wrong with Halden’s separation offer?",
-    when: [/\b(halden|separation|elena|vasquez|severance)/i],
-    reply: { kind: "answer", doc: "separation", answer: {
-      bottomLine: "Elena shouldn’t sign it as written. It gives up too much for $18,500.",
-      why: [
-        { point: "The release covers claims that haven’t happened yet.", source: q("known or unknown, including claims Employee may bring in the future") },
-        { point: "It would shut Elena out of the food industry across New England for two years.", source: q("For twenty-four months, Employee will not work for any business in the food industry in New England.") },
-        { point: "The confidentiality clause has no exceptions, not even for a lawyer or a government agency.", source: q("with anyone for any reason") },
-      ],
-      missing: [
-        { flag: "The offer runs out after seven days. Ask for more time in writing now.", severity: "high", source: q("Employee has seven days to sign.") },
-        { flag: "Payment depends on returning the laptop and phone. Save anything about the leave request first.", severity: "medium", source: q("Employee will return her laptop, keys and phone before any payment is made.") },
-      ],
-      nextStep: "Read the draft reply to Halden in Docs. It asks for $41,000 and a narrower release.",
-      notInRecord: false,
-    } },
-    next: ["update", "due"],
-  },
-  {
-    id: "settle", ask: "What did Jordan Pike say about settling?",
-    when: [/\b(settle|settling|settlement|jordan|pike)/i],
-    reply: { kind: "list", list: () => ({ lead: "Jordan would sign today for the price of the crates and half of Bellhaven’s legal fees. That’s from your notes on the last call.", rows: [
-      { title: "Price of the crates", detail: "340 crates at $148 comes to $50,320", at: "Demand letter", tone: "plain", href: "/try/docs/demand" },
-      { title: "Half of the legal fees", detail: "“The price of the crates and half of our legal fees.”", at: "Your notes", tone: "plain", href: "/try/meetings/m-pike" },
-      { title: "Not in the ask: lost orders", detail: "Two boatyards cancelled, about $18,000. Nobody has raised this with Coastline.", at: "Your notes", tone: "warn", href: "/try/meetings/m-pike" },
-    ] }) },
-    next: ["notice", "cap", "cites"],
-  },
-  {
-    id: "consent", ask: "Which Northgate contracts need consent?",
-    when: [/\b(northgate|consent|ridgeway|diligence|gatewise)/i],
-    reply: { kind: "answer", doc: "consentmemo", answer: {
-      bottomLine: "Two of the 31 contracts need consent: the Harbor Bank loan and the Gatewise software.",
-      why: [
-        { point: "Selling the company puts the bank loan in default.", source: q("Section 9 makes any change of ownership a default.") },
-        { point: "Gatewise can say no, and its software opens the gates at all four sites.", source: q("Gatewise can refuse, and its system runs the gates at all four sites.") },
-      ],
-      missing: [
-        { flag: "Replacing Gatewise takes about six weeks, so an answer is needed well before closing.", severity: "high", source: q("a new system takes about six weeks to install") },
-        { flag: "Three other contracts ask for notice after closing.", severity: "low", source: q("Three of them ask for notice after closing") },
-      ],
-      nextStep: "Call Gatewise this week. The seller has already said it will pay off the bank.",
-      notInRecord: false,
-    } },
-    next: ["due", "unpaid"],
-  },
-  {
-    id: "nda", ask: "Is the Quayside NDA fair to Tidewater?",
-    when: [/\b(quayside|nda|nondisclosure|confidential)/i],
-    reply: { kind: "answer", doc: "quaysidenda", answer: {
-      bottomLine: "No. It protects only Quayside, and each breach would cost Tidewater €100,000.",
-      why: [
-        { point: "Only what Quayside marks is confidential. Tidewater’s robot designs get no protection.", source: q("Confidential information means information that Quayside marks as confidential.") },
-        { point: "The penalty is fixed, however small the breach.", source: q("Tidewater will pay Quayside €100,000 for each breach.") },
-        { point: "Ten years is long for product information.", source: q("These duties last for ten years after this agreement ends.") },
-      ],
-      missing: [{ flag: "Any dispute would be heard in Hamburg, under German law.", severity: "medium", source: q("The courts of Hamburg have exclusive jurisdiction.") }],
-      nextStep: "Send our own mutual NDA instead. It’s in Agreements, signed by Kai and waiting on Quayside.",
-      notInRecord: false,
-    } },
-    next: ["waiting", "fathom"],
-  },
-  {
-    id: "fathom", ask: "What does Fathom get to approve?",
-    when: [/\b(fathom|term sheet|series a|investor|tidewater)/i],
-    reply: { kind: "answer", doc: "termsheet", answer: {
-      bottomLine: "Three things: a sale of the company, debt over $500,000, and shares that rank ahead of Series A.",
-      why: [
-        { point: "The term sheet lists them together.", source: q("Fathom’s approval is needed to sell the company, take on more than $500,000 in debt, or issue senior shares.") },
-        { point: "Fathom also fills one of five board seats.", source: q("Fathom fills one, and one is independent.") },
-      ],
-      missing: [{ flag: "Founders would start vesting again. We suggested credit for two years already worked.", severity: "medium", source: q("The term sheet asks founders to vest their shares again over four years.") }],
-      nextStep: "Ask Kai for three names for the independent seat before the next call with Fathom.",
-      notInRecord: false,
-    } },
-    next: ["nda", "unpaid"],
-  },
-  {
-    id: "cap", ask: "Is Coastline’s liability capped?",
-    when: [/\b(cap|capped|limit|liab\w*|damages)/i],
-    reply: { kind: "answer", doc: "supply", answer: {
-      bottomLine: "Not for this claim. The cap has an exception for the warranty, and corrosion is a warranty claim.",
-      why: [
-        { point: "The cap doesn’t apply to a breach of Section 3.", source: q("Except for breach of Section 3, neither party’s liability will exceed the amounts paid") },
-        { point: "Section 3 is the promise that the fittings won’t corrode.", source: q("all fittings will be free from corrosion and defects in material for twenty-four months after delivery") },
-      ],
-      missing: [{ flag: "The agreement doesn’t say whether lost profits count. Expect Coastline to fight the $18,000 in cancelled orders.", severity: "medium", source: none }],
-      nextStep: "Plead the warranty first in any amended complaint, so the cap stays out of the way.",
-      notInRecord: false,
-    } },
-    next: ["notice", "settle"],
-  },
-  {
-    id: "renew", ask: "When does the supply agreement renew?",
-    when: [/\b(renew\w*|expire\w*|end date|supply agreement)/i],
-    reply: { kind: "answer", doc: "supply", answer: {
-      bottomLine: "After two years, for one more year, unless someone gives notice sixty days before.",
-      why: [{ point: "Renewal is automatic.", source: q("It renews for one more year unless either party gives written notice at least sixty days before the term ends.") }],
-      missing: [{ flag: "Bellhaven is suing Coastline and probably doesn’t want a third year.", severity: "medium", source: none }],
-      nextStep: "Ask Jordan whether to send the notice now. There’s no reason to wait.",
-      notInRecord: false,
-    } },
-    next: ["cap", "notice"],
-  },
-  {
-    id: "notice", ask: "Did we give Coastline proper notice?",
-    when: [/\b(notice|cure|coastline|bellhaven)/i],
-    reply: { kind: "answer", doc: "supply", answer: {
-      bottomLine: "Yes. The demand letter was written notice, and Coastline had its thirty days.",
-      why: [
-        { point: "The agreement asks for written notice that describes the breach. Ours did.", source: q("must give written notice describing the breach") },
-        { point: "It gives the other side thirty days to fix the problem. We filed after that.", source: q("The other party then has thirty days to cure.") },
-      ],
-      missing: [
-        { flag: "Suing early would have been a problem, so attach proof of both dates.", severity: "high", source: q("No action may be filed until the cure period has ended.") },
-        { flag: "The courier receipt has no signature. Lean on the email instead.", severity: "medium", source: none },
-      ],
-      nextStep: "Attach the courier receipt and the email to the opposition as exhibits.",
-      notInRecord: false,
-    } },
-    next: ["cites", "cap"],
-  },
-  {
-    id: "unpaid", ask: "Who hasn’t paid us?",
-    when: [/\b(paid|unpaid|owe\w*|invoice\w*|overdue|past due|outstanding|bill\w*|money)/i],
-    reply: { kind: "list", list: (d) => {
-      const open = d.invoices.filter((i) => i.status === "Sent").sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
-      const late = open.filter((i) => isOverdue(i, d.today));
-      const sum = open.reduce((n, i) => n + invoiceTotal(i), 0);
-      return {
-        lead: open.length === 0 ? "Everyone has paid. No invoice is open." : `${open.length} ${open.length === 1 ? "invoice is" : "invoices are"} open, ${money(sum)} in all. ${late.length === 0 ? "None is past due." : `${late.length} ${late.length === 1 ? "is" : "are"} past due.`}`,
-        rows: open.map((i) => ({ title: `${clientName(d, i.client)}, ${money(invoiceTotal(i))}`, detail: `Invoice ${i.number} for ${matterName(d, i.matter)}`, at: isOverdue(i, d.today) ? `Was due ${shortDate(i.due!)}` : `Due ${shortDate(i.due!)}`, tone: isOverdue(i, d.today) ? ("danger" as const) : ("plain" as const), href: `/try/invoices/${i.id}` })),
-      };
-    } },
-    next: ["due", "waiting"],
-  },
-  {
-    id: "waiting", ask: "Which agreements are waiting on someone?",
-    when: [/\b(agreement\w*|sign\w*|waiting|pending|approv\w*)/i],
-    reply: { kind: "list", list: (d) => {
-      const open = d.agreements.filter((a) => ["draft", "sent", "viewed"].includes(a.status));
-      const mine = open.filter((a) => a.approval).length;
-      return {
-        lead: open.length === 0 ? "None. Every agreement is finished." : `${open.length} ${open.length === 1 ? "agreement is" : "agreements are"} still open.${mine ? ` ${mine === 1 ? "One is" : `${mine} are`} waiting on you.` : ""}`,
-        rows: open.map((a) => {
-          const who = a.signers.find((s) => s.status !== "signed");
-          return { title: `${a.name}, ${clientName(d, a.client)}`, detail: a.approval ? "Needs your approval before it goes out" : a.status === "draft" ? "Draft, not sent yet" : `Waiting on ${who?.name ?? "a signature"}`, at: a.approval ? "You" : a.status === "draft" ? "Draft" : `Since ${shortDate(a.updated)}`, tone: a.approval ? ("warn" as const) : ("plain" as const), href: `/try/agreements/${a.id}` };
-        }),
-      };
-    } },
-    next: ["engage", "unpaid"],
-  },
-  {
-    id: "due", ask: "What’s due in the next two weeks?",
-    when: [/\b(due|deadline\w*|week\w*|today|tomorrow|calendar|schedule|coming up)/i],
-    reply: { kind: "list", list: (d) => {
-      const end = addDays(d.today, 14);
-      const rows = d.events.filter((e) => (e.kind === "Deadline" || e.kind === "Hearing") && !e.done && e.day >= d.today && e.day <= end).sort((a, b) => a.day.localeCompare(b.day));
-      return {
-        lead: rows.length === 0 ? "Nothing is due in the next two weeks." : `${rows.length} ${rows.length === 1 ? "thing is" : "things are"} due by ${shortDate(end)}. The first is ${when(rows[0]!.day, d.today)}.`,
-        rows: rows.map((e) => ({ title: e.title, detail: matterName(d, e.matter) || "Firm", at: nearDate(e.day, d.today), tone: e.day <= addDays(d.today, 3) ? ("warn" as const) : ("plain" as const), href: e.matter ? `/try/matters/${e.matter}` : "/try/calendar" })),
-      };
-    } },
-    next: ["unpaid", "waiting", "cites"],
-  },
+const TOPICS: readonly Topic[] = [
+  { when: /\b(?:overruled|good law|shepardi[sz]e|keycite|citator|still valid)\b/i, text: "Spector checks that a case is real, that the page is right and that the quote is word for word. It doesn’t say whether a case has been overruled, so use a citator for that.", link: null },
+  { when: /\b(?:due|deadlines?|calendar|upcoming|coming up|(?:this|next) (?:week|month)|today|tomorrow)\b/i, text: "Chat can’t read your calendar yet. Every deadline, hearing and meeting is in Calendar.", link: { label: "Open Calendar", href: `${TRY}/calendar` } },
+  { when: /\b(?:un)?paid\b|\b(?:owes?|owed|overdue|past due|outstanding|invoices?|trust account|unbilled)\b/i, text: "Chat can’t read your invoices yet. Invoices shows who has paid and who is late.", link: { label: "Open Invoices", href: `${TRY}/invoices` } },
+  { when: /\b(?:signed|unsigned|signatures?|waiting on|agreements (?:are|still))\b/i, text: "Chat can’t read your agreements yet. Agreements shows who has signed and who hasn’t.", link: { label: "Open Agreements", href: `${TRY}/agreements` } },
+  { when: /\b(?:(?:last|our|the) (?:call|meeting)|meeting notes|sett(?:le|ling|lement)|say about|said about)\b/i, text: "Chat can’t read your meeting notes yet. Notes from every call are in Meetings, and on the client’s page.", link: { label: "Open Meetings", href: `${TRY}/meetings` } },
+  { when: /\b(?:send (?:it|this|that|them)|file (?:it|this|that))\b/i, text: "Spector writes it, and you send it. Nothing goes to a client, a court or the other side unless you do that yourself.", link: null },
+  { when: /\b(?:private|privacy|secure|security|train(?:s|ed|ing)? (?:on|ai|your|a model)|who (?:can |else )?sees?|my data|our data)\b/i, text: "Nothing you type here leaves this browser tab. The security page says how a real firm’s work is kept.", link: { label: "Read about security", href: "/product/security" } },
+  { when: /\b(?:price|pricing|costs?|trial|subscription|how much (?:is|does) (?:it|this|spector))\b/i, text: `A workspace of your own is ${TRIAL_NOTE}`, link: { label: "See pricing", href: SITE_LINKS.pricing } },
+  { when: /^(?:now |please |can you )*(?:make (?:it|this|that) |shorter|longer|shorten|rewrite|rephrase|more formal|less formal|translate)\b/i, text: "The texts here were written ahead of time, so this sample can’t change them. In your own firm, say “make it shorter” and Spector writes it again.", link: null },
+  { when: /^\W*(?:hi|hello|hey|thanks|thank you|ok|okay|great|cool|nice|test|testing)\b[\s!.?]*$/i, text: "Ask about any document in this sample firm. Type @ to name one, or start with one of these.", link: null },
+  { when: /\b(?:what can (?:you|spector|i) do|who are you|how (?:do|does) (?:you|this|spector) work|are you (?:real|ai|a (?:bot|lawyer|human)))\b/i, text: "Spector answers from the documents you name or attach, researches the law, checks citations, and writes emails and letters for you to send. This is a sample firm, so its answers were written ahead of time.", link: null },
 ];
 
-/** "today", "tomorrow", "on Dec 25". */
-function when(day: string, today: string): string {
-  const near = nearDate(day, today);
-  return /^T/.test(near) ? near.toLowerCase() : `on ${near}`;
+// ---------------------------------------------------------------------------------------------------------------------
+// Which answer a question gets
+
+/** Asks about a document as a whole. */
+const WHOLE = /\b(?:review|read|look (?:over|at|through)|go (?:over|through)|summar\w+|sum up|overview|explain|tell me about|risks?|red flags?|concerns?|problems?|issues?|gaps?|wrong|missing|weak\w*|should (?:\S+ ){1,3}(?:know|watch|worry)|what(?:’s| is) in|what matters|says?|key (?:terms|points|dates)|any good|okay?)\b/i;
+const OPENS_WHOLE = /^\W*(?:please |(?:can|could|would) you (?:please )?)?(?:review|read|look over|go over|summar\w+|sum up|explain)\b/i;
+/** Points at the attached PDF. */
+const THE_FILE = /\bmotion(?: to dismiss)?\b|\b(?:this|attached|their|coastline’s) (?:pdf|file|filing|document|case|brief|paper)\b|\b(?:it|this)\b/i;
+
+/** The words with the documents' own names taken out: "Opposition brief" asks nothing about an opposition. */
+function wordsOf(a: Asked): string {
+  let said = a.question;
+  for (const c of [...(a.chips ?? [])].reverse()) if (c.kind === "document") said = `${said.slice(0, c.at)} ${said.slice(c.at + c.label.length)}`;
+  return said.replace(/'/g, "’").replace(/\s+/g, " ").trim();
 }
 
-export const recorded = (id: string | null): Recorded | null => RECORDED.find((r) => r.id === id) ?? null;
+const kindOf = (a: Asked): Recorded["kind"] => (a.check !== undefined ? "check" : a.writes ? "text" : (a.focus ?? "question"));
 
-/** The recorded answer a question gets: the exact question, else the first whose words are all there. */
-export function answerFor(question: string): Recorded | null {
-  const text = question.trim().replace(/'/g, "’").toLowerCase();
-  return RECORDED.find((r) => r.ask.toLowerCase() === text) ?? RECORDED.find((r) => r.when.every((w) => w.test(question))) ?? null;
+/** The documents this sentence itself names; a chat goes on holding the ones before it. */
+const namedIn = (a: Asked): Set<string> => new Set((a.chips ?? []).flatMap((c) => (c.kind === "document" && c.id ? [c.id] : [])));
+const heldBy = (a: Asked): Set<string> => new Set([...(a.reads ?? []).map((r) => r.id), ...(a.file ? [CASE_FILE.doc] : [])]);
+const readBy = (r: Recorded): string[] => [...r.reads, ...(r.file ? [CASE_FILE.doc] : [])];
+const goesTo = (r: Recorded, a: Asked): boolean => r.to !== undefined && (a.chips ?? []).some((c) => c.id === r.to);
+
+/** The recorded answer these words and documents ask for: the one about the documents the sentence names, and no others. */
+function recordedFor(a: Asked): Recorded | null {
+  const [kind, words, held, named] = [kindOf(a), wordsOf(a), heldBy(a), namedIn(a)];
+  if (a.file && THE_FILE.test(words)) named.add(CASE_FILE.doc);
+  const [whole, opens] = [WHOLE.test(words), OPENS_WHOLE.test(words)];
+  const fits = RECORDED.filter((r) => r.kind === kind && readBy(r).every((id) => held.has(id)) && !r.without?.some((id) => held.has(id)) && (r.to === undefined || goesTo(r, a))).flatMap((r) => {
+    const said = r.when.every((w) => w.test(words));
+    // One that's only for a whole document has no words of its own to go by.
+    const asked = r.when.length > 0 ? said : r.whole !== true;
+    if (!asked && !(r.whole && whole)) return [];
+    const of = readBy(r);
+    const names = of.filter((id) => named.has(id)).length;
+    return [{ r, names, others: of.length - names, direct: opens ? r.whole === true : asked }];
+  });
+  fits.sort((x, y) => y.names - x.names || Number(y.direct) - Number(x.direct) || (x.names > 0 ? x.others - y.others : y.others - x.others));
+  return fits[0]?.r ?? null;
 }
 
-/** Shown under the composer, in this order. */
-export const STARTERS = ["lease", "cites", "leasereply", "engage", "due", "unpaid"];
+const SMALL = new Set("non about against and answer any are ask build can check could cover did does draft email every for from get has have how into know letter message most need our review say says should summarize than that the their them they this was what when where which who will with would write you your".split(" "));
+/** The words that say what a text is about. "The will" is one; "will" isn't. */
+const contentOf = (text: string): Set<string> =>
+  new Set(fold(text.replace(/\b(?:the|his|her|walter[’']s) will\b/gi, "testament greer")).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !SMALL.has(w)));
+/** What a recorded answer says of a document, without its quotes. */
+const answerWords = (r: Recorded): Set<string> => contentOf(r.reply.form === "answer" ? [r.reply.answer.bottomLine, ...r.reply.answer.why.map((w) => w.point), ...r.reply.answer.missing.map((m) => m.flag)].join(" ") : "");
+
+/** The recorded answers nearest to a question: about its documents, for the same person, sharing its words, or saying them. */
+function nearest(a: Asked): string[] {
+  const [kind, held, named, said] = [kindOf(a), heldBy(a), namedIn(a), contentOf(a.question)];
+  const shared = (words: Set<string>) => [...words].filter((w) => said.has(w)).length;
+  return RECORDED.filter((r) => !r.without?.some((id) => held.has(id)))
+    .map((r) => {
+      const of = readBy(r);
+      const near = 6 * of.filter((id) => named.has(id)).length + (goesTo(r, a) ? 6 : 0) + 4 * shared(contentOf(r.ask)) + 2 * shared(answerWords(r)) + 3 * of.filter((id) => held.has(id)).length;
+      return { id: r.id, near: near && near + (r.kind !== kind ? 0 : kind === "text" ? 3 : 1) };
+    })
+    .filter((x) => x.near > 1)
+    .sort((x, y) => y.near - x.near)
+    .map((x) => x.id);
+}
+
+const note = (text: string, more: Partial<Note> = {}): Note => ({ text, near: STARTERS, link: null, signUp: false, ...more });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The documents as they stand: a visitor can edit them, and an answer about words that are gone is no answer
+
+const textOf = (d: Demo, id: string): string | null => {
+  // The PDF comes with the question itself. Nobody edits it, and deleting it from Docs takes nothing from the chat.
+  if (id === CASE_FILE.doc) return firstTextOf(d.today, id) ?? null;
+  const doc = d.docs.find((x) => x.id === id);
+  return doc ? docText(doc.body) : null;
+};
+
+/** The documents as the sample came, by the day it was made for. */
+const came = new Map<string, Map<string, string>>();
+function firstTextOf(today: string, id: string): string | undefined {
+  if (!came.has(today)) came.set(today, new Map(docsFor(today).map((x) => [x.id, docText(x.body)])));
+  return came.get(today)!.get(id);
+}
+
+/** Every passage an answer quotes from its documents. */
+export const quotesIn = (a: Answer): string[] => [...a.why, ...a.missing].flatMap(({ source }) => (source.kind === "document" ? [source.quote] : []));
+
+/** Which of its documents holds a passage: where a quote opens. */
+export const holderOf = (r: Recorded, quote: string, d: Demo): string => readBy(r).find((id) => textOf(d, id)?.includes(quote)) ?? readBy(r)[0] ?? CASE_FILE.doc;
+
+/** The visitor has changed what this answer was written from. A quote elsewhere in the document may still stand. */
+function isStale(r: Recorded, d: Demo): boolean {
+  const now = readBy(r).map((id) => textOf(d, id));
+  if (r.reply.form === "answer") return quotesIn(r.reply.answer).some((quote) => !now.some((text) => text?.includes(quote)));
+  return readBy(r).some((id, i) => now[i] !== firstTextOf(d.today, id));
+}
+
+const CASE_CITED = /\b\d{1,4} (?:U\. ?S\.|S\. ?Ct\.|F\. ?(?:2d|3d|4th)|F\. ?Supp\.(?: ?[23]d)?) \d{1,5}\b/g;
+export const citesCases = (d: Demo, id: string): boolean => (textOf(d, id)?.match(CASE_CITED) ?? []).length > 0;
+
+/**
+ * A recorded check against its brief as it stands: a case the visitor took out is gone from it, and a quote they put
+ * right is verified. Null once the brief cites or quotes something the sample has no record of.
+ */
+export function checkNow(check: Extract<Reply, { form: "check" }>, d: Demo): { lead: string; rows: CiteRow[] } | null {
+  const text = textOf(d, check.doc) ?? "";
+  const says = (words: string | undefined) => words !== undefined && text.toLowerCase().includes(words.toLowerCase());
+  const rows: CiteRow[] = [];
+  for (const row of check.rows) {
+    if (!text.includes(row.cite)) continue;
+    if (row.wrote === undefined || says(row.wrote)) rows.push(row);
+    else if (says(row.opinion)) rows.push({ cite: row.cite, status: "verified", says: ALL_MATCH });
+    else return null;
+  }
+  if (rows.length === 0 || rows.length !== (text.match(CASE_CITED) ?? []).length) return null;
+  const verified = rows.filter((r) => r.status === "verified").length;
+  const left = rows.length - verified;
+  return { lead: `${verified} of ${rows.length} ${rows.length === 1 ? "citation" : "citations"} verified.${left ? ` ${left} ${left === 1 ? "needs" : "need"} attention.` : ""}`, rows };
+}
+export const ALL_MATCH = "The case, the page and the quote all match.";
+
+const changed = (r: Recorded, d: Demo): Note => {
+  const doc = d.docs.find((x) => x.id === readBy(r)[0])?.title;
+  return note(`${doc ?? "This document"} has changed since this answer was written, and the sample can’t read it again. In your own firm, Spector reads every document as it stands.`, { near: r.next, signUp: true });
+};
+
+function checkOf(a: Asked, d: Demo): Recorded | Note {
+  const doc = a.check ? d.docs.find((x) => x.id === a.check) : undefined;
+  const known = doc && RECORDED.find((r) => r.reply.form === "check" && r.reply.doc === doc.id);
+  if (known?.reply.form === "check") return checkNow(known.reply, d) ? known : changed(known, d);
+  const near = RECORDED.filter((r) => r.kind === "check").map((r) => r.id);
+  if (doc && !citesCases(d, doc.id)) return note(`${doc.title} cites no cases, so there is nothing to check in it.`, { near });
+  return note("This sample checks the citations in its own brief. The free citation checker looks up any case you give it.", { near, link: { label: "Check a citation free", href: SITE_LINKS.citations } });
+}
+
+/** What the sample answers: a recorded answer, or a note that says why there is none and what to ask instead. */
+export function answerFor(a: Asked, d: Demo): Recorded | Note {
+  const kind = kindOf(a);
+  if (kind === "check") return checkOf(a, d);
+  const known = recordedFor(a);
+  // A question that names a document is about that document, whatever else its words could mean.
+  const loose = kind === "question" && namedIn(a).size === 0;
+  const topic = loose ? TOPICS.find((t) => t.when.test(wordsOf(a))) : undefined;
+  if (topic && !(known && known.when.length > 0)) return note(topic.text, { link: topic.link });
+  if (known) return isStale(known, d) ? changed(known, d) : known;
+  const page = loose ? pageOf(a) : null;
+  if (page) return page;
+  const found = nearest(a);
+  const near = found.length > 0 ? found : STARTERS;
+  if (kind === "text") return note("The emails and letters in this sample were written ahead of time, and that isn’t one of them. In your own firm, Spector writes it from the documents you name.", { near, signUp: true });
+  if (kind === "research") return note("This sample has one piece of research, and that isn’t it. In your own firm, Spector looks into any question of law.", { near: ["research"], signUp: true });
+  if (kind === "strategy") return note("This sample has one strategy, built from two documents in the Coastline case. In your own firm, Spector builds one from the documents you name.", { near: ["strategy"], signUp: true });
+  if (heldBy(a).size === 0 && found.length > 0) return note("No document came with that question. Type @ to name one, or try one of these.", { near });
+  return note("The answers in this sample were written ahead of time, and that question isn’t one of them. In your own firm, Spector would answer it.", { near, signUp: true });
+}
+
+/** "Who is Jordan Pike?" is a page of the firm's, not an answer. */
+function pageOf(a: Asked): Note | null {
+  if (heldBy(a).size > 0 || !/^\W*(?:who|what)(?:’s| is| are| was)\b|\btell me about\b|\b(?:status|update on|going on)\b/i.test(wordsOf(a))) return null;
+  const chip = (a.chips ?? []).find((c) => c.id && !c.member && ["client", "matter", "person"].includes(c.kind));
+  if (!chip) return null;
+  const href = tryHref(chip.kind === "person" ? `/clients/people/${chip.id}` : `/${chip.kind}s/${chip.id}`);
+  const where = href.startsWith(`${TRY}/matters/`) ? "matter" : "client";
+  return note(`What the firm keeps on ${chip.label} is on the ${where}’s page.`, { near: nearest(a), link: { label: `Open the ${where}`, href } });
+}
+
+export const isNote = (found: Recorded | Note): found is Note => "text" in found;
+
+/** What a question is told now, to keep with it. */
+export function sayTo(a: Asked, d: Demo): Said {
+  const found = answerFor(a, d);
+  if (isNote(found)) return { form: "note", ...found };
+  const { id, reply } = found;
+  if (reply.form === "text") return { form: "text", id, text: reply.write(d) };
+  // A check is only found where its brief can still be checked.
+  if (reply.form === "check") return { form: "check", id, ...checkNow(reply, d)! };
+  return { form: "answer", id };
+}

@@ -8,6 +8,7 @@ import { Dialog as RadixDialog } from "radix-ui";
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ProductLogo, SpectorMark, type Product } from "@/components/brand/logos";
 import { RAIL_ROW } from "@/components/shell/rail-row";
+import { AppHrefProvider } from "@/components/shell/app-href";
 import { Toasts, type Toast } from "@/components/shell/toasts";
 import { FIRST_QUESTION_KEY, SITE_LINKS, START_TRIAL, TRIAL_NOTE, type FirstStep } from "@/components/site/links";
 import { Avatar, Button, Dialog, IconButton, Kbd, Monogram, TooltipProvider } from "@/components/ui";
@@ -15,7 +16,10 @@ import { MODULES } from "@/lib/modules";
 import { useDayOfMonth } from "@/lib/use-day-of-month";
 import { FIRM } from "./data/people";
 import { OwnWorkDialog } from "./own-work";
-import { clientName, newId, startOver, update, useDemoOrNull } from "./store";
+import { tryHref } from "./paths";
+import { asTyped } from "./sentence";
+import { clientName, current, startOver, useDemoOrNull } from "./store";
+import { startChat } from "./turns";
 import type { Demo } from "./types";
 import { DemoShellContext, TRY, useDemoShell, type DemoShellApi } from "./ui";
 
@@ -53,10 +57,7 @@ export function DemoShell({ children }: { children: ReactNode }) {
         }
         router.push(SITE_LINKS.startFree);
       },
-      ask: (question, file) => {
-        const id = startChat(question, file);
-        router.push(`${TRY}/chats/${id}`);
-      },
+      ask: (asked) => router.push(`${TRY}/chats/${startChat(typeof asked === "string" ? asTyped(asked, current()) : asked)}`),
     }),
     [notify, router],
   );
@@ -110,7 +111,9 @@ export function DemoShell({ children }: { children: ReactNode }) {
                 {START_TRIAL}
               </Button>
             </header>
-            <main className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto">{children}</main>
+            <main className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto">
+              <AppHrefProvider value={tryHref}>{children}</AppHrefProvider>
+            </main>
           </div>
         </div>
 
@@ -142,13 +145,6 @@ export function DemoShell({ children }: { children: ReactNode }) {
       </TooltipProvider>
     </DemoShellContext.Provider>
   );
-}
-
-/** A new chat holding one question, at the top of the rail's list. */
-function startChat(question: string, file = false): string {
-  const id = newId("chat");
-  update((d) => ({ ...d, chats: [{ id, title: question.slice(0, 80), turns: [{ id: newId("turn"), question, answer: null, file }] }, ...d.chats].slice(0, 20) }));
-  return id;
 }
 
 function Rail({ onFind, onNavigate, close }: { onFind: () => void; onNavigate?: () => void; close?: ReactNode }) {

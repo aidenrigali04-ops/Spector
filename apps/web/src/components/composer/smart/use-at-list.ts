@@ -40,12 +40,14 @@ export function useAtList(r: {
   services: SmartServices | undefined;
   /** The chats one can name; the one in view never is. Left out where an answer can't read another chat. */
   recall: { chatId: string | null } | undefined;
+  /** Other companies' apps are offered too. */
+  apps: boolean;
   /** What a sentence that ends here still needs. */
   needs: (before: Sentence) => Need | null;
   /** The sentence is at rest without the time it needs. */
   lacksTime: boolean;
 }) {
-  const { state, caret, live, names, about, services, recall, needs } = r;
+  const { state, caret, live, names, about, services, recall, apps, needs } = r;
   const { sentence, fn } = state;
   const now = r.now ?? BEFORE_TIME;
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -55,14 +57,14 @@ export function useAtList(r: {
   const at = services && live ? atQuery(sentence.scan, caret) : null;
   const shut = at === null || at.at === closed;
   const before: Sentence | null = at && { scan: sentence.scan.slice(0, at.at), chips: sentence.chips.filter((c) => c.at < at.at) };
-  const want = !before ? null : opened?.at === at!.at ? opened.want : (needs(before)?.want ?? guessWant(before.scan, fn));
+  const want = !before ? null : opened?.at === at!.at ? opened.want : (needs(before)?.want ?? guessWant(before.scan, fn, apps));
 
   const chats = useListChats(at !== null && recall !== undefined, recall?.chatId ?? null);
   const found = useFound(shut ? null : at.text, services);
   const forTime = !shut && want === "time";
   const days = useDays(sentence, { fn, names, now, timeZone: r.timeZone, day: r.now ? services?.day : undefined, lacks: forTime || r.lacksTime });
   const optionsFor = (query: string, s: Sentence, wanted: ListWant): ListOption[] =>
-    listOptions({ want: wanted, query, names, found: found.entries, taken: s.chips.map((c) => c.chip), chats, now, times: days.times, about });
+    listOptions({ want: wanted, query, names, found: found.entries, taken: s.chips.map((c) => c.chip), chats, now, times: days.times, about, apps });
 
   const options = shut ? [] : optionsFor(at.text, sentence, want);
   const waiting = found.looking || services?.settled === false;

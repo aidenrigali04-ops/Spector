@@ -5,6 +5,7 @@ import { memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRo
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ComposerDocument, ComposerNames } from "@/lib/smart/load";
 import type { NameEntry } from "@/lib/smart/names";
+import { readParts } from "@/lib/smart/parts";
 
 /**
  * What the chat box may name (GET /api/composer/names) and read (GET /api/composer/documents/[id]), and what the server
@@ -32,7 +33,6 @@ const { GET: NAMES } = await import("@/app/api/composer/names/route");
 const { GET: DOCUMENT } = await import("@/app/api/composer/documents/[id]/route");
 const { ordinaryIn, saysPrivileged } = await import("./names");
 const { ORDINARY } = await import("./ordinary");
-const { readParts } = await import("./document");
 const { cantReadCopy, emptyDocumentCopy, namedInTurn, TOO_LONG_TOGETHER_COPY } = await import("./turn");
 
 const { dana, sam, priya } = SEED.people;

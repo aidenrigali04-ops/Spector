@@ -1,5 +1,6 @@
 import type { AgreementStatus } from "@spector/core/agreements";
 import type { DocJSON } from "@spector/core/docs";
+import type { NamedRead, SentChip } from "@/lib/smart/sent";
 
 /** The sample firm at `/try`. All of it is invented, and all of it lives in the visitor's own tab. */
 
@@ -160,7 +161,19 @@ export interface CalEvent {
   matter: string | null;
   where: string;
   notes: string;
+  /** The people at the firm whose time it takes, by id. Nobody's, for a deadline. */
+  who: string[];
   done?: boolean;
+}
+
+/** Time worked that no invoice holds yet. */
+export interface TimeEntry {
+  id: string;
+  matter: string;
+  by: string;
+  on: string;
+  hours: number;
+  what: string;
 }
 
 export interface Meeting {
@@ -205,15 +218,57 @@ export interface Channel {
   messages: Message[];
 }
 
-export interface Turn {
-  id: string;
+/** What was sent, as the question box reads it (lib/smart): the words, and what goes with them. */
+export interface Asked {
   question: string;
-  /** Which recorded answer this got (answers.ts), or null when none covers the question. */
-  answer: string | null;
-  /** The case PDF went along with the question. */
-  file?: boolean;
-  /** The record a draft or agreement answer made. */
-  made?: { kind: "docs" | "agreements"; id: string };
+  /** The case PDF went along. */
+  file?: true;
+  /** The names in the words, by place. */
+  chips?: SentChip[];
+  /** The firm's documents read with it. */
+  reads?: NamedRead[];
+  /** It asks for a text to be written: a message, a letter, notes written up. */
+  writes?: true;
+  focus?: "research" | "strategy";
+  /** A citation check: the id of the document whose citations, or null for ones that were typed. */
+  check?: string | null;
+}
+
+/** One citation of a brief, and what the check found. */
+export interface CiteRow {
+  cite: string;
+  status: "verified" | "mismatch" | "not_found";
+  says: string;
+  /** The words the brief quotes from it, and what the opinion says where they differ. */
+  wrote?: string;
+  opinion?: string;
+}
+
+/** What the sample says for itself, where no recorded answer covers a question. */
+export interface Note {
+  text: string;
+  /** The recorded answers nearest to it, by id: what to ask instead. */
+  near: readonly string[];
+  link: { label: string; href: string } | null;
+  /** In a firm of their own this question would get an answer: the trial is offered, and the question goes with it. */
+  signUp: boolean;
+}
+
+/** What a question was told (answers.ts), kept as it was said: a document changed later changes no answer already given. */
+export type Said =
+  | { form: "answer"; id: string }
+  | { form: "text"; id: string; text: string }
+  | { form: "check"; id: string; lead: string; rows: readonly CiteRow[] }
+  | ({ form: "note" } & Note);
+
+/** One question in a chat, and what it was told. */
+export interface Turn extends Asked {
+  id: string;
+  said: Said;
+  /** Its answer has been written out once: opened again, it is there at once. */
+  answered: boolean;
+  /** How far it had come when the visitor stopped it (`useWriting`). */
+  stopped?: number;
 }
 
 export interface Chat {
@@ -232,6 +287,7 @@ export interface Demo {
   agreements: Agreement[];
   invoices: Invoice[];
   events: CalEvent[];
+  time: TimeEntry[];
   meetings: Meeting[];
   channels: Channel[];
   chats: Chat[];

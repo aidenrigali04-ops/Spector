@@ -5,7 +5,7 @@ export function businessDocs(today: string): SampleDoc[] {
   const on = (n: number) => longDate(workday(today, n));
   return [
     {
-      id: "pier4lease", title: "Pier 4 warehouse lease, landlord’s draft", kind: "Lease", matter: "pier4", owner: "priya", updated: 0, status: "In review",
+      id: "pier4lease", title: "Pier 4 lease (landlord’s draft)", kind: "Lease", matter: "pier4", owner: "priya", updated: 0, status: "In review",
       text: `# Commercial lease
 
 This lease is between Harbor Point Properties (“Landlord”) and Bellhaven Marine Supply Inc. (“Tenant”) for the warehouse at Pier 4.
@@ -50,7 +50,7 @@ If Tenant misses any payment, Landlord may end this lease after giving Tenant fi
       comments: [{ by: "priya", on: 0, quote: "one hundred eighty days", text: "Jordan missed the window last time. Can we get this down to ninety days?" }],
     },
     {
-      id: "pier4letter", title: "Letter to Harbor Point on lease changes", kind: "Letter", matter: "pier4", owner: "priya", updated: -2, status: "Final",
+      id: "pier4letter", title: "Lease letter to Harbor Point", kind: "Letter", matter: "pier4", owner: "priya", updated: -2, status: "Final",
       text: `# Requested changes to the Pier 4 lease
 
 ${on(-2)}
@@ -222,7 +222,7 @@ Series A holders get their money back first. After that they share with everyone
 The term sheet asks founders to vest their shares again over four years. We suggest credit for the two years already worked.`,
     },
     {
-      id: "quaysidenda", title: "Quayside NDA, vendor’s draft", kind: "Contract", matter: "vendornda", owner: "priya", updated: -10, status: "Received",
+      id: "quaysidenda", title: "Quayside NDA (vendor’s draft)", kind: "Contract", matter: "vendornda", owner: "priya", updated: -10, status: "Received",
       text: `# Nondisclosure agreement
 
 This agreement is between Quayside Sensors GmbH (“Quayside”) and Tidewater Robotics Inc. (“Tidewater”).
@@ -332,7 +332,7 @@ Register the name COBALT STREET and the logo for graphic and brand design servic
 Flat fee of $1,800 for both applications, plus government filing fees.`,
     },
     {
-      id: "bylaws", title: "Bylaws of Northfield Bakery Co-op", kind: "Bylaws", matter: "coopbylaws", owner: "priya", updated: -160, status: "Final",
+      id: "bylaws", title: "Northfield Bakery bylaws", kind: "Bylaws", matter: "coopbylaws", owner: "priya", updated: -160, status: "Final",
       text: `# Bylaws of Northfield Bakery Co-op
 
 ## 1. Members

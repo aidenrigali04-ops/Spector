@@ -3,7 +3,7 @@
 import { clsx } from "clsx";
 import { Briefcase, Building2, User, type LucideIcon } from "lucide-react";
 import type { ConflictHit } from "@/server/crm/conflicts";
-import { OPPOSED, PARTY_ROLE, STATUS_WORD } from "./record-parts";
+import { OPPOSED, PARTY_ROLE, STATUS_WORD } from "./record-words";
 
 /*
  * A conflict search's hits, as Create client lists them and a rename shows them: who, and what
