@@ -6,6 +6,7 @@ import type { PagesNow } from "@/lib/defense-report";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Composer } from "@/components/composer/composer";
+import { useSmartServices } from "@/components/composer/smart/services";
 import { shortDate, SwapPicker } from "@/components/composer/chat-picker";
 import { AppFrame } from "@/components/shell/app-frame";
 import { ChatBar } from "@/components/shell/chat-menu";
@@ -129,8 +130,9 @@ export function ChatThread({
   const [chatId, setChatId] = useState(givenId);
   const making = useRef<Promise<string> | null>(null);
   const onCreated = useRef(start?.onCreated);
-  // `/send-for-signature`: a new agreement for the chat's client, on its matter.
+  // A new agreement for the chat's client, on its matter, unless the sentence names another.
   const agreement = useAgreementStarter({ client, matter: matter?.id ?? null });
+  const services = useSmartServices(nav.foundation === true && menu?.owned !== false);
   // Left before the chat exists (Back, New chat): it is still made, and its first question still goes, but the
   // page that started it isn't told, so the address never moves to a chat no longer on screen.
   const shown = useRef(true);
@@ -276,6 +278,8 @@ export function ChatThread({
               onStop={() => undefined}
               chat={{
                 onAsk: ask,
+                smart: services,
+                checksOff: nav.checksOn === false,
                 matter: matter ? { ...matter, locked: true } : null,
                 client: clientChat && client ? { ...client, locked: true } : null,
                 initialDocument:

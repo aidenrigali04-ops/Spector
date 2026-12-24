@@ -3,6 +3,7 @@ import {
   ANSWERS_NOT_OPEN_COPY,
   composerReducer,
   canSend,
+  chatAsk,
   checkCitationsLabel,
   depthOf,
   INITIAL_COMPOSER,
@@ -279,6 +280,12 @@ describe("the mode and the status line", () => {
     );
   });
 
+  it("names what the sentence itself brings, after what's attached", () => {
+    const s = reduce([{ type: "addFiles", files: [file("a.pdf", 1)] }]);
+    expect(statusLine(s, true, ["Lease amendment", "Landlord chat"])).toBe("In context: 1 file, Lease amendment, Landlord chat · Quick");
+    expect(statusLine(INITIAL_COMPOSER, true, ["Lease amendment"])).toBe("In context: Lease amendment · Quick");
+  });
+
   it("never names a model or provider", () => {
     const all = JSON.stringify([statusLine(INITIAL_COMPOSER), SLASH_COMMANDS, ANSWERS_NOT_OPEN_COPY, NEED_DOCUMENT_COPY]);
     expect(all).not.toMatch(/claude|anthropic|openai|gpt|lyxe|fyse|sylis|anton/i);
@@ -331,6 +338,14 @@ describe("with chat on (C4)", () => {
 
   it("a typed question is a chat turn, with no document", () => {
     expect(submission(typed("What is a tort?"), chat)).toEqual({ kind: "ask", ask: { text: "What is a tort?", mode: "quick", document: null, matterId: null } });
+  });
+
+  it("sends other words than the box holds, trimmed, with everything else as it stands", () => {
+    const s = typed("tell them", composerReducer(INITIAL_COMPOSER, { type: "setMatter", matter: { id: "m1", name: "Bellhaven", locked: true } }));
+    expect(chatAsk(s, " Write a message: tell them ")).toEqual({ text: "Write a message: tell them", mode: "quick", document: null, matterId: "m1" });
+    expect(chatAsk(s, "Is it timely?", { name: "brief.pdf", text: "The brief." }).document).toEqual({ name: "brief.pdf", text: "The brief." });
+    // Nothing about chips: a question without any is what it always was.
+    expect(chatAsk(s, "Is it timely?")).not.toHaveProperty("chips");
   });
 
   it("a typed question goes with the attached file or pasted text", () => {

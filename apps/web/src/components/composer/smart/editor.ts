@@ -136,6 +136,8 @@ export interface EditorHooks {
   /** Which words are chips, after each change and once more when the person pauses. */
   read: (s: Sentence, r: { caret: number; settled: boolean; dismissed: ReadonlySet<string> }) => Reading;
   onChange: (s: Sentence, caret: Caret) => void;
+  /** The person paused, and what was said has been read as finished. */
+  onPause: () => void;
   /** A key, before the text gets it. True when the box took it. */
   onKey: (e: KeyboardEvent, caret: Caret) => boolean;
   /** Text or files pasted. True when the box took them. */
@@ -152,6 +154,9 @@ export interface EditorHooks {
 export const PAUSE = 550;
 /** Longer than this, pasted words are something to read, not something said: names in them stay words. */
 export const QUOTED = 200;
+
+/** How far the line being written keeps from the top and bottom of a box that scrolls (smart.css fades them). */
+const EDGE = 26;
 
 /** Our own change: nothing is read again after it. */
 const OURS = "spector:ours";
@@ -235,6 +240,11 @@ export class SmartEditor {
     this.rest();
   }
 
+  /** Puts words at the caret as if they were typed: the names in them become chips as they're finished. */
+  type(text: string) {
+    this.view.dispatch(this.view.state.tr.insertText(text).scrollIntoView());
+  }
+
   select(from: number, to = from) {
     const { scan } = this.sentence;
     this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, posAt(scan, from), posAt(scan, to))));
@@ -245,7 +255,13 @@ export class SmartEditor {
     this.dismissed.add(said(words));
   }
 
-  /** Reads what is there as finished, wherever the caret is: before it's sent, or once the names have come. */
+  /** Reads what is there again: the names, or the books, have come. */
+  reread() {
+    this.look(false);
+    this.rest();
+  }
+
+  /** Reads what is there as finished, wherever the caret is: before it's sent. */
   finish(): Sentence {
     clearTimeout(this.pause);
     this.look(true, -1);
@@ -354,6 +370,7 @@ export class SmartEditor {
       this.view.dispatch(tr.setMeta(OURS, true));
     }
     if (step) this.view.dispatch(closeHistory(this.view.state.tr).setMeta(OURS, true));
+    if (settled) this.hooks.onPause();
   }
 
   private chips(settled: boolean, caret: number): Transaction | null {
@@ -440,14 +457,14 @@ export class SmartEditor {
     return true;
   }
 
-  /** Keeps the caret in sight inside the box, and never moves the page. */
+  /** Keeps the caret in sight inside the box, clear of the fade at its edges, and never moves the page. */
   private showCaret(): boolean {
     const scroller = this.view.dom.closest<HTMLElement>("[data-smart-scroll]");
     if (!scroller) return true;
     const at = this.view.coordsAtPos(this.view.state.selection.head);
     const box = scroller.getBoundingClientRect();
-    if (at.bottom > box.bottom - 8) scroller.scrollTop += at.bottom - box.bottom + 8;
-    else if (at.top < box.top + 8) scroller.scrollTop -= box.top + 8 - at.top;
+    if (at.bottom > box.bottom - EDGE) scroller.scrollTop += at.bottom - box.bottom + EDGE;
+    else if (at.top < box.top + EDGE) scroller.scrollTop -= box.top + EDGE - at.top;
     return true;
   }
 

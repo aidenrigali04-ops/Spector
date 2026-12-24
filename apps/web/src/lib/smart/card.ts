@@ -90,7 +90,8 @@ export function cardOf(chip: SmartChip, r: CardReading): Card {
       const part = (title: string): SmartChip => ({ ...whole, label: `${whole.label}, ${title}`, part: title });
       const rows: CardRow[] = [
         { key: "whole", label: "The whole document", note: doc ? words(doc.words) : null, on: chip.part === null, face: null, act: { do: "swap", chip: whole } },
-        ...(doc?.parts ?? []).map((p, i): CardRow => ({ key: `part:${i}`, label: p.title, note: words(count(doc!.text.slice(p.from, p.to))), on: chip.part === p.title, face: null, act: { do: "swap", chip: part(p.title) } })),
+        // One heading over all of it is the whole document again.
+        ...(doc && doc.parts.length > 1 ? doc.parts : []).map((p, i): CardRow => ({ key: `part:${i}`, label: p.title, note: words(count(doc!.text.slice(p.from, p.to))), on: chip.part === p.title, face: null, act: { do: "swap", chip: part(p.title) } })),
         { key: "choose", label: "Choose another file", note: null, on: false, face: null, act: { do: "choose" } },
       ];
       return { ...card, heading: "Read", rows, loading: doc === undefined, open };

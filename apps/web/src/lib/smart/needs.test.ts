@@ -9,7 +9,7 @@ const s = (scan: string, ...kinds: SmartKind[]): Sentence => {
   return { scan, chips };
 };
 const need = (fn: FunctionId, of: Sentence, over: Partial<NeedReading> = {}) => {
-  const n = needOf(of, { fn, attached: false, scoped: false, waved: new Set(), ...over });
+  const n = needOf(of, { fn, attached: false, scoped: false, begun: false, waved: new Set(), ...over });
   return n && `${n.lead ? `${n.lead} ` : ""}${n.label}${n.must ? " must" : ""}`;
 };
 
@@ -26,6 +26,14 @@ describe("what a sentence still needs", () => {
     expect(need("debrief", s("Debrief my call"))).toBe("with who?");
   });
 
+  it("asks a debrief for its notes, until they're there", () => {
+    expect(need("debrief", s(`Debrief my call with ${OBJ}`, "person"))).toBe("from your notes?");
+    expect(need("debrief", s(`Debrief my call with ${OBJ} from `, "person"))).toBe("your notes?");
+    expect(need("debrief", s(`Debrief my call with ${OBJ}`, "person"), { attached: true })).toBeNull();
+    expect(need("debrief", s(`Debrief ${OBJ} from ${OBJ}`, "person", "document"))).toBeNull();
+    expect(need("debrief", s(`Debrief ${OBJ}: wants to settle, will send the ledger by Friday, asked what a stay costs, call back Monday`, "person"))).toBeNull();
+  });
+
   it("asks who, then when, for a meeting", () => {
     expect(need("event", s("Schedule a call"))).toBe("with who?");
     expect(need("event", s(`Schedule a call with ${OBJ}`, "person"))).toBe("when?");
@@ -36,6 +44,8 @@ describe("what a sentence still needs", () => {
     expect(need("review", s("Review"))).toBe("which file? must");
     expect(need("review", s("Review the"))).toBe("which file? must");
     expect(need("review", s("Review this"), { attached: true })).toBeNull();
+    // In a chat it may be about what was just said, so it can go.
+    expect(need("review", s("Review this for deadlines"), { begun: true })).toBe("which file?");
     expect(need("citations", s("Check the citations"))).toBe("in which file? must");
     expect(need("citations", s(`Is ${OBJ} good law`, "case"))).toBeNull();
     expect(need("conflicts", s("Check for conflicts"))).toBe("with which name? must");

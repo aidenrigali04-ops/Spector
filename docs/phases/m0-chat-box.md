@@ -43,6 +43,16 @@
 | Research | File review | Agreement | Event |
 | Strategy | Conflicts | Message | Debrief |
 
+## Decided while building
+
+- **The slider turns once.** It holds what the words said while the next word is typed, and lets go when the person pauses or sends. "Bill R" doesn't flash back to Ask on the way to Ridgeway.
+- **Esc leaves it out.** Where Spector can't go on without something (a file to review), Send opens its list. Esc there turns the box to Ask, and the words go as a question. In a chat, "review this" goes without a file: it may be about what was just said.
+- **What isn't open says so.** While citation checking is off, its tile reads "Not open yet", a press says the same with a link, and `/cite-check` isn't listed. A file dropped in is reviewed instead.
+- **The mode control reads "Auto"** until something is set by hand; then it names what holds, and "Auto" lets go of it.
+- **"/" opens at the text**, the same list as "@".
+- **An agreement opens on the template the words ask for**, for the client, matter and signer they name.
+- **The sentences to try step aside** as soon as someone writes words of their own, and nothing on the page moves.
+
 ## Tasks (one commit each, test first)
 
 1. Home without the setup section.

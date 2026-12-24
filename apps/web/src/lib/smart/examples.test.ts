@@ -25,7 +25,7 @@ describe("the sentences to try", () => {
     expect(examplesFor(buildNames(ENTRIES), { now: NOW, offered: ALL }).map((e) => e.text)).toEqual([
       "Email Sam Reyes about the lease amendment",
       "Schedule a call with Sam Reyes Thursday at 2",
-      "Review the demand letter for risks and dates",
+      "Review the demand letter for risks",
       "Research whether a 2-year non-solicit holds up",
       "Check Celotex Corp. v. Catrett, 477 U.S. 317",
       "Bill Ridgeway Holdings for unbilled time",
@@ -38,15 +38,19 @@ describe("the sentences to try", () => {
   });
 
   it("needs no records", () => {
-    const plain = examplesFor(NO_NAMES, { now: { date: "2026-12-25", time: "09:00" }, offered: new Set<FunctionId>() });
+    const plain = examplesFor(NO_NAMES, { now: { date: "2026-12-25", time: "09:00" }, offered: new Set<FunctionId>(["citations"]) });
     expect(plain.map((e) => e.text)).toEqual([
       "Email a client to ask for their documents",
       "Schedule a call Monday at 2",
-      "Review a contract for risks and dates",
+      "Review a contract for risks",
       "Research whether a 2-year non-solicit holds up",
       "Check Celotex Corp. v. Catrett, 477 U.S. 317",
       "Check for conflicts with Harbor Lane LLC",
     ]);
+  });
+
+  it("asks about a case where checking one isn't open yet", () => {
+    expect(examplesFor(NO_NAMES, { now: NOW, offered: new Set<FunctionId>() })[4]).toEqual({ fn: "ask", text: "Explain Celotex Corp. v. Catrett, 477 U.S. 317" });
   });
 
   it("reads each as what it says it is", () => {

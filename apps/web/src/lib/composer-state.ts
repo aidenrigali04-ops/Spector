@@ -3,6 +3,7 @@ import type { CheckInput } from "./check-session";
 import { PASTED_NAME } from "./check-session";
 import { focusOf, INITIAL_TAB_OPTIONS, isDeepTab, type ComposerTab, type TabOptions } from "./composer-tabs";
 import { fileProblem, formatBytes } from "./run-ui";
+import type { PlacedChip } from "./smart/chips";
 
 /**
  * The composer's state: the typed input, the context chips (what will be read), the mode, the slash
@@ -65,6 +66,8 @@ export interface SlashOptions {
   remember?: boolean;
   /** `/send-for-signature` works here (a member's chat that can open a new agreement). Default false. */
   agreements?: boolean;
+  /** Citation checking isn't open here: `/cite-check` isn't offered. Default false. */
+  checksOff?: boolean;
 }
 
 /** The commands matching the input, when the input is a slash command being typed; else none. */
@@ -73,7 +76,7 @@ export function slashMatches(input: string, opts: SlashOptions = {}): SlashComma
   if (query === undefined) return [];
   const q = query.toLowerCase();
   const offered = (c: SlashCommand) =>
-    WIRED_COMMANDS.has(c.id) ||
+    (opts.checksOff !== true && WIRED_COMMANDS.has(c.id)) ||
     (opts.remember === true && MEMBER_CHAT_COMMANDS.has(c.id)) ||
     (opts.agreements === true && AGREEMENT_COMMANDS.has(c.id));
   return SLASH_COMMANDS.filter(offered).filter(
@@ -130,6 +133,8 @@ export interface ChatAsk {
   recall?: string[];
   /** Research or Strategy, with its options; left out for a plain question. */
   focus?: ChatFocus;
+  /** The names in the text, by place: the documents among them are read with the question. Left out when none. */
+  chips?: PlacedChip[];
 }
 
 const chipText = (name: string, detail: string, removeLabel: string): ChipText => ({
@@ -169,6 +174,8 @@ export interface ComposerState {
   remember: boolean;
   /** The slash menu offers `/send-for-signature` (a member's chat that can open a new agreement). */
   agreements: boolean;
+  /** Citation checking isn't open here yet: nothing the box does by itself is a check. */
+  checksOff: boolean;
 }
 
 export const INITIAL_COMPOSER: ComposerState = {
@@ -185,6 +192,7 @@ export const INITIAL_COMPOSER: ComposerState = {
   nextId: 1,
   remember: false,
   agreements: false,
+  checksOff: false,
 };
 
 /**
@@ -408,6 +416,21 @@ export interface ChatSubmitOptions {
   asks?: boolean;
 }
 
+/** A question as it's sent: the words, with the document, the depth and the matter as they stand. */
+export function chatAsk(state: ComposerState, text: string, currentDocument: { name: string; text: string } | null = null): ChatAsk {
+  const chip = documentChip(state);
+  const document: ChatDocument | null = chip
+    ? chip.kind === "file"
+      ? { name: chip.file.name, file: chip.file }
+      : chip.kind === "stored"
+        ? { name: chip.name, kept: true }
+        : { name: chip.name, text: chip.text }
+    : currentDocument;
+  const matter = state.chips.find((c) => c.kind === "matter");
+  const focus = focusOf(state.tab, state.options);
+  return { text: text.trim(), mode: depthOf(state), document, matterId: matter?.kind === "matter" ? matter.matterId : null, ...(focus ? { focus } : {}) };
+}
+
 /**
  * What Send does. An attached document with nothing typed is checked. Typed text that looks like a brief
  * (two or more citations, or long with one) is checked too. Anything else is a question: with chat on, a
@@ -421,17 +444,7 @@ export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): 
   const mode = depthOf(state);
   const focus = focusOf(state.tab, state.options);
   const asking = opts.chatOn === true && state.tab !== "citations" && text.trim().length > 0 && slashMatches(text, state).length === 0;
-  if (asking && (focus || chip || opts.asks || !briefPasteOffer(text))) {
-    const document: ChatDocument | null = chip
-      ? chip.kind === "file"
-        ? { name: chip.file.name, file: chip.file }
-        : chip.kind === "stored"
-          ? { name: chip.name, kept: true }
-          : { name: chip.name, text: chip.text }
-      : (opts.currentDocument ?? null);
-    const matter = state.chips.find((c) => c.kind === "matter");
-    return { kind: "ask", ask: { text: text.trim(), mode, document, matterId: matter?.kind === "matter" ? matter.matterId : null, ...(focus ? { focus } : {}) } };
-  }
+  if (asking && (focus || chip || opts.asks || !briefPasteOffer(text))) return { kind: "ask", ask: chatAsk(state, text, opts.currentDocument) };
   if (focus) return { kind: "none" };
   if (chip?.kind === "file") return { kind: "check", input: { file: chip.file, mode } };
   if (chip?.kind === "paste") return { kind: "check", input: { text: chip.text, name: chip.name, mode } };
@@ -441,12 +454,12 @@ export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): 
   return { kind: "question", text, citations: countCitations(text) };
 }
 
-/** "In context: 1 file · Quick": what will be read and the mode, from the state alone. */
-export function statusLine(state: ComposerState, chatOn = false): string {
+/** "In context: 1 file · Quick": what will be read and the mode. `named` is what the sentence itself names. */
+export function statusLine(state: ComposerState, chatOn = false, named: readonly string[] = []): string {
   const files = state.chips.filter((c) => c.kind === "file").length;
   const pasted = state.chips.some((c) => c.kind === "paste");
   const scope = state.chips.find(isScopeChip);
-  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null, scope?.name].filter(Boolean);
+  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null, scope?.name, ...named].filter(Boolean);
   const context = parts.length ? `In context: ${parts.join(", ")}` : "Nothing in context";
   const note = typedTextNotSent(state, chatOn) ? " · typed text not sent" : "";
   return `${context}${note} · ${MODE_LABELS[depthOf(state)]}`;

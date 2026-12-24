@@ -45,6 +45,10 @@ describe("warnings", () => {
     expect(warningsOf(call, read({ fn: "event" }))).toEqual([]);
     const none = new Map([["2026-12-25 10:00", { busy: { name: "You", until: "17:00" }, free: [] }]]);
     expect(warningsOf(call, read({ fn: "event", day: none }))[0]!.text).toBe("You're busy until 5 PM. There's no free time left that day.");
+    const away = new Map([["2026-12-25 10:00", { busy: { name: "Sam Reyes", until: null, away: true }, free: [] }]]);
+    expect(warningsOf(call, read({ fn: "event", day: away }))[0]).toMatchObject({ short: "Sam is away then", text: "Sam is out of office then. There's no free time left that day." });
+    const long = new Map([["2026-12-25 10:00", { busy: { name: "Sam Reyes", until: null }, free: ["09:00"] }]]);
+    expect(warningsOf(call, read({ fn: "event", day: long }))[0]!.text).toBe("Sam is busy for the rest of that day.");
   });
 
   it("notices a day that has gone by, for a meeting", () => {

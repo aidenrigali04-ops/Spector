@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chipOf, OBJ, type Sentence, type SmartKind } from "./chips";
-import { readFunction, sendLabel, type FunctionId } from "./functions";
+import { askedFor, FUNCTIONS, readFunction, sendLabel, type FunctionId } from "./functions";
 
 const KINDS: Record<string, SmartKind> = { p: "person", c: "client", m: "matter", f: "document", d: "date", k: "case", a: "app", z: "app" };
 const LABELS: Record<string, string> = { a: "Gmail", z: "Zoom" };
@@ -21,11 +21,11 @@ const read = (text: string) => readFunction(sentence(text));
 
 describe("what a sentence asks for", () => {
   it.each<[FunctionId, string[]]>([
-    ["ask", ["", "What is the notice period?", "Is a 2-year non-solicit enforceable?", "Can you explain the lease?", "Tell me about [m]", "Who is opposing counsel on [m]?", "Summarize [f]", "The client called.", "How do I write a letter?", "Will [p] testify?", "Do I need an invoice?", "what did we bill [c] last month?", "give me the deadlines on [m]", "When is my next hearing?", "[a] is down"]],
+    ["ask", ["", "What is the notice period?", "Is a 2-year non-solicit enforceable?", "Can you explain the lease?", "Tell me about [m]", "Who is opposing counsel on [m]?", "Summarize [f]", "The client called.", "How do I write a letter?", "Will [p] testify?", "Do I need an invoice?", "what did we bill [c] last month?", "give me the deadlines on [m]", "When is my next hearing?", "[a] is down", "Read it back to me", "Review that argument"]],
     ["research", ["Research whether the clause holds", "Do some research on notice and cure", "find case law on tolling", "Please research spoliation"]],
     ["strategy", ["Build a strategy for [m]", "What's our strategy on [m]?", "give me a litigation strategy"]],
     ["citations", ["Check the citations in [f]", "cite check this", "Verify [k]", "Is [k] good law?", "check the cites in my brief", "Shepardize [k]"]],
-    ["review", ["Review [f]", "review the lease amendment", "Can you review my contract?", "Read through [f]", "redline the NDA", "Proofread this letter", "flag the risks in [f]"]],
+    ["review", ["Review [f]", "review the lease amendment", "Can you review my contract?", "Read through [f]", "redline the NDA", "Proofread this letter", "flag the risks in [f]", "Review this for deadlines", "Can you look over these and tell me what's missing?", "review it, please", "read this", "Find the deadlines in this"]],
     ["conflicts", ["Check for conflicts with [p]", "run a conflict check on Coastline Freight", "Do we have a conflict with Acme?", "Is there any conflict with [c]?"]],
     ["draft", ["Draft a demand letter to [p]", "write a motion to dismiss", "Prepare a memo on notice and cure", "make me a letter for the landlord", "Can you draft an answer?", "Send a follow-up letter to [p]"]],
     ["agreement", ["Prepare an engagement letter for [c]", "draft a fee agreement", "Send an NDA to [p]", "send [f] to [p] for signature", "I need to get the retainer signed"]],
@@ -43,6 +43,12 @@ describe("what a sentence asks for", () => {
     expect(read(`${"The parties agreed to several things. ".repeat(20)}\nDraft a letter saying so.`)).toBe("draft");
   });
 
+  it("tells words that say nothing from a question", () => {
+    expect(askedFor(sentence("The client called."))).toBeNull();
+    expect(askedFor(sentence("What did the client say?"))).toBe("ask");
+    expect(askedFor(sentence("What about the lease?"), "write")).toBeNull();
+  });
+
   it("stays with the verb the person chose", () => {
     expect(readFunction(sentence("[f]"), "check")).toBe("citations");
     expect(readFunction(sentence("review [f]"), "check")).toBe("review");
@@ -56,5 +62,13 @@ describe("what a sentence asks for", () => {
     expect(sendLabel("message", { scan: `Send an ${OBJ}`, chips: [{ at: 8, chip: chipOf({ kind: "app", label: "Gmail" }) }] })).toBe("Write email");
     expect(sendLabel("message", sentence("Tell [p]"))).toBe("Write message");
     expect(sendLabel("event", sentence("Meet [p]"))).toBe("Book it");
+  });
+
+  it("reads what each tile starts the sentence with as that tile, and a verb on its own", () => {
+    for (const f of FUNCTIONS) expect([f.starter, readFunction({ scan: f.starter, chips: [] })]).toEqual([f.starter, f.id]);
+    for (const [words, fn] of [["Email", "message"], ["Call", "event"], ["Bill", "invoice"], ["Review", "review"], ["Review the", "review"], ["Review my ", "review"], ["Draft", "draft"], ["Call me crazy", "ask"], ["Text", "message"], ["Remind m", "ask"], ["Remind me", "event"], ["Tell m", "ask"], ["Remind Marcus", "message"]] as const)
+      expect([words, readFunction({ scan: words, chips: [] })]).toEqual([words, fn]);
+    // "Email" once it's a chip.
+    expect(readFunction({ scan: OBJ, chips: [{ at: 0, chip: chipOf({ kind: "app", label: "Email" }) }] })).toBe("message");
   });
 });

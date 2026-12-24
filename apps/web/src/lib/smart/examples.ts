@@ -64,12 +64,13 @@ export function examplesFor(names: Names, r: { now: Now; offered: ReadonlySet<Fu
     return { fn, text: text ?? plain };
   };
 
+  const conflicts: Example = { fn: "conflicts", text: "Check for conflicts with Harbor Lane LLC" };
   return [
     first("message", [contact, theirs], theirs ? pointed(names, theirs).map((d) => `Email ${contact?.name} about ${d}`) : [], "Email a client to ask for their documents"),
     first("event", [colleague], [`Schedule a call with ${colleague?.name} ${day} at 2`], `Schedule a call ${day} at 2`),
-    first("review", [other], other ? pointed(names, other).map((d) => `Review ${d} for risks and dates`) : [], "Review a contract for risks and dates"),
+    first("review", [other], other ? pointed(names, other).map((d) => `Review ${d} for risks`) : [], "Review a contract for risks"),
     { fn: "research", text: "Research whether a 2-year non-solicit holds up" },
-    { fn: "citations", text: "Check Celotex Corp. v. Catrett, 477 U.S. 317" },
-    r.offered.has("invoice") && billed ? first("invoice", [billed], [`Bill ${spoken(billed.name)} for unbilled time`, `Bill ${billed.name}`], "Check for conflicts with Harbor Lane LLC") : { fn: "conflicts", text: "Check for conflicts with Harbor Lane LLC" },
+    r.offered.has("citations") ? { fn: "citations", text: "Check Celotex Corp. v. Catrett, 477 U.S. 317" } : { fn: "ask", text: "Explain Celotex Corp. v. Catrett, 477 U.S. 317" },
+    r.offered.has("invoice") && billed ? first("invoice", [billed], [`Bill ${spoken(billed.name)} for unbilled time`, `Bill ${billed.name}`], conflicts.text) : conflicts,
   ];
 }

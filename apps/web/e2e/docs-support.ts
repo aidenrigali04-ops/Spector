@@ -108,14 +108,15 @@ export async function expectHydrated(element: Locator): Promise<void> {
 
 /**
  * No WCAG 2.2 A or AA violations axe can find, the Next.js dev overlay aside. Opening and closing
- * animations end first: a dialog read mid-fade is partly transparent, and its text fails contrast.
+ * animations end first: a dialog read mid-fade is partly transparent, and its text fails contrast. One that
+ * follows scrolling (the chat box's edges) runs on no clock and never ends, so it isn't waited for.
  */
 export async function expectAccessible(page: Page): Promise<void> {
   await page.evaluate(() =>
     Promise.all(
       document
         .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+        .filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().endTime !== Infinity)
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );

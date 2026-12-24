@@ -32,8 +32,8 @@ export interface Warning {
 
 /** A person's day, as the calendar answers for it: when they're busy, and times that would do. */
 export interface DayCheck {
-  /** The name to say, "Sam Reyes", or "You". */
-  busy: { name: string; until: string } | null;
+  /** The name to say, "Sam Reyes", or "You"; `until` is null when it lasts past that day; `away`, out of office. */
+  busy: { name: string; until: string | null; away?: boolean } | null;
   /** Free times that day, soonest to the one asked for first (HH:MM). */
   free: readonly string[];
 }
@@ -81,8 +81,8 @@ export function warningsOf(s: Sentence, r: WarnReading): Warning[] {
         found.push({
           at,
           tone: "warn",
-          short: `${who} busy then`,
-          text: `${who} busy until ${timeLabel(day.busy.until)}.${day.free.length ? "" : " There's no free time left that day."}`,
+          short: day.busy.away ? `${who} away then` : `${who} busy then`,
+          text: `${who} ${day.busy.away ? "out of office then" : day.busy.until ? `busy until ${timeLabel(day.busy.until)}` : "busy for the rest of that day"}.${day.free.length ? "" : " There's no free time left that day."}`,
           fixes: day.free.slice(0, 2).map((time) => ({ do: "time", at, date: chip.date!, time, label: timeLabel(time) })),
         });
       }

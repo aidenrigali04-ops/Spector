@@ -41,10 +41,19 @@ export interface Sentence {
 
 export const EMPTY_SENTENCE: Sentence = { scan: "", chips: [] };
 
+/** The same words with the same chips: only the caret moved. */
+export const sameSentence = (a: Sentence, b: Sentence): boolean => a === b || (a.scan === b.scan && JSON.stringify(a.chips) === JSON.stringify(b.chips));
+
 /** What the sentence says, a chip reading as its label. */
 export function flatText(s: Sentence): string {
   let next = 0;
   return s.scan.replace(new RegExp(OBJ, "g"), () => s.chips[next++]?.chip.label ?? "");
+}
+
+/** The words it was written with: a chip reads as what it was made from. One picked from a list was never words. */
+export function writtenText(s: Sentence): string {
+  let next = 0;
+  return s.scan.replace(new RegExp(OBJ, "g"), () => s.chips[next++]?.chip.raw || OBJ);
 }
 
 /** A chip and where it stands in the text it is sent with (`flatText`): how a sent message draws it again. */

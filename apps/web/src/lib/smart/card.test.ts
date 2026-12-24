@@ -42,6 +42,8 @@ describe("a chip's card", () => {
     // From the part, back to the whole: its name never grows.
     expect((card(part, { document }).rows[0]!.act as { chip: { label: string } }).chip.label).toBe("Lease amendment: Pier 4 warehouse");
     expect(card(part, { document }).rows[1]!.on).toBe(true);
+    // One heading over all of it is the whole document again.
+    expect(rows(card(chipFor(ENTRIES[4]!), { document: { ...document, parts: [{ title: "Lease", level: 1, from: 0, to: 35 }] } }))).toEqual([["The whole document", "7 words"], ["Choose another file", null]]);
     expect(card(chipFor(ENTRIES[4]!)).loading).toBe(true);
     expect(card(chipFor(ENTRIES[4]!), { document: null })).toMatchObject({ tone: "warn", loading: false });
   });

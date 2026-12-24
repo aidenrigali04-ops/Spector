@@ -19,6 +19,28 @@ describe("the box's state", () => {
     expect(run(research, say("Research whether a non-solicit is enforceable"), say("What is a lien?"))).toMatchObject({ fn: "ask", box: { tab: "ask" } });
   });
 
+  it("holds what the words said while the next one is typed, and lets go when they rest or send", () => {
+    const typing = (scan: string): SmartAction => ({ type: "say", sentence: s(scan), typing: true });
+    const bill = run(start(), typing("Email"), typing("Email h"));
+    expect(bill).toMatchObject({ fn: "message", held: false });
+    // "Meet" books something; "Meet S" says nothing until it's Sam.
+    const meet = run(start(), typing("Meet"), typing("Meet S"));
+    expect(meet).toMatchObject({ fn: "event", held: true });
+    expect(run(meet, { type: "rest" })).toMatchObject({ fn: "ask", held: false });
+    // Sent before they paused: read as it stands.
+    expect(run(meet, say("Meet S")).fn).toBe("ask");
+    expect(run(meet, typing("Meet S")).fn).toBe("event");
+    // Something else asked for outright takes over at once, and nothing is held over a new start.
+    expect(run(start(), typing("Review"), typing("Review t")).fn).toBe("review");
+    expect(run(meet, typing("What is a lien?")).fn).toBe("ask");
+    expect(run(meet, typing("")).fn).toBe("ask");
+    // Nothing had been said: checking was for the file, and the first word typed is about it.
+    expect(run(start(), FILE, typing("T"))).toMatchObject({ fn: "ask", held: false });
+    // Within a verb that was chosen, only one of its own.
+    const doing = run(start(), typing("Meet"), typing("Meet S"), { type: "pin", pin: { verb: "write" } }, typing("Meet Sa"));
+    expect(doing.fn).toBe("draft");
+  });
+
   it("reads a chip as its label wherever the words are read", () => {
     const state = run(start(), { type: "say", sentence: { scan: `Email ${OBJ} today`, chips: [{ at: 6, chip: DANA }] } });
     expect(state.box.input).toBe("Email Dana Ellis today");
@@ -65,6 +87,31 @@ describe("the box's state", () => {
     const asked = run(start(), say(`Does ${two} still control?`));
     expect(asked.fn).toBe("ask");
     expect(submission(asked.box, { chatOn: true, asks: true }).kind).toBe("ask");
+  });
+
+  it("never turns to checking by itself where checks aren't open", () => {
+    const shut = () => initSmart({ ...INITIAL_COMPOSER, checksOff: true });
+    const attached = run(shut(), FILE);
+    expect(attached.fn).toBe("review");
+    expect(run(attached, say("Who wrote this?")).fn).toBe("ask");
+    expect(run(shut(), say("Bell Atl. Corp. v. Twombly, 550 U.S. 544 (2007); Ashcroft v. Iqbal, 556 U.S. 662 (2009)")).fn).toBe("ask");
+    // "Check" chosen is the first of its three that works, and asked for outright it still says so.
+    expect(run(shut(), { type: "pin", pin: { verb: "check" } }).fn).toBe("review");
+    expect(run(shut(), say("Check the citations in my brief")).fn).toBe("citations");
+  });
+
+  it("asks a question once it's told to do without what it can't, until it has it or is chosen again", () => {
+    const review = run(start(), say("Review the indemnity terms"));
+    expect(review.fn).toBe("review");
+    const waved = run(review, { type: "wave", want: "file" });
+    expect(waved.fn).toBe("ask");
+    expect(run(waved, say("Review the indemnity terms for gaps")).fn).toBe("ask");
+    expect(run(waved, FILE).fn).toBe("review");
+    expect(run(waved, { type: "pin", pin: { fn: "review" } })).toMatchObject({ fn: "review", pin: { fn: "review" } });
+    // What was chosen goes with it.
+    expect(run(start(), say("The lease"), { type: "pin", pin: { fn: "review" } }, { type: "wave", want: "file" })).toMatchObject({ fn: "ask", pin: null });
+    // Anything it can do without stays what it was.
+    expect(run(start(), say("Write a message"), { type: "wave", want: "who" }).fn).toBe("message");
   });
 
   it("empties once sent, and Up brings the sentence back with its chips", () => {

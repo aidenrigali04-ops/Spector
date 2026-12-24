@@ -16,6 +16,8 @@ export interface Need {
   lead: string;
   /** What the empty chip says. */
   label: string;
+  /** The same on a tile: "Needs a person". */
+  short: string;
   /** Send can't do anything without it. */
   must: boolean;
 }
@@ -31,12 +33,17 @@ export const ANSWERS: Readonly<Record<Want, readonly SmartKind[]>> = {
 };
 
 const LABEL: Readonly<Record<Want, string>> = { who: "who?", client: "which client?", file: "which file?", matter: "which matter?", time: "when?", name: "which name?" };
+const SHORT: Readonly<Record<Want, string>> = { who: "Needs a person", client: "Needs a client", file: "Needs a file", matter: "Needs a matter", time: "No time yet", name: "Needs a name" };
 
-const need = (want: Want, lead: string, must = false): Need => ({ want, lead, label: LABEL[want], must });
+const need = (want: Want, lead: string, must = false): Need => ({ want, lead, label: LABEL[want], short: SHORT[want], must });
+/** A debrief is made of what was said: notes in a file, or written into the box. */
+const NOTES: Need = { want: "file", lead: "from", label: "your notes?", short: "Needs your notes", must: false };
+/** Past this many words the notes are in the sentence. */
+const NOTED = 14;
 
 /** The sentence ends in a word that takes what's wanted next, so nothing need be said before it: "with", or "Email" but not "an email". */
 const ENDS_OPEN =
-  /(?:^|[ ,])(?:to|with|for|in|on|about|tell|cc|and|ask|against|of|the|my|notify|between)$|(?:^|[.?!,;:] ?|(?:^| )(?:to|and|then|please|also) )(?:email|e-mail|message|text|bill|invoice|charge|book|call|meet|review|read|redline|remind|see|update)$/;
+  /(?:^|[ ,])(?:to|with|from|for|in|on|about|tell|cc|and|ask|against|of|the|my|notify|between)$|(?:^|[.?!,;:] ?|(?:^| )(?:to|and|then|please|also) )(?:email|e-mail|message|text|bill|invoice|charge|book|call|meet|review|read|redline|remind|see|update)$/;
 
 export interface NeedReading {
   fn: FunctionId;
@@ -44,6 +51,8 @@ export interface NeedReading {
   attached: boolean;
   /** The chat is about a client or a matter already: "which client?" and "which matter?" are answered. */
   scoped: boolean;
+  /** Something has been said in the chat: "review this" may be about that, and goes without a file. */
+  begun: boolean;
   /** Wants the person has waved off in this sentence. */
   waved: ReadonlySet<Want>;
 }
@@ -65,7 +74,8 @@ export function needOf(s: Sentence, r: NeedReading): Need | null {
         if (!has("who") && !someone) return need("who", lead("with"));
         return has("time") ? null : need("time", "");
       case "debrief":
-        return has("who") || someone ? null : need("who", lead("with"));
+        if (!has("who") && !someone) return need("who", lead("with"));
+        return has("file") || r.attached || words.split(" ").length > NOTED ? null : { ...NOTES, lead: lead("from") };
       case "invoice":
         return has("client") || someone || r.scoped ? null : need("client", lead("for"));
       case "agreement":
@@ -73,7 +83,7 @@ export function needOf(s: Sentence, r: NeedReading): Need | null {
       case "strategy":
         return has("matter") || r.scoped || words.split(" ").length > 6 ? null : need("matter", lead("for"));
       case "review":
-        return has("file") || r.attached ? null : need("file", "", true);
+        return has("file") || r.attached ? null : need("file", "", !r.begun);
       case "citations":
         return has("file") || r.attached || s.chips.some(({ chip }) => chip.kind === "case") ? null : need("file", lead("in"), true);
       case "conflicts":

@@ -1,8 +1,9 @@
 import { addDays, zonedTime, type EventKind } from "@spector/core";
+import { UNFILED, type ChatScope } from "../chat-scope";
 import { OBJ, type Sentence, type SmartChip, type SmartKind } from "./chips";
 import { functionOf, readFunction, type FunctionId } from "./functions";
 import { entryOf, type About, type Names } from "./names";
-import type { Need, Want } from "./needs";
+import type { Need } from "./needs";
 import type { Warning } from "./warn";
 
 /*
@@ -62,13 +63,11 @@ export interface Readiness {
   tone: "ready" | "needs" | "problem";
 }
 
-const MISSING: Readonly<Record<Want, string>> = { who: "Needs a person", client: "Needs a client", file: "Needs a file", matter: "Needs a matter", time: "No time yet", name: "Needs a name" };
-
 /** Whether the sentence can go as it is, in two or three words. */
 export function readinessOf(need: Need | null, warnings: readonly Warning[]): Readiness {
   const worst = warnings[0];
   if (worst?.tone === "problem") return { text: worst.short, tone: "problem" };
-  if (need) return { text: MISSING[need.want], tone: "needs" };
+  if (need) return { text: need.short, tone: "needs" };
   if (worst) return { text: worst.short, tone: "needs" };
   return { text: "Ready", tone: "ready" };
 }
@@ -83,20 +82,25 @@ export const ASKS_FOR: Readonly<Partial<Record<FunctionId, string>>> = {
   message: "Needs a person",
   invoice: "Needs a client",
   event: "Needs a person and a time",
-  debrief: "Needs a person",
+  debrief: "Needs your notes",
 };
 
 /** What a chosen function says for itself when the words don't: "the hearing moved to Friday", as a message. */
 const INTRO: Readonly<Partial<Record<FunctionId, string>>> = { draft: "Draft a document: ", message: "Write a message: ", debrief: "Write a debrief: ", review: "Review this: " };
 
+/** Only "Review this", and what: a review says what it looks for, as its tile does. */
+const BARE_REVIEW = new RegExp(`^\\s*(?:please )?(?:review|read|look over|go over)(?: (?:this|it|the|my|our|attached|document|file|contract|agreement|lease|${OBJ}|and))*[\\s.]*$`, "i");
+const REVIEW_ASKS = ". List the risks, the missing clauses and every deadline, with the words each one comes from.";
+
 /** The sentence with its function said, where the person chose one the words don't ask for. */
 export function saying(s: Sentence, fn: FunctionId): Sentence {
+  if (fn === "review" && BARE_REVIEW.test(s.scan)) return { ...s, scan: s.scan.replace(/[\s.]*$/, REVIEW_ASKS) };
   const intro = INTRO[fn];
   if (!intro || !s.scan.trim() || readFunction(s) === fn) return s;
   return { scan: intro + s.scan, chips: s.chips.map((c) => ({ ...c, at: c.at + intro.length })) };
 }
 
-/** The matter or client the sentence is about: what a new chat is filed under, and what an invoice or agreement is for. */
+/** The matter or client the sentence is about: what an invoice or an agreement is for. */
 export function aboutOf(s: Sentence, names: Names, scope: About): { client: { id: string; name: string } | null; matter: { id: string; name: string } | null } {
   const clientOf = (id: string | undefined, name: string | undefined) => (id && name ? { id, name } : null);
   for (const chip of chipsOf(s, "matter", "client", "person")) {
@@ -111,6 +115,35 @@ export function aboutOf(s: Sentence, names: Names, scope: About): { client: { id
   if (matter) return { client: clientOf(matter.clientId, matter.clientName), matter: { id: matter.id, name: matter.name } };
   const client = scope.clientId ? names.entries.find((e) => e.kind === "client" && e.id === scope.clientId) : undefined;
   return { client: client ? { id: client.id, name: client.name } : null, matter: null };
+}
+
+/** Who the sentence names at that client: who an agreement goes to. */
+export const contactAt = (s: Sentence, names: Names, client: string | null): string | null =>
+  (client && chipsOf(s, "person").find((c) => c.id && entryOf(names, c)?.clientId === client)?.id) || null;
+
+/**
+ * What a new chat is filed on: the first client or matter the sentence names. Someone on the other side isn't who it's
+ * for, and neither is a person: they only work there.
+ */
+export function scopeOf(s: Sentence, names: Names): ChatScope {
+  for (const chip of chipsOf(s, "matter", "client")) {
+    const entry = entryOf(names, chip);
+    if (!chip.id || !entry || entry.opposed) continue;
+    if (chip.kind === "matter") return { kind: "matter", matter: { id: chip.id, name: entry.name }, clientId: entry.clientId ?? null };
+    return { kind: "client", client: { id: chip.id, name: entry.name } };
+  }
+  return UNFILED;
+}
+
+/** The sentence without the chip at `at`, and without the little words that only joined it on: "with", "and the". */
+export function cutOf(s: Sentence, at: number): { from: number; to: number } {
+  const before = /(?:(?:^|[ ,]+)(?:and|with|plus|including|along with))?(?:(?:^| +)(?:the|my|our|a|an|this|that))? *$/i.exec(s.scan.slice(0, at))![0];
+  // "the lease and my notes": taking the lease out leaves "my notes", not "and my notes".
+  const joined = /\b(?:and|with|plus|including)\b/i.test(before);
+  const after = joined ? "" : (/^ +and(?= )/i.exec(s.scan.slice(at + 1))?.[0] ?? "");
+  const [from, to] = [at - before.length, at + 1 + after.length];
+  // Nothing is left before it: the next word starts the sentence.
+  return { from, to: from === 0 ? to + /^ */.exec(s.scan.slice(to))![0].length : to };
 }
 
 /** The new-invoice page, on the matter meant: the one named, or the client's only one. It asks when there are several. */

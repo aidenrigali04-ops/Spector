@@ -50,6 +50,7 @@ export interface ListReading {
 export const LIST_SIZE = 7;
 export const ATTACH_KEY = "attach";
 export const NOTHING_FOUND = "Nothing by that name yet";
+export const NOTHING_FREE = "No time suits everyone in the next three working days. Type a day instead.";
 export const NOTHING_YET: Readonly<Record<Want | "app", string>> = {
   who: "No people yet",
   client: "No clients yet",

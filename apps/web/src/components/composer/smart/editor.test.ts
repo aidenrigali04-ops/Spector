@@ -32,6 +32,7 @@ function open(start: Sentence = EMPTY_SENTENCE, over: Partial<EditorHooks> = {})
   hooks = {
     read: (s, r) => readSentence(s, { names: NAMES, now: { date: "2026-12-23", time: "10:00" }, fn: readFunction(s), connected: [], shelves: null, about: {}, ...r }),
     onChange: (s, caret) => (last = { s, caret }),
+    onPause: () => {},
     onKey: () => false,
     onPaste: () => false,
     onSpots: () => {},
