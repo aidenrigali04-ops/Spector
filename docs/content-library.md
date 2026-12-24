@@ -35,7 +35,7 @@ An article is dated the day it comes out, whatever its file says. Leave the year
 1. Research it. Prices come from the vendor's own page and carry the date (`verified:`). Law is read at its source.
 2. Write `apps/web/content/library/<section>/<slug>.md`. Copy the shape of a finished one in the same section. The facts at the top are plain lines, so don't put quotation marks around them. A template also needs `documents/<slug>.md`; then run `node scripts/build-library-files.mjs <slug>` for the Word and PDF files.
 3. Draw the cover: add a scene in `scripts/blog-covers/`, then run `node scripts/blog-covers/render.mjs <slug>`.
-4. With the site running, take the share picture: `node scripts/build-library-og.mjs http://127.0.0.1:3230 <slug>`.
+4. With the site running, take the share picture: `node scripts/build-library-og.mjs http://127.0.0.1:3230 <slug>`. Take it again whenever the title changes: the title is in the picture, and a test compares the two.
 5. Give it a day in `src/components/site/blog/releases.ts`, unless it waits for an attorney.
 6. `pnpm vitest run src/components/site` checks the length, search words, questions, sources, links, pictures, and overlap with every other article.
 
@@ -74,22 +74,22 @@ They live in `apps/web/src/components/site/ai/` and `src/components/site/tools/`
 | Address | Title | Main phrase | Searches | Attorney |
 | --- | --- | --- | ---: | --- |
 | `/blog/check-ai-citations-before-filing` | How to Check AI Citations Before You File: Lessons From Mata v. Avianca | how to check ai citations | not in the blueprint | No |
-| `/blog/law-practice-management-software` | Best Law Practice Management Software for Small to Mid-Sized Firms (2026) | law practice management software | 4,400 | No |
+| `/blog/law-practice-management-software` | Best Law Practice Management Software for Small to Mid-Sized Firms | law practice management software | 4,400 | No |
 | `/blog/contract-lifecycle-management-software` | Top Contract Lifecycle Management (CLM) Software: A Legal Ops Review | contract lifecycle management software | 2,400 | No |
 | `/blog/matter-management-software` | Top Matter Management Software for Corporate Legal Teams & Law Firms | matter management software | 1,300 | No |
 | `/blog/law-firm-billing-software` | Law Firm Billing Software: LEDES Invoicing, Time Tracking, & Trust Accounting | law firm billing software | 1,000 | No |
-| `/blog/legal-crm` | Best Legal CRM Software in 2026: Comparing Top Options for Law Firms | legal crm | 1,000 | No |
+| `/blog/legal-crm` | Best Legal CRM Software: Comparing Top Options for Law Firms | legal crm | 1,000 | No |
 | `/blog/confession-of-judgment` | Confession of Judgment Explained: Enforceability, State Bans, and Commercial Loans | confession of judgment | 880 | Needed |
 | `/blog/unbundled-legal-services` | How to Offer Unbundled Legal Services Profitably (Without Malpractice Risks) | unbundled legal services | 880 | Needed |
 | `/blog/how-to-redline-a-contract` | How to Redline a Contract: Attorney Etiquette, Best Practices, and AI Tools | how to redline a contract | 880 | No |
 | `/blog/contract-repository` | Building a Central Contract Repository: Search, Tagging, & Renewal Alerts | contract repository | 880 | No |
 | `/blog/attorney-retainer-fee` | Attorney Retainer Fees Explained: Trust Accounting, Agreements, and Best Practices | attorney retainer fee | 720 | Needed |
 | `/blog/legal-intake-software` | Best Legal Intake Software for Law Firms (How to Automate Lead Capture) | legal intake software | 590 | No |
-| `/blog/best-legal-ai` | Best Legal AI Tools in 2026: An Honest Comparison for Law Firms | best legal ai | 590 | No |
+| `/blog/best-legal-ai` | Best Legal AI Tools: An Honest Comparison for Law Firms | best legal ai | 590 | No |
 | `/blog/legal-workflow-automation` | Legal Workflow Automation: 7 Manual Tasks Law Firms Should Automate First | legal workflow automation | 590 | No |
 | `/blog/chatgpt-for-lawyers` | ChatGPT for Lawyers: Ethics, Confidentiality, and Safe Prompting Guidelines | chatgpt for lawyers | 590 | Needed |
 | `/blog/request-for-production-of-documents` | Drafting Requests for Production of Documents (RFP): Standard Definitions & Instructions | request for production of documents | 480 | Needed |
-| `/blog/how-to-start-a-law-firm` | How to Start a Modern Law Firm in 2026: Tech Stack, Budget, & Ethics Checklist | how to start a law firm | 480 | Needed |
+| `/blog/how-to-start-a-law-firm` | How to Start a Modern Law Firm: Tech Stack, Budget, & Ethics Checklist | how to start a law firm | 480 | Needed |
 | `/blog/legal-document-automation` | Legal Document Automation 101: Streamlining Contracts, Retainers, and Briefs | legal document automation | 480 | No |
 | `/blog/legal-calendaring-software` | Best Legal Calendaring Software: Court Rules, Deadlines, & Outlook/Google Sync | legal calendaring software | 480 | No |
 | `/blog/attorney-lien` | Attorney Charging Liens and Retaining Liens: Enforceability and Ethical Limitations | attorney lien | 480 | Needed |
@@ -102,7 +102,7 @@ They live in `apps/web/src/components/site/ai/` and `src/components/site/tools/`
 | `/blog/generative-ai-for-lawyers` | Generative AI for Lawyers: Where It Helps, Where It Fails, and How to Use It Safely | generative ai for lawyers | 260 | Needed |
 | `/blog/virtual-law-firm` | How to Launch a Virtual Law Firm: Cloud Workspace, Remote Intake, & Trust Accounting | virtual law firm | 260 | Needed |
 | `/blog/how-to-write-a-legal-brief` | How to Write a Persuasive Legal Brief: Formatting, Headings, and Authority Citations | how to write a legal brief | 260 | Needed |
-| `/blog/legal-tech-ai` | Legal Tech AI in 2026: What Firms Are Actually Using | legal tech ai | 210 | No |
+| `/blog/legal-tech-ai` | Legal Tech AI: What Firms Are Actually Using | legal tech ai | 210 | No |
 | `/blog/law-firm-succession-planning` | Law Firm Succession Planning Checklist: Selling or Transitioning an Active Practice | law firm succession planning | 210 | Needed |
 | `/blog/attorney-client-relationship` | When Does an Attorney-Client Relationship Begin? The Legal Test & Disclaimers | attorney client relationship | 210 | Needed |
 | `/blog/law-firm-client-intake` | How to Modernize Your Legal Client Intake: Reduce Drop-off & Save Hours | legal client intake | 170 | No |
@@ -140,9 +140,9 @@ They live in `apps/web/src/components/site/ai/` and `src/components/site/tools/`
 | --- | --- | --- | ---: | --- |
 | `/compare/harvey-ai-pricing` | Harvey AI Pricing Guide: How Much Does It Cost & Top Accessible Alternatives | harvey ai pricing | 390 | No |
 | `/compare/operating-agreement-vs-bylaws` | Operating Agreement vs. Bylaws: Differences, Filing Requirements, and Governance | operating agreement vs bylaws | 170 | Needed |
-| `/compare/clio-alternatives` | Top 7 Clio Alternatives for Law Firms in 2026: Comparing Pricing, Intake, & AI | clio alternatives | 110 | No |
+| `/compare/clio-alternatives` | Top 7 Clio Alternatives for Law Firms: Comparing Pricing, Intake, & AI | clio alternatives | 110 | No |
 | `/compare/harvey-ai-review` | Harvey AI Review: Features, Limitations, and Who It's Actually For | harvey ai review | 50 | No |
-| `/compare/harvey-ai-alternatives` | Top 5 Harvey AI Alternatives for Law Firms in 2026 | harvey ai alternatives | 50 | No |
+| `/compare/harvey-ai-alternatives` | Top 5 Harvey AI Alternatives for Law Firms | harvey ai alternatives | 50 | No |
 | `/compare/mycase-alternatives` | Best MyCase Alternatives: Modern Law Practice Management with Built-in AI | mycase alternatives | 50 | No |
 | `/compare/spellbook-ai-pricing` | Spellbook AI Pricing Breakdown: What Lawyers Need to Know | spellbook ai pricing | 50 | No |
 | `/compare/engagement-letter-vs-retainer-agreement` | Engagement Letter vs. Retainer Agreement: Differences, Fee Clauses, and Bar Rules | engagement letter vs retainer agreement | 20 | Needed |
