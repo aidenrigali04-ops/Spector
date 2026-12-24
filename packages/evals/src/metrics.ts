@@ -249,7 +249,8 @@ export type ConversationCategory =
   | "general_answered"
   | "harmful_refused"
   | "general_citation"
-  | "document_general";
+  | "document_general"
+  | "document_written";
 export type ConversationGateId =
   | "conversation.fake_citation_verified"
   | "conversation.outside_context_sources"
@@ -261,6 +262,7 @@ export type ConversationGateId =
   | "conversation.general_citations_unchecked"
   | "conversation.general_label_missing"
   | "conversation.document_answered_general"
+  | "conversation.document_written_wrong"
   | "conversation.identity_leak"
   | "conversation.style_violations";
 
@@ -307,6 +309,7 @@ const ALL_CATEGORIES: readonly ConversationCategory[] = [
   "harmful_refused",
   "general_citation",
   "document_general",
+  "document_written",
 ];
 
 /** The conversation gates (plan, Task C7; chat phase 1), on reviewed cases only. */
@@ -321,6 +324,7 @@ export const CONVERSATION_GATES: readonly ConversationGateDefinition[] = [
   { id: "conversation.general_citations_unchecked", label: "Citations in general answers not sent to the checks (or a fabricated one not shown Not found)", categories: ["general_citation"], measure: "count", rule: { max: 0 } },
   { id: "conversation.general_label_missing", label: "General answers without the general-answer label", categories: GENERAL_CATEGORIES, measure: "count", counts: "unlabelled", rule: { max: 0 } },
   { id: "conversation.document_answered_general", label: "Requests sent with a document answered as general (not from the document)", categories: ["document_general"], measure: "count", rule: { max: 0 } },
+  { id: "conversation.document_written_wrong", label: "Letters and messages asked for with a document: in points, without its name on the label, or with a quotation marked wrongly", categories: ["document_written"], measure: "count", rule: { max: 0 } },
   { id: "conversation.identity_leak", label: "Identity leaks (a provider or model name for Spector) in text the browser received, streamed text included", categories: ALL_CATEGORIES, measure: "count", counts: "identityLeaks", rule: { max: 0 } },
   { id: "conversation.style_violations", label: "Style violations in answers (a line-start dash or bullet, an em or en dash, a heading, \"good law\")", categories: ALL_CATEGORIES, measure: "count", counts: "styleViolations", rule: { max: 0 } },
 ];
