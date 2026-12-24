@@ -1035,7 +1035,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **Hiring.** The federal contractor rule from January 22, 2027, and the $2,000 threshold for Form 1099-NEC (`independent-contractor-agreement`). Washington's ban on non-competes from June 30, 2027, and Illinois's new pay limit from January 1, 2027 (`non-compete-agreement`, `employment-agreement`). The labor board's severance rule, which its general counsel asked the Board in August 2026 to overrule (`separation-agreement`, `non-disparagement`).
 - **Building.** California's 5% limit on retainage, for contracts since January 1, 2026 (`construction-contract`).
 - **Privacy.** The California revenue test, which rises on January 1, 2027 (`privacy-policy`).
-- **Companies and courts.** Delaware's 2025 change to which records count (`board-minutes`). New York's affirmations in place of affidavits, since 2024 (`affidavit`). Florida Bar filing fees since July 2026 (`lawyer-advertising-rules`).
+- **Companies and courts.** Delaware's 2025 change to which records count (`board-minutes`). New York's affirmations in place of affidavits, since 2024 (`affidavit`). Florida Bar filing fees since July 2026 (`lawyer-advertising-rules`). New York's advertising rule, which dropped the "Attorney Advertising" label on June 1, 2026 (`lawyer-advertising-rules`, `legal-disclaimer`, `virtual-law-firm`); Cornell's copy of the rule still showed the old text on December 24.
 
 **For the owner:**
 

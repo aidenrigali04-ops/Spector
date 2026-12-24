@@ -6,7 +6,7 @@ keyword: virtual law firm
 pillar: Running a firm
 standfirst: No lobby, no lease, and the same duties as everyone else. What to set up, and in what order.
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 legal: yes
 ---
 
@@ -46,7 +46,7 @@ If you're licensed in State A and live in State B, whether you can work from you
 
 ### Your address
 
-Some rules call for an office address in advertising or for court records. The New York City Bar concluded in [Formal Opinion 2019-2](https://www.nycbar.org/reports/formal-opinion-2019-2-use-of-a-virtual-law-office-by-new-york-attorneys/) that a New York lawyer may use a virtual office as the principal office address if the arrangement meets the requirements it describes. Nonresident lawyers there face a separate statute. Ask your bar before you choose a mailbox service.
+Some rules call for an office address in advertising or for court records, and they change. In 2019, the New York City Bar said in [Formal Opinion 2019-2](https://www.nycbar.org/reports/formal-opinion-2019-2-use-of-a-virtual-law-office-by-new-york-attorneys/) that a virtual office could, on certain conditions, be the principal office address that New York ads then had to show. Since [June 1, 2026](https://nysba.org/wp-content/uploads/2026/08/The-Amendments-to-the-Advertising-Rules.pdf), a telephone number is enough in an ad there. Lawyers who live outside New York still need an office in the state, under a [separate law](https://newyork.public.law/laws/n.y._judiciary_law_section_470). Ask your bar before you choose a mailbox service.
 
 ### Supervision
 
@@ -148,3 +148,5 @@ They trust quick replies and clear documents. A visible license, a real address,
 4. [Rule 1.15, safekeeping property, D.C. Bar](https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct/client-lawyer-relationship/safekeeping-property)
 5. [Rule 1.6, confidentiality of information, D.C. Bar](https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct/client-lawyer-relationship/confidentiality-of-information)
 6. [More than a password: multi-factor authentication, CISA](https://www.cisa.gov/MFA)
+7. [The amendments to the advertising rules, New York State Bar Association](https://nysba.org/wp-content/uploads/2026/08/The-Amendments-to-the-Advertising-Rules.pdf)
+8. [Judiciary Law § 470, attorneys with offices in the state, New York Public Law](https://newyork.public.law/laws/n.y._judiciary_law_section_470)

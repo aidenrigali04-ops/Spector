@@ -6,7 +6,7 @@ keyword: attorney retainer fee
 pillar: Fees and billing
 standfirst: The same word covers four different payments. Which one you have decides whose money it is.
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 legal: yes
 ---
 
@@ -87,7 +87,7 @@ A good lawyer will be glad you asked. The answers should match the written agree
 - [ ] What happens to the balance at the end
 - [ ] How you can end the relationship
 
-Some states require it in writing. California does for many matters [expected to exceed $1,000](https://california.public.law/codes/business_and_professions_code_section_6148), and New York requires an [engagement letter](https://www.law.cornell.edu/regulations/new-york/22-NYCRR-1215.1) in most matters of $3,000 or more. In New York divorce cases, nonrefundable retainers are banned.
+Some states require it in writing. California does for many matters [expected to exceed $1,000](https://california.public.law/codes/business_and_professions_code_section_6148), and New York requires an [engagement letter](https://www.law.cornell.edu/regulations/new-york/22-NYCRR-1215.1) in most matters of $3,000 or more. New York also bans nonrefundable retainers. A reasonable minimum fee is allowed there, if the agreement explains in plain words when it's owed and how it's worked out.
 
 ## For law firms: five practices that prevent complaints
 
