@@ -6,6 +6,7 @@ import { readChatStream, STREAM_ERROR_COPY } from "./chat-stream-client";
 import { applyChatEvent, newTurn, type Turn } from "./chat-turns";
 import { scopeBody, type ChatScope } from "./chat-scope";
 import type { ChatAsk } from "./composer-state";
+import { sentWith } from "./smart/sent";
 
 /**
  * A chat in the browser: the turns on screen, sending a question and reading its answer as it streams,
@@ -29,6 +30,7 @@ export function postTurn(
 ): Promise<Response> {
   const url = `/api/chats/${encodeURIComponent(chatId)}/messages`;
   const doc = ask.document;
+  const sent = sentWith(ask);
   if (doc && "file" in doc) {
     const form = new FormData();
     form.set("text", ask.text);
@@ -36,13 +38,16 @@ export function postTurn(
     if (retry) form.set("retry", "true");
     for (const id of ask.recall ?? []) form.append("recall", id);
     if (ask.focus) form.set("focus", JSON.stringify(ask.focus));
+    if (sent.chips) form.set("chips", JSON.stringify(sent.chips));
+    if (sent.reads) form.set("reads", JSON.stringify(sent.reads));
+    if (sent.writes) form.set("writes", "true");
     form.set("file", doc.file, doc.name);
     return fetchImpl(url, { method: "POST", body: form, signal });
   }
   // A kept document (the chat's stored one, after a reload) goes as a flag: the server attaches it by its file.
   const document = doc && "kept" in doc ? { keepDocument: true } : doc ? { document: { name: doc.name, text: doc.text } } : {};
   const recall = ask.recall && ask.recall.length > 0 ? { recall: ask.recall } : {};
-  const body = { text: ask.text, mode: ask.mode, ...document, ...(retry ? { retry: true } : {}), ...recall, ...(ask.focus ? { focus: ask.focus } : {}) };
+  const body = { text: ask.text, mode: ask.mode, ...document, ...(retry ? { retry: true } : {}), ...recall, ...(ask.focus ? { focus: ask.focus } : {}), ...sent };
   return fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
 }
 
@@ -136,7 +141,7 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
   const [opening] = useState(() => (first ? { turnId: `turn-${++nextLocal}`, ask: first } : null));
   const [turns, setTurns] = useState<Turn[]>(() =>
     opening
-      ? [...initial, newTurn(opening.turnId, { text: opening.ask.text, mode: opening.ask.mode, document: opening.ask.document?.name ?? null })]
+      ? [...initial, newTurn(opening.turnId, { ...opening.ask, document: opening.ask.document?.name ?? null })]
       : initial,
   );
   const [busy, setBusy] = useState(opening !== null);
@@ -198,7 +203,7 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
       if (live.current && !live.current.signal.aborted) return false;
       const turnId = `turn-${++nextLocal}`;
       asks.current.set(turnId, ask);
-      const turn = newTurn(turnId, { text: ask.text, mode: ask.mode, document: ask.document?.name ?? null });
+      const turn = newTurn(turnId, { ...ask, document: ask.document?.name ?? null });
       setTurns((ts) => (replace ? ts.map((t) => (t.id === replace ? turn : t)) : [...ts, turn]));
       const controller = new AbortController();
       live.current = controller;
@@ -226,12 +231,12 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
 
   const send = useCallback(async (ask: ChatAsk) => start(ask), [start]);
 
-  /** The question a turn asked: from memory, or (from before a reload) its text, with its document kept by the server. */
+  /** The question a turn asked: from memory, or (from before a reload) as it was stored, with its document kept by the server. */
   const askOf = useCallback(
     (turnId: string): ChatAsk | null => {
       const turn = turns.find((t) => t.id === turnId);
       const document = turn?.document ? { name: turn.document, kept: true as const } : null;
-      return asks.current.get(turnId) ?? (turn ? { text: turn.question, mode: turn.mode, document, matterId: null } : null);
+      return asks.current.get(turnId) ?? (turn ? { text: turn.question, mode: turn.mode, document, matterId: null, ...sentWith(turn) } : null);
     },
     [turns],
   );

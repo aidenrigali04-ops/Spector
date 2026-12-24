@@ -41,6 +41,9 @@ const ROUTE_MAX_TOKENS = 4_000;
  * document is asked for. A jurisdiction is never asked for when the message or its recent turns name one
  * (`namesJurisdiction`), or when the message asks for work (drafting, review, strategy, arguments:
  * `asksForWork`): that is answered under general US principles, the assumption said in one line.
+ *
+ * A message, a letter or notes the member asked the chat box to write (`ctx.writes`) are written, on the general path,
+ * when no document is attached (2026-12-23).
  */
 export async function routeMessage(text: string, ctx: ConversationContext, model: StructuredModel): Promise<RouteDecision> {
   const hasDocuments = ctx.documents.length > 0;
@@ -83,6 +86,10 @@ export function guardRoute(decision: RouteDecision, text: string, ctx: Conversat
   let recall: RouteRecall | null = decision.recall ?? (detected ? { ...detected, about: recallAbout(text) } : null);
   if (recall?.scope === "this_chat" && !earlier) recall = { ...recall, scope: "other_chats" };
   let intent = decision.intent === "general" && hasDocuments ? "document_question" : decision.intent;
+  // A message, a letter or notes written up (the chat box's own functions): the text is what was asked for, so it is
+  // written, on the general path, not answered in points and never with "Which document?". With a document attached the
+  // ruling above stands: it is answered from the document.
+  if (ctx.writes && !hasDocuments && (intent === "document_question" || intent === "case_law_question")) intent = "general";
   if (!hasDocuments && intent === "document_question" && nothingToRead && (pasted || earlier)) intent = "general";
   if (!hasDocuments && intent === "document_question" && nothingToRead && !refersToDocument(text)) intent = "general";
   // A case-law question with nothing to read (no document, fact or check) has no sources for the composed answer,

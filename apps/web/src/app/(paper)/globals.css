@@ -62,6 +62,14 @@
   --cta-line: #b9cbff; /* The edge of something selected. */
   --focus-halo: rgb(36 87 245 / 0.18); /* The soft ring around a focused field. */
 
+  /* A name, a file or a day in the chat box and in a sent message: ink on a pale blue. Amber: look at it. Red: stop. */
+  --chip: #e6edff;
+  --chip-hover: #dbe5ff;
+  --chip-warn: #ffefcf;
+  --chip-warn-ink: #6b4200;
+  --chip-problem: #fde3e5;
+  --chip-problem-ink: #9b0010;
+
   /* The product-logo family: the brand's blues, deepest to palest. Logos only. */
   --logo-deep: #1a3fd1;
   --logo-base: #2457f5;
@@ -219,6 +227,12 @@
   --color-cta-soft: var(--cta-soft);
   --color-cta-soft-hover: var(--cta-soft-hover);
   --color-cta-line: var(--cta-line);
+  --color-chip: var(--chip);
+  --color-chip-hover: var(--chip-hover);
+  --color-chip-warn: var(--chip-warn);
+  --color-chip-warn-ink: var(--chip-warn-ink);
+  --color-chip-problem: var(--chip-problem);
+  --color-chip-problem-ink: var(--chip-problem-ink);
   --color-logo-deep: var(--logo-deep);
   --color-logo-base: var(--logo-base);
   --color-logo-mid: var(--logo-mid);
@@ -335,6 +349,12 @@
   --cta-soft-hover: #213058;
   --cta-line: #3a5bc7;
   --focus-halo: rgb(91 131 255 / 0.3);
+  --chip: #223054;
+  --chip-hover: #2a3b67;
+  --chip-warn: #3b2d12;
+  --chip-warn-ink: #f6cb7a;
+  --chip-problem: #45212b;
+  --chip-problem-ink: #ffabb5;
   --ok: #5cc88a;
   --ok-mark: #3fb56d;
   --ok-soft: #12291c;
@@ -406,6 +426,12 @@
     --cta-soft-hover: #213058;
     --cta-line: #3a5bc7;
     --focus-halo: rgb(91 131 255 / 0.3);
+    --chip: #223054;
+    --chip-hover: #2a3b67;
+    --chip-warn: #3b2d12;
+    --chip-warn-ink: #f6cb7a;
+    --chip-problem: #45212b;
+    --chip-problem-ink: #ffabb5;
     --ok: #5cc88a;
     --ok-mark: #3fb56d;
     --ok-soft: #12291c;
