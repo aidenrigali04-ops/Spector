@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipOf, flatText, OBJ, pageOf, partOfSentence, piecesOf, placedChips, sameMarks, sameSentence, sentenceWithout, writtenText, type Sentence } from "./chips";
+import { chipOf, chipped, flatText, OBJ, pageOf, partOfSentence, piecesOf, placedChips, sameMarks, sameSentence, sentenceWithout, writtenText, type Sentence } from "./chips";
 
 const priya = chipOf({ kind: "person", id: "p1", label: "Priya Natarajan", raw: "priya" });
 const memo = chipOf({ kind: "document", id: "d1", label: "Research memo", raw: "memo" });
@@ -45,6 +45,19 @@ describe("the sentence", () => {
     expect(piecesOf(text, placed)).toEqual(["Send ", placed[0], " the ", placed[1], " today"]);
     expect(piecesOf(text, [{ ...placed[0]!, at: 3 }])).toEqual([text]);
     expect(piecesOf(text, [])).toEqual([text]);
+  });
+});
+
+describe("plain words with names found in them", () => {
+  const words = "Send priya the memo today";
+  it("become a sentence with a chip for each, in their places", () => {
+    const s = chipped(words, [{ from: 5, to: 10, chip: priya }, { from: 15, to: 19, chip: memo }]);
+    expect(s).toEqual({ scan: `Send ${OBJ} the ${OBJ} today`, chips: [{ at: 5, chip: priya }, { at: 11, chip: memo }] });
+    expect(writtenText(s)).toBe(words);
+  });
+
+  it("stay as they are with nothing found", () => {
+    expect(chipped(words, [])).toEqual({ scan: words, chips: [] });
   });
 });
 
