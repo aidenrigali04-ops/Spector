@@ -116,6 +116,11 @@ test("every version that was up is kept, to read and print, for its lawyer only"
   const versions = page.getByRole("link", { name: /^Open the version from/ });
   await expect(versions).toHaveCount(2);
   await expectAccessible(page);
+  // The way back lands on Publishing, far down on a phone, though the editor arrives after the page.
+  await page.getByRole("link", { name: "Back to your profile" }).click();
+  await page.waitForURL(/#profile-publish$/);
+  await expect(page.getByRole("heading", { name: "Publishing" })).toBeInViewport({ timeout: 30_000 });
+  await page.getByRole("link", { name: "See every version you've published" }).click();
   await versions.first().click();
   await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeVisible();
   await expect(page.getByText("Still up")).toBeVisible();
@@ -184,6 +189,8 @@ test("someone making a page is asked who certified them, and what's missing is s
   await expectAccessible(page);
   await page.getByRole("link", { name: "Add it now" }).click();
   await page.waitForURL(/\/settings\/profile#profile-office$/);
-  await expect(page.getByRole("textbox", { name: "Street address" })).toBeInViewport({ timeout: 30_000 });
+  const street = page.getByRole("textbox", { name: "Street address" });
+  await expect(street).toBeFocused({ timeout: 30_000 });
+  await expect(street).toBeInViewport();
   await context.close();
 });

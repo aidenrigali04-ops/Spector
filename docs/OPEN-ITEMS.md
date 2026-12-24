@@ -1080,7 +1080,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **Florida's Rule 4-7.22** has requirements for anyone who publishes lawyers' listings together and gains from the referrals. A lawyer should say whether the directory is one, before Florida lawyers are listed.
 - **The rules were read by us, not by a lawyer.** All 51 were read on December 24, 2026, in each state's own words. Read them again each year: California's changed in January 2026 and New York's in June.
 - **It looks for common problems, not every one.** A sentence can break a rule in words the list doesn't know, and a page with no notes hasn't been approved by anyone. The screens say so.
-- **A firm page's words aren't read yet** (`/firms/[slug]`: its headline and "About the firm"). The same notes would work there, with the states its listed lawyers are admitted in.
+- **A firm page's older versions aren't kept.** A lawyer's are. The firm's log says when its page changed, not what it said before. Keeping them needs a table like `member_profile_versions`.
 - **There are no reviews or testimonials on a page.** If they're ever added, start with the rules: Arkansas doesn't allow testimonials, and Florida and South Dakota ask for a sentence beside each one.
 - **New Jersey asks for a copy of a website every month, and Connecticut every three months.** Spector keeps every version with the days it was up instead, which shows the same thing. A lawyer should say whether that's enough.
 - **Filing an advertisement with a state isn't covered.** Florida, Nevada and Mississippi don't ask for it for a website. Connecticut and Louisiana weren't checked.

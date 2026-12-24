@@ -29,12 +29,13 @@ import {
   type ProfileHideable,
 } from "@spector/core";
 import Link from "next/link";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { publishOwnProfile, removeOwnPhoto, saveOwnProfile, uploadOwnPhoto, withdrawOwnProfile } from "@/app/(paper)/(app)/settings/profile/actions";
 import { ChoiceCards } from "@/components/onboarding/choice-cards";
 import { ToggleGroup } from "@/components/settings/firm-profile-form";
 import { Section } from "@/components/settings/settings-form";
 import { Button, Callout, Checkbox, Field, Input, Segmented, Select, Switch, Textarea } from "@/components/ui";
+import { scrollWithin } from "@/lib/scroll-within";
 import type { CopyState, FirmOffice, OwnProfileView } from "@/server/member-profiles";
 import { AdNotes, goTo, goToNote, placeOf, useAdNotes, wasKept } from "./ad-notes";
 import { CertificationFields, NEW_CERTIFICATION } from "./certification-fields";
@@ -69,6 +70,13 @@ export function ProfileEditor({ view }: { view: OwnProfileView }) {
   const states = useMemo(() => adStates(view.admissions, draft.state), [view.admissions, draft.state]);
   const notes = useAdNotes(draft, states);
   const notesOn = (field: AdNote["field"]) => notes.filter((n) => n.field === field);
+
+  // A link can name a section here (#profile-office). The editor arrives after the page, when the browser has already looked for it.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (id === "profile-office") goToNote({ field: "contact" });
+    else if (id.startsWith("profile-")) scrollWithin(document.getElementById(id));
+  }, []);
 
   const change = <K extends keyof MemberProfile>(key: K, value: MemberProfile[K]) => {
     setDraft((d) => {
