@@ -65,6 +65,7 @@ function mount(
     matter?: { id: string; name: string } | null;
     client?: { id: string; name: string } | null;
     chatId?: string;
+    title?: string | null;
     strict?: boolean;
     summary?: string | null;
     summaryThrough?: string | null;
@@ -83,7 +84,7 @@ function mount(
         <TooltipProvider>
           <ChatThread
             chatId={over.chatId ?? "c1"}
-            title="Is a grantor taxed?"
+            title={over.title === undefined ? "Is a grantor taxed?" : over.title}
             messages={messages}
             matter={over.matter ?? null}
             client={over.client ?? null}
@@ -160,6 +161,13 @@ describe("ChatThread", () => {
     expect(turn.querySelector("[data-testid=bottom-line]")!.textContent).toBe(ANSWER.bottomLine);
     expect(turn.querySelector("[data-testid=source-status]")!.textContent).toBe("Verified");
     expect(turn.textContent).toContain("1 source checked");
+  });
+
+  it("is called by its first question while it has no name of its own, whatever is asked next", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    const asked = (id: string, text: string): StoredMessage => ({ id, role: "user", content: { text, slash: null, mode: "quick", document: null } });
+    mount([asked("u1", "Email Marcus about the lease"), asked("u2", "Make it shorter")], { title: null });
+    expect(document.querySelector("h1")!.textContent).toBe("Email Marcus about the lease");
   });
 
   it("a stored question shows its names, and what it read is there for the next one and in the Document tab", async () => {
@@ -285,7 +293,8 @@ describe("ChatThread", () => {
     expect(chips[0]!.type).toBe("button");
     await act(async () => chips[0]!.click());
     await flush();
-    expect(sent).toEqual([{ text: "Draft the trust amendment", mode: "quick" }]);
+    // It asks for a text, so it goes as if it had been typed: something to write.
+    expect(sent).toEqual([{ text: "Draft the trust amendment", mode: "quick", writes: true }]);
     // The new question is on its way: no chips while it is answered.
     expect(document.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
     expect([...document.querySelectorAll("[data-testid=chat-turn]")].at(-1)!.textContent).toContain("Draft the trust amendment");

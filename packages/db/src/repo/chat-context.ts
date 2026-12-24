@@ -25,10 +25,11 @@ export interface ConversationContext {
   /** The firm's notes on the client of the chat's matter (`clientContextFor`); empty for an unfiled chat. */
   clientContext: string[];
   /**
-   * `general` on an assistant turn: Spector's reply was a general answer (read from the stored answer's
-   * `kind`), so it holds no document's words and a general answer may see it.
+   * On an assistant turn, read from the stored answer. `general`: Spector's reply was a general answer (its `kind`)
+   * that holds no document's words, so a general answer may see it. `writtenFrom`: it is a text the member asked for,
+   * and the names of the documents it was written from (empty, and `general` too, when there were none).
    */
-  history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true }[] };
+  history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[] }[] };
 }
 
 /** The history turns sent with a question (the plan's Choice 6; brain's `HISTORY_TURNS`). */
@@ -118,7 +119,7 @@ function jurisdictionOf(facts: { kind: string; value: string }[]): string | null
 /**
  * The last six turns, oldest first, as text. Error replies are not turns. Each comes with the turn before it
  * (over the whole chat, so the first of the six has one too): a reply is marked general only when it answers
- * a question sent with no document (`generalReply`).
+ * a question sent with no document (`holdsNoDocument`).
  */
 async function lastTurns(q: Queryable, conversationId: string): Promise<ConversationContext["history"]["turns"]> {
   const r = await q.query<TurnRow>(
@@ -149,22 +150,40 @@ interface TurnRow {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/**
- * A stored reply a general answer may see: its answer has `kind: "general"` (no migration needed), and the
- * question it answers was sent with no document. General answers stored before 2026-12-07 could be sent a
- * turn's document, so one answering a question with a document is never counted, whatever its kind.
- * Anything malformed is not general.
- */
-function generalReply(row: TurnRow): boolean {
+/** A stored reply's general answer, whatever it was made of; null for any other reply. */
+function generalAnswerOf(row: TurnRow): Record<string, unknown> | null {
   const c: unknown = row.content;
-  if (!isObject(c) || c.kind !== "answer" || !isObject(c.answer) || c.answer.kind !== "general") return false;
+  return isObject(c) && c.kind === "answer" && isObject(c.answer) && c.answer.kind === "general" ? c.answer : null;
+}
+
+/** The documents a stored text was written from; undefined when it isn't a text the member asked for. */
+function writtenFrom(answer: Record<string, unknown> | null): string[] | undefined {
+  const from = answer?.writtenFrom;
+  return Array.isArray(from) ? from.filter((name): name is string => typeof name === "string") : undefined;
+}
+
+/**
+ * A stored reply a general answer may see: its answer has `kind: "general"` (no migration needed), it wasn't written
+ * from a document, and the question it answers was sent with none, attached or named. General answers stored before
+ * 2026-12-07 could be sent a turn's document, so one answering a question with a document is never counted, whatever
+ * its kind. Anything malformed is not general.
+ */
+function holdsNoDocument(row: TurnRow, answer: Record<string, unknown> | null): boolean {
+  if (!answer || writtenFrom(answer)?.length) return false;
   const prev = row.prev_content;
-  return row.prev_role === "user" && isObject(prev) && (prev.document === null || prev.document === undefined);
+  return row.prev_role === "user" && isObject(prev) && (prev.document ?? null) === null && (prev.reads ?? null) === null;
 }
 
 const turnOf = (row: TurnRow): ConversationContext["history"]["turns"][number] => {
   if (row.role === "user") return { role: "user", text: (row.content as UserMessageContent).text };
-  return { role: "assistant", text: assistantText(row.content as AssistantMessageContent), ...(generalReply(row) ? { general: true as const } : {}) };
+  const answer = generalAnswerOf(row);
+  const from = writtenFrom(answer);
+  return {
+    role: "assistant",
+    text: assistantText(row.content as AssistantMessageContent),
+    ...(holdsNoDocument(row, answer) ? { general: true as const } : {}),
+    ...(from ? { writtenFrom: from } : {}),
+  };
 };
 
 /** Turns to fold into a conversation's summary: the summary so far, the turns, and the last one's time. */

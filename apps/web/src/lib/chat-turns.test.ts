@@ -169,6 +169,23 @@ describe("general answers (chat phase 1)", () => {
     expect(turn.reply).toMatchObject({ kind: "answer", messageId: "m1", final: true, answer: general });
   });
 
+  it("a text written from documents carries their names from its first word, and after a reload", () => {
+    const from = ["Lease amendment"];
+    const written = { ...general, writtenFrom: from };
+    let turn = play([{ type: "routed", intent: "general", writtenFrom: from }, { type: "text_delta", text: "Dear " }]);
+    expect(turn.reply).toMatchObject({ messageId: "", answer: { text: "Dear ", writtenFrom: from } });
+    turn = applyChatEvent(applyChatEvent(turn, { type: "text_delta", text: "Marcus" }), { type: "error", message: "Stopped." });
+    expect(turn.reply).toMatchObject({ interrupted: true, answer: { text: "Dear Marcus", writtenFrom: from } });
+    const [stored] = turnsFromMessages([
+      { id: "q1", role: "user", content: { text: "Email Marcus", slash: null, mode: "quick", document: null, writes: true } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: written, sources: [], final: true } },
+    ]);
+    expect(stored!.reply).toMatchObject({ answer: written });
+    // Any other answer says nothing about it.
+    const plain = play([{ type: "routed", intent: "general" }, { type: "text_delta", text: "Hi" }]);
+    expect(plain.reply.kind === "answer" && plain.reply.answer).not.toHaveProperty("writtenFrom");
+  });
+
   it("reloads a stored general answer, and still reads a stored fixed-order one", () => {
     const turns = turnsFromMessages([
       { id: "q1", role: "user", content: { text: "Hi", slash: null, mode: "quick", document: null } },

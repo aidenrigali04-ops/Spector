@@ -14,12 +14,9 @@ import { FOLLOWS_A_NAME, isAcronym, isAlsoAPlace, isCapitalized, LEGAL_FORMS, MO
 
 /** Answered in the chat: the chats it names are read with it. */
 export const answersInChat = (fn: FunctionId): boolean => functionOf(fn).leaves === null && fn !== "citations";
-/**
- * Its documents are read, not only named. A message and a letter are written from what the person types: a question sent
- * with a document is answered in points (owner, 2026-12-07; docs/OPEN-ITEMS.md), which is no letter.
- */
-export const readsDocuments = (fn: FunctionId): boolean => (answersInChat(fn) && fn !== "message" && fn !== "draft") || fn === "citations";
-/** What it asks for is a text: a message, a letter, notes written up. */
+/** Its documents are read, not only named: whatever Spector does here itself. A message and a letter are written from theirs (owner, 2026-12-24). */
+export const readsDocuments = (fn: FunctionId): boolean => functionOf(fn).leaves === null;
+/** What it asks for is a text: a message, a letter, notes written up. It is written, where a question is answered in points. */
 export const writesText = (fn: FunctionId): boolean => fn === "message" || fn === "draft" || fn === "debrief";
 
 /** The sentence's chips of these kinds, each named once. */
@@ -33,8 +30,8 @@ export function chipsOf(s: Sentence, ...kinds: SmartKind[]): SmartChip[] {
   });
 }
 
-export const cap = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
-export const joinAll = (all: readonly string[]): string => (all.length > 2 ? `${all[0]} and ${all.length - 1} others` : all.join(" and "));
+const cap = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
+const joinAll = (all: readonly string[]): string => (all.length > 2 ? `${all[0]} and ${all.length - 1} others` : all.join(" and "));
 
 /** What the sentence has said so far, for the chosen tile: "To Dana Ellis, about Lease amendment". */
 export function factsOf(fn: FunctionId, s: Sentence, attached: string | null = null): string {

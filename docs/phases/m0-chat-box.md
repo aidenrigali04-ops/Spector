@@ -12,7 +12,7 @@
 2. **Asks for what's missing.** An empty chip ("who?", "which file?") waits where the answer goes. Tab opens the list.
 3. **Finishes names.** Type the start of a name; Tab completes it.
 4. **A chip opens.** Click it to choose another person with that name, one part of a document, or another time.
-5. **Catches mistakes.** A time someone is busy, a case that isn't where the citation says, a privileged document going to the other side.
+5. **Catches mistakes.** A time someone is busy, a case that isn't where the citation says, a privileged document going to the other side or into a letter.
 6. **Connects an app from the sentence.** An app that isn't connected shows as an outline and opens its page in Integrations.
 7. **Backspace gives the words back.** A chip made for you is one key from plain text.
 
@@ -64,15 +64,33 @@
 - **A conflict check looks up every name it was given**, known or not, in pieces when the list is long. If any piece fails, the check says it didn't run. "Run a conflict check on them" asks which name.
 - **A sentence the box writes itself is whole before anything is done with it.** A key, Send, or leaving the page halfway through an example puts the rest in first.
 - **Leaving the page keeps the box as it was**: the words, the chips, the caret, Undo, and which words were pasted or turned back into plain text.
-- **A document named in a question is read with it, and stays for the next one**, as a chip above the text, until it's taken out. A follow-up is most often about the same thing. A message or a letter reads none and lets them go, so "Make it shorter" is about the message.
-- **A question reads up to five documents**, all of each or one part, 4 MB together. Past five kept, the oldest falls off; a sentence that names more is told so and keeps its words.
-- **Asked to write, Spector writes.** A message, a letter or a write-up is written from what they type, never answered with "which document?". What it names is said under the box: "Lease amendment isn't read yet".
+- **A document named in a question is read with it, and stays for the next one**, as a chip above the text, until it's taken out. A follow-up is most often about the same thing. A message or a letter reads them too, and the line under the box says which.
+- **A question or a text reads up to five documents**, all of each or one part, 4 MB together. Past five kept, the oldest falls off; a sentence that names more is told so and keeps its words.
+- **Asked to write, Spector writes.** A message, a letter or a write-up is written from what they type and the documents they name, attach or keep, never answered in points or with "which document?" (see "Writing from a file").
 - **"Is this still good law?" is a question.** The chat answers it from the case's own treatment. "Is this case real?" and "Shepardize" run the citation check.
 - **A matter is known by its whole name, its number, or "the Ridgeway matter".** Half a name can be followed by anything ("the Ridgeway acquisition agreement"), and a wrong chip is worse than none.
 - **A new chat is filed on the first client or matter its question names**, and the line under the box says when a matter's fact sheet is read.
 - **A sent question looks like the box did.** A record's chip opens its page. Copied, it is the sentence, and nothing that is only drawn.
 - **Typing never waits for the page.** Words typed while it loads are in the box, with the caret where it was.
 - **The sentences to try step aside** as soon as someone writes words of their own, and nothing on the page moves.
+
+## Writing from a file
+
+**Approved by the owner on 2026-12-24:** "let emails and letters read the file I name". It loosens the ruling of 2026-12-07 for writing only. A question sent with a document is still answered from it in the fixed order, each quotation checked.
+
+- **What is written:** a message, a letter or another document, or notes written up. The box decides from the words, and the button says so before it's sent: "Email Marcus about the lease amendment", and "Summarize the lease in an email to Marcus" too. "Write a summary of the lease" is still a question about the lease, so it gets the checked answer.
+- **What it's written from:** what they type, their earlier messages in the chat, and the documents they name, attach or keep, up to five. The line under the box names them. The matter's fact sheet, its records and the checked answers above it in the chat are not read.
+- **What it says about itself:** "Written from Lease amendment, not checked against it", above the text from its first word, and in the Defense Report. The names are stored with the answer (JSON, no migration).
+- **What is checked:** every quotation is looked for in the documents and in the member's own words, in code; one that isn't there is marked. Cases it names are looked up. A name, date or amount the document doesn't hold is left as a blank to fill in.
+- **"Make it shorter" changes that text.** Code finds it (`changesTheText`), only in a chat that holds a written text. It keeps its documents and its label. Any other message is sent no text that was written from a document.
+- **"Marked privileged" warns for letters too**, and for a document kept from the question before. One click takes it out.
+
+| Part | Where |
+| --- | --- |
+| Whether a turn writes, and from what | `packages/brain/src/conversation/writing.ts` |
+| The writer's instructions and what it's sent | `WRITING_PLAYBOOK`, `writingUserTurn` in `prompt.ts`; notes in `VERSIONS.md` |
+| The label | `generalAnswerLabel` in `packages/core/src/answer.ts` |
+| Its test cases: the text itself and not points, its documents on the label, quotations marked rightly, an instruction planted in a letter ignored | `document_written` and `conv-planted-letter` in `packages/evals`; gate `conversation.document_written_wrong` = 0 |
 
 ## Tasks (one commit each, test first)
 
@@ -88,6 +106,6 @@
 ## Not in this slice
 
 - Sending anything outside Spector, and connecting an app: they wait for integrations.
-- A message or a letter written from a file or from the matter's fact sheet: the server answers any turn with a document in the fixed answer order (owner, 2026-12-07; "chat phase 3" in `docs/OPEN-ITEMS.md`). The box says what isn't read, before it's sent.
-- A live run of the prompt change (`2026-12-23.1`): it has passed the recorded evals only. `pnpm evals:live` spends money and waits for the owner.
+- A message or a letter written from the matter's fact sheet or records. The box says the fact sheet isn't read, before it's sent.
+- A live run of the prompt changes (`2026-12-23.1`, and the writer's `2026-12-24.1`): they have passed the recorded evals only. `pnpm evals:live` spends money and waits for the owner.
 - The same box on every page ("On every page" on the canvas). The parts here are built to be reused for it.
