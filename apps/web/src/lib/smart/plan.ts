@@ -78,19 +78,6 @@ export function readinessOf(need: Need | null, warnings: readonly Warning[]): Re
   return { text: "Ready", tone: "ready" };
 }
 
-/** What a tile asks for before anything is typed. */
-export const ASKS_FOR: Readonly<Partial<Record<FunctionId, string>>> = {
-  strategy: "Needs a matter",
-  citations: "Needs a file or a case",
-  review: "Needs a file",
-  conflicts: "Needs a name",
-  agreement: "Needs a client",
-  message: "Needs a person",
-  invoice: "Needs a client",
-  event: "Needs a person and a time",
-  debrief: "Needs your notes",
-};
-
 /** What a chosen function says for itself when the words don't: "the hearing moved to Friday", as a message. */
 const INTRO: Readonly<Partial<Record<FunctionId, string>>> = { draft: "Draft a document: ", message: "Write a message: ", debrief: "Write a debrief: ", review: "Review this: " };
 

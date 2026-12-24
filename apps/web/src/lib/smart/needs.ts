@@ -36,7 +36,7 @@ export const ANSWERS: Readonly<Record<Want, readonly SmartKind[]>> = {
 const LABEL: Readonly<Record<Want, string>> = { who: "who?", client: "which client?", file: "which file?", matter: "which matter?", time: "when?", name: "which name?" };
 const SHORT: Readonly<Record<Want, string>> = { who: "Needs a person", client: "Needs a client", file: "Needs a file", matter: "Needs a matter", time: "No time yet", name: "Needs a name" };
 
-const need = (want: Want, lead: string, must = false): Need => ({ want, lead, label: LABEL[want], short: SHORT[want], must });
+const need = (want: Want, lead: string, must = false, short = SHORT[want]): Need => ({ want, lead, label: LABEL[want], short, must });
 /** A debrief is made of what was said: notes in a file, or written into the box. */
 const NOTES: Need = { want: "file", lead: "from", label: "your notes?", short: "Needs your notes", must: false };
 /** Past this many words the notes are in the sentence. */
@@ -76,52 +76,72 @@ function inWords(s: Sentence, word: (chip: SmartChip, verb: boolean) => string):
   return fold(said).replace(/\s+/g, " ").trim();
 }
 
-/** What the sentence still needs, or null. One at a time: who before when. */
-export function needOf(whole: Sentence, r: NeedReading): Need | null {
+/** Everything a function takes that it hasn't been given, in the order it's asked for. */
+export function missingFrom(whole: Sentence, r: Omit<NeedReading, "waved">): Need[] {
   // A text pasted in to be read names people and times of its own.
   const s = spokenOf(whole);
   const quotes = s !== whole;
   const words = inWords(s, (_, verb) => (verb ? "email" : ""));
-  const end = inWords(s, (chip, verb) => (verb && carriesMessages(chip) ? "email" : "¤"));
-  if (!end) return null;
+  const end = endOf(s);
   const has = (want: Want) => s.chips.some(({ chip }) => ANSWERS[want].includes(chip.kind));
   // Someone nobody here knows is still somebody: "Email the clerk", "Call with Jordan".
   const someone = /\b(?:to|with|for|email|tell|message|text|call|bill|invoice|remind|meet|against)(?: (?:a|an|the|my|our|her|his|their))? (?!a\b|an\b|the\b|my\b|our\b|email\b|e-mail\b|message\b|note\b|text\b|call\b|meeting\b|time\b|letter\b|with\b|to\b|for\b|about\b|on\b|at\b|and\b|quick\b|short\b|zoom\b|conflicts?\b)[\p{L}\d]/u.test(words);
   const lead = (word: string) => (ENDS_OPEN.test(end) ? "" : word);
-  const first = (): Need | null => {
-    switch (r.fn) {
-      case "message":
-        // With a text to answer, it goes to whoever wrote that.
-        return has("who") || someone || quotes ? null : need("who", lead("to"));
-      case "event":
-        if (!has("who") && !someone && !NOBODY.test(words)) return need("who", lead("with"));
-        return has("time") ? null : need("time", "");
-      case "debrief":
-        if (!has("who") && !someone && !quotes && !ON_RECORD.test(words)) return need("who", lead("with"));
-        return has("file") || r.attached || quotes || words.split(" ").length > NOTED ? null : { ...NOTES, lead: lead("from") };
-      case "invoice":
-        return has("client") || someone || r.scoped ? null : need("client", lead("for"));
-      case "agreement":
-        return has("who") || someone || r.scoped ? null : need("who", lead("for"));
-      case "strategy":
-        return has("matter") || r.scoped || words.split(" ").length > 6 ? null : need("matter", lead("for"));
-      case "review":
-        return has("file") || r.attached ? null : need("file", "", !r.begun);
-      case "citations":
-        return has("file") || r.attached || s.chips.some(({ chip }) => chip.kind === "case") ? null : need("file", lead("in"), true);
-      case "conflicts":
-        return conflictName(s) ? null : need("name", /conflict.*\b(?:with|on|for|against|between)\b/.test(words) ? "" : lead("with"), true);
-      case "draft":
-        // Only once the words leave a place for a name: "a letter to". A motion to dismiss has none.
-        return !has("who") && !someone && /\b(?:letter|demand|reply|response|note|memo)\b.* to$|\b(?:letter|memo|will|trust|contract|lease|deed|agreement)\b.* for$/.test(end) ? need("who", "") : null;
-      default:
-        return null;
-    }
-  };
-  const wanted = first();
+  const unless = (given: boolean, wanted: Need): Need[] => (given ? [] : [wanted]);
+  switch (r.fn) {
+    case "message":
+      // With a text to answer, it goes to whoever wrote that.
+      return unless(has("who") || someone || quotes, need("who", lead("to")));
+    case "event":
+      return [...unless(has("who") || someone || NOBODY.test(words), need("who", lead("with"))), ...unless(has("time"), need("time", ""))];
+    case "debrief":
+      return [
+        ...unless(has("who") || someone || quotes || ON_RECORD.test(words), need("who", lead("with"))),
+        ...unless(has("file") || r.attached || quotes || words.split(" ").length > NOTED, { ...NOTES, lead: lead("from") }),
+      ];
+    case "invoice":
+      return unless(has("client") || someone || r.scoped, need("client", lead("for")));
+    case "agreement":
+      // On a matter it's for that matter's client.
+      return unless(has("client") || someone || r.scoped, need("who", lead("for"), false, SHORT.client));
+    case "strategy":
+      return unless(has("matter") || r.scoped || words.split(" ").length > 6, need("matter", lead("for")));
+    case "review":
+      return unless(has("file") || r.attached, need("file", "", !r.begun));
+    case "citations":
+      return unless(has("file") || r.attached || s.chips.some(({ chip }) => chip.kind === "case"), need("file", lead("in"), true, "Needs a file or a case"));
+    case "conflicts":
+      return unless(conflictName(s) !== "", need("name", /conflict.*\b(?:with|on|for|against|between)\b/.test(words) ? "" : lead("with"), true));
+    case "draft":
+      // Only once the words leave a place for a name: "a letter to". A motion to dismiss has none.
+      return unless(has("who") || someone || !/\b(?:letter|demand|reply|response|note|memo)\b.* to$|\b(?:letter|memo|will|trust|contract|lease|deed|agreement)\b.* for$/.test(end), need("who", ""));
+    default:
+      return [];
+  }
+}
+
+/** The sentence as it ends, each chip a mark, an app's the word it stands for. */
+const endOf = (spoken: Sentence): string => inWords(spoken, (chip, verb) => (verb && carriesMessages(chip) ? "email" : "¤"));
+
+/** What the sentence still needs, or null. One at a time: who before when. */
+export function needOf(whole: Sentence, r: NeedReading): Need | null {
+  const end = endOf(spokenOf(whole));
+  if (!end) return null;
+  const wanted = missingFrom(whole, r)[0];
   if (!wanted || r.waved.has(wanted.want)) return null;
   // "Email them the news!" is finished. What nothing can be done without is still missing, however it ends.
   return wanted.must || !/[?!]$/.test(end) ? wanted : null;
+}
+
+/** With nothing given yet, everything it takes. */
+const ALL: Readonly<Partial<Record<FunctionId, string>>> = { event: "Needs a person and a time", debrief: NOTES.short };
+
+/** What a tile that isn't lit says it needs: what is still missing with the box as it stands, and nothing once it has everything. */
+export function asksFor(whole: Sentence, r: Omit<NeedReading, "waved">): string | null {
+  // Once it's chosen, the words are the name. Until then they're about something else, unless they ask for it.
+  if (r.fn === "conflicts") return sentencesOf(spokenOf(whole)).some((said) => conflictIn(said)) ? null : SHORT.name;
+  const missing = missingFrom(whole, r);
+  return (missing.length > 1 ? ALL[r.fn] : undefined) ?? missing[0]?.short ?? null;
 }
 
 /** The shortest thing worth looking up: the search finds nothing for less, and "nothing found" must never be said of that. */

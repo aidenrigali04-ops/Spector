@@ -55,6 +55,7 @@
 
 - **The slider turns once.** It holds what the words said while the next word is typed, and lets go when the person pauses or sends. "Bill R" doesn't flash back to Ask on the way to Ridgeway.
 - **Esc leaves it out.** Where Spector can't go on without something (a file to review), Send opens its list. Esc there turns the box to Ask, and the words go as a question. In a chat, "review this" goes without a file: it may be about what was just said.
+- **A tile asks only for what isn't there yet.** "Needs a file" goes once one is attached or named, and "Needs a matter" once the sentence or the chat has one. The same rule (`missingFrom` in `lib/smart/needs.ts`) draws the empty chip in the box, so the two never disagree.
 - **What isn't open says so.** While citation checking is off, its tile reads "Not open yet", a press says the same with a link, and `/cite-check` isn't listed. A file dropped in is reviewed instead.
 - **The mode control reads "Auto"** until something is set by hand; then it names what holds, and "Auto" lets go of it.
 - **"/" opens at the text**, the same list as "@".

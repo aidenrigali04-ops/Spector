@@ -4,7 +4,7 @@ import { FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { Example } from "@/lib/smart/examples";
 import { functionsUnder, verbOf, VERBS, type FunctionId } from "@/lib/smart/functions";
-import { ASKS_FOR, type Readiness } from "@/lib/smart/plan";
+import type { Readiness } from "@/lib/smart/plan";
 import { Check, TriangleAlert } from "lucide-react";
 import { FunctionLogo } from "./function-logo";
 
@@ -23,6 +23,7 @@ export function FunctionTiles({
   closed,
   said,
   readiness,
+  asks,
   day,
   onPick,
 }: {
@@ -34,6 +35,8 @@ export function FunctionTiles({
   said: string;
   /** Whether it can go as it is; null before anything is typed. */
   readiness: Readiness | null;
+  /** What the others still need, as the box stands: "Needs a file", and nothing once there is one. */
+  asks: (fn: FunctionId) => string | null;
   /** Today's date, on the calendar's logo; null before the page knows it. */
   day: number | null;
   onPick: (fn: FunctionId) => void;
@@ -61,7 +64,7 @@ export function FunctionTiles({
                 .map((f) => {
                   const on = f.id === fn;
                   const live = on && readiness !== null && f.id !== closed;
-                  const status = f.id === closed ? NOT_OPEN : live ? readiness.text : ASKS_FOR[f.id];
+                  const status = f.id === closed ? NOT_OPEN : live ? readiness.text : asks(f.id);
                   return (
                     <li key={f.id} className="flex min-w-0">
                       <button
@@ -88,7 +91,7 @@ export function FunctionTiles({
                           <span className={cn("hidden min-h-5 items-center gap-1.5 text-sm font-medium @xl:flex", live ? STATUS[readiness.tone] : "text-muted")}>
                             {live && readiness.tone === "ready" ? <Check aria-hidden className="size-4" /> : null}
                             {live && readiness.tone === "problem" ? <TriangleAlert aria-hidden className="size-4" /> : null}
-                            {status ?? ""}
+                            {status}
                           </span>
                         </span>
                         {live ? <span className={cn("shrink-0 pr-2 text-sm font-medium @xl:hidden", STATUS[readiness.tone])}>{status}</span> : null}

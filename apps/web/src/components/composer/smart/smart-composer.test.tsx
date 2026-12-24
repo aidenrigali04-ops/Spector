@@ -887,6 +887,24 @@ describe("the tiles and the slider", () => {
     expect(onAsk.mock.lastCall![0].text).toMatch(/^Write a message: The hearing moved to /);
   });
 
+  it("a tile asks only for what isn't there yet", async () => {
+    await mount({}, { firstRun: true });
+    expect(tile("Strategy")!.textContent).toContain("Needs a matter");
+    expect(tile("File review")!.textContent).toContain("Needs a file");
+    await say("What does the lease amendment say about the Bellhaven contract dispute?");
+    expect(chips()).toEqual(["Lease amendment", "Bellhaven contract dispute"]);
+    expect(tile("Strategy")!.textContent).not.toContain("Needs");
+    expect(tile("File review")!.textContent).not.toContain("Needs");
+    expect(tile("Citations")!.textContent).not.toContain("Needs");
+    expect(tile("Conflicts")!.textContent).toContain("Needs a name");
+  });
+
+  it("a file in the box is the file a tile asks for", async () => {
+    await mount({ initialDocument: { name: "brief.txt", text: "See Celotex Corp. v. Catrett, 477 U.S. 317 (1986)." } }, { firstRun: true });
+    for (const name of ["Citations", "File review"]) expect([name, tile(name)!.textContent]).toEqual([name, expect.not.stringContaining("Needs")]);
+    expect(tile("Debrief")!.textContent).toContain("Needs a person");
+  });
+
   it.each([
     ["Bill Ridgeway Holdings for unbilled time", ["Ask", "Do"]],
     ["Call Marcus Hale tomorrow at 2pm", ["Ask", "Do"]],

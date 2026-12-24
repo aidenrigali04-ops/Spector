@@ -33,7 +33,7 @@ import { examplesFor, type Example } from "@/lib/smart/examples";
 import { functionOf, readFunction, sendLabel, VERBS, type FunctionId, type VerbId } from "@/lib/smart/functions";
 import { partOf } from "@/lib/smart/load";
 import { buildNames, entryOf, NO_NAMES, type About } from "@/lib/smart/names";
-import { conflictName, needOf, type Need } from "@/lib/smart/needs";
+import { asksFor, conflictName, needOf, type Need } from "@/lib/smart/needs";
 import type { ListOption, ListWant } from "@/lib/smart/options";
 import { aboutOf, chipsOf, contactAt, cutOf, eventHref, factsOf, invoiceHref, joinDocuments, readinessOf, readsDocuments, saying, writesText } from "@/lib/smart/plan";
 import { dateChip, readSentence, type Found, type Reading } from "@/lib/smart/recognize";
@@ -153,16 +153,14 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   const document = box.chips.find((c) => isDocumentChip(c) || c.kind === "record");
   /** What goes with the sentence already: "the lease" is that one. */
   const held = [...box.chips.flatMap((c) => (isDocumentChip(c) || c.kind === "record" ? [c.name] : [])), ...(chat.currentDocument ? [chat.currentDocument.name] : [])];
-  const needIn = (s: SmartState): Need | null =>
-    s.fn === closed
-      ? null
-      : needOf(s.sentence, {
-          fn: s.fn,
-          attached: holdsDocument(s.fn, s.box) || (s.fn !== "citations" && Boolean(chat.currentDocument)),
-          scoped: scope.kind !== "unfiled",
-          begun: chat.reads === true,
-          waved: s.waved,
-        });
+  /** What a function has been given beside the words: by the box, and by the chat. */
+  const given = (f: FunctionId, by: SmartState["box"]) => ({
+    fn: f,
+    attached: holdsDocument(f, by) || (f !== "citations" && Boolean(chat.currentDocument)),
+    scoped: scope.kind !== "unfiled",
+    begun: chat.reads === true,
+  });
+  const needIn = (s: SmartState): Need | null => (s.fn === closed ? null : needOf(s.sentence, { ...given(s.fn, s.box), waved: s.waved }));
   const need = needIn(state);
 
   const commands = slashMatches(box.input, box);
@@ -799,6 +797,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
               closed={closed}
               said={factsOf(fn, sentence, document?.name ?? null)}
               readiness={(typed || document) && !menuOpen ? readinessOf(need, warnings) : null}
+              asks={(f) => asksFor(sentence, given(f, box))}
               day={today}
               onPick={choose}
             />

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chipOf, OBJ, type Sentence, type SmartKind } from "./chips";
-import { needOf, type NeedReading, type Want } from "./needs";
-import type { FunctionId } from "./functions";
+import { asksFor, needOf, type NeedReading, type Want } from "./needs";
+import { FUNCTIONS, type FunctionId } from "./functions";
 
 let app = "Email";
 const s = (scan: string, ...kinds: SmartKind[]): Sentence => {
@@ -24,6 +24,7 @@ describe("what a sentence still needs", () => {
     expect(need("invoice", s("Create an invoice"))).toBe("for which client?");
     expect(need("invoice", s("Bill"))).toBe("which client?");
     expect(need("agreement", s("Prepare an engagement letter"))).toBe("for who?");
+    for (const kind of ["client", "person", "matter"] as const) expect([kind, need("agreement", s(`Prepare an engagement letter for the ${OBJ}`, kind))]).toEqual([kind, null]);
     expect(need("debrief", s("Debrief my call"))).toBe("with who?");
   });
 
@@ -114,5 +115,43 @@ describe("what a sentence still needs", () => {
     expect(need("conflicts", s(`Check for conflicts on ${OBJ}`, "matter"))).toBeNull();
     expect(need("conflicts", s("Check for conflicts with J"))).toBe("which name? must");
     expect(need("conflicts", s("Run a conflict check on the seller"))).toBe("which name? must");
+  });
+});
+
+describe("what a tile that isn't lit says it needs", () => {
+  const asks = (fn: FunctionId, of: Sentence, over: Partial<NeedReading> = {}) => asksFor(of, { fn, attached: false, scoped: false, begun: false, ...over });
+
+  it("is all of it before anything is typed", () => {
+    expect(Object.fromEntries(FUNCTIONS.map((f) => [f.id, asks(f.id, s(""))]))).toEqual({
+      ask: null,
+      research: null,
+      strategy: "Needs a matter",
+      citations: "Needs a file or a case",
+      review: "Needs a file",
+      conflicts: "Needs a name",
+      draft: null,
+      agreement: "Needs a client",
+      message: "Needs a person",
+      invoice: "Needs a client",
+      event: "Needs a person and a time",
+      debrief: "Needs your notes",
+    });
+  });
+
+  it("is only what is still missing, and nothing when it's all there", () => {
+    // What was given beside the words: a file, a client's page.
+    for (const fn of ["review", "citations"] as const) expect([fn, asks(fn, s(""), { attached: true })]).toEqual([fn, null]);
+    for (const fn of ["strategy", "agreement", "invoice"] as const) expect([fn, asks(fn, s(""), { scoped: true })]).toEqual([fn, null]);
+    expect(asks("debrief", s(""), { attached: true })).toBe("Needs a person");
+    // What the words name.
+    expect(asks("strategy", s(`What about ${OBJ}`, "matter"))).toBeNull();
+    expect(asks("citations", s(`Is ${OBJ} good law`, "case"))).toBeNull();
+    expect(asks("agreement", s(`Email ${OBJ}`, "client"))).toBeNull();
+    expect(asks("event", s(`Email ${OBJ}`, "person"))).toBe("No time yet");
+    expect(asks("event", s(`What is due ${OBJ}`, "date"))).toBeNull();
+    expect(asks("event", s(`What happened ${OBJ}`, "date"))).toBe("Needs a person");
+    // Words about something else name no one to look up; a sentence that asks for it does.
+    for (const said of [`Email ${OBJ} about the lease`, `What does ${OBJ} owe`, `Meet ${OBJ}`]) expect([said, asks("conflicts", s(said, "person"))]).toEqual([said, "Needs a name"]);
+    expect(asks("conflicts", s(`Check for conflicts with ${OBJ}`, "person"))).toBeNull();
   });
 });
