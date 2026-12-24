@@ -202,6 +202,28 @@ export async function directoryPhoto(db: SpectorDb, id: string): Promise<{ type:
   return r.rows[0] ?? null;
 }
 
+/** The photo a page shows now, found by the page's own address: what an email signature links to, so it stays right when the photo changes. */
+export async function pagePhoto(db: SpectorDb, slug: string): Promise<{ type: string; data: string } | null> {
+  const r = await db.asServer((q) =>
+    q.query<{ type: string; data: string }>(
+      `select ph.content_type as type, encode(ph.bytes, 'base64') as data from public.member_profile_versions v
+       join public.member_photos ph on ph.user_id = v.user_id and ph.id::text = v.content ->> 'photo'
+       where v.slug = $1 and v.status = 'published'`,
+      [slug],
+    ),
+  );
+  return r.rows[0] ?? null;
+}
+
+/** What can be counted on a page: it was opened from the person's card, signature or website, or some other way; or its contact was saved. */
+export const VISIT_KINDS = ["card", "signature", "website", "other", "saved"] as const;
+export type VisitKind = (typeof VISIT_KINDS)[number];
+
+/** Counts one visit. The database leaves out a page's owner (`viewer`) and an address with no page, so this never says which. */
+export async function countProfileVisit(db: SpectorDb, slug: string, kind: VisitKind, viewer: string | null): Promise<void> {
+  await db.asServer((q) => q.query("select public.count_profile_visit($1, $2, $3::uuid)", [slug, kind, viewer]));
+}
+
 /** Saves a visitor's request. The database drops one it won't keep quietly, so this never says which. */
 export async function requestConsultation(
   db: SpectorDb,
