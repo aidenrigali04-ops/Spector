@@ -3,7 +3,7 @@ import type { VisitKind } from "@spector/db";
 /** How many days the Share tab looks back, today counted. */
 export const VISIT_DAYS = 30;
 
-/** What a page's last 30 days came to. Days are UTC, as the database counts them. */
+/** What a page's last 30 days came to. Days are the firm's own, as the database counts them. */
 export interface Visits {
   opened: number;
   from: Record<Exclude<VisitKind, "saved">, number>;
@@ -33,24 +33,25 @@ export function visitsOf(rows: readonly { day: string; kind: VisitKind; times: n
   return { opened: from.card + from.signature + from.website + from.other, from, saved, asked, days };
 }
 
-export const timesWord = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n.toLocaleString("en-US")} times`);
+const count = (n: number) => n.toLocaleString("en-US");
+export const timesWord = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${count(n)} times`);
 const list = (parts: string[]) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
 
 /** The same in words: what happened, then where people came from and what they did. */
 export function visitsWords(v: Visits): { lead: string; rest: string } {
   if (v.opened + v.saved + v.asked === 0) return { lead: `Nobody has opened your page in the last ${VISIT_DAYS} days.`, rest: "Send someone the link, or put it on your card and in your emails." };
   const parts = [
-    v.from.card ? `${v.from.card} from your business card` : "",
-    v.from.signature ? `${v.from.signature} from your email signature` : "",
-    v.from.website ? `${v.from.website} from the badge on your website` : "",
+    v.from.card ? `${count(v.from.card)} from your business card` : "",
+    v.from.signature ? `${count(v.from.signature)} from your email signature` : "",
+    v.from.website ? `${count(v.from.website)} from the badge on your website` : "",
   ].filter(Boolean);
-  if (parts.length > 0 && v.from.other) parts.push(`${v.from.other} some other way`);
+  if (parts.length > 0 && v.from.other) parts.push(`${count(v.from.other)} some other way`);
   return {
     lead: v.opened ? `Opened ${timesWord(v.opened)} in the last ${VISIT_DAYS} days.` : `Nobody has opened your page in the last ${VISIT_DAYS} days.`,
     rest: [
       parts.length > 0 ? `That’s ${list(parts)}.` : "",
       v.saved ? `Your contact details were saved ${timesWord(v.saved)}.` : "",
-      v.asked ? `You got ${v.asked === 1 ? "1 request" : `${v.asked} requests`}.` : "",
+      v.asked ? `You got ${v.asked === 1 ? "1 request" : `${count(v.asked)} requests`}.` : "",
     ]
       .filter(Boolean)
       .join(" "),

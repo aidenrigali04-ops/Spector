@@ -187,9 +187,10 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 
 - ✅ **The site** (`site/public`): S1 to S21, and S23, which decides what comes out when.
 - ✅ **The article library and the Legal AI pages** (S12, `site/launch`): 180 articles and 8 more pages. Six articles are out from the first day and 34 follow, two a week, until April 22, 2027. The other 140 state law and wait for an attorney to read them. **Adding or moving an article:** [content-library.md](../content-library.md).
-- ✅ **Help center** (S22, `site/help-center`): `/help` and 52 answers, each with the steps beside the product's real screen.
+- ✅ **Help center** (S22, `site/help-center`): `/help` and 53 answers, each with the steps beside the product's real screen.
+- ✅ **Share tab** (S25, `site/profile-kit`, migration `20261224011990_profile_visits.sql`): a link, a business card ready to print, an email signature and a badge for a lawyer's page, and how often each brought someone. The numbers S6 left open are here.
 - ⬜ **About**: waits for the owner's story and names.
-- ⬜ **S7** (ad-rule checks and sharing), and the statistics for lawyers from S6.
+- ⬜ **S7**: ad-rule checks on what a lawyer writes, and showing the published copies that are kept.
 
 **What changed for everyone:**
 

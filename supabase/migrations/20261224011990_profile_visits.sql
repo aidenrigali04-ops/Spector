@@ -4,7 +4,7 @@
 
 create table public.member_profile_visits (
   user_id uuid not null references auth.users (id) on delete cascade,
-  -- The day in UTC.
+  -- The day where the firm is, so "today" ends when theirs does.
   day date not null,
   -- The first four are the page being opened; 'saved' is someone pressing "Save contact" on it.
   kind text not null check (kind in ('card', 'signature', 'website', 'other', 'saved')),
@@ -26,8 +26,8 @@ begin
     raise exception 'only the server counts visits' using errcode = 'insufficient_privilege';
   end if;
   insert into public.member_profile_visits as t (user_id, day, kind, times)
-    select v.user_id, (now() at time zone 'utc')::date, p_kind, 1
-    from public.member_profile_versions v
+    select v.user_id, (now() at time zone w.timezone)::date, p_kind, 1
+    from public.member_profile_versions v join public.workspaces w on w.id = v.workspace_id
     where v.slug = p_slug and v.status = 'published' and v.user_id is distinct from p_viewer
   on conflict (user_id, day, kind) do update set times = t.times + 1;
 end;

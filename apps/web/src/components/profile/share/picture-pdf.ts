@@ -23,8 +23,8 @@ export interface PicturePage {
   height: number;
   /** Where the page is cut, when it's cut. */
   trim?: Box;
-  /** Which picture goes where. `show` is the part of it that's seen; without it, all. */
-  put: { picture: number; at: Box; show?: Box }[];
+  /** Which picture goes where, the last on top. */
+  put: { picture: number; at: Box }[];
 }
 
 const n = (value: number) => String(Math.round(value * 1000) / 1000);
@@ -67,7 +67,7 @@ export async function picturePdf(pictures: Picture[], pages: PicturePage[]): Pro
     );
     const drawn = text.encode(
       page.put
-        .map(({ picture, at, show }) => `q ${show ? `${[show.x, show.y, show.width, show.height].map(n).join(" ")} re W n ` : ""}${n(at.width)} 0 0 ${n(at.height)} ${n(at.x)} ${n(at.y)} cm /P${picture} Do Q`)
+        .map(({ picture, at }) => `q ${n(at.width)} 0 0 ${n(at.height)} ${n(at.x)} ${n(at.y)} cm /P${picture} Do Q`)
         .join("\n"),
     );
     object(`<< /Length ${drawn.length} >>`, drawn);
@@ -95,13 +95,14 @@ const PRINTED = { width: WIDE + PAST * 2, height: TALL + PAST * 2 };
 export const shopPages = (): PicturePage[] =>
   [0, 1].map((picture) => ({ ...PRINTED, trim: { x: PAST, y: PAST, width: WIDE, height: TALL }, put: [{ picture, at: { x: 0, y: 0, ...PRINTED } }] }));
 
-/** Ten cards on a sheet of Avery 8371 (letter paper, two across and five down), fronts then backs. Turned over on its long edge, each back meets its front. */
+/**
+ * Ten cards on a sheet of Avery 8371 (letter paper, two across and five down, edge to edge), fronts then backs. Turned
+ * over on its long edge, each back meets its front. Each card's colour runs on under its neighbours, where nothing is
+ * written, so no line of white shows between them and a sheet fed a little crooked still cuts clean.
+ */
 export const sheetPages = (): PicturePage[] =>
   [0, 1].map((picture) => ({
     width: 8.5 * INCH,
     height: 11 * INCH,
-    put: Array.from({ length: 10 }, (_, i) => {
-      const show = { x: 0.75 * INCH + (i % 2) * WIDE, y: 0.5 * INCH + Math.floor(i / 2) * TALL, width: WIDE, height: TALL };
-      return { picture, show, at: { x: show.x - PAST, y: show.y - PAST, ...PRINTED } };
-    }),
+    put: Array.from({ length: 10 }, (_, i) => ({ picture, at: { x: 0.75 * INCH + (i % 2) * WIDE - PAST, y: 0.5 * INCH + Math.floor(i / 2) * TALL - PAST, ...PRINTED } })),
   }));

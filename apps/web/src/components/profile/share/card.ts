@@ -32,7 +32,42 @@ export interface CardLook {
   font: string;
   /** The back's colour, as #rrggbb. */
   back: string;
-  logo: HTMLImageElement | null;
+  logo: Logo | null;
+}
+
+/** A logo, and the part of its file that has anything in it. */
+export interface Logo {
+  image: HTMLImageElement;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Many logo files carry an empty margin, which would leave the logo short of the card's edge. Null for a picture without a size. */
+export function trimmed(image: HTMLImageElement): Logo | null {
+  const { naturalWidth, naturalHeight } = image;
+  if (!naturalWidth || !naturalHeight) return null;
+  const canvas = document.createElement("canvas");
+  const shrink = Math.min(1, 400 / Math.max(naturalWidth, naturalHeight));
+  const [w, h] = [Math.ceil(naturalWidth * shrink), Math.ceil(naturalHeight * shrink)];
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(image, 0, 0, w, h);
+  const { data } = ctx.getImageData(0, 0, w, h);
+  let [left, top, right, bottom] = [w, h, -1, -1];
+  for (let i = 0; i < w * h; i++) {
+    // On white paper, see-through and white are both nothing.
+    if (data[i * 4 + 3]! < 12 || Math.min(data[i * 4]!, data[i * 4 + 1]!, data[i * 4 + 2]!) > 246) continue;
+    const [x, y] = [i % w, Math.floor(i / w)];
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  if (right < 0) return { image, x: 0, y: 0, width: naturalWidth, height: naturalHeight };
+  return { image, x: (left / w) * naturalWidth, y: (top / h) * naturalHeight, width: ((right - left + 1) / w) * naturalWidth, height: ((bottom - top + 1) / h) * naturalHeight };
 }
 
 /** Where a line sits on the card, so a click on it can find its field. */
@@ -83,16 +118,16 @@ function onto(ctx: CanvasRenderingContext2D, scale: number, bleed: boolean, colo
 export function drawFront(ctx: CanvasRenderingContext2D, scale: number, bleed: boolean, t: CardText, look: CardLook): Spot[] {
   onto(ctx, scale, bleed, WHITE);
   let room = CARD.width - EDGE * 2;
-  if (look.logo && look.logo.naturalWidth > 0 && look.logo.naturalHeight > 0) {
-    const shrink = Math.min(92 / look.logo.naturalWidth, 34 / look.logo.naturalHeight);
-    const width = look.logo.naturalWidth * shrink;
-    ctx.drawImage(look.logo, CARD.width - EDGE - width, EDGE, width, look.logo.naturalHeight * shrink);
-    room -= width + 14;
+  if (look.logo) {
+    const { image, x, y, width, height } = look.logo;
+    const shrink = Math.min(92 / width, 32 / height);
+    ctx.drawImage(image, x, y, width, height, CARD.width - EDGE - width * shrink, EDGE, width * shrink, height * shrink);
+    room -= width * shrink + 14;
   }
   const line = (field: CardField, baseline: number, size: number, weight: number, color: string, least: number): Spot[] =>
     t[field].trim() ? [set(ctx, look, { field, text: t[field].trim(), x: EDGE, baseline, size, weight, color, room, least })] : [];
   const spots = line("name", EDGE + 16, 21, 600, INK, 13);
-  let at = EDGE + 33;
+  let at = EDGE + 35;
   for (const field of ["title", "firm"] as const) {
     const made = line(field, at, 11.5, 400, QUIET, 9);
     if (made.length > 0) at += 15;
@@ -133,13 +168,16 @@ export function drawBack(ctx: CanvasRenderingContext2D, scale: number, bleed: bo
   ctx.roundRect(EDGE, top, TILE, TILE, 7);
   ctx.fill();
   const code = qrCode(page.code);
-  // Whole dots, or a printer blurs the squares' edges. A reader needs four light squares all round.
-  const square = Math.max(1, Math.floor((TILE * scale) / (code.length + 8))) / scale;
-  const inset = (TILE - square * code.length) / 2;
+  // A reader needs four light squares all round. In print every square is the same whole number of dots; a screen has
+  // too few for that, so there each edge goes to the nearest dot and the code stays its full size.
+  const exact = (TILE * scale) / (code.length + 8);
+  const square = exact >= 8 ? Math.floor(exact) : exact;
+  const inset = (TILE * scale - square * code.length) / 2;
+  const edge = (from: number, n: number) => Math.round(from * scale + inset + n * square) / scale;
   ctx.fillStyle = INK;
   code.forEach((row, y) =>
     row.forEach((on, x) => {
-      if (on) ctx.fillRect(snap(EDGE + inset, scale) + x * square, snap(top + inset, scale) + y * square, square, square);
+      if (on) ctx.fillRect(edge(EDGE, x), edge(top, y), edge(EDGE, x + 1) - edge(EDGE, x), edge(top, y + 1) - edge(top, y));
     }),
   );
 
@@ -161,5 +199,3 @@ export function drawBack(ctx: CanvasRenderingContext2D, scale: number, bleed: bo
   address.forEach((l, i) => ctx.fillText(l, BESIDE, top + TILE - 2 - (address.length - 1 - i) * 12, room));
   return t.beside.trim() ? [{ field: "beside", x: BESIDE, y: top, width: room, height: Math.max(1, lines.length) * size * 1.28 }] : [];
 }
-
-const snap = (units: number, scale: number) => Math.round(units * scale) / scale;

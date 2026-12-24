@@ -7,6 +7,7 @@ import {
   listDirectory,
   listedPlaces,
   listedSlugs,
+  pagePhoto,
   pendingBarAdmissions,
   publishedProfile,
   requestConsultation,
@@ -89,10 +90,12 @@ export async function directoryChoices(): Promise<{ listed: number; areas: strin
 }
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+/** Whether this could be a page's address at all. */
+export const isPageAddress = (slug: string) => SLUG.test(slug) && slug.length <= 60;
 
 /** The published page at an address, once per request (the page and its metadata both ask). */
 export const profileAt = cache(async (kind: "lawyer" | "student", slug: string): Promise<PublishedProfile | null> =>
-  SLUG.test(slug) && slug.length <= 60 ? publishedProfile(await db(), kind, slug) : null,
+  isPageAddress(slug) ? publishedProfile(await db(), kind, slug) : null,
 );
 
 export async function lawyerSlugs(): Promise<string[]> {
@@ -105,6 +108,11 @@ export const listedStates = async (area: string): Promise<string[]> => (await li
 
 export async function publicPhoto(id: string) {
   return directoryPhoto(await db(), id);
+}
+
+/** The photo on the page at an address, whichever it is now. */
+export async function photoAt(slug: string) {
+  return isPageAddress(slug) ? pagePhoto(await db(), slug) : null;
 }
 
 export async function saveConsultation(slug: string, ask: ConsultationAsk): Promise<void> {

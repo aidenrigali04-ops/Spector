@@ -147,6 +147,23 @@ describe("visits to a page", () => {
     await expect(asAnon(db, (q) => q.query("select 1 from public.member_profile_visits"))).rejects.toThrow();
   });
 
+  it("fall on the day it is where the firm is", async () => {
+    const firm = firmOf(LAWYER);
+    const { timezone } = (await db.query<{ timezone: string }>("select timezone from public.workspaces where id = $1", [firm])).rows[0]!;
+    // One of these is always on another date than London.
+    const away = (
+      await db.query<{ tz: string; day: string }>(
+        `select tz, (now() at time zone tz)::date::text as day from (values ('Pacific/Kiritimati'), ('Etc/GMT+12')) z (tz)
+         where (now() at time zone tz)::date <> (now() at time zone 'utc')::date limit 1`,
+      )
+    ).rows[0]!;
+    await db.query("update public.workspaces set timezone = $2 where id = $1", [firm, away.tz]);
+    await countProfileVisit(sdb, "elena-park", "website", null);
+    await db.query("update public.workspaces set timezone = $2 where id = $1", [firm, timezone]);
+    const counted = await as(LAWYER, (q) => q.query<{ day: string }>("select day::text as day from public.member_profile_visits where kind = 'website'"));
+    expect(counted.rows).toEqual([{ day: away.day }]);
+  });
+
   it("leave out the owner's own, an address with no page, and a page that has come down", async () => {
     const before = await counted(LAWYER);
     await countProfileVisit(sdb, "elena-park", "card", LAWYER);

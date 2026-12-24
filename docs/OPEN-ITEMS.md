@@ -1067,3 +1067,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **`/try` shows Invoices as they looked before M5's Slices 2b to 3b:** no Payments tab, approval request or Send invoice.
 - **Invoices by email (M5, Slice 3b) will go through a mail provider.** Once the owner chooses one, name it in the Privacy policy (`components/site/legal/documents.ts`).
 - **When card payment is on for real firms,** change the first question on `/product/invoices`.
+
+### From S, Slice 25 (the Share tab; 2026-12-24)
+
+- **The numbers are close, not exact.** "The same visitor within half an hour" is remembered by each running server for itself, so two servers can each count one reload. An office behind one network address counts once in half an hour. A visitor whose browser runs no scripts isn't counted.
+- **The print file is a picture** at 600 dpi in RGB, so it looks the same in any alphabet and typeface. A shop that asks for CMYK or live type converts it, or asks for a designer's file.
+- **Nothing should be printed before the real domain.** While `SPECTOR_SITE_URL` is a temporary address, the card says so.
+- **What someone changes on their card stays in their browser**, so another computer starts from the page again.

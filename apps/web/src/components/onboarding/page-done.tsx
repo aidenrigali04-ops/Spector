@@ -36,6 +36,13 @@ export function PageDone(p: PageDoneProps) {
         <h1 className="mt-5 text-[34px] leading-[1.08] font-medium tracking-[-0.035em] text-balance text-ink sm:text-[44px]">{title}</h1>
         <p className="mt-3 max-w-[46ch] text-[16.5px] leading-7 text-pretty text-ink-2">{nextLine(p)}</p>
         {live ? <ShareLink url={p.url} path={p.path} /> : p.state === "saved" ? <PublishNow /> : null}
+        {live ? (
+          <p className="mt-4 text-[14.5px] text-ink-2">
+            <Link href="/settings/profile/share" className="font-medium text-cta-ink underline-offset-4 hover:underline">
+              Get your business card and email signature
+            </Link>
+          </p>
+        ) : null}
         <p className="mt-5 text-[14.5px] text-muted">
           <Link href="/settings/profile" className="underline decoration-line-strong underline-offset-4 hover:text-ink">
             Edit my page
