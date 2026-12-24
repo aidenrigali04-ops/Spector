@@ -360,8 +360,8 @@ function YourRow({ area }: { area: FindArea }) {
 function PrintSheet({ area }: { area: FindArea }) {
   return (
     <div className="find-print">
-      <h1>First meeting with {aLawyer(area)}</h1>
-      <h2>Bring</h2>
+      <h2>First meeting with {aLawyer(area)}</h2>
+      <h3>Bring</h3>
       <ul>
         {area.papers.map((p) => (
           <li key={p.name}>
@@ -369,7 +369,7 @@ function PrintSheet({ area }: { area: FindArea }) {
           </li>
         ))}
       </ul>
-      <h2>Ask, and write down what they say</h2>
+      <h3>Ask, and write down what they say</h3>
       <ol>
         {area.ask.map((q) => (
           <li key={q}>{q}</li>

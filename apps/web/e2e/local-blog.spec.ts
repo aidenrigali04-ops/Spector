@@ -102,7 +102,8 @@ test("every hub opens, and an article that doesn't exist is not found", async ({
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
   }
-  await page.goto("/blog/no-such-article");
+  const missing = await page.goto("/blog/no-such-article");
+  expect(missing?.status()).toBe(404);
   await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
   await expect(page.getByRole("navigation", { name: "In this article" })).toHaveCount(0);
 });
