@@ -20,7 +20,7 @@ export function NotFoundPage() {
       <div className="mx-auto flex h-16 w-full max-w-[1240px] items-center px-5 md:px-8">
         <Link href="/" aria-label="Spector home" className="flex w-fit items-center gap-2 rounded-md text-[19px] font-semibold tracking-[-0.02em] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
           {/* eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed. */}
-          <img src="/brand/spector-logo-white.png" alt="" width={28} height={28} />
+          <img src="/brand/spector-logo-white-112.png" alt="" width={28} height={28} />
           Spector
         </Link>
       </div>
