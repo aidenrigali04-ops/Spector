@@ -114,12 +114,15 @@ export function chatStatusLine(box: ComposerState, chat: ComposerChat, named: re
  * The line under the box: what Send opens, where the answer isn't in the chat, else what will be read. `quiet`: there
  * is nothing in it to see (Home, before anything is said); it is still read out with the box.
  */
-export function statusOf(state: SmartState, chat: ComposerChat): { text: string; quiet: boolean } {
+export function statusOf(state: SmartState, names: Names, chat: ComposerChat): { text: string; quiet: boolean } {
   const typed = state.sentence.scan.trim() !== "";
   const leaves = typed ? functionOf(state.fn).leaves : null;
   if (leaves) return { text: leaves, quiet: false };
   if (writesText(state.fn) && (typed || chat.reads)) return { text: writingLine(state, chat), quiet: false };
-  const named = readsNamed(state);
-  if (chat.reads) return { text: chatStatusLine(state.box, chat, named), quiet: false };
+  const reads = readsNamed(state);
+  if (chat.reads) return { text: chatStatusLine(state.box, chat, reads), quiet: false };
+  // A new chat is filed on the matter its words name, and reads that fact sheet like one started from the matter.
+  const about = answersInChat(state.fn) && chosenScope(state.box).kind === "unfiled" ? scopeFor(state, names, chat) : UNFILED;
+  const named = [...(about.kind === "matter" ? [about.matter.name] : []), ...reads];
   return { text: statusLine(state.box, true, named), quiet: state.box.chips.length === 0 && named.length === 0 };
 }

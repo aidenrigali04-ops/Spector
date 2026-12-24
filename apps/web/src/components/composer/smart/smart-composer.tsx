@@ -606,7 +606,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
 
   const rectAt = (place: number) => field.current?.rectAt(place) ?? null;
 
-  const status = statusOf(state, chat);
+  const status = statusOf(state, names, chat);
   const words = starting ? "Starting…" : need?.must ? (need.want === "file" ? "Choose a file" : "Choose a name") : sendLabel(fn, sentence);
   const pinnedTo = !pin ? null : "fn" in pin ? functionOf(pin.fn).name : VERBS.find((v) => v.id === pin.verb)!.label;
   const today = now ? Number(now.date.slice(8)) : null;

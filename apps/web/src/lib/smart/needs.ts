@@ -1,6 +1,6 @@
 import { fold } from "@spector/core";
-import { OBJ, type Sentence, type SmartKind } from "./chips";
-import type { FunctionId } from "./functions";
+import { OBJ, type Sentence, type SmartChip, type SmartKind } from "./chips";
+import { carriesMessages, type FunctionId } from "./functions";
 
 /*
  * What the sentence still needs: "Email" and nobody yet, "Call Aiden" and no time. The box shows it as an empty chip
@@ -57,10 +57,26 @@ export interface NeedReading {
   waved: ReadonlySet<Want>;
 }
 
+/** What goes on a calendar without anyone to go with it. */
+const NOBODY = /\b(?:block|deadlines?|hearings?|trial|filing|due|remind|reminder)\b/;
+
+/** What makes an app's chip a thing and not what to do: "an [email]", but "[Gmail] John Smith". */
+const A_THING = /\b(?:an?|the|this|that|another|my|our|your|quick|short|brief)\s$/i;
+
+/** The sentence with each chip as the word it stands for. */
+function inWords(s: Sentence, word: (chip: SmartChip, verb: boolean) => string): string {
+  let next = 0;
+  const said = s.scan.replace(new RegExp(OBJ, "g"), (_, at: number) => {
+    const chip = s.chips[next++]?.chip;
+    return chip ? word(chip, chip.kind === "app" && !A_THING.test(s.scan.slice(0, at))) : "";
+  });
+  return fold(said).replace(/\s+/g, " ").trim();
+}
+
 /** What the sentence still needs, or null. One at a time: who before when. */
 export function needOf(s: Sentence, r: NeedReading): Need | null {
-  const words = fold(s.scan).replaceAll(OBJ, "").replace(/\s+/g, " ").trim();
-  const end = fold(s.scan).replaceAll(OBJ, "¤").replace(/\s+/g, " ").trimEnd();
+  const words = inWords(s, (_, verb) => (verb ? "email" : ""));
+  const end = inWords(s, (chip, verb) => (verb && carriesMessages(chip) ? "email" : "¤"));
   if (!end || /[?!]$/.test(end)) return null;
   const has = (want: Want) => s.chips.some(({ chip }) => ANSWERS[want].includes(chip.kind));
   // Someone nobody here knows is still somebody: "Email the clerk", "Call with Jordan".
@@ -71,7 +87,7 @@ export function needOf(s: Sentence, r: NeedReading): Need | null {
       case "message":
         return has("who") || someone ? null : need("who", lead("to"));
       case "event":
-        if (!has("who") && !someone) return need("who", lead("with"));
+        if (!has("who") && !someone && !NOBODY.test(words)) return need("who", lead("with"));
         return has("time") ? null : need("time", "");
       case "debrief":
         if (!has("who") && !someone) return need("who", lead("with"));

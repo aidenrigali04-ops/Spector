@@ -235,14 +235,16 @@ export class SmartEditor {
     const at = posAt(scan, from);
     tr.replaceWith(at, posAt(scan, to), nodes);
     tr.setSelection(TextSelection.create(tr.doc, at + nodes.reduce((n, x) => n + x.nodeSize, 0)));
-    this.view.dispatch(tr.scrollIntoView().setMeta(OURS, true));
+    this.view.dispatch(tr.setMeta(OURS, true));
     this.view.dispatch(closeHistory(this.view.state.tr).setMeta(OURS, true));
+    this.showCaret();
     this.rest();
   }
 
   /** Puts words at the caret as if they were typed: the names in them become chips as they're finished. */
   type(text: string) {
-    this.view.dispatch(this.view.state.tr.insertText(text).scrollIntoView());
+    this.view.dispatch(this.view.state.tr.insertText(text));
+    this.showCaret();
   }
 
   select(from: number, to = from) {
@@ -451,9 +453,10 @@ export class SmartEditor {
     if (/data-type=["']mention["']/.test(data.getData("text/html")) || !text) return false;
     const { state } = this.view;
     const from = state.selection.from;
-    const tr = state.tr.replaceSelection(slice(text)).scrollIntoView();
+    const tr = state.tr.replaceSelection(slice(text));
     if (text.length > QUOTED) tr.setMeta(DRAWN, { quote: { from, to: tr.selection.from } } satisfies DrawMeta);
     this.view.dispatch(tr);
+    this.showCaret();
     return true;
   }
 

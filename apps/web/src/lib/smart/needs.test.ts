@@ -3,9 +3,10 @@ import { chipOf, OBJ, type Sentence, type SmartKind } from "./chips";
 import { conflictName, needOf, type NeedReading, type Want } from "./needs";
 import type { FunctionId } from "./functions";
 
+let app = "Email";
 const s = (scan: string, ...kinds: SmartKind[]): Sentence => {
   let n = 0;
-  const chips = [...scan].flatMap((c, at) => (c === OBJ ? [{ at, chip: chipOf({ kind: kinds[n++]!, label: "It" }) }] : []));
+  const chips = [...scan].flatMap((c, at) => (c === OBJ ? [{ at, chip: chipOf({ kind: kinds[n]!, label: kinds[n++] === "app" ? app : "It" }) }] : []));
   return { scan, chips };
 };
 const need = (fn: FunctionId, of: Sentence, over: Partial<NeedReading> = {}) => {
@@ -38,6 +39,9 @@ describe("what a sentence still needs", () => {
     expect(need("event", s("Schedule a call"))).toBe("with who?");
     expect(need("event", s(`Schedule a call with ${OBJ}`, "person"))).toBe("when?");
     expect(need("event", s(`Schedule a call with ${OBJ} ${OBJ}`, "person", "date"))).toBeNull();
+    // Nobody goes with these.
+    expect(need("event", s("Schedule the hearing"))).toBe("when?");
+    for (const said of [`Schedule the hearing for ${OBJ}`, `Block ${OBJ}`, `Calendar the deadline ${OBJ}`]) expect([said, need("event", s(said, "date"))]).toEqual([said, null]);
   });
 
   it("can't do without a file to read or a name to look up", () => {
@@ -69,6 +73,16 @@ describe("what a sentence still needs", () => {
     expect(need("event", s(`Meet ${OBJ}`, "person"), { waved: new Set<Want>(["time"]) })).toBeNull();
     expect(need("ask", s("What is"))).toBeNull();
     expect(need("message", s(""))).toBeNull();
+  });
+
+  it("reads an app's chip as the word it stands for: in the box, Email is a chip too", () => {
+    app = "Email";
+    for (const said of [`${OBJ} the clerk`, `${OBJ} John Smith about the hearing`, `Please ${OBJ} opposing counsel`, `Send an ${OBJ} to the clerk`]) expect([said, need("message", s(said, "app"))]).toEqual([said, null]);
+    for (const said of [OBJ, `Please ${OBJ}`]) expect([said, need("message", s(said, "app"))]).toEqual([said, "who?"]);
+    for (const said of [`${OBJ} about the lease`, `Send an ${OBJ}`, `Write a short ${OBJ} saying we accept`]) expect([said, need("message", s(said, "app"))]).toEqual([said, "to who?"]);
+    app = "Zoom";
+    expect(need("event", s(OBJ, "app"))).toBe("with who?");
+    expect(need("event", s(`${OBJ} John Smith`, "app"))).toBe("when?");
   });
 
   it("finds the name to look up", () => {

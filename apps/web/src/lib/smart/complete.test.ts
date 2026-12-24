@@ -20,6 +20,8 @@ describe("finishing a name", () => {
     expect(done("reply to br")).toBe("reply to [br|ooke Ellison]");
     expect(done("Email Da")).toBe("Email [Da|na Okafor]");
     expect(done("Email dana ok")).toBe("Email [dana ok|afor]");
+    expect(done("Email Dana O")).toBe("Email [Dana O|kafor]");
+    expect(done("the Bellhaven C")).toBe("the [Bellhaven C|ontract dispute]");
     expect(done("write to jose al")).toBe("write to [jose al|varez]");
     expect(done("Bill Bellh")).toBe("Bill [Bellh|aven Marine Supply Inc.]");
     expect(done("What about Broo")).toBe("What about [Broo|ke Ellison]");
@@ -28,7 +30,7 @@ describe("finishing a name", () => {
   });
 
   it("stays quiet when it would only be guessing", () => {
-    for (const text of ["reply to b", "the broo", "the lease", "Broo", "Email Dana", "Email Dana ", "bro", "a da", "", "reply to br."]) expect([text, done(text)]).toEqual([text, null]);
+    for (const text of ["reply to b", "the broo", "the lease", "Broo", "Email Dana", "Email Dana ", "Email dana o", "Email Dana X", "bro", "a da", "", "reply to br."]) expect([text, done(text)]).toEqual([text, null]);
     expect(completionFor("Email Da and", 8, NAMES, "message")).toBeNull();
   });
 

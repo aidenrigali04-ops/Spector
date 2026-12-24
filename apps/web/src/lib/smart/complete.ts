@@ -37,7 +37,8 @@ export function completionFor(text: string, caret: number, names: Names, fn: Fun
     const prev = all[i - 1] && joined(text, all[i - 1]!, first) ? all[i - 1]!.fold : null;
     const takes = prev !== null && (TAKES_A_NAME.has(prev) || TITLES.has(prev));
     const points = prev !== null && POINTS.has(prev);
-    const enough = whole > 0 ? last.fold.length >= 2 : typed.length >= (takes ? 2 : 3);
+    // "Marcus H" is on its way to a surname; "Marcus h" may be on its way to "has".
+    const enough = whole > 0 ? last.fold.length >= 2 || isCapitalized(last.typed) : typed.length >= (takes ? 2 : 3);
     if (!enough) continue;
     const capital = isCapitalized(first.typed) && !(i === 0 && whole === 0);
     names.entries.forEach((e, order) => {

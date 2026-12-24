@@ -12,7 +12,7 @@ import type { Warning } from "./warn";
  */
 
 /** Answered in the chat: the chats it names are read with it. */
-export const answersInChat = (fn: FunctionId): boolean => functionOf(fn).leaves === null && fn !== "conflicts" && fn !== "citations";
+export const answersInChat = (fn: FunctionId): boolean => functionOf(fn).leaves === null && fn !== "citations";
 /**
  * Its documents are read, not only named. A message and a letter are written from what the person types: a question sent
  * with a document is answered in points (owner, 2026-12-07; docs/OPEN-ITEMS.md), which is no letter.

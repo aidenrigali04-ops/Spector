@@ -27,6 +27,7 @@ const NAMES = buildNames([
 const saying = (from: SmartState, words: string, chip?: SmartChip) =>
   smartReducer(from, { type: "say", sentence: { scan: chip ? `${words}${OBJ}` : words, chips: chip ? [{ at: words.length, chip }] : [] } });
 const smart = (...actions: ComposerAction[]) => initSmart(box(...actions));
+const status = (state: SmartState, c: ComposerChat = chat()) => statusOf(state, NAMES, c);
 
 describe("the empty box's words", () => {
   it("say what the next question is about, a document before its matter", () => {
@@ -91,22 +92,30 @@ describe("what a question goes to", () => {
 
 describe("the line under the box", () => {
   it("is out of sight on Home until there is something in it to see", () => {
-    expect(statusOf(smart(), chat())).toEqual({ text: "Nothing in context · Quick", quiet: true });
-    expect(statusOf(saying(smart(), "What is a lien?"), chat())).toEqual({ text: "Nothing in context · Quick", quiet: true });
-    expect(statusOf(saying(smart(), "What does it say in ", LEASE), chat())).toEqual({ text: "In context: Lease amendment · Quick", quiet: false });
-    expect(statusOf(smart(CLIENT), chat())).toEqual({ text: "In context: Bellhaven · Quick", quiet: false });
+    expect(status(smart())).toEqual({ text: "Nothing in context · Quick", quiet: true });
+    expect(status(saying(smart(), "What is a lien?"))).toEqual({ text: "Nothing in context · Quick", quiet: true });
+    expect(status(saying(smart(), "What does it say in ", LEASE))).toEqual({ text: "In context: Lease amendment · Quick", quiet: false });
+    expect(status(smart(CLIENT))).toEqual({ text: "In context: Bellhaven · Quick", quiet: false });
+  });
+
+  it("names the matter a new chat is filed on, whose fact sheet it reads", () => {
+    const asked = saying(smart(), "What is new in ", RIDGEWAY);
+    expect(status(asked)).toEqual({ text: "In context: Ridgeway acquisition review · Quick", quiet: false });
+    // Once begun, the chat is about what it was about; and the box's own matter is said once.
+    expect(status(asked, chat({ reads: true })).text).not.toContain("Ridgeway");
+    expect(status(saying(smart(MATTER), "What is new in ", RIDGEWAY))).toEqual({ text: "In context: Bellhaven contract dispute · Quick", quiet: false });
   });
 
   it("says in a chat what the next answer reads", () => {
     const reading = chat({ reads: true, filedChecks: 1, currentDocument: { name: "brief.pdf", text: "x" } });
-    expect(statusOf(saying(smart(MATTER), "Compare it with ", LEASE), reading)).toEqual({ text: chatStatusLine(box(MATTER), reading, ["Lease amendment"]), quiet: false });
+    expect(status(saying(smart(MATTER), "Compare it with ", LEASE), reading)).toEqual({ text: chatStatusLine(box(MATTER), reading, ["Lease amendment"]), quiet: false });
     expect(chatStatusLine(box(MATTER), reading, ["Lease amendment"])).toMatch(/^Reads brief\.pdf, Lease amendment · Bellhaven contract dispute.*1 filed check · Quick$/);
   });
 
   it("says which of the firm's documents are read again, and which are read only for a check", () => {
     const begun = chat({ reads: true });
-    expect(statusOf(smart(kept(LEASE)), begun).text).toBe("Reads Lease amendment · Quick");
-    expect(statusOf(saying(smart(kept(LEASE)), "Compare it with ", MEMO), begun).text).toBe("Reads Lease amendment, Notice memo · Quick");
+    expect(status(smart(kept(LEASE)), begun).text).toBe("Reads Lease amendment · Quick");
+    expect(status(saying(smart(kept(LEASE)), "Compare it with ", MEMO), begun).text).toBe("Reads Lease amendment, Notice memo · Quick");
     // A check reads one document: the one attached.
     const checking = saying(smart(BRIEF, kept(LEASE)), "Check the citations in this");
     expect(checking.fn).toBe("citations");
@@ -116,18 +125,19 @@ describe("the line under the box", () => {
   it("a message or a letter is written from what they type, and it says what it doesn't read yet", () => {
     const message = saying(smart(), "Email Marcus about ", LEASE);
     expect(message.fn).toBe("message");
-    expect(statusOf(message, chat())).toEqual({ text: "Writes from what you type. Lease amendment isn’t read yet · Quick", quiet: false });
-    expect(statusOf(saying(smart(MATTER), "Email Marcus about ", LEASE), chat({ reads: true })).text).toBe("Writes from what you type. Lease amendment and the fact sheet aren’t read yet · Quick");
-    expect(statusOf(saying(smart(), "Draft a letter to the landlord"), chat()).text).toBe("Writes from what you type · Quick");
-    expect(statusOf(saying(smart(), "Email Marcus what we decided in ", chipOf({ kind: "chat", id: "c1", label: "Rent questions" })), chat()).text).toBe("Writes from what you type and Rent questions · Quick");
+    expect(status(message)).toEqual({ text: "Writes from what you type. Lease amendment isn’t read yet · Quick", quiet: false });
+    expect(status(saying(smart(MATTER), "Email Marcus about ", LEASE), chat({ reads: true })).text).toBe("Writes from what you type. Lease amendment and the fact sheet aren’t read yet · Quick");
+    expect(status(saying(smart(), "Draft a letter to the landlord")).text).toBe("Writes from what you type · Quick");
+    expect(status(saying(smart(), "Email Marcus what we decided in ", chipOf({ kind: "chat", id: "c1", label: "Rent questions" }))).text).toBe("Writes from what you type and Rent questions · Quick");
     // With a file attached the answer comes in points: said before it's sent.
-    expect(statusOf(saying(smart(BRIEF), "Draft a letter to the landlord"), chat()).text).toBe("Reads brief.pdf and answers in points with quotes. Writing from a file isn’t open yet · Quick");
+    expect(status(saying(smart(BRIEF), "Draft a letter to the landlord")).text).toBe("Reads brief.pdf and answers in points with quotes. Writing from a file isn’t open yet · Quick");
   });
 
   it("says what Send opens where the answer isn't in the chat", () => {
     const all = offeredHere({ services: true, invoices: true, agreements: true });
     const state = saying(initSmart(box(), all), "Bill ", RIDGEWAY);
     expect(state.fn).toBe("invoice");
-    expect(statusOf(state, chat())).toEqual({ text: "Opens an invoice with their unbilled time. Nothing is sent until you send it.", quiet: false });
+    expect(status(saying(initSmart(box(), all), "Check for conflicts with Coastline Freight")).text).toMatch(/^Looks through your clients, former clients and every party/);
+    expect(status(state)).toEqual({ text: "Opens an invoice with their unbilled time. Nothing is sent until you send it.", quiet: false });
   });
 });
