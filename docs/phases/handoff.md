@@ -38,7 +38,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migration on `main` was `20261224010340_document_template_library.sql` (M4 Slice 6a). The public site went in after that, and its newest is `20261224011890_site_letters.sql`. The build sessions closed on the evening of Dec 22, each at a safe point; since then one session finished M0's F track and M5's Slices 2b to 3b, and started M3. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migration on `main` was `20261224010340_document_template_library.sql` (M4 Slice 6a). The public site went in after that, and by Dec 24 (#213) the newest is `20261224012090_advertising_rules.sql`. The build sessions closed on the evening of Dec 22, each at a safe point; since then one session finished M0's F track and M5's Slices 2b to 3b, and started M3. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **At a glance (Dec 23):**
 
@@ -53,7 +53,7 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M6. Agreements and the portal** | Slices 1 to 24 and 26 merged. 🌿 Slice 27 | Slice 25 and Slice 27; then the portal's Slices 3 to 5 |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R4 and R5 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
-| **S. Site and directory** | ✅ S1 to S23 merged | About waits for the owner. |
+| **S. Site and directory** | ✅ S1 to S26 merged. 🌿 S27 and S28 | Open S27's pull request, then finish S28. About waits for the owner. |
 
 Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #184, #151, #145.
 
@@ -192,7 +192,14 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - ✅ **Help center** (S22, `site/help-center`): `/help` and 54 answers, each with the steps beside the product's real screen.
 - ✅ **Share tab** (S25, `site/profile-kit`, migration `20261224011990_profile_visits.sql`): a link, a business card ready to print, an email signature and a badge for a lawyer's page, and how often each brought someone. The numbers S6 left open are here.
 - ✅ **Lighter pages** (S26, `site/lighter-for-visitors`): public pages show up sooner, and one line of CSS that made every page of the site and the app restyle itself at each change is gone.
-- ✅ **The sample firm's chat is the real one** (S27, `site/try-chat-box`): `/try` has the product's own chat box, and its answers claim only what the real chat can do. It's on the screen in less than half the time.
+- 🌿 **The sample firm's chat is the real one** (S27, `site/try-chat-box`, no migration, no PR): `/try` has the product's own chat box, and its answers claim only what the real chat can do. It's on the screen in less than half the time. Built and documented; stopped on Dec 24 before its last checks.
+  - Passed: lint, types, the unit tests, the evals, the verify tests, and `/try`'s own browser tests (`local-try.spec.ts`). One database speed test (`crm.test.ts`, "answers in under a second") failed while the computer was busy and passed alone.
+  - Left: the browser tests of the pages that share its parts, `local-chat-box.spec.ts` first. A run of 28 specs on a production build (`SPECTOR_E2E_BUILD=production`, the only place the lighter `packages/core` shows) was stopped at test 29 of 196.
+  - Look into `docs-comments.spec.ts:81`. It failed in that run: a comment sat 40 px from its words, and the test allows 24. Nobody has checked whether it comes from this branch or fails on a production build of `main` too.
+- 🌿 **Nothing typed or pressed early is lost** (S28, `site/keeps-early`, `wip`, on top of S27's branch, no migration, no PR). On a slow connection a page can be typed in before its scripts are here, and then the words are wiped: on the live site, everything typed in the Contact letter and the billable-hours calculator. `components/shell/keeps-early.tsx` keeps words, choices, presses and sent forms, and does them again once the page is awake. It's around the public pages, sign-in, onboarding and `/try`.
+  - Passed: its unit tests, and three of its four browser tests (`local-early.spec.ts`).
+  - Left: the fourth. A question sent early on `/help` opens the wrong answer, because the press is made again before the list has caught up with the words (`useDeferredValue` in `help/lookup.tsx`). Let the press wait until it has. The citation checker's part of that test hasn't run yet.
+  - Then: its row in the plan, the full checks, and a try on the intake, signing and payment pages, which clients open on their phones.
 - ⬜ **About**: waits for the owner's story and names.
 - ✅ **Advertising rules** (S7, `site/ad-rules`, migration `20261224012090_advertising_rules.sql`): notes under a lawyer's words, and a firm's, while they write, a look before publishing, the sentences some states ask for, and every published version of a lawyer's page kept to print.
 
