@@ -213,7 +213,8 @@ test("a lawyer creates a page in five steps, publishes it, gets its link, then s
 
   // The link first, on a phone and a computer.
   await expect(heading).toHaveText("Your page is live, Ada.");
-  await expect(page.getByText("It joins the directory once we’ve checked your bar admission.")).toBeVisible();
+  // All of it: the last question ends in the same sentence, and its page can still be in the document, hidden.
+  await expect(page.getByText("Share it today. It joins the directory once we’ve checked your bar admission.")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expectAccessible(page);
   await page.setViewportSize({ width: 1280, height: 800 });
