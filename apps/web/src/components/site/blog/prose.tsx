@@ -9,12 +9,14 @@ import { clausesIn } from "./clauses-in";
 import { CopyClause } from "./copy-clause";
 import { documentOf, idOf, openArticles, partsOf } from "./library";
 import { curly, PILLARS, type Pillar } from "./sections";
+import { Volumes } from "./volumes";
 
 /*
  * Markdown, as the article page draws it. Beyond the usual:
  *   ```clause Balanced      wording to copy, under its name
  *   ```document             the whole form from content/library/documents, with its downloads
  *   ```next                 a sentence, and the part of Spector nearest the subject
+ *   ```figure volumes       something to use, from FIGURES
  *   ![alt](/x.webp#1600x900 "caption")    a picture at its own size, with where and when it was taken
  */
 
@@ -152,6 +154,11 @@ export function Next({ pillar, children }: { pillar: Pillar; children?: ReactNod
   );
 }
 
+const FIGURES: Record<string, ReactNode> = { volumes: <Volumes /> };
+function fail(message: string): never {
+  throw new Error(message);
+}
+
 export function Prose({ tokens, slug, pillar = "Running a firm" }: { tokens: Token[]; slug: string; pillar?: Pillar }): ReactNode {
   return tokens.map((t, i) => {
     switch (t.type) {
@@ -183,6 +190,7 @@ export function Prose({ tokens, slug, pillar = "Running a firm" }: { tokens: Tok
         const [kind, ...name] = lang.split(" ");
         if (kind === "clause") return <CopyClause key={i} name={curly(name.join(" "))} text={curly(body)} />;
         if (kind === "document") return <Document key={i} slug={slug} />;
+        if (kind === "figure") return <div key={i} className="lib-figure">{FIGURES[name.join(" ")] ?? fail(`No figure called ${name.join(" ")}`)}</div>;
         if (kind === "next") return <Next key={i} pillar={pillar}>{curly(body.trim()) || undefined}</Next>;
         return <pre key={i} tabIndex={0}><code>{body}</code></pre>;
       }
