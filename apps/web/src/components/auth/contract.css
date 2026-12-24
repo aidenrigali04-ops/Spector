@@ -1,0 +1,137 @@
+/*
+ * The motion beside the signing-in forms: a lease is read, its amendment is written, both sides sign (contract-visual.tsx).
+ *
+ * Three rules keep it simple. Everything is drawn finished, and a scene's rules only say how it gets there. A scene
+ * starts where the one before it ended, so the three play as one. And every size on a page is in ems, so a moment that
+ * lines up with a line of text at one window size lines up at all of them.
+ *
+ * `data-scene` is which scene is on. `data-turn` is how it came: first, next (after the scene before it) or picked.
+ */
+.contract[data-scene="analyze"] { --scene: 7400ms; }
+.contract[data-scene="draft"] { --scene: 7600ms; }
+.contract[data-scene="sign"] { --scene: 7000ms; }
+
+.contract-line { transform-origin: left; animation: contract-line var(--scene) linear both; }
+@keyframes contract-line { from { transform: scaleX(0); } }
+
+/*
+ * The steps, and the stage under them. The panel is measured, so that a whole page fits, no longer than a letter page is.
+ * A short window keeps the page wide enough to read and shows less of it. The steps are as wide as the page, and the two
+ * sit together in the middle of the panel.
+ */
+.contract { container-type: size; }
+.contract > * {
+  --room: calc(100cqh - 9.5rem);
+  --w: min(44rem, 82cqw, max(min(38rem, var(--room)), var(--room) * 0.854));
+  --h: min(var(--room), var(--w) * 1.294);
+  --steps: max(5.25rem, (100cqh - var(--h)) / 2 + 0.35rem);
+  --stage: calc(100cqh - var(--steps));
+}
+.contract-steps { width: var(--w); height: var(--steps); }
+.contract-stage { height: var(--stage); }
+.contract-sheet {
+  position: absolute; top: 1.5rem; left: calc(50% - var(--w) / 2);
+  width: var(--w); height: var(--h);
+  overflow: hidden; border-radius: 10px; background: #fff;
+  font-size: calc(var(--w) * 0.0292);
+  box-shadow: 0 1px 2px rgb(6 22 92 / 0.2), 0 24px 48px -20px rgb(6 22 92 / 0.5);
+  transform-origin: top;
+}
+/* The words go on past the foot of the page, and under its top line once it has moved. */
+.contract-body::before, .contract-body::after { content: ""; position: absolute; z-index: 1; left: 0; right: 0; }
+.contract-body::before { top: 0; height: 1.5em; background: linear-gradient(#fff, rgb(255 255 255 / 0)); }
+.contract-body::after { bottom: 0; height: 3em; background: linear-gradient(rgb(255 255 255 / 0), #fff 80%); }
+
+/* Behind the amendment, the lease is the sheet under it. */
+:is([data-scene="draft"], [data-scene="sign"]) .contract-lease { transform: translateY(-0.7rem) scale(0.955); background: #cfdcff; }
+[data-scene="analyze"] .contract-amendment { visibility: hidden; }
+
+/* 1. Analyze: the reading goes down the page. What it hasn't reached is pale. */
+.contract-reader { display: none; }
+[data-scene="analyze"] .contract-reader {
+  display: block; position: absolute; inset: 0 0 auto; height: 45em;
+  background: linear-gradient(rgb(36 87 245 / 0) 0, rgb(36 87 245 / 0.13) 3em, var(--cta) 3em, var(--cta) calc(3em + 2px), rgb(255 255 255 / 0.62) calc(3em + 2px));
+  animation: contract-read 3400ms 300ms linear both;
+}
+@keyframes contract-read {
+  from { transform: translateY(-3em); }
+  to { transform: translateY(40em); }
+}
+
+/* Each mark is drawn along its words as the reading passes, then the note under it says what it means. */
+.contract-mark { background: linear-gradient(var(--tint), var(--tint)) no-repeat 0 / 100% 100%; border-radius: 3px; }
+.contract-mark[data-tone="warn"] { --tint: #ffe7b3; }
+.contract-mark[data-tone="danger"] { --tint: #fbd3da; }
+.contract-mark[data-tone="ok"] { --tint: #cdeedb; }
+[data-scene="analyze"] :is(.contract-mark, .contract-note) { --at: calc(760ms + var(--i) * 800ms); }
+[data-scene="analyze"] .contract-mark { animation: contract-mark 520ms var(--at) cubic-bezier(0.4, 0, 0.3, 1) backwards; }
+[data-scene="analyze"] .contract-note { animation: contract-rise 420ms calc(var(--at) + 420ms) var(--ease-out) backwards; }
+@keyframes contract-mark { from { background-size: 0 100%; } }
+@keyframes contract-rise { from { opacity: 0; transform: translateY(0.5em); } }
+@keyframes contract-gone { from { opacity: 1; } }
+
+/* The page's top line changes once its work is done. */
+.contract-before, .contract-signed { opacity: 0; }
+[data-scene="analyze"] .contract-lease { --done: 3700ms; }
+[data-scene="draft"] .contract-amendment { --done: 5600ms; }
+[data-scene="analyze"] .contract-lease .contract-before,
+[data-scene="draft"] .contract-amendment .contract-before { animation: contract-gone 200ms var(--done) backwards; }
+[data-scene="analyze"] .contract-lease .contract-after,
+[data-scene="draft"] .contract-amendment .contract-after { animation: contract-rise 350ms calc(var(--done) + 150ms) var(--ease-out) backwards; }
+
+/* 2. Draft: a new page comes up over the lease, and its words arrive in blue and dry to ink. */
+[data-scene="draft"] [data-turn="next"] .contract-lease { animation: contract-under 800ms var(--ease-sheet); }
+@keyframes contract-under { from { transform: none; background: #fff; } }
+[data-scene="draft"] .contract-amendment { animation: contract-arrive 800ms var(--ease-sheet) backwards; }
+@keyframes contract-arrive { from { transform: translateY(var(--stage)); } }
+[data-scene="draft"] .contract-title { animation: contract-rise 500ms 700ms var(--ease-out) backwards; }
+.contract-word { position: relative; }
+[data-scene="draft"] .contract-word { --at: calc(1050ms + var(--i) * 50ms); animation: contract-word 700ms var(--at) ease-out backwards; }
+@keyframes contract-word { from { opacity: 0; color: var(--cta); } 25% { opacity: 1; color: var(--cta); } }
+[data-scene="draft"] .contract-word::after {
+  content: ""; position: absolute; top: 0.05em; right: -0.22em; bottom: -0.05em; width: 2px; border-radius: 1px; background: var(--cta); opacity: 0;
+  animation: contract-caret 80ms var(--at) linear;
+}
+@keyframes contract-caret { from, to { opacity: 1; } }
+[data-scene="draft"] .contract-signers { animation: contract-rise 500ms 5500ms var(--ease-out) backwards; }
+[data-scene="draft"] :is(.contract-ink, .contract-time) { visibility: hidden; }
+
+/* 3. Sign: where the page is short, its foot comes into view. Then each side signs in the box that asks for it. */
+.contract-amendment { --foot: min(0px, var(--h) - 40.5em); }
+[data-scene="sign"] .contract-amendment .contract-words { transform: translateY(var(--foot)); animation: contract-foot 900ms var(--ease-sheet) backwards; }
+[data-scene="sign"] .contract-amendment .contract-body::after { display: none; }
+@keyframes contract-foot { from { transform: none; } }
+.contract-ink path { stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+[data-scene="sign"] .contract-signers > * { --at: calc(700ms + var(--i) * 1900ms); }
+[data-scene="sign"] .contract-field { animation: contract-field 1600ms var(--at) ease-in-out; }
+@keyframes contract-field { 12%, 82% { background: var(--cta-soft); border-color: var(--cta); } }
+[data-scene="sign"] .contract-ink path { stroke-dasharray: 1; animation: contract-ink 380ms cubic-bezier(0.45, 0, 0.4, 1) backwards; }
+[data-scene="sign"] .contract-ink path:nth-child(1) { animation-delay: calc(var(--at) + 260ms); }
+[data-scene="sign"] .contract-ink path:nth-child(2) { animation-delay: calc(var(--at) + 620ms); }
+[data-scene="sign"] .contract-ink path:nth-child(3) { animation-delay: calc(var(--at) + 980ms); }
+@keyframes contract-ink { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
+[data-scene="sign"] .contract-time { animation: contract-rise 350ms calc(var(--at) + 1450ms) var(--ease-out) backwards; }
+[data-scene="sign"] .contract-amendment .contract-after { opacity: 0; animation: contract-gone 200ms 4300ms backwards; }
+[data-scene="sign"] .contract-signed { opacity: 1; animation: contract-rise 350ms 4450ms var(--ease-out) backwards; }
+
+/* Around again: the signed page goes up and away, and the lease is there to read. */
+[data-scene="analyze"] [data-turn="next"] { mask-image: linear-gradient(transparent, #000 1.5rem); }
+[data-scene="analyze"] [data-turn="next"] .contract-amendment { animation: contract-leave 750ms cubic-bezier(0.5, 0, 0.2, 1); }
+@keyframes contract-leave { from { visibility: visible; transform: none; } to { visibility: visible; transform: translateY(calc(var(--stage) * -1)); } }
+[data-scene="analyze"] [data-turn="next"] .contract-amendment .contract-after { opacity: 0; }
+[data-scene="analyze"] [data-turn="next"] .contract-signed { opacity: 1; }
+[data-scene="analyze"] [data-turn="next"] .contract-amendment .contract-words { transform: translateY(var(--foot)); }
+[data-scene="analyze"] [data-turn="next"] .contract-amendment .contract-body::after { display: none; }
+[data-scene="analyze"] [data-turn="next"] .contract-lease { animation: contract-over 750ms 100ms var(--ease-sheet) backwards; }
+@keyframes contract-over { from { transform: translateY(-0.7rem) scale(0.955); background: #cfdcff; } }
+
+/* A scene picked by hand opens with a short fade: the page before it may not have been the one it follows. */
+[data-turn="picked"] { animation: contract-fade 250ms ease-out; }
+@keyframes contract-fade { from { opacity: 0; } }
+
+.contract[data-paused] *, .contract[data-paused] ::after { animation-play-state: paused !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .contract *, .contract ::after { animation: none !important; }
+  .contract .contract-reader { display: none !important; }
+}

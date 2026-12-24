@@ -1,43 +1,15 @@
-/* The motion beside the sign-in and sign-up forms: one short run (under five seconds) that ends on the finished
-   picture, and no run at all for people who turn motion off. */
+/* A part of the lawyer's page arriving, as they fill it in (components/onboarding). No run for people who turn motion off. */
 @keyframes auth-arrive {
   from {
     opacity: 0;
     transform: translateY(16px);
   }
 }
-@keyframes auth-settle {
-  from {
-    opacity: 0.18;
-  }
-}
-@keyframes auth-scan {
-  0% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  90% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(var(--scan, 25rem));
-  }
-}
 .auth-arrive {
   animation: auth-arrive 600ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
-.auth-settle {
-  animation: auth-settle 450ms ease-out backwards;
-}
-.auth-scan {
-  opacity: 0;
-  animation: auth-scan 2.8s 500ms ease-in-out;
-}
 @media (prefers-reduced-motion: reduce) {
-  .auth-arrive,
-  .auth-settle,
-  .auth-scan {
+  .auth-arrive {
     animation: none;
   }
 }
