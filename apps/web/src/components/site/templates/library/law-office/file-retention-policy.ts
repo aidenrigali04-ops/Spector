@@ -9,7 +9,7 @@ area: business
 when: Closed files are piling up, on shelves or on a server, and nobody dares to delete anything.
 not: You're another kind of business. Use a [privacy-policy] and ask your accountant about tax records.
 sign: The managing partner. Give it to everyone, and put it in your engagement agreements.
-state: Trust account records | five years in many states, six in Minnesota, seven in New York and New Jersey, counted from the end of the matter.
+state: Trust account records | five years in many states, six in Minnesota, seven in New York and New Jersey. Most count from the end of the matter, and New York from the day of each entry.
 state: Client files | many states set no number. Bar guidance runs from five to ten years. Your malpractice insurer has a view, so ask.
 law: One state's rule for money records: six years | Minn. R. Prof. Conduct 1.15 | https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.15/
 law: What belongs to the client when you're done | Minn. R. Prof. Conduct 1.16 | https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.16/

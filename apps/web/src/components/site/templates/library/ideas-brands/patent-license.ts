@@ -13,10 +13,11 @@ state: Royalties | can't be charged for using a patent after it has run out. The
 state: Marking | products need the word "Patent" and its number, or a web page that lists it. Without that, you may lose damages from copycats.
 state: Two owners | can each license a patent without asking the other, unless they've agreed not to. Get both to sign.
 law: Patents can be licensed and assigned in writing | 35 U.S.C. § 261 | https://www.law.cornell.edu/uscode/text/35/261
+law: What each owner may do without the others | 35 U.S.C. § 262 | https://www.law.cornell.edu/uscode/text/35/262
 law: How long a patent lasts: 20 years from filing | 35 U.S.C. § 154 | https://www.law.cornell.edu/uscode/text/35/154
 law: Marking products | 35 U.S.C. § 287 | https://www.law.cornell.edu/uscode/text/35/287
 law: No royalties after it runs out | Kimble v. Marvel Entertainment, LLC, 576 U.S. 446 (2015) | https://www.law.cornell.edu/supremecourt/text/13-720
-q: What's a fair royalty? | It depends on the field and on how finished the invention is. Many land between 2 and 7 percent of net sales. The minimum and the milestones matter as much.
+q: What's a fair royalty? | It depends on the field and on how finished the invention is. A few percent of net sales is common. The minimum and the milestones matter as much.
 q: Should it be exclusive? | A company that has to build a factory will want that. Give it only with minimums, deadlines and a way to take it back.
 q: Can I license a patent that's still pending? | Yes. Say what happens to the royalty if it's never granted, as this agreement does.
 with: invention-disclosure, mutual-nda, technology-assignment, manufacturing-agreement

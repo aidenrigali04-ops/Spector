@@ -10,13 +10,15 @@ when: You're hiring, and résumés alone aren't enough.
 not: You've picked someone. Use the [offer-letter].
 not: You want a background check. That needs a page of its own: the [background-check-disclosure].
 sign: The applicant.
-state: More than 20 states | don't let you ask what someone earned before. This form doesn't.
+state: Many states | don't let you ask what someone earned before. This form doesn't.
 state: Many states and cities | don't let you ask about a criminal record on an application. This form doesn't.
-state: Massachusetts and Maryland | want a line on the form that says you can't make people take a lie detector test. It's here.
+state: Massachusetts and Maryland | want their own notice about lie detector tests on every application, word for word, and Maryland wants a place to sign for it. Say where the job is, and it's here.
 state: California, Colorado, New York, Washington and others | want the pay range in the ad.
 law: Questions to stay away from | EEOC, Prohibited practices | https://www.eeoc.gov/prohibited-employment-policiespractices
 law: Pay history in California | Cal. Lab. Code § 432.3 | https://california.public.law/codes/labor_code_section_432.3
 law: Lie detector tests | 29 U.S.C. § 2002 | https://www.law.cornell.edu/uscode/text/29/2002
+law: Massachusetts's notice | Mass. Gen. Laws ch. 149, § 19B | https://malegislature.gov/Laws/GeneralLaws/PartI/TitleXXI/Chapter149/Section19B
+law: Maryland's notice | Md. Code, Lab. & Empl. § 3-702 | https://mgaleg.maryland.gov/mgawebsite/Laws/StatuteText?article=gle&section=3-702&enactments=false
 q: Can I ask how old someone is? | Only whether they're old enough for the job. Leave out birthdays and graduation years.
 q: Can I ask if they're a citizen? | Ask only whether they're allowed to work in the United States, and ask everyone.
 q: How long do I keep these? | At least a year from the day you decide, even for people you turned down.
@@ -31,6 +33,7 @@ needs: What the job needs that you have to ask about | Lift 50 pounds, with help
 send: How to send it back | by email to jobs@cobaltcoffee.example
 close: Send it by | 2027-03-19 | date
 sixteen? How old do they have to be? | *eighteen: 18 or older | sixteen: 16 or older
+where? Where is the job? | *other: In another state | ma: In Massachusetts | md: In Maryland
 ---
 # Job application
 **{company}**
@@ -76,7 +79,11 @@ ____________________________________________________________
 a) What I've written is true. If something important isn't, I may not be hired, or may lose the job.
 b) This isn't a promise of a job. If I'm hired, either of us can end it at any time, unless the law or a contract says otherwise.
 c) **We hire people for what they can do.** We don't decide by race, color, religion, sex, pregnancy, sexual orientation, gender identity, national origin, age, disability, genetic information, military service, or anything else that the law protects.
-d) It's against the law for an employer in many states, including Maryland and Massachusetts, to require or ask for a lie detector test as a condition of a job.
+[where=other] d) We won't ask you to take a lie detector test. Federal law doesn't let most private employers use one.
+[where=ma] **It is unlawful in Massachusetts to require or administer a lie detector test as a condition of employment or continued employment. An employer who violates this law shall be subject to criminal penalties and civil liability.**
+[where=md] **UNDER MARYLAND LAW, AN EMPLOYER MAY NOT REQUIRE OR DEMAND, AS A CONDITION OF EMPLOYMENT, PROSPECTIVE EMPLOYMENT, OR CONTINUED EMPLOYMENT, THAT AN INDIVIDUAL SUBMIT TO OR TAKE A POLYGRAPH EXAMINATION OR SIMILAR TEST. AN EMPLOYER WHO VIOLATES THIS LAW IS GUILTY OF A MISDEMEANOR AND SUBJECT TO A FINE NOT EXCEEDING $100.**
+[where=md] I've read this notice. Signature: ____________________ Date: ____________________
+[where=ma,md] > Leave the notice exactly as it is. The state wrote it, and wants it on every application.
 +sign applicant | ____________________
 > Give everyone the same form and ask everyone the same questions. That's most of what it takes to be fair, and to show it later.
 `;

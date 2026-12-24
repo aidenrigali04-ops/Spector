@@ -15,8 +15,8 @@ state: Blaze orange, seasons, limits and Sundays | are the state's business. No 
 law: Texas's license for hunting leases | Tex. Parks & Wild. Code § 43.042 | https://statutes.capitol.texas.gov/Docs/PW/htm/PW.43.htm#43.042
 law: How one state protects free access | N.Y. Gen. Oblig. Law § 9-103 | https://newyork.public.law/laws/n.y._general_obligations_law_section_9-103
 law: Ducks, geese and doves | 16 U.S.C. § 703 | https://www.law.cornell.edu/uscode/text/16/703
-q: What's it worth? | Anywhere from $5 to $50 an acre, depending on the state, the deer and the neighbors. Call two people who lease nearby.
-q: Do the hunters need insurance? | Yes. Group policies for hunting leases are cheap, often under a dollar an acre, and they cover the landowner, too.
+q: What's it worth? | It depends on the land, the game and who lives nearby. Call two people who lease in your county, or ask its extension office.
+q: Do the hunters need insurance? | Yes. Hunting clubs and landowner groups sell policies made for leases, and they can cover the landowner, too.
 with: fishing-access, grazing-lease, farmland-lease, activity-waiver
 ---
 @ The people

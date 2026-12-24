@@ -14,6 +14,8 @@ state: New York | wants the policy posted where customers can see it, and gives 
 state: Florida | gives a refund within seven days on unused goods if no policy was posted.
 state: Customers in Europe and the United Kingdom | can cancel most online orders within 14 days, whatever your policy says.
 law: You must ship when you said, or offer the money back | 16 C.F.R. § 435.2 | https://www.law.cornell.edu/cfr/text/16/435.2
+law: New York's rule on posting it | N.Y. Gen. Bus. Law § 218-a | https://www.nysenate.gov/legislation/laws/GBS/218-A
+law: Florida's rule on posting it | Fla. Stat. § 501.142 | https://m.flsenate.gov/Statutes/501.142
 law: California's rule on posting it | Cal. Civ. Code § 1723 | https://california.public.law/codes/civil_code_section_1723
 q: Do I have to give refunds at all? | For a change of mind, usually not, if you say so clearly before people pay. For something broken, wrong or never delivered, yes, whatever your policy says.
 q: Who pays the return postage? | Whoever your policy says. If the item is faulty or you sent the wrong one, it should be you, and card companies will see it that way too.

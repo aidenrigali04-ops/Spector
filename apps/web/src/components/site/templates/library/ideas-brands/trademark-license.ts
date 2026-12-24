@@ -13,7 +13,7 @@ state: Checking the quality | isn't optional. An owner who lets others use the n
 state: An exclusive license | shuts out you too, unless it says otherwise.
 law: Use by others counts for you only if you control the quality | 15 U.S.C. § 1055 | https://www.law.cornell.edu/uscode/text/15/1055
 law: When a license turns into a franchise | 16 C.F.R. § 436.1 | https://www.law.cornell.edu/cfr/text/16/436.1
-q: What's a normal royalty? | It runs from about 3 percent for food to 10 or more for fashion and toys, on the price that the maker sells at. What matters as much is the minimum.
+q: What's a normal royalty? | It depends on the product and on how well the name is known: a few percent of the price the maker sells at for food, and more for clothes and toys. What matters as much is the minimum.
 q: Does my mark have to be registered? | No, but you'll have less to license without it. Register it for the products that they'll make, before they start.
 with: trademark-assignment, trademark-coexistence, copyright-license, franchise-style-brand-license
 ---

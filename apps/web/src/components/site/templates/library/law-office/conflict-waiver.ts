@@ -10,7 +10,7 @@ when: Your work for one client could affect another, or a past one, and you hone
 not: The two are on opposite sides of the same lawsuit. No waiver fixes that.
 not: You can't tell one client enough to understand it without giving away the other's secrets. Turn down the work.
 sign: Every client the conflict touches. The rules want consent that's informed, and confirmed in writing.
-state: Most states | ask for consent "confirmed in writing". California wants the client's signed or written consent after a written explanation.
+state: Most states | ask for consent "confirmed in writing". California wants both your explanation and the client's consent in writing.
 state: New York | adds "or a reasonable lawyer would" to the test. If you'd have trouble explaining it to a stranger, stop.
 law: Conflicts between clients you have now | Minn. R. Prof. Conduct 1.7 | https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.7/
 law: Conflicts with clients you used to have | Minn. R. Prof. Conduct 1.9 | https://www.revisor.mn.gov/court_rules/pr/subtype/cond/id/1.9/
