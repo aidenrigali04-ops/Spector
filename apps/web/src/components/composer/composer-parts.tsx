@@ -4,6 +4,7 @@ import { Button, Dialog, DialogClose } from "@/components/ui";
 import type { CheckInput } from "@/lib/check-session";
 import type { ChatScope } from "@/lib/chat-scope";
 import { STOP_DESCRIPTION, STOP_KEEP_LABEL, STOP_LABEL, STOP_ONGOING_LABEL, STOP_TITLE, type ChatAsk } from "@/lib/composer-state";
+import type { NamedRead } from "@/lib/smart/sent";
 import type { SmartServices } from "./smart/services";
 import { FileUp, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -57,6 +58,8 @@ export interface ComposerChat {
   initialDocument?: { name: string; text: string } | null;
   /** The chat's stored document after a reload (its name only): a chip that keeps it attached until removed. */
   storedDocument?: { name: string } | null;
+  /** The firm's documents the chat's last question read: chips that keep them read until they're removed. */
+  initialReads?: readonly NamedRead[];
   /** A document chip was removed: the chat's stored document is cleared on the server. */
   onDocumentRemoved?: () => void;
   /** Filed checks the matter's answers read. */

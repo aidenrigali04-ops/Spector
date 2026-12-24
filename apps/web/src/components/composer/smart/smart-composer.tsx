@@ -12,6 +12,7 @@ import {
   depthOf,
   isDocumentChip,
   isLongPaste,
+  keptReads,
   NOTHING_TO_RESEARCH_COPY,
   NOTHING_TO_SEND_COPY,
   slashMatches,
@@ -26,7 +27,7 @@ import { INITIAL_TAB_OPTIONS, isDeepTab } from "@/lib/composer-tabs";
 import { sameScope } from "@/lib/chat-scope";
 import type { CardRow } from "@/lib/smart/card";
 import { cardOf } from "@/lib/smart/card";
-import { flatText, placedChips, sameSentence, writtenText, type Sentence, type SmartChip } from "@/lib/smart/chips";
+import { EMPTY_SENTENCE, flatText, sameSentence, writtenText, type Sentence, type SmartChip } from "@/lib/smart/chips";
 import { completionFor } from "@/lib/smart/complete";
 import { examplesFor, type Example } from "@/lib/smart/examples";
 import { functionOf, readFunction, sendLabel, VERBS, type FunctionId, type VerbId } from "@/lib/smart/functions";
@@ -34,9 +35,10 @@ import { partOf } from "@/lib/smart/load";
 import { buildNames, entryOf, NO_NAMES, type About } from "@/lib/smart/names";
 import { conflictName, needOf, type Need } from "@/lib/smart/needs";
 import type { ListOption, ListWant } from "@/lib/smart/options";
-import { aboutOf, chipsOf, contactAt, cutOf, eventHref, factsOf, invoiceHref, joinDocuments, readinessOf, readsDocuments, saying } from "@/lib/smart/plan";
+import { aboutOf, chipsOf, contactAt, cutOf, eventHref, factsOf, invoiceHref, joinDocuments, readinessOf, readsDocuments, saying, writesText } from "@/lib/smart/plan";
 import { dateChip, readSentence, type Found, type Reading } from "@/lib/smart/recognize";
-import { closedIn, holdsDocument, initSmart, smartReducer, type SmartState } from "@/lib/smart/state";
+import { READS_LIMIT, READS_LIMIT_COPY, readsOf, sentChips, type NamedRead } from "@/lib/smart/sent";
+import { closedIn, holdsDocument, holdsText, initSmart, smartReducer, type SmartState } from "@/lib/smart/state";
 import { warningsOf, type Fix } from "@/lib/smart/warn";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { DEFAULT_RUN_MODE, fold, RunMode } from "@spector/core";
@@ -147,9 +149,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   const shelves = useShelves(able ? box.input : "");
   const cases = useCaseChecks(sentence);
 
-  const document = box.chips.find(isDocumentChip);
-  /** A document's text is here to be checked; a kept one's isn't. */
-  const holdsText = document !== undefined && document.kind !== "stored";
+  const document = box.chips.find((c) => isDocumentChip(c) || c.kind === "record");
   const needIn = (s: SmartState): Need | null =>
     s.fn === closed
       ? null
@@ -364,24 +364,32 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   function askOf(s: SmartState): ChatAsk {
     const words = saying(s.sentence.scan.trim() ? s.sentence : REVIEW_THIS, s.fn);
     const recall = chipsOf(words, "chat").flatMap((c) => (c.id ? [c.id] : []));
-    const chips = placedChips(words);
-    return { ...chatAsk(s.box, flatText(words), chat.currentDocument ?? null), ...(recall.length > 0 ? { recall } : {}), ...(chips.length > 0 ? { chips } : {}) };
+    const chips = sentChips(words, names);
+    const reads = readsDocuments(s.fn) ? readsOf(words, keptReads(s.box)) : [];
+    const ask = chatAsk(s.box, flatText(words), chat.currentDocument ?? null);
+    return {
+      ...ask,
+      ...(recall.length > 0 ? { recall } : {}),
+      ...(chips.length > 0 ? { chips } : {}),
+      ...(reads.length > 0 ? { reads } : {}),
+      // Sent with something to read, it's answered from that, in points.
+      ...(writesText(s.fn) && reads.length === 0 && ask.document === null ? { writes: true as const } : {}),
+    };
   }
 
-  /** What a check reads: the document attached, else the ones the sentence names, else the citations in it. */
+  /** What a check reads: the document attached, else the ones the sentence names, else the citations in it, else the ones kept. */
   async function checkOf(s: SmartState): Promise<CheckInput | null> {
-    const wanted = holdsText ? [] : chipsOf(s.sentence, "document");
-    if (wanted.length === 0) {
-      const sub = submission({ ...s.box, tab: "citations" });
-      return sub.kind === "check" ? sub.input : null;
-    }
-    const read = await Promise.all(wanted.map(async (c) => ({ chip: c, doc: c.id && services ? await services.document(c.id) : null })));
-    const gone = read.find((d) => !d.doc?.text.trim());
+    const named = readsOf(s.sentence);
+    const own = submission({ ...s.box, tab: "citations" });
+    const wanted: NamedRead[] = holdsText(s.box) ? [] : named.length > 0 ? named : own.kind === "check" ? [] : keptReads(s.box);
+    if (wanted.length === 0) return own.kind === "check" ? own.input : null;
+    const read = await Promise.all(wanted.map(async (r) => ({ ...r, doc: services ? await services.document(r.id) : null })));
+    const gone = read.find((r) => !r.doc?.text.trim());
     if (gone) {
-      setProblem(gone.doc ? `${gone.chip.label} has no text to check.` : `Couldn’t open ${gone.chip.label}. Try again, or attach it as a file.`);
+      setProblem(gone.doc ? `${gone.name} has no text to check.` : `Couldn’t open ${gone.name}. Try again, or attach it as a file.`);
       return null;
     }
-    const joined = joinDocuments(read.map(({ chip, doc }) => ({ name: chip.label, text: partOf(doc!, chip.part) })));
+    const joined = joinDocuments(read.map(({ name, part, doc }) => ({ name, text: partOf(doc!, part) })));
     return joined && { ...joined, mode: depthOf(s.box) };
   }
 
@@ -437,8 +445,12 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
         return services?.open(eventHref(s.sentence, names, timeZone));
       case "citations":
         return void runCheck(s);
-      default:
-        return void goingOut(async () => ((await chat.onAsk(askOf(s), scopeFor(s, names, chat))) ? { type: "askSent" } : null));
+      default: {
+        const ask = askOf(s);
+        if (ask.reads && ask.reads.length > READS_LIMIT) return setProblem(READS_LIMIT_COPY);
+        // What it read stays for the next question, which is most often about the same thing.
+        return void goingOut(async () => ((await chat.onAsk(ask, scopeFor(s, names, chat))) ? { type: "askSent", reads: ask.reads } : null));
+      }
     }
   }
 
@@ -450,8 +462,10 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
     promptSent.current = prompt.key;
     const sub = submission({ ...box, input: prompt.text, tab: "ask" }, { chatOn: true, currentDocument: chat.currentDocument ?? null });
     if (sub.kind !== "ask") return;
+    // It follows from the last answer, so it reads what that one read.
+    const reads = readsOf(EMPTY_SENTENCE, keptReads(box));
     void goingOut(async () => {
-      await chat.onAsk(sub.ask, scope);
+      await chat.onAsk({ ...sub.ask, ...(reads.length > 0 ? { reads } : {}) }, scope);
       return null;
     });
     // Once per picked prompt.
@@ -463,7 +477,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
     focusInput();
     switch (picked.id) {
       case "cite-check":
-        if (holdsText) return void runCheck({ ...state, sentence: { scan: "", chips: [] } });
+        if (holdsDocument("citations", box)) return void runCheck({ ...state, sentence: EMPTY_SENTENCE });
         dispatch({ type: "pin", pin: { fn: "citations" } });
         return inBox({ type: "needDocument" });
       case "remember":

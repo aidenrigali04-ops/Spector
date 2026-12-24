@@ -3,7 +3,7 @@
 import { cn } from "@/lib/cn";
 import { flatText, type Sentence, type SmartChip } from "@/lib/smart/chips";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { Caret, ChipSpot, Drawn, EditorHooks, SmartEditor } from "./editor";
 import "./smart.css";
 
@@ -77,6 +77,16 @@ export function SmartField(props: SmartFieldProps) {
   const composing = useRef(false);
   const writing = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
+  // Typed while the page was still on its way: the field has the words, and nobody was told.
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el || el.value === flatText(latest.current.value)) return;
+    const early: Sentence = { scan: el.value, chips: [] };
+    ours.add(early);
+    latest.current.onChange(early, caretOf(el));
+    if (document.activeElement === el) latest.current.onFocus(true);
+  }, [ours]);
+
   useEffect(() => {
     if (!rich) return;
     let gone = false;
@@ -126,7 +136,9 @@ export function SmartField(props: SmartFieldProps) {
           enterkeyhint: "send",
           spellcheck: "true",
         })) dom.setAttribute(name, said);
-        setEditor(made);
+        // All in this one step: a key pressed halfway would go to the field that's leaving, and what is still hidden
+        // can't take the focus.
+        flushSync(() => setEditor(made));
         if (focused) made.focus();
         // What was typed, or handed over, before there was anything to read it with.
         if (now.value.scan) made.reread();

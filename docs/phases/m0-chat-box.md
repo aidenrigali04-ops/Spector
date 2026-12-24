@@ -21,7 +21,7 @@
 - **Only what works is shown.** Every integration is still "Coming soon", so an app's chip says that, and nothing pretends to send. Messages are written in the chat. Events, invoices and agreements open filled in, and nothing is saved until the person saves it.
 - **Everything is read as the member**, with row-level security: a name behind a wall is never offered, never recognized, and never sent to the model.
 - **A question without chips is sent and answered exactly as before**, byte for byte.
-- **Chips are guesses the person can see.** A word that is also a name (Will, Mark, Grant) needs its capital, and never at the start of a sentence. A document needs "the", "my" or its title. `@` always works.
+- **Chips are guesses the person can see.** A word that is also a name (Will, Mark, Grant) needs its capital, and never at the start of a sentence. A document needs "the", "my", or its whole title (one of two words, with both capitals: "Exhibit B"). `@` always works.
 - **What is typed stays in the browser** until it's sent. Names are matched there, against a list loaded once.
 
 ## How it's built
@@ -31,7 +31,10 @@
 | The logic: names, dates, functions, what's missing, completion, warnings. Pure, tested. | `apps/web/src/lib/smart/` |
 | The box: the editor, chip, card, @ list, slider, tiles | `apps/web/src/components/composer/smart/` |
 | Names and a document's text, as the member | `GET /api/composer/names`, `GET /api/composer/documents/[id]` |
-| Chips with a question: checked, stored with the message (JSON, no migration), described to the model in `<named>` | `lib/chat-server.ts`, `packages/brain/src/conversation/prompt.ts` |
+| What goes with a question: its chips by place, and the documents it reads, by id | `lib/smart/sent.ts` |
+| The same, checked as the member before anything is counted: each document read as it is now, each name described | `server/composer/turn.ts` (`namedInTurn`), in `POST /api/chats/[id]/messages` |
+| Who and what the names are, for the model: `<named>`, data and never a source | `packages/brain/src/conversation/prompt.ts` |
+| A sent question with its chips, stored with the message (JSON, no migration) | `components/chat/sent-words.tsx` |
 
 - The editor is ProseMirror, which Docs already ships. It loads after the page. Until then, and for a visitor, the box is the plain field it was.
 - A chip is Docs' own chip on the clipboard, so chips copy between the box and a document.
@@ -51,6 +54,11 @@
 - **The mode control reads "Auto"** until something is set by hand; then it names what holds, and "Auto" lets go of it.
 - **"/" opens at the text**, the same list as "@".
 - **An agreement opens on the template the words ask for**, for the client, matter and signer they name.
+- **A document named in a question is read with it, and stays for the next one**, as a chip above the text, until it's taken out. A follow-up is most often about the same thing. A message or a letter reads none and lets them go, so "Make it shorter" is about the message.
+- **A question reads up to five documents**, all of each or one part, 4 MB together. Past five kept, the oldest falls off; a sentence that names more is told so and keeps its words.
+- **Asked to write, Spector writes.** A message, a letter or a write-up is written from what they type, never answered with "which document?". What it names is said under the box: "Lease amendment isn't read yet".
+- **A sent question looks like the box did.** A record's chip opens its page. Copied, it is the sentence, and nothing that is only drawn.
+- **Typing never waits for the page.** Words typed while it loads are in the box, with the caret where it was.
 - **The sentences to try step aside** as soon as someone writes words of their own, and nothing on the page moves.
 
 ## Tasks (one commit each, test first)
@@ -67,5 +75,6 @@
 ## Not in this slice
 
 - Sending anything outside Spector, and connecting an app: they wait for integrations.
-- A written message or document reading an attached file: the server answers any turn with a document in the fixed answer order (owner, 2026-12-07). The box says it names the file and doesn't read it.
+- A message or a letter written from a file or from the matter's fact sheet: the server answers any turn with a document in the fixed answer order (owner, 2026-12-07; "chat phase 3" in `docs/OPEN-ITEMS.md`). The box says what isn't read, before it's sent.
+- A live run of the prompt change (`2026-12-23.1`): it has passed the recorded evals only. `pnpm evals:live` spends money and waits for the owner.
 - The same box on every page ("On every page" on the canvas). The parts here are built to be reused for it.

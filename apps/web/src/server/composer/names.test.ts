@@ -7,7 +7,8 @@ import type { ComposerDocument, ComposerNames } from "@/lib/smart/load";
 import type { NameEntry } from "@/lib/smart/names";
 
 /**
- * What the chat box may name (GET /api/composer/names) and read (GET /api/composer/documents/[id]), against a local
+ * What the chat box may name (GET /api/composer/names) and read (GET /api/composer/documents/[id]), and what the server
+ * makes of a question's names when it's sent (`namedInTurn`), against a local
  * Postgres with the real migrations, the seeded firm and row-level security: Priya is walled off from Ridgeway's
  * acquisition. What a wall hides reads exactly as what isn't there.
  */
@@ -31,6 +32,7 @@ const { GET: NAMES } = await import("@/app/api/composer/names/route");
 const { GET: DOCUMENT } = await import("@/app/api/composer/documents/[id]/route");
 const { saysPrivileged } = await import("./names");
 const { readParts } = await import("./document");
+const { cantReadCopy, emptyDocumentCopy, namedInTurn, TOO_LONG_TOGETHER_COPY } = await import("./turn");
 
 const { dana, sam, priya } = SEED.people;
 const { bellhaven, ridgeway } = SEED.clients;
@@ -39,7 +41,7 @@ const CLIENT_NAME = "Bellhaven Marine Supply Inc.";
 const MATTER = "Bellhaven contract dispute";
 const SECRET_MATTER = "Ridgeway acquisition review";
 const id = (n: number) => `c0c00000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const [AIDEN, MARK, SECRET_WITNESS, MEMO, TRASHED, SECRET] = [1, 2, 3, 4, 5, 6].map(id) as [string, string, string, string, string, string];
+const [AIDEN, MARK, SECRET_WITNESS, MEMO, TRASHED, SECRET, BLANK] = [1, 2, 3, 4, 5, 6, 7].map(id) as [string, string, string, string, string, string, string];
 
 let dir: string;
 let people: Record<"dana" | "sam" | "priya", MemberRow>;
@@ -71,6 +73,7 @@ beforeAll(async () => {
   await insertDoc({ id: MEMO, client: bellhaven, matter: contractDispute, title: "Notice memo", content: MEMO_BODY, body: "Privileged and confidential\nNotice\nTen days." });
   await insertDoc({ id: TRASHED, client: bellhaven, matter: contractDispute, title: "Old notice", content: MEMO_BODY, body: "Old", removed: true });
   await insertDoc({ id: SECRET, client: ridgeway, matter: ridgewayAcquisition, title: "Closing checklist", content: MEMO_BODY, body: "Not privileged" });
+  await insertDoc({ id: BLANK, client: bellhaven, matter: contractDispute, title: "Blank letter", content: { type: "doc", content: [{ type: "paragraph" }] }, body: "" });
   const of = async (who: string) => (await memberOf(db, who, SEED.firmId))!;
   people = { dana: await of(dana), sam: await of(sam), priya: await of(priya) };
 }, 60_000);
@@ -164,5 +167,111 @@ describe("a document named in the chat box", () => {
   it("reads one with no headings, and two of the same name, plainly", () => {
     expect(readParts({ type: "doc", content: [paragraph("One."), paragraph(""), paragraph("Two.")] })).toEqual({ text: "One.\nTwo.", parts: [] });
     expect(readParts({ type: "doc", content: [heading(1, "Terms"), paragraph("A"), heading(1, "Terms"), paragraph("B")] }).parts).toHaveLength(1);
+  });
+});
+
+describe("what a question names", () => {
+  type Chip = NonNullable<Parameters<typeof namedInTurn>[2]["chips"]>[number];
+  type Read = NonNullable<Parameters<typeof namedInTurn>[2]["reads"]>[number];
+  /** A question with chips on these words, in the order they stand in it. */
+  const asking = (text: string, chips: Pick<Chip, "kind" | "id" | "label">[] = [], reads: Read[] = [], more: Partial<Chip> = {}) => ({
+    text,
+    mode: "quick" as const,
+    slash: null,
+    document: null,
+    keepDocument: false,
+    retry: false,
+    chips: chips.map((c): Chip => ({ date: null, time: null, part: null, at: text.indexOf(c.label), ...c, ...more })),
+    reads,
+  });
+  const read = (which: string, name: string, part: string | null = null): Read => ({ id: which, name, part });
+  const ask = (as: MemberRow, turn: ReturnType<typeof asking>) => namedInTurn(db, as, turn);
+
+  it("a question with none is the question, and asks the database nothing", async () => {
+    const asMember = vi.spyOn(db, "asMember");
+    const plain = { text: "What is a lien?", mode: "quick" as const, slash: null, document: null, keepDocument: false, retry: false };
+    expect(await namedInTurn(db, people.dana, plain)).toEqual({ ok: true, turn: plain, documents: [], named: [] });
+    expect(asMember).not.toHaveBeenCalled();
+    asMember.mockRestore();
+  });
+
+  it("a document is read as it is now, by its own name: all of it, or one part", async () => {
+    const got = await ask(people.dana, asking("What notice does Notice memo need?", [{ kind: "document", id: MEMO, label: "Notice memo" }], [read(MEMO, "An older title")]));
+    expect(got).toMatchObject({ ok: true, documents: [{ name: "Notice memo", text: expect.stringContaining("Thirty days.") }], turn: { reads: [read(MEMO, "Notice memo")], chips: [{ id: MEMO }] } });
+    // It's there to read: nothing more is said about it.
+    expect(got.ok && got.named).toEqual([]);
+    const part = await ask(people.dana, asking("And the cure?", [], [read(MEMO, "Notice memo, Cure", "Cure")]));
+    expect(part).toMatchObject({ ok: true, documents: [{ name: "Notice memo, Cure", text: "Cure\nThirty days." }], turn: { reads: [read(MEMO, "Notice memo, Cure", "Cure")] } });
+    // A heading that was renamed since: the whole of it, and it says so.
+    const gone = await ask(people.dana, asking("And the cure?", [], [read(MEMO, "Notice memo, Remedy", "Remedy")]));
+    expect(gone).toMatchObject({ ok: true, documents: [{ name: "Notice memo" }], turn: { reads: [read(MEMO, "Notice memo")] } });
+  });
+
+  it("one behind a wall, in the trash or never there refuses the question in the same words, and nothing of it is said", async () => {
+    for (const [who, which] of [[people.priya, SECRET], [people.dana, TRASHED], [people.dana, id(99)]] as const) {
+      const got = await ask(who, asking("Summarise it", [], [read(which, "That file")]));
+      expect([which, got]).toEqual([which, { ok: false, status: 404, message: cantReadCopy("That file") }]);
+    }
+    expect(await ask(people.dana, asking("Summarise it", [], [read(BLANK, "Blank letter")]))).toEqual({ ok: false, status: 400, message: emptyDocumentCopy("Blank letter") });
+  });
+
+  it("no more is read together than one file may hold", async () => {
+    const text = "Summarise it";
+    const attached = { name: "brief.txt", text: "x".repeat(4 * 1024 * 1024 - text.length) };
+    expect(await ask(people.dana, { ...asking(text, [], [read(MEMO, "Notice memo")]), document: attached } as never)).toEqual({ ok: false, status: 413, message: TOO_LONG_TOGETHER_COPY });
+  });
+
+  it("each name comes with who or what it is, from the firm's own records, and no address", async () => {
+    const text = "Email Mark Whitfield and Aiden Rigali with Sam Reyes about Notice memo, Bellhaven contract dispute and Bellhaven Marine Supply Inc.";
+    const got = await ask(
+      people.dana,
+      asking(text, [
+        { kind: "person", id: MARK, label: "Mark Whitfield" },
+        { kind: "person", id: AIDEN, label: "Aiden Rigali" },
+        { kind: "person", id: sam, label: "Sam Reyes" },
+        { kind: "document", id: MEMO, label: "Notice memo" },
+        { kind: "matter", id: contractDispute, label: MATTER },
+        { kind: "client", id: bellhaven, label: CLIENT_NAME },
+      ]),
+    );
+    if (!got.ok) throw new Error(got.message);
+    expect(Object.fromEntries(got.named.map((n) => [n.name, n.is]))).toEqual({
+      "Mark Whitfield": `Opposing counsel, ${MATTER}`,
+      "Aiden Rigali": `Operations director, ${CLIENT_NAME}`,
+      "Sam Reyes": "Attorney at this firm",
+      "Notice memo": "a document of this firm that is only named here: its text isn't included",
+      [MATTER]: expect.stringMatching(new RegExp(`^matter \\d{4}-\\d{4}, for ${CLIENT_NAME.replace(".", "\\.")}$`)),
+      [CLIENT_NAME]: "a client of this firm",
+    });
+    expect(JSON.stringify(got.named)).not.toContain("@");
+    // A colleague is marked as one by the server, whatever was sent.
+    expect(got.turn.chips!.filter((c) => c.member).map((c) => c.label)).toEqual(["Sam Reyes"]);
+    expect(got.turn).not.toHaveProperty("reads");
+  });
+
+  it("a name the member can't see, or one that isn't where it says, stays as the words it stands on", async () => {
+    const text = "What is new in Ridgeway acquisition review, Closing checklist and Notice memo?";
+    const got = await ask(
+      people.priya,
+      asking(text, [
+        { kind: "matter", id: ridgewayAcquisition, label: SECRET_MATTER },
+        { kind: "document", id: SECRET, label: "Closing checklist" },
+        { kind: "document", id: MEMO, label: "Notice memo" },
+        { kind: "client", id: "not-an-id", label: "What" },
+      ]),
+    );
+    expect(got.ok && got.turn.chips!.map((c) => c.label)).toEqual(["Notice memo"]);
+    expect(got.ok && got.named.map((n) => n.name)).toEqual(["Notice memo"]);
+    expect(got.ok && got.turn.text).toBe(text);
+    const moved = await ask(people.dana, asking(text, [{ kind: "document", id: MEMO, label: "Notice memo" }], [], { at: 3 }));
+    expect(moved.ok && moved.turn).not.toHaveProperty("chips");
+  });
+
+  it("a day comes as the day it is; a case, an app and a chat keep their place and say nothing", async () => {
+    const day = await ask(people.dana, asking("Meet Friday at 10", [{ kind: "date", id: null, label: "Friday at 10" }], [], { date: "2026-12-25", time: "10:00" }));
+    expect(day.ok && day.named).toEqual([{ name: "Friday at 10", is: "2026-12-25 at 10:00" }]);
+    const rest = await ask(people.dana, asking("Email what 410 U.S. 113 says in Rent questions", [{ kind: "app", id: null, label: "Email" }, { kind: "case", id: null, label: "410 U.S. 113" }, { kind: "chat", id: id(50), label: "Rent questions" }]));
+    expect(rest.ok && rest.turn.chips!.map((c) => c.label)).toEqual(["Email", "410 U.S. 113", "Rent questions"]);
+    expect(rest.ok && rest.named).toEqual([]);
   });
 });

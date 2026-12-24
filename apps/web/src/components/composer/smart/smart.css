@@ -37,6 +37,12 @@
   }
 }
 
+/* A sent message: the same names, at the size of its words. */
+[data-smart="sent"] {
+  --smart-chip: 1.375rem;
+  --smart-icon: 0.9375rem;
+}
+
 .smart-text {
   font-family: var(--font-sans);
   font-size: var(--smart-size);
@@ -171,6 +177,47 @@
 .smart-chip.is-problem {
   background: var(--chip-problem);
   color: var(--chip-problem-ink);
+}
+
+/*
+ * Sent: words to read and copy, and only one with a page answers a press. Laid out as words are, on the middle of
+ * their line, so what is copied is the sentence as it was sent: a row of boxes would copy as a line for each.
+ */
+[data-smart="sent"] {
+  --smart-sent-line: 1.625rem;
+  line-height: var(--smart-sent-line);
+}
+
+[data-smart="sent"] .smart-chip {
+  position: relative;
+  top: calc((var(--smart-sent-line) - var(--smart-chip)) / 2);
+  display: inline-block;
+  overflow: hidden;
+  background: var(--card);
+  color: inherit;
+  line-height: var(--smart-chip);
+  text-overflow: ellipsis;
+  vertical-align: top;
+  cursor: inherit;
+  user-select: auto;
+  animation: none;
+}
+
+[data-smart="sent"] a.smart-chip {
+  cursor: pointer;
+}
+
+[data-smart="sent"] a.smart-chip:hover {
+  background: var(--chip-hover);
+}
+
+[data-smart="sent"] .smart-chip-icon {
+  display: inline-block;
+  margin: calc((var(--smart-chip) - var(--smart-icon)) / 2) 0.34em 0 0;
+  line-height: 0;
+  vertical-align: top;
+  user-select: none;
+  animation: none;
 }
 
 /* An app that can't be connected yet: said, and not pretended. */

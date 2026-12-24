@@ -79,6 +79,25 @@ export function placedChips(s: Sentence): PlacedChip[] {
   return placed;
 }
 
+/** The page a record has. A date, a case and an app have none here, and neither has a colleague (`SentChip.member`). */
+export function pageOf(chip: { kind: SmartKind; id: string | null }): string | null {
+  if (!chip.id) return null;
+  switch (chip.kind) {
+    case "person":
+      return `/clients/people/${chip.id}`;
+    case "client":
+      return `/clients/${chip.id}`;
+    case "matter":
+      return `/matters/${chip.id}`;
+    case "document":
+      return `/docs/${chip.id}`;
+    case "chat":
+      return `/chats/${chip.id}`;
+    default:
+      return null;
+  }
+}
+
 /** A sentence cut into text and chips, in order: how the box and a sent message are both drawn. */
 export function piecesOf<C extends { at: number; label: string }>(text: string, chips: readonly C[]): (string | C)[] {
   const out: (string | C)[] = [];

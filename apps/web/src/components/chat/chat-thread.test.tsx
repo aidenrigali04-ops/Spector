@@ -162,6 +162,64 @@ describe("ChatThread", () => {
     expect(turn.textContent).toContain("1 source checked");
   });
 
+  it("a stored question shows its names, and what it read is there for the next one and in the Document tab", async () => {
+    const lease = { id: "5eed0000-0000-4000-8000-0000000d0c03", name: "Lease amendment", part: null };
+    const memo = { id: "5eed0000-0000-4000-8000-0000000d0c02", name: "Notice memo, Cure", part: "Cure" };
+    const text = "What is the rent in Lease amendment?";
+    const sent: unknown[] = [];
+    const opened: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.startsWith("/api/composer/documents/")) {
+          opened.push(url);
+          if (url.endsWith("0d0c02")) return Response.json({ id: memo.id, title: "Notice memo", text: "Notice\nTen days.\nCure\nThirty days.", words: 6, parts: [{ title: "Cure", level: 1, from: 17, to: 34 }] });
+          return Response.json({ id: lease.id, title: "Lease amendment", text: "Base rent is $18.50 per square foot.", words: 7, parts: [] });
+        }
+        if (!url.endsWith("/messages")) return Response.json({ chats: [], checks: [] });
+        sent.push(JSON.parse(String(init!.body)));
+        return new Response(new ReadableStream());
+      }),
+    );
+    const QUOTE = "Base rent is $18.50 per square foot.";
+    const answered = (id: string): StoredMessage => ({
+      id,
+      role: "assistant",
+      content: { kind: "answer", answer: { ...ANSWER, why: [{ point: "The rent.", source: { kind: "document", quote: QUOTE } }] }, sources: [{ type: "source", item: "why", index: 0, citation: null, quote: "exact" }], final: true },
+    });
+    mount([
+      { id: "u1", role: "user", content: { text: "How long to cure?", slash: null, mode: "quick", document: null, reads: [memo] } },
+      answered("a1"),
+      { id: "u2", role: "user", content: { text, slash: null, mode: "quick", document: null, reads: [lease], chips: [{ kind: "document", id: lease.id, label: "Lease amendment", date: null, time: null, part: null, at: 20 }] } },
+      answered("a2"),
+    ]);
+    await flush();
+    const [first, second] = document.querySelectorAll("[data-testid=chat-turn]");
+    expect(first!.querySelector(".smart-chip")).toBeNull();
+    expect(second!.querySelector<HTMLAnchorElement>("a.smart-chip")!.getAttribute("href")).toBe(`/docs/${lease.id}`);
+    expect(second!.textContent).toContain(text);
+    // The next question reads what the last one did, until it's taken out.
+    expect(document.querySelector("[data-testid=context-chips]")!.textContent).toBe("Lease amendment");
+    expect(document.querySelector("[data-testid=composer-status]")!.textContent).toBe("Reads Lease amendment · Quick");
+    expect(opened.sort()).toEqual([`/api/composer/documents/${memo.id}`, `/api/composer/documents/${lease.id}`]);
+    // A quote opens the document it came from, though this page never held it.
+    await act(async () => [...second!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "From the document")!.click());
+    const shown = document.querySelector("[data-testid=quote-document]")!;
+    expect(shown.querySelector("mark")!.textContent).toBe(QUOTE);
+    // The earlier question's is there too: the part it read, and no more of it.
+    expect(shown.textContent).toContain("Thirty days.");
+    expect(shown.textContent).not.toContain("Ten days.");
+    const field = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    act(() => {
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "And the term?");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    await flush();
+    expect(sent).toEqual([{ text: "And the term?", mode: "quick", reads: [lease] }]);
+  });
+
   it("offers feedback on a finished stored answer, and not on a question still being answered", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
     mount([

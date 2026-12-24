@@ -48,6 +48,13 @@ describe("a chip's card", () => {
     expect(card(chipFor(ENTRIES[4]!), { document: null })).toMatchObject({ tone: "warn", loading: false });
   });
 
+  it("a document in a message or a letter is only named: its card says so, and offers no part to read", () => {
+    const c = card(chipFor(ENTRIES[4]!, "the lease"), { reads: false });
+    expect(c.about).toBe("Bellhaven lease renewal · Named here, not read");
+    expect(c.loading).toBe(false);
+    expect(rows(c)).toEqual([]);
+  });
+
   it("offers times that are free, and says when someone is busy", () => {
     const friday = dateChip("2026-12-25", "10:00", "2026-12-23", "Friday at 10");
     expect(card(friday, { day: { busy: null, free: ["10:00", "13:00"] } })).toMatchObject({ about: "Free then.", rows: [{ label: "1 PM", note: "Free" }, { label: "Fri, Jan 1, 10 AM", note: "A week later" }] });

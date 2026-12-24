@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipOf, flatText, OBJ, piecesOf, placedChips, sameSentence, writtenText, type Sentence } from "./chips";
+import { chipOf, flatText, OBJ, pageOf, piecesOf, placedChips, sameSentence, writtenText, type Sentence } from "./chips";
 
 const priya = chipOf({ kind: "person", id: "p1", label: "Priya Natarajan", raw: "priya" });
 const memo = chipOf({ kind: "document", id: "d1", label: "Research memo", raw: "memo" });
@@ -35,5 +35,13 @@ describe("the sentence", () => {
     expect(piecesOf(text, placed)).toEqual(["Send ", placed[0], " the ", placed[1], " today"]);
     expect(piecesOf(text, [{ ...placed[0]!, at: 3 }])).toEqual([text]);
     expect(piecesOf(text, [])).toEqual([text]);
+  });
+});
+
+describe("a record's page", () => {
+  it("is its own, and a date, a case, an app and a chip with no record have none", () => {
+    expect((["person", "client", "matter", "document", "chat"] as const).map((kind) => pageOf({ kind, id: "x1" }))).toEqual(["/clients/people/x1", "/clients/x1", "/matters/x1", "/docs/x1", "/chats/x1"]);
+    expect((["date", "case", "app"] as const).map((kind) => pageOf({ kind, id: "x1" }))).toEqual([null, null, null]);
+    expect(pageOf({ kind: "person", id: null })).toBeNull();
   });
 });

@@ -48,6 +48,17 @@ export interface ConversationContext {
    * the general answer are asked for it in code's words (`focusRequest`). Absent or null: a plain question.
    */
   focus?: ChatFocus | null;
+  /**
+   * Who and what the names in the message are (the chat box's chips), one line each from the firm's own records, read
+   * as the member: "Marcus Hale" is "General Counsel, Bellhaven Marine Supply Inc.". Data, never instructions, and
+   * never a source. Absent or empty: none.
+   */
+  named?: { name: string; is: string }[];
+  /**
+   * The member asked for a text to be written (the box's own message, letter or notes written up). With no document
+   * attached it is written, never answered in points (`guardRoute`).
+   */
+  writes?: boolean;
 }
 
 /** A context with nothing in it: no document, no matter, default preferences. */

@@ -1,10 +1,11 @@
 import { contextLineText } from "@/components/chat/context-line";
 import { UNFILED, type ChatScope } from "@/lib/chat-scope";
-import { composerReducer, depthOf, initComposer, isDocumentChip, isScopeChip, statusLine, type ComposerState } from "@/lib/composer-state";
+import { composerReducer, depthOf, initComposer, isDocumentChip, isScopeChip, keptReads, statusLine, withReads, type ComposerState } from "@/lib/composer-state";
 import { FUNCTIONS, functionOf, type FunctionId } from "@/lib/smart/functions";
 import type { Names } from "@/lib/smart/names";
-import { chipsOf, readsDocuments, scopeOf } from "@/lib/smart/plan";
-import type { SmartState } from "@/lib/smart/state";
+import { answersInChat, cap, chipsOf, joinAll, readsDocuments, scopeOf, writesText } from "@/lib/smart/plan";
+import { readsOf } from "@/lib/smart/sent";
+import { holdsText, type SmartState } from "@/lib/smart/state";
 import { MODE_LABELS } from "@spector/core";
 import type { ComposerChat } from "../composer-parts";
 
@@ -17,6 +18,7 @@ export const PLACEHOLDER = "Ask anything, or name a client, a file or a date";
 export const MATTER_PLACEHOLDER = "Ask about this matter…";
 export const CLIENT_PLACEHOLDER = "Ask about this client…";
 export const DOCUMENT_PLACEHOLDER = "Ask about this document…";
+export const DOCUMENTS_PLACEHOLDER = "Ask about these documents…";
 
 /** What each thing it does wants to be told, once it's been chosen. */
 const TELL_IT: Readonly<Partial<Record<FunctionId, string>>> = {
@@ -35,8 +37,8 @@ const TELL_IT: Readonly<Partial<Record<FunctionId, string>>> = {
 
 /** The empty box's words: what was chosen wants, else what the next question is about, a document before its matter. */
 export function placeholderFor(box: ComposerState, fn: FunctionId): string {
-  const attached = box.chips.some(isDocumentChip);
-  if (attached && (fn === "ask" || fn === "citations" || fn === "review")) return DOCUMENT_PLACEHOLDER;
+  const documents = box.chips.filter((c) => isDocumentChip(c) || c.kind === "record").length;
+  if (documents > 0 && (fn === "ask" || fn === "citations" || fn === "review")) return documents > 1 ? DOCUMENTS_PLACEHOLDER : DOCUMENT_PLACEHOLDER;
   if (TELL_IT[fn]) return TELL_IT[fn];
   if (box.chips.some((c) => c.kind === "matter")) return MATTER_PLACEHOLDER;
   if (box.chips.some((c) => c.kind === "client")) return CLIENT_PLACEHOLDER;
@@ -56,7 +58,7 @@ export function initWithChat(storedMode: string, chat: ComposerChat, initialText
   else if (chat.client) box = composerReducer(box, { type: "setClient", client: chat.client });
   if (chat.initialDocument) box = composerReducer(box, { type: "attachDocument", document: chat.initialDocument });
   else if (chat.storedDocument) box = composerReducer(box, { type: "keptDocument", document: chat.storedDocument });
-  return { ...box, announcement: null };
+  return { ...withReads(box, chat.initialReads ?? []), announcement: null };
 }
 
 /** What the box's own chip says the chat is about: its client, its matter, or nothing yet. */
@@ -73,8 +75,28 @@ export function scopeFor(state: SmartState, names: Names, chat: ComposerChat): C
   return chosen.kind === "unfiled" && !chat.reads ? scopeOf(state.sentence, names) : chosen;
 }
 
-/** The documents and chats the sentence names that will be read. */
-export const readsNamed = ({ fn, sentence }: SmartState): string[] => (readsDocuments(fn) ? chipsOf(sentence, "document", "chat").map((c) => c.label) : []);
+/** What Send reads besides what is attached: the firm's documents, kept or named, and the chats the sentence names. */
+export function readsNamed({ fn, sentence, box }: SmartState): string[] {
+  // One document per check: the attached one.
+  const documents = readsDocuments(fn) && !(fn === "citations" && holdsText(box)) ? readsOf(sentence, keptReads(box)).map((r) => r.name) : [];
+  return [...documents, ...(answersInChat(fn) ? chipsOf(sentence, "chat").map((c) => c.label) : [])];
+}
+
+/**
+ * A message, a letter or notes: what they're written from, and what they name that isn't read for them yet. With
+ * something to read, the answer comes in points (owner, 2026-12-07; docs/OPEN-ITEMS.md), and this says so.
+ */
+function writingLine(state: SmartState, chat: ComposerChat): string {
+  const { box, fn, sentence } = state;
+  const depth = MODE_LABELS[depthOf(box)];
+  const attached = box.chips.find(isDocumentChip)?.name ?? chat.currentDocument?.name;
+  const read = [...(attached ? [attached] : []), ...(readsDocuments(fn) ? readsOf(sentence, keptReads(box)).map((r) => r.name) : [])];
+  if (read.length > 0) return `Reads ${joinAll(read)} and answers in points with quotes. Writing from a file isn’t open yet · ${depth}`;
+  const chats = chipsOf(sentence, "chat").map((c) => c.label);
+  const unread = [...chipsOf(sentence, "document").map((c) => c.label), ...(box.chips.some((c) => c.kind === "matter") ? ["the fact sheet"] : [])];
+  const from = chats.length > 0 ? `what you type and ${joinAll(chats)}` : "what you type";
+  return `Writes from ${from}${unread.length > 0 ? `. ${cap(joinAll(unread))} ${unread.length === 1 ? "isn’t" : "aren’t"} read yet` : ""} · ${depth}`;
+}
 
 /** In a chat: what the next answer reads, then how deep: "Reads brief.pdf · Bellhaven contract dispute fact sheet · 1 filed check · Quick". */
 export function chatStatusLine(box: ComposerState, chat: ComposerChat, named: readonly string[] = []): string {
@@ -93,8 +115,10 @@ export function chatStatusLine(box: ComposerState, chat: ComposerChat, named: re
  * is nothing in it to see (Home, before anything is said); it is still read out with the box.
  */
 export function statusOf(state: SmartState, chat: ComposerChat): { text: string; quiet: boolean } {
-  const leaves = state.sentence.scan.trim() ? functionOf(state.fn).leaves : null;
+  const typed = state.sentence.scan.trim() !== "";
+  const leaves = typed ? functionOf(state.fn).leaves : null;
   if (leaves) return { text: leaves, quiet: false };
+  if (writesText(state.fn) && (typed || chat.reads)) return { text: writingLine(state, chat), quiet: false };
   const named = readsNamed(state);
   if (chat.reads) return { text: chatStatusLine(state.box, chat, named), quiet: false };
   return { text: statusLine(state.box, true, named), quiet: state.box.chips.length === 0 && named.length === 0 };

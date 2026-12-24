@@ -2,6 +2,7 @@ import "server-only";
 import { bodyText, type DocJSON } from "@spector/core/docs";
 import type { Queryable } from "@spector/db";
 import type { ComposerDocument, DocumentPart } from "@/lib/smart/load";
+import { PART_TITLE_MAX } from "@/lib/smart/sent";
 import { UUID } from "@/server/docs/queries";
 import { row, tryAsViewer } from "@/server/sql";
 
@@ -23,7 +24,7 @@ export function readParts(content: DocJSON): { text: string; parts: DocumentPart
   }
   const parts = heads.map((h, i) => ({ ...h, to: heads.slice(i + 1).find((next) => next.level <= h.level)?.from ?? text.length }));
   // Two parts of one name can't be told apart by it: the first is kept.
-  return { text, parts: parts.filter((p, i) => parts.findIndex((other) => other.title === p.title) === i).map((p) => ({ ...p, to: Math.max(p.from, p.to) })) };
+  return { text, parts: parts.filter((p, i) => p.title.length <= PART_TITLE_MAX && parts.findIndex((other) => other.title === p.title) === i).map((p) => ({ ...p, to: Math.max(p.from, p.to) })) };
 }
 
 export async function composerDocumentOn(q: Queryable, firmId: string, id: string): Promise<ComposerDocument | null> {

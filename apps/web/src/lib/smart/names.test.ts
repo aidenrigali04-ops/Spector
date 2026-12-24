@@ -126,8 +126,21 @@ describe("documents", () => {
     expect(docs("Review the lease amendment")).toEqual([["lease amendment", "lease"]]);
     expect(docs("is the litigation hold still on")).toEqual([["litigation hold", "hold"]]);
     expect(docs("Research memo: notice and cure needs an update")).toEqual([["Research memo: notice and cure", "memo"]]);
+    expect(docs("has the client seen due diligence request list yet")).toEqual([["due diligence request list", "diligence"]]);
     expect(docs("the Bellhaven lease amendment")).toEqual([["Bellhaven lease amendment", "lease"]]);
     expect(docs("read the coastline invoice-0419")).toEqual([["coastline invoice-0419", "file"]]);
+  });
+
+  it("knows a title of two words written as a name, and no other", () => {
+    const exhibits = ["A", "B", "B, redacted", "C"].map((l): NameEntry => ({ kind: "document", id: `ex${l}`, name: `Exhibit ${l}`, detail: null }));
+    const names = buildNames([...DOCS, ...exhibits]);
+    const ids = (text: string) => documentsIn(text, names, read()).map((f) => f.entry.id);
+    expect(ids("Is Exhibit B privileged?")).toEqual(["exB"]);
+    expect(ids("Compare Exhibit A, Exhibit B and Exhibit C")).toEqual(["exA", "exB", "exC"]);
+    expect(ids("What does Engagement Letter say")).toEqual(["engagement"]);
+    expect(ids("Engagement letter for Ridgeway")).toEqual([]);
+    expect(ids("Draft a new Engagement Letter")).toEqual([]);
+    expect(ids("mark it exhibit b")).toEqual([]);
   });
 
   it("leaves a document that doesn't exist yet, or that could be two, as words", () => {

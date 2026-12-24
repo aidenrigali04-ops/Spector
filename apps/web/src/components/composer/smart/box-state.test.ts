@@ -4,7 +4,7 @@ import { chipOf, OBJ, type SmartChip } from "@/lib/smart/chips";
 import { buildNames, NO_NAMES } from "@/lib/smart/names";
 import { initSmart, smartReducer, type SmartState } from "@/lib/smart/state";
 import type { ComposerChat } from "../composer-parts";
-import { chatStatusLine, chosenScope, CLIENT_PLACEHOLDER, DOCUMENT_PLACEHOLDER, initWithChat, MATTER_PLACEHOLDER, offeredHere, PLACEHOLDER, placeholderFor, scopeFor, statusOf } from "./box-state";
+import { chatStatusLine, chosenScope, CLIENT_PLACEHOLDER, DOCUMENT_PLACEHOLDER, DOCUMENTS_PLACEHOLDER, initWithChat, MATTER_PLACEHOLDER, offeredHere, PLACEHOLDER, placeholderFor, readsNamed, scopeFor, statusOf } from "./box-state";
 
 /* What the member's box starts with, what it says about itself, and what a chat sent from it is about. */
 
@@ -15,6 +15,9 @@ const MATTER: ComposerAction = { type: "setMatter", matter: { id: "m1", name: "B
 const CLIENT: ComposerAction = { type: "setClient", client: { id: "k1", name: "Bellhaven", locked: false } };
 const BRIEF: ComposerAction = { type: "attachDocument", document: { name: "brief.pdf", text: "See 550 U.S. 544." } };
 const LEASE = chipOf({ kind: "document", id: "d1", label: "Lease amendment" });
+const MEMO = chipOf({ kind: "document", id: "d2", label: "Notice memo" });
+/** The last question read these: they stay. */
+const kept = (...chips: SmartChip[]): ComposerAction => ({ type: "askSent", reads: chips.map((c) => ({ id: c.id!, name: c.label, part: c.part })) });
 const RIDGEWAY = chipOf({ kind: "matter", id: "m3", label: "Ridgeway acquisition review" });
 const NAMES = buildNames([
   { kind: "matter", id: "m3", name: "Ridgeway acquisition review", detail: null, clientId: "k3", clientName: "Ridgeway Holdings LLC" },
@@ -32,6 +35,8 @@ describe("the empty box's words", () => {
     expect(placeholderFor(box(CLIENT), "ask")).toBe(CLIENT_PLACEHOLDER);
     expect(placeholderFor(box(MATTER, BRIEF), "ask")).toBe(DOCUMENT_PLACEHOLDER);
     expect(placeholderFor(box(BRIEF), "citations")).toBe(DOCUMENT_PLACEHOLDER);
+    expect(placeholderFor(box(kept(LEASE)), "ask")).toBe(DOCUMENT_PLACEHOLDER);
+    expect(placeholderFor(box(BRIEF, kept(LEASE)), "ask")).toBe(DOCUMENTS_PLACEHOLDER);
   });
 
   it("say what a chosen function needs, whatever is attached", () => {
@@ -55,6 +60,12 @@ describe("the first state", () => {
     expect(both.chips.map((c) => [c.kind, c.name])).toEqual([["matter", "Bellhaven contract dispute"], ["paste", "brief.pdf"]]);
     expect(both).toMatchObject({ mode: "thorough", input: "Is it timely?", announcement: null, remember: false, agreements: false });
     expect(chosenScope(both)).toEqual({ kind: "matter", matter: { id: "m1", name: "Bellhaven contract dispute" }, clientId: "k1" });
+  });
+
+  it("keeps what the chat's last question read, and says nothing about it", () => {
+    const opened = initWithChat("quick", chat({ reads: true, initialReads: [{ id: "d1", name: "Lease amendment", part: null }] }), "");
+    expect(opened.chips).toMatchObject([{ kind: "record", name: "Lease amendment" }]);
+    expect(opened.announcement).toBeNull();
   });
 
   it("offers /remember and /send-for-signature only where they work", () => {
@@ -90,6 +101,27 @@ describe("the line under the box", () => {
     const reading = chat({ reads: true, filedChecks: 1, currentDocument: { name: "brief.pdf", text: "x" } });
     expect(statusOf(saying(smart(MATTER), "Compare it with ", LEASE), reading)).toEqual({ text: chatStatusLine(box(MATTER), reading, ["Lease amendment"]), quiet: false });
     expect(chatStatusLine(box(MATTER), reading, ["Lease amendment"])).toMatch(/^Reads brief\.pdf, Lease amendment · Bellhaven contract dispute.*1 filed check · Quick$/);
+  });
+
+  it("says which of the firm's documents are read again, and which are read only for a check", () => {
+    const begun = chat({ reads: true });
+    expect(statusOf(smart(kept(LEASE)), begun).text).toBe("Reads Lease amendment · Quick");
+    expect(statusOf(saying(smart(kept(LEASE)), "Compare it with ", MEMO), begun).text).toBe("Reads Lease amendment, Notice memo · Quick");
+    // A check reads one document: the one attached.
+    const checking = saying(smart(BRIEF, kept(LEASE)), "Check the citations in this");
+    expect(checking.fn).toBe("citations");
+    expect(readsNamed(checking)).toEqual([]);
+  });
+
+  it("a message or a letter is written from what they type, and it says what it doesn't read yet", () => {
+    const message = saying(smart(), "Email Marcus about ", LEASE);
+    expect(message.fn).toBe("message");
+    expect(statusOf(message, chat())).toEqual({ text: "Writes from what you type. Lease amendment isn’t read yet · Quick", quiet: false });
+    expect(statusOf(saying(smart(MATTER), "Email Marcus about ", LEASE), chat({ reads: true })).text).toBe("Writes from what you type. Lease amendment and the fact sheet aren’t read yet · Quick");
+    expect(statusOf(saying(smart(), "Draft a letter to the landlord"), chat()).text).toBe("Writes from what you type · Quick");
+    expect(statusOf(saying(smart(), "Email Marcus what we decided in ", chipOf({ kind: "chat", id: "c1", label: "Rent questions" })), chat()).text).toBe("Writes from what you type and Rent questions · Quick");
+    // With a file attached the answer comes in points: said before it's sent.
+    expect(statusOf(saying(smart(BRIEF), "Draft a letter to the landlord"), chat()).text).toBe("Reads brief.pdf and answers in points with quotes. Writing from a file isn’t open yet · Quick");
   });
 
   it("says what Send opens where the answer isn't in the chat", () => {

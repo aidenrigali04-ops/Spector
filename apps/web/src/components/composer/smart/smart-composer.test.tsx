@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { defaultHours } from "@spector/core";
 import { TooltipProvider } from "@/components/ui";
 import type { ComposerNames } from "@/lib/smart/load";
 import type { NameEntry } from "@/lib/smart/names";
 import type { ConflictHit } from "@/server/crm/conflicts";
+import { READS_LIMIT, READS_LIMIT_COPY, type NamedRead } from "@/lib/smart/sent";
 import { PICK_LIMIT_COPY } from "../chat-picker";
 import { Composer, type ComposerChat, type ComposerProps } from "../composer";
 import { PAUSE, type SmartEditor } from "./editor";
@@ -18,8 +20,8 @@ import type { SmartServices } from "./services";
  * composer.test.tsx's.
  */
 
-/** The editor on the page: letters go in the way typed ones do. */
-const page = vi.hoisted(() => ({ editor: null as SmartEditor | null }));
+/** The editor on the page: letters go in the way typed ones do. `unseen`: it was given the focus while it was still hidden, where a browser gives none. */
+const page = vi.hoisted(() => ({ editor: null as SmartEditor | null, unseen: false }));
 vi.mock("./editor", async (load) => {
   const real = await load<typeof import("./editor")>();
   return {
@@ -28,6 +30,10 @@ vi.mock("./editor", async (load) => {
       constructor(...given: ConstructorParameters<typeof real.SmartEditor>) {
         super(...given);
         page.editor = this;
+      }
+      override focus() {
+        page.unseen ||= this.view.dom.closest("[hidden]") !== null;
+        super.focus();
       }
     },
   };
@@ -102,6 +108,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   page.editor = null;
+  page.unseen = false;
   document.body.replaceChildren();
   localStorage.clear();
   vi.useRealTimers();
@@ -171,6 +178,9 @@ const tile = (name: string) => [...document.querySelectorAll<HTMLElement>('secti
 const verb = (name: string) => [...document.querySelectorAll<HTMLElement>("[data-verb]")].find((b) => b.textContent === name)!;
 const ghost = () => document.querySelector<HTMLElement>(".smart-ghost");
 const alert = () => document.querySelector("[role=alert]")!.textContent;
+const status = () => document.querySelector("[data-testid=composer-status]")!.textContent;
+/** What stands above the text: the documents the next question reads too. */
+const kept = () => [...document.querySelectorAll("[data-testid=context-chips] li")].map((li) => li.textContent);
 
 describe("the text", () => {
   it("can be typed in before the editor comes, and what was there is read when it has", async () => {
@@ -178,6 +188,33 @@ describe("the text", () => {
     expect(document.querySelector("textarea")).toBeNull();
     await wait(PAUSE);
     expect(chips()).toEqual(["Email", "Sam Reyes", "Lease amendment"]);
+  });
+
+  it("words typed before the page was ready are in the box, and typing goes on where it was", async () => {
+    const box = (
+      <TooltipProvider>
+        <Composer onStart={async () => true} starting={false} running={false} onStop={() => undefined} chat={{ onAsk: async () => true, smart: services() }} />
+      </TooltipProvider>
+    );
+    const host = document.body.appendChild(document.createElement("div"));
+    host.innerHTML = renderToString(box);
+    // The page is there to type in; nothing is listening yet.
+    const field = host.querySelector("textarea")!;
+    field.focus();
+    field.value = "Email Sam ab";
+    field.setSelectionRange(12, 12);
+    await act(async () => {
+      root = hydrateRoot(host, box);
+      await vi.dynamicImportSettled();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    // What is finished is read, and the word they were in the middle of is still theirs.
+    expect(said()).toBe("Email Sam Reyes ab");
+    expect(document.activeElement).toBe(page.editor!.view.dom);
+    expect(page.unseen).toBe(false);
+    await say("out the lease amendment");
+    expect(chips()).toEqual(["Email", "Sam Reyes", "Lease amendment"]);
+    expect(said()).toBe("Email Sam Reyes about the Lease amendment");
   });
 
   it("still asks, with nothing to read names with: a plain field, and only what works without them", async () => {
@@ -193,7 +230,7 @@ describe("the text", () => {
     expect(tile("Conflicts")).toBeUndefined();
     expect(tile("Event")).toBeUndefined();
     await press("Enter", area);
-    expect(onAsk).toHaveBeenCalledWith({ text: "Email Sam Reyes", mode: "quick", document: null, matterId: null }, { kind: "unfiled" });
+    expect(onAsk).toHaveBeenCalledWith({ text: "Email Sam Reyes", mode: "quick", document: null, matterId: null, writes: true }, { kind: "unfiled" });
     expect(area.value).toBe("");
   });
 });
@@ -280,6 +317,74 @@ describe("sending", () => {
     expect(chips()).toEqual(["Demand letter"]);
     expect(onStart).toHaveBeenCalledOnce();
     expect(onAsk).not.toHaveBeenCalled();
+  });
+
+  it("a document it names is read with it, and stays for the next question until it's taken out", async () => {
+    const { onAsk } = await mount({ reads: true });
+    const lease: NamedRead = { id: "lease", name: "Lease amendment", part: null };
+    const demand: NamedRead = { id: "demand", name: "Demand letter", part: null };
+    await say("What is the rent in the lease amendment?");
+    expect(status()).toBe("Reads Lease amendment · Quick");
+    await press("Enter");
+    expect(onAsk.mock.lastCall![0]).toMatchObject({ text: "What is the rent in the Lease amendment?", reads: [lease], chips: [{ kind: "document", id: "lease" }] });
+    expect(kept()).toEqual(["Lease amendment"]);
+    // The next one says it reads it again, and does: with whatever else it names.
+    await say("Does the demand letter say so too?");
+    expect(status()).toBe("Reads Lease amendment, Demand letter · Quick");
+    await press("Enter");
+    expect(onAsk.mock.lastCall![0]).toMatchObject({ reads: [lease, demand] });
+    expect(kept()).toEqual(["Lease amendment", "Demand letter"]);
+    await click(button("Remove Lease amendment"));
+    await say("Who signed it?");
+    await press("Enter");
+    expect(onAsk.mock.lastCall![0]).toEqual({ text: "Who signed it?", mode: "quick", document: null, matterId: null, reads: [demand] });
+  });
+
+  it("a message or a letter is written from the words: what it names isn't read, and what was read is let go", async () => {
+    const { onAsk } = await mount({ reads: true, initialReads: [{ id: "demand", name: "Demand letter", part: null }] });
+    expect(kept()).toEqual(["Demand letter"]);
+    await say("Email Marcus Hale about the lease amendment");
+    expect(status()).toBe("Writes from what you type. Lease amendment isn’t read yet · Quick");
+    await press("Enter");
+    const [ask] = onAsk.mock.lastCall!;
+    expect(ask).toMatchObject({ writes: true, chips: [{ kind: "app" }, { id: "marcus" }, { id: "lease" }] });
+    expect(ask).not.toHaveProperty("reads");
+    // "Make it shorter" is about the message, not the letter from before.
+    expect(kept()).toEqual([]);
+  });
+
+  it("with a file attached a letter is answered from the file, and says so first", async () => {
+    const { onAsk } = await mount({ initialDocument: { name: "brief.pdf", text: "The brief." } });
+    await say("Draft a letter to the landlord");
+    expect(status()).toBe("Reads brief.pdf and answers in points with quotes. Writing from a file isn’t open yet · Quick");
+    await press("Enter");
+    expect(onAsk.mock.lastCall![0]).toMatchObject({ document: { name: "brief.pdf" } });
+    expect(onAsk.mock.lastCall![0]).not.toHaveProperty("writes");
+  });
+
+  it("more documents than a question reads are said, with the words kept", async () => {
+    const exhibits = Array.from({ length: READS_LIMIT + 1 }, (_, i): NameEntry => ({ kind: "document", id: `x${i}`, name: `Exhibit ${"ABCDEF"[i]}`, detail: null }));
+    const { onAsk } = await mount({}, {}, services({ names: { ...FIRM, entries: [...ENTRIES, ...exhibits] } }));
+    await say(`Compare ${exhibits.map((e) => e.name).join(", ")}`);
+    expect(chips()).toHaveLength(READS_LIMIT + 1);
+    await press("Enter");
+    expect(alert()).toBe(READS_LIMIT_COPY);
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(chips()).toHaveLength(READS_LIMIT + 1);
+  });
+
+  it("a next prompt follows from the last answer: it reads what that one read", async () => {
+    const lease: NamedRead = { id: "lease", name: "Lease amendment", part: null };
+    const { onAsk } = await mount({ reads: true, initialReads: [lease], prompt: { key: 1, text: "Who pays for repairs?" } });
+    expect(onAsk).toHaveBeenCalledExactlyOnceWith({ text: "Who pays for repairs?", mode: "quick", document: null, matterId: null, reads: [lease] }, { kind: "unfiled" });
+    expect(kept()).toEqual(["Lease amendment"]);
+  });
+
+  it("a check with nothing else to check reads the document the last question read", async () => {
+    const { onStart } = await mount({ reads: true, initialReads: [{ id: "lease", name: "Lease amendment", part: null }] });
+    await say("/cite-check");
+    await press("Enter");
+    expect(onStart).toHaveBeenCalledExactlyOnceWith({ name: "Lease amendment", text: LEASE_TEXT.text, mode: "quick" });
   });
 
   it("starts an agreement for who it names, and sends nothing", async () => {

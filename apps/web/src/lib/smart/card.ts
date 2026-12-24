@@ -1,6 +1,6 @@
 import { addDays } from "@spector/core";
 import type { CaseCheck } from "./cases";
-import { chipOf, type SmartChip } from "./chips";
+import { chipOf, pageOf, type SmartChip } from "./chips";
 import { dateLabel, timeLabel, type Now } from "./dates";
 import type { ComposerDocument } from "./load";
 import { alsoCalled, entryOf, type About, type NameEntry, type Names } from "./names";
@@ -68,24 +68,26 @@ export function cardOf(chip: SmartChip, r: CardReading): Card {
   const entry = entryOf(r.names, chip);
   const tone = r.warning?.tone ?? null;
   const card: Card = { title: chip.label, about: r.warning?.text ?? entry?.detail ?? null, tone, heading: null, rows: [], loading: false, open: null };
+  const page = pageOf(chip);
+  const openAs = (label: string) => (page ? { href: page, label } : null);
   const others = alsoCalled(r.names, chip, chip.raw, r.about).slice(0, ROWS).map((e) => swapRow(e, chip.raw));
 
   switch (chip.kind) {
     case "person": {
       // A colleague has no page of their own here; a contact does.
-      const open = entry && !entry.member && chip.id ? { href: `/clients/people/${chip.id}`, label: "Open contact" } : null;
+      const open = entry && !entry.member ? openAs("Open contact") : null;
       return { ...card, about: r.warning?.text ?? (entry?.you ? "You" : (entry?.detail ?? null)), heading: others.length ? HEADINGS.person! : null, rows: others, open };
     }
     case "client":
     case "matter": {
       const heading = others.length ? (HEADINGS[chip.kind] ?? null) : null;
-      const open = chip.id ? (chip.kind === "client" ? { href: `/clients/${chip.id}`, label: "Open client" } : { href: `/matters/${chip.id}`, label: "Open matter" }) : null;
+      const open = openAs(chip.kind === "client" ? "Open client" : "Open matter");
       return { ...card, about: r.warning?.text ?? entry?.detail ?? (chip.kind === "client" ? "Client" : "Matter"), heading, rows: others, open };
     }
     case "document": {
-      const open = chip.id ? { href: `/docs/${chip.id}`, label: "Open document" } : null;
+      const open = openAs("Open document");
       const doc = r.document;
-      if (!r.reads || doc === null) return { ...card, about: r.warning?.text ?? (doc === null ? "It can't be read any more. It may have been moved to the trash." : (entry?.detail ?? null)), tone: tone ?? (doc === null ? "warn" : null), heading: others.length ? HEADINGS.document! : null, rows: others, open };
+      if (!r.reads || doc === null) return { ...card, about: r.warning?.text ?? (doc === null ? "It can't be read any more. It may have been moved to the trash." : [entry?.detail, "Named here, not read"].filter(Boolean).join(" · ")), tone: tone ?? (doc === null ? "warn" : null), heading: others.length ? HEADINGS.document! : null, rows: others, open };
       const whole: SmartChip = { ...chip, label: entry?.name ?? doc?.title ?? chip.label, part: null };
       const part = (title: string): SmartChip => ({ ...whole, label: `${whole.label}, ${title}`, part: title });
       const rows: CardRow[] = [
@@ -123,7 +125,7 @@ export function cardOf(chip: SmartChip, r: CardReading): Card {
         open: r.check?.link ?? null,
       };
     case "chat":
-      return { ...card, about: ["Spector reads what was said there.", r.chats.find((c) => c.id === chip.id)?.note].filter(Boolean).join(" · "), open: chip.id ? { href: `/chats/${chip.id}`, label: "Open chat" } : null };
+      return { ...card, about: ["Spector reads what was said there.", r.chats.find((c) => c.id === chip.id)?.note].filter(Boolean).join(" · "), open: openAs("Open chat") };
     case "app":
       return {
         ...card,

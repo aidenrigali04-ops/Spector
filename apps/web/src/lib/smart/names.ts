@@ -298,8 +298,9 @@ export function documentsIn(text: string, names: Names, r: Reading): NameFound[]
             : endsHead || (h === 0 && k >= doc.head.length - 1);
           if (!enough) continue;
           const count = k + skip;
-          if (!best || count > best.count) best = { count, whole, entries: [doc.entry] };
-          else if (count === best.count && !best.entries.includes(doc.entry)) best.entries.push(doc.entry);
+          // As many words of two titles: the one they are all of.
+          if (!best || count > best.count || (count === best.count && whole && !best.whole)) best = { count, whole, entries: [doc.entry] };
+          else if (count === best.count && whole === best.whole && !best.entries.includes(doc.entry)) best.entries.push(doc.entry);
         }
       }
     }
@@ -308,7 +309,8 @@ export function documentsIn(text: string, names: Names, r: Reading): NameFound[]
     const from = all[i]!.at ? all[i]!.from - 1 : all[i]!.from;
     const to = all[i + count - 1]!.to;
     if (r.caret > from && (r.settled ? r.caret < to : r.caret <= to)) continue;
-    const named = whole && count > 2;
+    // A whole title. One of two words is one only written as a name: "Exhibit B", not "demand letter".
+    const named = whole && (count > 2 || (count === 2 && [i, i + 1].every((w) => isCapitalized(all[w]!.typed))));
     const pointed = prev !== null && POINTS_AT.has(prev) && !(before && MAKES.has(before));
     const made = prev !== null && (MAKES.has(prev) || /^(?:a|an|new|another|any)$/.test(prev));
     if (made || !(pointed || named || all[i]!.at)) continue;

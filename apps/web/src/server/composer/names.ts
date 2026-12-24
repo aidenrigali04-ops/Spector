@@ -6,7 +6,7 @@ import { seesBillingOn } from "@/server/billing/invoices";
 import { calendarPrefsOn } from "@/server/calendar/preferences";
 import { docsSearchPattern } from "@/server/docs/queries";
 import { rows, tryAsViewer } from "@/server/sql";
-import { ROLE_LABELS, type FirmRole, type Viewer } from "@/server/viewer";
+import { ROLE_LABELS, type FirmRole } from "@/server/viewer";
 
 /*
  * The names the chat box turns into chips: the firm's people, its clients and their contacts, matters and documents,
@@ -36,19 +36,22 @@ const opposedSql = (column: "person_id" | "client_id", alias: string) =>
 
 const opposedOf = (o: OpposedRow) => (o ? { opposed: { role: OPPOSED[o.role], matter: o.matter } } : {});
 
-/** The names, all of them (cut to `NAME_LIMITS`), or those that hold `text`. */
-export async function composerNamesOn(q: Queryable, viewer: Pick<Viewer, "id" | "firm">, text: string | null = null): Promise<{ entries: NameEntry[]; more: boolean }> {
+/** The names, all of them (cut to `NAME_LIMITS`), those that hold `by`'s words, or the records with its ids. */
+export async function composerNamesOn(q: Queryable, viewer: { id: string; firm: { id: string } }, by: string | { ids: readonly string[] } | null = null): Promise<{ entries: NameEntry[]; more: boolean }> {
   const firm = viewer.firm.id;
-  const pattern = text === null ? null : docsSearchPattern(text);
-  const limit = (kind: keyof typeof NAME_LIMITS) => (pattern ? SEARCH_LIMIT : NAME_LIMITS[kind]);
-  const params = pattern ? [firm, pattern] : [firm];
+  const pattern = typeof by === "string" ? docsSearchPattern(by) : null;
+  const ids = by !== null && typeof by !== "string" ? by.ids : null;
+  const limit = (kind: keyof typeof NAME_LIMITS) => (ids ? ids.length : pattern ? SEARCH_LIMIT : NAME_LIMITS[kind]);
+  const params = pattern ? [firm, pattern] : ids ? [firm, ids] : [firm];
+  /** Which of them: the ones asked for by id, or by words. */
+  const those = (id: string, words: string) => (ids ? `and ${id} = any($2::uuid[])` : pattern ? `and ${words}` : "");
 
   // One at a time: they share the member's one connection.
   const members = await rows<{ id: string; name: string | null; title: string | null; role: string }>(
     q,
     `select m.user_id as id, coalesce(nullif(btrim(p.display_name), ''), p.email) as name, p.title, m.role::text as role
      from public.workspace_members m left join public.profiles p on p.id = m.user_id
-     where m.workspace_id = $1 ${pattern ? "and private.fold(coalesce(nullif(btrim(p.display_name), ''), p.email, '')) ilike $2" : ""}
+     where m.workspace_id = $1 ${those("m.user_id", "private.fold(coalesce(nullif(btrim(p.display_name), ''), p.email, '')) ilike $2")}
      order by 2, 1 limit ${limit("people") + 1}`,
     params,
   );
@@ -57,14 +60,14 @@ export async function composerNamesOn(q: Queryable, viewer: Pick<Viewer, "id" | 
     `select p.id, concat_ws(' ', p.first_name, p.last_name) as name, p.title, p.company, c.id as client_id, c.name as client_name,
             ${opposedSql("person_id", "p")} as opposed
      from public.people p left join public.clients c on c.id = p.client_id and c.deleted_at is null
-     where p.workspace_id = $1 and p.deleted_at is null ${pattern ? "and p.search_text ilike $2" : ""}
+     where p.workspace_id = $1 and p.deleted_at is null ${those("p.id", "p.search_text ilike $2")}
      order by p.last_activity_at desc nulls last, p.updated_at desc, p.id limit ${limit("people") + 1}`,
     params,
   );
   const clients = await rows<{ id: string; name: string; kind: string; opposed: OpposedRow }>(
     q,
     `select c.id, c.name, c.kind::text as kind, ${opposedSql("client_id", "c")} as opposed
-     from public.clients c where c.workspace_id = $1 and c.deleted_at is null ${pattern ? "and c.search_text ilike $2" : ""}
+     from public.clients c where c.workspace_id = $1 and c.deleted_at is null ${those("c.id", "c.search_text ilike $2")}
      order by c.updated_at desc, c.id limit ${limit("clients") + 1}`,
     params,
   );
@@ -73,7 +76,7 @@ export async function composerNamesOn(q: Queryable, viewer: Pick<Viewer, "id" | 
     `select m.id, m.number, m.name, m.client_id, c.name as client_name
      from public.matters m join public.clients c on c.id = m.client_id and c.workspace_id = m.workspace_id
      where m.workspace_id = $1 and m.deleted_at is null and c.deleted_at is null
-       ${pattern ? "and (m.search_text ilike $2 or c.name_folded ilike $2)" : ""}
+       ${those("m.id", "(m.search_text ilike $2 or c.name_folded ilike $2)")}
      order by m.updated_at desc, m.id limit ${limit("matters") + 1}`,
     params,
   );
@@ -83,13 +86,13 @@ export async function composerNamesOn(q: Queryable, viewer: Pick<Viewer, "id" | 
      from public.documents d
      join public.clients c on c.id = d.client_id and c.workspace_id = d.workspace_id
      left join public.matters m on m.id = d.matter_id and m.workspace_id = d.workspace_id
-     where d.workspace_id = $1 and d.deleted_at is null ${pattern ? "and private.fold(d.title) ilike $2" : ""}
+     where d.workspace_id = $1 and d.deleted_at is null ${those("d.id", "private.fold(d.title) ilike $2")}
      order by d.updated_at desc, d.id limit ${limit("documents") + 1}`,
     params,
   );
 
   const cut = <T>(list: T[], kind: keyof typeof NAME_LIMITS) => list.slice(0, limit(kind));
-  const contacts = cut(people, "people").slice(0, Math.max(0, limit("people") - (pattern ? 0 : members.length)));
+  const contacts = cut(people, "people").slice(0, Math.max(0, limit("people") - (by === null ? members.length : 0)));
   const entries: NameEntry[] = [
     ...cut(members, "people").flatMap((m): NameEntry[] =>
       m.name ? [{ kind: "person", id: m.id, name: m.name, detail: m.title || ROLE_LABELS[m.role as FirmRole] || null, member: true, ...(m.id === viewer.id ? { you: true as const } : {}) }] : [],
@@ -119,7 +122,7 @@ export async function composerNamesOn(q: Queryable, viewer: Pick<Viewer, "id" | 
     })),
   ];
   const more = members.length + people.length > NAME_LIMITS.people || clients.length > NAME_LIMITS.clients || matters.length > NAME_LIMITS.matters || documents.length > NAME_LIMITS.documents;
-  return { entries, more: !pattern && more };
+  return { entries, more: by === null && more };
 }
 
 /** Everything the box needs to know before a word is typed. */

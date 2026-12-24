@@ -33,7 +33,7 @@ const say = (...parts: (string | SmartChip)[]): Sentence => {
 
 describe("what a sentence amounts to", () => {
   it("says what it carries", () => {
-    expect(factsOf("message", say("Email ", by("ellis"), " ", by("lease")))).toBe("To Dana Ellis, with Lease amendment");
+    expect(factsOf("message", say("Email ", by("ellis"), " ", by("lease")))).toBe("To Dana Ellis, about Lease amendment");
     expect(factsOf("event", say("Call ", by("ellis"), " ", FRIDAY, " on ", ZOOM))).toBe("With Dana Ellis, Fri, Dec 25, 10 AM, on Zoom");
     expect(factsOf("review", say("Review this"), "brief.pdf")).toBe("brief.pdf");
     expect(factsOf("message", say("Email ", by("ellis"), ", ", by("sam"), " and ", by("bell")))).toBe("To Dana Ellis and 2 others");

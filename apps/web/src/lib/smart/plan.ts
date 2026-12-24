@@ -11,10 +11,15 @@ import type { Warning } from "./warn";
  * the few things that aren't answered in the chat, the page they open with everything said already filled in.
  */
 
-/** Answered in the chat: the documents and chats it names are read with it. */
+/** Answered in the chat: the chats it names are read with it. */
 export const answersInChat = (fn: FunctionId): boolean => functionOf(fn).leaves === null && fn !== "conflicts" && fn !== "citations";
-/** Its documents are read, not only named. */
-export const readsDocuments = (fn: FunctionId): boolean => answersInChat(fn) || fn === "citations";
+/**
+ * Its documents are read, not only named. A message and a letter are written from what the person types: a question sent
+ * with a document is answered in points (owner, 2026-12-07; docs/OPEN-ITEMS.md), which is no letter.
+ */
+export const readsDocuments = (fn: FunctionId): boolean => (answersInChat(fn) && fn !== "message" && fn !== "draft") || fn === "citations";
+/** What it asks for is a text: a message, a letter, notes written up. */
+export const writesText = (fn: FunctionId): boolean => fn === "message" || fn === "draft" || fn === "debrief";
 
 /** The sentence's chips of these kinds, each named once. */
 export function chipsOf(s: Sentence, ...kinds: SmartKind[]): SmartChip[] {
@@ -27,10 +32,10 @@ export function chipsOf(s: Sentence, ...kinds: SmartKind[]): SmartChip[] {
   });
 }
 
-const cap = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
-const joinAll = (all: readonly string[]): string => (all.length > 2 ? `${all[0]} and ${all.length - 1} others` : all.join(" and "));
+export const cap = (text: string) => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
+export const joinAll = (all: readonly string[]): string => (all.length > 2 ? `${all[0]} and ${all.length - 1} others` : all.join(" and "));
 
-/** What the sentence has said so far, for the chosen tile: "To Dana Ellis, with Lease amendment". */
+/** What the sentence has said so far, for the chosen tile: "To Dana Ellis, about Lease amendment". */
 export function factsOf(fn: FunctionId, s: Sentence, attached: string | null = null): string {
   const labels = (...kinds: SmartKind[]) => chipsOf(s, ...kinds).map((c) => c.label);
   const who = joinAll(labels("person", "client"));
@@ -46,16 +51,16 @@ export function factsOf(fn: FunctionId, s: Sentence, attached: string | null = n
     citations: [labels("case")[0] ?? file],
     review: [file],
     conflicts: [who],
-    draft: [who ? `to ${who}` : matter, file && `from ${file}`],
+    draft: [who ? `to ${who}` : matter, file && `about ${file}`],
     agreement: [who ? `for ${who}` : matter && `for ${matter}`],
-    message: [who && `to ${who}`, app && `on ${app}`, file && `with ${file}`, date],
+    message: [who && `to ${who}`, app && `on ${app}`, file && `about ${file}`, date],
     invoice: [who ? `for ${who}` : matter && `for ${matter}`],
     event: [who && `with ${who}`, date, app && `on ${app}`],
     debrief: [who && `with ${who}`, matter, date],
   };
   const said = say[fn].filter(Boolean).join(", ");
   // A file keeps its name as it's written: "brief.pdf".
-  return /^(?:to|for|with|on|from) /.test(said) ? cap(said) : said;
+  return /^(?:to|for|with|on|about) /.test(said) ? cap(said) : said;
 }
 
 export interface Readiness {

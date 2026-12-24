@@ -46,6 +46,7 @@ import { REMEMBER_EMPTY_COPY, REMEMBER_FAILED_COPY, REMEMBER_TOO_LONG_COPY, REME
 import { ChatEventSchema } from "./chat-stream-client";
 import { chatLiveConfigured, TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES, type DailyRunCounter } from "./checks-server";
 import { ChatEnv } from "./env";
+import { NamedReads, SentChips, sentWith, type SentWith } from "./smart/sent";
 import { localDbOn } from "./local-db";
 import { chatTurnCounter, liveChatRefusal } from "./shared-stores";
 import { errorSummary } from "./error-summary";
@@ -177,10 +178,17 @@ const TurnBody = z
     recall: z.array(z.string().uuid()).max(RECALL_PICK_MAX).optional(),
     /** What the member chose the turn to be (the composer's Research or Strategy). */
     focus: ChatFocus.optional(),
+    /** The names in the text, by place, so the sent message draws them again. Checked as the member (`namedInTurn`). */
+    chips: SentChips.optional(),
+    /** The firm's documents to read with it, by id: ones it names, or kept from the question before. */
+    reads: NamedReads.optional(),
+    /** It asks for a text to be written (a message, a letter, notes written up). */
+    writes: z.literal(true).optional(),
   })
   .strict();
 
-export interface Turn {
+/** A turn as it was sent, with its names, the firm's documents it reads and whether it's a text to write (`SentWith`). */
+export interface Turn extends SentWith {
   text: string;
   mode: RunMode;
   slash: "cite-check" | "remember" | null;
@@ -218,6 +226,7 @@ function turnFrom(body: unknown): ParsedTurn {
       retry: retry === true,
       ...(recall && recall.length > 0 ? { recall: [...new Set(recall)] } : {}),
       ...(focus ? { focus } : {}),
+      ...sentWith(parsed.data),
     },
   };
 }
@@ -232,8 +241,8 @@ function jsonOrNull(value: FormDataEntryValue | null): unknown {
 }
 
 /**
- * Reads a turn: JSON `{ text, mode, slash?, document?: { name, text } }`, or a form upload with the same
- * fields and a `file` (its text comes from `extractText`, the verify service). Up to 4 MB, as checks.
+ * Reads a turn: JSON `{ text, mode, slash?, document?: { name, text }, … }`, or a form upload with the same
+ * fields (the ones that aren't plain text as JSON) and a `file` (its text comes from `extractText`, the verify service). Up to 4 MB, as checks.
  */
 export async function parseTurnRequest(
   req: Request,
@@ -258,6 +267,9 @@ export async function parseTurnRequest(
       ...(form.get("retry") === "true" ? { retry: true } : {}),
       ...(form.getAll("recall").length > 0 ? { recall: form.getAll("recall") } : {}),
       ...(form.get("focus") ? { focus: jsonOrNull(form.get("focus")) } : {}),
+      ...(form.get("chips") ? { chips: jsonOrNull(form.get("chips")) } : {}),
+      ...(form.get("reads") ? { reads: jsonOrNull(form.get("reads")) } : {}),
+      ...(form.get("writes") === "true" ? { writes: true } : {}),
     };
     if (!(file instanceof Blob)) return turnFrom(fields);
     if (file.size > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
@@ -346,9 +358,9 @@ export function turnContext(db: SpectorDb, m: Actor, conversationId: string): Pr
   return buildChatContext(db, m, conversationId, []);
 }
 
-/** The context with the turn's documents (`turnDocuments`). */
-export function withDocuments(ctx: ConversationContext, documents: TurnContext["documents"]): TurnContext {
-  return { ...ctx, documents };
+/** The context with the turn's documents (`turnDocuments`, `namedInTurn`), what its names are, and that a text is wanted. */
+export function withDocuments(ctx: ConversationContext, documents: TurnContext["documents"], { named = [], writes = false }: Pick<TurnContext, "named" | "writes"> = {}): TurnContext {
+  return { ...ctx, documents, ...(named.length > 0 ? { named } : {}), ...(writes ? { writes } : {}) };
 }
 
 /** What a turn reads of the chat's document, and whether a kept one turned out to be gone (it is asked for again). */
@@ -492,7 +504,7 @@ export function rememberText(turn: Pick<Turn, "text" | "slash">): string | null 
  * stores and streams a reply (REMEMBER_FAILED_COPY), so the command is never left unanswered.
  */
 async function* rememberTurn(db: SpectorDb, member: Actor, conversationId: string, turn: Turn, text: string, matterId: string | null): AsyncGenerator<ChatEvent> {
-  await addMessage(db, member, conversationId, "user", { text: turn.text, slash: "remember", mode: turn.mode, document: null });
+  await addMessage(db, member, conversationId, "user", { text: turn.text, slash: "remember", mode: turn.mode, document: null, ...sentWith({ chips: turn.chips }) });
   let reply = REMEMBERED_COPY;
   if (text === "") reply = REMEMBER_EMPTY_COPY;
   else if (text.length > MEMORY_TEXT_MAX) reply = REMEMBER_TOO_LONG_COPY;
@@ -641,6 +653,8 @@ export async function* runTurn(opts: {
       slash: turn.slash,
       mode: turn.mode,
       document: turn.document ? { name: turn.document.name, sha256: sha256(turn.document.text) } : null,
+      // The names and the documents it read, by id: never a document's text.
+      ...sentWith(turn),
     });
   })();
   // Read below; never an unhandled rejection meanwhile.

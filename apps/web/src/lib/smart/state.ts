@@ -46,9 +46,11 @@ const NONE: ReadonlySet<Want> = new Set();
 /** Both open a page the person may not have; the rest need nothing but the chat. */
 export const ALWAYS_OFFERED: ReadonlySet<FunctionId> = new Set(FUNCTIONS.map((f) => f.id).filter((id) => id !== "invoice" && id !== "agreement"));
 
-const holdsText = (box: ComposerState) => box.chips.some((c) => c.kind === "file" || c.kind === "paste");
+/** An attached document whose text is here (or in its file): a kept one's isn't. */
+export const holdsText = (box: ComposerState): boolean => box.chips.some((c) => c.kind === "file" || c.kind === "paste");
+const holdsRecord = (box: ComposerState) => box.chips.some((c) => c.kind === "record");
 /** The box holds something for this to read. A check needs the words themselves, and a kept document's aren't here. */
-export const holdsDocument = (fn: FunctionId, box: ComposerState): boolean => (fn === "citations" ? holdsText(box) || countCitations(box.input) > 0 : box.chips.some(isDocumentChip));
+export const holdsDocument = (fn: FunctionId, box: ComposerState): boolean => holdsRecord(box) || (fn === "citations" ? holdsText(box) || countCitations(box.input) > 0 : box.chips.some(isDocumentChip));
 
 /** What isn't open here yet: it says so, and the box never turns to it by itself. */
 export const closedIn = (box: ComposerState): FunctionId | null => (box.checksOff ? "citations" : null);
