@@ -1,6 +1,6 @@
 /*
  * The day each article comes out (owner, 2026-12-23: two a week, not all at once). The library opened with one on each
- * subject. Then one comes out every Tuesday and one every Thursday, on different subjects.
+ * subject that had one ready. Then one comes out every Tuesday and one every Thursday, on different subjects.
  *
  * An article that states law isn't here: it waits until an attorney has read it. Put their name and the date in its
  * file (`reviewedBy`, `reviewedAt`) and give it the next free day at the end. The ones that quote prices go early,
@@ -9,7 +9,6 @@
 
 export const OPENING_DAY = "2026-12-23";
 const OPENING = [
-  "check-ai-citations-before-filing",
   "law-practice-management-software",
   "contract-lifecycle-management-software",
   "how-to-redline-a-contract",

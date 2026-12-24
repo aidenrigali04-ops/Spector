@@ -1,12 +1,12 @@
 # The article library
 
-The plan is the owner's SEO blueprint (December 2026): 188 pages. **All 188 are written**: 180 articles and 8 other pages. The site's first post, `/blog/check-ai-citations-before-filing`, joined them, so there are 181 articles. Searches are the blueprint's monthly figures for the main phrase.
+The plan is the owner's SEO blueprint (December 2026): 188 pages. **All 188 are written**: 180 articles and 8 other pages. (The site's sample post, on checking AI citations, is gone: the owner asked for that on Dec 23.) Searches are the blueprint's monthly figures for the main phrase.
 
 ## What comes out, and when
 
 The owner wants two articles a week, not all of them at once (Dec 23). `apps/web/src/components/site/blog/releases.ts` holds each article's day:
 
-- **Seven are out from the first day**, one on each subject.
+- **Six are out from the first day**, one on each subject except litigation, where every article states law.
 - **34 follow, one every Tuesday and one every Thursday**, from December 29, 2026 to April 22, 2027. The two in a week are about different subjects. Those that quote prices go early.
 - **140 wait for an attorney** and have no day.
 
@@ -69,11 +69,10 @@ They live in `apps/web/src/components/site/ai/` and `src/components/site/tools/`
 | `/tools/billable-hours-calculator` | billable hours calculator | 390 |
 | `/features/ai-contract-drafting` | ai contract drafting | 260 |
 
-## Guides (60)
+## Guides (59)
 
 | Address | Title | Main phrase | Searches | Attorney |
 | --- | --- | --- | ---: | --- |
-| `/blog/check-ai-citations-before-filing` | How to Check AI Citations Before You File: Lessons From Mata v. Avianca | how to check ai citations | not in the blueprint | No |
 | `/blog/law-practice-management-software` | Best Law Practice Management Software for Small to Mid-Sized Firms | law practice management software | 4,400 | No |
 | `/blog/contract-lifecycle-management-software` | Top Contract Lifecycle Management (CLM) Software: A Legal Ops Review | contract lifecycle management software | 2,400 | No |
 | `/blog/matter-management-software` | Top Matter Management Software for Corporate Legal Teams & Law Firms | matter management software | 1,300 | No |

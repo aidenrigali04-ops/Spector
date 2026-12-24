@@ -159,9 +159,10 @@ describe("readBrief", () => {
 
   it("reads a long brief quickly", () => {
     const page = "The rule is settled. See Varghese v. China S. Airlines Co., 925 F.3d 1339, 1343 (11th Cir. 2019); 28 U.S.C. § 1331. Plaintiff filed on March 5, 2019, with 12 exhibits. ";
-    const began = performance.now();
+    // The time the processor spent on it, not the clock's: a machine busy with other tests takes longer to get round to it.
+    const began = process.cpuUsage();
     expect(read(page.repeat(4000))).toHaveLength(1);
-    expect(performance.now() - began).toBeLessThan(4000);
+    expect(process.cpuUsage(began).user / 1000).toBeLessThan(4000);
   });
 });
 

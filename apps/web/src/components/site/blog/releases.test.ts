@@ -18,8 +18,11 @@ describe("the articles' schedule", () => {
     expect([...RELEASES.keys()].filter((slug) => !at(slug))).toEqual([]);
   });
 
-  it("opens with one on each subject", () => {
-    expect(opening.all.map((a) => a.pillar).sort()).toEqual(Object.keys(PILLARS).sort());
+  it("opens with one on each subject that has one ready", () => {
+    // Everything on litigation states law, so none of it is ready until an attorney has read it.
+    const ready = Object.keys(PILLARS).filter((p) => everyArticle().some((a) => a.pillar === p && RELEASES.has(a.slug)));
+    expect(opening.all.map((a) => a.pillar).sort()).toEqual(ready.sort());
+    expect(ready.length).toBeGreaterThanOrEqual(6);
   });
 
   it("adds one each Tuesday and one each Thursday, on different subjects, without missing a week", () => {

@@ -120,7 +120,7 @@ No. It speeds up reading, drafting and searching. A lawyer still decides what ma
 
 ### Which legal AI doesn't hallucinate?
 
-None can promise that. Look for a product that checks each citation against a real database and shows you the passage, then confirm the important ones yourself. Here's [how to check AI citations](/blog/check-ai-citations-before-filing) before you file.
+None can promise that. Look for a product that checks each citation against a real database and shows you the passage, then confirm the important ones yourself. Our [free citation checker](/citation-checker) shows whose case is printed at each page you cite, up to about 2019.
 
 ### Is legal AI worth it for a small firm?
 
