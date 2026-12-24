@@ -5,7 +5,7 @@ import { PRICE, TRIAL_DAYS } from "./links";
 /*
  * The site's standalone pages: what each is called, where it is and how it reads in a search result. The footer, the
  * sitemap and robots.txt read this list, so a new page is added here once. Product pages have their own list in
- * product/pages.ts, and posts theirs in blog/posts.ts.
+ * product/pages.ts, and articles their own files (blog/library.ts).
  */
 
 export interface SitePageInfo {

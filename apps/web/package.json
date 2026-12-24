@@ -45,6 +45,7 @@
     "docx": "9.16.2",
     "fflate": "0.8.4",
     "lucide-react": "^1.87.0",
+    "marked": "^17.0.6",
     "next": "16.5.0",
     "nodemailer": "^7.0.13",
     "nspell": "2.1.5",
@@ -71,6 +72,7 @@
     "eslint-config-next": "16.5.0",
     "jsdom": "^31.0.1",
     "tailwindcss": "4.3.3",
+    "three": "^0.188.0",
     "typescript": "^5",
     "vitest": "^5.1.2"
   }

@@ -221,8 +221,8 @@
 @media print {
   body:has(.find-print) :is(header, footer, nav, section, .find-hero, a[href="#main"]) { display: none !important; }
   .find-print { display: block; font-family: var(--font-serif); color: #000; }
-  .find-print h1 { font-size: 26pt; line-height: 1.15; letter-spacing: -0.02em; }
-  .find-print h2 { margin-top: 18pt; border-bottom: 1px solid #000; padding-bottom: 4pt; font-size: 14pt; font-weight: 600; }
+  .find-print h2 { font-size: 26pt; line-height: 1.15; letter-spacing: -0.02em; }
+  .find-print h3 { margin-top: 18pt; border-bottom: 1px solid #000; padding-bottom: 4pt; font-size: 14pt; font-weight: 600; }
   .find-print ul li { margin-top: 7pt; padding-left: 20pt; text-indent: -20pt; font-size: 11.5pt; }
   .find-print ul li::before { content: ""; display: inline-block; width: 9pt; height: 9pt; margin-right: 11pt; border: 1px solid #000; vertical-align: -1pt; }
   .find-print ol li { margin-top: 11pt; border-bottom: 1px solid #999; padding-bottom: 74pt; font-size: 12.5pt; break-inside: avoid; }

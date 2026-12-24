@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next";
 import { connection } from "next/server";
-import { postPath, POSTS } from "@/components/site/blog/posts";
+import { AI_PAGES, AI_SLUGS } from "@/components/site/ai/pages";
+import { changedOn, openArticles } from "@/components/site/blog/library";
+import { SECTIONS } from "@/components/site/blog/sections";
 import { FIND_AREAS, FIND_STATES, findPath } from "@/components/site/find/areas";
 import { EFFECTIVE } from "@/components/site/legal/facts";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
@@ -8,6 +10,7 @@ import { SITE_PAGE_LIST } from "@/components/site/site-pages";
 import { openLibrary, templatePath, type Template } from "@/components/site/templates/catalog";
 import { SHELVES } from "@/components/site/templates/library";
 import { RELEASES } from "@/components/site/templates/releases";
+import { TOOL_LIST } from "@/components/site/tools/tools";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 import { lawyerSlugs, listedAreasAndStates } from "@/server/directory";
 import { publicFirmSlugs } from "@/server/firm-page";
@@ -19,7 +22,7 @@ const lastDay = (templates: Template[]) => templates.flatMap((t) => RELEASES.get
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   await connection();
   const base = siteUrl();
-  const library = await openLibrary();
+  const [library, articles] = await Promise.all([openLibrary(), openArticles()]);
   const [lawyers, firms, places] = searchEnginesAllowed() ? await Promise.all([lawyerSlugs(), publicFirmSlugs(), listedAreasAndStates()]) : [[], [], []];
   // A state's page is worth finding once someone is listed on it.
   const inState = places.flatMap((p) => {
@@ -30,6 +33,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     { url: new URL("/", base).toString(), changeFrequency: "weekly", priority: 1 },
     ...PRODUCT_SLUGS.map((s) => ({ url: new URL(PRODUCT_PAGES[s].path, base).toString(), changeFrequency: "monthly" as const, priority: 0.9 })),
+    ...AI_SLUGS.map((s) => ({ url: new URL(AI_PAGES[s].path, base).toString(), changeFrequency: "monthly" as const, priority: 0.9 })),
+    ...TOOL_LIST.map((t) => ({ url: new URL(t.path, base).toString(), changeFrequency: "monthly" as const, priority: 0.8 })),
     ...SITE_PAGE_LIST.map((p) => ({ url: new URL(p.path, base).toString(), changeFrequency: "monthly" as const, priority: p.priority })),
     { url: new URL("/claim", base).toString(), changeFrequency: "monthly", priority: 0.8 },
     { url: new URL("/claim/interns", base).toString(), changeFrequency: "monthly", priority: 0.7 },
@@ -38,8 +43,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...inState.map((path) => ({ url: new URL(path, base).toString(), changeFrequency: "weekly" as const, priority: 0.7 })),
     ...SHELVES.map((s) => ({ url: new URL(templatePath(s), base).toString(), lastModified: lastDay(library.on(s)), changeFrequency: "weekly" as const, priority: 0.8 })),
     ...library.all.map((t) => ({ url: new URL(templatePath(t), base).toString(), lastModified: lastDay([t]), changeFrequency: "monthly" as const, priority: 0.7 })),
-    { url: new URL("/blog", base).toString(), changeFrequency: "weekly", priority: 0.7 },
-    ...POSTS.map((p) => ({ url: new URL(postPath(p), base).toString(), lastModified: p.date, changeFrequency: "yearly" as const, priority: 0.7 })),
+    ...articles.open.map((s) => ({ url: new URL(SECTIONS[s].hub, base).toString(), changeFrequency: "weekly" as const, priority: 0.8 })),
+    ...articles.all.map((a) => ({ url: new URL(a.path, base).toString(), lastModified: changedOn(a), changeFrequency: "monthly" as const, priority: 0.7, images: [new URL(`/site/blog/${a.slug}-1280.webp`, base).toString()] })),
     // Drafts stay out until they take effect.
     ...(EFFECTIVE ? ["/terms", "/privacy"] : []).map((path) => ({ url: new URL(path, base).toString(), changeFrequency: "yearly" as const, priority: 0.2 })),
     ...lawyers.map((slug) => ({ url: new URL(`/lawyers/${slug}`, base).toString(), changeFrequency: "weekly" as const, priority: 0.6 })),
