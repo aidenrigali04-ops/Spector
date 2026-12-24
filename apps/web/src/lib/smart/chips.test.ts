@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { chipOf, flatText, OBJ, piecesOf, placedChips, type Sentence } from "./chips";
+
+const priya = chipOf({ kind: "person", id: "p1", label: "Priya Natarajan", raw: "priya" });
+const memo = chipOf({ kind: "document", id: "d1", label: "Research memo", raw: "memo" });
+const said: Sentence = { scan: `  Send ${OBJ} the ${OBJ} today`, chips: [{ at: 7, chip: priya }, { at: 13, chip: memo }] };
+
+describe("the sentence", () => {
+  it("reads each chip as its label", () => {
+    expect(flatText(said)).toBe("  Send Priya Natarajan the Research memo today");
+  });
+
+  it("places the chips in the text as it is sent, trimmed", () => {
+    const text = flatText(said).trim();
+    const placed = placedChips(said);
+    expect(placed.map((c) => text.slice(c.at, c.at + c.label.length))).toEqual(["Priya Natarajan", "Research memo"]);
+    expect(placed[0]).not.toHaveProperty("raw");
+  });
+
+  it("draws a sent message from its text and chips, and leaves a chip that doesn't fit as its words", () => {
+    const text = flatText(said).trim();
+    const placed = placedChips(said);
+    expect(piecesOf(text, placed)).toEqual(["Send ", placed[0], " the ", placed[1], " today"]);
+    expect(piecesOf(text, [{ ...placed[0]!, at: 3 }])).toEqual([text]);
+    expect(piecesOf(text, [])).toEqual([text]);
+  });
+});

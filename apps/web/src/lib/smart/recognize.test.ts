@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { shelve } from "@/components/site/cites/books";
+import books from "@/components/site/cites/books-data.json";
+import { chipOf, EMPTY_SENTENCE, flatText, OBJ, type Sentence } from "./chips";
+import { buildNames, type NameEntry } from "./names";
+import { chipFor, recognize, strangers, type View } from "./recognize";
+
+const ENTRIES: NameEntry[] = [
+  { kind: "person", id: "dana", name: "Dana Okafor", detail: "Owner", member: true, you: true },
+  { kind: "person", id: "aiden", name: "Aiden Rigali", detail: "Primary contact" },
+  { kind: "client", id: "bell", name: "Bellhaven Marine Supply Inc.", detail: null },
+  { kind: "matter", id: "m1", name: "Bellhaven contract dispute", detail: "2026-0001", clientId: "bell", clientName: "Bellhaven Marine Supply Inc." },
+  { kind: "document", id: "lease", name: "Lease amendment: Pier 4 warehouse", detail: null, clientId: "bell" },
+];
+const NAMES = buildNames(ENTRIES);
+const SHELVES = shelve(books as (string | number)[][]);
+const view = (over: Partial<View> = {}): View => ({ names: NAMES, now: { date: "2026-12-23", time: "10:00" }, fn: "message", connected: [], shelves: SHELVES, caret: -1, settled: true, about: {}, dismissed: new Set(), ...over });
+const plain = (scan: string): Sentence => ({ scan, chips: [] });
+const read = (s: Sentence, over?: Partial<View>) => recognize(s, view(over)).map((f) => [s.scan.slice(f.from, f.to), f.chip.kind, f.chip.label]);
+
+describe("chips in a sentence", () => {
+  it("finds everything the sentence names", () => {
+    expect(read(plain("Send an email to Aiden about the lease amendment on Friday at 10"))).toEqual([
+      ["email", "app", "email"],
+      ["Aiden", "person", "Aiden Rigali"],
+      ["lease amendment", "document", "Lease amendment: Pier 4 warehouse"],
+      ["Friday at 10", "date", "Fri, Dec 25, 10 AM"],
+    ]);
+    expect(read(plain("The Bellhaven contract dispute"))).toEqual([["Bellhaven contract dispute", "matter", "Bellhaven contract dispute"]]);
+    expect(read(plain("the Bellhaven lease amendment"))).toEqual([["Bellhaven lease amendment", "document", "Lease amendment: Pier 4 warehouse"]]);
+    expect(read(EMPTY_SENTENCE)).toEqual([]);
+  });
+
+  it("finds a citation with its case's name, and none in a long brief", () => {
+    const text = "Is Roe v. Wade, 410 U.S. 113 (1973) still good?";
+    expect(read(plain(text), { fn: "ask" })).toEqual([["Roe v. Wade, 410 U.S. 113 (1973)", "case", "Roe v. Wade, 410 U.S. 113 (1973)"]]);
+    expect(read(plain("Roe v. Wade, 410 U.S. 113"), { fn: "ask", settled: false, caret: 25 })).toEqual([]);
+    expect(read(plain(`${text} ${"word ".repeat(300)}`), { fn: "ask" })).toEqual([]);
+    expect(read(plain(text), { fn: "ask", shelves: null })).toEqual([]);
+  });
+
+  it("lets a chip take in the words after it when the two are one thing", () => {
+    const bell = chipFor(ENTRIES[2]!, "Bellhaven");
+    const s: Sentence = { scan: `The ${OBJ} contract dispute is on`, chips: [{ at: 4, chip: bell }] };
+    expect(recognize(s, view())).toMatchObject([{ from: 4, to: 22, chip: { kind: "matter", raw: "Bellhaven contract dispute" } }]);
+    const friday = chipOf({ kind: "date", label: "Fri, Dec 25", date: "2026-12-25", raw: "Friday" });
+    expect(recognize({ scan: `${OBJ} ${OBJ} at 10`, chips: [{ at: 0, chip: bell }, { at: 2, chip: friday }] }, view())).toMatchObject([{ from: 2, to: 9, chip: { time: "10:00", raw: "Friday at 10" } }]);
+    // One picked from the list stays what was picked.
+    expect(recognize({ scan: `${OBJ} contract dispute`, chips: [{ at: 0, chip: { ...bell, raw: "" } }] }, view())).toEqual([]);
+  });
+
+  it("gives a chip's words back when the next one makes it somebody else", () => {
+    const dana = chipFor(ENTRIES[0]!, "Dana");
+    const scan = `Email ${OBJ} Whitlock`;
+    expect(strangers({ scan, chips: [{ at: 6, chip: dana }] }, view({ caret: scan.length }))).toEqual([6]);
+    expect(strangers({ scan: `Email ${OBJ} Friday`, chips: [{ at: 6, chip: dana }] }, view({ caret: 14 }))).toEqual([]);
+    expect(strangers({ scan, chips: [{ at: 6, chip: { ...dana, raw: "" } }] }, view({ caret: scan.length }))).toEqual([]);
+  });
+
+  it("reads the same whether or not chips came first", () => {
+    const s: Sentence = { scan: `Email ${OBJ} and Dana`, chips: [{ at: 6, chip: chipFor(ENTRIES[1]!, "Aiden") }] };
+    expect(read(s)).toEqual([["Email", "app", "Email"], ["Dana", "person", "Dana Okafor"]]);
+    expect(flatText(s)).toBe("Email Aiden Rigali and Dana");
+  });
+});

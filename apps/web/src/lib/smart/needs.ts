@@ -1,0 +1,95 @@
+import { fold } from "@spector/core";
+import { OBJ, type Sentence, type SmartKind } from "./chips";
+import type { FunctionId } from "./functions";
+
+/*
+ * What the sentence still needs: "Email" and nobody yet, "Call Aiden" and no time. The box shows it as an empty chip
+ * where the answer goes ("to who?"), and nothing more than that: every one can be left empty, except where there is
+ * nothing to do without it (a file to review, a brief to check, a name to look up).
+ */
+
+export type Want = "who" | "client" | "file" | "matter" | "time" | "name";
+
+export interface Need {
+  want: Want;
+  /** A word the sentence is missing before it: "to" who, "with" who. Empty after "Email" or "with". */
+  lead: string;
+  /** What the empty chip says. */
+  label: string;
+  /** Send can't do anything without it. */
+  must: boolean;
+}
+
+/** The kinds of chip that answer a want. */
+export const ANSWERS: Readonly<Record<Want, readonly SmartKind[]>> = {
+  who: ["person", "client"],
+  client: ["client", "matter", "person"],
+  file: ["document"],
+  matter: ["matter", "client"],
+  time: ["date"],
+  name: ["person", "client"],
+};
+
+const LABEL: Readonly<Record<Want, string>> = { who: "who?", client: "which client?", file: "which file?", matter: "which matter?", time: "when?", name: "which name?" };
+
+const need = (want: Want, lead: string, must = false): Need => ({ want, lead, label: LABEL[want], must });
+
+/** The sentence ends in a word that takes what's wanted next, so nothing need be said before it: "with", or "Email" but not "an email". */
+const ENDS_OPEN =
+  /(?:^|[ ,])(?:to|with|for|in|on|about|tell|cc|and|ask|against|of|the|my|notify|between)$|(?:^|[.?!,;:] ?|(?:^| )(?:to|and|then|please|also) )(?:email|e-mail|message|text|bill|invoice|charge|book|call|meet|review|read|redline|remind|see|update)$/;
+
+export interface NeedReading {
+  fn: FunctionId;
+  /** A document is attached to the box or kept with the chat: "which file?" is answered. */
+  attached: boolean;
+  /** The chat is about a client or a matter already: "which client?" and "which matter?" are answered. */
+  scoped: boolean;
+  /** Wants the person has waved off in this sentence. */
+  waved: ReadonlySet<Want>;
+}
+
+/** What the sentence still needs, or null. One at a time: who before when. */
+export function needOf(s: Sentence, r: NeedReading): Need | null {
+  const words = fold(s.scan).replaceAll(OBJ, "").replace(/\s+/g, " ").trim();
+  const end = fold(s.scan).replaceAll(OBJ, "¤").replace(/\s+/g, " ").trimEnd();
+  if (!end || /[?!]$/.test(end)) return null;
+  const has = (want: Want) => s.chips.some(({ chip }) => ANSWERS[want].includes(chip.kind));
+  // Someone nobody here knows is still somebody: "Email the clerk", "Call with Jordan".
+  const someone = /\b(?:to|with|for|email|tell|message|text|call|bill|invoice|remind|meet|against)(?: (?:a|an|the|my|our|her|his|their))? (?!a\b|an\b|the\b|my\b|our\b|email\b|e-mail\b|message\b|note\b|text\b|call\b|meeting\b|time\b|letter\b|with\b|to\b|for\b|about\b|on\b|at\b|and\b|quick\b|short\b|zoom\b|conflicts?\b)[\p{L}\d]/u.test(words);
+  const lead = (word: string) => (ENDS_OPEN.test(end) ? "" : word);
+  const first = (): Need | null => {
+    switch (r.fn) {
+      case "message":
+        return has("who") || someone ? null : need("who", lead("to"));
+      case "event":
+        if (!has("who") && !someone) return need("who", lead("with"));
+        return has("time") ? null : need("time", "");
+      case "debrief":
+        return has("who") || someone ? null : need("who", lead("with"));
+      case "invoice":
+        return has("client") || someone || r.scoped ? null : need("client", lead("for"));
+      case "agreement":
+        return has("who") || someone || r.scoped ? null : need("who", lead("for"));
+      case "strategy":
+        return has("matter") || r.scoped || words.split(" ").length > 6 ? null : need("matter", lead("for"));
+      case "review":
+        return has("file") || r.attached ? null : need("file", "", true);
+      case "citations":
+        return has("file") || r.attached || s.chips.some(({ chip }) => chip.kind === "case") ? null : need("file", lead("in"), true);
+      case "conflicts":
+        return has("name") || conflictName(s) ? null : need("name", lead("with"), true);
+      default:
+        return null;
+    }
+  };
+  const wanted = first();
+  return wanted && !r.waved.has(wanted.want) ? wanted : null;
+}
+
+/** The name to look up for conflicts: a chip's, or the plain words after "with" or "on". */
+export function conflictName(s: Sentence): string {
+  const named = s.chips.find(({ chip }) => chip.kind === "person" || chip.kind === "client");
+  if (named) return named.chip.label;
+  const said = /\bconflicts?\b(?:\s+(?:check|search|of interest))?\s+(?:with|on|for|against|between|involving)\s+(.+?)[\s.?!]*$/i.exec(s.scan) ?? /^\s*(?:run|check|search)\s+(.+?)\s+for\s+(?:any\s+)?conflicts?\b/i.exec(s.scan);
+  return said?.[1]?.replaceAll(OBJ, "").trim() ?? "";
+}
