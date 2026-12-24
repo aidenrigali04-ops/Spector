@@ -39,7 +39,7 @@ describe("the page under the app shell never scrolls", () => {
     expect(shell).toMatch(/data-app-frame className="fixed inset-0 [^"]*overflow-clip/);
     const css = readFileSync(join(SRC, "app/(paper)/globals.css"), "utf8").replace(/\s+/g, " ");
     expect(css).toContain(
-      'html:has([data-app-frame]:not([style*="display: none"])), html:has([data-app-frame]:not([style*="display: none"])) body { height: 100%; overflow: hidden; overscroll-behavior: none; }',
+      'html:has(> body > [data-app-frame]:not([style*="display: none"])), body:has(> [data-app-frame]:not([style*="display: none"])) { height: 100%; overflow: hidden; overscroll-behavior: none; }',
     );
   });
 });
