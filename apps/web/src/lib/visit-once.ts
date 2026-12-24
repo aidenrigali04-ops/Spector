@@ -14,7 +14,8 @@ const MOST = 20_000;
 /** When each may count again, the oldest first. */
 const seen = new Map<string, number>();
 
-const ROBOT = /bot|crawl|spider|slurp|preview|headless|lighthouse|pingdom|monitor|fetch|scan|curl|wget|python|axios|node|java|ruby|go-http|facebookexternalhit|whatsapp|embed/i;
+// Cubot makes phones.
+const ROBOT = /(?<!cu)bot|crawl|spider|slurp|preview|headless|lighthouse|pingdom|monitor|fetch|scan|curl|wget|python|axios|node|java|ruby|go-http|facebookexternalhit|whatsapp|embed/i;
 /** A program rather than a person, by its own name for itself. */
 export const isRobot = (agent: string | null) => !agent || ROBOT.test(agent);
 

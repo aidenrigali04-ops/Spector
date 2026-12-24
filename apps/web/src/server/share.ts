@@ -72,6 +72,7 @@ export const ownShare = cache(
       const c = live.content;
       const student = c.kind === "student";
       const path = `/${student ? "interns" : "lawyers"}/${live.slug}`;
+      const office = !student && firm?.street ? firm : null;
       return {
         slug: live.slug,
         student,
@@ -86,7 +87,7 @@ export const ownShare = cache(
           firm: (student ? c.school : c.firm) ?? "",
           phone: (student ? null : firm?.phone) ?? "",
           email: c.email ?? viewer.email,
-          place: (student || !firm?.street ? null : `${firm.street}, ${placeLine(firm.city, firm.state)}`) ?? placeLine(c.city, c.state),
+          place: office ? [office.street, placeLine(office.city, office.state)].filter(Boolean).join(", ") : placeLine(c.city, c.state),
           beside: student
             ? live.open ? "Scan to see my experience and invite me to interview." : "Scan to see my experience."
             : live.open ? "Scan to see my work or ask for a consultation." : "Scan to see my work.",
