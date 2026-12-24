@@ -73,11 +73,13 @@ test("a new lawyer signs up, answers three questions and lands in a workspace se
 
   // The firm and the person, the profile step done (no trip back through setup), and the question waiting.
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
-  await expect(page.getByText("Set up Park & Lane LLP")).toBeVisible();
-  await expect(page.getByText("1 of 4 done")).toBeVisible();
   await expect(page.getByText("Free trial: 7 days left")).toBeVisible();
   await expect(page.getByLabel("Message Spector")).toHaveValue(QUESTION);
   expect(await page.evaluate(() => sessionStorage.getItem("spector:first-question"))).toBeNull();
+  // Home says nothing about setup; Settings, Firm has the guide and how far along it is.
+  await expect(page.getByText("Set up Park & Lane LLP")).toHaveCount(0);
+  await page.goto("/settings/firm");
+  await expect(page.getByRole("link", { name: "Setup guide: 1 of 4 done" })).toBeVisible();
   await context.close();
 });
 

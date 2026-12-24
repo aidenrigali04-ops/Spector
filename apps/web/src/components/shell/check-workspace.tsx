@@ -58,7 +58,7 @@ export function CheckWorkspace({
    * member can't read.
    */
   scope?: ChatScope;
-  /** Under the composer on the first screen (Home's setup checklist). */
+  /** Under the composer on the first screen (Home's one card, when there is one). */
   below?: ReactNode;
 } = {}) {
   const session = useCheckSession({ runId, initial });

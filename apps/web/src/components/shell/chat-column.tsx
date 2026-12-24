@@ -23,7 +23,7 @@ export interface ChatColumnProps {
   pending?: boolean;
   /** Under the composer: start errors, hints. Announced politely. */
   notice?: ReactNode;
-  /** Under the composer on the first screen only (Home's setup checklist); gone once a conversation starts. */
+  /** Under the composer on the first screen only (Home's one card, when there is one); gone once a conversation starts. */
   below?: ReactNode;
   className?: string;
 }

@@ -6,6 +6,8 @@
 
 **Spec:** "Setting up a firm" → "The guided first session" in the [Product Development Plan](https://claude.ai/artifact/Gb4aBD4Z4PviBLHRT3XzbL), Tab 1.
 
+**Changed 2026-12-23 (owner):** Home no longer shows a setup section. The checklist (Task 5), its Hide and the guide's "Show it on Home" are gone. The guide stays at `/setup`, opened from Settings → Firm ("Setup guide: 3 of 4 done"), and a new firm's owner is still sent to it once. What this plan says about the checklist below is history.
+
 **Architecture:** The steps and their order live in `@spector/core/firm` (`setup.ts`). Whether a step is done is never stored; one database function, `public.firm_setup(ws)`, works it out from the firm's own data. The only stored state is two timestamps on the firm's row: when the owner first opened setup, and when the checklist was hidden. `/setup/[step]` hosts the existing forms (firm profile, brand kit, CSV import, invites), and Home shows the checklist under the composer.
 
 ## Calls made where the spec is silent
