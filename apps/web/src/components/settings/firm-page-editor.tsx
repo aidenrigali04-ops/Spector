@@ -1,10 +1,11 @@
 "use client";
 
-import { BIO_MAX, HEADLINE_MAX, US_STATES, type FirmPage, type FirmPageField } from "@spector/core";
+import { adStates, BIO_MAX, HEADLINE_MAX, US_STATES, type FirmPage, type FirmPageField } from "@spector/core";
 import { Check, Clock3, Minus } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { saveFirmPage } from "@/app/(paper)/(app)/settings/firm/page/actions";
+import { AdNotes, goTo, useFirmAdNotes } from "@/components/profile/ad-notes";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, Callout, Field, Input, Select, Textarea } from "@/components/ui";
 import type { FirmRosterRow, OwnFirmPage } from "@/server/firm-page";
@@ -12,7 +13,8 @@ import { Section } from "./settings-form";
 
 /*
  * Settings, Firm, Public page (S11). The firm writes a few lines; its lawyers, their areas and languages come from
- * their own published profiles. Beside the form: whether the page is public, and who's on it.
+ * their own published profiles. Beside the form: whether the page is public, and who's on it. The page is an
+ * advertisement, so its words get the notes a lawyer's do (S7); the firm may keep them.
  */
 
 const NO_STATE = "none";
@@ -35,6 +37,9 @@ export function FirmPageEditor({ view, host }: { view: OwnFirmPage; host: string
   const [doing, setDoing] = useState<"save" | "publish" | null>(null);
   const [pending, start] = useTransition();
   const form = useRef<HTMLFormElement>(null);
+  const states = useMemo(() => adStates(view.states.map((state) => ({ state })), draft.state), [view.states, draft.state]);
+  // Where to reach them can wait until there's a page to speak of.
+  const notes = useFirmAdNotes(draft, states).filter((n) => n.id !== "reach" || slug || draft.headline || draft.about);
 
   if (!view.canEdit) return <Reading view={view} host={host} />;
 
@@ -91,12 +96,18 @@ export function FirmPageEditor({ view, host }: { view: OwnFirmPage; host: string
       >
         <Section title="What people read first">
           <div className="flex flex-col gap-5">
-            {text("headline", "In one line, what the firm does", { placeholder: "Family law for Brooklyn and Queens", maxLength: HEADLINE_MAX })}
-            <Field label="About the firm" optional hint="Who you help and how you work. Say only what you can stand behind." error={errors.about}>
-              {({ id, describedBy, invalid }) => (
-                <Textarea id={id} data-field="about" rows={7} maxLength={BIO_MAX} aria-describedby={describedBy} aria-invalid={invalid} value={draft.about} onChange={(e) => change("about", e.target.value)} />
-              )}
-            </Field>
+            <div className="flex flex-col gap-2">
+              {text("headline", "In one line, what the firm does", { placeholder: "Family law for Brooklyn and Queens", maxLength: HEADLINE_MAX })}
+              <AdNotes notes={notes.filter((n) => n.field === "headline")} onText={(t) => change("headline", t)} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Field label="About the firm" optional hint="Who you help and how you work. Say only what you can stand behind." error={errors.about}>
+                {({ id, describedBy, invalid }) => (
+                  <Textarea id={id} data-field="about" rows={7} maxLength={BIO_MAX} aria-describedby={describedBy} aria-invalid={invalid} value={draft.about} onChange={(e) => change("about", e.target.value)} />
+                )}
+              </Field>
+              <AdNotes notes={notes.filter((n) => n.field === "about")} onText={(t) => change("about", t)} />
+            </div>
             <Field label="Year founded" optional error={errors.founded}>
               {({ id, describedBy, invalid }) => (
                 <Input
@@ -126,9 +137,20 @@ export function FirmPageEditor({ view, host }: { view: OwnFirmPage; host: string
             <Field label="State" optional error={errors.state}>
               {({ id, describedBy }) => <Select id={id} aria-describedby={describedBy} value={draft.state ?? NO_STATE} onValueChange={(v) => change("state", v === NO_STATE ? null : v)} options={STATE_OPTIONS} />}
             </Field>
+            <div className="sm:col-span-2 has-[>:empty]:hidden">
+              <AdNotes notes={notes.filter((n) => n.id === "reach")} />
+            </div>
           </div>
         </Section>
         {failure ? <Callout tone="danger">{failure}</Callout> : null}
+        {notes.length > 0 ? (
+          <p className="text-sm text-ink-2">
+            {notes.length === 1 ? "There’s a note above about your state’s advertising rules." : `There are ${notes.length} notes above about your state’s advertising rules.`}{" "}
+            <button type="button" className="cursor-pointer font-medium text-cta-ink underline decoration-cta-line underline-offset-4 hover:decoration-current" onClick={() => goTo(`[data-field="${notes[0]!.field}"]`)}>
+              Show me
+            </button>
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center justify-end gap-3">
           {dirty && !pending ? <span className="text-sm text-muted">Unsaved changes</span> : null}
           <Button type="submit" variant={published ? "primary" : "secondary"} disabled={!dirty || pending} loading={pending && doing === "save"}>

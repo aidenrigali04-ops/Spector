@@ -385,4 +385,4 @@ export {
   setWorkflowConsumer,
   stopWorkflowClaims,
 } from "./repo/workflow-jobs";
-export { firmLogo, firmPageSlugs, firmRoster, publishedFirm, type FirmRosterRow, type PublishedFirm } from "./repo/firm-pages";
+export { firmAdStates, firmLogo, firmPageSlugs, firmRoster, publishedFirm, type FirmRosterRow, type PublishedFirm } from "./repo/firm-pages";

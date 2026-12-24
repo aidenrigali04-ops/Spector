@@ -65,6 +65,18 @@ export async function firmLogo(db: SpectorDb, slug: string): Promise<{ type: str
   return r.rows[0] ?? null;
 }
 
+/** The states whose rules on advertising a firm's page answers to: wherever anyone there is admitted, or says they are. */
+export async function firmAdStates(db: SpectorDb, workspaceId: string): Promise<string[]> {
+  const r = await db.asServer((q) =>
+    q.query<{ state: string }>(
+      `select distinct b.state from public.bar_admissions b join public.workspace_members wm on wm.user_id = b.user_id
+       where wm.workspace_id = $1::uuid and b.status <> 'rejected' order by b.state`,
+      [workspaceId],
+    ),
+  );
+  return r.rows.map((x) => x.state);
+}
+
 /** Someone at the firm who could be on its page, and what's between them and it. */
 export interface FirmRosterRow {
   userId: string;
