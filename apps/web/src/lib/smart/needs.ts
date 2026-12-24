@@ -77,7 +77,7 @@ function inWords(s: Sentence, word: (chip: SmartChip, verb: boolean) => string):
 }
 
 /** Everything a function takes that it hasn't been given, in the order it's asked for. */
-export function missingFrom(whole: Sentence, r: Omit<NeedReading, "waved">): Need[] {
+function missingFrom(whole: Sentence, r: Omit<NeedReading, "waved">): Need[] {
   // A text pasted in to be read names people and times of its own.
   const s = spokenOf(whole);
   const quotes = s !== whole;
