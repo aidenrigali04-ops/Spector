@@ -297,7 +297,7 @@ export function SmartField(props: SmartFieldProps) {
   }, [editor, ours, writeRest]);
 
   return (
-    <div data-smart-scroll="" className={cn("smart-text relative max-h-[40dvh] overflow-y-auto overscroll-contain", className)}>
+    <div data-smart-scroll="" className={cn("smart-text relative max-h-[40dvh] overflow-y-auto", className)}>
       <div ref={mount} hidden={!editor} className="min-h-[inherit]" />
       {editor ? null : (
         <textarea
