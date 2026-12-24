@@ -1,7 +1,7 @@
 ---
-title: How to Start a Modern Law Firm in 2026: Tech Stack, Budget, & Ethics Checklist
-searchTitle: How to Start a Law Firm in 2026: Steps and Budget
-description: How to start a law firm in 2026, step by step: a 90-day plan, a lean budget you can adjust, the ethics and entity rules, the software you need and first clients.
+title: How to Start a Modern Law Firm: Tech Stack, Budget, & Ethics Checklist
+searchTitle: How to Start a Law Firm: Steps and Budget
+description: How to start a law firm, step by step: a 90-day plan, a lean budget you can adjust, the ethics and entity rules, the software you need and first clients.
 keyword: how to start a law firm
 pillar: Running a firm
 standfirst: Ninety days, in order, with the money worked out before the logo.

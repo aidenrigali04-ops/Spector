@@ -13,7 +13,7 @@ export function Stage({ title, lede, sample, sampleHref, children, wide = "22ch"
   return (
     <section aria-labelledby="page-title" className="stage">
       <div aria-hidden="true" className="stage-sky">
-        <SkyPicture priority />
+        <SkyPicture />
       </div>
       <Shell>
         <div className="grid gap-x-14 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25.5rem)] lg:items-end">

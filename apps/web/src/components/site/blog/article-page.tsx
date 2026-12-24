@@ -14,7 +14,7 @@ import { TextLink } from "../text-link";
 import { Card, Title } from "./card";
 import { Contents } from "./contents";
 import { Hero } from "./cover";
-import { articleAt, cardOf, documentOf, FAQ, nextOf, partsOf, questionsOf, SOURCES, TAKEAWAYS } from "./library";
+import { bodyToday, cardOf, documentOf, FAQ, openArticles, partsOf, questionsOf, SOURCES, TAKEAWAYS } from "./library";
 import { Downloads, PAGES, Prose } from "./prose";
 import { curly, longDate, PILLARS, SECTIONS, subjectHash, type Section } from "./sections";
 import { articleJsonLd } from "./seo";
@@ -22,17 +22,21 @@ import "../site.css";
 import "./blog.css";
 
 /** Every article, whatever its section: the title in the sky, the answer first, then its parts. */
-export function ArticlePage({ section, slug }: { section: Section; slug: string }) {
-  const a = articleAt(section, slug) ?? notFound();
-  const { intro, parts } = partsOf(a.body);
+export async function ArticlePage({ section, slug }: { section: Section; slug: string }) {
+  const articles = await openArticles();
+  const a = articles.find(section, slug) ?? notFound();
+  const { intro, parts } = partsOf(bodyToday(a.body, articles.has));
   const contents = parts.filter((p) => p.title !== SOURCES && p.title !== TAKEAWAYS).map(({ id, title }) => ({ id, title }));
   const hub = SECTIONS[section];
   const { ask, page, see } = PILLARS[a.pillar];
+  // Two links to lists, each only once there's a list worth opening.
   const subject = `/blog${subjectHash(a.pillar)}`;
+  const onSubject = articles.has(subject);
+  const inHub = section !== "blog" && articles.open.includes(section);
   return (
     <>
       <SiteTheme />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: articleJsonLd(a, questionsOf(parts)) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: articleJsonLd(a, questionsOf(parts), inHub) }} />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-overlay)] focus:rounded-md focus:bg-paper focus:px-3 focus:py-2 focus:shadow-raise">
         Skip to content
       </a>
@@ -45,8 +49,8 @@ export function ArticlePage({ section, slug }: { section: Section; slug: string 
               <nav aria-label="Breadcrumb">
                 <ol>
                   <li><Link href="/blog">Blog</Link></li>
-                  {section === "blog" ? null : <li><Link href={hub.hub}>{hub.name}</Link></li>}
-                  <li><Link href={subject}>{a.pillar}</Link></li>
+                  {inHub ? <li><Link href={hub.hub}>{hub.name}</Link></li> : null}
+                  {onSubject ? <li><Link href={subject}>{a.pillar}</Link></li> : null}
                 </ol>
               </nav>
               <h1 id="page-title" className={clsx(a.title.length > 74 && "lib-long")}><Title>{a.title}</Title></h1>
@@ -67,7 +71,7 @@ export function ArticlePage({ section, slug }: { section: Section; slug: string 
               </aside>
               <div className="lib-words">
                 <p className="lib-byline">
-                  By Spector. Updated <time dateTime={a.updated}>{longDate(a.updated)}</time>. {a.minutes} minutes to read.
+                  By Spector. {a.updated > a.date ? "Updated" : "Published"} <time dateTime={a.updated}>{longDate(a.updated)}</time>. {a.minutes} minutes to read.
                   {a.reviewedBy ? <> Reviewed by {a.reviewedBy}, {longDate(a.reviewedAt!)}.</> : null}
                   {a.verified ? <> Prices checked <time dateTime={a.verified}>{longDate(a.verified)}</time>.</> : null}
                 </p>
@@ -87,11 +91,11 @@ export function ArticlePage({ section, slug }: { section: Section; slug: string 
               <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
                 <h2 className="text-[30px] leading-[1.12] font-medium tracking-[-0.035em] text-ink md:text-[40px]">Read next</h2>
                 <p className="text-[16px]">
-                  <TextLink href={subject}>Everything on {a.pillar === "Legal AI" ? a.pillar : a.pillar.toLowerCase()}</TextLink>
+                  {onSubject ? <TextLink href={subject}>Everything on {a.pillar === "Legal AI" ? a.pillar : a.pillar.toLowerCase()}</TextLink> : <TextLink href="/blog">All articles</TextLink>}
                 </p>
               </div>
               <ul className="mt-8 grid gap-x-7 gap-y-11 sm:grid-cols-2 lg:grid-cols-3">
-                {nextOf(a).map((n) => (
+                {articles.next(a).map((n) => (
                   <Card key={n.path} card={cardOf(n)} as="h3" />
                 ))}
               </ul>

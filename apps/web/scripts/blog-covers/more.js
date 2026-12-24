@@ -17,7 +17,22 @@ const curve = (pts, n = 80) => new THREE.SplineCurve(pts.map(([x, y]) => new THR
 const over = (o) => { o.renderOrder = 9; o.material.depthWrite = false; return o; };
 const text = (h1, h2, blueLine) => [{ h: h1 }, BODY, { h: h2 }, ...(blueLine ? [{ bar: blueLine }] : []), SHORT, ...sign];
 
+/* A run of reporters with one volume gone: where a made-up case would have been. */
+function missingVolume() {
+  const W = 0.68, H = 2.75, D = 1.9, slot = (i) => -2.16 + i * 0.72;
+  const volume = (i) => put(group(
+    mesh(box(W, H, D, 0.07), i % 2 ? shade : stone, [0, H / 2, 0]),
+    ...[0.52, 2.2].map((y) => mesh(box(W + 0.03, 0.075, 0.5, 0.025), stone, [0, y, D / 2 - 0.22])),
+    decalAt("F.3d", 0.2, [0, 1.76, D / 2 + 0.012], "#5c6b84"), decalAt(String(921 + i), 0.31, [0, 1.38, D / 2 + 0.012]),
+  ), [slot(i), 0.16, 0]);
+  const corners = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z])));
+  const place = ([x, y, z]) => [(x * (W - 0.06)) / 2, H / 2 + (y * (H - 0.06)) / 2, (z * (D - 0.06)) / 2];
+  const outline = corners.flatMap((a, i) => corners.slice(i + 1).filter((b) => a.filter((v, k) => v !== b[k]).length === 1).map((b) => P.rod(place(a), place(b), 0.034, blue)));
+  return put(group(mesh(box(5.5, 0.16, 2.3, 0.05), stone, [0, 0.08, 0]), ...[0, 1, 2, 3, 5, 6].map(volume), put(group(...outline, ...corners.map((c) => mesh(new THREE.SphereGeometry(0.036, 20, 20), blue, place(c)))), [slot(4), 0.16, 0]), ...[-1, 1].map((k) => mesh(box(0.13, 1.9, 1.7, 0.04), stone, [k * 2.6, 1.1, 0]))), [0, 0, 0], [0, -0.36, 0]);
+}
+
 export const MORE = {
+  "check-ai-citations-before-filing": { build: missingVolume, wide: 0.86, zoom: 1.08, look: 1.55 },
   "letter-of-intent": { build: () => group(at(P.table(4.3, 1.9, 1.45), 0, 0, 0, -0.42), at(P.chair(blue), -2.25, 0, 0.95, 1.15, 1.15), at(P.chair(stone), 2.2, 0, -0.95, -2.0, 1.15), at(doc("LETTER OF INTENT", [{ h: "Part A. Not binding" }, BODY, { h: "Part B. Binding" }, { bar: "Exclusivity: 45 days" }], { w: 1.5, h: 2.0, size: 0.075 }), 0, 1.54, 0, -0.32)), wide: 0.84, zoom: 1.02, look: 1.8 },
   "vendor-agreement": { build: () => group(at(P.truck(), -0.95, 0, -0.35, 0.42, 1.0), at(doc("VENDOR AGREEMENT", text("1. Statement of work", "2. Service levels", "99.9% each month"), { w: 1.75, h: 2.4, size: 0.083 }), 1.85, 0, 0.55, -0.34)), wide: 0.82, zoom: 1.1, look: 1.4 },
   "motion-for-summary-judgment": { build: () => group(at(doc("SUMMARY JUDGMENT", [{ h: "Undisputed facts" }, BODY, { bar: "No genuine dispute." }, SHORT, { h: "Argument" }, BODY], { w: 2.3, h: 3.1 }), -0.75, 0, -0.45, 0.24), at(P.gavel(), 1.6, 0, 0.75, -0.62, 0.86)), wide: 0.86, zoom: 1.08, look: 1.55 },

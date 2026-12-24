@@ -106,7 +106,7 @@ Before the test, this firm might have bought faster drafting software. After it,
 
 ### Vague scope (B)
 
-State what's excluded in the [engagement letter](/templates/engagement-letter). When a client asks for more, reply the same day: "Happy to. That's outside our letter, and I'd estimate $900. Shall I go ahead?"
+State what's excluded in the [engagement letter](/legal-templates/engagement-letter-hourly). When a client asks for more, reply the same day: "Happy to. That's outside our letter, and I'd estimate $900. Shall I go ahead?"
 
 ### Took too long (A)
 
@@ -114,7 +114,7 @@ Set a budget in hours when you delegate. "Spend up to three hours, then call me"
 
 ### Weak descriptions (C)
 
-"Review documents, 3.2" gets cut. "Review 140 pages of delivery records; list 11 late shipments for damages claim, 3.2" gets paid. Say what was done and why it mattered. The [attorney timesheet template](/templates/attorney-timesheet) has more examples.
+"Review documents, 3.2" gets cut. "Review 140 pages of delivery records; list 11 late shipments for damages claim, 3.2" gets paid. Say what was done and why it mattered. Our [attorney timesheet template](/templates/attorney-timesheet) has more examples.
 
 ### Nerves (F)
 

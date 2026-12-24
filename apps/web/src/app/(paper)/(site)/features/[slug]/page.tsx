@@ -6,6 +6,7 @@ import { ContractReviewPage } from "@/components/site/ai/contract-review";
 import { DocumentReviewPage } from "@/components/site/ai/document-review";
 import { LegalAssistantPage } from "@/components/site/ai/legal-assistant";
 import { aiMetadata, FEATURES, type AiSlug } from "@/components/site/ai/pages";
+import { NO_PAGE } from "@/components/site/site-pages";
 
 /** One page for each thing Spector does that lawyers search for by name. The list is in components/site/ai/pages.ts. */
 const PAGES: Partial<Record<AiSlug, ComponentType>> = {
@@ -17,12 +18,13 @@ const PAGES: Partial<Record<AiSlug, ComponentType>> = {
 
 /** Every page is built ahead, so there is no placeholder to show first. */
 export const instant = false;
+export const ensureStatic = "navigation";
 
 export const generateStaticParams = () => Object.keys(FEATURES).map((slug) => ({ slug }));
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const page = FEATURES[(await params).slug];
-  return page ? aiMetadata(page) : {};
+  return page ? aiMetadata(page) : NO_PAGE;
 }
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {

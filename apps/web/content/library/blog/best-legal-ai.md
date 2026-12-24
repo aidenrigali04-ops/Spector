@@ -1,7 +1,7 @@
 ---
-title: Best Legal AI Tools in 2026: An Honest Comparison for Law Firms
-searchTitle: Best Legal AI Tools in 2026, Honestly Compared
-description: The best legal AI tools for law firms in 2026, sorted by the job: research, contracts, litigation and running the firm, with public prices and each one's weak spot.
+title: Best Legal AI Tools: An Honest Comparison for Law Firms
+searchTitle: Best Legal AI Tools for Law Firms, Honestly Compared
+description: The best legal AI tools for law firms, sorted by the job: research, contracts, litigation and running the firm, with public prices and each one's weak spot.
 keyword: best legal ai
 pillar: Legal AI
 standfirst: We make one of these, so we’ve listed where the others beat us. Choose by the work you do most.
@@ -106,7 +106,7 @@ Bar guidance points the same way. ABA Formal Opinion 512 says lawyers using thes
 
 ## Frequently asked questions
 
-### What is the best AI for lawyers in 2026?
+### What is the best AI for lawyers?
 
 There isn't a single one. CoCounsel and Protégé lead for research in a paid library, Spellbook for contracts in Word, Harvey and Legora for large firms, and Spector for small firms wanting one system.
 
@@ -120,7 +120,7 @@ No. It speeds up reading, drafting and searching. A lawyer still decides what ma
 
 ### Which legal AI doesn't hallucinate?
 
-None can promise that. Look for a product that checks each citation against a real database and shows you the passage, then confirm the important ones yourself.
+None can promise that. Look for a product that checks each citation against a real database and shows you the passage, then confirm the important ones yourself. Here's [how to check AI citations](/blog/check-ai-citations-before-filing) before you file.
 
 ### Is legal AI worth it for a small firm?
 

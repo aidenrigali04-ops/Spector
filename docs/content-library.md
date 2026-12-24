@@ -1,10 +1,24 @@
 # The article library
 
-The plan is the owner's SEO blueprint (December 2026): 188 pages, released over 46 weeks. **All 188 are written**: 180 articles and 8 other pages. Searches are the blueprint's monthly figures for the main phrase.
+The plan is the owner's SEO blueprint (December 2026): 188 pages. **All 188 are written**: 180 articles and 8 other pages. The site's first post, `/blog/check-ai-citations-before-filing`, joined them, so there are 181 articles. Searches are the blueprint's monthly figures for the main phrase.
 
-## Before it goes live
+## What comes out, and when
 
-- **An attorney reads 140 articles.** `legal: yes` marks one that states law or offers a document to sign. Until the site has its real address, it shows like any other page and nothing on it says it's waiting (the owner had the note taken off, Dec 23). Once the site has its real address (`SPECTOR_SITE_URL`), it stays hidden, along with its downloads and every link to it, until the file names who read it: add `reviewedBy: Jane Roe, New York` and `reviewedAt: 2027-01-15` under `legal:`. This lists what's left:
+The owner wants two articles a week, not all of them at once (Dec 23). `apps/web/src/components/site/blog/releases.ts` holds each article's day:
+
+- **Seven are out from the first day**, one on each subject.
+- **34 follow, one every Tuesday and one every Thursday**, from December 29, 2026 to April 22, 2027. The two in a week are about different subjects. Those that quote prices go early.
+- **140 wait for an attorney** and have no day.
+
+On the live site an article whose day hasn't come is "not found". It isn't on a list page, in the sitemap or offered as a download, and other pages name it without a link. It comes out at midnight in New York, with no deployment. On your computer and on previews everything shows; `SPECTOR_RELEASE_DAY=2027-02-16` shows the site as it will be that day. To change the order, swap two names in `releases.ts`; `releases.test.ts` checks the pace.
+
+The list pages grow with it. `/compare`, `/clauses` and `/blog/templates` each open with their third article. The blog gets its search and its choice of subject at 12 articles, and `/blog#litigation` leads somewhere once three on that subject are out. Until then, nothing links to them.
+
+An article is dated the day it comes out, whatever its file says. Leave the year out of its title (a test checks). **Before a week's articles come out, look at the prices in them** (`verified:`) and correct what changed.
+
+## What an attorney reads first
+
+- **140 articles.** `legal: yes` marks one that states law or offers a document to sign. Nothing on the page says it's waiting (the owner had the note taken off, Dec 23), and it never comes out by itself. When someone has read one, add `reviewedBy: Jane Roe, New York` and `reviewedAt: 2027-01-15` under `legal:` in its file, and give it the next free day at the end of `releases.ts`. **47 of the templates are also forms at `/legal-templates/<slug>`.** Both would answer a search for "lien waiver template", so before a guide gets its day, retitle its form ("Fill in a lien waiver online"), link the two and compare the documents; a test names the ones to settle. This lists what's left to read:
 
   `cd apps/web/content/library && grep -L "^reviewedBy:" $(grep -l "^legal: yes" */*.md)`
 
@@ -14,8 +28,7 @@ The plan is the owner's SEO blueprint (December 2026): 188 pages, released over 
 
   Law that changed lately, and where we cite it, is in [OPEN-ITEMS.md](OPEN-ITEMS.md) under "From S, Slice 12".
 
-- **An attorney also reads** the AI policy on `/ai-for-law-firms` (`src/components/site/ai/policy.ts`) and the table of duties on `/ai-for-lawyers`. Those pages show without it.
-- **Choose the pace.** The blueprint spreads the articles over 46 weeks. Nothing in the code does that: an article is out as soon as it's merged, unless it's waiting for an attorney.
+- **Two other pages:** the AI policy on `/ai-for-law-firms` (`src/components/site/ai/policy.ts`) and the table of duties on `/ai-for-lawyers`. They show without it.
 
 ## Adding an article
 
@@ -23,7 +36,8 @@ The plan is the owner's SEO blueprint (December 2026): 188 pages, released over 
 2. Write `apps/web/content/library/<section>/<slug>.md`. Copy the shape of a finished one in the same section. The facts at the top are plain lines, so don't put quotation marks around them. A template also needs `documents/<slug>.md`; then run `node scripts/build-library-files.mjs <slug>` for the Word and PDF files.
 3. Draw the cover: add a scene in `scripts/blog-covers/`, then run `node scripts/blog-covers/render.mjs <slug>`.
 4. With the site running, take the share picture: `node scripts/build-library-og.mjs http://127.0.0.1:3230 <slug>`.
-5. `pnpm vitest run src/components/site` checks the length, search words, questions, sources, links, pictures, and overlap with every other article.
+5. Give it a day in `src/components/site/blog/releases.ts`, unless it waits for an attorney.
+6. `pnpm vitest run src/components/site` checks the length, search words, questions, sources, links, pictures, and overlap with every other article.
 
 ## How pages lead to each other
 
@@ -42,7 +56,7 @@ The first three look after themselves:
 
 ## The other pages (8)
 
-They live in `apps/web/src/components/site/ai/` and `src/components/site/tools/`; addresses, titles and guides are in `pages.ts` and `tools.ts`. Each opens on something a reader can use. The sample answers were written ahead of time, and `ai.test.ts` holds every quote to its document, as the product does. `pages.test.tsx` renders each page with every article out, and again with the ones awaiting an attorney hidden. After changing a hero, retake its share picture with `node scripts/build-site-og.mjs http://127.0.0.1:3230 <page>`.
+They live in `apps/web/src/components/site/ai/` and `src/components/site/tools/`; addresses, titles and guides are in `pages.ts` and `tools.ts`. Each opens on something a reader can use. The sample answers were written ahead of time, and `ai.test.ts` holds every quote to its document, as the product does. `pages.test.tsx` draws each page as it is on five days, from before the first article to the last, and fails on a link to an article that isn't out. After changing a hero, retake its share picture with `node scripts/build-site-og.mjs http://127.0.0.1:3230 <page>`.
 
 | Address | Main phrase | Searches |
 | --- | --- | ---: |
@@ -55,10 +69,11 @@ They live in `apps/web/src/components/site/ai/` and `src/components/site/tools/`
 | `/tools/billable-hours-calculator` | billable hours calculator | 390 |
 | `/features/ai-contract-drafting` | ai contract drafting | 260 |
 
-## Guides (59)
+## Guides (60)
 
 | Address | Title | Main phrase | Searches | Attorney |
 | --- | --- | --- | ---: | --- |
+| `/blog/check-ai-citations-before-filing` | How to Check AI Citations Before You File: Lessons From Mata v. Avianca | how to check ai citations | not in the blueprint | No |
 | `/blog/law-practice-management-software` | Best Law Practice Management Software for Small to Mid-Sized Firms (2026) | law practice management software | 4,400 | No |
 | `/blog/contract-lifecycle-management-software` | Top Contract Lifecycle Management (CLM) Software: A Legal Ops Review | contract lifecycle management software | 2,400 | No |
 | `/blog/matter-management-software` | Top Matter Management Software for Corporate Legal Teams & Law Firms | matter management software | 1,300 | No |

@@ -2,14 +2,15 @@ import "server-only";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { lexer, type Token, type Tokens } from "marked";
-import { searchEnginesAllowed } from "@/lib/site-url";
+import { isOut, release, type Release } from "@/lib/release";
 import { relatedIn } from "./related";
-import { curly, isSection, PILLARS, SECTIONS, type ArticleCard, type Pillar, type Section } from "./sections";
+import { RELEASES } from "./releases";
+import { curly, FILTERS_FROM, isSection, PILLARS, SECTIONS, subjectAt, type ArticleCard, type Pillar, type Section } from "./sections";
 
 /*
  * The library: every article is one Markdown file in content/library/<section>/<slug>.md, with a block of facts about
  * it at the top. The hubs, the article page, the sitemap and structured data all read it from here. Nothing about an
- * article is written down twice.
+ * article is written down twice. A page asks `openArticles()` what's out: they come out two a week (releases.ts).
  */
 
 export interface Article extends ArticleCard {
@@ -19,7 +20,7 @@ export interface Article extends ArticleCard {
   searchTitle: string;
   description: string;
   updated: string;
-  /** States law or offers a document to sign, so an attorney reads it before search engines may. */
+  /** States law or offers a document to sign, so an attorney reads it before it comes out. */
   legal: boolean;
   reviewedBy?: string;
   reviewedAt?: string;
@@ -64,6 +65,9 @@ function parse(section: Section, slug: string, raw: string): Article {
   const pillar = need("pillar") as Pillar;
   if (!(pillar in PILLARS)) fail(`${section}/${slug}: no pillar called ${pillar}`);
   const words = plain(body).split(" ").length;
+  // It's dated the day it comes out, whenever it was written.
+  const date = RELEASES.get(slug) ?? need("date");
+  const changed = data.updated ?? need("date");
   return {
     section,
     slug,
@@ -74,8 +78,8 @@ function parse(section: Section, slug: string, raw: string): Article {
     description: need("description"),
     standfirst: need("standfirst"),
     pillar,
-    date: need("date"),
-    updated: data.updated ?? need("date"),
+    date,
+    updated: changed > date ? changed : date,
     legal: data.legal === "yes",
     ...(data.reviewedBy && data.reviewedAt ? { reviewedBy: data.reviewedBy, reviewedAt: data.reviewedAt } : {}),
     ...(data.verified ? { verified: data.verified } : {}),
@@ -88,32 +92,69 @@ function fail(message: string): never {
   throw new Error(message);
 }
 
-/** Whether a reader may have it. Until there's a real domain everything shows; after, a legal page waits for its review. */
-export const isOut = (a: Pick<Article, "legal" | "reviewedBy">) => !a.legal || Boolean(a.reviewedBy) || !searchEnginesAllowed();
-
 /** The last day it changed, for search engines: new words, or an attorney's review. */
 export const changedOn = (a: Pick<Article, "updated" | "reviewedAt">) => (a.reviewedAt && a.reviewedAt > a.updated ? a.reviewedAt : a.updated);
 
+const SECTION_NAMES = Object.keys(SECTIONS) as Section[];
 const slugsIn = (section: Section) => (existsSync(join(ROOT, section)) ? readdirSync(join(ROOT, section)).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)) : []);
 
-/** Every address in a section, out or not: one that isn't yet is built as "not found". */
+/** Every address in a section, out or not. One that isn't yet is built as "not found", and becomes a page on its day. */
 export const addressesIn = (section: Section) => slugsIn(section).map((slug) => ({ slug }));
 
-/** The sections with something to read. The blog is always one. */
-export const openSections = () => (Object.keys(SECTIONS) as Section[]).filter((s) => s === "blog" || articles(s).length > 0);
-
-let cached: Article[] | undefined;
-/** Every article that's out, newest first. */
-export function articles(section?: Section): Article[] {
-  if (!cached || process.env.NODE_ENV !== "production") {
-    cached = (Object.keys(SECTIONS) as Section[])
-      .flatMap((s) => slugsIn(s).map((slug) => read(s, slug)))
-      .filter(isOut)
-      .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
-  }
-  return section ? cached.filter((a) => a.section === section) : cached;
+let known: Article[] | undefined;
+/** Every article there is, newest first, out or not. What a visitor may open is `openArticles`'s. */
+export function everyArticle(): Article[] {
+  if (!known || process.env.NODE_ENV !== "production") known = SECTION_NAMES.flatMap((s) => slugsIn(s).map((slug) => read(s, slug))).sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
+  return known;
 }
-export const articleAt = (section: Section, slug: string) => articles(section).find((a) => a.slug === slug);
+
+/** Whether it can go out at all: one that states law waits for an attorney's name. */
+export const cleared = (a: Pick<Article, "legal" | "reviewedBy">) => !a.legal || Boolean(a.reviewedBy);
+
+/** A list opens with its third article. One card on a page of its own helps nobody. */
+const A_LIST = 3;
+
+/** The library as a visitor finds it. An article whose day hasn't come isn't in it, and neither is one that isn't cleared. */
+export interface Articles {
+  /** Newest first. */
+  all: Article[];
+  in: (section: Section) => Article[];
+  find: (section: Section, slug: string) => Article | undefined;
+  /** The sections whose list page is open. The blog's always is. */
+  open: Section[];
+  /** Whether a link leads somewhere today: to an article that's out, a list that's open, or a subject with enough on it (/blog#litigation). */
+  has: (path: string) => boolean;
+  /** Three to read next (related.ts). */
+  next: (a: Article) => Article[];
+  /** The articles a page recommends. One that isn't out gives up its place to the nearest on the subject, so the row stays three or six. */
+  row: (paths: readonly string[]) => Article[];
+}
+export function articlesOn(r: Release): Articles {
+  const all = r.early ? everyArticle() : everyArticle().filter((a) => cleared(a) && isOut(RELEASES.get(a.slug), r));
+  const at = new Map(all.map((a) => [a.path, a]));
+  const open = SECTION_NAMES.filter((s) => s === "blog" || all.filter((a) => a.section === s).length >= A_LIST);
+  return {
+    all,
+    in: (section) => all.filter((a) => a.section === section),
+    find: (section, slug) => at.get(`/${section}/${slug}`),
+    open,
+    has: (path) => {
+      const { pathname: page, hash } = new URL(path, "https://spector.example");
+      const hub = SECTION_NAMES.find((s) => SECTIONS[s].hub === page);
+      const subject = hub === "blog" && subjectAt(hash);
+      if (subject) return all.length >= FILTERS_FROM && all.filter((a) => a.pillar === subject).length >= A_LIST;
+      const [, section = "", slug] = page.split("/");
+      return hub ? open.includes(hub) : !slug || !isSection(section) || at.has(page);
+    },
+    next: (a) => relatedIn(all).next.get(a) ?? [],
+    row: (paths) => {
+      const out = paths.flatMap((p) => at.get(p) ?? []);
+      const spare = out[0] ? relatedIn(all).ranked.get(out[0])!.filter((a) => !out.includes(a)) : [];
+      return [...out, ...spare.slice(0, (3 - (out.length % 3)) % 3)];
+    },
+  };
+}
+export const openArticles = async () => articlesOn(await release());
 
 /** The form or contract an article gives away: content/library/documents/<slug>.md, also downloadable as Word and PDF. */
 export function documentOf(slug: string): string | null {
@@ -124,23 +165,31 @@ export function documentOf(slug: string): string | null {
 /** What a hub needs to draw an article, and nothing more: this crosses to the browser. */
 export const cardOf = ({ section, slug, path, title, standfirst, pillar, date, minutes }: Article): ArticleCard => ({ section, slug, path, title, standfirst, pillar, date, minutes });
 
-/** Three to read next (related.ts). */
-export const nextOf = (a: Article): Article[] => relatedIn(articles()).next.get(a) ?? [];
-
-/** The articles a page recommends. One still waiting for its attorney gives up its place to the nearest on the subject, so the row stays three or six. */
-export function rowOf(paths: readonly string[]): Article[] {
-  const all = articles();
-  const out = paths.flatMap((p) => all.find((a) => a.path === p) ?? []);
-  const spare = out[0] ? relatedIn(all).ranked.get(out[0])!.filter((a) => !out.includes(a)) : [];
-  return [...out, ...spare.slice(0, (3 - (out.length % 3)) % 3)];
-}
-
 /* ---- reading the Markdown ---- */
 
 export const idOf = (text: string) => plain(text).toLowerCase().replace(/[’']/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 export const FAQ = "Frequently asked questions";
 export const TAKEAWAYS = "Key takeaways";
 export const SOURCES = "Sources";
+
+/** "See our guide to ...", "We cover that in ...": words with no use but to send the reader somewhere. */
+const POINTS = /^(see|read)\b|\b(our|we|download)\b/i;
+const SENTENCES = /(?<=[.!?][)"”*]*)\s+(?=["“([*]*[A-Z])/;
+/**
+ * An article as it reads today. A sentence that only points at another article waits for that article's day. Any other
+ * sentence keeps its words, and prose.tsx leaves the link out of it.
+ */
+export const bodyToday = (body: string, has: Articles["has"]): string =>
+  body
+    .split("\n")
+    .flatMap((line) => {
+      if (/^[|#]/.test(line)) return [line];
+      const mark = /^\s*(?:[-*]|\d+\.)\s+(?:\[[ x]\]\s+)?/.exec(line)?.[0] ?? "";
+      const said = line.slice(mark.length).split(SENTENCES);
+      const kept = said.filter((s) => !POINTS.test(plain(s)) || [...s.matchAll(/\]\((\/[^)\s]+)/g)].every((m) => has(m[1]!)));
+      return kept.length === said.length ? [line] : kept.length ? [mark + kept.join(" ")] : [];
+    })
+    .join("\n");
 
 export interface Part {
   id: string;
@@ -167,11 +216,3 @@ export function questionsOf(parts: Part[]): { q: string; a: string }[] {
   }
   return out;
 }
-
-/** Whether a link leads somewhere today: a hub needs something in it, and an article may be waiting for its attorney. */
-export const articlePathExists = (path: string) => {
-  const hub = (Object.keys(SECTIONS) as Section[]).find((s) => SECTIONS[s].hub === path.split(/[#?]/)[0]);
-  if (hub) return openSections().includes(hub);
-  const [, section, slug] = path.split(/[/#?]/);
-  return !slug || !section || !isSection(section) || Boolean(articleAt(section, slug));
-};

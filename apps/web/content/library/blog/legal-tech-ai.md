@@ -1,7 +1,7 @@
 ---
-title: Legal Tech AI in 2026: What Firms Are Actually Using
-searchTitle: Legal Tech AI in 2026: What Firms Really Use
-description: Legal tech AI in 2026 by the numbers: what four surveys say firms use, where the money goes, which tools sit idle, and how to read vendor claims with some care.
+title: Legal Tech AI: What Firms Are Actually Using
+searchTitle: Legal Tech AI: What Law Firms Really Use
+description: Legal tech AI by the numbers: what four 2026 surveys say firms use, where the money goes, which tools sit idle, and how to read vendor claims with some care.
 keyword: legal tech ai
 pillar: Legal AI
 standfirst: Four surveys, four different numbers. Here’s what they agree on, and what’s bought but not used.
@@ -10,7 +10,7 @@ updated: 2026-12-23
 legal: no
 ---
 
-Legal tech AI in 2026 is widely tried, unevenly used and lightly governed. Depending on the survey, between 40% and 94% of firms report some use, because each one asks a different question. The consistent findings are more useful. Individuals moved before their firms did. Everyday writing and summarizing lead, not courtroom work. Training and written rules lag. And much of what firms have paid for isn't switched on.
+Legal tech AI is widely tried, unevenly used and lightly governed. Depending on the survey, between 40% and 94% of firms report some use, because each one asks a different question. The consistent findings are more useful. Individuals moved before their firms did. Everyday writing and summarizing lead, not courtroom work. Training and written rules lag. And much of what firms have paid for isn't switched on.
 
 ## Key takeaways
 
@@ -18,7 +18,7 @@ Legal tech AI in 2026 is widely tried, unevenly used and lightly governed. Depen
 - **94% of firms in ILTA's survey are using or exploring generative AI**, which is a wide definition.
 - **Only 6% of ILTA firms** said the AI in their own document system is enabled and widely used.
 - **54% of firms give no AI training** (8am).
-- **The gap between "have" and "use"** is this year's real story.
+- **The gap between "have" and "use"** is the real story.
 
 ## Why the surveys disagree
 
@@ -61,7 +61,7 @@ Firms that get past this tend to do three plain things: choose one task, name on
 
 In ILTA's survey, worry about accuracy fell from 82% to 63%, and about confidentiality from 86% to 55%. Return on investment entered the top three for the first time, at 41%.
 
-It makes sense that familiarity reduces fear. But the risk hasn't shrunk at the same pace. Courts continue to find invented citations, and [the public record of such cases](https://www.damiencharlotin.com/hallucinations/) passed 2,400 this year. Lower worry with the same risk is a reason for a written check, not a reason to relax.
+It makes sense that familiarity reduces fear. But the risk hasn't shrunk at the same pace. Courts continue to find invented citations, and [the public record of such cases](https://www.damiencharlotin.com/hallucinations/) passed 2,400 in 2026. Lower worry with the same risk is a reason for [a written check](/blog/check-ai-citations-before-filing), not a reason to relax.
 
 There's a second effect. As a tool earns trust, people read its output faster. The lawyers who got into trouble were rarely new to the tool. They'd stopped looking, and a deadline was close.
 
@@ -106,7 +106,7 @@ Whatever you choose, write down the date you'll decide to keep it or cancel it.
 
 ## Frequently asked questions
 
-### What percentage of law firms use AI in 2026?
+### What percentage of law firms use AI?
 
 Between 40% and 94%, depending on the survey and definition. For personal use of general tools at work, 8am found 69% of legal professionals.
 

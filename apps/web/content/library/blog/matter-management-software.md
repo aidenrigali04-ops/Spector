@@ -1,6 +1,6 @@
 ---
 title: Top Matter Management Software for Corporate Legal Teams & Law Firms
-searchTitle: Matter Management Software for 2026, Compared
+searchTitle: Matter Management Software for Law Firms, Compared
 description: Matter management software for in-house teams and law firms: how the two kinds differ, which products suit each, what to ask, and a two-week test to run.
 keyword: matter management software
 secondary: legal matter management software

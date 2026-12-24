@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { ArticlePage } from "@/components/site/blog/article-page";
-import { addressesIn, articleAt } from "@/components/site/blog/library";
+import { addressesIn } from "@/components/site/blog/library";
 import { articleMetadata } from "@/components/site/blog/seo";
-import { NO_PAGE } from "@/components/site/site-pages";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -12,10 +11,7 @@ export const ensureStatic = "navigation";
 
 export const generateStaticParams = () => addressesIn("blog");
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const article = articleAt("blog", (await params).slug);
-  return article ? articleMetadata(article) : NO_PAGE;
-}
+export const generateMetadata = async ({ params }: Props): Promise<Metadata> => articleMetadata("blog", (await params).slug);
 
 export default async function Page({ params }: Props) {
   return <ArticlePage section="blog" slug={(await params).slug} />;

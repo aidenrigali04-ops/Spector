@@ -86,7 +86,7 @@ Billing guidelines often contain terms that have nothing to do with billing. Loo
 - **Ownership of your work product** and templates
 - **Data security promises** you can't meet
 
-You can negotiate these. Send a short list of exceptions with your signed copy. Our [engagement letter template](/templates/engagement-letter) should state which document wins if they conflict.
+You can negotiate these. Send a short list of exceptions with your signed copy. Your [engagement letter](/legal-templates/engagement-letter-hourly) should state which document wins if they conflict.
 
 ## The pre-bill check
 

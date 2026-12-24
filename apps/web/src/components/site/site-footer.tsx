@@ -31,7 +31,7 @@ const COLUMNS = [
       { href: SITE_LINKS.blog, label: "Blog" },
       { href: SITE_LINKS.contact, label: "Contact" },
       { href: "/#faq", label: "Questions" },
-      ...TOOL_LIST.map((t) => ({ href: t.path, label: t.name })),
+      ...TOOL_LIST.map((t) => ({ href: t.path, label: t.short })),
       { href: SITE_LINKS.startFree, label: START_TRIAL },
       { href: SITE_LINKS.signIn, label: "Sign in" },
     ],

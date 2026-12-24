@@ -1,6 +1,6 @@
 ---
-title: Best Law Practice Management Software for Small to Mid-Sized Firms (2026)
-searchTitle: Best Law Practice Management Software (2026)
+title: Best Law Practice Management Software for Small to Mid-Sized Firms
+searchTitle: Best Law Practice Management Software, Compared
 description: Law practice management software compared for small and midsize firms, with December 2026 prices for ten products, what each does best and what to check first.
 keyword: law practice management software
 secondary: legal practice management software

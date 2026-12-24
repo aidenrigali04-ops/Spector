@@ -44,7 +44,7 @@ It's about 40 minutes of work spread over five days, and the delay does more dam
 
 ### 1. Clean up the letter (60 minutes)
 
-Print your current one and cut it to what matters: who the client is, what you'll do, what you won't, the fee, the deposit, how it ends. If you'd rather start fresh, use our [engagement letter template](/templates/engagement-letter).
+Print your current one and cut it to what matters: who the client is, what you'll do, what you won't, the fee, the deposit, how it ends. If you'd rather start fresh, use our [engagement letter template](/legal-templates/engagement-letter-hourly).
 
 ### 2. Split it by fee type (30 minutes)
 
@@ -60,7 +60,7 @@ Bold the two the lawyer writes. If software lets you block sending while they're
 
 ### 4. Connect intake (30 minutes)
 
-The client's name, address, the other side and the matter type were given in the [intake form](/templates/client-intake-form). They should flow into the letter. If your tools don't connect, a copy-and-paste checklist still beats hunting for last month's version.
+The client's name, address, the other side and the matter type were given in the [intake form](/legal-templates/client-intake-form). They should flow into the letter. If your tools don't connect, a copy-and-paste checklist still beats hunting for last month's version.
 
 ### 5. Add signature (20 minutes)
 

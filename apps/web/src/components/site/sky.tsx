@@ -6,7 +6,7 @@
  * difference doesn't show. The framing lives in site.css (.site-sky).
  */
 
-export function SkyPicture({ priority }: { priority: boolean }) {
+export function SkyPicture() {
   return (
     <picture>
       <source media="(max-width: 640px)" type="image/avif" srcSet="/site/sky-828.avif 1x, /site/sky-1280.avif 2x" />

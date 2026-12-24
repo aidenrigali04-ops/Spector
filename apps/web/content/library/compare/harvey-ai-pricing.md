@@ -1,6 +1,6 @@
 ---
 title: Harvey AI Pricing Guide: How Much Does It Cost & Top Accessible Alternatives
-searchTitle: Harvey AI Pricing in 2026: Cost and Alternatives
+searchTitle: Harvey AI Pricing: What It Costs, and Alternatives
 description: Harvey AI pricing explained: what Harvey says it costs, why outside estimates disagree, what to ask on the sales call, and alternatives with public prices.
 keyword: harvey ai pricing
 secondary: harvey ai alternatives
@@ -76,7 +76,7 @@ A public price tells you something on its own: the vendor expects you to buy wit
 | [CARET Legal](https://caretlegal.com/pricing/) | From $79 per user a month, billed annually, plus implementation | Firms that need built-in accounting, with AI summaries on higher plans |
 | [ChatGPT Business](/blog/chatgpt-for-lawyers) | Set by OpenAI per seat | General drafting without legal sources, under strict rules on client information |
 
-Legora is the name most often raised beside Harvey. It doesn't list a price either; Sacra reports about $250 a seat each month with a 10-seat minimum. Ask for a quote from both if you're a firm of fifty or more. We go through five [Harvey AI alternatives](/compare/harvey-ai-alternatives) on their own page, and sort more tools by job in our guide to the [best legal AI](/blog/best-legal-ai).
+Legora is the name most often raised beside Harvey. It doesn't list a price either; Sacra reports about $250 a seat each month with a 10-seat minimum. Ask for a quote from both if you're a firm of fifty or more. We go through five [Harvey AI alternatives](/compare/harvey-ai-alternatives) on their own page. Our guide to the [best legal AI](/blog/best-legal-ai) sorts more tools by job.
 
 ## Where Spector fits
 

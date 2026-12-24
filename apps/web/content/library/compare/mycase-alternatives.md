@@ -1,6 +1,6 @@
 ---
 title: Best MyCase Alternatives: Modern Law Practice Management with Built-in AI
-searchTitle: Best MyCase Alternatives in 2026, With Prices
+searchTitle: Best MyCase Alternatives, With Prices
 description: MyCase alternatives compared: Clio, PracticePanther, CosmoLex, Smokeball, Rocket Matter and Spector, with prices, AI features and the reasons to stay with MyCase.
 keyword: mycase alternatives
 pillar: Running a firm

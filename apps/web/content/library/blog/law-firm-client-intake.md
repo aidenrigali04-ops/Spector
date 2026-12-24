@@ -1,6 +1,6 @@
 ---
 title: How to Modernize Your Legal Client Intake: Reduce Drop-off & Save Hours
-searchTitle: Legal Client Intake: How to Modernize It in 2026
+searchTitle: Legal Client Intake: How to Modernize It
 description: How to modernize legal client intake: the seven stages from first call to open matter, where firms lose people, what to automate and what a lawyer must still decide.
 keyword: legal client intake
 secondary: law firm client intake
@@ -58,7 +58,7 @@ An automatic reply buys you an hour. It doesn't replace the call.
 
 Put seven questions on the first form and no more. Ask for the name, a safe way to reach them, the company if there is one, the people on the other side, the type of problem, any deadline, and how they found you.
 
-Resist asking what happened. A prospective client's confidences are protected by [Rule 1.18](https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct/client-lawyer-relationship/duties-to-prospective-client) and its state versions, and learning harmful facts from somebody you can't represent may conflict you out of the other side. You can download [both forms as a template](/templates/client-intake-form), with the disclaimer wording.
+Resist asking what happened. A prospective client's confidences are protected by [Rule 1.18](https://www.dcbar.org/for-lawyers/legal-ethics/rules-of-professional-conduct/client-lawyer-relationship/duties-to-prospective-client) and its state versions, and learning harmful facts from somebody you can't represent may conflict you out of the other side. Our [client intake form](/legal-templates/client-intake-form) asks for the names before the story.
 
 Then watch someone who isn't a lawyer fill it in on their phone. You'll find at least one question they can't answer.
 

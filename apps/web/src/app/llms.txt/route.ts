@@ -1,12 +1,12 @@
 import { AI_PAGES, AI_SLUGS } from "@/components/site/ai/pages";
-import { articles, openSections } from "@/components/site/blog/library";
-import { SECTIONS } from "@/components/site/blog/sections";
+import { openArticles } from "@/components/site/blog/library";
+import { SECTIONS, type Section } from "@/components/site/blog/sections";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
 import { TOOL_LIST } from "@/components/site/tools/tools";
 import { searchEnginesAllowed, siteUrl } from "@/lib/site-url";
 
 /** The library as a plain list, for AI assistants that look for one (llmstxt.org). Closed until there's a real domain. */
-export function GET() {
+export async function GET() {
   if (!searchEnginesAllowed()) return new Response("Not found", { status: 404 });
   const base = siteUrl();
   const line = (name: string, path: string, description: string) => `- [${name}](${new URL(path, base)}): ${description}`;
@@ -15,7 +15,8 @@ export function GET() {
     `## Free tools\n\n${TOOL_LIST.map((t) => line(t.name, t.path, t.description)).join("\n")}`,
     `## Product\n\n${PRODUCT_SLUGS.map((s) => line(PRODUCT_PAGES[s].name, PRODUCT_PAGES[s].path, PRODUCT_PAGES[s].description)).join("\n")}`,
   ];
-  const list = openSections().map((s) => `## ${SECTIONS[s].name}\n\n${articles(s).map((a) => line(a.title, a.path, a.description)).join("\n")}`);
+  const articles = await openArticles();
+  const list = (Object.keys(SECTIONS) as Section[]).flatMap((s) => (articles.in(s).length ? [`## ${SECTIONS[s].name}\n\n${articles.in(s).map((a) => line(a.title, a.path, a.description)).join("\n")}`] : []));
   const about = "> Spector is the AI workspace for lawyers: clients, matters, documents, signing, deadlines and billing, with every citation checked before filing.";
   return new Response(["# Spector", about, ...pages, ...list].join("\n\n") + "\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
 }

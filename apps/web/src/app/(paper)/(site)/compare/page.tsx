@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { HubPage } from "@/components/site/blog/hub-page";
 import { hubMetadata } from "@/components/site/blog/seo";
 
-export const generateMetadata = (): Metadata => hubMetadata("compare");
+export const ensureStatic = "navigation";
+
+export const generateMetadata = (): Promise<Metadata> => hubMetadata("compare");
 
 export default function Page() {
   return <HubPage section="compare" />;

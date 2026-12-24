@@ -1,6 +1,6 @@
 import type { Answer } from "@spector/core";
 import { describe, expect, it } from "vitest";
-import { articles } from "@/components/site/blog/library";
+import { everyArticle } from "@/components/site/blog/library";
 import { PRODUCT_PAGES } from "@/components/site/product/pages";
 import { TOOL_LIST } from "@/components/site/tools/tools";
 import { CASE_PAGES } from "@/components/try/data/case-file";
@@ -36,7 +36,7 @@ describe("the pages", () => {
   });
 
   it("each hand a reader on to six articles that exist", () => {
-    const paths = new Set(articles().map((a) => a.path));
+    const paths = new Set(everyArticle().map((a) => a.path));
     for (const p of [...Object.values(AI_PAGES), ...TOOL_LIST]) {
       expect(new Set(p.guides).size).toBe(6);
       for (const g of p.guides) expect(paths, `${p.path} → ${g}`).toContain(g);

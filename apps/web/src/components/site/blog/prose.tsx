@@ -7,16 +7,23 @@ import { AI_PAGES } from "../ai/pages";
 import { PRODUCT_PAGES } from "../product/pages";
 import { clausesIn } from "./clauses-in";
 import { CopyClause } from "./copy-clause";
-import { articlePathExists, documentOf, idOf, partsOf } from "./library";
+import { documentOf, idOf, openArticles, partsOf } from "./library";
 import { curly, PILLARS, type Pillar } from "./sections";
+import { Volumes } from "./volumes";
 
 /*
  * Markdown, as the article page draws it. Beyond the usual:
  *   ```clause Balanced      wording to copy, under its name
  *   ```document             the whole form from content/library/documents, with its downloads
  *   ```next                 a sentence, and the part of Spector nearest the subject
+ *   ```figure volumes       something to use, from FIGURES
  *   ![alt](/x.webp#1600x900 "caption")    a picture at its own size, with where and when it was taken
  */
+
+/** A link within the site. An article that isn't out yet is only named. */
+async function Inside({ href, children }: { href: string; children: ReactNode }) {
+  return (await openArticles()).has(href) ? <Link href={href}>{children}</Link> : children;
+}
 
 const text = (s: string) => curly(s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&"));
 
@@ -35,8 +42,7 @@ export function Inline({ tokens = [] }: { tokens?: Token[] }): ReactNode {
         const { href, tokens: inside } = t as Tokens.Link;
         const words = <Inline tokens={inside} />;
         if (!href.startsWith("/") && !href.startsWith("#")) return <a key={i} href={href} rel="noopener">{words}</a>;
-        // An article still waiting for its review isn't linked to.
-        return articlePathExists(href) ? <Link key={i} href={href}>{words}</Link> : <Fragment key={i}>{words}</Fragment>;
+        return <Inside key={i} href={href}>{words}</Inside>;
       }
       default: {
         const inner = (t as Tokens.Text).tokens;
@@ -100,8 +106,9 @@ function Document({ slug }: { slug: string }) {
 }
 
 /** The clauses in the document that have a guide, and where each one is. */
-function ClauseGuides({ slug, source }: { slug: string; source: string }) {
-  const found = clausesIn(slug, source).filter((c) => articlePathExists(`/clauses/${c.slug}`));
+async function ClauseGuides({ slug, source }: { slug: string; source: string }) {
+  const articles = await openArticles();
+  const found = clausesIn(slug, source).filter((c) => articles.has(`/clauses/${c.slug}`));
   if (!found.length) return null;
   return (
     <p className="lib-clauses">
@@ -147,6 +154,11 @@ export function Next({ pillar, children }: { pillar: Pillar; children?: ReactNod
   );
 }
 
+const FIGURES: Record<string, ReactNode> = { volumes: <Volumes /> };
+function fail(message: string): never {
+  throw new Error(message);
+}
+
 export function Prose({ tokens, slug, pillar = "Running a firm" }: { tokens: Token[]; slug: string; pillar?: Pillar }): ReactNode {
   return tokens.map((t, i) => {
     switch (t.type) {
@@ -178,6 +190,7 @@ export function Prose({ tokens, slug, pillar = "Running a firm" }: { tokens: Tok
         const [kind, ...name] = lang.split(" ");
         if (kind === "clause") return <CopyClause key={i} name={curly(name.join(" "))} text={curly(body)} />;
         if (kind === "document") return <Document key={i} slug={slug} />;
+        if (kind === "figure") return <div key={i} className="lib-figure">{FIGURES[name.join(" ")] ?? fail(`No figure called ${name.join(" ")}`)}</div>;
         if (kind === "next") return <Next key={i} pillar={pillar}>{curly(body.trim()) || undefined}</Next>;
         return <pre key={i} tabIndex={0}><code>{body}</code></pre>;
       }

@@ -113,7 +113,7 @@ Software finds differences. You still have to look for these:
 - **Words that swing the meaning:** "and" to "or", "shall" to "may", "including" to "consisting of".
 - **Exhibits**, which are often separate files that nobody compared.
 
-Limits on what a court will cut and keep are their own subject. Our guide to the [severability clause](/clauses/severability) covers what happens when an edited provision goes too far.
+Our guide to the [severability clause](/clauses/severability) covers what a court cuts and what it keeps when an edited provision goes too far.
 
 ## Frequently asked questions
 

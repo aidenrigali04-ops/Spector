@@ -1,6 +1,6 @@
 ---
-title: Best Legal CRM Software in 2026: Comparing Top Options for Law Firms
-searchTitle: Best Legal CRM Software in 2026, Compared
+title: Best Legal CRM Software: Comparing Top Options for Law Firms
+searchTitle: Best Legal CRM Software for Law Firms, Compared
 description: Legal CRM software compared for law firms: Clio Grow, Lawmatics, Law Ruler, MyCase and others, with published prices and the conflict check most buyers miss.
 keyword: legal crm
 secondary: law firm crm

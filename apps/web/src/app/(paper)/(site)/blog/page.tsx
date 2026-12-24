@@ -4,7 +4,7 @@ import { hubMetadata } from "@/components/site/blog/seo";
 
 export const ensureStatic = "navigation";
 
-export const generateMetadata = (): Metadata => hubMetadata("blog");
+export const generateMetadata = (): Promise<Metadata> => hubMetadata("blog");
 
 export default function Page() {
   return <HubPage section="blog" />;

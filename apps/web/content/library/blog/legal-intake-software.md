@@ -1,6 +1,6 @@
 ---
 title: Best Legal Intake Software for Law Firms (How to Automate Lead Capture)
-searchTitle: Best Legal Intake Software for Law Firms in 2026
+searchTitle: Best Legal Intake Software for Law Firms, Compared
 description: Legal intake software compared for law firms: forms, call answering and CRM tools with prices, a five-step automated intake, and the questions to leave off.
 keyword: legal intake software
 secondary: client intake software for law firms
@@ -98,7 +98,7 @@ It doesn't answer phones, send text sequences or score leads. Firms that adverti
 
 **5. Decide the same day.** After the consultation, send either the engagement letter or a clear refusal. The space between is where people hire someone else.
 
-Then follow the [client onboarding checklist](/blog/legal-client-onboarding), which picks up from the signature.
+Our [client onboarding checklist](/blog/legal-client-onboarding) picks up from the signature.
 
 ## Four numbers that show whether it's working
 

@@ -51,11 +51,11 @@ Score each candidate from one to three for frequency, sameness, and the harm an 
 
 ### Retainers and engagement letters
 
-These are the best place to begin. Every client needs one, the data is already in your intake form, and the variations are few: hourly or flat fee, deposit or not, one client or several. Our [engagement letter template](/templates/engagement-letter) marks the parts that change.
+These are the best place to begin. Every client needs one, the data is already in your intake form, and the variations are few: hourly or flat fee, deposit or not, one client or several. Our [engagement letter template](/legal-templates/engagement-letter-hourly) marks the parts that change.
 
 ### Contracts
 
-Build a clause library before a template. Store your preferred version of each clause, a fallback, and a note about when to use which. The template then chooses from the library.
+Build a clause library before a template. Store your preferred version of each clause, a fallback, and a note about when to use which. The template then chooses from the library. A client that signs the same agreement every week needs more than a draft: [contract lifecycle management software](/blog/contract-lifecycle-management-software) also carries it through approval, signature and renewal.
 
 ### Briefs and motions
 

@@ -1,6 +1,6 @@
 ---
 title: Non-Disparagement Clauses: Scope, Exceptions, & Drafting Pitfalls
-searchTitle: Non-Disparagement Clause: Samples and Limits (2026)
+searchTitle: Non-Disparagement Clause: Samples and Limits
 description: Non disparagement clause guide with three samples to copy, the carve-outs the law requires, when a clause can't be enforced, and how to negotiate one before signing.
 keyword: non disparagement clause
 pillar: Clauses and review

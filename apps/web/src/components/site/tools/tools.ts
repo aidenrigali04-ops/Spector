@@ -9,6 +9,8 @@ import { breadcrumbs, faqPage, jsonLd } from "../site-pages";
  */
 export interface ToolInfo {
   name: string;
+  /** For the menu and the footer, where a line has room for two words. */
+  short: string;
   path: `/tools/${string}`;
   keyword: string;
   /** Up to 60 characters, and 140 to 160 for the description. */
@@ -21,6 +23,7 @@ export interface ToolInfo {
 export const TOOLS = {
   "billable-hours": {
     name: "Billable hours calculator",
+    short: "Hours calculator",
     path: "/tools/billable-hours-calculator",
     keyword: "Billable hours calculator",
     title: "Billable Hours Calculator for Lawyers | Spector",

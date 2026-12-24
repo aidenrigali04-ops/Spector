@@ -1,6 +1,6 @@
 ---
 title: Employee Separation Agreement Template: General Release, Severance, & Non-Disparagement
-searchTitle: Separation Agreement Template (Word & PDF), 2026
+searchTitle: Separation Agreement Template (Word & PDF)
 description: Free separation agreement template in Word and PDF with severance, general release, age-claim waiting periods, protected rights and state rules explained simply.
 keyword: separation agreement template
 pillar: Contracts and drafting

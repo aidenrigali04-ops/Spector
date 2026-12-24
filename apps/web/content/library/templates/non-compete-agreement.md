@@ -1,6 +1,6 @@
 ---
 title: Non-Compete Agreement Template: State Limits and What Replaced the FTC Rule
-searchTitle: Non-Compete Agreement Template and State Rules 2026
+searchTitle: Non-Compete Agreement Template and State Rules
 description: Free non compete agreement template in Word and PDF, with narrow terms courts are likelier to uphold, the states that ban it, and why no federal rule applies.
 keyword: non compete agreement template
 pillar: Contracts and drafting

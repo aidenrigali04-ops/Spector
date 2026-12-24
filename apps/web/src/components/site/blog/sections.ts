@@ -13,8 +13,8 @@ export const SECTIONS: Record<Section, { name: string; one: string; hub: string;
     hub: "/blog",
     title: ["Written for lawyers,", "sourced like a brief."],
     lead: "Running a firm, choosing software, drafting, and using AI with care. Prices are dated, and the law links to where it’s written.",
-    searchTitle: "Blog: guides, templates and clauses for law firms",
-    description: "Guides for law firms on software, billing, intake, contracts and AI, with free Word templates and clause explanations. Every fact links to its source.",
+    searchTitle: "Blog: guides for lawyers and law firms",
+    description: "Guides for lawyers on software, billing, intake, contracts and using AI with care. Prices carry the date we checked them, and facts link to their source.",
   },
   templates: {
     name: "Templates",
@@ -60,6 +60,8 @@ export type Pillar = keyof typeof PILLARS;
 /** A subject has its own address in the library: /blog#legal-ai opens on Legal AI. */
 export const subjectHash = (p: Pillar) => `#${p.toLowerCase().replaceAll(" ", "-")}`;
 export const subjectAt = (hash: string) => (Object.keys(PILLARS) as Pillar[]).find((p) => subjectHash(p) === hash) ?? null;
+/** A list has a search and a choice of subject from this many articles. With fewer, a reader sees them all anyway. */
+export const FILTERS_FROM = 12;
 
 export interface ArticleCard {
   section: Section;

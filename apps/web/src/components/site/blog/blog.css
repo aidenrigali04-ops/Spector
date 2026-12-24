@@ -110,6 +110,18 @@
 .lib-sources ol { margin-top: 14px !important; font-size: 15px; line-height: 1.55; }
 .lib-sources li + li { margin-top: 7px; }
 
+.lib-words .lib-figure { margin-block: 40px; }
+/* The shelf: volumes stand on a ledge, and the one that's open is pulled forward. */
+.shelf { display: flex; align-items: flex-end; justify-content: center; gap: 3px; border-bottom: 14px solid #f4f7fd; }
+.spine { position: relative; flex: none; background: linear-gradient(to right, #ccd6e8, #f6f8fd 22%, #eaeff8 72%, #bccae2); border-radius: 3px 3px 0 0; }
+.spine::before, .spine::after { content: ""; position: absolute; inset-inline: 0; height: 5px; border-block: 1px solid rgb(40 70 130 / 0.22); }
+.spine::before { top: 14%; }
+.spine::after { bottom: 14%; }
+button.spine { cursor: pointer; transition: height 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+button.spine[aria-pressed="true"] { background: #fff; }
+button.spine:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { button.spine { transition: none; } }
+
 @media print {
   .lib-sky { background: none; color: #000; }
   .lib-sky::after, .lib-sky picture, .lib-aside, .lib-next, .lib-downloads, .site-foot-rise { display: none; }

@@ -122,7 +122,7 @@ AI tools are good at the first pass: comparing a draft with your playbook, findi
 | Spotting undefined terms | Choosing what to trade |
 | Summarizing the other side's changes | Advising the client |
 
-Read every suggestion before it goes out under your name. Before you upload the draft, confirm the vendor's confidentiality terms. Our guide to [legal redlining](/blog/legal-redlining) looks at the move from Word to AI in more detail, and a [contract playbook](/templates/contract-playbook) gives any tool, or junior lawyer, something to work from.
+Read every suggestion before it goes out under your name. Before you upload the draft, confirm the vendor's confidentiality terms. Our guide to [legal redlining](/blog/legal-redlining) looks at the move from Word to AI in more detail. A [contract playbook](/templates/contract-playbook) gives any tool, or junior lawyer, something to work from.
 
 ```next
 Open a contract in Spector and suggest edits in the text, each with a name on it. Someone accepts or rejects every one before it goes anywhere.

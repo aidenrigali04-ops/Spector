@@ -50,7 +50,7 @@ This comes first because the cost of delay is a lost client. Clio's [2024 resear
 
 **Steps:** choose the letter for the practice area, fill in names, rates and scope from the record, send it for signature, remind the client after two days, and file the signed copy.
 
-**The human part:** reading the scope paragraph before it goes. If your letters aren't in shape for this, start with our [engagement letter template](/templates/engagement-letter).
+**The human part:** reading the scope paragraph before it goes. If your letters aren't in shape for this, start with our [engagement letter template](/legal-templates/engagement-letter-hourly).
 
 ## 4. Opening the matter
 

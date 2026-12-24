@@ -116,7 +116,7 @@ Switch at the start of a month. Bill everything through the last day in the old 
 
 Keep the old system readable for as long as you must keep records. Export the invoices as PDFs in case the login goes.
 
-If you're replacing more than billing, start with our comparison of [law practice management software](/blog/law-practice-management-software). If clients run out of deposit in the middle of a matter, the fix is a clause and not a product: see [evergreen retainers](/blog/evergreen-retainer).
+If you're replacing more than billing, start with our comparison of [law practice management software](/blog/law-practice-management-software). If clients run out of deposit in the middle of a matter, the fix is a clause and not a product: an [evergreen retainer](/blog/evergreen-retainer), which the client tops up when it runs low.
 
 ## Frequently asked questions
 

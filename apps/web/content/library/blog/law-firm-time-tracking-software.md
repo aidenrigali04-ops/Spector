@@ -1,6 +1,6 @@
 ---
 title: Automated Time Tracking for Lawyers: Capture Billable Hours Without Manual Timers
-searchTitle: Law Firm Time Tracking Software: 2026 Guide & Prices
+searchTitle: Law Firm Time Tracking Software: Guide and Prices
 description: Law firm time tracking software compared: timers, passive capture and AI drafted entries, with December 2026 prices and the ethics of billing from an automatic log.
 keyword: law firm time tracking software
 pillar: Fees and billing

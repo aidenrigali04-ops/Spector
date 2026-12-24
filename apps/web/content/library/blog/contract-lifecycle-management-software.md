@@ -1,6 +1,6 @@
 ---
 title: Top Contract Lifecycle Management (CLM) Software: A Legal Ops Review
-searchTitle: Contract Lifecycle Management Software: 2026 Review
+searchTitle: Contract Lifecycle Management Software, Compared
 description: Contract lifecycle management software compared for legal ops: what each stage needs, seven products, published prices, and how to run a pilot that tells the truth.
 keyword: contract lifecycle management software
 secondary: clm software

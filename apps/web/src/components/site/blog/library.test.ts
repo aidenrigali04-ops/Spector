@@ -5,12 +5,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Title } from "@/components/site/blog/card";
 import { clausesIn } from "@/components/site/blog/clauses-in";
-import { articleAt, articles, changedOn, documentOf, FAQ, idOf, isOut, nextOf, partsOf, plain, questionsOf, SOURCES, TAKEAWAYS, type Article } from "@/components/site/blog/library";
-import { relatedIn } from "@/components/site/blog/related";
-import { PILLARS, subjectAt, subjectHash, type Pillar } from "@/components/site/blog/sections";
+import { articlesOn, bodyToday, changedOn, documentOf, everyArticle, FAQ, idOf, partsOf, plain, questionsOf, SOURCES, TAKEAWAYS, type Article } from "@/components/site/blog/library";
+import { OPENING_DAY, RELEASES } from "@/components/site/blog/releases";
+import { curly, PILLARS, subjectAt, subjectHash, type Pillar } from "@/components/site/blog/sections";
 import { articleJsonLd } from "@/components/site/blog/seo";
 import { AI_PAGES } from "@/components/site/ai/pages";
 import { PRODUCT_PAGES } from "@/components/site/product/pages";
+import { SITE_PAGE_LIST } from "@/components/site/site-pages";
+import { libraryOn, templatePath } from "@/components/site/templates/catalog";
 import { TOOL_LIST } from "@/components/site/tools/tools";
 
 vi.mock("server-only", () => ({}));
@@ -21,12 +23,15 @@ vi.setConfig({ testTimeout: 60_000 });
  * What an article has to be before it goes out. These are the rules the house style came with: the answer first, the
  * search words where a reader expects them, real sources, honest claims, and no two articles saying the same thing.
  */
-const all = articles();
+const all = everyArticle();
+const early = articlesOn({ day: OPENING_DAY, early: true });
 const each = all.map((a) => [a.path, a] as const);
 const partsFor = (a: Article) => partsOf(a.body).parts;
 const LIMITS: Record<Article["section"], [number, number]> = { blog: [1200, 3000], compare: [1200, 2500], clauses: [1000, 1700], templates: [1000, 2000] };
 const count = (text: string, phrase: string) => text.toLowerCase().split(phrase.toLowerCase()).length - 1;
-const PAGES = new Set([...all.map((a) => a.path), ...[...Object.values(PRODUCT_PAGES), ...Object.values(AI_PAGES), ...TOOL_LIST].map((p) => p.path), "/pricing", "/blog", "/clauses", "/compare", "/blog/templates"]);
+/** The title in each article's share picture. */
+const SHOWN = JSON.parse(readFileSync("content/library/pictures.json", "utf8")) as Record<string, string>;
+const PAGES = new Set([...all.map((a) => a.path), ...[...Object.values(PRODUCT_PAGES), ...Object.values(AI_PAGES), ...TOOL_LIST, ...SITE_PAGE_LIST].map((p) => p.path), "/blog", "/clauses", "/compare", "/blog/templates", ...libraryOn({ day: OPENING_DAY, early: false }).all.map((t) => templatePath(t))]);
 
 it("has articles, and one address each", () => {
   expect(all.length).toBeGreaterThanOrEqual(16);
@@ -40,6 +45,8 @@ describe.each(each)("%s", (_, a) => {
 
   it("reads well in a search result", () => {
     expect(a.searchTitle.length).toBeLessThanOrEqual(60);
+    // They come out over months, and "in 2026" is old by January. A year may name the figures: "(2026 Data)".
+    expect(`${a.title} ${a.searchTitle}`).not.toMatch(/\b20\d\d\b(?! data)/i);
     // The facts aren't YAML: quotation marks around one would be drawn on the page.
     for (const fact of [a.title, a.searchTitle, a.description, a.standfirst, a.keyword]) expect(fact).not.toMatch(/^["“'].*["”']$/);
     expect(a.description.length).toBeGreaterThanOrEqual(130);
@@ -95,6 +102,7 @@ describe.each(each)("%s", (_, a) => {
 
   it("has its pictures", () => {
     for (const file of [`${a.slug}-640.avif`, `${a.slug}-1280.avif`, `${a.slug}-1280.webp`, `${a.slug}-hero-1280.avif`, `${a.slug}-hero-2400.avif`, `og/${a.slug}.jpg`]) expect(existsSync(join("public/site/blog", file))).toBe(true);
+    expect(SHOWN[a.slug], "a changed title needs a new share picture: scripts/build-library-og.mjs").toBe(curly(a.title).replace(/\s+/g, " "));
   });
 
   if (a.section === "templates") {
@@ -123,29 +131,38 @@ it("no two articles repeat each other", () => {
     }
 });
 
-it("holds back a page about the law until an attorney has read it", () => {
-  vi.stubEnv("SPECTOR_SITE_URL", "https://www.a-real-address.com");
-  expect(isOut({ legal: false })).toBe(true);
-  expect(isOut({ legal: true, reviewedBy: "A. Lawyer" })).toBe(true);
-  // Nothing on the page says it's waiting, so this is all that keeps an unread one off the real address.
-  expect(isOut({ legal: true })).toBe(false);
-  vi.unstubAllEnvs();
-  expect(articleAt("blog", "no-such-article")).toBeUndefined();
-});
-
-// Once the site has a real address, only the pages that don't wait for an attorney are out.
-it.each([["everything out", all], ["legal pages waiting", all.filter((a) => !a.legal)]])("leads to every article from at least three others, with %s", (_, out) => {
-  const { next } = relatedIn(out);
+// On the first day, halfway through the schedule, at the end of it, and with every article out.
+it.each([OPENING_DAY, "2027-02-11", "2099-01-01", ""])("leads to every article from other ones (%s)", (day) => {
+  const { all: out, next } = articlesOn({ day, early: day === "" });
   for (const a of out) {
-    const row = next.get(a)!;
+    const row = next(a);
     expect(new Set(row).size, a.path).toBe(3);
     expect(row).not.toContain(a);
-    expect(out.filter((b) => b !== a && (next.get(b)!.includes(a) || b.body.includes(`](${a.path})`))).length, a.path).toBeGreaterThanOrEqual(3);
+    expect(out.filter((b) => b !== a && (next(b).includes(a) || b.body.includes(`](${a.path})`))).length, a.path).toBeGreaterThanOrEqual(day === OPENING_DAY ? 1 : 3);
+  }
+});
+
+it("doesn't point a reader at an article that isn't out, and still reads well without the sentence", () => {
+  const harvey = early.find("compare", "harvey-ai-alternatives")!;
+  const said = (day: string) => bodyToday(harvey.body, articlesOn({ day, early: false }).has).includes("Our [Harvey review]");
+  expect([said("2027-01-26"), said("2027-03-30")]).toEqual([false, true]);
+
+  for (const day of new Set(RELEASES.values())) {
+    const { all: out, has } = articlesOn({ day, early: false });
+    for (const a of out) {
+      const written = new Set(a.body.split("\n"));
+      const body = bodyToday(a.body, has);
+      for (const line of body.split("\n").filter((l) => !written.has(l))) {
+        expect(line, a.path).toMatch(/[.!?:][)"”*]*$/);
+        expect(line, a.path).toMatch(/^([-*] |\d+\. )?(\[[ x]\] )?["“([*]*[A-Z0-9$]/);
+      }
+      for (const { q, a: answer } of questionsOf(partsOf(body).parts)) expect(answer.split(" ").length, `${a.path}: ${q}`).toBeGreaterThanOrEqual(10);
+    }
   }
 });
 
 it("suggests what a reader would want next", () => {
-  const next = (section: Article["section"], slug: string) => nextOf(articleAt(section, slug)!).map((a) => a.slug);
+  const next = (section: Article["section"], slug: string) => early.next(early.find(section, slug)!).map((a) => a.slug);
   expect(next("templates", "lien-waiver")).toContain("mechanics-lien");
   expect(next("templates", "codicil-to-will")).toContain("revocable-living-trust");
   expect(next("compare", "harvey-ai-pricing")).toContain("harvey-ai-alternatives");
@@ -160,13 +177,13 @@ it("finds the clauses in a document that have a guide, and the section each is i
   for (const slug of ["engagement-letter", "contract-playbook", "motion-to-dismiss"]) expect(found(slug)).toEqual([]);
   const lines = readdirSync("content/library/documents").flatMap((f) => clausesIn(f.slice(0, -3), documentOf(f.slice(0, -3))!));
   expect(lines.length).toBeGreaterThanOrEqual(80);
-  for (const c of lines) expect(articleAt("clauses", c.slug), c.slug).toBeTruthy();
+  for (const c of lines) expect(early.find("clauses", c.slug), c.slug).toBeTruthy();
   for (const c of lines) expect(c.section, c.slug).toMatch(/^([A-Z]\.)?\d+(\.\d+)?$/);
 });
 
 it("tells search engines who reviewed a page and when, and counts that as a change", () => {
-  const a = { ...articleAt("clauses", "severability")!, updated: "2026-12-23", reviewedBy: "Jane Roe, New York", reviewedAt: "2027-01-15" };
-  const page = JSON.parse(articleJsonLd(a, []))["@graph"][0].mainEntityOfPage;
+  const a = { ...early.find("clauses", "severability")!, updated: "2026-12-23", reviewedBy: "Jane Roe, New York", reviewedAt: "2027-01-15" };
+  const page = JSON.parse(articleJsonLd(a, [], false))["@graph"][0].mainEntityOfPage;
   expect(page).toMatchObject({ "@type": "WebPage", reviewedBy: { "@type": "Person", name: "Jane Roe, New York" }, lastReviewed: "2027-01-15" });
   expect(changedOn(a)).toBe("2027-01-15");
   expect(changedOn({ updated: "2027-03-01", reviewedAt: "2027-01-15" })).toBe("2027-03-01");

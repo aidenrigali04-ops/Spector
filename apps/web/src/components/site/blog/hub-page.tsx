@@ -2,16 +2,16 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { SitePage } from "@/components/directory/site-page";
 import { Shell, Soft } from "../heading";
-import { articles, cardOf, openSections } from "./library";
+import { cardOf, openArticles } from "./library";
 import { LibraryBrowser } from "./library-browser";
 import { SECTIONS, type Section } from "./sections";
 import { hubJsonLd } from "./seo";
 
-/** The blog lists the whole library; the other hubs list their own section. */
-export function HubPage({ section }: { section: Section }) {
-  const cards = articles(section === "blog" ? undefined : section).map(cardOf);
-  const open = openSections();
-  if (!open.includes(section)) notFound();
+/** The blog lists the whole library; the other hubs list their own section, once something in it is out. */
+export async function HubPage({ section }: { section: Section }) {
+  const articles = await openArticles();
+  if (!articles.open.includes(section)) notFound();
+  const cards = (section === "blog" ? articles.all : articles.in(section)).map(cardOf);
   const { title, lead } = SECTIONS[section];
   return (
     <SitePage>
@@ -23,7 +23,7 @@ export function HubPage({ section }: { section: Section }) {
           </h1>
           <p className="max-w-[38ch] text-[17px] leading-[1.6] text-ink-2 lg:pb-2">{lead}</p>
         </header>
-        <LibraryBrowser cards={cards} section={section} open={open} />
+        <LibraryBrowser cards={cards} section={section} open={articles.open} />
       </Shell>
     </SitePage>
   );

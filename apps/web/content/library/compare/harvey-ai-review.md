@@ -1,6 +1,6 @@
 ---
 title: Harvey AI Review: Features, Limitations, and Who It's Actually For
-searchTitle: Harvey AI Review (2026): Features, Limits, Fit
+searchTitle: Harvey AI Review: Features, Limits and Fit
 description: An independent Harvey AI review based on public information: what it does, security terms, likely cost, reported limits, and who should buy it.
 keyword: harvey ai review
 pillar: Legal AI

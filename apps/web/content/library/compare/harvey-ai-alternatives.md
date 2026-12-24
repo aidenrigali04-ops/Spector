@@ -1,5 +1,5 @@
 ---
-title: Top 5 Harvey AI Alternatives for Law Firms in 2026
+title: Top 5 Harvey AI Alternatives for Law Firms
 searchTitle: Harvey AI Alternatives: 5 Options for Law Firms
 description: Five Harvey AI alternatives compared by firm size, main job and published price, with fair notes on where Harvey still wins and what to ask in a demo.
 keyword: harvey ai alternatives
@@ -12,7 +12,7 @@ verified: 2026-12-23
 legal: no
 ---
 
-The five Harvey AI alternatives worth a look in 2026 are Legora, CoCounsel, Lexis+ with Protégé, Spellbook and Spector. They don't all do the same job. Legora is the closest rival for big firms, CoCounsel and Lexis+ bring their own legal research libraries, Spellbook lives inside Word for contract lawyers, and Spector suits small firms that want AI and practice management together. We make Spector, so read our entry knowing that.
+The five Harvey AI alternatives worth a look are Legora, CoCounsel, Lexis+ with Protégé, Spellbook and Spector. They don't all do the same job. Legora is the closest rival for big firms, CoCounsel and Lexis+ bring their own legal research libraries, Spellbook lives inside Word for contract lawyers, and Spector suits small firms that want AI and practice management together. We make Spector, so read our entry knowing that.
 
 ## Key takeaways
 
@@ -77,7 +77,7 @@ Spellbook works inside Microsoft Word on contracts: drafting, reviewing and sugg
 
 **Choose it if** you're a transactional lawyer who rarely leaves Word.
 
-**Watch for:** it won't do your litigation research or run your firm. Pricing is by quote; we collected what's publicly known in our [Spellbook pricing guide](/compare/spellbook-ai-pricing).
+**Watch for:** it won't do your litigation research or run your firm. Pricing is by quote. We collected what's publicly known in our [Spellbook pricing guide](/compare/spellbook-ai-pricing).
 
 ## 5. Spector
 
@@ -117,7 +117,7 @@ Demos are rehearsed. A short trial with your own work tells you more.
 5. Record how long it took to check and correct each answer, not only to produce it.
 6. Open every citation.
 
-That fifth step matters most. A tool that drafts in one minute and needs forty minutes of repair isn't fast. And citations still need checking in every product: a [public database](https://www.damiencharlotin.com/hallucinations/) tracks court decisions about invented material, and it keeps growing.
+That fifth step matters most. A tool that drafts in one minute and needs forty minutes of repair isn't fast. And [citations still need checking](/blog/check-ai-citations-before-filing) in every product: a [public database](https://www.damiencharlotin.com/hallucinations/) tracks court decisions about invented material, and it keeps growing.
 
 ## Questions for every vendor
 

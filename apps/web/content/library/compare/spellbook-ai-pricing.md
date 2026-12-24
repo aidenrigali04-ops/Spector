@@ -1,6 +1,6 @@
 ---
 title: Spellbook AI Pricing Breakdown: What Lawyers Need to Know
-searchTitle: Spellbook AI Pricing in 2026: What It Costs
+searchTitle: Spellbook AI Pricing: Plans and What They Cost
 description: Spellbook AI pricing explained: what the company says, what third parties report, how to work out your real cost, a short review, and what to ask before the demo.
 keyword: spellbook ai pricing
 secondary: spellbook review

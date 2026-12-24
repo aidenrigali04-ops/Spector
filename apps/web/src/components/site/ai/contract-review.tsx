@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { docsFor } from "@/components/try/data/docs";
 import { docText } from "@/components/try/markup";
-import { openSections } from "../blog/library";
+import { openArticles } from "../blog/library";
 import { siteButton } from "../buttons";
 import { ClosingCard } from "../closing";
 import { H2, SECTION_Y, Shell, Soft } from "../heading";
@@ -109,7 +109,8 @@ function WhatChanged() {
   );
 }
 
-export function ContractReviewPage() {
+export async function ContractReviewPage() {
+  const clauses = (await openArticles()).open.includes("clauses");
   const all = docsFor(SAMPLE_DAY);
   const docs = Object.fromEntries(CONTRACTS.map((c) => [c.doc, all.find((d) => d.id === c.doc)!.body]));
   return (
@@ -139,7 +140,7 @@ export function ContractReviewPage() {
       <Guides
         slug="contract-review"
         title={
-          openSections().includes("clauses") ? (
+          clauses ? (
             <>
               The clauses <Soft>worth a second read.</Soft>
             </>

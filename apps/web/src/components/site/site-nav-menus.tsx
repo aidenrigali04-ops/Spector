@@ -69,7 +69,7 @@ export const MENUS: Menu[] = [
   {
     id: "use-cases",
     label: "Use cases",
-    width: "w-[620px]",
+    width: "w-[600px]",
     groups: [
       {
         label: "Who it’s for",
@@ -86,19 +86,10 @@ export const MENUS: Menu[] = [
       {
         label: "What you’ll do",
         items: [
-          { href: PRODUCT_PAGES.verify.path, title: "Check a brief" },
           { href: AI_PAGES["contract-review"].path, title: "Review a contract" },
           { href: AI_PAGES["contract-drafting"].path, title: "Draft a contract" },
           { href: AI_PAGES["document-review"].path, title: "Read the records" },
           { href: AI_PAGES["legal-assistant"].path, title: "Ask about a matter" },
-          { href: PRODUCT_PAGES.clients.path, title: "Take on a client" },
-        ],
-      },
-      {
-        label: "New to legal AI",
-        items: [
-          { href: AI_PAGES.lawyers.path, title: AI_PAGES.lawyers.name },
-          { href: AI_PAGES["law-firms"].path, title: AI_PAGES["law-firms"].name },
         ],
       },
     ],
@@ -129,16 +120,22 @@ export const MENUS: Menu[] = [
   {
     id: "resources",
     label: "Resources",
-    width: "w-[220px]",
+    width: "w-[420px]",
     groups: [
       {
-        label: "Learn",
+        label: "Free tools",
         items: [
           { href: SITE_LINKS.templates, title: "Legal templates" },
           { href: SITE_LINKS.citations, title: "Citation checker" },
+          { href: TOOLS["billable-hours"].path, title: TOOLS["billable-hours"].short },
           { href: SITE_LINKS.demo, title: "Sample firm" },
+        ],
+      },
+      {
+        label: "Learn",
+        items: [
           { href: SITE_LINKS.blog, title: "Blog" },
-          { href: TOOLS["billable-hours"].path, title: "Hours calculator" },
+          { href: AI_PAGES.lawyers.path, title: AI_PAGES.lawyers.name },
           { href: PRODUCT_PAGES.security.path, title: "Security" },
           { href: "/#faq", title: "Questions" },
           { href: SITE_LINKS.contact, title: "Contact" },

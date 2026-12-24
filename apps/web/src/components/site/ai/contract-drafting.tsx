@@ -2,7 +2,7 @@ import { clsx } from "clsx";
 import { Check } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { articles } from "../blog/library";
+import { openArticles } from "../blog/library";
 import { siteButton } from "../buttons";
 import { ClosingCard } from "../closing";
 import { H2, SECTION_Y, Shell, Soft } from "../heading";
@@ -148,8 +148,8 @@ function Signed() {
   );
 }
 
-export function ContractDraftingPage() {
-  const templates = articles("templates").length;
+export async function ContractDraftingPage() {
+  const templates = (await openArticles()).in("templates").length;
   return (
     <AiPage
       slug="contract-drafting"

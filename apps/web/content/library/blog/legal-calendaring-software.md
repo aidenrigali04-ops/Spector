@@ -1,6 +1,6 @@
 ---
 title: Best Legal Calendaring Software: Court Rules, Deadlines, & Outlook/Google Sync
-searchTitle: Best Legal Calendaring Software in 2026, Compared
+searchTitle: Best Legal Calendaring Software, Compared
 description: Legal calendaring software compared: which products calculate court-rule deadlines, which only sync, current prices, and how to set up a two-person deadline check.
 keyword: legal calendaring software
 pillar: Running a firm
