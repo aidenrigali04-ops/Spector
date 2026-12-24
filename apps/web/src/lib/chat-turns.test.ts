@@ -95,6 +95,18 @@ describe("turnsFromMessages", () => {
     expect(turns[1]!.reply).toEqual({ kind: "clarify", question: "Which document? Add it with + or paste it." });
   });
 
+  it("a stored question comes back with its names and what it read, and without what isn't in their shape", () => {
+    const chips = [{ kind: "person", id: "p1", label: "Sam Reyes", date: null, time: null, part: null, at: 6, member: true }];
+    const reads = [{ id: "5eed0000-0000-4000-8000-0000000d0c03", name: "Lease amendment", part: null }];
+    const asked = (id: string, more: object): StoredMessage => ({ id, role: "user", content: { text: "Email Sam Reyes", slash: null, mode: "quick", document: null, ...more } });
+    const [kept, plain, damaged] = turnsFromMessages([asked("u1", { chips, reads }), asked("u2", { writes: true }), asked("u3", { chips: [{ label: "Sam" }], reads: "all of them" })]);
+    expect(kept).toMatchObject({ question: "Email Sam Reyes", chips, reads });
+    expect(plain!.writes).toBe(true);
+    expect(plain).not.toHaveProperty("chips");
+    expect(damaged).not.toHaveProperty("chips");
+    expect(damaged).not.toHaveProperty("reads");
+  });
+
   it("an answer whose checks never settled is shown as over (its unchecked sources read Not finished), never as Checking forever", () => {
     const turns = turnsFromMessages([user("u1", "Q?"), { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: false } }]);
     expect(turns[0]!.reply).toMatchObject({ kind: "answer", final: true, interrupted: true });

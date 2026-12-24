@@ -3,6 +3,7 @@ import type { CheckInput } from "./check-session";
 import { PASTED_NAME } from "./check-session";
 import { focusOf, INITIAL_TAB_OPTIONS, isDeepTab, type ComposerTab, type TabOptions } from "./composer-tabs";
 import { fileProblem, formatBytes } from "./run-ui";
+import type { NamedRead, SentWith } from "./smart/sent";
 
 /**
  * The composer's state: the typed input, the context chips (what will be read), the mode, the slash
@@ -65,6 +66,8 @@ export interface SlashOptions {
   remember?: boolean;
   /** `/send-for-signature` works here (a member's chat that can open a new agreement). Default false. */
   agreements?: boolean;
+  /** Citation checking isn't open here: `/cite-check` isn't offered. Default false. */
+  checksOff?: boolean;
 }
 
 /** The commands matching the input, when the input is a slash command being typed; else none. */
@@ -73,7 +76,7 @@ export function slashMatches(input: string, opts: SlashOptions = {}): SlashComma
   if (query === undefined) return [];
   const q = query.toLowerCase();
   const offered = (c: SlashCommand) =>
-    WIRED_COMMANDS.has(c.id) ||
+    (opts.checksOff !== true && WIRED_COMMANDS.has(c.id)) ||
     (opts.remember === true && MEMBER_CHAT_COMMANDS.has(c.id)) ||
     (opts.agreements === true && AGREEMENT_COMMANDS.has(c.id));
   return SLASH_COMMANDS.filter(offered).filter(
@@ -98,6 +101,8 @@ export type ComposerChip = (
   | { id: string; kind: "paste"; text: string }
   /** The chat's stored document after a reload: its name only (its text isn't held here). */
   | { id: string; kind: "stored" }
+  /** A document of the firm's the last question read, all of it or one part: the next one reads it too, until it's removed. */
+  | { id: string; kind: "record"; documentId: string; part: string | null }
   /** The chat's matter (its fact sheet and filed checks are read), and the client it was picked under (null where unknown). `locked` once the chat has a message. */
   | { id: string; kind: "matter"; matterId: string; clientId: string | null; locked: boolean }
   /** The chat's client, with no matter chosen (D1). One scope chip at most: a client or a matter. */
@@ -109,10 +114,15 @@ export type ComposerChip = (
 export type ScopeChip = Extract<ComposerChip, { kind: "matter" | "client" }>;
 export const isScopeChip = (c: ComposerChip): c is ScopeChip => c.kind === "matter" || c.kind === "client";
 
-/** A document chip: what a check or a question reads. */
+/** The attached document's chip: what a check or a question is sent with. */
 export type DocumentChip = Extract<ComposerChip, { kind: "file" | "paste" | "stored" }>;
-export const isDocumentChip = (c: ComposerChip): c is DocumentChip => !isScopeChip(c);
+export const isDocumentChip = (c: ComposerChip): c is DocumentChip => c.kind === "file" || c.kind === "paste" || c.kind === "stored";
 const documentChip = (state: ComposerState) => state.chips.find(isDocumentChip);
+
+type RecordChip = Extract<ComposerChip, { kind: "record" }>;
+const isRecordChip = (c: ComposerChip): c is RecordChip => c.kind === "record";
+/** The firm's documents kept from the last question. */
+export const keptReads = (state: ComposerState): NamedRead[] => state.chips.filter(isRecordChip).map((c) => ({ id: c.documentId, name: c.name, part: c.part }));
 
 /**
  * The document sent with a question: text in memory, a file whose text the server extracts, or `kept`: the
@@ -120,8 +130,8 @@ const documentChip = (state: ComposerState) => state.chips.find(isDocumentChip);
  */
 export type ChatDocument = { name: string; text: string } | { name: string; file: File } | { name: string; kept: true };
 
-/** A question for the chat (C4). */
-export interface ChatAsk {
+/** A question for the chat (C4), with the names in it and the firm's documents it reads (`SentWith`). */
+export interface ChatAsk extends SentWith {
   text: string;
   mode: RunMode;
   document: ChatDocument | null;
@@ -135,7 +145,7 @@ export interface ChatAsk {
 const chipText = (name: string, detail: string, removeLabel: string): ChipText => ({
   name,
   detail,
-  label: `${name} · ${detail}`,
+  label: detail ? `${name} · ${detail}` : name,
   removeLabel,
 });
 
@@ -169,6 +179,8 @@ export interface ComposerState {
   remember: boolean;
   /** The slash menu offers `/send-for-signature` (a member's chat that can open a new agreement). */
   agreements: boolean;
+  /** Citation checking isn't open here yet: nothing the box does by itself is a check. */
+  checksOff: boolean;
 }
 
 export const INITIAL_COMPOSER: ComposerState = {
@@ -185,6 +197,7 @@ export const INITIAL_COMPOSER: ComposerState = {
   nextId: 1,
   remember: false,
   agreements: false,
+  checksOff: false,
 };
 
 /**
@@ -214,7 +227,8 @@ export type ComposerAction =
   | { type: "setClient"; client: { id: string; name: string; locked: boolean } | null }
   | { type: "attachDocument"; document: { name: string; text: string } }
   | { type: "keptDocument"; document: { name: string } }
-  | { type: "askSent" }
+  /** `reads`: the firm's documents the question read. They stay for the next one, in place of the last one's. */
+  | { type: "askSent"; reads?: readonly NamedRead[] }
   | { type: "sent" }
   | { type: "restore" }
   | { type: "dismissMessage" };
@@ -244,6 +258,17 @@ function addChip(from: ComposerState, make: (id: string) => ComposerChip): Compo
     reply: null,
     announcement: `${chip.name} added`,
   };
+}
+
+/** The chips with these documents of the firm's in place of the ones kept before. One that stays keeps its chip. */
+export function withReads(state: ComposerState, reads: readonly NamedRead[]): ComposerState {
+  const held = state.chips.filter(isRecordChip);
+  if (held.length === 0 && reads.length === 0) return state;
+  let nextId = state.nextId;
+  const records = reads.map(
+    (r): ComposerChip => held.find((c) => c.documentId === r.id && c.part === r.part) ?? { id: `chip-${nextId++}`, kind: "record", documentId: r.id, part: r.part, ...chipText(r.name, "", `Remove ${r.name}`) },
+  );
+  return { ...state, chips: [...state.chips.filter((c) => !isRecordChip(c)), ...records], nextId };
 }
 
 const wordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
@@ -313,7 +338,7 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
       return addChip(state, (id) => ({ id, kind: "stored", ...chipText(action.document.name, "Kept with this chat", `Remove ${action.document.name}`) }));
     case "askSent":
       return {
-        ...state,
+        ...withReads(state, action.reads ?? []),
         input: "",
         // A follow-up is most often a plain question: Research and Strategy are chosen each time, not left on.
         tab: "ask",
@@ -404,6 +429,23 @@ export interface ChatSubmitOptions {
   chatOn?: boolean;
   /** The check on screen's document, sent with a question when nothing is attached. */
   currentDocument?: { name: string; text: string } | null;
+  /** The words ask something outright, so two citations in them are a question and not a brief to check. */
+  asks?: boolean;
+}
+
+/** A question as it's sent: the words, with the document, the depth and the matter as they stand. */
+export function chatAsk(state: ComposerState, text: string, currentDocument: { name: string; text: string } | null = null): ChatAsk {
+  const chip = documentChip(state);
+  const document: ChatDocument | null = chip
+    ? chip.kind === "file"
+      ? { name: chip.file.name, file: chip.file }
+      : chip.kind === "stored"
+        ? { name: chip.name, kept: true }
+        : { name: chip.name, text: chip.text }
+    : currentDocument;
+  const matter = state.chips.find((c) => c.kind === "matter");
+  const focus = focusOf(state.tab, state.options);
+  return { text: text.trim(), mode: depthOf(state), document, matterId: matter?.kind === "matter" ? matter.matterId : null, ...(focus ? { focus } : {}) };
 }
 
 /**
@@ -419,17 +461,7 @@ export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): 
   const mode = depthOf(state);
   const focus = focusOf(state.tab, state.options);
   const asking = opts.chatOn === true && state.tab !== "citations" && text.trim().length > 0 && slashMatches(text, state).length === 0;
-  if (asking && (focus || chip || !briefPasteOffer(text))) {
-    const document: ChatDocument | null = chip
-      ? chip.kind === "file"
-        ? { name: chip.file.name, file: chip.file }
-        : chip.kind === "stored"
-          ? { name: chip.name, kept: true }
-          : { name: chip.name, text: chip.text }
-      : (opts.currentDocument ?? null);
-    const matter = state.chips.find((c) => c.kind === "matter");
-    return { kind: "ask", ask: { text: text.trim(), mode, document, matterId: matter?.kind === "matter" ? matter.matterId : null, ...(focus ? { focus } : {}) } };
-  }
+  if (asking && (focus || chip || opts.asks || !briefPasteOffer(text))) return { kind: "ask", ask: chatAsk(state, text, opts.currentDocument) };
   if (focus) return { kind: "none" };
   if (chip?.kind === "file") return { kind: "check", input: { file: chip.file, mode } };
   if (chip?.kind === "paste") return { kind: "check", input: { text: chip.text, name: chip.name, mode } };
@@ -439,12 +471,12 @@ export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): 
   return { kind: "question", text, citations: countCitations(text) };
 }
 
-/** "In context: 1 file · Quick": what will be read and the mode, from the state alone. */
-export function statusLine(state: ComposerState, chatOn = false): string {
+/** "In context: 1 file · Quick": what will be read and the mode. `named` is what the sentence itself names. */
+export function statusLine(state: ComposerState, chatOn = false, named: readonly string[] = []): string {
   const files = state.chips.filter((c) => c.kind === "file").length;
   const pasted = state.chips.some((c) => c.kind === "paste");
   const scope = state.chips.find(isScopeChip);
-  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null, scope?.name].filter(Boolean);
+  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null, scope?.name, ...named].filter(Boolean);
   const context = parts.length ? `In context: ${parts.join(", ")}` : "Nothing in context";
   const note = typedTextNotSent(state, chatOn) ? " · typed text not sent" : "";
   return `${context}${note} · ${MODE_LABELS[depthOf(state)]}`;

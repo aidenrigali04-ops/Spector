@@ -68,7 +68,7 @@ test("Home: Coming up takes notes, Quick note starts a call, folders and search 
   await page.getByRole("textbox", { name: "Ask Spector" }).fill(question);
   await page.getByRole("button", { name: "Open in Chat" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.locator("textarea").first()).toHaveValue(question);
+  await expect(page.getByRole("combobox", { name: "Message Spector" })).toHaveText(question);
   await context.close();
 });
 

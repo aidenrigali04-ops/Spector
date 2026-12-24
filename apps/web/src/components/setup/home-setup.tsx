@@ -5,12 +5,11 @@ import { ClaimCard } from "@/components/profile/claim-card";
 import { TrialCard } from "@/components/profile/trial-card";
 import { claimPrompt } from "@/server/claim";
 import { canStartTrial } from "@/server/trial";
-import { SetupChecklist } from "./setup-checklist";
 
 /**
- * Home's part in the guided setup (Phase 1, Slice 3). A firm's owner who has never opened setup is sent there once;
- * after that, owners and admins see the checklist under the composer while a step is left and it isn't hidden.
- * Once there is no checklist to show, a lawyer or law student may see one card about claiming their page (S5).
+ * Home's part in the guided setup (Phase 1, Slice 3). A firm's owner who has never opened setup is sent there once.
+ * After that Home says nothing about it (owner, 2026-12-23): Settings, Firm says how many steps are done and opens
+ * the guide. With nothing left to set up, a lawyer or law student may see one card about claiming their page (S5).
  * A visitor, another role or a personal workspace sees nothing, and a setup that can't be read never blocks Home.
  */
 export async function HomeSetup() {
@@ -28,7 +27,7 @@ export async function HomeSetup() {
   if (!setup.canSetUp) return setup.isFirm ? <ClaimPrompt /> : null;
   if (setup.isOwner && !setup.started) redirect("/setup");
   if (setup.hidden || setup.progress.complete) return <ClaimPrompt />;
-  return <SetupChecklist firmName={setup.firmName} progress={setup.progress} />;
+  return null;
 }
 
 /** An account made for a public page sees the trial before any setup: there is no workspace to set up until it starts. */

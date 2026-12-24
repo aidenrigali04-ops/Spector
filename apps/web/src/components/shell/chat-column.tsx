@@ -23,7 +23,12 @@ export interface ChatColumnProps {
   pending?: boolean;
   /** Under the composer: start errors, hints. Announced politely. */
   notice?: ReactNode;
-  /** Under the composer on the first screen only (Home's setup checklist); gone once a conversation starts. */
+  /**
+   * The first screen keeps its heading and composer where they are while the composer grows, and what is under them
+   * moves down. Without it the two are centred, which moves both when there is a lot under them.
+   */
+  steady?: boolean;
+  /** Under the composer on the first screen only (Home's one card, when there is one); gone once a conversation starts. */
   below?: ReactNode;
   className?: string;
 }
@@ -76,6 +81,7 @@ export function ChatColumn({
   pending = false,
   notice,
   below,
+  steady = false,
   className,
 }: ChatColumnProps) {
   const dock = useRef<HTMLDivElement>(null);
@@ -88,7 +94,8 @@ export function ChatColumn({
         className={cn(
           "flex flex-col items-center px-4 md:px-6",
           // The first screen keeps its heading's full height: when what's under it is tall, the page scrolls.
-          empty ? "flex-1 justify-end pt-8 pb-8" : "min-h-0 flex-1 overflow-y-auto",
+          // 46rem: the bar over the page, the heading, and a box with what it can do under it.
+          !empty ? "min-h-0 flex-1 overflow-y-auto" : steady ? "pt-[max(2rem,calc((100dvh-46rem)/2))] pb-8" : "flex-1 justify-end pt-8 pb-8",
         )}
       >
         <div className={cn("flex w-full max-w-[760px] flex-col", empty ? "" : "gap-6 py-6")}>
@@ -106,7 +113,7 @@ export function ChatColumn({
       <div
         className={cn(
           "flex flex-col items-center px-4 md:px-6",
-          empty ? "flex-1 justify-start pb-16" : "pt-2 pb-4",
+          empty ? cn("flex-1 justify-start", steady ? "pb-8" : "pb-16") : "pt-2 pb-4",
         )}
       >
         <div

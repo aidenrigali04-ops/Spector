@@ -1,8 +1,8 @@
 "use client";
 
 import { cn } from "@/lib/cn";
-import { MODE_LABELS, RunMode } from "@spector/core";
-import { ChevronDown, Hexagon } from "lucide-react";
+import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
+import { ChevronDown, Hexagon, Pin } from "lucide-react";
 import {
   Menu,
   MenuContent,
@@ -13,6 +13,7 @@ import {
   MenuTrigger,
   Meter,
   FOCUS_RING,
+  MenuItem,
 } from "@/components/ui";
 
 const MODES = RunMode.options;
@@ -53,26 +54,36 @@ export const BAR_CHIP = cn(
  * "Mode": a quiet chip ("Quick ▾") that opens a menu downward (it flips up only when there is no room
  * below): one row per mode with a check on the selected one, its short use and Speed and Depth meters. A Radix
  * menu with a radio group: Enter, Space or ↓ opens it, arrows move, Enter picks, Escape closes and returns
- * focus to the chip. With `models` (a signed-in member's composer), the chip reads "Auto · Quick" and the menu ends
- * with Spector's own models, each coming soon.
+ * focus to the chip. With `models` (a signed-in member's composer), the chip reads "Auto" until the person sets
+ * something by hand, then says what: the depth, when it isn't the `usual` one, or (`pinned`) what the box does, which
+ * the menu's first row gives back to Auto. That menu ends with Spector's own models, each coming soon.
  */
 export function ModeSelect({
   value,
   onChange,
   models = false,
+  usual = DEFAULT_RUN_MODE,
+  pinned = null,
+  onAuto,
+  className,
 }: {
   value: RunMode;
   onChange: (mode: RunMode) => void;
   models?: boolean;
+  usual?: RunMode;
+  pinned?: string | null;
+  onAuto?: () => void;
+  className?: string;
 }) {
+  const says = !models ? null : (pinned ?? (value === usual ? "Auto" : null));
   return (
     <Menu>
-      <MenuTrigger className={cn(BAR_CHIP, models && "max-[379px]:px-1")} aria-label={`Mode: ${MODE_LABELS[value]}`}>
+      <MenuTrigger className={cn(BAR_CHIP, className)} aria-label={`Mode: ${says ? `${says}, ` : ""}${MODE_LABELS[value]}`} title={pinned ? `Set to ${pinned}, until you change it` : undefined}>
         {models ? (
           <>
-            <Hexagon aria-hidden className="size-3.5 fill-logo-base stroke-logo-base" />
-            {/* Where the row is narrow (a phone, or beside an open panel) the tabs need the room: the mark alone, with its name still said. */}
-            <span className="@max-[31rem]:hidden">Auto · {MODE_LABELS[value]}</span>
+            {pinned ? <Pin aria-hidden className="size-3.5 fill-logo-base stroke-logo-base" /> : <Hexagon aria-hidden className="size-3.5 fill-logo-base stroke-logo-base" />}
+            {/* Where the row is narrow (a phone, or beside an open panel) the slider needs the room: the mark alone, its name still said. */}
+            <span className="@max-[44rem]:hidden">{says ?? MODE_LABELS[value]}</span>
           </>
         ) : (
           MODE_LABELS[value]
@@ -86,6 +97,15 @@ export function ModeSelect({
         collisionPadding={16}
         className="w-[280px] max-w-[calc(100vw-2rem)]"
       >
+        {pinned && onAuto ? (
+          <>
+            <MenuItem onSelect={onAuto} className="flex-col items-start gap-0">
+              <span className="text-sm font-medium text-ink">Back to Auto</span>
+              <span className="text-xs text-muted">Let your words decide what Spector does</span>
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        ) : null}
         <MenuRadioGroup
           aria-label="Mode"
           value={value}
