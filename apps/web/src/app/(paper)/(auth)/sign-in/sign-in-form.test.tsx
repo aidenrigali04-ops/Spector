@@ -127,6 +127,14 @@ describe("sign in: email and password", () => {
       "correct horse battery",
     ]);
   });
+
+  it("shows Google and Microsoft over the email, and not once a code is on its way", async () => {
+    await toCodeStep();
+    expect(button(/Google|Microsoft/)).toBeUndefined();
+    await submit(button(/Use another email/));
+    expect(button(/Google/).disabled).toBe(true);
+    expect(button(/Microsoft/).disabled).toBe(true);
+  });
 });
 
 describe("sign in: the code", () => {

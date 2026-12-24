@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
+import { ProviderButtons } from "@/components/auth/provider-buttons";
 import { Button, Input } from "@/components/ui";
 import { FieldLabel, FormError, LINK } from "../sign-in/form-parts";
 import type { SignUpIntent } from "@/lib/sign-up";
@@ -15,6 +16,7 @@ export function LocalSignUpForm({ intent }: { intent: SignUpIntent }) {
   return (
     <form action={action} className="flex flex-col gap-4">
       {intent ? <input type="hidden" name="mode" value={intent} /> : null}
+      <ProviderButtons />
       <div className="flex flex-col gap-2">
         <FieldLabel htmlFor="sign-up-name">Your name</FieldLabel>
         <Input id="sign-up-name" name="name" autoComplete="name" required maxLength={120} autoFocus defaultValue={state.name ?? ""} key={`n:${state.name ?? ""}`} aria-describedby={described} />

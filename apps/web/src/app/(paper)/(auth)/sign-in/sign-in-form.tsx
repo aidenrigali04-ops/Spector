@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useEffect, useRef } from "react";
+import { ProviderButtons } from "@/components/auth/provider-buttons";
 import { Button, Input } from "@/components/ui";
 import type { SignUpIntent } from "@/lib/sign-up";
 import {
@@ -81,6 +82,7 @@ export function SignInForm({ intent }: { intent?: SignUpIntent }) {
 
   return (
     <form action={action} className="flex flex-col gap-4">
+      <ProviderButtons />
       <p className="text-sm text-muted">
         Enter your work email and password. We&apos;ll then email you a code to finish signing in.
       </p>
