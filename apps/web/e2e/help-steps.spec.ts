@@ -1,11 +1,11 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join } from "node:path";
 import { ARTICLES } from "../src/components/site/help/articles";
 import type { Act, Control, HelpArticle, Pictures, Shot } from "../src/components/site/help/types";
-import { AUTH_STATE } from "./docs-support";
+import { AUTH_STATE, expectHydrated } from "./docs-support";
 
 /*
  * The help center's steps, carried out in the product (S22). `pnpm e2e:help` does what every article says, as Dana at
@@ -58,25 +58,48 @@ async function settled(at: Locator): Promise<[number, number, number, number]> {
   return box;
 }
 
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** What goes in a date box, said in words and worked out on the day the test runs, so it's never long past or on a weekend. */
+function dateOf(when: string): string {
+  const [day, time] = when.split(" at ") as [string, string?];
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+  const d = new Date(`${today}T12:00:00Z`);
+  const weekday = DAYS.indexOf(day.replace("next ", ""));
+  if (day === "yesterday") d.setUTCDate(d.getUTCDate() - 1);
+  else if (weekday < 0) throw new Error(`A date box can take "yesterday" or "next Wednesday", not "${when}"`);
+  else do d.setUTCDate(d.getUTCDate() + 1);
+    while (d.getUTCDay() !== weekday);
+  return `${d.toISOString().slice(0, 10)}${time ? `T${time}` : ""}`;
+}
+
 /** Types or chooses. Pressing is apart, because a picture comes between finding a button and pressing it. */
 async function put(page: Page, act: Act): Promise<boolean> {
   const at = find(page, act.at);
   if (act.type !== undefined) {
     await settled(at);
     await at.click();
-    await at.fill(act.type);
+    await at.fill((await at.getAttribute("type"))?.startsWith("date") ? dateOf(act.type) : act.type);
   } else if (act.choose !== undefined) await at.selectOption({ label: act.choose });
   else if (act.select) {
     await settled(at);
-    await at.click({ clickCount: 3 });
+    // A menu that has just closed takes the keyboard back a moment later, so it's looked at again after one.
+    await expect(async () => {
+      await at.click({ clickCount: 3 });
+      await page.waitForTimeout(200);
+      expect(await page.evaluate(() => !!document.activeElement?.closest("[contenteditable=true]") && !getSelection()?.isCollapsed)).toBe(true);
+    }).toPass({ timeout: 20_000 });
   } else if (act.write !== undefined) {
     await page.keyboard.type(act.write);
+    await expect(at).toContainText(act.write);
   } else return false;
   return true;
 }
 
 async function press(page: Page, act: Act): Promise<void> {
   const at = find(page, act.at);
+  // A page that would open beside this one opens here, where the next step looks for it.
+  await at.evaluate((el) => el.removeAttribute("target"));
   const chooser = act.attach === undefined ? null : page.waitForEvent("filechooser");
   if (act.key) await at.press(act.key);
   else await at.click();
@@ -117,9 +140,39 @@ async function shoot(page: Page, article: HelpArticle, n: number, box: Shot["box
   return { src, box };
 }
 
+/** Someone else in the sample data, signed in the way a developer does it. */
+async function signInAs(page: Page, first: string): Promise<void> {
+  await page.context().clearCookies();
+  await page.goto("/sign-in");
+  const button = page.getByRole("button", { name: `Sign in as ${first}` }).first();
+  await expectHydrated(button);
+  await button.click();
+  await page.waitForURL((u) => u.pathname === "/dashboard", { timeout: 120_000 });
+}
+
+/** What has to have happened before a lawyer can do it, by article. */
+const BEFORE: Record<string, (browser: Browser) => Promise<void>> = {
+  // Somebody found Elena in the directory and wrote to her.
+  "answer-someone-who-wrote": async (browser) => {
+    const visitor = await (await browser.newContext({ storageState: undefined })).newPage();
+    await visitor.goto("/lawyers/elena-park");
+    const send = visitor.getByRole("button", { name: "Send request" });
+    await expectHydrated(send);
+    await visitor.getByLabel("Your name").fill("Maya Chen");
+    await visitor.getByLabel("Email").fill("maya.chen@example.com");
+    await visitor.getByLabel("What's it about?").fill("I'm moving to Queens for work and need to change our custody schedule.");
+    await visitor.getByLabel("Who else is involved?").fill("Theo Chen");
+    await send.click();
+    await expect(visitor.getByText("Your request is on its way")).toBeVisible();
+    await visitor.context().close();
+  },
+};
+
 for (const article of ARTICLES) {
-  test(`How do I ${article.ask}?`, async ({ page }) => {
+  test(`How do I ${article.ask}?`, async ({ page, browser }) => {
     const shots: Shot[] = [];
+    await BEFORE[article.slug]?.(browser);
+    if (article.as) await signInAs(page, article.as);
     await page.goto(article.from);
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible({ timeout: 60_000 });
     for (const [i, step] of [...article.steps, article.done].entries()) {

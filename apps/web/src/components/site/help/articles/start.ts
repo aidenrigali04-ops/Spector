@@ -78,7 +78,7 @@ export const START: HelpArticle[] = [
       { title: "It does things too", body: "Type what you want to do, such as “draft a document”, and press Enter. If nothing matches, Enter asks Spector in a new chat." },
       { title: "If someone can’t find a matter you can see", body: "They may not be on its team. Search shows people only what they’re allowed to open." },
     ],
-    next: ["keep-a-matter-private", "ask-about-a-matter"],
+    next: ["keep-a-matter-private", "ask-about-a-document"],
     practise: "/try",
   },
   {

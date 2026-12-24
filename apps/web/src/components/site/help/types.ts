@@ -43,7 +43,7 @@ export interface Control {
 /** One thing done in the product. Nothing but `at`: press it. */
 export interface Act {
   at: Control;
-  /** Typed into it. */
+  /** Typed into it. A date box takes "yesterday" or "next Wednesday at 10:00", worked out when the pictures are taken. */
   type?: string;
   /** Chosen from it, when it's the browser's own list. */
   choose?: string;
@@ -81,6 +81,8 @@ export interface HelpArticle {
   also: string;
   /** Where the test begins. */
   from: `/${string}`;
+  /** Who does it in the test, by first name, when it isn't Dana. */
+  as?: string;
   steps: HelpStep[];
   /** What it looks like when it's done. */
   done: Omit<HelpStep, "look" | "type" | "choose" | "attach" | "key" | "select" | "write">;

@@ -200,7 +200,7 @@ export const CLIENTS: HelpArticle[] = [
     group: "clients",
     ask: "keep a matter private",
     short: "On the matter, open Matter file. Under Access, choose Team only or Walled, then press Save access.",
-    also: "permissions access restrict ethical wall screen confidential limit who can see hide secret visibility chinese wall",
+    also: "permissions access restrict ethical wall screen confidential limit who can see hide secret visibility",
     from: "/matters",
     steps: [
       { say: "Open the matter.", at: link("Bellhaven lease renewal") },

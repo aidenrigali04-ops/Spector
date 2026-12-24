@@ -3,6 +3,8 @@ import type { CiteCheckCase } from "./schema";
 
 const OPINION_RE = /<opinion id="[^"]*">\n([\s\S]*)\n<\/opinion>/;
 const CLAIM_RE = /<citation claim_id="([^"]*)">/;
+const PROPOSITION_RE = /<proposition>([\s\S]*?)<\/proposition>/;
+const QUOTED_RE = /"([^"]+)"|\u201c([^\u201d]+)\u201d/;
 
 const squashSpace = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -19,6 +21,12 @@ function asWrittenIn(opinion: string, sentence: string): string {
   return match ? match[0] : sentence;
 }
 
+/** The words the brief quotes for this citation, or nothing. */
+function quotedInBrief(user: string): string {
+  const quoted = QUOTED_RE.exec(PROPOSITION_RE.exec(user)?.[1] ?? "");
+  return quoted?.[1] ?? quoted?.[2] ?? "";
+}
+
 /**
  * Stands in for every model call in a fixture run (spec §7, "until the first live run"): each verdict is
  * what the case's construction says, never a judgment.
@@ -26,11 +34,18 @@ function asWrittenIn(opinion: string, sentence: string): string {
  *   of the cited opinion and is `supported`, quoting that sentence.
  * - Treatment passages: `negative` for a case the overruled table lists (quoting the passage's sentence that
  *   says overruled), `neutral` otherwise. A table case rarely reaches it: the table settles it first.
+ *
+ * `quoteTheBrief` is for the app on this computer, where a whole document has no construction to go by: the
+ * verdict quotes the words the brief itself quotes. If the opinion has them the citation can be verified;
+ * if not, or if the brief quotes nothing, the support check rounds down to uncertain.
  */
 export class FixtureModel implements StructuredModel {
   calls = 0;
 
-  constructor(private readonly kase: CiteCheckCase) {}
+  constructor(
+    private readonly kase: CiteCheckCase,
+    private readonly options: { quoteTheBrief?: boolean } = {},
+  ) {}
 
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     this.calls += 1;
@@ -49,7 +64,10 @@ export class FixtureModel implements StructuredModel {
           : {
               claimId,
               verdict: "supported",
-              supportingQuote: asWrittenIn(opinion, this.kase.construction?.supportingText ?? ""),
+              supportingQuote: asWrittenIn(
+                opinion,
+                this.kase.construction?.supportingText ?? (this.options.quoteTheBrief ? quotedInBrief(userText(req.user)) : ""),
+              ),
               reason: "Fixture verdict: the proposition was taken from this opinion.",
             };
       return { data: req.schema.parse(data), usage, servedByFallback: false };
