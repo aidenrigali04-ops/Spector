@@ -113,8 +113,8 @@ The owner doesn't want everything released at once (Dec 23), and Google counts a
 - **On your computer and on previews** everything shows. `SPECTOR_RELEASE_DAY=2027-01-15` shows the site as it will be then. The live site ignores that setting.
 - **Templates** have their days in `components/site/templates/releases.ts`:
   - `OPENING`: 101, from the first day. At least five on each of the 17 shelves, and every one that another page opens by name.
-  - `MONDAYS`: 265, eight each Monday from January 4 to August 23, 2027, spread across the shelves.
-  - `WAITING`: 59 with no day, each with the point of law someone has to read at its source. **When you've read it, correct the template, move its slug to a Monday and delete the note.**
+  - `MONDAYS`: 324, eight each Monday from January 4 to October 11, 2027, the most looked-for first.
+  - `WAITING`: empty since Dec 24. **A new template goes here until each thing it says about the law has been read**, with a note of what to check; then move its slug to a Monday and delete the note.
 - `releases.test.ts` fails when a template has no day and no note, when a Monday has more than eight, or when a page opens one that isn't in the opening by name.
 - **Articles** have theirs in `components/site/blog/releases.ts`: six from the first day, one on each subject except litigation, then one every Tuesday and Thursday from December 29, 2026 to April 22, 2027. The other 140 state law and have no day. An article gets one once an attorney's name and date are in its file; [content-library.md](../content-library.md) says how. `releases.test.ts` checks the pace, and `pages.test.tsx` that no page links to an article before its day.
 - **47 templates are written twice:** as a guide at `/templates/<slug>` (all waiting for an attorney) and as the form at `/legal-templates/<slug>`. Both would answer a search for "lien waiver template", so before a guide gets its day, retitle its form ("Fill in a lien waiver online"), link the two and compare the documents. `releases.test.ts` lists the ones to settle.

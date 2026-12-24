@@ -11,14 +11,18 @@ not: The gift comes with conditions, or in yearly parts. Put it in a [gift-agree
 sign: Anyone the charity has authorized. An email or a printed letter without a signature counts too.
 state: When | before the donor files their return, or the due date if that's sooner. Most charities send one the same week, and a yearly summary in January.
 state: Never state the value of goods | describe them, and leave the number to the donor. You aren't allowed to vouch for it.
-state: Some states | want a line about your registration on receipts and appeals. Florida and Pennsylvania are two of them.
+state: Florida and Pennsylvania | want their own words on receipts and appeals. They're below, to copy into the last blank. Other states may want a line too.
 law: No deduction for $250 or more without this | 26 U.S.C. § 170(f)(8) | https://www.law.cornell.edu/uscode/text/26/170
 law: What the letter has to say | IRS, written acknowledgments | https://www.irs.gov/charities-non-profits/charitable-organizations/charitable-contributions-written-acknowledgments
 law: When the donor got something back | 26 U.S.C. § 6115 | https://www.law.cornell.edu/uscode/text/26/6115
+law: Florida's words | Fla. Stat. § 496.411 | https://m.flsenate.gov/Statutes/496.411
+law: Pennsylvania's words | Pennsylvania Department of State, Charities | https://www.pa.gov/agencies/dos/programs/charities
 law: Donated goods worth over $500 | IRS, Form 8283 | https://www.irs.gov/forms-pubs/about-form-8283
 q: What if we forget the line about goods and services? | The donor can lose the whole deduction, even for a real gift. Courts have thrown out gifts of millions over that one sentence.
 q: Someone gave their time. Can we write a receipt for it? | Thank them warmly, but time isn't deductible. What they spent on supplies or driving can be.
 q: They bought a gala ticket. How much is deductible? | The price, less what the evening was worth. A $200 ticket with a $60 dinner is a $140 gift.
+q: What does Florida want it to say? | "A COPY OF THE OFFICIAL REGISTRATION AND FINANCIAL INFORMATION MAY BE OBTAINED FROM THE DIVISION OF CONSUMER SERVICES BY CALLING TOLL-FREE WITHIN THE STATE. REGISTRATION DOES NOT IMPLY ENDORSEMENT, APPROVAL, OR RECOMMENDATION BY THE STATE." Add the division's number, 1-800-435-7352, its website, fdacs.gov, and your registration number.
+q: And Pennsylvania? | "The official registration and financial information of (your legal name) may be obtained from the Pennsylvania Department of State by calling toll-free, within Pennsylvania, 1-800-732-0999. Registration does not imply endorsement."
 with: gift-agreement, grant-agreement, nonprofit-bylaws, volunteer-agreement
 ---
 @ The charity

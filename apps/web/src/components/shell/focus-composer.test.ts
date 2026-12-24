@@ -15,6 +15,7 @@ function dock(disabled = false) {
   const box = document.createElement("div");
   box.setAttribute(COMPOSER_DOCK.slice(1, -1), "");
   const input = document.createElement("textarea");
+  input.setAttribute("data-composer-input", "");
   input.disabled = disabled;
   box.append(input);
   document.body.append(box);
@@ -48,5 +49,17 @@ describe("COMPOSER_INPUT", () => {
     input.parentElement!.append(button);
     expect(input.closest(COMPOSER_INPUT)).toBe(input);
     expect(button.closest(COMPOSER_INPUT)).toBeNull();
+  });
+
+  it("is the editor a member types in, from any word or chip inside it", () => {
+    const input = dock();
+    const editor = document.createElement("div");
+    editor.setAttribute("data-composer-input", "");
+    editor.tabIndex = 0;
+    const chip = editor.appendChild(document.createElement("p")).appendChild(document.createElement("span"));
+    input.replaceWith(editor);
+    expect(chip.closest(COMPOSER_INPUT)).toBe(editor);
+    expect(focusComposer()).toBe(true);
+    expect(document.activeElement).toBe(editor);
   });
 });

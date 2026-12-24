@@ -54,6 +54,12 @@ const TEXT_PAIRS: [string, string][] = [
   ["ok", "paper"],
   ["ok", "ok-soft"],
   ["warn", "warn-soft"],
+  // The chat box's chips, hovered too, and the empty one that asks for something.
+  ["ink", "chip"],
+  ["ink", "chip-hover"],
+  ["chip-warn-ink", "chip-warn"],
+  ["chip-problem-ink", "chip-problem"],
+  ["warn", "card"],
 ];
 
 const STATUSES = ["verified", "review", "problem", "unchecked"] as const;
@@ -116,7 +122,7 @@ describe("the dark palette", () => {
   const dark = { ...tokens, ...parseDesignTokens(block) };
   it("overrides every surface, ink and status colour", () => {
     const own = parseDesignTokens(block);
-    for (const name of ["desk", "paper", "card", "surface", "surface-strong", "ink", "ink-2", "muted", "faint", "line-strong", "cta", "cta-ink", "cta-soft", "ok", "ok-soft", "warn", "warn-soft", "danger", "danger-soft"])
+    for (const name of ["desk", "paper", "card", "surface", "surface-strong", "ink", "ink-2", "muted", "faint", "line-strong", "cta", "cta-ink", "cta-soft", "ok", "ok-soft", "warn", "warn-soft", "danger", "danger-soft", "chip", "chip-hover", "chip-warn", "chip-warn-ink", "chip-problem", "chip-problem-ink"])
       expect(own, name).toHaveProperty(name);
     for (const s of STATUSES) for (const part of ["", "-bg", "-fg"]) expect(own).toHaveProperty(`color-status-${s}${part}`);
   });

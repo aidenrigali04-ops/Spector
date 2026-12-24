@@ -10,9 +10,10 @@ when: The tenant has to go early, or the landlord needs the home back and will p
 not: The lease or the month is simply ending. Use the [notice-to-vacate].
 not: The tenant is in the military and has orders. The law already lets them go: use the [military-lease-termination].
 sign: The landlord and every tenant on the lease.
-state: San Francisco, Los Angeles, Oakland and other rent-controlled cities | have their own rules for paying a tenant to leave, with a form to give first and days to change one's mind.
+state: San Francisco, Los Angeles, Oakland and other rent-controlled cities | have their own rules for paying a tenant to leave, with a form to give first and days to change one's mind: 45 in San Francisco, 30 in Los Angeles.
 state: Most states | make a landlord look for a new tenant when one leaves early. The old tenant owes rent only until then, or until the lease ends.
 law: The landlord's duty to look for someone new, in California | Cal. Civ. Code § 1951.2 | https://california.public.law/codes/civil_code_section_1951.2
+law: San Francisco's rules and form | S.F. Admin. Code § 37.9E | https://www.sf.gov/information--sec-379e-tenant-buyout-agreements
 law: And in Texas | Tex. Prop. Code § 91.006 | https://statutes.capitol.texas.gov/Docs/PR/htm/PR.91.htm#91.006
 q: What does it usually cost to leave early? | One or two months' rent is common. If the place will rent again in a week, offer less.
 q: Is cash for keys legal? | Yes, nearly everywhere, if nobody is threatened. It's often quicker and cheaper than an eviction, and it keeps an eviction off the tenant's record.

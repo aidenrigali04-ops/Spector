@@ -32,6 +32,7 @@ export function NewAgreementDialog({
   initialTemplate,
   initialClient,
   initialMatter,
+  initialSigner,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -42,6 +43,8 @@ export function NewAgreementDialog({
   initialClient?: PickedClient | null;
   /** Started from a matter's record: filed on it (its client is `initialClient`). */
   initialMatter?: string | null;
+  /** Started for someone: they sign for the client, when they can. */
+  initialSigner?: string | null;
 }) {
   const [template, setTemplate] = useState<AgreementTemplate | null>(initialTemplate);
   const [shownFor, setShownFor] = useState(open);
@@ -55,7 +58,7 @@ export function NewAgreementDialog({
       onOpenChange={onOpenChange}
       width={template ? 560 : 920}
       title={template ? `New ${inSentence(template.name)}` : "New agreement"}
-      description={template ? "Say whose agreement it is. The record fills in the rest." : "Start from a template, or a blank page."}
+      description={template ? "Say whose agreement it is. The record fills in the rest." : `${initialClient ? `For ${initialClient.name}. ` : ""}Start from a template, or a blank page.`}
     >
       {template ? (
         <Filing
@@ -63,6 +66,7 @@ export function NewAgreementDialog({
           template={template}
           initialClient={initialClient ?? null}
           initialMatter={initialMatter ?? null}
+          initialSigner={initialSigner ?? null}
           onBack={() => setTemplate(null)}
         />
       ) : templates ? (
@@ -199,11 +203,13 @@ function Filing({
   template,
   initialClient,
   initialMatter,
+  initialSigner,
   onBack,
 }: {
   template: AgreementTemplate;
   initialClient: PickedClient | null;
   initialMatter: string | null;
+  initialSigner: string | null;
   onBack: () => void;
 }) {
   const router = useRouter();
@@ -228,12 +234,12 @@ function Filing({
       const open = data.matters.filter((m) => !m.closed);
       // The matter it was started from, while it's this client's; else the client's one open matter.
       setMatter(data.matters.some((m) => m.id === initialMatter) ? initialMatter! : open.length === 1 ? open[0]!.id : NO_MATTER);
-      setContact(data.people[0]?.id ?? "");
+      setContact((data.people.find((p) => p.id === initialSigner) ?? data.people[0])?.id ?? "");
     });
     return () => {
       live = false;
     };
-  }, [client, initialMatter]);
+  }, [client, initialMatter, initialSigner]);
 
   const loaded = !client ? "idle" : fetched?.for !== client.id ? "loading" : fetched.data ? "ready" : "failed";
   const data = loaded === "ready" ? fetched!.data : null;

@@ -6,7 +6,7 @@ import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 /**
- * The firm's guided setup as /setup and Home read it, and its two actions, against a local Postgres on disk with
+ * The firm's guided setup as /setup and Home read it, and its one action, against a local Postgres on disk with
  * the seeded firm (Marrow & Lisle LLP), signed in as Dana, its owner, unless a test signs in as someone else.
  */
 
@@ -14,7 +14,6 @@ let db: SpectorDb | null = null;
 let viewer: { id: string; role: string; firm?: { id: string; name: string } } = { id: SEED.people.dana, role: "owner" };
 
 vi.mock("server-only", () => ({}));
-vi.mock("next/cache", () => ({ refresh: () => {} }));
 vi.mock("next/server", async (importActual) => ({ ...(await importActual<typeof import("next/server")>()), connection: async () => {} }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
 vi.mock("@/server/viewer", () => ({
@@ -35,7 +34,7 @@ const NEW_OWNER = "00000000-0000-4000-8000-0000000005f1";
 const NEW_FIRM = "00000000-0000-4000-8000-0000000005f2";
 
 const { firmSetup, firmSetupOrNull } = await import("@/server/firm-setup");
-const { setChecklistHidden, startSetup } = await import("./actions");
+const { startSetup } = await import("./actions");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 let dir: string;
@@ -114,19 +113,12 @@ describe("startSetup", () => {
   });
 });
 
-describe("setChecklistHidden", () => {
-  it("hides the checklist for the firm, and shows it again", async () => {
+describe("a firm that hid Home's checklist, when Home had one", () => {
+  it("still reads as done with setup, so Home can offer its lawyers a page", async () => {
     viewer = { id: SEED.people.dana, role: "owner" };
-    expect(await setChecklistHidden(true)).toEqual({ ok: true });
+    await q("update public.workspaces set setup_hidden_at = now() where id = $1", [SEED.firmId]);
     expect((await firmSetup()).hidden).toBe(true);
-    expect(await setChecklistHidden(false)).toEqual({ ok: true });
-    expect((await firmSetup()).hidden).toBe(false);
-  });
-
-  it("refuses an attorney and changes nothing", async () => {
-    viewer = { id: SEED.people.sam, role: "attorney" };
-    expect(await setChecklistHidden(true)).toEqual({ ok: false, message: "Only owners and admins set up the firm." });
-    viewer = { id: SEED.people.dana, role: "owner" };
+    await q("update public.workspaces set setup_hidden_at = null where id = $1", [SEED.firmId]);
     expect((await firmSetup()).hidden).toBe(false);
   });
 });

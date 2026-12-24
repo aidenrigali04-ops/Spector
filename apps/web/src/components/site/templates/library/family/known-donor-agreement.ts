@@ -10,7 +10,7 @@ when: A friend or relative will donate sperm to you, with a clinic or at home.
 not: Someone will carry the child for you. Surrogacy needs a lawyer in the right state from the start.
 not: The donor will be a parent too. You need a parenting agreement and a lawyer.
 sign: The donor and everyone who'll be a parent, each with their own lawyer, **before** the first try.
-state: Kansas and others | have treated a donor as a legal father, support included, when no doctor was involved, whatever the contract said.
+state: Kansas | in 2014 a judge named a donor the legal father because no doctor was involved, whatever the contract said. It took him two more years in court to be let off support.
 state: California, Washington, Colorado, Connecticut, Rhode Island, Maine, Vermont and others | have newer laws that respect a clear written agreement, clinic or not.
 state: Some states | give a donor no rights only if a doctor or a clinic did the procedure. Ask before you choose how.
 law: States must recognize a parent's court order from another state | 28 U.S.C. § 1738A | https://www.law.cornell.edu/uscode/text/28/1738A

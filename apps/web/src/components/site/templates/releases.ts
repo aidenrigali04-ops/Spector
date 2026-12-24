@@ -2,9 +2,9 @@
  * The day each template comes out (owner, 2026-12-23: not all at once). The library opened with five or more on every
  * shelf. Eight more come out each Monday, a few shelves at a time, in the order people need them.
  *
- * A template says things about the law, so it gets a day only once each of them has been read at its source. The ones
- * still to be read are in WAITING with what to check. When one is done, take it out of WAITING and add it to a Monday
- * after the last. releases.test.ts keeps the count. `lib/release.ts` decides what "out" means where.
+ * A template says things about the law, so it gets a day only once each of them has been looked up. A new one starts in
+ * WAITING with what to check. When that's done, take it out of WAITING and add it to a Monday after the last.
+ * releases.test.ts keeps the count. `lib/release.ts` decides what "out" means where.
  */
 
 /** Every template that another page of the site opens by name is one of these. */
@@ -31,17 +31,17 @@ const OPENING = [
 
 /** Each Monday's eight. */
 const MONDAYS: readonly (readonly [monday: string, slugs: string])[] = [
-  ["2027-01-04", "one-way-nda debt-lawsuit-answer lead-paint-disclosure technology-assignment ugc-license wedding-planner assistance-animal-request limited-scope-agreement"],
-  ["2027-01-11", "employee-confidentiality-agreement family-loan-agreement service-level-agreement dog-boarding-agreement non-circumvention-agreement notice-of-removal pet-addendum postnuptial-agreement"],
-  ["2027-01-18", "incorporator-action social-media-management dj-contract hoa-dispute-letter memorandum-of-understanding trademark-assignment letter-of-representation corporate-disclosure-statement"],
-  ["2027-01-25", "commission-plan codicil expert-opinion-letter month-to-month-lease security-agreement corporate-bylaws podcast-guest-release venue-rental"],
-  ["2027-02-01", "software-license master-services-agreement dog-training-agreement noise-complaint-letter whistleblower-policy pro-hac-vice-motion move-in-checklist statement-of-work"],
-  ["2027-02-08", "initial-board-consent joint-representation-consent podcast-co-host-agreement hair-makeup-contract internship-agreement jury-demand wage-demand personal-guaranty"],
-  ["2027-02-15", "change-order lease-guaranty pet-custody-agreement pilot-agreement partnership-agreement location-release event-services-contract stud-service"],
-  ["2027-02-22", "litigation-hold retainer-agreement third-party-payer-letter accommodation-request lease-renewal background-check-disclosure convertible-note referral-agreement"],
-  ["2027-03-01", "film-crew-agreement document-requests debt-settlement-agreement invention-disclosure event-vendor-agreement beta-test-agreement late-rent-notice family-leave-request"],
-  ["2027-03-08", "retainer-replenishment-letter side-letter affiliate-agreement requests-for-admission horse-lease split-sheet personal-training adverse-action-notices"],
-  ["2027-03-15", "revoke-power-of-attorney employment-verification-letter lease-violation-notice child-support-modification-letter sales-representative-agreement paid-in-full-letter unemployment-appeal investor-rights-agreement"],
+  ["2027-01-04", "one-way-nda debt-lawsuit-answer lead-paint-disclosure technology-assignment ugc-license wedding-planner job-application rental-application"],
+  ["2027-01-11", "employee-confidentiality-agreement family-loan-agreement service-level-agreement dog-boarding-agreement non-circumvention-agreement notice-of-removal living-trust employee-handbook"],
+  ["2027-01-18", "incorporator-action social-media-management dj-contract hoa-dispute-letter memorandum-of-understanding trademark-assignment non-compete-agreement contingency-fee-agreement"],
+  ["2027-01-25", "commission-plan codicil expert-opinion-letter month-to-month-lease security-agreement corporate-bylaws nonprofit-bylaws small-claims-statement"],
+  ["2027-02-01", "software-license master-services-agreement dog-training-agreement noise-complaint-letter whistleblower-policy pro-hac-vice-motion rent-increase-notice home-purchase-agreement"],
+  ["2027-02-08", "initial-board-consent joint-representation-consent podcast-co-host-agreement hair-makeup-contract internship-agreement jury-demand refund-policy business-associate-agreement"],
+  ["2027-02-15", "change-order lease-guaranty pet-custody-agreement pilot-agreement partnership-agreement location-release layoff-notice lease-termination-agreement"],
+  ["2027-02-22", "litigation-hold retainer-agreement third-party-payer-letter accommodation-request lease-renewal background-check-disclosure cease-desist-letter nonprofit-articles"],
+  ["2027-03-01", "film-crew-agreement document-requests debt-settlement-agreement invention-disclosure event-vendor-agreement beta-test-agreement handyman-agreement rent-receipt"],
+  ["2027-03-08", "retainer-replenishment-letter side-letter affiliate-agreement requests-for-admission horse-lease split-sheet set-aside-default data-breach-notice"],
+  ["2027-03-15", "revoke-power-of-attorney employment-verification-letter lease-violation-notice child-support-modification-letter sales-representative-agreement paid-in-full-letter affidavit-of-heirship insurance-claim-dispute"],
   ["2027-03-22", "deposition-notice beat-license massage-intake settlement-authority-letter acceptable-use-policy joint-venture-agreement security-deposit-statement privilege-log"],
   ["2027-03-29", "reference-release stock-warrant riding-lesson-release insurance-appeal fiscal-sponsorship co-marketing-agreement recording-agreement yoga-class-waiver"],
   ["2027-04-05", "stop-contact-letter landlord-entry-notice protective-order co-counsel-agreement diligence-request-list indemnity-agreement franchise-style-brand-license community-guidelines"],
@@ -64,71 +64,18 @@ const MONDAYS: readonly (readonly [monday: string, slugs: string])[] = [
   ["2027-08-02", "personal-declaration stipulation-of-dismissal succession-plan settlement-agreement trademark-coexistence character-reference-court esports-player-agreement food-truck-event"],
   ["2027-08-09", "stock-transfer construction-change-order name-change-petition arbitration-agreement mutual-release firewood-timber-sale hackathon-rules goodwill-letter"],
   ["2027-08-16", "caregiver-agreement firm-ai-policy end-lawyer-letter contest-rules owner-operator-lease company-dissolution property-management-agreement mediation-agreement"],
-  ["2027-08-23", "partnership-dissolution"],
+  ["2027-08-23", "partnership-dissolution book-publishing-agreement booth-rental assistance-animal-request cohost-agreement known-donor-agreement limited-scope-agreement common-interest-agreement"],
+  ["2027-08-30", "motion-to-seal pet-addendum notice-of-appeal conflict-waiver postnuptial-agreement file-retention-policy trademark-license letter-of-representation"],
+  ["2027-09-06", "patent-license aesthetic-consent corporate-disclosure-statement counseling-consent pool-service podcast-guest-release vehicle-payment-agreement dog-walking"],
+  ["2027-09-13", "venue-rental dog-grooming-release horse-sale move-in-checklist livestock-sale hunting-lease statement-of-work military-lease-termination"],
+  ["2027-09-20", "personnel-file-request wage-demand workplace-complaint work-injury-notice personal-guaranty claim-notice-letter injury-demand-letter event-services-contract"],
+  ["2027-09-27", "refund-demand timeshare-cancellation stud-service robocall-letter foia-request convertible-note public-records-request property-tax-appeal"],
+  ["2027-10-04", "referral-agreement special-education-request board-member-agreement late-rent-notice donor-receipt child-protection-policy family-leave-request activity-waiver"],
+  ["2027-10-11", "personal-training adverse-action-notices unemployment-appeal investor-rights-agreement"],
 ];
 
-/** Not until someone reads this at its source. */
-export const WAITING: Readonly<Record<string, string>> = {
-  "job-application": "Pay-history bans, and the lie-detector lines in Massachusetts and Maryland.",
-  "non-compete-agreement": "Massachusetts’s one-year limit, and Washington’s ban from June 30, 2027.",
-  "employee-handbook": "Leave for any reason in Illinois, Maine and Nevada, and “about a dozen” paid-leave states.",
-  "layoff-notice": "The state versions of WARN in New York, New Jersey and California.",
-  "refund-policy": "Refund signs in New York and Florida.",
-  "business-associate-agreement": "Texas’s health-privacy training.",
-  "data-breach-notice": "What Massachusetts wants in the letter, and the credit bureaus’ phone numbers.",
-  "book-publishing-agreement": "The royalty ranges.",
-  "rental-application": "New York’s $20 fee and late-fee limits, and the bans in Massachusetts and Vermont.",
-  "lease-termination-agreement": "Buyout rules where there is rent control.",
-  "rent-increase-notice": "The 2026 rent limits in Oregon and Washington.",
-  "rent-receipt": "Rent receipts in Washington and Maryland.",
-  "booth-rental": "States that ban booth rental.",
-  "cohost-agreement": "When a co-host needs a license.",
-  "home-purchase-agreement": "New Jersey’s three-day attorney review.",
-  "known-donor-agreement": "Who is a legal parent when the donor is known.",
-  "living-trust": "California’s 60 days to tell heirs about a trust.",
-  "affidavit-of-heirship": "Oklahoma’s rule on heirship affidavits.",
-  "small-claims-statement": "California’s $12,500 limit.",
-  "common-interest-agreement": "How New York, Texas and Delaware treat a shared legal interest.",
-  "motion-to-seal": "The page cited in Nixon v. Warner.",
-  "set-aside-default": "Time limits to reopen a default in California and Texas.",
-  "notice-of-appeal": "The appeal fee, and the 14 days to order a transcript.",
-  "contingency-fee-agreement": "Florida’s statement, and fee caps in New York, New Jersey and Connecticut.",
-  "conflict-waiver": "California’s written consent to a conflict.",
-  "file-retention-policy": "How long to keep trust records.",
-  "trademark-license": "The royalty ranges.",
-  "patent-license": "Royalties after a patent ends, licensing by co-owners, and the royalty ranges.",
-  "aesthetic-consent": "Who may use a laser or a needle.",
-  "counseling-consent": "When a minor can agree to therapy.",
-  "handyman-agreement": "The handyman limits in Arizona and Florida.",
-  "pool-service": "Pool licenses.",
-  "vehicle-payment-agreement": "Private car sales at 8 percent or less.",
-  "dog-walking": "San Francisco’s dog-walker permit.",
-  "dog-grooming-release": "Connecticut’s grooming license.",
-  "horse-sale": "The rules for horse-sale agents in California and Kentucky.",
-  "livestock-sale": "Brand inspection.",
-  "hunting-lease": "What hunting leases cost.",
-  "military-lease-termination": "The day a lease ends under the Servicemembers Civil Relief Act.",
-  "personnel-file-request": "“About 20 states” on personnel files.",
-  "workplace-complaint": "The EEOC’s 300 and 180 days, and the states where everyone must agree to a recording.",
-  "work-injury-notice": "Texas employers without work insurance.",
-  "claim-notice-letter": "The 60 to 180 days for a claim against a government.",
-  "insurance-claim-dispute": "The days insurers have to pay.",
-  "injury-demand-letter": "One year in Tennessee and Kentucky, and two in Louisiana.",
-  "refund-demand": "Massachusetts’s 30-day demand letter, and the days an airline has to refund.",
-  "timeshare-cancellation": "Cancellation days in Nevada and Mexico.",
-  "robocall-letter": "Four years to sue under the TCPA.",
-  "foia-request": "FOIA’s free hours and pages, and its 90-day appeal.",
-  "public-records-request": "States that refuse requests from outside the state.",
-  "property-tax-appeal": "New York’s grievance day.",
-  "special-education-request": "School testing deadlines in Texas, California and New York.",
-  "cease-desist-letter": "One year to sue over a lie, and “about 40” anti-SLAPP states.",
-  "nonprofit-bylaws": "Form 1023 within 27 months.",
-  "nonprofit-articles": "Form 1023 within 27 months.",
-  "board-member-agreement": "When directors owe payroll taxes.",
-  "donor-receipt": "The wording Florida and Pennsylvania ask for.",
-  "child-protection-policy": "“About 18 states” where every adult must report abuse, and Texas’s hotline.",
-  "activity-waiver": "Louisiana and Virginia, which void injury waivers, and where a parent can sign for a child.",
-};
+/** Not until someone has looked this up: `"small-claims-statement": "California’s $12,500 limit."`. Empty since 2026-12-24. */
+export const WAITING: Readonly<Record<string, string>> = {};
 
 /** Each template's day, by its address. One that's still waiting has none. */
 export const RELEASES: ReadonlyMap<string, string> = new Map([

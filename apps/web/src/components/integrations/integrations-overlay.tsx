@@ -29,33 +29,57 @@ const ROUND_BUTTON = cn(
   FOCUS_RING,
 );
 
+/** Which page of the overlay is open: every tool, or one of them by its id. */
+export type IntegrationsPage = "all" | (string & {});
+
 /**
- * The button on the composer: the three main tools' logos, stacked, which spread a little when pointed at. It opens
- * the Integrations overlay over the page: every tool as a card, and a page for each.
+ * The button on the composer: three tools' logos, stacked, which spread a little when pointed at. It opens the
+ * Integrations overlay over the page: every tool as a card, and a page for each. With `page` the composer opens it
+ * itself, at the tool a sentence named; `first` are the tools the sentence uses, which come to the front of the stack.
  */
-export function IntegrationsButton({ className }: { className?: string }) {
-  const [open, setOpen] = useState(false);
+export function IntegrationsButton({
+  className,
+  page,
+  onPage,
+  first = [],
+}: {
+  className?: string;
+  page?: IntegrationsPage | null;
+  onPage?: (page: IntegrationsPage | null) => void;
+  first?: readonly string[];
+}) {
+  const [own, setOwn] = useState<IntegrationsPage | null>(null);
+  const shown = page === undefined ? own : page;
+  const setShown = (next: IntegrationsPage | null) => {
+    setOwn(next);
+    onPage?.(next);
+  };
+  const used = first.flatMap((id) => INTEGRATIONS.find((t) => t.id === id) ?? []);
+  const stack = [...used, ...STACK_TOOLS.filter((t) => !used.includes(t))].slice(0, STACK_TOOLS.length);
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={shown !== null} onOpenChange={(open) => setShown(open ? "all" : null)}>
       <Dialog.Trigger
         type="button"
         title={INTEGRATIONS_TITLE}
         aria-label={`Integrations: ${STACK_TOOLS.map((t) => t.name).join(", ")} and more`}
-        className={cn("tap-target group flex h-9 shrink-0 cursor-pointer items-center rounded-full px-1.5", FOCUS_RING, className)}
+        className={cn("tap-target group flex h-9 min-w-9 cursor-pointer items-center rounded-full px-1.5", FOCUS_RING, className)}
       >
-        {STACK_TOOLS.map((tool, i) => (
-          <span
-            key={tool.id}
-            className={cn(
-              "relative size-6 overflow-hidden rounded-sm ring-2 ring-card transition-transform duration-[var(--dur-slow)] ease-out",
-              i === 0 && "z-3",
-              i === 1 && "z-2 -ml-1 group-hover:translate-x-[3px] group-focus-visible:translate-x-[3px]",
-              i === 2 && "z-1 -ml-1 group-hover:translate-x-[6px] group-focus-visible:translate-x-[6px]",
-            )}
-          >
-            <IntegrationLogo tool={tool} className="size-6" />
-          </span>
-        ))}
+        {/* Beside a long button, the ones there is no room for go to a second row, out of sight. */}
+        <span className="-mr-1.5 flex h-7 flex-wrap content-start gap-y-2 overflow-hidden py-0.5 pr-1.5">
+          {stack.map((tool, i) => (
+            <span
+              key={tool.id}
+              className={cn(
+                "relative size-6 animate-fade overflow-hidden rounded-sm ring-2 ring-card transition-transform duration-[var(--dur-slow)] ease-out",
+                i === 0 && "z-3",
+                i === 1 && "z-2 -ml-1 group-hover:translate-x-[3px] group-focus-visible:translate-x-[3px]",
+                i === 2 && "z-1 -ml-1 group-hover:translate-x-[6px] group-focus-visible:translate-x-[6px]",
+              )}
+            >
+              <IntegrationLogo tool={tool} className="size-6" />
+            </span>
+          ))}
+        </span>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[var(--z-modal)] grid animate-fade place-items-center bg-[rgb(14_20_34/0.42)] sm:p-6">
@@ -63,7 +87,7 @@ export function IntegrationsButton({ className }: { className?: string }) {
             aria-describedby={undefined}
             className="relative flex h-dvh w-full max-w-[920px] animate-pop flex-col overflow-hidden bg-paper text-ink shadow-modal outline-none sm:h-[min(880px,100%)] sm:rounded-3xl"
           >
-            <Panel />
+            <Panel start={shown === "all" ? null : shown} />
           </Dialog.Content>
         </Dialog.Overlay>
       </Dialog.Portal>
@@ -72,8 +96,8 @@ export function IntegrationsButton({ className }: { className?: string }) {
 }
 
 /** The overlay's two views. What was searched, and where the list was, are kept while a tool's page is open. */
-function Panel() {
-  const [shown, setShown] = useState<Integration | null>(null);
+function Panel({ start }: { start: string | null }) {
+  const [shown, setShown] = useState<Integration | null>(() => INTEGRATIONS.find((t) => t.id === start) ?? null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<IntegrationCategory | null>(null);
   // Back from a tool's page: the keyboard returns to the card it was opened from, and the list to where it was.

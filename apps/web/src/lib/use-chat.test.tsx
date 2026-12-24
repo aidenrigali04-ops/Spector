@@ -3,6 +3,7 @@ import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { STREAM_ERROR_COPY } from "./chat-stream-client";
+import { newTurn, type Turn } from "./chat-turns";
 import { handOff, postTurn, removeChatDocument, STOPPED_COPY, takeHandOff, useChat, type UseChat } from "./use-chat";
 
 beforeAll(() => {
@@ -30,8 +31,8 @@ let chat: UseChat;
 const seen = (c: UseChat) => {
   chat = c;
 };
-function Harness() {
-  const c = useChat("chat-1", []);
+function Harness({ turns = [] }: { turns?: Turn[] }) {
+  const c = useChat("chat-1", turns);
   useEffect(() => seen(c));
   return null;
 }
@@ -200,6 +201,43 @@ describe("postTurn", () => {
     await postTurn("c1", { text: "Q?", mode: "thorough", document: { name: "brief.pdf", file }, matterId: null, focus }, undefined, fetchMock);
     const form = (fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as FormData;
     expect(JSON.parse(form.get("focus") as string)).toEqual(focus);
+  });
+});
+
+describe("postTurn with names in the question", () => {
+  const chips = [{ kind: "document" as const, id: "5eed0000-0000-4000-8000-0000000d0c03", label: "Lease amendment", date: null, time: null, part: null, at: 21 }];
+  const reads = [{ id: "5eed0000-0000-4000-8000-0000000d0c03", name: "Lease amendment", part: null }];
+
+  it("sends them, and what it reads, with text and with a file; a message says it's one", async () => {
+    const fetchMock = vi.fn(async () => new Response(""));
+    const ask = { text: "What is the rent in Lease amendment?", mode: "quick" as const, matterId: null, chips, reads };
+    await postTurn("c1", { ...ask, document: null }, undefined, fetchMock);
+    const bodyOf = (call: number) => (fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1].body;
+    expect(JSON.parse(bodyOf(0) as string)).toEqual({ text: ask.text, mode: "quick", chips, reads });
+    await postTurn("c1", { ...ask, document: { name: "brief.pdf", file: new File(["x"], "brief.pdf") } }, undefined, fetchMock);
+    const form = bodyOf(1) as FormData;
+    expect(JSON.parse(form.get("chips") as string)).toEqual(chips);
+    expect(JSON.parse(form.get("reads") as string)).toEqual(reads);
+    expect(form.has("writes")).toBe(false);
+    await postTurn("c1", { text: "Email Sam", mode: "quick", document: null, matterId: null, writes: true }, undefined, fetchMock);
+    expect(JSON.parse(bodyOf(2) as string)).toEqual({ text: "Email Sam", mode: "quick", writes: true });
+  });
+});
+
+describe("a question from before a reload", () => {
+  it("is asked again with the names in it and the documents it read", async () => {
+    const chips = [{ kind: "document", id: "5eed0000-0000-4000-8000-0000000d0c03", label: "Lease amendment", date: null, time: null, part: null, at: 11 }] as const;
+    const reads = [{ id: "5eed0000-0000-4000-8000-0000000d0c03", name: "Lease amendment", part: null }];
+    const failed: Turn = { ...newTurn("u1", { text: "Summarise Lease amendment", mode: "quick", document: null, chips, reads }), error: "It didn't finish." };
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(init.body as string));
+      return new Response(new ReadableStream());
+    }));
+    root = createRoot(document.createElement("div"));
+    act(() => root!.render(<Harness turns={[failed]} />));
+    await act(async () => void chat.retry("u1"));
+    expect(sent).toEqual([{ text: "Summarise Lease amendment", mode: "quick", retry: true, chips, reads }]);
   });
 });
 

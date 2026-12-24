@@ -10,8 +10,9 @@ when: Someone pays in cash, or asks for proof.
 not: You want to show what was kept from a deposit. Use the [security-deposit-statement].
 sign: Whoever took the money.
 state: New York | makes a landlord give a receipt for rent paid in cash, and for any other payment if the tenant asks.
-state: Washington and Maryland | also want receipts for cash.
+state: Washington and Maryland | want a receipt for cash too, and for any other payment if the tenant asks.
 law: New York's rule | N.Y. Real Prop. Law § 235-e | https://newyork.public.law/laws/n.y._real_property_law_section_235-e
+law: Maryland's rule | Md. Code, Real Prop. § 8-205 | https://mgaleg.maryland.gov/mgawebsite/Laws/StatuteText?article=grp&section=8-205&enactments=false
 law: Washington's rule | Wash. Rev. Code § 59.18.063 | https://app.leg.wa.gov/rcw/default.aspx?cite=59.18.063
 q: Is a bank app enough proof? | Usually. A screenshot that shows the date, the amount and the name does the same job. A receipt matters most for cash.
 q: What if they pay only part? | Say so on the receipt, with what's still owed. Before you take part of the rent after sending a notice, check your state's rule: it can cancel the notice.

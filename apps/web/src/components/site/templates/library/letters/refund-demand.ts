@@ -12,6 +12,7 @@ sign: Whoever paid. Send it to the company's head office, not only to the store.
 state: Most states | have a consumer law that can give you two or three times your loss, and your lawyer's fees, if the seller misled you.
 state: Some states | such as Massachusetts want a letter like this, and 30 days for an answer, before you can sue under that law.
 law: Ordered online, by phone or by mail: it has to ship on time | 16 C.F.R. § 435.2 | https://www.law.cornell.edu/cfr/text/16/435.2
+law: How fast an airline has to refund you | 14 C.F.R. § 260.2 | https://www.law.cornell.edu/cfr/text/14/260.2
 law: Goods that don't match the deal can be rejected | UCC § 2-601 | https://www.law.cornell.edu/ucc/2/2-601
 law: Written warranties | 15 U.S.C. § 2304 | https://www.law.cornell.edu/uscode/text/15/2304
 law: Your state's consumer office, which can lean on them for free | USA.gov | https://www.usa.gov/state-consumer
@@ -19,7 +20,7 @@ law: Where to report a fraud | Federal Trade Commission | https://reportfraud.ft
 q: The sign says "no refunds." Does that settle it? | No. That covers a change of mind. It doesn't cover something broken, or something that isn't what they sold you.
 q: They'll only give store credit. Do I have to take it? | Not if the goods were faulty or never came. If you just changed your mind, their policy usually decides.
 q: The company is in another country. What can I do? | Go through your card or payment service. A letter alone rarely reaches a shop that doesn't want to be found.
-q: An airline canceled my flight. Does this work? | Yes, and you have a strong case. If they cancel or badly delay a flight and you don't take another one, federal rules give you your money back: within seven business days if you paid by card, and 20 days if not.
+q: An airline canceled my flight. Does this work? | Yes, and you have a strong case. If they cancel or badly delay a flight and you don't take another one, federal rules give you your money back: within seven business days if you paid by credit card, and 20 days if not.
 with: billing-error-letter, small-claims-statement, cancel-membership, contractor-demand
 ---
 @ You

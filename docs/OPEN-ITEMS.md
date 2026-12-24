@@ -977,7 +977,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 **For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
 
-- **59 are held back** because something they say wasn't confirmed at its source. `WAITING` in `components/site/templates/releases.ts` names each one and what to check. None of them is on the live site.
+- **The 59 that were held back have been read** (Dec 24, 2026) and have their Mondays. 23 changed on the way: `job-application` now prints Massachusetts's and Maryland's own notices about lie detector tests, `rent-increase-notice` has the 2027 limits, `booth-rental` names the two states that ban it, `donor-receipt` has Florida's and Pennsylvania's words.
+- **Start with these**, because an official summary or a law firm's stood in for the law's own text on one point: `layoff-notice` (New Jersey), `insurance-claim-dispute` (Texas), `injury-demand-letter` (Tennessee, Kentucky), `cease-desist-letter` (one year to sue in California, New York and Texas), `common-interest-agreement` (New York, Texas, Delaware), `business-associate-agreement` (Texas), `living-trust` (California), `horse-sale` (Kentucky), `known-donor-agreement`, `contingency-fee-agreement` (New Jersey, Connecticut), `rental-application` (New York), `activity-waiver` (Virginia), `cohost-agreement`, `aesthetic-consent` and `vehicle-payment-agreement` (Pennsylvania's 6 percent).
+- **These carry a figure that changes by the year:** `rent-increase-notice` (the states announce the next limit each September), `notice-of-appeal` (the fee), `small-claims-statement` (California's limit) and `personnel-file-request` (which states).
 - **These eleven were held for the same reason and confirmed on Dec 23:** `last-will`, `power-of-attorney`, `health-care-proxy`, `hipaa-authorization`, `offer-letter`, `independent-contractor-agreement`, `promissory-note`, `bill-of-sale`, `commercial-lease`, `discovery-plan` and `privilege-log`. Four were corrected on the way. `commercial-lease` had said Florida asks for witnesses on a long lease; nothing supports that, so it's gone.
 
 **Smaller things left:**
@@ -1035,7 +1037,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **Hiring.** The federal contractor rule from January 22, 2027, and the $2,000 threshold for Form 1099-NEC (`independent-contractor-agreement`). Washington's ban on non-competes from June 30, 2027, and Illinois's new pay limit from January 1, 2027 (`non-compete-agreement`, `employment-agreement`). The labor board's severance rule, which its general counsel asked the Board in August 2026 to overrule (`separation-agreement`, `non-disparagement`).
 - **Building.** California's 5% limit on retainage, for contracts since January 1, 2026 (`construction-contract`).
 - **Privacy.** The California revenue test, which rises on January 1, 2027 (`privacy-policy`).
-- **Companies and courts.** Delaware's 2025 change to which records count (`board-minutes`). New York's affirmations in place of affidavits, since 2024 (`affidavit`). Florida Bar filing fees since July 2026 (`lawyer-advertising-rules`).
+- **Companies and courts.** Delaware's 2025 change to which records count (`board-minutes`). New York's affirmations in place of affidavits, since 2024 (`affidavit`). Florida Bar filing fees since July 2026 (`lawyer-advertising-rules`). New York's advertising rule, which dropped the "Attorney Advertising" label on June 1, 2026 (`lawyer-advertising-rules`, `legal-disclaimer`, `virtual-law-firm`); Cornell's copy of the rule still showed the old text on December 24.
 
 **For the owner:**
 
@@ -1067,6 +1069,19 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **`/try` shows Invoices as they looked before M5's Slices 2b to 3b:** no Payments tab, approval request or Send invoice.
 - **Invoices by email (M5, Slice 3b) will go through a mail provider.** Once the owner chooses one, name it in the Privacy policy (`components/site/legal/documents.ts`).
 - **When card payment is on for real firms,** change the first question on `/product/invoices`.
+
+### From M0, the chat box (2026-12-23)
+
+- **A message or a letter isn't written from a file or the fact sheet yet.** It's written from what they type; the box says which file isn't read before it's sent. The server answers any turn with a document in the fixed answer order (owner, 2026-12-07), so this comes with chat phase 3. Then `writes` in `lib/smart/sent.ts` can carry documents too.
+- **The prompt change (`2026-12-23.1`) has only run on recorded replies.** A paid live run needs the owner's yes.
+- **When the first integration really connects:** put its id in `connected` in `server/composer/names.ts`, and "email" gets its logo. What Send does with it still has to be built: until then Spector writes the message and the person sends it, and an app's chip says so.
+- **A kept document is read as it is when the question is sent.** If it changes between two questions, the second answer reads the new words and nothing says so.
+- **"Busy then" reads the firm's calendars only,** the member's and those of colleagues in the sentence. Someone outside the firm is never shown as busy.
+- **Two boxes are still plain:** the one visitors use, and the drafting panel in Agreements. The parts in `components/composer/smart/` are built to be reused there and "on every page".
+- **Home can't be typed in until its scripts run.** Its first HTML is a placeholder until the page knows whether a check is open. A chat's page has the box from the start, and keeps what is typed while it loads.
+- **A range of times stays words.** "Friday 2-3pm" makes no time chip; the person picks the time on the event. "Friday at 2pm" works.
+- **"Bill Acme" is a question while Acme isn't a client.** Bill may be a person. "Bill" and a client's name starts an invoice.
+- **A browser test leaves a record behind.** `local-records.spec.ts` adds "Diligence medical summary.pdf" to matter 2026-0003 and keeps it, so `local-review-tables.spec.ts` counts three documents where it expects two when both run in one go (seen once, in a full run on 2026-12-23). Each passes alone, and this work changes neither.
 
 ### From S, Slice 25 (the Share tab; 2026-12-24)
 

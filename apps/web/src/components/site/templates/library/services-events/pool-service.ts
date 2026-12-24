@@ -9,7 +9,7 @@ area: business
 when: You service pools and spas, or you'd like to swim in yours and not study its chemistry.
 not: You're building or replastering one. Use the [home-improvement-contract].
 sign: The owner and the pool company.
-state: Licenses | Florida, California, Texas and Arizona license some or all pool work. Ask which kind yours needs.
+state: Licenses | Florida, California and Connecticut license some or all pool work, and other states do too. Ask which kind yours needs.
 state: Fences and gates | nearly every state or town has a rule about them, because small children drown quietly and fast.
 state: Pools that the public or tenants use | have extra rules, on drain covers, testing and records.
 q: Why pay when it's raining? | Rain is when a pool goes green. It dilutes the chlorine and washes in leaves.

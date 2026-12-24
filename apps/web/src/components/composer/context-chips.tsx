@@ -1,12 +1,14 @@
 "use client";
 
+import { ProductLogo } from "@/components/brand/logos";
 import { Chip } from "@/components/ui";
 import { isScopeChip, type ComposerChip } from "@/lib/composer-state";
 import { Briefcase, Building2, ClipboardPaste, FileText } from "lucide-react";
 import { useRef } from "react";
 
 /**
- * What the next check or answer will read: attached files, pasted briefs and, in a chat, its matter or client. After a chip is removed, focus moves
+ * What the next check or answer will read: attached files, pasted briefs, the firm's documents the last question read
+ * and, in a chat, its matter or client. After a chip is removed, focus moves
  * to the next chip's remove button (or the previous one), and to the input when none is left, so it
  * never falls to <body>.
  */
@@ -47,6 +49,8 @@ export function ContextChips({
             icon={
               chip.kind === "file" || chip.kind === "stored" ? (
                 <FileText />
+              ) : chip.kind === "record" ? (
+                <ProductLogo product="docs" size={14} />
               ) : chip.kind === "matter" ? (
                 <Briefcase />
               ) : chip.kind === "client" ? (

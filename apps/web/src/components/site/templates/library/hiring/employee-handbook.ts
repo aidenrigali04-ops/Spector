@@ -11,11 +11,13 @@ when: Someone asks what the policy is, and there isn't one.
 not: You need one policy in depth. Use the [anti-harassment-policy], the [ai-use-policy] or the [expense-policy], and mention it here.
 sign: Each employee signs the last page. Keep it in their file, and ask again when the handbook changes.
 state: California | needs more: meal and rest breaks, paid sick leave, lactation, and a written harassment policy. Have a lawyer there read yours.
-state: Illinois, Maine and Nevada | give most workers paid leave for any reason, so check the hours below against the law.
+state: Illinois, Maine and Nevada | want paid leave that people can take for any reason: in Maine from 11 employees, in Nevada from 50. Check the hours below against the law.
+state: Another 17 states and Washington, D.C. | want paid sick leave.
 state: Montana | doesn't let you fire someone without a good reason once their trial period is over. Change the first part.
 law: Rules that stop people talking about pay or conditions are illegal | 29 U.S.C. § 157 | https://www.law.cornell.edu/uscode/text/29/157
 law: Work you allow counts as work you pay for | 29 C.F.R. § 785.11 | https://www.law.cornell.edu/cfr/text/29/785.11
 law: Family and medical leave, from 50 employees | 29 U.S.C. § 2612 | https://www.law.cornell.edu/uscode/text/29/2612
+law: Paid sick leave, state by state | Congressional Research Service, R48921 (2026) | https://www.everycrsreport.com/reports/R48921.html
 law: Adjusting work for pregnancy and birth | 42 U.S.C. § 2000gg-1 | https://www.law.cornell.edu/uscode/text/42/2000gg-1
 q: Does the law make me have one? | No law asks for a handbook, but several ask for written policies that usually live in one. It's also the first thing a lawyer asks to see when someone sues.
 q: Can a handbook become a contract? | Yes, if it makes promises, such as firing only for cause. That's why it says what it isn't on the first page, and again where people sign.

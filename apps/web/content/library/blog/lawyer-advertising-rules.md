@@ -6,7 +6,7 @@ keyword: lawyer advertising rules
 pillar: Running a firm
 standfirst: Nearly every rule comes back to one question. Would an ordinary person get the wrong idea?
 date: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 legal: yes
 ---
 
@@ -81,7 +81,11 @@ Generated copy tends to claim things: "award-winning", "decades of experience", 
 
 ## State filing and labels
 
-Some states want to see advertisements before or when they run. Florida is one: the Bar's [advertising page](https://www.floridabar.org/ethics/etad/) lists filing fees of $250 for timely and $750 for late filings since July 2026, with exemptions. Texas also has a filing system. Others require "Attorney Advertising", the name of a responsible lawyer, or copies kept for a set time. If you advertise across borders, assume that each state's rules apply to what's aimed at its residents.
+Some states want to see advertisements before or when they run. Florida is one: the Bar's [advertising page](https://www.floridabar.org/ethics/etad/) lists filing fees of $250 for timely and $750 for late filings since July 2026, with exemptions. Its [handbook](https://www-media.floridabar.org/uploads/2025/12/Handbook-2025-Approved-by-SCA-12-10-25.pdf) also has lawyers mark unsolicited letters and emails "Advertisement", and keep a copy of each ad for three years after it last runs. Texas has a filing system too.
+
+New York has gone the other way. On [June 1, 2026](https://nysba.org/wp-content/uploads/2026/08/The-Amendments-to-the-Advertising-Rules.pdf), it dropped its "Attorney Advertising" label and the set sentence about prior results. An ad there now has to name a lawyer or firm responsible for it, with a telephone number or an office address. Some copies of the rule online still show the old text.
+
+If you advertise across borders, assume that each state's rules apply to what's aimed at its residents.
 
 ## A ten-point check before you publish
 
@@ -132,9 +136,11 @@ Consequences run from a request to change the ad to private or public discipline
 
 1. [Rule 7.1, communications, North Carolina State Bar](https://www.ncbar.gov/for-lawyers/ethics/rules-of-professional-conduct/rule-71-communications-concerning-a-lawyers-services/)
 2. [Rule 7.3, direct contact, North Carolina State Bar](https://www.ncbar.gov/for-lawyers/ethics/rules-of-professional-conduct/rule-73-direct-contact-with-potential-clients/)
-3. [22 NYCRR 1200.7.1, advertising, Cornell LII](https://www.law.cornell.edu/regulations/new-york/22-NYCRR-1200.7.1)
-4. [Bates v. State Bar of Arizona, Cornell LII](https://www.law.cornell.edu/supremecourt/text/433/350)
-5. [Florida Bar v. Went For It, Cornell LII](https://www.law.cornell.edu/supct/html/94-226.ZS.html)
-6. [Advertising regulation, The Florida Bar](https://www.floridabar.org/ethics/etad/)
-7. [16 CFR § 255.5, material connections, Cornell LII](https://www.law.cornell.edu/cfr/text/16/255.5)
-8. [16 CFR § 465.2, fake reviews, Cornell LII](https://www.law.cornell.edu/cfr/text/16/465.2)
+3. [The amendments to the advertising rules, New York State Bar Association](https://nysba.org/wp-content/uploads/2026/08/The-Amendments-to-the-Advertising-Rules.pdf)
+4. [New York Rules of Professional Conduct, New York State Bar Association](https://nysba.org/wp-content/uploads/2026/08/NYSBA-NY-Rules-of-Professional-Conduct-August-10-2026.pdf)
+5. [Bates v. State Bar of Arizona, Cornell LII](https://www.law.cornell.edu/supremecourt/text/433/350)
+6. [Florida Bar v. Went For It, Cornell LII](https://www.law.cornell.edu/supct/html/94-226.ZS.html)
+7. [Advertising regulation, The Florida Bar](https://www.floridabar.org/ethics/etad/)
+8. [Handbook on lawyer advertising and solicitation, The Florida Bar](https://www-media.floridabar.org/uploads/2025/12/Handbook-2025-Approved-by-SCA-12-10-25.pdf)
+9. [16 CFR § 255.5, material connections, Cornell LII](https://www.law.cornell.edu/cfr/text/16/255.5)
+10. [16 CFR § 465.2, fake reviews, Cornell LII](https://www.law.cornell.edu/cfr/text/16/465.2)

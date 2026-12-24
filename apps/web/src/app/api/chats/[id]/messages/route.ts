@@ -26,6 +26,7 @@ import { NOT_FOUND_COPY } from "@/lib/checks-server";
 import { firmDbFromEnv } from "@/lib/db";
 import { ChecksEnv } from "@/lib/env";
 import { currentMember } from "@/lib/member";
+import { namedInTurn } from "@/server/composer/turn";
 
 /**
  * Seconds a turn may run (brain phase 2): 300, the ceiling on every Vercel plan, set here so it is explicit. A
@@ -38,8 +39,9 @@ const error = (status: number, message: string) => Response.json({ error: messag
 
 /**
  * One turn of a chat: `{ text, mode, slash?, document?: { name, text }, keepDocument?, recall? }` (or a form upload with a
- * `file`); `recall` is up to three chats picked with @, by id (anything else is a 400),
- * answered with `application/x-ndjson`, one `ChatEvent` per line. 404 while chat is off; 401 signed out;
+ * `file`); `recall` is up to three chats picked with @, by id (anything else is a 400); `chips` are the names in the
+ * text and `reads` the firm's documents to read with it, both checked as the member (`namedInTurn`: 404 for a document
+ * they can't open); `writes` asks for a text to be written. Answered with `application/x-ndjson`, one `ChatEvent` per line. 404 while chat is off; 401 signed out;
  * an unknown chat and another member's (or a walled matter's) answer the same 404. Runs on `chatModel`: the
  * recorded replies locally, live answers on the hosted database when configured. Each question is refused before
  * any model call when a live chat's ledger isn't ready (503) or the member's daily limit is reached (429)
@@ -64,7 +66,13 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     verifyClientFromEnv(process.env).documentText(file, name),
   );
   if (!parsed.ok) return error(parsed.status, parsed.message);
-  const { turn } = parsed;
+  const remember = rememberText(parsed.turn) !== null;
+
+  // The names in the question and the firm's documents it reads, as the member sees them now. Before anything is
+  // counted: a document that can't be opened any more costs nothing.
+  const names = await namedInTurn(db, member, remember ? { ...parsed.turn, reads: undefined } : parsed.turn);
+  if (!names.ok) return error(names.status, names.message);
+  const { turn } = names;
 
   // The cite check's dependencies are built while the turn's gate is read: both read the live ledger, and
   // neither waits on the other. Nothing here calls a model.
@@ -75,7 +83,6 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
 
   // Before any model call: a live chat's ledger, then the member's daily question count. A `/remember` never
   // reaches the model, so it is neither refused nor counted, and needs no document.
-  const remember = rememberText(turn) !== null;
   if (!remember) {
     const refused = await turnRefusal(process.env, member);
     if (refused) return error(refused.status, refused.message);
@@ -91,7 +98,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   ]);
   if (!built.ok) return error(503, built.message);
   const { check } = built;
-  const context = withDocuments(readable, documents);
+  const context = withDocuments(readable, [...documents, ...names.documents], { named: names.named, writes: turn.writes });
 
   // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
   // never delaying the answer.

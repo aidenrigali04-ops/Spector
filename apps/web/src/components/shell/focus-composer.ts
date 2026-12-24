@@ -1,8 +1,8 @@
 /** The box around the chat composer (ChatColumn's dock). The composer's own input id is per instance. */
 export const COMPOSER_DOCK = "[data-composer-dock]";
 
-/** The composer's input itself, inside the dock. */
-export const COMPOSER_INPUT = `${COMPOSER_DOCK} textarea`;
+/** The composer's input itself, inside the dock: a plain field first, then the editor it becomes. */
+export const COMPOSER_INPUT = `${COMPOSER_DOCK} [data-composer-input]`;
 
 /**
  * Puts the keyboard in the chat composer on screen. A route kept hidden can hold another copy, which can't take

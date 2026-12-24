@@ -11,7 +11,7 @@ not: There's a will, or the family disagrees. That needs the probate court.
 not: It's only a bank account or a car. The [small-estate-affidavit] is usually quicker.
 sign: Two people who knew the family well and **don't inherit anything**, each before a notary. Then record it in the county where the land is.
 state: Texas | uses this more than any other state, and its law has a form that this follows. After five years on record, courts take it as true unless someone proves otherwise.
-state: Oklahoma and a few others | accept one too, with their own waiting times.
+state: Oklahoma | takes one for mineral rights that were split from the land, once it has been on record for ten years.
 state: Many states | don't recognize it. A title company there will ask for a court order. Call one before you start.
 law: What Texas courts take from it | Tex. Est. Code § 203.001 | https://statutes.capitol.texas.gov/Docs/ES/htm/ES.203.htm#203.001
 law: Texas's own form | Tex. Est. Code § 203.002 | https://statutes.capitol.texas.gov/Docs/ES/htm/ES.203.htm#203.002

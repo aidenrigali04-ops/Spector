@@ -3,11 +3,14 @@ import {
   ANSWERS_NOT_OPEN_COPY,
   composerReducer,
   canSend,
+  chatAsk,
   checkCitationsLabel,
   depthOf,
   INITIAL_COMPOSER,
   initComposer,
+  isDocumentChip,
   isLongPaste,
+  keptReads,
   LONG_PASTE_CHARS,
   NEED_DOCUMENT_COPY,
   oneDocumentCopy,
@@ -279,6 +282,12 @@ describe("the mode and the status line", () => {
     );
   });
 
+  it("names what the sentence itself brings, after what's attached", () => {
+    const s = reduce([{ type: "addFiles", files: [file("a.pdf", 1)] }]);
+    expect(statusLine(s, true, ["Lease amendment", "Landlord chat"])).toBe("In context: 1 file, Lease amendment, Landlord chat · Quick");
+    expect(statusLine(INITIAL_COMPOSER, true, ["Lease amendment"])).toBe("In context: Lease amendment · Quick");
+  });
+
   it("never names a model or provider", () => {
     const all = JSON.stringify([statusLine(INITIAL_COMPOSER), SLASH_COMMANDS, ANSWERS_NOT_OPEN_COPY, NEED_DOCUMENT_COPY]);
     expect(all).not.toMatch(/claude|anthropic|openai|gpt|lyxe|fyse|sylis|anton/i);
@@ -331,6 +340,14 @@ describe("with chat on (C4)", () => {
 
   it("a typed question is a chat turn, with no document", () => {
     expect(submission(typed("What is a tort?"), chat)).toEqual({ kind: "ask", ask: { text: "What is a tort?", mode: "quick", document: null, matterId: null } });
+  });
+
+  it("sends other words than the box holds, trimmed, with everything else as it stands", () => {
+    const s = typed("tell them", composerReducer(INITIAL_COMPOSER, { type: "setMatter", matter: { id: "m1", name: "Bellhaven", locked: true } }));
+    expect(chatAsk(s, " Write a message: tell them ")).toEqual({ text: "Write a message: tell them", mode: "quick", document: null, matterId: "m1" });
+    expect(chatAsk(s, "Is it timely?", { name: "brief.pdf", text: "The brief." }).document).toEqual({ name: "brief.pdf", text: "The brief." });
+    // Nothing about chips: a question without any is what it always was.
+    expect(chatAsk(s, "Is it timely?")).not.toHaveProperty("chips");
   });
 
   it("a typed question goes with the attached file or pasted text", () => {
@@ -399,6 +416,34 @@ describe("with chat on (C4)", () => {
     expect(reduce([{ type: "remove", id: s.chips[0]!.id }], s).chips).toEqual([]);
     const replaced = reduce([{ type: "attachDocument", document: { name: "notice.pdf", text: "The notice." } }], s);
     expect(replaced.chips).toMatchObject([{ kind: "paste", name: "notice.pdf" }]);
+  });
+
+  it("the firm's documents a question read stay for the next one, in place of the last one's, until they're removed", () => {
+    const lease = { id: "d1", name: "Lease amendment", part: null };
+    const rent = { id: "d1", name: "Lease amendment, Rent", part: "Rent" };
+    const memo = { id: "d2", name: "Notice memo", part: null };
+    const first = reduce([{ type: "input", value: "Q?" }, { type: "askSent", reads: [lease, memo] }]);
+    expect(first.chips).toMatchObject([
+      { kind: "record", label: "Lease amendment", removeLabel: "Remove Lease amendment" },
+      { kind: "record", label: "Notice memo" },
+    ]);
+    expect(keptReads(first)).toEqual([lease, memo]);
+    // None is what a check or an upload is sent with, and alone they send nothing.
+    expect(first.chips.some(isDocumentChip)).toBe(false);
+    expect(canSend(first)).toBe(false);
+    // One that is read again keeps its chip, so nothing blinks.
+    const next = reduce([{ type: "input", value: "And the rent?" }, { type: "askSent", reads: [lease, rent] }], first);
+    expect(keptReads(next)).toEqual([lease, rent]);
+    expect(next.chips[0]).toBe(first.chips[0]);
+    expect(keptReads(reduce([{ type: "remove", id: next.chips[0]!.id }], next))).toEqual([rent]);
+    // A message or a letter read none: they go.
+    expect(keptReads(reduce([{ type: "input", value: "Email Sam" }, { type: "askSent" }], next))).toEqual([]);
+  });
+
+  it("they stay beside an attached document, which is still the one that is sent", () => {
+    const s = reduce([{ type: "attachDocument", document: { name: "brief.pdf", text: "The brief." } }, { type: "input", value: "Q?" }, { type: "askSent", reads: [{ id: "d1", name: "Lease amendment", part: null }] }]);
+    expect(s.chips.map((c) => c.kind)).toEqual(["paste", "record"]);
+    expect(submission(reduce([{ type: "input", value: "Compare them" }], s), chat)).toMatchObject({ kind: "ask", ask: { document: { name: "brief.pdf", text: "The brief." } } });
   });
 
   it("/remember is a slash command", () => {

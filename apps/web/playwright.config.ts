@@ -73,6 +73,9 @@ const web = {
     // Turns on the test-data routes (Docs' /api/docs/e2e, Clients' /api/crm/e2e), which only this server serves:
     // never set it in an .env file.
     SPECTOR_E2E_DATA: "1",
+    // Chat is on, as members have it, answering from the recorded replies: never a paid model. A production build
+    // refuses them.
+    ...(production ? {} : { SPECTOR_FIXTURE_MODE: "true" }),
     // The workflow review panel and its routes (F track, slice 2) are off unless asked for.
     SPECTOR_WORKFLOW_REVIEW: "true",
     SPECTOR_WORKFLOW_EVENTS: "true",
