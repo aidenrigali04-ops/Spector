@@ -1,5 +1,5 @@
 /*
- * Writes the Word and PDF files the templates give away, from content/library/documents/<slug>.md, to content/library/files.
+ * Writes the Word and PDF files the templates give away, from content/library/documents/<slug>.md, to content/downloads.
  * Run from apps/web after changing one: node scripts/build-library-files.mjs [slug ...]
  * The Word file is real Word: headings, page numbers, blanks marked in yellow, and signature lines that stay together.
  */
@@ -10,7 +10,7 @@ import { lexer, marked } from "marked";
 
 const only = process.argv.slice(2);
 const from = "content/library/documents";
-mkdirSync("content/library/files", { recursive: true });
+mkdirSync("content/downloads", { recursive: true });
 
 const curl = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/(^|[\s([])"/g, "$1“").replace(/"/g, "”").replace(/'/g, "’");
 const esc = (s) => curl(s).replace(/&(?!(amp|lt|gt|quot|#39);)/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); // Straight quotes are for keyboards.
@@ -101,11 +101,11 @@ const browser = await chromium.launch({ channel: "chrome" });
 for (const slug of readdirSync(from).map((f) => f.replace(/\.md$/, "")).filter((s) => !only.length || only.includes(s))) {
   const source = curl(readFileSync(`${from}/${slug}.md`, "utf8"));
   const title = /^### (.+)$/m.exec(source)?.[1] ?? slug;
-  writeFileSync(`content/library/files/${slug}.docx`, docx(title, lexer(source)));
+  writeFileSync(`content/downloads/${slug}.docx`, docx(title, lexer(source)));
   const html = marked.parse(source).replace(/<p>(\([a-z]\))/g, '<p class="sub">$1');
   const page = await browser.newPage();
   await page.setContent(`<!doctype html><html lang="en"><title>${esc(title)}</title><style>${css}</style>${html}</html>`);
-  await page.pdf({ path: `content/library/files/${slug}.pdf`, format: "Letter", margin: { top: "1in", bottom: "0.9in", left: "1in", right: "1in" }, displayHeaderFooter: true, headerTemplate: "<span></span>", footerTemplate: '<div style="width:100%;text-align:center;font:8pt Times New Roman">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>', tagged: true });
+  await page.pdf({ path: `content/downloads/${slug}.pdf`, format: "Letter", margin: { top: "1in", bottom: "0.9in", left: "1in", right: "1in" }, displayHeaderFooter: true, headerTemplate: "<span></span>", footerTemplate: '<div style="width:100%;text-align:center;font:8pt Times New Roman">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>', tagged: true });
   await page.close();
   console.log(slug);
 }

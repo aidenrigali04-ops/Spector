@@ -33,7 +33,7 @@ An article is dated the day it comes out, whatever its file says. Leave the year
 ## Adding an article
 
 1. Research it. Prices come from the vendor's own page and carry the date (`verified:`). Law is read at its source.
-2. Write `apps/web/content/library/<section>/<slug>.md`. Copy the shape of a finished one in the same section. The facts at the top are plain lines, so don't put quotation marks around them. A template also needs `documents/<slug>.md`; then run `node scripts/build-library-files.mjs <slug>` for the Word and PDF files.
+2. Write `apps/web/content/library/<section>/<slug>.md`. Copy the shape of a finished one in the same section. The facts at the top are plain lines, so don't put quotation marks around them. A template also needs `documents/<slug>.md`; then run `node scripts/build-library-files.mjs <slug>` for the Word and PDF files. Those go in `content/downloads`, because the build packs all of `content/library` into every page that lists an article.
 3. Draw the cover: add a scene in `scripts/blog-covers/`, then run `node scripts/blog-covers/render.mjs <slug>`.
 4. With the site running, take the share picture: `node scripts/build-library-og.mjs http://127.0.0.1:3230 <slug>`. Take it again whenever the title changes: the title is in the picture, and a test compares the two.
 5. Give it a day in `src/components/site/blog/releases.ts`, unless it waits for an attorney.
