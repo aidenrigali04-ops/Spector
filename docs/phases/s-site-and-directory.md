@@ -34,6 +34,7 @@ The directory reads the same way: Find a lawyer → a lawyer's page → their fi
 - **Only bar-verified lawyers are listed publicly.** Anyone can sign up, so until a lawyer is verified their profile works as *Link only* and says "Verification pending". Verification starts as a manual queue checked against each state bar's lookup site.
 - **Staff who aren't lawyers get an internal profile only.** That way nobody is presented as a lawyer when they aren't.
 - **Search engines stay out until there's a real domain.** Every URL, the sitemap and share image comes from `SPECTOR_SITE_URL`. While it's unset or on `vercel.app`, robots.txt disallows everything and pages say `noindex`.
+- **The articles have a lock of their own (owner, Dec 23: "i don't want google to crawl the blogs yet").** The real domain doesn't open them. Until `SPECTOR_BLOG_INDEXING=open`, `/blog`, `/compare`, `/clauses`, `/templates` and their downloads and pictures stay blocked in robots.txt, say `noindex`, and are left out of the sitemap and `/llms.txt` (`articlesIndexed` in `lib/site-url.ts`). People can still read them. Only the owner says when.
 - **The design follows the app's tokens** in `apps/web/src/app/(paper)/globals.css`. From the old landing page we keep only the hero (`sky.webp`, the headline and the workspace demo that plays through) and a few components (the Verify card and the feature list). The old landing page is a separate Codex build kept on the owner's computer. Its product sub-pages, integration logos, sample prices and sign-in are not carried over.
 
 ## Site design (owner, Dec 22 and 23)
@@ -115,7 +116,7 @@ The owner doesn't want everything released at once (Dec 23), and Google counts a
 - `releases.test.ts` fails when a template has no day and no note, when a Monday has more than eight, or when a page opens one that isn't in the opening by name.
 - **Articles** have theirs in `components/site/blog/releases.ts`: six from the first day, one on each subject except litigation, then one every Tuesday and Thursday from December 29, 2026 to April 22, 2027. The other 140 state law and have no day. An article gets one once an attorney's name and date are in its file; [content-library.md](../content-library.md) says how. `releases.test.ts` checks the pace, and `pages.test.tsx` that no page links to an article before its day.
 - **47 templates are written twice:** as a guide at `/templates/<slug>` (all waiting for an attorney) and as the form at `/legal-templates/<slug>`. Both would answer a search for "lien waiver template", so before a guide gets its day, retitle its form ("Fill in a lien waiver online"), link the two and compare the documents. `releases.test.ts` lists the ones to settle.
-- **Search engines** read none of it until `SPECTOR_SITE_URL` is a real domain. The sitemap then lists what's out, with the day it came out.
+- **Search engines** read none of it until `SPECTOR_SITE_URL` is a real domain, and none of the articles until `SPECTOR_BLOG_INDEXING=open` too. The sitemap then lists what's out, with the day it came out.
 
 ## Going live with S2
 

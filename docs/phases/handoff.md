@@ -209,7 +209,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - On the live site, a page whose day hasn't come can't be opened, isn't in the sitemap, and is named but not linked by other pages. It comes out at midnight in New York, with no deployment.
 - On your computer and on previews everything shows. To see the site as it will be on some day, start it with `SPECTOR_RELEASE_DAY=2027-01-15`.
 - **If you add pages in numbers, give each one a day the same way.** `lib/release.ts` is all it takes: `await release()`, then `isOut(day, r)`.
-- **Search engines are kept out of everything** until `SPECTOR_SITE_URL` is a real domain. An address on `vercel.app` doesn't count.
+- **Search engines are kept out of everything** until `SPECTOR_SITE_URL` is a real domain. An address on `vercel.app` doesn't count. The articles stay closed even then, until the owner says so and `SPECTOR_BLOG_INDEXING=open` is set.
 
 **What each page promises, and who has to know:**
 
@@ -437,8 +437,9 @@ grep -lE "function (public|private)\.agreement_sign\(" supabase/migrations/*.sql
 5. **When does billing's schedule start?** Nothing calls `/api/cron/billing` yet, so reminders, retries of a failed email and a bank transfer's receipt wait for it.
 6. **Who may record a payment?** Today an attorney who can read a matter can record one on its invoices, into trust included. Say if that should be owners, admins and billing only.
 7. **When does sign-up open?** Four things come first: billing (nothing charges $195 yet), `SPECTOR_STAFF_EMAILS` in Vercel (without it nobody can read letters, requests or bar admissions), "Allow new users to sign up" in Supabase, then `SPECTOR_SIGN_UP=open` in Vercel. Until then people can leave an email, and someone has to write to them when it opens.
-8. **What's the site's own domain?** Search engines are kept out until `SPECTOR_SITE_URL` is one.
-9. **Who reads the 59 held templates, and the 140 articles that state law?** Neither goes out until someone has.
+8. **What's the site's own domain?** Search engines are kept out until `SPECTOR_SITE_URL` is one. Setting it also opens the site to them, all but the articles.
+9. **When may Google read the articles?** Not yet (owner, Dec 23). On the owner's word, set `SPECTOR_BLOG_INDEXING=open` in Vercel and deploy again.
+10. **Who reads the 59 held templates, and the 140 articles that state law?** Neither goes out until someone has.
 
 ## Your first message to Claude Code
 
