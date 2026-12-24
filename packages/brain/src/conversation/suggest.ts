@@ -9,13 +9,14 @@ import type { CheckEvent } from "./check-answer";
 import { WRAPPED_TAGS } from "./prompt";
 
 /** Bump on any change to SUGGEST_PLAYBOOK or the suggestion turn, and add a line to VERSIONS.md. */
-export const SUGGEST_PROMPT_VERSION = "2026-12-09.1";
+export const SUGGEST_PROMPT_VERSION = "2026-12-24.1";
 
 /** What kind of answer the suggestions follow. */
-export type SuggestSituation = "general" | "document_question" | "case_law_question" | "app_question" | "treatment";
+export type SuggestSituation = "general" | "written" | "document_question" | "case_law_question" | "app_question" | "treatment";
 
 const SITUATIONS: Readonly<Record<SuggestSituation, string>> = {
   general: "a general answer from general knowledge, not checked against sources",
+  written: "a text written for the member from their documents, for them to check, change and send",
   document_question: "an answer about the member's documents, each point tied to a quote",
   case_law_question: "an answer about case law, each case checked by Spector",
   app_question: "an answer about how to use Spector",

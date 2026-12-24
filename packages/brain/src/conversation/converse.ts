@@ -36,6 +36,7 @@ import { routeMessage } from "./route";
 import { refersBack } from "./route-guards";
 import { checkSuggestions, guardSuggestions, suggestNext, type SuggestSituation } from "./suggest";
 import { answerTreatmentQuestion, treatmentQuestion } from "./treatment-question";
+import { writingOf } from "./writing";
 
 export interface TurnInput {
   text: string;
@@ -336,8 +337,9 @@ function startGeneral(
 
 /**
  * A general answer (`startGeneral`, already started): its streamed text, then, once complete, its quotations held
- * to the member's own words (`holdQuotes`), its citations found, the `answer` (labelled general in code, whatever
- * the model wrote), one `mention` per citation with its status, and `final`. No facts are proposed after it.
+ * to the member's own words, and to the documents a text was written from (`holdQuotes`), its citations found, the
+ * `answer` (what it was made of set in code, whatever the model wrote), one `mention` per citation with its status, and
+ * `final`. No facts are proposed after it.
  */
 async function* generalTurn(
   text: string,
@@ -365,15 +367,17 @@ async function* generalTurn(
   const held = holdQuotes(scrubIdentityLeaks(written.trim(), self), quoteSources(text, ctx));
   const found = await findTextCitations(held.text, check.verify, signal);
   if (signal.aborted) return;
+  const from = writingOf(text, ctx)?.from;
   const answer: GeneralAnswer = {
     kind: "general",
     text: held.text,
     general: true,
     citations: (found ?? []).map((c) => c.fullText || c.rawText),
     quotes: held.quotes,
+    ...(from ? { writtenFrom: from } : {}),
   };
   yield { type: "answer", messageId, answer };
-  const suggesting = startSuggesting(text, answer, "general", ctx, model, signal, suggestTimeoutMs);
+  const suggesting = startSuggesting(text, answer, from?.length ? "written" : "general", ctx, model, signal, suggestTimeoutMs);
   const checks: CheckEvent[] = [];
   yield* keeping(
     pushed<CheckEvent, void>((emit) => checkGeneralText(held.text, found, check, emit, signal, deadline), signal),
@@ -389,9 +393,9 @@ async function* generalTurn(
  * Whether a general answer is started alongside the router, before the route is known (`converse`): a Quick
  * question with nothing attached, short, naming no case. Such a message is most often answered in general, so the
  * answer's first words no longer wait for the router. The route still decides: the early answer is shown only
- * when the route is general, and stopped at once when it is out of scope. Never with a document (a message with
- * one is never general), never on Thorough (its composer is the costliest), never for a long or cited message
- * (most likely a case-law question).
+ * when the route is general, and stopped at once when it is out of scope. Never with a document (a question with
+ * one is never general, and a text to write would send all of it before anything is decided), never on Thorough (its
+ * composer is the costliest), never for a long or cited message (most likely a case-law question).
  */
 export const EARLY_GENERAL_MAX_CHARS = 400;
 
@@ -504,7 +508,8 @@ async function newFacts(
  *     `final` (a miss in this chat, whose earlier answers are in the history, is answered from the history);
  *   - general → the free-text answer (`generalTurn`): `text_delta`s, `answer`, a `mention` per citation, `final`.
  *     A plain Quick question's general answer is started alongside the router (`startsGeneralEarly`) and shown
- *     only once the route says general;
+ *     only once the route says general. A text the member asked for is written there too, from the documents it came
+ *     with (`writingOf`), which `routed` and `answer` name;
  *   - else compose (its bottom line streamed as `answer_draft`s as it is written), `enforceGrounding` (quotes dropped because a stored document's text isn't held add a plain
  *     notice as the first flag), `normalizeAnswer`, identity leaks scrubbed from its text, `answer`, one `source` per case and document
  *     quote as Verify finishes it, one `mention` per other citation in the answer's text, `final`; then, in a
@@ -601,7 +606,9 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     if (keepEarly) early?.keep();
     else early?.discard();
     const earlyWriting = keepEarly ? early?.writing : undefined;
-    yield { type: "routed", intent: route.intent };
+    // What a text is about to be written from, said before its first word so it is never shown under another label.
+    const from = route.intent === "general" ? (writingOf(text, ctx)?.from ?? []) : [];
+    yield { type: "routed", intent: route.intent, ...(from.length > 0 ? { writtenFrom: from } : {}) };
 
     if (route.missing) {
       yield {

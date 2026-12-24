@@ -41,7 +41,8 @@ const error = (status: number, message: string) => Response.json({ error: messag
  * One turn of a chat: `{ text, mode, slash?, document?: { name, text }, keepDocument?, recall? }` (or a form upload with a
  * `file`); `recall` is up to three chats picked with @, by id (anything else is a 400); `chips` are the names in the
  * text and `reads` the firm's documents to read with it, both checked as the member (`namedInTurn`: 404 for a document
- * they can't open); `writes` asks for a text to be written. Answered with `application/x-ndjson`, one `ChatEvent` per line. 404 while chat is off; 401 signed out;
+ * they can't open); `writes` asks for a text to be written, from the documents sent with it where there are any.
+ * Answered with `application/x-ndjson`, one `ChatEvent` per line. 404 while chat is off; 401 signed out;
  * an unknown chat and another member's (or a walled matter's) answer the same 404. Runs on `chatModel`: the
  * recorded replies locally, live answers on the hosted database when configured. Each question is refused before
  * any model call when a live chat's ledger isn't ready (503) or the member's daily limit is reached (429)

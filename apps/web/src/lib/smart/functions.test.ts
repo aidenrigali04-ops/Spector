@@ -37,6 +37,17 @@ describe("what a sentence asks for", () => {
     for (const text of texts) expect([text, read(text)]).toEqual([text, fn]);
   });
 
+  it("writes the email or letter asked for in other words, and answers what only sounds like one", () => {
+    expect(["Summarize [f] in an email to [p]", "Can you explain the renewal terms in a short email to [p]?", "Turn that into an [a] to [p]", "Put the key dates in a message to the client.", "Rewrite this as an email", "Recap yesterday's meeting in an email to [p]", "Write [p] an email about [f]"].map(read)).toEqual(Array(7).fill("message"));
+    expect(["Explain [f] in a letter to [c]", "Turn that into a letter to the client", "Summarize [f] in a memo"].map(read)).toEqual(Array(3).fill("draft"));
+    for (const text of ["Explain whether notice can be given in an email to the landlord", "Explain the risk of giving notice in an email", "Summarize the offer made in an email to the buyer", "Describe what must be in a letter to a debtor", "Explain the standard in a motion to dismiss", "What did [p] say in an email to [c]?"]) expect([text, read(text)]).toEqual([text, "ask"]);
+  });
+
+  it("answers a summary or a list from what it reads, and writes the ones that are the firm's own", () => {
+    for (const text of ["Write a summary of [f]", "Can you draft a one-page summary of the lease?", "Write a brief summary of [k]", "Create a table of the deadlines in the [f]", "Prepare a list of key dates from [f]", "Write a list of all dates in the attached lease", "Create a chronology from these records", "Draft a timeline of what happened on [m]"]) expect([text, read(text)]).toEqual([text, "ask"]);
+    for (const text of ["Write a memo on [f]", "Draft a summary judgment brief for [m]", "Create a table of authorities for my brief", "Write a list of questions from [f]", "Draft a list of exhibits for the motion", "Write a summary of the parol evidence rule", "Write a summary of [f] in a letter to [p]"]) expect([text, read(text)]).toEqual([text, "draft"]);
+  });
+
   it("goes by the sentence that asks for something, wherever it stands", () => {
     expect(read("We met with [p] on Tuesday and he agreed to the terms. Draft a follow-up letter.")).toBe("draft");
     expect(read("What does [f] say about cure? Then email [p].")).toBe("message");

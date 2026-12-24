@@ -83,6 +83,17 @@ const AS_A_THING = "(?! (?:evidence|messages?|chains?|threads?|exchanges?|polic(
 /** What may stand between the verb and what is made: "send [Marcus] an", never "an email about the". */
 const MAKING = "(?:(?!\\b(?:about|regarding|re|on|under|motion|e-?mail|message|memo|note|letter|reminder|summary|clause|complaint|to)\\b|⟨a⟩|⟨f⟩).)";
 
+/** "The offer made in an email", "what goes in a letter": that says where something stands, not what to write. */
+const STANDS_THERE = "(?<!\\b(?:made|given|sent|served|written|said|stated|found|described|mentioned|contained|included|required|agreed|promised|is|was|are|were|be|been|goes|go|belongs) )";
+/** A text asked for in other words: "Summarize ⟨f⟩ in an email to ⟨p⟩", "Turn that into a letter to the client". */
+const inA = (text: string) => {
+  const it = String.raw`.{0,90}?${STANDS_THERE}\b(?:in|into|as) (?:a|an|one) (?:(?!⟨)[\p{L}-]+ ){0,3}?(?:${text})`;
+  return String.raw`(?:(?:summari[sz]e|sum up|recap|put|turn|rewrite)\b${it}(?: (?:to|for)\b.{0,60})?|(?:explain|describe|outline|lay out|set out)\b${it} (?:to|for)\b.{0,60})[.!]*$`;
+};
+
+/** A document, by its chip or by what it is. */
+const A_DOCUMENT = "(?:(?:(?:the|my|our|her|his|their|this|that) )?(?:attached )?⟨f⟩|\\b(?:this|that|these|those|the|my|our|her|his|their|your|attached)(?: (?!in\\b|of\\b|for\\b)[\\p{L}\\d'-]+){0,3} (?:documents?|files?|contracts?|agreements?|leases?|letters?|memos?|briefs?|motions?|complaints?|filings?|transcripts?|records?|nda|will|deed)\\b)";
+
 interface Rule {
   fn: FunctionId;
   /** Lower case, the polite opener gone, chips as ⟨letter⟩. */
@@ -102,6 +113,8 @@ const RULES: readonly Rule[] = [
   rule("strategy", String.raw`(?:build|make|develop|plan|outline|map out|give me|suggest|propose|think through|come up with)\b.{0,30}\b(?:strateg(?:y|ies)|game plan)\b|strateg(?:y|ize|ise)\b`),
   rule("strategy", String.raw`what(?:'s| is) (?:our|the|my) (?:best )?(?:strategy|next move|play)\b`, { asks: true }),
   rule("research", String.raw`(?:legal )?research\b|(?:do|run|start|get)\b.{0,20}\bresearch\b|find (?:me )?(?:cases?|case law|authorit(?:y|ies)|precedents?)\b|(?:look up|pull) (?:the )?(?:law|cases?|case law|authorit(?:y|ies))\b`),
+  rule("message", inA("e-?mail|message|text(?= (?:to|for)\\b)|⟨a⟩")),
+  rule("draft", inA("letter|memo(?:randum)?")),
   rule("agreement", String.raw`(?:draft|write|prepare|create|make|generate|start|send|get|put together|set up)\b${MAKING}{0,40}?\b(?:engagement (?:letter|agreement)|fee agreement|retainer(?: agreement| letter)?|nda|non-?disclosure(?: agreement)?)\b(?!'s?\b| (?:clause|provision|section|summary|language|dispute|breach|template|violation)s?\b)`),
   rule("agreement", String.raw`(?:send|get)\b.{0,60}\b(?:for (?:e-?)?signatures?|to (?:e-?)?sign|signed)\b`),
   rule("invoice", String.raw`(?:bill|invoice|charge)$|bill ⟨[cmp]⟩|bill (?:my|our|the) (?:client|time|hours)|(?:draft|write|prepare|create|make|generate|start|send|issue)\b${MAKING}{0,30}?\b(?:invoice|bill)\b(?! of)`),
@@ -130,7 +143,7 @@ const RULES: readonly Rule[] = [
       String.raw`(?:reply|respond|write back) to (?!(?:(?:the|a|an|their|our|this|that|her|his|⟨[pc]⟩(?:'s)?) )?(?:[\p{L}-]+ )?${PAPERS}\b)`,
       String.raw`(?:tell|notify|remind|ping|slack|follow up with|write to|let) (?:⟨[pcma]⟩|to\b|(?!me?\b|us?\b)\p{L})|update (?:⟨[pcm]⟩|(?:the|my|our) (?:client|team|partner|clients)\b)`,
       String.raw`⟨a⟩${AS_A_THING} (?:⟨[pc]⟩|(?!(?:me|us|has|does|doesn't|isn't)\b)\p{L})`,
-      String.raw`(?:send|write|draft|compose|prepare|shoot)\b(?: (?:a|an|the|this|another|short|quick|follow-?up|brief|polite|firm|to|out)){0,5} (?:email|e-mail|message|text|note|reply|response|(?:follow-?up|update)(?! (?:letter|memo|motion|brief|agreement))|⟨a⟩)\b(?! (?:polic(?:y|ies)|message|retention|template|brief|memo|chain|disclaimer|signature)\b| to (?:the |a |an |their |our |this )?(?:[\p{L}-]+ )?${PAPERS}\b)`,
+      String.raw`(?:send|write|draft|compose|prepare|shoot)\b(?: (?:⟨[pc]⟩|a|an|the|this|another|short|quick|follow-?up|brief|polite|firm|to|out)){0,5} (?:email|e-mail|message|text|note|reply|response|(?:follow-?up|update)(?! (?:letter|memo|motion|brief|agreement))|⟨a⟩)\b(?! (?:polic(?:y|ies)|message|retention|template|brief|memo|chain|disclaimer|signature)\b| to (?:the |a |an |their |our |this )?(?:[\p{L}-]+ )?${PAPERS}\b)`,
       String.raw`(?:send|write|draft|compose)\b.{0,24}⟨a⟩(?! (?:polic(?:y|ies)|retention|templates?|chains?|disclaimers?|signatures?)\b)`,
       String.raw`(?:send|forward|share) (?:the |my |our |this |that |her |him |them )?(?:⟨f⟩.{0,24})?(?:to |with )?⟨[pc]⟩|(?:send|forward|share) (?:the |my |our |this )?⟨f⟩`,
       String.raw`(?:reply|respond|follow up)(?=$|[.,;:!]| (?!to\b))`,
@@ -144,6 +157,11 @@ const RULES: readonly Rule[] = [
       String.raw`review(?: (?:the|this|that|my|our|his|her|their|your|attached))*$`,
       String.raw`(?:find|list|flag|spot) (?:the |any |all )?(?:risks?|issues?|problems?|gaps?|deadlines?|red flags?)\b.{0,30}(?:⟨f⟩|\bin (?:this|it|these)\b)`,
     ].join("|"),
+  ),
+  // Written or not, what a document says is answered from it, its words checked: "Write a summary of ⟨f⟩" is "Summarize ⟨f⟩".
+  rule(
+    "ask",
+    String.raw`(?!.*\b(?:in|as) an? (?:[\p{L}-]+ ){0,3}(?:e-?mail|message|letter|memo|⟨a⟩))(?:draft|write|prepare|create|generate|compose) (?:me |us )?(?:(?:a|an|the|another|short|quick|brief|plain|detailed|full|complete|simple|chronological|bulleted|[\p{L}\d]+-[\p{L}\d-]+) ){0,4}(?:(?:summary|overview|synopsis|digest|timeline|chronology) (?:of|from|for|on)\b.{0,60}?(?:⟨[mk]⟩|${A_DOCUMENT})|(?:list|table) of (?:the|every|all|each|any|key|important|main)\b.{0,40}? (?:in|from|under) ${A_DOCUMENT})`,
   ),
   rule(
     "draft",

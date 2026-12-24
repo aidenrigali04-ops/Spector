@@ -122,15 +122,19 @@ describe("the line under the box", () => {
     expect(readsNamed(checking)).toEqual([]);
   });
 
-  it("a message or a letter is written from what they type, and it says what it doesn't read yet", () => {
+  it("a message, a letter or notes: names what it's written from, and says a matter's fact sheet isn't", () => {
+    const line = (state: SmartState, c?: ComposerChat) => status(state, c).text;
     const message = saying(smart(), "Email Marcus about ", LEASE);
     expect(message.fn).toBe("message");
-    expect(status(message)).toEqual({ text: "Writes from what you type. Lease amendment isn’t read yet · Quick", quiet: false });
-    expect(status(saying(smart(MATTER), "Email Marcus about ", LEASE), chat({ reads: true })).text).toBe("Writes from what you type. Lease amendment and the fact sheet aren’t read yet · Quick");
-    expect(status(saying(smart(), "Draft a letter to the landlord")).text).toBe("Writes from what you type · Quick");
-    expect(status(saying(smart(), "Email Marcus what we decided in ", chipOf({ kind: "chat", id: "c1", label: "Rent questions" }))).text).toBe("Writes from what you type and Rent questions · Quick");
-    // With a file attached the answer comes in points: said before it's sent.
-    expect(status(saying(smart(BRIEF), "Draft a letter to the landlord")).text).toBe("Reads brief.pdf and answers in points with quotes. Writing from a file isn’t open yet · Quick");
+    expect(status(message)).toEqual({ text: "Writes from what you type and Lease amendment · Quick", quiet: false });
+    expect(line(saying(smart(MATTER), "Email Marcus about ", LEASE), chat({ reads: true }))).toBe("Writes from what you type and Lease amendment. The fact sheet isn’t read yet · Quick");
+    expect(line(saying(smart(), "Draft a letter to the landlord"))).toBe("Writes from what you type · Quick");
+    expect(line(saying(smart(), "Email Marcus what we decided in ", chipOf({ kind: "chat", id: "c1", label: "Rent questions" })))).toBe("Writes from what you type and Rent questions · Quick");
+    // What's attached, and what the last question read, too.
+    expect(line(saying(smart(BRIEF), "Draft a letter to the landlord"))).toBe("Writes from what you type and brief.pdf · Quick");
+    expect(line(saying(smart(kept(LEASE)), "Email Marcus about ", MEMO), chat({ reads: true }))).toBe("Writes from what you type, Lease amendment and Notice memo · Quick");
+    expect(line(saying(smart(BRIEF, kept(LEASE)), "Write up my call with Marcus from ", MEMO))).toBe("Writes from what you type, brief.pdf, Lease amendment and 1 other · Quick");
+    expect(line(saying(smart(kept(LEASE, MEMO, chipOf({ kind: "document", id: "d3", label: "Notice" }))), "Email Marcus about ", chipOf({ kind: "document", id: "d4", label: "Deed" })))).toBe("Writes from what you type, Lease amendment, Notice memo and 2 others · Quick");
   });
 
   it("says what Send opens where the answer isn't in the chat", () => {

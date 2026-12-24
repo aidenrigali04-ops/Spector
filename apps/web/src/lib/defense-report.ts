@@ -10,6 +10,7 @@ import {
   type RecordScope,
   ChatAnswer,
   citationStatusWord,
+  generalAnswerLabel,
   isGeneralAnswer,
   NOT_A_CITATOR,
   NOT_IN_RECORD_COPY,
@@ -158,6 +159,7 @@ const NO_AI_COPY = "No AI calls are recorded for this answer.";
 const AI_UNREAD_COPY = "Spector couldn't read this answer's AI calls. Open the report again to retry.";
 const UNFINISHED_NOTE = "Some checks had not finished when this answer was saved; those statements are Unverified.";
 const GENERAL_NOTE = "This answer is from general knowledge, not from the matter's record.";
+const WRITTEN_NOTE = "Spector wrote this text from the documents named below. A quotation it couldn't find in them is marked, and its citations are checked. Nothing else in it is.";
 const FACTS_UNREAD_NOTE = "Spector couldn't read the matter's fact sheet, so its facts are Unverified. Open the report again to retry.";
 const TEXT_UNCHECKED_NOTE = "The citations written in this answer's text couldn't be found to check.";
 
@@ -411,13 +413,14 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
   const head = { question: input.question, matterName: input.matterName, askedAt: input.askedAt, aiUsed: ai };
 
   if (isGeneralAnswer(answer)) {
-    notes.unshift(GENERAL_NOTE);
+    const written = (answer.writtenFrom?.length ?? 0) > 0;
+    notes.unshift(written ? WRITTEN_NOTE : GENERAL_NOTE);
     const text: DefenseStatement = {
       section: "Answer",
       text: scope ? holdAbsence(answer.text, scope).text : answer.text,
       source: null,
       approval: null,
-      ...UNCHECKED(`${NOT_IN_RECORD_COPY}: general knowledge.`),
+      ...UNCHECKED(written ? `${generalAnswerLabel(answer)}.` : `${NOT_IN_RECORD_COPY}: general knowledge.`),
     };
     return { ...head, statements: [text, ...mentionRows(checks)], nextStep: null, notes };
   }

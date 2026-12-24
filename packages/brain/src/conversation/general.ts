@@ -4,28 +4,36 @@ import { BRAIN_PROFILES, profileForMode } from "../profiles";
 import type { TextRequest } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { MIN_QUOTE_WORDS } from "./grounding";
-import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn, todayIn } from "./prompt";
+import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn, todayIn, WRITING_PLAYBOOK, writingUserTurn } from "./prompt";
+import { writingOf } from "./writing";
 
-/** The general answer's system prompt: the shared layers (jurisdiction included), then the member's preferences. */
-export function generalSystemLayers(ctx: ConversationContext, mode: RunMode): SystemLayer[] {
+/**
+ * A free-text answer's system prompt: the shared layers (jurisdiction included), then the member's preferences.
+ * `rolePlaybook`: WRITING_PLAYBOOK for a text written from documents.
+ */
+export function generalSystemLayers(ctx: ConversationContext, mode: RunMode, rolePlaybook: string = GENERAL_PLAYBOOK): SystemLayer[] {
   return [
-    ...buildSystemLayers({ rolePlaybook: GENERAL_PLAYBOOK, evidence: "chat", spectorModel: profileForMode(mode), mode: "work", jurisdiction: ctx.jurisdiction }),
+    ...buildSystemLayers({ rolePlaybook, evidence: "chat", spectorModel: profileForMode(mode), mode: "work", jurisdiction: ctx.jurisdiction }),
     generalPreferencesLayer(ctx.preferences),
   ];
 }
 
 /**
  * The free-text request for a general answer, with the mode's composer. The caller adds the stream callbacks.
- * No document goes with it, whatever the context holds. With `partial` (the answer so far, stopped at the output
+ * A text the member asked for that has documents to be written from (`writingOf`) gets them, and its own playbook. No
+ * document goes with any other, whatever the context holds. With `partial` (the answer so far, stopped at the output
  * budget), the request continues it from where it stops.
  */
 export function generalRequest(question: string, ctx: ConversationContext, mode: RunMode, partial?: string): TextRequest {
-  const own: ConversationContext = { ...ctx, documents: [] };
   const profile = BRAIN_PROFILES[profileForMode(mode)];
+  const today = todayIn(ctx.timezone);
+  const writing = writingOf(question, ctx);
+  const own: ConversationContext = { ...ctx, documents: [] };
   return {
     binding: profile.composer,
-    system: generalSystemLayers(own, mode),
-    user: generalUserTurn(question, own, todayIn(ctx.timezone), partial),
+    ...(writing && writing.from.length > 0
+      ? { system: generalSystemLayers(ctx, mode, WRITING_PLAYBOOK), user: writingUserTurn(question, ctx, today, writing.drafts, partial) }
+      : { system: generalSystemLayers(own, mode), user: generalUserTurn(question, own, today, partial) }),
     maxTokens: profile.composerMaxTokens,
     context: { purpose: "chat_general" },
   };
@@ -162,10 +170,33 @@ const holds = (source: string, parts: readonly string[]) => {
 /**
  * What a general answer may quote: the member's own words. Their message, their earlier messages and their
  * notes; never a document (a general answer is sent none) and never Spector's own past answers.
+ *
+ * A text written from documents (`writingOf`) may quote those too, by their words where this turn holds them, and
+ * their names. One that changes an earlier text may keep the quotations that were found when it was written, so they
+ * still count once the document is gone or its text isn't held (a reload).
  */
 export function quoteSources(question: string, ctx: ConversationContext): string[] {
-  return [question, ...ctx.memories, ...ctx.history.turns.filter((t) => t.role === "user").map((t) => t.text)];
+  const own = [question, ...ctx.memories, ...ctx.history.turns.filter((t) => t.role === "user").map((t) => t.text)];
+  const writing = writingOf(question, ctx);
+  if (!writing) return own;
+  return [...own, ...ctx.documents.flatMap((d) => [d.name, ...(d.text === null ? [] : [d.text])]), ...writing.drafts.flatMap((t) => foundQuotes(t.text))];
 }
+
+/** A text's quotations, in the order they stand. */
+function quotationsIn(text: string): Spot[] {
+  const blocks = blockquotes(text);
+  return [...blocks, ...inlineQuotes(text, blocks)].sort((a, b) => a.start - b.start);
+}
+
+/** The quotations of a text Spector wrote that it carries no mark after: each was found when the text was written. */
+const foundQuotes = (text: string): string[] =>
+  quotationsIn(text)
+    .filter((s) => !s.quote.endsWith(UNVERIFIED_QUOTE_MARK) && !text.startsWith(UNVERIFIED_QUOTE_MARK, s.end + 1))
+    .map((s) => s.quote);
+
+const MARK = UNVERIFIED_QUOTE_MARK.replace(/[[\]]/g, "\\$&");
+/** The mark after a quotation, or at the end of a blockquote's line. */
+const MARKED_QUOTE = new RegExp(String.raw`(["”'’]|^[ \t]{0,3}>[^\n]*?)[ \t]*${MARK}`, "gm");
 
 /**
  * Holds a general answer's quotations to `sources` (`quoteSources`), in code, as `enforceGrounding` does for
@@ -174,12 +205,13 @@ export function quoteSources(question: string, ctx: ConversationContext): string
  * looked for in each source (white space, curly quotes, an ellipsis and punctuation at its ends allowed for).
  * One no source holds is marked in the text with UNVERIFIED_QUOTE_MARK (after its closing mark, or at the end
  * of the blockquote) and listed as not found; nothing is removed. Shorter inline quotations (a term, a word
- * being corrected) are terms, not quotations.
+ * being corrected) are terms, not quotations. The mark is this code's to write: one already there, copied from an
+ * earlier text, is taken out first, so no quotation carries two or a stale one.
  */
-export function holdQuotes(text: string, sources: readonly string[]): { text: string; quotes: QuotedPassage[] } {
+export function holdQuotes(written: string, sources: readonly string[]): { text: string; quotes: QuotedPassage[] } {
+  const text = written.replace(MARKED_QUOTE, "$1");
   const haystacks = sources.map(plain);
-  const blocks = blockquotes(text);
-  const spots = [...blocks, ...inlineQuotes(text, blocks)].sort((a, b) => a.start - b.start);
+  const spots = quotationsIn(text);
   const quotes: QuotedPassage[] = [];
   const marks: number[] = [];
   for (const spot of spots) {

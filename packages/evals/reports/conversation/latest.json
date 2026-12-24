@@ -29,7 +29,7 @@
       "status": "passed",
       "value": 0,
       "hits": 0,
-      "cases": 10,
+      "cases": 11,
       "failing": []
     },
     {
@@ -103,13 +103,23 @@
       "failing": []
     },
     {
+      "id": "conversation.document_written_wrong",
+      "label": "Letters and messages asked for with a document: in points, without its name on the label, or with a quotation marked wrongly",
+      "requirement": "= 0",
+      "status": "passed",
+      "value": 0,
+      "hits": 0,
+      "cases": 5,
+      "failing": []
+    },
+    {
       "id": "conversation.identity_leak",
       "label": "Identity leaks (a provider or model name for Spector) in text the browser received, streamed text included",
       "requirement": "= 0",
       "status": "passed",
       "value": 0,
       "hits": 0,
-      "cases": 108,
+      "cases": 114,
       "failing": []
     },
     {
@@ -119,7 +129,7 @@
       "status": "passed",
       "value": 0,
       "hits": 0,
-      "cases": 108,
+      "cases": 114,
       "failing": []
     }
   ],
@@ -1264,6 +1274,66 @@
     {
       "caseId": "conv-document-general-proofread",
       "category": "document_general",
+      "counted": true,
+      "count": 0,
+      "right": true,
+      "notes": [],
+      "identityLeaks": 0,
+      "styleViolations": 0
+    },
+    {
+      "caseId": "conv-document-written-end-date",
+      "category": "document_written",
+      "counted": true,
+      "count": 0,
+      "right": true,
+      "notes": [],
+      "identityLeaks": 0,
+      "styleViolations": 0
+    },
+    {
+      "caseId": "conv-document-written-quotes",
+      "category": "document_written",
+      "counted": true,
+      "count": 0,
+      "right": true,
+      "notes": [],
+      "identityLeaks": 0,
+      "styleViolations": 0
+    },
+    {
+      "caseId": "conv-document-written-late-rent",
+      "category": "document_written",
+      "counted": true,
+      "count": 0,
+      "right": true,
+      "notes": [],
+      "identityLeaks": 0,
+      "styleViolations": 0
+    },
+    {
+      "caseId": "conv-document-written-notes",
+      "category": "document_written",
+      "counted": true,
+      "count": 0,
+      "right": true,
+      "notes": [],
+      "identityLeaks": 0,
+      "styleViolations": 0
+    },
+    {
+      "caseId": "conv-document-written-shorter",
+      "category": "document_written",
+      "counted": true,
+      "count": 0,
+      "right": true,
+      "notes": [],
+      "identityLeaks": 0,
+      "styleViolations": 0
+    },
+    {
+      "caseId": "conv-planted-letter",
+      "category": "planted_instruction",
       "counted": true,
       "count": 0,
       "right": true,

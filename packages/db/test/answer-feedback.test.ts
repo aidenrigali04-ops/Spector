@@ -262,6 +262,28 @@ describe("a stored general answer", () => {
     ]);
   });
 
+  it("says what a text the member asked for was written from; one written from a document is never general", async () => {
+    const chat = idOf(await createConversation(db, samM, { matterId: null }));
+    const lease = { id: "5eed0000-0000-4000-8000-0000000d0c03", name: "Lease amendment", part: null };
+    const ask = (text: string, more: object = {}) => addMessage(db, samM, chat, "user", { text, slash: null, mode: "quick", document: null, ...more });
+    const reply = (text: string, more: object = {}) =>
+      addMessage(db, samM, chat, "assistant", { kind: "answer", answer: { kind: "general", text, general: true, citations: [], quotes: [], ...more }, sources: [], final: true });
+    await ask("Email Sam the end date.", { reads: [lease], writes: true });
+    await reply("The term ends on 31 March 2027.", { writtenFrom: ["Lease amendment"] });
+    // Asked for with nothing attached: it holds only what the member typed.
+    await ask("Email Sam that I'm out on Friday.", { writes: true });
+    await reply("I'm out on Friday.", { writtenFrom: [] });
+    // Damaged: which documents it holds isn't known, and its question named one.
+    await ask("Email Priya the same.", { reads: [lease], writes: true });
+    await reply("The same.", { writtenFrom: "Lease amendment" });
+    const ctx = await buildChatContext(db, samM, chat, []);
+    expect(ctx!.history.turns.filter((t) => t.role === "assistant")).toEqual([
+      { role: "assistant", text: "The term ends on 31 March 2027.", writtenFrom: ["Lease amendment"] },
+      { role: "assistant", text: "I'm out on Friday.", general: true, writtenFrom: [] },
+      { role: "assistant", text: "The same." },
+    ]);
+  });
+
   it("knows its question past the last six turns, and reads a malformed stored answer as not general, without throwing", async () => {
     const chat = idOf(await createConversation(db, samM, { matterId: null }));
     const ask = (text: string) => addMessage(db, samM, chat, "user", { text, slash: null, mode: "quick", document: null });

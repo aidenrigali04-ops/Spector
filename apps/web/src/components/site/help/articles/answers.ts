@@ -49,6 +49,7 @@ export const ANSWERS: HelpArticle[] = [
     done: { say: "The answer comes first, then the reasons. Each one says whether its quotation matches the document.", at: region("Why") },
     notes: [
       { title: "A document that’s already in Spector", body: "Don’t attach it. Name it in your question, such as “What does the demand letter ask for?”, or type @ and pick it." },
+      { title: "Have it written for you", body: "Ask for the email or the letter and name the document: “Email Marcus about the lease amendment”. Spector says above the text which document it was written from. Read it beside that document before you send it." },
       { title: "When it isn’t in your document", body: "The point is marked “Not from the record”. Check it somewhere else before you rely on it." },
       { title: "Keep what it found", body: "Under the answer, Spector offers facts worth keeping, like the day the lease ends. Press Add and it goes on the matter’s fact sheet." },
       { title: "Who can see the chat", body: "Only you. To pass an answer on, open its Defense Report and save it as a PDF." },

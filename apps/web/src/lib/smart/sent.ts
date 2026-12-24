@@ -9,10 +9,10 @@ import { chipsOf } from "./plan";
  * any, and a stored question is read back through the same shapes.
  */
 
-/** The most documents one question reads, and the most chips a message keeps. */
+/** The most documents one question or text reads, and the most chips a message keeps. */
 export const READS_LIMIT = 5;
 export const CHIPS_LIMIT = 40;
-export const READS_LIMIT_COPY = `A question reads up to ${READS_LIMIT} documents. Take one out to send it.`;
+export const READS_LIMIT_COPY = `Spector reads up to ${READS_LIMIT} documents at a time. Take one out to send this.`;
 
 /** A heading longer than this is a paragraph in a heading's clothes: it is no part to choose (`readParts`). */
 export const PART_TITLE_MAX = 300;
@@ -46,7 +46,7 @@ export interface SentWith {
   chips?: SentChip[];
   /** The firm's documents read with it. Left out when none. */
   reads?: NamedRead[];
-  /** It asks for a text to be written (a message, a letter, notes written up), and nothing is read for it. */
+  /** It asks for a text to be written (a message, a letter, notes written up), from those documents where there are any. */
   writes?: true;
 }
 
@@ -72,7 +72,7 @@ export const sentChips = (s: Sentence, names: Names): SentChip[] =>
 export const sameRead = (a: NamedRead, b: NamedRead): boolean => a.id === b.id && a.part === b.part;
 
 /**
- * The documents a question reads: the ones the last question read, then the ones this one names. The whole of a
+ * The documents a question or a text reads: the ones the last one read, then the ones this one names. The whole of a
  * document covers its parts. Past the limit the oldest that this one doesn't name are let go; more than the limit comes
  * back only when the sentence names that many itself.
  */

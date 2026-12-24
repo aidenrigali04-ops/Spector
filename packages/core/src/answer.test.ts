@@ -8,12 +8,14 @@ import {
   ChatAnswer,
   GENERAL_ANSWER_LABEL,
   GENERAL_STOPPED_COPY,
+  generalAnswerLabel,
   isGeneralAnswer,
   normalizeAnswer,
   NOT_IN_RECORD_COPY,
   OUT_OF_SCOPE_COPY,
   SourceRef,
   UNVERIFIED_QUOTE_MARK,
+  writtenFromLabel,
 } from "./answer";
 
 const none: SourceRef = { kind: "none" };
@@ -70,6 +72,22 @@ describe("ChatAnswer", () => {
     expect(isGeneralAnswer(a)).toBe(false);
     expect(a).toMatchObject({ bottomLine: answer().bottomLine });
     expect(ChatAnswer.safeParse({ kind: "general", text: "x" }).success).toBe(false);
+    // What a text was written from is kept; an answer stored before it was known has none.
+    expect(ChatAnswer.parse({ ...general, writtenFrom: ["Lease amendment"] })).toEqual({ ...general, writtenFrom: ["Lease amendment"] });
+    expect(g).not.toHaveProperty("writtenFrom");
+  });
+});
+
+describe("the label over a general answer", () => {
+  it("names the documents a text was written from, two at most, and says they weren't checked", () => {
+    expect(writtenFromLabel(["Lease amendment"])).toBe("Written from Lease amendment, not checked against it");
+    expect(writtenFromLabel(["Lease amendment", "Demand letter"])).toBe("Written from Lease amendment and Demand letter, not checked against them");
+    expect(writtenFromLabel(["Lease amendment", "Demand letter", "Engagement letter"])).toBe("Written from Lease amendment, Demand letter and 1 more, not checked against them");
+  });
+
+  it("is the general one for anything no document went into, a text written from none included", () => {
+    expect(generalAnswerLabel({ writtenFrom: ["Lease amendment"] })).toBe(writtenFromLabel(["Lease amendment"]));
+    for (const none of [{}, { writtenFrom: [] }]) expect(generalAnswerLabel(none)).toBe(GENERAL_ANSWER_LABEL);
   });
 });
 

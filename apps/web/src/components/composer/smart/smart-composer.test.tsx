@@ -516,26 +516,42 @@ describe("sending", () => {
     expect(onAsk.mock.lastCall![0]).toEqual({ text: "Who signed it?", mode: "quick", document: null, matterId: null, reads: [demand] });
   });
 
-  it("a message or a letter is written from the words: what it names isn't read, and what was read is let go", async () => {
-    const { onAsk } = await mount({ reads: true, initialReads: [{ id: "demand", name: "Demand letter", part: null }] });
-    expect(kept()).toEqual(["Demand letter"]);
+  it("a message or a letter is written from the documents it names, and they stay for what comes next", async () => {
+    const lease: NamedRead = { id: "lease", name: "Lease amendment", part: null };
+    const { onAsk } = await mount({ reads: true });
     await say("Email Marcus Hale about the lease amendment");
-    expect(status()).toBe("Writes from what you type. Lease amendment isn’t read yet · Quick");
+    expect(status()).toBe("Writes from what you type and Lease amendment · Quick");
     await press("Enter");
-    const [ask] = onAsk.mock.lastCall!;
-    expect(ask).toMatchObject({ writes: true, chips: [{ kind: "app" }, { id: "marcus" }, { id: "lease" }] });
-    expect(ask).not.toHaveProperty("reads");
-    // "Make it shorter" is about the message, not the letter from before.
-    expect(kept()).toEqual([]);
+    expect(onAsk.mock.lastCall![0]).toMatchObject({ writes: true, reads: [lease], chips: [{ kind: "app" }, { id: "marcus" }, { id: "lease" }] });
+    expect(kept()).toEqual(["Lease amendment"]);
+    // The words after it are only words: what they change is the server's to see.
+    await say("Make it shorter");
+    await press("Enter");
+    expect(onAsk.mock.lastCall![0]).toEqual({ text: "Make it shorter", mode: "quick", document: null, matterId: null, reads: [lease] });
   });
 
-  it("with a file attached a letter is answered from the file, and says so first", async () => {
+  it("a letter is written from the file attached with it, and one with none from the words alone", async () => {
     const { onAsk } = await mount({ initialDocument: { name: "brief.pdf", text: "The brief." } });
     await say("Draft a letter to the landlord");
-    expect(status()).toBe("Reads brief.pdf and answers in points with quotes. Writing from a file isn’t open yet · Quick");
+    expect(status()).toBe("Writes from what you type and brief.pdf · Quick");
     await press("Enter");
-    expect(onAsk.mock.lastCall![0]).toMatchObject({ document: { name: "brief.pdf" } });
-    expect(onAsk.mock.lastCall![0]).not.toHaveProperty("writes");
+    expect(onAsk.mock.lastCall![0]).toMatchObject({ document: { name: "brief.pdf" }, writes: true });
+    const plain = await mount();
+    await say("Draft a letter to the landlord");
+    await press("Enter");
+    expect(plain.onAsk.mock.lastCall![0]).toEqual({ text: "Draft a letter to the landlord", mode: "quick", document: null, matterId: null, writes: true });
+  });
+
+  it("a privileged document kept from the last question is pointed out before the other side is written to, and let go in one press", async () => {
+    const entries = ENTRIES.map((e): NameEntry => (e.id === "demand" ? { ...e, privileged: true } : e.id === "marcus" ? { ...e, opposed: { role: "Opposing counsel", matter: "Bellhaven contract dispute" } } : e));
+    const { onAsk } = await mount({ reads: true, initialReads: [{ id: "demand", name: "Demand letter", part: null }] }, {}, services({ names: { ...FIRM, entries } }));
+    await say("Email Marcus Hale about the new dates");
+    expect(document.body.textContent).toContain("Demand letter is marked privileged, and Marcus Hale is opposing counsel in Bellhaven contract dispute.");
+    await click(button("Leave it out"));
+    expect(kept()).toEqual([]);
+    expect(document.body.textContent).not.toContain("marked privileged");
+    await press("Enter");
+    expect(onAsk.mock.lastCall![0]).not.toHaveProperty("reads");
   });
 
   it("more documents than a question reads are said, with the words kept", async () => {
@@ -554,6 +570,9 @@ describe("sending", () => {
     const { onAsk } = await mount({ reads: true, initialReads: [lease], prompt: { key: 1, text: "Who pays for repairs?" } });
     expect(onAsk).toHaveBeenCalledExactlyOnceWith({ text: "Who pays for repairs?", mode: "quick", document: null, matterId: null, reads: [lease] }, { kind: "unfiled" });
     expect(kept()).toEqual(["Lease amendment"]);
+    // One that asks for a letter gets a letter, as it would typed.
+    const next = await mount({ reads: true, initialReads: [lease], prompt: { key: 2, text: "Draft a letter to the landlord about the repairs" } });
+    expect(next.onAsk.mock.lastCall![0]).toMatchObject({ reads: [lease], writes: true });
   });
 
   it("a check with nothing else to check reads the document the last question read", async () => {
