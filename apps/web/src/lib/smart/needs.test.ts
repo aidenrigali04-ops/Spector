@@ -47,7 +47,7 @@ describe("what a sentence still needs", () => {
     // In a chat it may be about what was just said, so it can go.
     expect(need("review", s("Review this for deadlines"), { begun: true })).toBe("which file?");
     expect(need("citations", s("Check the citations"))).toBe("in which file? must");
-    expect(need("citations", s(`Is ${OBJ} good law`, "case"))).toBeNull();
+    expect(need("citations", s(`Is ${OBJ} real`, "case"))).toBeNull();
     expect(need("conflicts", s("Check for conflicts"))).toBe("with which name? must");
     expect(need("conflicts", s("Check for conflicts with Coastline Freight"))).toBeNull();
   });
