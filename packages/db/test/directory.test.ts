@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { countDirectory, directoryPhoto, lawyerChoices, listDirectory, listedPlaces, listedSlugs, pendingBarAdmissions, publishedProfile, requestConsultation, type DirectorySearch } from "../src/repo/directory";
+import { countDirectory, countProfileVisit, directoryPhoto, lawyerChoices, listDirectory, listedPlaces, listedSlugs, pagePhoto, pendingBarAdmissions, publishedProfile, requestConsultation, type DirectorySearch } from "../src/repo/directory";
 import type { Queryable, SpectorDb } from "../src/types";
 import { asAnon, createTestDb, createUser, testSpectorDb, type TestPg } from "./harness";
 
@@ -125,10 +125,59 @@ describe("photos", () => {
     expect(await directoryPhoto(sdb, photo)).toBeNull();
     await publish(LAWYER);
     expect(await directoryPhoto(sdb, photo)).toMatchObject({ type: "image/png" });
+    expect(await pagePhoto(sdb, "elena-park")).toMatchObject({ type: "image/png" });
     await as(LAWYER, (q) => q.query("select public.withdraw_member_profile()"));
     expect(await directoryPhoto(sdb, photo)).toBeNull();
+    expect(await pagePhoto(sdb, "elena-park")).toBeNull();
     expect(await publishedProfile(sdb, "lawyer", "elena-park")).toBeNull();
     await publish(LAWYER);
+  });
+});
+
+describe("visits to a page", () => {
+  const counted = async (who: string) => (await as(who, (q) => q.query<{ kind: string; times: number }>("select kind, times from public.member_profile_visits order by kind"))).rows;
+
+  it("are counted by the day and by what brought them, for the page's owner only", async () => {
+    await countProfileVisit(sdb, "elena-park", "card", null);
+    await countProfileVisit(sdb, "elena-park", "card", OTHER);
+    await countProfileVisit(sdb, "elena-park", "other", null);
+    await countProfileVisit(sdb, "elena-park", "saved", null);
+    expect(await counted(LAWYER)).toEqual([{ kind: "card", times: 2 }, { kind: "other", times: 1 }, { kind: "saved", times: 1 }]);
+    expect(await counted(OTHER)).toEqual([]);
+    await expect(asAnon(db, (q) => q.query("select 1 from public.member_profile_visits"))).rejects.toThrow();
+  });
+
+  it("fall on the day it is where the firm is", async () => {
+    const firm = firmOf(LAWYER);
+    const { timezone } = (await db.query<{ timezone: string }>("select timezone from public.workspaces where id = $1", [firm])).rows[0]!;
+    // One of these is always on another date than London.
+    const away = (
+      await db.query<{ tz: string; day: string }>(
+        `select tz, (now() at time zone tz)::date::text as day from (values ('Pacific/Kiritimati'), ('Etc/GMT+12')) z (tz)
+         where (now() at time zone tz)::date <> (now() at time zone 'utc')::date limit 1`,
+      )
+    ).rows[0]!;
+    await db.query("update public.workspaces set timezone = $2 where id = $1", [firm, away.tz]);
+    await countProfileVisit(sdb, "elena-park", "website", null);
+    await db.query("update public.workspaces set timezone = $2 where id = $1", [firm, timezone]);
+    const counted = await as(LAWYER, (q) => q.query<{ day: string }>("select day::text as day from public.member_profile_visits where kind = 'website'"));
+    expect(counted.rows).toEqual([{ day: away.day }]);
+  });
+
+  it("leave out the owner's own, an address with no page, and a page that has come down", async () => {
+    const before = await counted(LAWYER);
+    await countProfileVisit(sdb, "elena-park", "card", LAWYER);
+    await countProfileVisit(sdb, "nobody-here", "card", null);
+    await as(LAWYER, (q) => q.query("select public.withdraw_member_profile()"));
+    await countProfileVisit(sdb, "elena-park", "card", null);
+    expect(await counted(LAWYER)).toEqual(before);
+    await publish(LAWYER);
+  });
+
+  it("are added by the server alone", async () => {
+    await expect(as(LAWYER, (q) => q.query("select public.count_profile_visit('elena-park', 'card')"))).rejects.toThrow(/only the server/);
+    await expect(as(LAWYER, (q) => q.query("update public.member_profile_visits set times = 1000"))).rejects.toThrow(/permission denied/);
+    await expect(countProfileVisit(sdb, "elena-park", "opened" as never, null)).rejects.toThrow(/kind/);
   });
 });
 

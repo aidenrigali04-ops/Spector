@@ -24,7 +24,8 @@ const OUT = join(__dirname, "../public/site/help");
 const LIST = join(__dirname, "../src/components/site/help/pictures.json");
 
 test.describe.configure({ mode: "default", timeout: 180_000 });
-test.use({ storageState: AUTH_STATE.dana, viewport: WINDOW, deviceScaleFactor: 2, reducedMotion: "reduce" } as never);
+// A person's browser lets a button copy something. Without it, a picture would show the words for when that fails.
+test.use({ storageState: AUTH_STATE.dana, viewport: WINDOW, deviceScaleFactor: 2, reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] } as never);
 
 const pictures = (): Record<string, Pictures> => JSON.parse(readFileSync(LIST, "utf8")) as Record<string, Pictures>;
 /** Pictures already saved in this run, by what's in them: the same screen is kept once. */

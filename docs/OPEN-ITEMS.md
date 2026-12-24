@@ -1082,3 +1082,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **A range of times stays words.** "Friday 2-3pm" makes no time chip; the person picks the time on the event. "Friday at 2pm" works.
 - **"Bill Acme" is a question while Acme isn't a client.** Bill may be a person. "Bill" and a client's name starts an invoice.
 - **A browser test leaves a record behind.** `local-records.spec.ts` adds "Diligence medical summary.pdf" to matter 2026-0003 and keeps it, so `local-review-tables.spec.ts` counts three documents where it expects two when both run in one go (seen once, in a full run on 2026-12-23). Each passes alone, and this work changes neither.
+
+### From S, Slice 25 (the Share tab; 2026-12-24)
+
+- **The numbers are close, not exact.** "The same visitor within half an hour" is remembered by each running server for itself, so two servers can each count one reload. An office behind one network address counts once in half an hour. A visitor whose browser runs no scripts isn't counted.
+- **The print file is a picture** at 600 dpi in RGB, so it looks the same in any alphabet and typeface. A shop that asks for CMYK or live type converts it, or asks for a designer's file.
+- **Nothing should be printed before the real domain.** While `SPECTOR_SITE_URL` is a temporary address, the card says so.
+- **What someone changes on their card stays in their browser**, so another computer starts from the page again.
