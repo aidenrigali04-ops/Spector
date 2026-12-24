@@ -20,6 +20,11 @@ async function home(browser: Browser, who: Person = "dana", more: Parameters<Bro
 }
 const send = (page: Page) => page.locator("[data-composer-dock] button[type=submit]");
 const verb = (page: Page, name: string) => page.getByRole("radio", { name, exact: true });
+/** What the next question is sent with. */
+async function asked(page: Page, ask: () => Promise<unknown>) {
+  const [request] = await Promise.all([page.waitForRequest((r) => r.method() === "POST" && /\/api\/chats\/[0-9a-f-]{36}\/messages$/.test(r.url()), { timeout: 45_000 }), ask()]);
+  return request.postDataJSON() as { text: string; chips?: { kind: string; label: string; at: number }[]; reads?: { id: string; name: string; part: string | null }[]; writes?: true };
+}
 async function clear(page: Page) {
   await page.keyboard.press("Escape");
   await page.getByRole("combobox", { name: "Message Spector" }).click();
@@ -165,6 +170,82 @@ test("an invoice and an agreement open on who the sentence names", async ({ brow
   await expect(send(page)).toHaveText("Prepare invoice");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/invoices\/new\?matter=[0-9a-f-]{36}$/);
+  await done();
+});
+
+test("a question reads the document it names, and so does the next one until it's taken out", async ({ browser }) => {
+  const { page, box, chips, done } = await home(browser);
+  const { title } = SEEDED.lease;
+  const status = page.getByTestId("composer-status");
+  await box.click();
+  await page.keyboard.type("What is the rent in the lease amendment, and does Marcus Hale agree?");
+  await expect(chips).toHaveText([title, "Marcus Hale"]);
+  await expect(status).toHaveText(`In context: ${title} · Quick`);
+  const text = `What is the rent in the ${title}, and does Marcus Hale agree?`;
+  const first = await asked(page, () => page.keyboard.press("Enter"));
+  expect(first).toMatchObject({ text, chips: [{ kind: "document", label: title, at: 24 }, { kind: "person", label: "Marcus Hale" }], reads: [{ name: title, part: null }] });
+
+  // Sent, it reads as it did in the box, and its names open their pages.
+  await expect(page).toHaveURL(/\/chats\/[0-9a-f-]{36}$/);
+  const turn = page.getByTestId("chat-turn").first();
+  await expect(turn.getByRole("link", { name: title })).toHaveAttribute("href", `/docs/${first.reads![0]!.id}`);
+  await expect(turn.getByRole("link", { name: "Marcus Hale" })).toHaveAttribute("href", /^\/clients\/people\/[0-9a-f-]{36}$/);
+  const copied = await turn.locator("[data-smart=sent]").evaluate((sent) => {
+    const all = document.createRange();
+    all.selectNodeContents(sent);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(all);
+    return getSelection()!.toString();
+  });
+  expect(copied).toBe(text);
+
+  // The next question is about the same document, and the page says so; so does a reload.
+  const kept = page.getByTestId("context-chips");
+  for (const again of [false, true]) {
+    if (again) await page.reload();
+    await expect(kept).toHaveText(title);
+    await expect(status).toHaveText(`Reads ${title} · Quick`);
+  }
+  await expect(page.locator("[data-composer-dock] .ProseMirror")).toBeVisible({ timeout: 45_000 });
+  await expectAccessible(page);
+  await box.click();
+  await page.keyboard.type("Who signed it?");
+  expect(await asked(page, () => page.keyboard.press("Enter"))).toEqual(expect.objectContaining({ text: "Who signed it?", reads: first.reads }));
+  await page.getByRole("button", { name: `Remove ${title}` }).click();
+  await expect(kept).toHaveCount(0);
+
+  // A message is written from what they type: it says what it doesn't read, and reads nothing.
+  await box.click();
+  await page.keyboard.type("Email Marcus Hale about the lease amendment");
+  await expect(status).toHaveText(`Writes from what you type. ${title} isn’t read yet · Quick`);
+  const message = await asked(page, () => page.keyboard.press("Enter"));
+  expect(message).toMatchObject({ writes: true });
+  expect(message).not.toHaveProperty("reads");
+  await done();
+});
+
+test("typing can start before the page has loaded, and nothing typed is lost", async ({ browser }) => {
+  const { page, box, done } = await home(browser);
+  const chat = await page.evaluate(async () => {
+    const res = await fetch("/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    return ((await res.json()) as { id: string }).id;
+  });
+  // The page is there to type in; its scripts come when the sentence is half written.
+  let come = () => {};
+  const scripts = new Promise<void>((resolve) => (come = resolve));
+  await page.route(/\/_next\/static\/.+\.js/, async (route) => {
+    await scripts;
+    await route.continue();
+  });
+  await page.goto(`/chats/${chat}`, { waitUntil: "commit" });
+  await box.click();
+  await page.keyboard.type("Email Marcus Hale about ");
+  await expect(page.locator("[data-composer-dock] textarea")).toHaveValue("Email Marcus Hale about ");
+  come();
+  await page.keyboard.type("the lease amendment", { delay: 60 });
+  await expect(page.locator("[data-composer-dock] .ProseMirror")).toBeFocused({ timeout: 45_000 });
+  await page.keyboard.type(" today");
+  await expect(box).toHaveText(`Email Marcus Hale about the ${SEEDED.lease.title} today`);
   await done();
 });
 
