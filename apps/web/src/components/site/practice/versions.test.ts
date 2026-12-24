@@ -84,9 +84,10 @@ describe("what came back", () => {
     b[40] = b[40]!.replace("ten days", "two days");
     b[1200] = b[1200]!.replace("will inspect", "may inspect");
     b.splice(700, 1);
-    const began = performance.now();
+    // The processor's time, not the clock's, so a busy machine doesn't fail it.
+    const began = process.cpuUsage();
     const list = changes(a.join("\n\n"), b.join("\n\n"));
-    expect(performance.now() - began).toBeLessThan(3000);
+    expect(process.cpuUsage(began).user / 1000).toBeLessThan(3000);
     expect(list).toHaveLength(3);
     expect(list[1]!.was.startsWith("701. Section 701")).toBe(true);
   });
