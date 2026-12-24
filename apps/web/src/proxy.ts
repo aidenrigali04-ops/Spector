@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { findArea, findState } from "@/components/site/find/areas";
 import { authCookieOptions } from "@/lib/auth-cookies";
 import { hasSessionCookie, HOME_PATH } from "@/lib/site-routing";
 
@@ -10,8 +11,15 @@ import { hasSessionCookie, HOME_PATH } from "@/lib/site-routing";
  * (SPECTOR_DATABASE_URL) with the project URL and publishable key. It authorizes nothing: every page, route and
  * action checks the member itself (`currentMember`). The landing page at `/` waits for none of this; someone signed
  * in who opens it goes to their workspace.
+ *
+ * `/find-a-lawyer/<area>/<state>` is streamed, and a page that has begun can't say 404 any more. So an area or a state
+ * there isn't is turned away here, by the lists alone.
  */
+const PLACE = /^\/find-a-lawyer\/([^/]+)\/([^/]+)\/?$/;
+
 export async function proxy(request: NextRequest) {
+  const place = PLACE.exec(request.nextUrl.pathname);
+  if (place && !(findArea(place[1]!) && findState(place[2]!))) return NextResponse.rewrite(new URL("/no-such-page", request.url));
   if (request.nextUrl.pathname === "/") {
     if (!hasSessionCookie(request.cookies.getAll().map((c) => c.name))) return NextResponse.next();
     // From the Host header: `request.url` says localhost even when the dev server listens on 127.0.0.1 only.
@@ -43,5 +51,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Not for build output, images or icons.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif)$).*)"],
 };

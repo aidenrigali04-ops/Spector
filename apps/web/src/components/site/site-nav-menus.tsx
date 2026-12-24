@@ -137,7 +137,7 @@ export const MENUS: Menu[] = [
           { href: SITE_LINKS.blog, title: "Blog" },
           { href: AI_PAGES.lawyers.path, title: AI_PAGES.lawyers.name },
           { href: PRODUCT_PAGES.security.path, title: "Security" },
-          { href: "/#faq", title: "Questions" },
+          { href: SITE_LINKS.help, title: "Help" },
           { href: SITE_LINKS.contact, title: "Contact" },
         ],
       },

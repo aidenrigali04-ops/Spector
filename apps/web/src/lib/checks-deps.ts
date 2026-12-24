@@ -66,8 +66,9 @@ export function assertChecksConfigured(env: Env = process.env): void {
 
 /**
  * The fixture model answers per eval case; an app run is a whole document, so it gets one stand-in case:
- * support is "supported" with no quote (the support check rounds that down to uncertain) and treatment
- * snippets are neutral. Never a judgment, only enough to exercise the run end to end.
+ * support is "supported" by the words the brief itself quotes, which the support check looks for in the
+ * opinion (not there, or nothing quoted: uncertain), and treatment snippets are neutral. Never a judgment,
+ * only enough to exercise the run end to end.
  */
 const APP_FIXTURE_CASE: CiteCheckCase = {
   id: "app-fixture-mode",
@@ -220,7 +221,7 @@ export async function citeCheckDeps(
     return {
       ...base,
       today: mod.FIXTURE_TODAY,
-      model: runWorkLog(new mod.FixtureModel(APP_FIXTURE_CASE), ctx.runId, env),
+      model: runWorkLog(new mod.FixtureModel(APP_FIXTURE_CASE, { quoteTheBrief: true }), ctx.runId, env),
       sources: {
         fetch: new mod.FixtureFetch(store).fetch as typeof fetch,
         // Fresh per step and never the live cache: a recorded answer must not be stored as a live one.

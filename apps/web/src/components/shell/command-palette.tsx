@@ -2,7 +2,7 @@
 
 import { scrollWithin } from "@/lib/scroll-within";
 import { clsx } from "clsx";
-import { CornerDownLeft, FileText, Keyboard, MessageSquare, PenLine, Scale, Search, SquarePen } from "lucide-react";
+import { CircleQuestionMark, CornerDownLeft, FileText, Keyboard, MessageSquare, PenLine, Scale, Search, SquarePen } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -12,6 +12,7 @@ import type { PaletteDoc } from "@/server/docs/record-queries";
 import { ProductLogo } from "@/components/brand/logos";
 import { Kbd } from "../ui";
 import { useViewerOrNull } from "../viewer";
+import { helpHref } from "./help-link";
 import type { RecentChat } from "./rail-recent";
 import { useShell, type ShellNav } from "./shell-context";
 
@@ -178,6 +179,13 @@ function PaletteBody({ close }: { close: () => void }) {
         art: <Keyboard />,
         shortcut: "?",
         run: () => openShortcuts(),
+      },
+      {
+        id: "help",
+        group: "Actions",
+        label: "Help: how do I…",
+        art: <CircleQuestionMark />,
+        run: () => void window.open(helpHref(window.location.pathname), "_blank", "noopener"),
       },
       ...MODULES.map<Command>((m) => ({
         id: `go-${m.slug}`,

@@ -274,7 +274,7 @@ export function ClockControls({ today }: { today: string }) {
       router.refresh();
     });
   return (
-    <section aria-labelledby="billing-clock" className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-line-strong px-3 py-2 text-sm">
+    <section data-local-only="" aria-labelledby="billing-clock" className="flex flex-wrap items-center gap-2 rounded-md border border-dashed border-line-strong px-3 py-2 text-sm">
       <h2 id="billing-clock" className="mr-1 font-medium text-ink">
         Test clock
       </h2>

@@ -1,0 +1,101 @@
+import { button, choice, field, heading, item, link, option, picker, toggle, words } from "../controls";
+import type { HelpArticle } from "../types";
+
+export const START: HelpArticle[] = [
+  {
+    slug: "set-up-my-firm",
+    group: "start",
+    ask: "set up my firm",
+    short: "The setup guide has four parts: the firm’s profile, your logo, your clients and your colleagues. Do them in any order, and stop whenever you like.",
+    also: "get started getting started onboarding first steps checklist new firm configure settings begin time zone states practice areas billing",
+    from: "/settings/firm",
+    steps: [
+      { say: "In Settings, open **Firm**. Press **Setup guide**: it says how many of the four parts are done.", at: link("Setup guide", { begins: true }) },
+      { say: "It opens on the first part that’s left. Press **Firm profile**.", at: link("Firm profile", { begins: true }) },
+      { say: "Check the **Time zone**. Every deadline and every date goes by it.", at: picker("Time zone"), look: true },
+      { say: "Under **New matters**, choose who sees a matter when it’s created.", at: choice("Open to firm", { begins: true }) },
+      { say: "Press **Save profile**.", at: button("Save profile") },
+    ],
+    done: { say: "Press **Brand kit** to go on, or come back to it later.", at: link("Brand kit", { begins: true }) },
+    notes: [
+      { title: "You don’t have to finish it today", body: "Everything works before set-up is done. A new firm’s owner is taken to the guide the first time. After that it’s in Settings, under Firm, and it remembers what’s left." },
+      { title: "Who can do it", body: "Owners and admins. Everyone else at the firm can see the firm’s settings but not change them." },
+    ],
+    next: ["add-our-logo", "import-my-clients", "invite-my-team"],
+  },
+  {
+    slug: "invite-my-team",
+    group: "start",
+    ask: "invite my team",
+    short: "In Settings, open Team and press Invite someone. Type their email, choose their role and send it.",
+    also: "add user add colleague new employee associate paralegal assistant staff seat role permission admin join",
+    from: "/dashboard",
+    steps: [
+      { say: "Press your name at the bottom left, then **Settings**.", first: [{ at: button("Account:", { begins: true }) }], at: item("Settings") },
+      { say: "Open **Team**.", at: link("Team") },
+      { say: "Press **Invite someone**.", at: button("Invite someone") },
+      { say: "Type their **Email**.", at: field("Email"), type: "robin.vale@example.com" },
+      { say: "Choose their **Role**. It decides what they can do.", first: [{ at: picker("Role") }], at: option("Paralegal") },
+      { say: "Press **Send invite**.", at: button("Send invite"), look: true },
+    ],
+    done: { say: "They get an email to set a password, and join when they first sign in. **Roles** shows what each role can do.", first: [{ at: button("Cancel") }], at: link("Roles") },
+    notes: [
+      { title: "If it doesn’t arrive", body: "Ask them to look in spam. Then press Resend beside their name: you can send an invite three times a day." },
+    ],
+    next: ["keep-a-matter-private", "give-someone-a-task"],
+  },
+  {
+    slug: "add-our-logo",
+    group: "start",
+    ask: "add our logo",
+    short: "In Settings, open Brand and add your logo as a PNG or SVG. Clients see it once you publish.",
+    also: "branding brand color colour font letterhead custom look header white label invoice logo picture",
+    from: "/settings/brand",
+    steps: [
+      { say: "In Settings, open **Brand**. Under **Logo for light backgrounds**, choose your file.", at: button("Choose file logo for light backgrounds"), attach: "Marrow and Lisle logo.svg" },
+      { say: "**Preview** shows what clients will see. Press **Invoice** to see it on a bill.", at: choice("Invoice") },
+      { say: "Press **Review and publish**.", at: button("Review and publish") },
+      { say: "Look it over, then press **Publish brand**.", at: button("Publish brand") },
+    ],
+    done: { say: "Your logo is on everything clients see from now on.", at: words("Published", { begins: true }) },
+    notes: [{ title: "Which file to use", body: "A PNG or SVG of up to 512 KB. Spector sizes it and keeps space around it. Add a second one for dark backgrounds if yours is dark." }],
+    next: ["send-an-invoice"],
+  },
+  {
+    slug: "find-anything",
+    group: "start",
+    ask: "find something quickly",
+    short: "Press ⌘K, or Ctrl K on Windows, from anywhere. Type part of a name, a matter number or a title.",
+    also: "search look up lookup shortcut keyboard command k client matter document where is locate jump open",
+    from: "/dashboard",
+    steps: [
+      { say: "Press **Search** on the left, or **⌘K** from anywhere (Ctrl K on Windows).", at: button("Search ⌘K") },
+      { say: "Type part of a name, a number or a title.", at: picker("Search chats, clients, matters and actions"), type: "bellhaven" },
+      { say: "Press the one you want. Clients come first, then matters and documents.", at: option("Bellhaven contract dispute", { begins: true }) },
+    ],
+    done: { say: "It opens, ready to work on.", at: heading("Bellhaven contract dispute") },
+    notes: [
+      { title: "It does things too", body: "Type what you want to do, such as “draft a document”, and press Enter. If nothing matches, Enter asks Spector in a new chat." },
+      { title: "If someone can’t find a matter you can see", body: "They may not be on its team. Search shows people only what they’re allowed to open." },
+    ],
+    next: ["keep-a-matter-private", "ask-about-a-document"],
+    practise: "/try",
+  },
+  {
+    slug: "choose-my-notifications",
+    group: "start",
+    ask: "choose what I’m told about",
+    short: "In Settings, open Notifications and turn off what you don’t need. It’s yours alone: nobody else’s changes.",
+    also: "notifications alerts turn off mute stop bell too many emails reminders mentions assignments follow",
+    from: "/settings/notifications",
+    steps: [
+      { say: "In Settings, open **Notifications**. Turn off what you don’t need to hear about.", at: toggle("Records you follow") },
+    ],
+    done: { say: "It’s saved as you go. What’s left shows under **Notifications** on the left.", at: button("Notifications", { begins: true }) },
+    notes: [
+      { title: "Following a client or matter", body: "Open its Actions menu and press Follow. You hear when someone logs a note, a call or a meeting on it, or moves it to a new stage." },
+      { title: "Deadlines are separate", body: "Whoever is responsible for a deadline, and their backup, are reminded 7, 3 and 1 days before, and on the day." },
+    ],
+    next: ["add-a-deadline", "invite-my-team"],
+  },
+];

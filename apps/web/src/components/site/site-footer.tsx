@@ -30,7 +30,7 @@ const COLUMNS = [
       { href: SITE_LINKS.citations, label: "Citation checker" },
       { href: SITE_LINKS.blog, label: "Blog" },
       { href: SITE_LINKS.contact, label: "Contact" },
-      { href: "/#faq", label: "Questions" },
+      { href: SITE_LINKS.help, label: "Help" },
       ...TOOL_LIST.map((t) => ({ href: t.path, label: t.short })),
       { href: SITE_LINKS.startFree, label: START_TRIAL },
       { href: SITE_LINKS.signIn, label: "Sign in" },

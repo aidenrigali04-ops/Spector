@@ -5,6 +5,8 @@ import { changedOn, openArticles } from "@/components/site/blog/library";
 import { SECTIONS } from "@/components/site/blog/sections";
 import { FIND_AREAS, FIND_STATES, findPath } from "@/components/site/find/areas";
 import { EFFECTIVE } from "@/components/site/legal/facts";
+import { ARTICLES as HELP } from "@/components/site/help/articles";
+import { helpPath, picturesOf } from "@/components/site/help/cards";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
 import { SITE_PAGE_LIST } from "@/components/site/site-pages";
 import { openLibrary, templatePath, type Template } from "@/components/site/templates/catalog";
@@ -45,6 +47,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...library.all.map((t) => ({ url: new URL(templatePath(t), base).toString(), lastModified: lastDay([t]), changeFrequency: "monthly" as const, priority: 0.7 })),
     ...(articlesIndexed() ? articles.open : []).map((s) => ({ url: new URL(SECTIONS[s].hub, base).toString(), changeFrequency: "weekly" as const, priority: 0.8 })),
     ...(articlesIndexed() ? articles.all : []).map((a) => ({ url: new URL(a.path, base).toString(), lastModified: changedOn(a), changeFrequency: "monthly" as const, priority: 0.7, images: [new URL(`/site/blog/${a.slug}-1280.webp`, base).toString()] })),
+    ...HELP.map((a) => ({ url: new URL(helpPath(a.slug), base).toString(), lastModified: picturesOf(a.slug).taken || undefined, changeFrequency: "monthly" as const, priority: 0.4 })),
     // Drafts stay out until they take effect.
     ...(EFFECTIVE ? ["/terms", "/privacy"] : []).map((path) => ({ url: new URL(path, base).toString(), changeFrequency: "yearly" as const, priority: 0.2 })),
     ...lawyers.map((slug) => ({ url: new URL(`/lawyers/${slug}`, base).toString(), changeFrequency: "weekly" as const, priority: 0.6 })),

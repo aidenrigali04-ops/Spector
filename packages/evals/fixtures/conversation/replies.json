@@ -1793,5 +1793,56 @@
     },
     "answer": null,
     "text": "Dear Tenant,\n\nPlease find enclosed the agreement for 12 Harbor Road for your signature."
+  },
+  {
+    "key": "when does this lease end, and can we renew it?",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": {
+      "bottomLine": "The lease ends on March 31, 2028. Bellhaven can renew it once, for three years, by written notice no later than September 30, 2027.",
+      "why": [
+        {
+          "point": "Section 2 sets the term.",
+          "source": {
+            "kind": "document",
+            "quote": "The term begins on April 1, 2025 and ends on March 31, 2028."
+          }
+        },
+        {
+          "point": "Section 9 gives one renewal and says when notice is due.",
+          "source": {
+            "kind": "document",
+            "quote": "Tenant may renew this lease once, for three years, by giving Landlord written notice at least six months before the term ends."
+          }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "The new rent is set by an appraiser, but the lease doesn't say who chooses one.",
+          "severity": "medium",
+          "source": {
+            "kind": "document",
+            "quote": "The rent for the renewal term is the market rent, set by an appraiser."
+          }
+        }
+      ],
+      "nextStep": "Put September 30, 2027 on the calendar as the last day to give notice.",
+      "notInRecord": false
+    },
+    "facts": [
+      {
+        "kind": "key_date",
+        "label": "Lease ends",
+        "value": "March 31, 2028",
+        "quote": "The term begins on April 1, 2025 and ends on March 31, 2028."
+      }
+    ],
+    "suggestions": [
+      "Draft the notice to renew",
+      "Who pays for repairs to the roof?",
+      "What happens if we pay the rent late?"
+    ]
   }
 ]

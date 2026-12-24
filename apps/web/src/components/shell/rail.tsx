@@ -6,6 +6,7 @@ import { clsx } from "clsx";
 import {
   Check,
   ChevronsUpDown,
+  CircleQuestionMark,
   Keyboard,
   LogIn,
   LogOut,
@@ -38,6 +39,7 @@ import {
   menuSeparator,
 } from "../ui";
 import { useViewerOrNull } from "../viewer";
+import { helpHref } from "./help-link";
 import { SETTINGS_HOME } from "./nav";
 import { NotificationsRow } from "./notifications";
 import { ArchivedChats, RailRecent } from "./rail-recent";
@@ -428,6 +430,18 @@ function SignInRows({ narrow }: { narrow: boolean }) {
   );
 }
 
+/** In a tab of its own, so the work stays where it is. */
+function HelpItem() {
+  return (
+    <DropdownMenu.Item className={menuItem} asChild>
+      <a href={helpHref(usePathname())} target="_blank" rel="noopener">
+        <CircleQuestionMark aria-hidden />
+        Help
+      </a>
+    </DropdownMenu.Item>
+  );
+}
+
 function UserMenu({ narrow }: { narrow: boolean }) {
   const { openPalette, openShortcuts, signOut } = useShell();
   const me = useViewerOrNull();
@@ -471,6 +485,7 @@ function UserMenu({ narrow }: { narrow: boolean }) {
               Settings
             </Link>
           </DropdownMenu.Item>
+          <HelpItem />
           <DropdownMenu.Item className={menuItem} onSelect={openPalette}>
             <Search aria-hidden />
             <span className="flex-1">Search and commands</span>

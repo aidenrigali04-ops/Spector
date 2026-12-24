@@ -24,7 +24,7 @@ const articles = everyArticle();
 const [one] = articles;
 const lists = Object.keys(SECTIONS) as Section[];
 const library = [...articles.map((a) => a.path), ...lists.map((s) => SECTIONS[s].hub), `/library/${one!.slug}.pdf`, `/site/blog/${one!.slug}-1280.webp`];
-const site = ["/", "/pricing", "/legal-templates", "/legal-templates/nda", "/product/docs", "/ai-for-lawyers", "/lawyers/jo-park", "/site/try-docs.webp"];
+const site = ["/", "/pricing", "/legal-templates", "/legal-templates/nda", "/product/docs", "/ai-for-lawyers", "/lawyers/jo-park", "/help/open-a-matter", "/site/try-docs.webp", "/_next/static/chunks/site.css", "/brand/spector-logo-badge.png", "/icon.png?icon.1a2b.png"];
 
 /* The owner, 2026-12-23: "i don't want google to crawl the blogs yet". */
 describe("what search engines may read", () => {
