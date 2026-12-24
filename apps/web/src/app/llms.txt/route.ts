@@ -1,6 +1,8 @@
 import { AI_PAGES, AI_SLUGS } from "@/components/site/ai/pages";
 import { openArticles } from "@/components/site/blog/library";
 import { SECTIONS, type Section } from "@/components/site/blog/sections";
+import { ARTICLES as HELP } from "@/components/site/help/articles";
+import { helpPath } from "@/components/site/help/cards";
 import { PRODUCT_PAGES, PRODUCT_SLUGS } from "@/components/site/product/pages";
 import { TOOL_LIST } from "@/components/site/tools/tools";
 import { articlesIndexed, searchEnginesAllowed, siteUrl } from "@/lib/site-url";
@@ -14,6 +16,7 @@ export async function GET() {
     `## Legal AI\n\n${AI_SLUGS.map((s) => line(AI_PAGES[s].keyword, AI_PAGES[s].path, AI_PAGES[s].description)).join("\n")}`,
     `## Free tools\n\n${TOOL_LIST.map((t) => line(t.name, t.path, t.description)).join("\n")}`,
     `## Product\n\n${PRODUCT_SLUGS.map((s) => line(PRODUCT_PAGES[s].name, PRODUCT_PAGES[s].path, PRODUCT_PAGES[s].description)).join("\n")}`,
+    `## Help\n\n${HELP.map((a) => line(`How to ${a.ask}`, helpPath(a.slug), a.short)).join("\n")}`,
   ];
   const articles = await openArticles();
   const list = (articlesIndexed() ? (Object.keys(SECTIONS) as Section[]) : []).flatMap((s) => (articles.in(s).length ? [`## ${SECTIONS[s].name}\n\n${articles.in(s).map((a) => line(a.title, a.path, a.description)).join("\n")}`] : []));
