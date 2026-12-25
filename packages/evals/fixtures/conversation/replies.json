@@ -1793,5 +1793,133 @@
     },
     "answer": null,
     "text": "Dear Tenant,\n\nPlease find enclosed the agreement for 12 Harbor Road for your signature."
+  },
+  {
+    "key": "bellhaven lease renewal: when does this lease end, and can we renew it?",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": {
+      "bottomLine": "The lease ends on March 31, 2028. Bellhaven can renew it once, for three years, by written notice no later than September 30, 2027.",
+      "why": [
+        {
+          "point": "Section 2 sets the term.",
+          "source": {
+            "kind": "document",
+            "quote": "The term begins on April 1, 2025 and ends on March 31, 2028."
+          }
+        },
+        {
+          "point": "Section 9 gives one renewal and says when notice is due.",
+          "source": {
+            "kind": "document",
+            "quote": "Tenant may renew this lease once, for three years, by giving Landlord written notice at least six months before the term ends."
+          }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "The new rent is set by an appraiser, but the lease doesn't say who chooses one.",
+          "severity": "medium",
+          "source": {
+            "kind": "document",
+            "quote": "The rent for the renewal term is the market rent, set by an appraiser."
+          }
+        }
+      ],
+      "nextStep": "Put September 30, 2027 on the calendar as the last day to give notice.",
+      "notInRecord": false
+    },
+    "facts": [
+      {
+        "kind": "key_date",
+        "label": "Lease ends",
+        "value": "March 31, 2028",
+        "quote": "The term begins on April 1, 2025 and ends on March 31, 2028."
+      }
+    ],
+    "suggestions": [
+      "Draft the notice to renew",
+      "Who pays for repairs to the roof?",
+      "What happens if we pay the rent late?"
+    ]
+  },
+  {
+    "key": "email the tenant the date the lease ends.",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Subject: Your lease at Unit 4, Harbour Road\n\nDear [tenant contact],\n\nThe lease of Unit 4, Harbour Road ends on 31 March 2027. Please let us know if you would like to talk about renewing it.\n\nKind regards,\n[Name]"
+  },
+  {
+    "key": "write the landlord a letter about its inspections, quoting the clause.",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Dear Quayside Properties,\n\nClause 5 of our lease says: \"The Landlord may enter the premises to inspect them on giving the Tenant 48 hours written notice.\" Please send us that notice in writing before each visit.\n\nYour agent told us that \"no notice is needed for a short visit to the yard\". The lease makes no such exception.\n\nKind regards,\n[Name]\nBellhaven Marine Supply Inc."
+  },
+  {
+    "key": "draft a letter to the tenant explaining why paying the rent late is a breach.",
+    "route": {
+      "intent": "case_law_question",
+      "missing": "jurisdiction"
+    },
+    "answer": null,
+    "text": "Dear Bellhaven Marine Supply,\n\nUnder clause 3 of the lease of 1 April 2024, the rent of 4,000 dollars is payable on the first day of each month. The rent for [month] arrived on [date], after it was due. Paying late is a breach of that clause.\n\nPlease pay on the first of the month from now on.\n\nKind regards,\n[Name]\nQuayside Properties Ltd."
+  },
+  {
+    "key": "write up my call with the client from my notes.",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Call with the client\n\nNext step: call the client on Monday about the lease renewal and the yard gate.\n\nTo add: what was said on the call. The notes don't have it."
+  },
+  {
+    "key": "make the email shorter and ask for a call.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Dear tenant,\n\nThe lease of Unit 4, Harbour Road ends on 31 March 2027. Could we speak this week about renewing it?"
+  },
+  {
+    "key": "draft a letter to the supplier about the late delivery.",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Dear Harbor Fittings,\n\nPurchase order 118 was for forty filing cabinets, to be delivered by 4 May 2026. They have not arrived. Please tell us by [date] when they will.\n\nKind regards,\n[Name]"
+  },
+  {
+    "key": "email marcus hale about the lease amendment: pier 4 warehouse",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Subject: The Pier 4 warehouse lease\n\nDear Marcus,\n\nThe amendment to Bellhaven's lease of the Pier 4 warehouse is ready for you to read. It changes two things.\n\nThe lease runs longer. In the amendment's words, \"The term is extended by five years.\"\n\nThe rent changes too. Base rent for the first extended year is $18.50 per square foot, and it rises 3% each year after that.\n\nPlease let me know by [date] if you have any questions.\n\nKind regards,\nDana Okafor\n\nTo check before you send it: the amendment doesn't say when the five years begin.",
+    "suggestions": [
+      "Make it shorter",
+      "Draft a letter to Harbor Point Properties about the rent",
+      "What does the amendment leave out?"
+    ]
+  },
+  {
+    "key": "make it shorter",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Subject: The Pier 4 warehouse lease\n\nDear Marcus,\n\nThe amendment extends Bellhaven's lease of the Pier 4 warehouse by five years. Base rent starts at $18.50 per square foot and rises 3% each year. Please let me know by [date] if you have any questions.\n\nKind regards,\nDana Okafor"
   }
 ]

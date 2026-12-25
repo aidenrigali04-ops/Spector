@@ -1,4 +1,5 @@
 import {
+  MERGE_FIELD,
   SPECIAL_CHARACTERS,
   parseStyles,
   stepFontSize,
@@ -158,6 +159,10 @@ export interface DocUi {
   /** Format > Image > Alt text (⌘⌥Y) and Size: their dialogs, for the selected image. */
   openImageAlt: () => void;
   openImageSize: () => void;
+  /** Insert > Merge field: the field picker. */
+  openMergeField: () => void;
+  /** File > Save as template: names it and files it in the gallery. */
+  saveAsTemplate: () => void;
   /** Where the text's images go up, and how another document's are made this one's. Read once. */
   images: ImageHost;
   /** Insert > Comment (⌘⌥M): a new comment on what's selected, or the word at the cursor. */
@@ -166,6 +171,10 @@ export interface DocUi {
   openComments: () => void;
   /** Whether this person may comment here now (not on a document in the trash). */
   canComment: () => boolean;
+  /** File > Version history > See version history (⌘⌥⇧H). */
+  openVersions: () => void;
+  /** File > Version history > Name current version. */
+  nameVersion: () => void;
   /** View > Mode: Editing, Suggesting or Viewing, this person's, as Google Docs has it. */
   mode: () => DocMode;
   setMode: (mode: DocMode) => void;
@@ -856,6 +865,7 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   new_document: fileAction((ui) => ui.newDocument(), true),
   open: fileAction((ui) => ui.openDocument(), true),
   make_copy: fileAction((ui) => ui.makeCopy()),
+  save_as_template: fileAction((ui) => ui.saveAsTemplate()),
   // Download reads a document in the trash too: it can be read there.
   "download.docx": fileAction((ui) => ui.download("docx"), true),
   "download.pdf": fileAction((ui) => ui.download("pdf"), true),
@@ -936,6 +946,9 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
       return true;
     },
   },
+  // File > Version history: anyone who can read the document; naming, not while it's in the trash.
+  version_history: fileAction((ui) => ui.openVersions(), true),
+  name_version: fileAction((ui) => ui.nameVersion()),
   "mode.editing": mode("editing"),
   "mode.suggesting": mode("suggesting"),
   "mode.viewing": mode("viewing"),
@@ -971,6 +984,15 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
     editor.chain().focus().setImageWidth("original").run(),
   ),
   insert_date: { run: insertToday },
+  merge_field: {
+    run: (_editor, ui) => {
+      ui.openMergeField();
+      return true;
+    },
+    // Where text goes: not in code.
+    isEnabled: (editor) => editor.can().insertContent({ type: MERGE_FIELD, attrs: { key: "Client.Name" } }),
+    whyDisabled: () => "Not in code",
+  },
   smart_chips: { run: typeAt },
   "special_characters.section": character("special_characters.section"),
   "special_characters.paragraph": character("special_characters.paragraph"),

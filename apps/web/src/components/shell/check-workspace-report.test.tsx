@@ -6,7 +6,7 @@ import { reduceRun, type RunEvent } from "@spector/core";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => {} }),
-  usePathname: () => "/",
+  usePathname: () => "/dashboard",
 }));
 vi.mock("./app-frame", () => ({
   AppFrame: ({ children }: { children: ReactNode }) => <>{children}</>,

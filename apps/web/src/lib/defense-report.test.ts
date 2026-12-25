@@ -94,6 +94,14 @@ describe("the Defense Report", () => {
     expect(general.notes.join(" ")).toMatch(/No AI calls/);
   });
 
+  it("a text written from documents is Unverified too, and names them, not general knowledge", () => {
+    const answer = { kind: "general", text: "Dear Marcus,", general: true, citations: [], quotes: [], writtenFrom: ["Lease amendment", "Demand letter"] };
+    const written = buildDefenseReport(input({ kind: "answer", final: true, sources: [], answer }))!;
+    expect(written.statements).toMatchObject([{ section: "Answer", text: "Dear Marcus,", status: "Unverified", reason: "Written from Lease amendment and Demand letter, not checked against them." }]);
+    expect(written.notes[0]).toMatch(/^Spector wrote this text from the documents named below\./);
+    expect(JSON.stringify(written)).not.toContain("general knowledge");
+  });
+
   it("is null for anything but a stored answer, and reads as text with every link", () => {
     expect(storedAnswer({ kind: "clarify", question: "Which?" })).toBeNull();
     expect(buildDefenseReport(input({ kind: "answer", answer: { nope: 1 } }))).toBeNull();

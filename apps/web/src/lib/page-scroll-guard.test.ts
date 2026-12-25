@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SRC = join(__dirname, "..");
+// The public site's own components: they sit outside the app shell, on pages where the document does scroll.
+const SITE = join("components", "site") + "/";
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -19,8 +21,17 @@ describe("the page under the app shell never scrolls", () => {
       .filter((f) =>
         /\.scrollIntoView\(|window\.scroll(?:To|By)?\(|document\.(?:body|documentElement)\.scroll/.test(readFileSync(f, "utf8")),
       )
-      .map((f) => f.slice(SRC.length + 1));
+      .map((f) => f.slice(SRC.length + 1))
+      .filter((f) => !f.startsWith(SITE));
     expect(offenders).toEqual([]);
+  });
+
+  it("the public site's components, which may scroll the page, stay out of the app shell", () => {
+    const users = sources(SRC)
+      .filter((f) => /components\/site\/(?:hero|demo)/.test(readFileSync(f, "utf8")))
+      .map((f) => f.slice(SRC.length + 1))
+      .filter((f) => !f.startsWith(SITE) && !f.startsWith("app/(paper)/(site)/"));
+    expect(users).toEqual([]);
   });
 
   it("the shell is a fixed frame, and the document under it is locked", () => {
@@ -28,7 +39,7 @@ describe("the page under the app shell never scrolls", () => {
     expect(shell).toMatch(/data-app-frame className="fixed inset-0 [^"]*overflow-clip/);
     const css = readFileSync(join(SRC, "app/(paper)/globals.css"), "utf8").replace(/\s+/g, " ");
     expect(css).toContain(
-      "html:has([data-app-frame]), html:has([data-app-frame]) body { height: 100%; overflow: hidden; overscroll-behavior: none; }",
+      'html:has(> body > [data-app-frame]:not([style*="display: none"])), body:has(> [data-app-frame]:not([style*="display: none"])) { height: 100%; overflow: hidden; overscroll-behavior: none; }',
     );
   });
 });

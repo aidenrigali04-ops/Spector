@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import { withWorkflow } from "workflow/next";
 import { BUILD_MIGRATIONS_ENV, findMigrationsDir, migrationVersions } from "./src/deploy/migrations";
+import { PICTURE_HEADERS } from "./src/deploy/picture-headers";
 import { REDIRECTS } from "./src/deploy/redirects";
 import { localWorldEnv } from "./src/lib/local-world";
 
@@ -19,8 +20,27 @@ const nextConfig: NextConfig = {
   // side sheet. Compile errors, runtime errors and issues still show theirs.
   devIndicators: false,
   partialPrefetching: true,
+  // The library is read from Markdown, and a page that names an article is made again when the day turns (lib/release.ts),
+  // so each of those needs the files where it runs.
+  outputFileTracingIncludes: {
+    "/{blog,compare,clauses,templates,features,tools}/**": ["./content/library/**/*.md"],
+    "/{blog,compare,clauses,ai-for-lawyers,ai-for-law-firms,sitemap.xml,llms.txt}": ["./content/library/**/*.md"],
+    "/library/[[]file[]]": ["./content/library/**/*.md", "./content/downloads/*"],
+  },
+  // What the build would pack because a page might open it, and a deployed site never does. On Vercel the pages share one
+  // function, so each would carry it. `next/og` draws a share picture with sharp (20 MB) when it's there and with its own
+  // small renderer when it isn't. The recorded court files are for development (`fixtureModeEnabled` refuses them in
+  // production), and .spector-data is this computer's own.
+  outputFileTracingExcludes: {
+    "/**": ["../../node_modules/.pnpm/sharp@*/**", "../../node_modules/.pnpm/@img+*/**", "../../packages/evals/fixtures/**", "./.spector-data/**"],
+  },
+  // An address that matches nothing gets src/app/global-not-found.tsx, one still page, not Next's plain "404".
+  experimental: { globalNotFound: true },
   async redirects() {
     return REDIRECTS;
+  },
+  async headers() {
+    return PICTURE_HEADERS;
   },
   turbopack: {
     rules: {

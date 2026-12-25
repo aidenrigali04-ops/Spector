@@ -155,7 +155,7 @@ describe("hearing how an agreement ended", () => {
   it("Settings turns them off, and leaves the rest on", async () => {
     as("sam");
     expect(await savePreference({ kind: "agreements", on: false })).toEqual({ ok: true });
-    expect(await notificationPreferences()).toEqual({ mentions: true, assignments: true, follows: true, agreements: false });
+    expect(await notificationPreferences()).toEqual({ mentions: true, assignments: true, follows: true, agreements: false, requests: true });
     const { id, token } = await waitingOnMarcus();
     await sign(token, "client", "Marcus Hale");
     as("sam");

@@ -18,6 +18,7 @@ import { useContext, useEffect, useState } from "react";
 import { Button, Checkbox, Dialog, Input, menuItem, menuItemDanger, menuLabel, menuSeparator } from "../ui";
 import { ShellContext } from "./shell-context";
 import { TopBarActions, TopBarCrumbs } from "./top-bar-crumbs";
+import { HOME_PATH } from "@/lib/site-routing";
 
 /** The chat as its menu needs it. */
 export interface ChatMenuChat {
@@ -272,7 +273,7 @@ export function ChatBar({ chat }: { chat: ChatMenuChat }) {
                 if (c.kind === "pinned") setPinned(c.value);
                 else if (c.kind === "archived") setArchived(c.value);
                 else if (c.kind === "matter") router.refresh();
-                else router.push("/");
+                else router.push(HOME_PATH);
               }}
               trigger={
                 <button

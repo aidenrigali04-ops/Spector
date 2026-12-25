@@ -5,6 +5,7 @@ import {
   removeDocument,
   restoreDocument,
 } from "@/app/(paper)/(app)/docs/actions";
+import { mergeFieldLabel } from "@spector/core/docs";
 import type { NotifyOptions } from "../shell/shell-context";
 import type { Undo } from "../shell/toasts";
 import { filingLabel, type DocFiling } from "./filing";
@@ -47,6 +48,16 @@ export async function createWithNotice(
       { tone: "danger" },
     );
     return null;
+  }
+  // The template's fields the record couldn't fill are left in the text, flagged, for the writer.
+  if (result.missing.length) {
+    const names = result.missing.map(mergeFieldLabel);
+    notify(
+      names.length === 1
+        ? `Fill in ${names[0]}: the record doesn't have it.`
+        : `Fill in ${names.length} fields the record doesn't have: ${names.join(", ")}.`,
+      { tone: "info" },
+    );
   }
   return result.id;
 }

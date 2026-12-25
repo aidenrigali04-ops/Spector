@@ -26,6 +26,11 @@ const KINDS: { kind: Kind; label: string; description: string }[] = [
     description: "Everyone has signed an agreement you own, sent or sign, someone declines it, or it expires first.",
   },
   {
+    kind: "requests",
+    label: "Requests from your page",
+    description: "Someone asks you for a consultation or invites you to interview, or a student answers your invitation.",
+  },
+  {
     kind: "follows",
     label: "Records you follow",
     description: "Someone logs a note, a call or a meeting on a client, person or matter you follow, or moves a matter you follow to a new stage.",

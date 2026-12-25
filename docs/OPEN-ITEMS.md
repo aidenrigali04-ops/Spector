@@ -409,9 +409,9 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 - General answers show as plain text: no markdown formatting yet, and no rating button (ratings are stored by the server only).
 - A stopped general answer is not kept after a reload, and is charged its full reserved amount.
-- When a document is attached, every message goes to the checked document route, so "rewrite this attached letter" gets the fixed-order shape until chat phase 3.
+- A question sent with a document goes to the checked document route. A message, a letter or notes asked for in the chat box is written from the document instead (owner, 2026-12-24; see "From M0, the chat box").
 - General answers never see the chat summary, so a very long general conversation loses its oldest context.
-- A quote in a general answer is checked only against the member's own words; a rewrite that quotes Spector's earlier draft is marked "[quote not checked]".
+- A quote in a general answer is checked only against the member's own words, and in a text written from documents against those too. A rewrite that quotes Spector's earlier draft is marked "[quote not checked]", unless that draft was written from a document and the quote was found then.
 - A citation span found in free text can run into the next sentence.
 - Chat runs on the hosted database when live answers are configured (see "Hosted database and sign-in"); with the on-disk database it runs on recorded replies only.
 - The 71 new conversation cases have only run on recorded replies; a paid live run needs the owner's yes.
@@ -740,6 +740,28 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The text-only paste goes around ProseMirror's own paste handler, which leaves a paste during input-method composition to the browser (but on Android). On iOS mid-composition (Japanese, Chinese) the paste goes in anyway; untested.
 - A footnote's or header's own editor keeps a paste's formatting on a phone: only the body's paste is text only.
 - The menus' keys (Ctrl+⌥+F on a Mac, Alt+F elsewhere) still open a menu below 640px, where the menu bar is hidden, so it opens at the top left. Only a hardware keyboard reaches it.
+### From Docs version history (M4 Slice 5a, 2026-12-22)
+
+- Show changes compares plain text, so a formatting change (bold, a style, a heading) isn't a change there and the comparison reads without the document's formatting. Google Docs tints the changes on the formatted page.
+- A version on its sheet is pageless: no pages, headers, footers or footnote text (a footnote shows as its number). Show changes does include the notes' text.
+- A restored version isn't labelled "Restored from <date>" in the list, as Google Docs labels it, and a version can't be copied to a new document ("Make a copy").
+- Versions are listed up to the newest 500, with no paging past them.
+- Restoring isn't offered in Suggesting or Viewing. Google Docs restores in any mode the person can edit in.
+- Each version is one person's: two people editing in turns make a version each time the editing lease changes hands. Google Docs groups everyone's edits in a session into one version with all their names.
+- Any editor can still seal the newest version without holding the lease, which splits the lease holder's next saves into a new version. Sharing (5b) made sealing and naming an editor's, so a viewer or commenter can't. Only a restore seals, from the editor holding the lease; requiring a live lease, as `document_save` does, would close it.
+- Show changes on a long document: past 2000 changed lines on each side the comparison falls back to "all removed, all added" (`MAX_CELLS` in `packages/core/src/docs/diff.ts`), and it compares `bodyText`, which stops at 200,000 characters, so a change past that point doesn't show.
+- With "Only show named versions" on and an unnamed version selected, no row is highlighted and no row takes Tab. Comparing with a named version and then selecting that version leaves the Show changes select blank.
+
+### From Docs sharing (M4 Slice 5b, 2026-12-22)
+
+- Commenters can't suggest. Google Docs lets them: the save would have to take a change made only of suggestion marks from someone who isn't an editor.
+- Nobody is told when a document is shared with them (Google Docs sends a notification and an email, with a message), and a viewer has no Request edit access.
+- Sharing changes aren't in the audit log, and a document's owner can't be changed.
+- Share is only the title bar's button: File > Share and a shortcut aren't there yet.
+- Someone made a viewer while their editor is open finds out at their next save, not at once: the lease hook takes the lease route's 403 `read_only` as no answer (`use-doc-lock.ts`), so their editor looks editable until a save is refused, and what they typed in between isn't saved. It should hand `read_only` up to the editor's role.
+- File > Rename, Move, Move to trash and Page setup, and the Docs home's row actions, are still offered to viewers and commenters. The database refuses them, and the server actions report it as "failed" (`app/(paper)/(app)/docs/actions.ts`), so the person sees "Couldn't…".
+- A request to edit made at the moment its asker is made a viewer can outlive `document_drop_non_editors`; Hand over then fails with `read_only` instead of closing it. An editor who sets `general_role` straight through the API skips `document_drop_non_editors`, so a demoted holder's lease lingers until it lapses (60 seconds).
+- Shares of people who later lose access to the matter stay listed with their role.
 
 ### From O slice 4, the discovery register (Merge desk, 2026-12-21)
 
@@ -842,6 +864,42 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The browser walks run on a developer's computer in local mode, not in CI (as for D8).
 - Review tables are not in search yet. When they are, add the wall check for Priya to the walk.
 
+### From F, Slice 2 (review once, commit once; 2026-12-22)
+
+- The review panel is reachable only at `/workflows/runs/:id`. Putting it in Chat and on the matter page needs an issue to those owners first.
+- The task and note forms (M1) and the commit write the same tables by separate code. A proposed task carries a reminder only if whoever proposed it gave one; a proposed note's @mentions are whatever the proposal listed. Sharing one handler needs an `[M0 → M1]` issue.
+- Only two kinds exist, and both add. A kind that changes an existing record needs the panel's "Now" line to show the record's current value.
+- An edit keeps the sources of the revision before it. A person cannot add or drop a source in the panel.
+- The due time is edited on the browser's clock, not the firm's.
+- Nobody lists runs: a run is found by its address. A list belongs with the first workflow that makes runs.
+- `SPECTOR_WORKFLOW_REVIEW` is unset in production, so the routes and page are 404 there. The three database functions exist all the same; they let a member do only what the member could already do by hand.
+
+### From F, Slice 3 (durable events and resume; 2026-12-22)
+
+- No product writes events yet except the review panel's commit. Each product adds its trigger (for example agreements' status change) with its first consumer; that needs an issue to the module's owner.
+- Nothing runs the runner in production: there is no schedule and no consumer. The first consumer brings a schedule (a private function on a cron) and decides its lease and batch size.
+- The superseded check reads a record's state for agreements, tasks and notes only. Every other kind falls back to "the newest event wins", which is wrong for an event that arrives late. A product adds its kind to `private.workflow_subject_state` in a new migration when it adds its trigger.
+- Access is checked when a job is claimed and when it asks, not while a handler runs. A handler must read through the scoped readers as the job's actor, so a revocation mid-run still stops the read.
+- A waiting job is cancelled at the next claim for its consumer, not at the moment access is revoked. With no worker running it stays `waiting` until one does.
+- A switched-off consumer, or an old version once a new one ships, keeps its queued and waiting jobs as they are: nothing claims, exhausts or lists them. Retiring a version needs a step that ends its jobs.
+- Two reports of the same topic, record, revision and state are one event. A source whose state can recur must send a revision that moves each time, or its second report is dropped.
+- A job back from a person's decision is not checked against the record again; its handler must re-read before it acts.
+- The cost limit counts what the handler reports. Nothing meters a model call for it yet.
+- The recovery list has no link in the navigation and shows at most 200 jobs. It is reached at `/workflows/recovery`.
+- `SPECTOR_WORKFLOW_EVENTS` is unset in production, so the page and routes are 404 there. The tables, triggers and functions exist all the same; with no consumer registered an event makes no job.
+- The outbox has no reader until Slice 3.
+- "Two tabs at once" is tested on one database connection (the test database has only one), so the proposal's row lock is never truly contended in a test. The unique keys on decisions and receipts hold either way; a two-connection test on a real Postgres would prove the lock.
+
+### From F, Slice 1 (scoped readers; 2026-12-22)
+
+- A repeating event or busy block is given once, with its first times, its rule, the day it stops and the occurrences cancelled or moved. Its occurrences in the window are not worked out: the caller works them out, and must not take the first times as the next ones. A guest's answer to a single occurrence is not counted in busy time taken from readable events.
+- No test covers a failing busy query, an all-day event at the window's edge, or a pinned note whose client was changed after pinning (the check is in the query).
+- The client reader gives name, kind, status and practice area: no email or phone. A workflow that writes to the client needs a contact reader, with its own rule on who may see what.
+- A client read has no busy blocks: a client has no team to ask about.
+- Tasks have no screen of their own per task, so a task's source opens the task list.
+- The readers are not wired to anything yet. Slice 2 is their first caller. Until then they are only reachable with `SPECTOR_WORKFLOW_READERS=true`, which is unset in production.
+- Never read against the hosted database: only local and test runs.
+
 ### From M5, Slice 1 (invoicing: list, editor, invoice page; 2026-12-22)
 
 - The firm's address, phone and logo are not on the invoice: the firm has no such settings yet. The PDF shows the firm's name only.
@@ -849,9 +907,207 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - The PDF uses the built-in Helvetica, so a name in a script outside Western European letters won't draw. A bundled font fixes it.
 - A void invoice's stored PDF doesn't say VOID.
 - The editor's preview can't be seen in the headless browser tests: they check the frame is there, and the stored PDF's bytes.
-- The matter record has no Create invoice button (M1's file). Open an issue `[M5 → M1]` before adding it.
+- ~~The matter record has no Create invoice button.~~ Added in Slice 2a (owner and billing roles, and attorneys).
 - The list has no column chooser and no export (Slice 5).
 - A matter with no lead attorney can be finalized only by an admin or the owner.
 - Paid invoices in the seed have no payment rows (Slice 3), and the seeded firm's matter contacts aren't billing contacts, so new drafts start with nobody under Bill to.
 - Ten drafts finalized at the same moment are not tested in the browser: the local database has one connection. The counter's row lock is what orders them on hosted Postgres.
 - The browser walk runs on a developer's computer in local mode, not in CI.
+
+### From M5, Slice 2a (time, expenses and rates; 2026-12-22)
+
+- UTBMS task and activity codes have columns on `time_entries` and `invoice_lines` but no picker yet. Slice 2b did not add one.
+- The seeded invoices' time lines aren't linked to entries: only unbilled work is seeded.
+- Time that was on an invoice since voided can't be deleted: it stays on the record. Mark it non-billable instead. The message says so.
+- The timer isn't shown in the tab title, and there's no reminder for a timer left running overnight.
+- Expenses list the last year only, with no paging or filters; Time has no list beyond a week.
+- Rates are set per timekeeper; there are no firm-wide rate tables or rate by role.
+- A paralegal opens Rates by its address and sees only their own rate; the tab is hidden from them.
+- Receipts are stored but not attached to the invoice PDF (Slice 3 may send them with the invoice).
+- A timer left running on a matter its owner can no longer open (taken off the team, or the matter walled) can't be stopped into an entry, and starting another fails the same way: only Discard works. Refusing time on a matter they can't see is right, but the timer should say why and offer to keep the minutes as a note.
+
+### From M5, Slice 2b (pre-bill review and approval; 2026-12-23)
+
+- Write-downs and no charge are set one line at a time. There is no bulk action across lines, and no percentage write-down.
+- The approver learns of a request from the invoices list ("waiting for your approval"), not from a notification or an email. Wire it to notifications when Slice 3b adds invoice email.
+- A split, a move or a reprice saves the draft and reloads the editor, so the scroll position is lost.
+- Repricing changes the lines, not the time entries behind them: an entry taken back off the draft keeps the rate it was recorded at.
+- A draft started while the firm did not require approval reads "not required". If the firm then turns approval on, billing staff can neither ask for approval on that draft nor finalize it: an approver finalizes it, or it is duplicated.
+- Finalizing adds the lines up at the firm's time increment that day. If the increment changed after a draft was approved, the total finalized can differ from the total approved, with no new approval asked.
+- A split is refused off the billing increment (the two parts would round up to more than the line) and when the line's hours were edited away from the recorded time. The editor says so after the attempt, not before.
+- Moving work needs the mover to be able to bill on the other matter. Someone outside that matter's team has to ask a person on it.
+- If the firm's time increment changes while a draft holds a write-down larger than the line's new amount, finalizing is refused until the write-down is lowered.
+
+### From M5, Slice 3b (send by email, reminders, receipts; 2026-12-23)
+
+- **For the owner:** email is off in production until a mail provider is chosen and `SPECTOR_SMTP_URL`, `SPECTOR_EMAIL_FROM` (and `SPECTOR_SITE_URL`) are set in Vercel. Until then Send invoice says email isn't set up, and nothing is queued. The from-address's domain needs SPF and DKIM records at the provider, or clients' mail servers will mark invoices as spam.
+- Nothing calls `/api/cron/billing` on a schedule yet (the plan leaves the schedule to go-live). Until it runs, reminders are not queued, a failed send is not retried, and a bank transfer's receipt is not sent. A card payment's receipt and Send invoice go at once and don't need it.
+- With a real processor, a payment confirmed by webhook queues its receipt, and the schedule sends it. Send from the events route too once Stripe's keys arrive.
+- The editor's Email and Payment-page preview tabs from the blueprint were not built: the email is previewed in the Send dialog.
+- Changes to the firm's reminder schedule are not in the audit log. Pausing one invoice's reminders is.
+- "Pause reminders" shows only to people who can read the firm's billing settings. A lead attorney who can't sees the paused notice but no button to pause.
+- Email wording is fixed: a firm can add a note to an invoice email, not change the template, and reminders carry no note.
+- A reminder goes to the invoice's recipients as they were when it was finalized. An address that bounces is not detected: failed means the mail server refused it.
+- Delivery sends up to twenty emails a run, one at a time. A firm turning reminders on with hundreds of open invoices drains over several runs.
+
+### From M5, Slice 3a (getting paid; 2026-12-23)
+
+- The payment processor is simulated, shaped like Stripe's PaymentIntents. Stripe Elements takes the card form, and Stripe signs the events, once test keys arrive. Until then the pay page says "Test mode" and takes only the three test cards.
+- A bank transfer's settlement day skips weekends, not holidays.
+- A pay link is derived from the invoice and can't be reissued or revoked on its own. Voiding the invoice closes it.
+- The pay page's limits (20 attempts an hour per address, 10 per link) are counted in the sign-in attempts table, which now also takes a `link` bucket.
+- On the hosted site the pay page takes no card or bank payment (`SPECTOR_BILLING_TEST_PAYMENTS` is unset): it shows the invoice, its PDF and the firm's payment instructions. Turning the flag on for a real firm would let a test card mark an invoice paid.
+- Rotating the server's secret changes every pay link, but an old link's hash stays in `invoice_pay_links` until that invoice's link is copied again, so a leaked old link keeps working. A per-link version and a Revoke action fix both.
+- A card payment left unfinished is ended in Spector when the next one starts. With a real processor the intent must also be cancelled there.
+- The Payments tab sums its month figures from the newest 500 payments. Past that the figures are short; sum them in SQL.
+- **For the owner:** an attorney who can read a matter can record a payment on its invoices, into trust included. Say if that should be owners, admins and billing staff only.
+- Refunds and chargebacks are not modelled. A wrong payment is corrected by the firm outside Spector for now.
+
+### From Docs templates (M4 Slice 6a, 2026-12-22)
+
+- Templates can't hold images yet: Save as template refuses a document with one. A template's own images, copied into each document made from it, are a follow-up.
+- A firm template's text can't be edited in place. Make a document from it, change that, save it as a new template, and remove the old one.
+- The fields a document's record couldn't fill are chips the writer types over, one at a time. There's no Variables panel as Agreements has, and no "ask once" for a missing value (phase-4-templates.md, Slice 3).
+- Docs reads the record's values with its own copy of the queries `createAgreementOn` runs (`server/docs/templates.ts`). Move both onto one shared reader when M6 next touches it.
+- A pending template's name blocks the same name for others, who can't see it ("The firm already has a template with that name").
+- Spector's starters use three Terms fields of their own (`Terms.Amount`, `Terms.Days`, `Terms.Term`), named from their keys ("Amount", "Days", "Term"), not from Agreements' list.
+- Remove's second click is a 4-second inline "Remove for good?". A dialog may suit it better once the gallery has more actions.
+
+### From S, Slice 18 (legal templates; 2026-12-23)
+
+**For the lawyer who reads the library.** Every template is at `/legal-templates/<slug>`. All 683 law links were opened in December 2026 except Delaware's code site and one USCIS policy page, which refuse automatic checks. The Texas, Florida, California, New York and federal figures on the linked pages were read against the law's own text.
+
+- **The 59 that were held back have been read** (Dec 24, 2026) and have their Mondays. 23 changed on the way: `job-application` now prints Massachusetts's and Maryland's own notices about lie detector tests, `rent-increase-notice` has the 2027 limits, `booth-rental` names the two states that ban it, `donor-receipt` has Florida's and Pennsylvania's words.
+- **Start with these**, because an official summary or a law firm's stood in for the law's own text on one point: `layoff-notice` (New Jersey), `insurance-claim-dispute` (Texas), `injury-demand-letter` (Tennessee, Kentucky), `cease-desist-letter` (one year to sue in California, New York and Texas), `common-interest-agreement` (New York, Texas, Delaware), `business-associate-agreement` (Texas), `living-trust` (California), `horse-sale` (Kentucky), `known-donor-agreement`, `contingency-fee-agreement` (New Jersey, Connecticut), `rental-application` (New York), `activity-waiver` (Virginia), `cohost-agreement`, `aesthetic-consent` and `vehicle-payment-agreement` (Pennsylvania's 6 percent).
+- **These carry a figure that changes by the year:** `rent-increase-notice` (the states announce the next limit each September), `notice-of-appeal` (the fee), `small-claims-statement` (California's limit) and `personnel-file-request` (which states).
+- **These eleven were held for the same reason and confirmed on Dec 23:** `last-will`, `power-of-attorney`, `health-care-proxy`, `hipaa-authorization`, `offer-letter`, `independent-contractor-agreement`, `promissory-note`, `bill-of-sale`, `commercial-lease`, `discovery-plan` and `privilege-log`. Four were corrected on the way. `commercial-lease` had said Florida asks for witnesses on a long lease; nothing supports that, so it's gone.
+
+**Smaller things left:**
+
+- The library is in English only.
+- A new template needs its file, a line in `library/index.ts`, a law link that opens, and `node scripts/build-site-og.mjs <site> templates templates-<shelf>` if it becomes one of a shelf's first seven.
+- Law links go out of date. Nothing checks them on a schedule yet.
+
+### From S, Slice 19 (practice pages; 2026-12-23)
+
+**For the lawyer who reads the site:**
+
+- **Family law.** The nights at which child support is worked out another way: Florida 73, New Jersey 104, North Carolina 123 (its 2027 worksheet, in force January 1, 2027) and Illinois 146 (`nights.ts`). Read at each state's own page in December 2026. North Carolina's changes with its worksheets, so check it again each January.
+- **Estate planning.** Who has to be there to sign a will, a power of attorney, a health care proxy and a living trust in California, Florida, New York and Texas (`signing.ts`). California and New York were read on public.law, a private copy of the codes, because the states' own sites refuse automatic checks.
+- **Litigation.** The dates assume a private defendant served in the United States, in federal court, with no waiver and no judge's order (`served.ts`). The page says a judge, a local rule or a waiver can change them, and that the federal government has 60 days.
+- **Business law.** The ownership table treats a SAFE as post-money: the money divided by the cap, counted before the round. It leaves out an option pool made larger in the round, interest, discounts and side letters. The exact words of Y Combinator's form on the unissued pool weren't confirmed.
+- **Real estate.** The deed checker reads bearings, feet, rods, chains and Texas varas. It draws a curve as the straight line across it, and the page says so. It isn't a survey.
+
+**Smaller things left:**
+
+- The comparison on `/for/business-law` and the one in Docs are two pieces of code. If Docs gains "changes nobody mentioned", use one.
+- The five pictures on the landing page are cut from the practice pages' heroes. After changing one of those heroes, run `node scripts/build-practice-doors.mjs <site> <page>` and `node scripts/build-site-og.mjs <site> <page>`.
+
+### From S, Slice 20 (Meetings and Messages pages; 2026-12-23)
+
+**Check before M3 merges. The Messages page describes M3's plan ([m3-messages.md](phases/m3-messages.md)), and none of it is on `main` yet:**
+
+- **Who can read a matter's channel.** The page says only people who can open the matter, and that a colleague walled off from it can't tell there's a channel. M3's plan lets every member read those channels until the walls from Phase 1 are wired in. If they aren't by then, change the hero's lines (`wires.ts`), its subtitle and the second question.
+- **Slice 1 of M3:** a channel for every client and matter, renamed with it, read-only while it's closed; #firm-general with every member; earlier versions and deletions kept for good.
+- **Slices 3 and 5 of M3:** the questions also promise messages to one person or a group of up to nine, and search that leaves out what you can't open.
+
+**Meetings:** `main` has no recording, transcripts or AI notes. The first question and the line under the consent panel both say so. Change them when that ships.
+
+**Pictures to retake after a change:**
+
+- Either page's hero: `node scripts/build-product-scenes.mjs <site> <page>` for the pictures other pages link with, and `node scripts/build-site-og.mjs <site> <page>` for the share picture.
+- The sample firm's Meetings or Messages screen: `public/site/try-meetings.webp` and `try-messages.webp`, which the Pricing page shows.
+
+### From S, Slice 21 (free citation checker; 2026-12-23)
+
+- **It leans on one outside source.** Every volume comes from Harvard's Caselaw Access Project (`static.case.law`). If Harvard moves or withdraws the files, volumes already asked for can keep working from the edge's copy for a while, and every other citation becomes "We can't open this volume here" with a link to the page. Nothing watches for that.
+- **The scans end about 2019.** Newer volumes can't be opened, so the page checks only that the court, the volume and the year fit. Free Law Project publishes data that would fill the gap. It's a large download and a new index to keep, so it needs the owner's yes.
+- **Harvard's lists have holes and slips.** A case is missing now and then, and a few names and dates are wrong. That's why an empty page is a question and not an error, and why the page never says a case is made up. Of the regional reporters (A.3d, P.3d and the rest) it has only some of the cases, and the page says so.
+- **The years are estimates.** `series-data.ts` is fitted from citations counted in Harvard's files, the year printed on each volume, and an even pace. Checked against 80 well-known cases, 74 were exact and none was off by more than a year. N.Y.S.3d has no count, so the shelf says it isn't drawn. The U.S. Reports and L. Ed. 2d are carried on at their usual pace from 2014.
+- **The limit is per server.** 300 volumes a visitor in ten minutes, counted in memory, so each running copy of the site counts for itself. If someone pulls the whole library through us, move the count into the database.
+- **PDFs.** The page asks people to paste the text. Reading them needs a new library.
+- **The example case.** *Quill* and *Wayfair* are used because Spector's own list of overruled decisions has them (`packages/sources/data/loc-overruled.json`). Keep the example on that list.
+- **Privacy** (section 2, "What we keep") says how the checker works and what we count. Change it with the code.
+
+### From S, Slice 12 (article library and Legal AI pages; 2026-12-23)
+
+**For the attorney who reads the library.** 140 articles state law, and none comes out until someone has read it. [content-library.md](content-library.md) has the reading order, and how to sign one off and give it a day. At two a week, 140 articles take 70 weeks. Two other pages show without it and need the same reading: the AI policy on `/ai-for-law-firms` and the table of duties on `/ai-for-lawyers`. This is the law that changed lately, or is about to:
+
+- **AI and lawyers.** California's Senate Bill 574, from January 1, 2027 (`chatgpt-for-lawyers`, `generative-ai-for-lawyers`, `how-to-use-ai-for-contract-review`, `legal-disclaimer`, and the pages `/ai-for-lawyers` and `/ai-for-law-firms`). The New York State Bar Association's October 2026 guidelines, and the February 2026 ruling on privilege and public AI tools (`chatgpt-for-lawyers`).
+- **Hiring.** The federal contractor rule from January 22, 2027, and the $2,000 threshold for Form 1099-NEC (`independent-contractor-agreement`). Washington's ban on non-competes from June 30, 2027, and Illinois's new pay limit from January 1, 2027 (`non-compete-agreement`, `employment-agreement`). The labor board's severance rule, which its general counsel asked the Board in August 2026 to overrule (`separation-agreement`, `non-disparagement`).
+- **Building.** California's 5% limit on retainage, for contracts since January 1, 2026 (`construction-contract`).
+- **Privacy.** The California revenue test, which rises on January 1, 2027 (`privacy-policy`).
+- **Companies and courts.** Delaware's 2025 change to which records count (`board-minutes`). New York's affirmations in place of affidavits, since 2024 (`affidavit`). Florida Bar filing fees since July 2026 (`lawyer-advertising-rules`). New York's advertising rule, which dropped the "Attorney Advertising" label on June 1, 2026 (`lawyer-advertising-rules`, `legal-disclaimer`, `virtual-law-firm`); Cornell's copy of the rule still showed the old text on December 24.
+
+**For the owner:**
+
+- The Legal AI pages and the Privacy draft say "We don't use your work to train AI models". Confirm it against the signed Anthropic terms.
+- `hipaa-compliance-for-law-firms` tells a firm to talk to us before it puts patient information into Spector. Decide whether we sign a business associate agreement, and who answers.
+- `/try` answers "What's due in the next two weeks?" and "Who hasn't paid us?", and shows suggested edits written by Spector. The real chat can't read the calendar or invoices, and people write suggested edits. `/features/ai-legal-assistant` says so, so the two pages disagree until the product catches up.
+- Nothing counts visits, template downloads or sign-ups from an article. The blueprint asks for Vercel Analytics and Google Search Console, and without them nobody can tell which pages work. Adding them needs a yes, and a line in the Privacy draft, which says we use no analytics cookies.
+
+**When a feature ships, these lines change.** `grep -rn "Spector doesn" apps/web/content/library` finds most of them.
+
+- Online payment (Stripe's keys): `law-firm-credit-card-processing`, `engagement-letter-automation`, and the first question on `/product/invoices`.
+- Email (`SPECTOR_SMTP_URL`): the same question on `/product/invoices`, the lines that say to send the PDF yourself (`law-firm-billing-guidelines`, `ledes-billing`, `retainer-invoice`), and the lines that say the firm sends the signing link itself (`docusign-for-lawyers`, `legal-client-onboarding`, `offer-letter`, `independent-contractor-agreement`).
+- Trust accounting or LEDES files: `best-legal-ai`, `law-firm-billing-software`, `ledes-billing`, `law-firm-billing-guidelines`, `iolta-accounting`, `trust-account-reconciliation`, `evergreen-retainer`, `attorney-retainer-fee`, `virtual-law-firm`, `retainer-invoice`.
+- Client sign-in: `client-portal-for-law-firms`. Live calendar sync: `google-workspace-for-lawyers`, `microsoft-365-vs-google-workspace-for-lawyers`.
+- AI drafting or AI edits in Docs: `/features/ai-contract-drafting`, `spellbook-ai-pricing`. Chat that reads the calendar or invoices: `/features/ai-legal-assistant`.
+- Single sign-on, SOC 2, retention rules: `/ai-for-law-firms`, and "Not yet" in `components/site/ai/shell.tsx`.
+
+**Smaller things left:**
+
+- Prices on 32 pages were checked on December 23, 2026. Nothing rechecks them, or the links to sources.
+- Clio's price page refuses automated visits, so its prices and plans come from a November 2026 review by Solo Practice University. A person should open <https://www.clio.com/pricing/> and confirm them. `grep -rln "coop/clio-manage" apps/web/content/library` lists the pages.
+- The blog page holds all 180 cards, so a search engine reads every one. Search and Subject narrow them in the browser. Without JavaScript, a link to a subject opens the whole list.
+- A number typed into the billable hours calculator in the first moment, before the page has woken up, is lost.
+
+### From S, Slice 23 (what comes out, and when; 2026-12-23)
+
+- **Sign-up is closed on the live site.** What the owner does to open it is in [s-site-and-directory.md](phases/s-site-and-directory.md), "Going live with S2". People who leave an email are answered by hand.
+- **Once there's a real domain,** add it to Google Search Console and send it the sitemap. Look at Page indexing each week: if "Crawled, currently not indexed" grows faster than pages come out, slow the Mondays down and improve what's there before adding more.
+- **`/try` shows Invoices as they looked before M5's Slices 2b to 3b:** no Payments tab, approval request or Send invoice.
+- **Invoices by email (M5, Slice 3b) will go through a mail provider.** Once the owner chooses one, name it in the Privacy policy (`components/site/legal/documents.ts`).
+- **When card payment is on for real firms,** change the first question on `/product/invoices`.
+
+### From M0, the chat box (2026-12-23)
+
+- **A message or a letter isn't written from the matter's fact sheet or records yet.** It's written from the documents named, attached or kept (owner, 2026-12-24); the box says the fact sheet isn't read before it's sent.
+- **A text can't use the checked answers above it in the chat.** Its writer sees the member's own messages, the documents and earlier texts, never a fixed-order answer. "Email Marcus about that" is written from the question and the document, not from the answer. The owner decides whether it may.
+- **What a written text says isn't checked against its document, only its quotations are.** Its label says so.
+- **A written email has no Copy button of its own.** Selecting it offers Copy. A button would have to leave out the line under the text for the member ("To check before you send it").
+- **"Translate the lease into Spanish" is answered in points**, as before: it's read as a question about the document. So is "Turn this into a motion".
+- **The prompt changes (`2026-12-23.1`, and the writer's `2026-12-24.1`) have only run on recorded replies.** A paid live run needs the owner's yes.
+- **When the first integration really connects:** put its id in `connected` in `server/composer/names.ts`, and "email" gets its logo. What Send does with it still has to be built: until then Spector writes the message and the person sends it, and an app's chip says so.
+- **A kept document is read as it is when the question is sent.** If it changes between two questions, the second answer reads the new words and nothing says so.
+- **"Busy then" reads the firm's calendars only,** the member's and those of colleagues in the sentence. Someone outside the firm is never shown as busy.
+- **Two boxes are still plain:** the one visitors use, and the drafting panel in Agreements. The parts in `components/composer/smart/` are built to be reused there and "on every page".
+- **Home can't be typed in until its scripts run.** Its first HTML is a placeholder until the page knows whether a check is open. A chat's page has the box from the start, and keeps what is typed while it loads.
+- **A range of times stays words.** "Friday 2-3pm" makes no time chip; the person picks the time on the event. "Friday at 2pm" works.
+- **"Bill Acme" is a question while Acme isn't a client.** Bill may be a person. "Bill" and a client's name starts an invoice.
+- **A browser test leaves a record behind.** `local-records.spec.ts` adds "Diligence medical summary.pdf" to matter 2026-0003 and keeps it, so `local-review-tables.spec.ts` counts three documents where it expects two when both run in one go (seen once, in a full run on 2026-12-23). Each passes alone, and this work changes neither.
+
+### From S, Slice 25 (the Share tab; 2026-12-24)
+
+- **The numbers are close, not exact.** "The same visitor within half an hour" is remembered by each running server for itself, so two servers can each count one reload. An office behind one network address counts once in half an hour. A visitor whose browser runs no scripts isn't counted.
+- **The print file is a picture** at 600 dpi in RGB, so it looks the same in any alphabet and typeface. A shop that asks for CMYK or live type converts it, or asks for a designer's file.
+- **Nothing should be printed before the real domain.** While `SPECTOR_SITE_URL` is a temporary address, the card says so.
+- **What someone changes on their card stays in their browser**, so another computer starts from the page again.
+
+### From S, Slice 26 (lighter pages; 2026-12-24)
+
+- **Parts far down a public page could wait to be laid out until they're near** (`content-visibility: auto`). Measured on the landing page, it takes another fifth off a slow phone's work. Left out, because a reload halfway down the page, or a link to a part of it, can land in the wrong place while the browser guesses the heights.
+- **The first document someone opens on a slow connection** can show its words in a stand-in typeface for a moment, now that the real one isn't fetched ahead. The stand-in is cut to the same widths, and Docs lays its pages out again when the real one arrives.
+- **`components/modules/` holds seven screens nobody can reach**, the invented layouts from before the products existed, with their tests. Each can go once its product is built. Keep `shared.tsx`: the sign-in screen uses it.
+
+### From S, Slice 7 (advertising rules; 2026-12-24)
+
+- **Florida's Rule 4-7.22** has requirements for anyone who publishes lawyers' listings together and gains from the referrals. A lawyer should say whether the directory is one, before Florida lawyers are listed.
+- **The rules were read by us, not by a lawyer.** All 51 were read on December 24, 2026, in each state's own words. Read them again each year: California's changed in January 2026 and New York's in June.
+- **It looks for common problems, not every one.** A sentence can break a rule in words the list doesn't know, and a page with no notes hasn't been approved by anyone. The screens say so.
+- **A firm page's older versions aren't kept.** A lawyer's are. The firm's log says when its page changed, not what it said before. Keeping them needs a table like `member_profile_versions`.
+- **There are no reviews or testimonials on a page.** If they're ever added, start with the rules: Arkansas doesn't allow testimonials, and Florida and South Dakota ask for a sentence beside each one.
+- **New Jersey asks for a copy of a website every month, and Connecticut every three months.** Spector keeps every version with the days it was up instead, which shows the same thing. A lawyer should say whether that's enough.
+- **Filing an advertisement with a state isn't covered.** Florida, Nevada and Mississippi don't ask for it for a website. Connecticut and Louisiana weren't checked.
+- **Copies published before this have close dates, not exact ones.** Where a firm approved a copy that was later replaced, the day it was sent for approval stands in for the day it went up.
+- **Spector doesn't check certifications**, and the page says so beside each one.

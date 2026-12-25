@@ -1,11 +1,18 @@
-import { SpectorWordmark } from "@/components/brand/logos";
+import type { Viewport } from "next";
+import { SiteTheme } from "@/components/site/site-theme";
 
-/** Signing in sits on the desk, away from the app frame: one card, nothing else to look at. */
+export const viewport: Viewport = { themeColor: "#ffffff" };
+
+/**
+ * Signing in sits away from the app frame, and each page draws its own split screen (AuthPage). Light only, like the
+ * public site it's reached from (owner, 2026-12-23): `theme-light` holds the light palette whatever the device or the
+ * choice saved in Settings says.
+ */
 export default function AuthLayout({ children }: LayoutProps<"/">) {
   return (
-    <div className="flex min-h-dvh flex-col items-center bg-desk px-4 pt-[min(18vh,9rem)] pb-10">
-      <SpectorWordmark size={26} className="mb-8" />
-      <main className="w-full max-w-[25rem]">{children}</main>
+    <div className="theme-light bg-paper text-ink [color-scheme:light]">
+      <SiteTheme />
+      {children}
     </div>
   );
 }

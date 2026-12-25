@@ -1,0 +1,354 @@
+/*
+ * The chat box's text and its chips: what ProseMirror and the plain field it starts as both draw, so one becoming the
+ * other moves nothing. The box sets the sizes (data-smart): Home is a page's one big question, a chat is a line under
+ * a conversation. Colours and motion come from the tokens; reduced motion is the page's rule for all of it.
+ */
+
+[data-smart] {
+  --smart-size: 1.25rem;
+  --smart-line: 2.125rem;
+  --smart-track: -0.012em;
+  --smart-chip: 1.75rem;
+  --smart-icon: 1.25rem;
+}
+
+[data-smart="chat"] {
+  --smart-size: 0.9375rem;
+  --smart-line: 1.75rem;
+  --smart-track: 0;
+  --smart-chip: 1.5rem;
+  --smart-icon: 1.0625rem;
+}
+
+/* Never under 16px where a phone would zoom the page to it. */
+@media (max-width: 639px) {
+  [data-smart] {
+    --smart-size: 1.0625rem;
+    --smart-line: 1.9375rem;
+    --smart-chip: 1.625rem;
+    --smart-icon: 1.125rem;
+  }
+
+  [data-smart="chat"] {
+    --smart-size: 1rem;
+    --smart-line: 1.75rem;
+    --smart-chip: 1.5rem;
+    --smart-icon: 1.0625rem;
+  }
+}
+
+/* A sent message: the same names, at the size of its words. */
+[data-smart="sent"] {
+  --smart-chip: 1.375rem;
+  --smart-icon: 0.9375rem;
+}
+
+.smart-text {
+  font-family: var(--font-sans);
+  font-size: var(--smart-size);
+  line-height: var(--smart-line);
+  letter-spacing: var(--smart-track);
+  color: var(--ink);
+}
+
+/* More words than fit: they fade out where there is more of them, above or below, instead of being cut through. */
+@property --smart-above {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --smart-below {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@supports (animation-timeline: scroll()) {
+  .smart-text {
+    mask-image: linear-gradient(transparent, #000 var(--smart-above), #000 calc(100% - var(--smart-below)), transparent);
+    animation:
+      smart-above 1ms linear both,
+      smart-below 1ms linear both;
+    animation-timeline: scroll(self);
+    animation-range:
+      0 2rem,
+      calc(100% - 2rem) 100%;
+  }
+}
+
+@keyframes smart-above {
+  to {
+    --smart-above: 1.5rem;
+  }
+}
+
+@keyframes smart-below {
+  from {
+    --smart-below: 1.5rem;
+  }
+}
+
+/* What ProseMirror needs of any editor (prosemirror-view/style/prosemirror.css), and the lines of ours. */
+.smart-text .ProseMirror {
+  position: relative;
+  min-height: inherit;
+  outline: none;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  font-variant-ligatures: none;
+  caret-color: var(--cta);
+}
+
+.smart-text textarea {
+  caret-color: var(--cta);
+}
+
+.smart-text .ProseMirror p {
+  margin: 0;
+}
+
+.smart-text img.ProseMirror-separator {
+  display: inline !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+}
+
+.smart-text .ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+/* The chip. Its words stand on the line of the words beside it, whatever its picture does. */
+.smart-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34em;
+  max-width: min(100%, 26em);
+  height: var(--smart-chip);
+  margin-inline: 1px;
+  padding-inline: 0.32em 0.52em;
+  border-radius: calc(var(--smart-chip) * 0.31);
+  background: var(--chip);
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+  animation: smart-chip-in 340ms var(--ease-out) backwards;
+}
+
+.smart-chip:hover {
+  background: var(--chip-hover);
+}
+
+.smart-chip-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--smart-icon);
+  height: var(--smart-icon);
+  animation: smart-icon-in 400ms cubic-bezier(0.2, 1.5, 0.4, 1) backwards;
+}
+
+.smart-chip-icon > * {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.smart-chip-label {
+  align-self: baseline;
+  min-width: 0;
+  overflow: hidden;
+  line-height: var(--smart-chip);
+  text-overflow: ellipsis;
+}
+
+.smart-chip.is-warn {
+  background: var(--chip-warn);
+  color: var(--chip-warn-ink);
+}
+
+.smart-chip.is-problem {
+  background: var(--chip-problem);
+  color: var(--chip-problem-ink);
+}
+
+/*
+ * Sent: words to read and copy, and only one with a page answers a press. Laid out as words are, on the middle of
+ * their line, so what is copied is the sentence as it was sent: a row of boxes would copy as a line for each.
+ */
+[data-smart="sent"] {
+  --smart-sent-line: 1.625rem;
+  line-height: var(--smart-sent-line);
+}
+
+[data-smart="sent"] .smart-chip {
+  position: relative;
+  top: calc((var(--smart-sent-line) - var(--smart-chip)) / 2);
+  display: inline-block;
+  overflow: hidden;
+  background: var(--card);
+  color: inherit;
+  line-height: var(--smart-chip);
+  text-overflow: ellipsis;
+  vertical-align: top;
+  cursor: inherit;
+  user-select: auto;
+  animation: none;
+}
+
+[data-smart="sent"] a.smart-chip {
+  cursor: pointer;
+}
+
+[data-smart="sent"] a.smart-chip:hover {
+  background: var(--chip-hover);
+}
+
+[data-smart="sent"] .smart-chip-icon {
+  display: inline-block;
+  margin: calc((var(--smart-chip) - var(--smart-icon)) / 2) 0.34em 0 0;
+  line-height: 0;
+  vertical-align: top;
+  user-select: none;
+  animation: none;
+}
+
+/* An app that can't be connected yet: said, and not pretended. */
+.smart-chip.is-off {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-ink);
+}
+
+.smart-chip.is-off .smart-chip-icon {
+  filter: grayscale(1);
+}
+
+.smart-chip.is-off:hover {
+  background: var(--surface);
+}
+
+.smart-chip.is-open,
+.smart-chip.ProseMirror-selectednode {
+  box-shadow: 0 0 0 2px var(--cta);
+}
+
+.smart-chip.is-warn.is-open,
+.smart-chip.is-warn.ProseMirror-selectednode {
+  box-shadow: 0 0 0 2px var(--warn-mark);
+}
+
+.smart-chip.is-problem.is-open,
+.smart-chip.is-problem.ProseMirror-selectednode {
+  box-shadow: 0 0 0 2px var(--danger-mark);
+}
+
+/* An @ and what is typed after it. */
+.smart-query {
+  color: var(--cta-ink);
+}
+
+/* After the last word: the empty chip that asks for something, or the rest of a name. */
+.smart-tail {
+  user-select: none;
+}
+
+.smart-rest {
+  color: var(--muted);
+}
+
+.smart-ghost {
+  display: inline-flex;
+  align-items: center;
+  height: var(--smart-chip);
+  margin-left: 0.25em;
+  padding-inline: 0.55em;
+  border: 1.5px dashed var(--warn-mark);
+  border-radius: calc(var(--smart-chip) * 0.31);
+  background: transparent;
+  color: var(--warn);
+  font: inherit;
+  line-height: calc(var(--smart-chip) - 3px);
+  letter-spacing: inherit;
+  vertical-align: baseline;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+  animation: smart-chip-in 240ms var(--ease-out) backwards;
+}
+
+.smart-ghost:hover {
+  background: var(--warn-soft);
+}
+
+.smart-key {
+  display: inline-flex;
+  align-items: center;
+  height: 1.25rem;
+  margin-left: 0.5rem;
+  padding-inline: 0.375rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  vertical-align: 0.18em;
+}
+
+/* No Tab key to press. */
+@media (hover: none) {
+  .smart-key {
+    display: none;
+  }
+}
+
+/* Forced colours drop the fills: an edge says it's a chip. */
+@media (forced-colors: active) {
+  .smart-chip {
+    border: 1px solid;
+  }
+
+  .smart-chip.is-open,
+  .smart-chip.ProseMirror-selectednode {
+    outline: 2px solid Highlight;
+  }
+}
+
+@keyframes smart-chip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes smart-icon-in {
+  from {
+    transform: scale(0.4);
+  }
+}
+
+/* The list and the card come from the word they are about. */
+@keyframes smart-float-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+.smart-float {
+  transform-origin: var(--radix-popover-content-transform-origin, top left);
+  animation: smart-float-in var(--dur-slow) var(--ease-out);
+}
+
+/* The slider's thumb and the page of tiles under it move as one. */
+.smart-glide {
+  transition: transform 420ms var(--ease-sheet);
+}

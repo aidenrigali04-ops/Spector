@@ -103,6 +103,9 @@ const TABLE = [
   { id: "firm_dictionary", label: "Firm dictionary", keys: null, group: "Common actions" },
   { id: "new_document", label: "New document", keys: null, group: "Common actions" },
   { id: "make_copy", label: "Make a copy", keys: null, group: "Common actions" },
+  // Templates (Slice 6): File > Save as template, and Insert > Merge field.
+  { id: "save_as_template", label: "Save as template", keys: null, group: "Common actions" },
+  { id: "merge_field", label: "Merge field", keys: null, group: "Common actions" },
   { id: "rename", label: "Rename", keys: null, group: "Common actions" },
   { id: "move", label: "Move", keys: null, group: "Common actions" },
   { id: "trash", label: "Move to trash", keys: null, group: "Common actions" },
@@ -113,6 +116,14 @@ const TABLE = [
   { id: "download", label: "Download", keys: null, group: "Common actions" },
   { id: "download.docx", label: "Microsoft Word (.docx)", keys: null, group: "Common actions" },
   { id: "download.pdf", label: "PDF document (.pdf)", keys: null, group: "Common actions" },
+  // File > Version history (Slice 5).
+  { id: "name_version", label: "Name current version", keys: null, group: "Common actions" },
+  {
+    id: "version_history",
+    label: "See version history",
+    keys: k("⌘⌥⇧H", "Ctrl+Alt+Shift+H"),
+    group: "Common actions",
+  },
   { id: "table", label: "Table", keys: null, group: "Common actions" },
   { id: "horizontal_line", label: "Horizontal line", keys: null, group: "Common actions" },
   { id: "footnote", label: "Footnote", keys: k("⌘⌥F", "Ctrl+Alt+F"), group: "Common actions" },

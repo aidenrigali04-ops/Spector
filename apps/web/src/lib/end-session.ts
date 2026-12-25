@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { firmDbFromEnv } from "./db";
 import { localDbFromEnv } from "./local-db";
 import { currentMember, localSignInAllowed, signedIn } from "./member";
+import { ONBOARDING_COOKIE } from "./onboarding";
 import { SESSION_COOKIE } from "./session";
 import { supabaseAuthOn, supabaseForRequest } from "./supabase-auth";
 
@@ -26,6 +27,9 @@ export async function endSession(): Promise<boolean> {
   const member = await currentMember();
   const db = await localDbFromEnv(env);
   if (member && db) await recordSession(db, member, "signed_out");
-  (await cookies()).delete(SESSION_COOKIE);
+  const jar = await cookies();
+  jar.delete(SESSION_COOKIE);
+  // Someone part-way through onboarding (S2) signs out too: the account stays, unfinished, for next time.
+  jar.delete(ONBOARDING_COOKIE);
   return true;
 }

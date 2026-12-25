@@ -1,5 +1,6 @@
 import { ChatAnswer, isGeneralAnswer, RecallSource, RunMode, type RecordScope, type AnswerField, type ChatEvent, type CheckResult, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
 import { parseChatLine, STREAM_ERROR_COPY } from "./chat-stream-client";
+import { sentWith, type SentWith } from "./smart/sent";
 
 /**
  * A conversation as the browser shows it: one turn per question, each with the reply as far as it has
@@ -46,7 +47,8 @@ export type Reply =
   /** The question asked for a cite check: the thread offers to run one. */
   | { kind: "start_check" };
 
-export interface Turn {
+/** A question and its reply, with the names in it and the firm's documents it read (`SentWith`). */
+export interface Turn extends SentWith {
   id: string;
   question: string;
   mode: RunMode;
@@ -63,12 +65,14 @@ export interface Turn {
   recalled?: RecallSource;
   /** Which of the matter's record pages the answer could quote (phase D, slice 5). Stored with the answer. */
   recordScope?: RecordScope;
+  /** The documents its text is being written from, for the label over it until the whole answer, which has them too, is here. */
+  writtenFrom?: string[];
 }
 
 export const sourceKey = (item: "why" | "missing", index: number) => `${item}:${index}`;
 
-export function newTurn(id: string, q: { text: string; mode: RunMode; document: string | null }): Turn {
-  return { id, question: q.text, mode: q.mode, document: q.document, reply: { kind: "none" }, error: null };
+export function newTurn(id: string, q: { text: string; mode: RunMode; document: string | null; chips?: unknown; reads?: unknown; writes?: unknown }): Turn {
+  return { id, question: q.text, mode: q.mode, document: q.document, reply: { kind: "none" }, error: null, ...sentWith(q) };
 }
 
 /** Citation ids are per answer; the Sources tab lists every answer's, so each is prefixed with its answer's id. */
@@ -78,7 +82,7 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
   const reply = turn.reply;
   switch (e.type) {
     case "routed":
-      return turn;
+      return e.writtenFrom ? { ...turn, writtenFrom: e.writtenFrom } : turn;
     case "recalled":
       return { ...turn, recalled: e.source };
     case "record_scope":
@@ -91,7 +95,7 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
         reply: {
           kind: "answer",
           messageId: "",
-          answer: { kind: "general", text: soFar + e.text, general: true, citations: [], quotes: [] },
+          answer: { kind: "general", text: soFar + e.text, general: true, citations: [], quotes: [], ...(turn.writtenFrom ? { writtenFrom: turn.writtenFrom } : {}) },
           sources: {},
           mentions: [],
           textUnchecked: false,
@@ -169,7 +173,7 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
 
 /** A stored message as the chat page passes it (`@spector/db`'s `MessageRow`, minus the time). */
 export type StoredMessage =
-  | { id: string; role: "user"; content: { text: string; slash: string | null; mode: string; document: { name: string; sha256?: string } | null } }
+  | { id: string; role: "user"; content: { text: string; slash: string | null; mode: string; document: { name: string; sha256?: string } | null; chips?: unknown; reads?: unknown; writes?: unknown } }
   | {
       id: string;
       role: "assistant";
@@ -193,7 +197,7 @@ export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
   for (const m of messages) {
     if (m.role === "user") {
       const mode = RunMode.safeParse(m.content.mode);
-      turns.push(newTurn(m.id, { text: m.content.text, mode: mode.success ? mode.data : "quick", document: m.content.document?.name ?? null }));
+      turns.push(newTurn(m.id, { ...m.content, mode: mode.success ? mode.data : "quick", document: m.content.document?.name ?? null }));
       continue;
     }
     const last = turns.at(-1);

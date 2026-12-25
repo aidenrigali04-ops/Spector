@@ -33,7 +33,8 @@ export type LockView =
 export type LockResult =
   | { lock: LockView }
   | { released: boolean }
-  | { error: "missing" | "removed" | "invalid" | "failed" };
+  /** read_only: this person may read the document but not edit it, so the lease isn't theirs to take. */
+  | { error: "missing" | "removed" | "invalid" | "read_only" | "failed" };
 
 /** What an editor asks of the lease. */
 /** The revision the editor shows: the document's text comes back only when it's newer. */
@@ -160,6 +161,7 @@ function lockError(error: DbError): LockResult {
   if (LEASE_MISSING.has(error.code ?? "")) return { lock: { kind: "off" } };
   if (error.code === "P0002") return { error: "missing" };
   if (error.code === "P0001" && error.message === "removed") return { error: "removed" };
+  if (error.code === "P0001" && error.message === "read_only") return { error: "read_only" };
   if (error.code === "22P02") return { error: "invalid" };
   console.error("[spector] Could not keep a document's lease", error);
   return { error: "failed" };

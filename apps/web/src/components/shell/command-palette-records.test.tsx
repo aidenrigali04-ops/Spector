@@ -8,7 +8,7 @@ import type { ShellApi, ShellNav } from "./shell-context";
 /** ⌘K finds the member's chats, the firm's clients and matters (C1), over the routes the app already has. */
 
 const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/" }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/dashboard" }));
 
 const { CommandPalette } = await import("./command-palette");
 const { ShellContext } = await import("./shell-context");

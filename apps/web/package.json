@@ -12,6 +12,8 @@
     "e2e": "playwright test --project=setup --project=chromium",
     "e2e:docs": "playwright test --project=docs-setup --project=docs",
     "e2e:acceptance": "playwright test --project=acceptance-setup --project=acceptance",
+    "e2e:help": "SPECTOR_SITE_URL=https://spector.example SPECTOR_CHECKS_ENABLED=true SPECTOR_FIXTURE_MODE=true SPECTOR_E2E_VERIFY=1 playwright test --project=docs-setup --project=help",
+    "help:pictures": "SPECTOR_HELP_RECORD=1 pnpm e2e:help",
     "e2e:docs:perf": "playwright test --project=docs-setup --project=docs-perf"
   },
   "dependencies": {
@@ -43,7 +45,9 @@
     "docx": "9.16.2",
     "fflate": "0.8.4",
     "lucide-react": "^1.87.0",
+    "marked": "^17.0.6",
     "next": "16.5.0",
+    "nodemailer": "^7.0.13",
     "nspell": "2.1.5",
     "pdf-lib": "1.17.1",
     "radix-ui": "^1.8.2",
@@ -59,6 +63,7 @@
     "@playwright/test": "^1.65.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24.19.4",
+    "@types/nodemailer": "^8.0.2",
     "@types/nspell": "^2.1.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -67,6 +72,7 @@
     "eslint-config-next": "16.5.0",
     "jsdom": "^31.0.1",
     "tailwindcss": "4.3.3",
+    "three": "^0.188.0",
     "typescript": "^5",
     "vitest": "^5.1.2"
   }

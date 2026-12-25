@@ -207,6 +207,37 @@ describe("parseTurnRequest", () => {
     expect(parsed).toEqual({ ok: true, turn: { text: "What does it say?", mode: "quick", slash: null, document: { name: "brief.pdf", text: "text of brief.pdf" }, keepDocument: false, retry: false } });
   });
 
+  it("reads its names, the firm's documents to read and that a text is wanted, from JSON or a form", async () => {
+    const chips = [{ kind: "person", id: "p1", label: "Sam Reyes", date: null, time: null, part: null, at: 6 }];
+    const reads = [{ id: "5eed0000-0000-4000-8000-0000000d0c03", name: "Lease amendment, Rent", part: "Rent" }];
+    const upload = async (fields: Record<string, string>) => {
+      const form = new FormData();
+      for (const [name, value] of Object.entries({ text: "Email Sam Reyes", mode: "quick", ...fields })) form.set(name, value);
+      form.set("file", new File(["%PDF"], "brief.pdf"));
+      return parseTurnRequest(new Request("http://localhost/x", { method: "POST", body: form }), async () => ({ text: "The brief." }));
+    };
+    expect(await parseTurnRequest(json({ text: "Email Sam Reyes", mode: "quick", chips, reads, writes: true }), noExtract)).toMatchObject({ ok: true, turn: { chips, reads, writes: true } });
+    expect(await upload({ chips: JSON.stringify(chips), reads: JSON.stringify(reads), writes: "true" })).toMatchObject({ ok: true, turn: { chips, reads, writes: true } });
+    // None are none: the turn is what it was before there were any.
+    const plain = await parseTurnRequest(json({ text: "Email Sam Reyes", mode: "quick", chips: [], reads: [] }), noExtract);
+    if (!plain.ok) throw new Error("A question with no names was refused");
+    expect(plain.turn).toEqual({ text: "Email Sam Reyes", mode: "quick", slash: null, document: null, keepDocument: false, retry: false });
+  });
+
+  it("refuses names and documents in any other shape, and more documents than a question reads", async () => {
+    const read = { id: "5eed0000-0000-4000-8000-0000000d0c03", name: "Lease amendment", part: null };
+    for (const over of [
+      { chips: [{ kind: "person", id: "p1", label: "Sam Reyes", at: 6 }] },
+      { chips: [{ kind: "folder", id: "p1", label: "Sam", date: null, time: null, part: null, at: 0 }] },
+      { reads: [{ ...read, id: "../../secrets" }] },
+      { reads: [{ ...read, text: "The words of a document they can't open." }] },
+      { reads: Array.from({ length: 6 }, (_, i) => ({ ...read, name: `Exhibit ${i}` })) },
+      { writes: "yes" },
+    ]) {
+      expect(await parseTurnRequest(json({ text: "Hi", mode: "quick", ...over }), noExtract), JSON.stringify(over)).toMatchObject({ ok: false, status: 400 });
+    }
+  });
+
   it("reads Research and Strategy as fixed choices, from JSON or a form, and refuses anything else", async () => {
     const focus = { kind: "research", jurisdiction: "New York" };
     const sent = await parseTurnRequest(json({ text: "Is it enforceable?", mode: "thorough", focus }), noExtract);

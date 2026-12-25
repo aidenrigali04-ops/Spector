@@ -9,6 +9,7 @@ export const SECTIONS = [
   { href: "/settings/brand", label: "Brand" },
   { href: "/settings/members", label: "Team" },
   { href: "/settings/access", label: "Access" },
+  { href: "/settings/profile", label: "Your profile" },
   { href: "/settings/cover", label: "Cover" },
   { href: "/settings/properties", label: "Properties" },
   { href: "/settings/layouts", label: "Record layouts" },

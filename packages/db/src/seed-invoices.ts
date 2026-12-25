@@ -4,7 +4,9 @@ import type { SpectorDb } from "./types";
  * Invoices for the local firm (Marrow & Lisle): three months of billing on its three matters, one in each state
  * the list shows, dated back from the day the seed runs so "past due" holds on any day. Every invoice goes
  * through the real functions (invoice_create_draft, invoice_save_draft, invoice_finalize) with the firm's billing
- * clock set to its date, so the numbers, dates and totals are the database's own. Invented names and amounts.
+ * clock set to its date, so the numbers, dates and totals are the database's own. Payments go through the real
+ * functions too: checks and wires through payment_record, cards through a pay link and the simulated processor's
+ * events. Invented names, amounts and card numbers (Stripe's public test cards).
  */
 
 const FIRM = "5eed0000-0000-4000-8000-00000000f177";
@@ -46,6 +48,19 @@ export interface SeedInvoice {
   voidReason?: string;
   /** Who finalizes: the matter's lead attorney or the owner. */
   finalizedBy?: string;
+  /** Payments after finalizing, oldest first. A "paid" invoice's last one pays what is left. */
+  payments?: SeedPayment[];
+}
+
+export interface SeedPayment {
+  /** Days after the invoice's date it arrived. */
+  daysAfter: number;
+  method: "check" | "wire" | "trust_transfer" | "card";
+  /** Leave out for what is left on the invoice. */
+  amountCents?: number;
+  reference?: string;
+  /** Cards: the test card's last four; 0002 is declined. */
+  card?: "4242" | "0002";
 }
 
 const MARCUS = { name: "Marcus Hale", email: "marcus.hale@example.com" };
@@ -71,6 +86,7 @@ export const SEED_INVOICES: SeedInvoice[] = [
     terms: "net_30",
     recipients: [MARCUS],
     then: "paid",
+    payments: [{ daysAfter: 24, method: "check", reference: "Check 4418" }],
     lines: [
       time(SAM, 150, 20, "Review the supply agreement and the notice of breach; outline the response"),
       time(SAM, 96, 14, "Draft the response to the notice of breach"),
@@ -97,6 +113,11 @@ export const SEED_INVOICES: SeedInvoice[] = [
     terms: "net_30",
     recipients: [JORDAN, MARCUS],
     then: "paid",
+    // Part from the retainer the firm holds in trust, the rest by wire.
+    payments: [
+      { daysAfter: 15, method: "trust_transfer", amountCents: 250000, reference: "Retainer applied" },
+      { daysAfter: 19, method: "wire", reference: "Wire ref. HB-20931" },
+    ],
     lines: [{ kind: "flat_fee", description: "Lease renewal: review of the landlord's draft and first round of comments", quantity: 1, rateCents: 450000 }],
   },
   {
@@ -107,6 +128,7 @@ export const SEED_INVOICES: SeedInvoice[] = [
     terms: "net_30",
     recipients: [ELENA],
     then: "paid",
+    payments: [{ daysAfter: 11, method: "card", card: "4242" }],
     lines: [
       time(DANA, 240, 18, "Review the draft purchase agreement; mark up the indemnity and escrow sections"),
       time(SAM, 330, 15, "Due diligence: review the target's customer contracts for change-of-control terms"),
@@ -122,6 +144,11 @@ export const SEED_INVOICES: SeedInvoice[] = [
     terms: "net_30",
     recipients: [MARCUS],
     then: "open",
+    // Part paid by check; a card for the rest was declined.
+    payments: [
+      { daysAfter: 30, method: "check", amountCents: 500000, reference: "Check 4502" },
+      { daysAfter: 38, method: "card", card: "0002" },
+    ],
     lines: [
       time(SAM, 480, 22, "Draft the demand letter and the damages schedule"),
       time(SAM, 360, 15, "Prepare for and attend the settlement conference"),
@@ -294,19 +321,44 @@ export async function seedLocalInvoices(db: SpectorDb, now: Date = new Date()): 
       } else if (inv.then === "uncollectible") {
         await setClock(at + 60 * DAY_MS);
         await db.asMember(DANA, (q) => q.query("select public.invoice_mark_uncollectible($1)", [id]));
-      } else if (inv.then === "paid") {
-        // Paid in full three weeks on. Payments arrive in a later slice; until then the seed records the status as
-        // the server, under the same per-transaction switch the state-change functions use.
-        await db.asServer(async (q) => {
-          await q.query("select set_config('spector.invoice_change', 'on', true)");
-          await q.query(
-            "update public.invoices set status = 'paid', amount_paid_cents = total_cents, amount_due_cents = 0, paid_at = $2 where id = $1 and status = 'open'",
-            [id, new Date(Math.min(at + 21 * DAY_MS, now.getTime())).toISOString()],
-          );
-        });
+      }
+      let p = 0;
+      for (const pay of inv.payments ?? []) {
+        p += 1;
+        await setClock(Math.min(at + pay.daysAfter * DAY_MS, now.getTime()));
+        await seedPayment(db, id, `5eed1a01-0000-4000-8000-${String(n * 100 + p).padStart(12, "0")}`, pay);
       }
     }
+    // The seeded card payments queued their receipts (Slice 3b); they were "sent" long ago, not on the next run.
+    await db.asServer((q) => q.query("update public.email_outbox set status = 'skipped' where workspace_id = $1 and status = 'queued'", [FIRM]));
   } finally {
     await setClock(null);
   }
+}
+
+/** One payment on a finalized invoice, through the functions the app uses. */
+async function seedPayment(db: SpectorDb, invoice: string, key: string, pay: SeedPayment): Promise<void> {
+  if (pay.method !== "card") {
+    await db.asMember(DANA, (q) =>
+      q.query(
+        "select public.payment_record($1, $2, jsonb_build_object('method', $3::text, 'amount_cents', coalesce($4::bigint, (select amount_due_cents from public.invoices where id = $1)), 'reference', $5::text))",
+        [invoice, key, pay.method, pay.amountCents ?? null, pay.reference ?? null],
+      ),
+    );
+    return;
+  }
+  // The client pays from the pay page. The seed's link is its own token; the app's replaces it the first time
+  // someone copies the invoice's link.
+  const token = `seed-pay-link-${invoice}`;
+  await db.asMember(DANA, (q) => q.query("select public.invoice_pay_link_register($1, sha256(convert_to($2, 'UTF8')))", [invoice, token]));
+  await db.asServer(async (q) => {
+    const started = await q.query<{ provider_id: string }>("select provider_id from public.payment_start($1, 'card', $2)", [token, key]);
+    const declined = pay.card === "0002";
+    await q.query("select public.payment_apply_event($1, $2, $3, $4::jsonb)", [
+      `evt_seed_${key}`,
+      declined ? "payment_intent.payment_failed" : "payment_intent.succeeded",
+      started.rows[0]!.provider_id,
+      JSON.stringify(declined ? { last4: pay.card, message: "Your card was declined." } : { last4: pay.card }),
+    ]);
+  });
 }

@@ -6,9 +6,8 @@ import { scrollWithin } from "@/lib/scroll-within";
 import { useEffect, useRef, useState, type Ref } from "react";
 
 /*
- * The @ picker: an @ at the start of a word lists the member's recent chats (archived ones too, never the chat
- * it is typed in), typing narrows the list, ↑ and ↓ move, Enter picks and Esc closes, as the CRM's mention
- * field does. A pick goes with the next question as `recall`, so Spector reads that chat's work.
+ * The member's recent chats (archived ones too, never the chat in view), which a question can read: named in the box
+ * with an @ (smart/use-at-list.ts), or put in another's place from the "Using:" line under an answer (SwapPicker).
  */
 
 /** A chat the picker offers. */
@@ -25,25 +24,6 @@ export const RECALL_PICK_LIMIT = 3;
 export const PICK_LIMIT_COPY = "Up to three chats.";
 /** How many chats the list shows at once. */
 const SHOWN = 6;
-/** Past this many characters after an @, it's not a chat being named. */
-const LONGEST = 60;
-/** Letters, digits and what an email address uses: an @ after one of these is inside a word. */
-const WORDY = /[\p{L}\p{N}._%+-]/u;
-
-/** An @ before the caret, and what's been typed after it. */
-export interface AtQuery {
-  at: number;
-  text: string;
-}
-
-export function atQuery(value: string, caret: number): AtQuery | null {
-  for (let i = caret - 1; i >= 0 && caret - i <= LONGEST + 1; i--) {
-    const ch = value[i]!;
-    if (ch === "\n") return null;
-    if (ch === "@") return i > 0 && WORDY.test(value[i - 1]!) ? null : { at: i, text: value.slice(i + 1, caret) };
-  }
-  return null;
-}
 
 /** Chats whose title starts with what was typed, or one of whose words does; newest first, minus `exclude`. */
 export function filterChats(chats: readonly PickerChat[], typed: string, exclude: readonly string[]): PickerChat[] {

@@ -1,0 +1,15 @@
+/* A part of the lawyer's page arriving, as they fill it in (components/onboarding). No run for people who turn motion off. */
+@keyframes auth-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+.auth-arrive {
+  animation: auth-arrive 600ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-arrive {
+    animation: none;
+  }
+}

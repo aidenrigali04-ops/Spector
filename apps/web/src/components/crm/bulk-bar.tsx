@@ -580,8 +580,9 @@ function EditDialog({
         <Field label="Property">
           {(ids) => (
             <Select
-              {...ids}
+              id={ids.id}
               aria-describedby={ids.describedBy}
+              invalid={ids.invalid}
               value={def?.key ?? ""}
               placeholder="Choose a property"
               options={properties.map((p) => ({ value: p.key, label: p.label }))}
@@ -608,8 +609,9 @@ function EditDialog({
                       : (def.options ?? []);
                   return (
                     <Select
-                      {...ids}
+                      id={ids.id}
                       aria-describedby={ids.describedBy}
+                      invalid={ids.invalid}
                       value={
                         value === null || value === undefined
                           ? options.some((o) => o.value === NO_VALUE)

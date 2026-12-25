@@ -4,16 +4,30 @@ import {
   CONSENT_DECISIONS,
   CONSENT_NOTICE_VERSION,
   CONSENT_PURPOSES,
+  isQuickNoteKind,
+  isMeetingTemplate,
+  isParticipantRole,
+  lengthLabel,
+  memoToFile,
+  PARTICIPANT_ROLE_LABEL,
+  roleOf,
   MAX_NOTE,
   NOTE_VISIBILITIES,
   parseMeetingInput,
+  QUICK_NOTES,
   parseParticipantInput,
   type MeetingInputField,
   type NoteVisibility,
 } from "@spector/core/meetings";
+import { calendarDate, timeRange } from "@spector/core";
+import { bodyText, type DocJSON } from "@spector/core/docs";
+import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { tryAsViewer, type DbError } from "@/server/sql";
+import { createEvent } from "@/app/(paper)/(app)/calendar/actions";
+import { meetingDetail } from "@/server/meetings/queries";
+import { call, tryAsViewer, type DbError } from "@/server/sql";
+import { getViewer } from "@/server/viewer";
 
 /*
  * M7 Meetings, slice 1: create and change a meeting, mark it completed or canceled, and save notes. Row-level
@@ -51,6 +65,26 @@ export async function createMeeting(raw: unknown): Promise<{ ok: true; id: strin
     return r.rows[0]!.id;
   });
   if (error) return said(error);
+  refresh();
+  return { ok: true, id: data };
+}
+
+/**
+ * Quick note (redesign R1): starts a meeting the person runs, now, for half an hour, and opens it. A phone call
+ * or an in-person meeting keeps how it happens; plain notes say nothing. It's filed later, from the meeting.
+ */
+export async function startQuickNote(kind: unknown): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+  const quick = QUICK_NOTES[isQuickNoteKind(kind) ? kind : "note"];
+  const start = Math.floor(Date.now() / 60_000) * 60_000;
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query<{ id: string }>(
+      `insert into public.meeting_sessions (workspace_id, title, starts_at, ends_at, time_zone, medium)
+       values ($1, $2, $3, $4, $5, $6) returning id`,
+      [viewer.firm.id, quick.title, new Date(start).toISOString(), new Date(start + 30 * 60_000).toISOString(), viewer.firm.timezone, quick.medium],
+    );
+    return r.rows[0]!.id;
+  });
+  if (error) return said(error, "Couldn't start the note. Try again.");
   refresh();
   return { ok: true, id: data };
 }
@@ -136,7 +170,11 @@ const NOTE = z.object({
   noteId: z.uuid().nullable(),
   body: z.string().max(MAX_NOTE),
   visibility: z.enum(NOTE_VISIBILITIES as unknown as [NoteVisibility, ...NoteVisibility[]]),
+  /** The note as the editor holds it (R2); body is its text. None keeps a note written before the notepad as text. */
+  doc: z.object({ type: z.literal("doc") }).loose().nullable().optional(),
 });
+/** The most a note's document may weigh, as the database checks it. */
+const MAX_NOTE_DOC = 1_000_000;
 const NOTE_FAILED = "Couldn't save your notes. Try again.";
 
 /**
@@ -147,16 +185,18 @@ export async function saveNote(raw: unknown): Promise<NoteResult> {
   const n = NOTE.safeParse(raw);
   if (!n.success) return { ok: false, message: n.error.issues.some((i) => i.code === "too_big") ? "These notes are too long to save." : NOTE_FAILED };
   const { meetingId, noteId, body, visibility } = n.data;
+  const doc = n.data.doc ? JSON.stringify(n.data.doc) : null;
+  if (doc && doc.length > MAX_NOTE_DOC) return { ok: false, message: "These notes are too long to save." };
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     const returning = `returning id, revision, to_json(updated_at) #>> '{}' as "updatedAt"`;
     const r = noteId
       ? await q.query<{ id: string; revision: number; updatedAt: string }>(
-          `update public.meeting_notes set body = $3, visibility = $4 where id = $1 and session_id = $2 ${returning}`,
-          [noteId, meetingId, body, visibility],
+          `update public.meeting_notes set body = $3, visibility = $4, doc = coalesce($5::jsonb, doc) where id = $1 and session_id = $2 ${returning}`,
+          [noteId, meetingId, body, visibility, doc],
         )
       : await q.query<{ id: string; revision: number; updatedAt: string }>(
-          `insert into public.meeting_notes (session_id, workspace_id, body, visibility) values ($1, $2, $3, $4) ${returning}`,
-          [meetingId, viewer.firm.id, body, visibility],
+          `insert into public.meeting_notes (session_id, workspace_id, body, visibility, doc) values ($1, $2, $3, $4, $5::jsonb) ${returning}`,
+          [meetingId, viewer.firm.id, body, visibility, doc],
         );
     if (r.rows[0]) return r.rows[0];
     // An unchanged save changes nothing: read the note back as it is.
@@ -380,4 +420,215 @@ export async function makeTaskFromNote(raw: unknown): Promise<ActionItemResult> 
   }
   if (data.ok) refresh();
   return data;
+}
+
+// ───────────────────────────── redesign R2: the notepad ─────────────────────────────
+
+/** Sets the template a meeting's notes follow, or clears it. Only its organizer does; the database checks. */
+export async function setMeetingTemplate(id: string, template: unknown): Promise<MeetingResult> {
+  if (!ID.safeParse(id).success || (template !== null && !isMeetingTemplate(template))) return { ok: false, message: FAILED };
+  const { data, error } = await tryAsViewer(
+    async (q) => (await q.query("update public.meeting_sessions set template = $2 where id = $1", [id, template])).affectedRows ?? 0,
+  );
+  if (error) return said(error);
+  if (!data) return { ok: false, message: NOT_YOURS };
+  refresh();
+  return { ok: true };
+}
+
+/** Says who someone is in a meeting: the firm, the client, opposing counsel or someone else. Only its organizer does. */
+export async function setParticipantRole(participantId: string, role: unknown): Promise<PeopleResult> {
+  if (!ID.safeParse(participantId).success || (role !== null && !isParticipantRole(role))) return { ok: false, message: FAILED };
+  const { data, error } = await tryAsViewer(
+    async (q) => (await q.query("update public.meeting_participants set role = $2 where id = $1", [participantId, role])).affectedRows ?? 0,
+  );
+  if (error) {
+    if (error.code === "42501") return { ok: false, message: NOT_YOURS };
+    console.error("[spector] Role change refused", error);
+    return { ok: false, message: FAILED };
+  }
+  if (!data) return { ok: false, message: NOT_YOURS };
+  refresh();
+  return { ok: true };
+}
+
+// ───────────────────────────── Redesign R3: the right panel ─────────────────────────────
+
+/**
+ * Files a meeting under a matter, from the panel's File it or Change; the matter brings its client. Moving a meeting
+ * that's already filed waits on the same question as Edit, since it changes who can open it.
+ */
+export async function fileMeeting(
+  id: string,
+  matterId: string,
+  { moveConfirmed = false }: { moveConfirmed?: boolean } = {},
+): Promise<MeetingResult> {
+  if (!ID.safeParse(id).success || !ID.safeParse(matterId).success)
+    return { ok: false, message: NOT_YOURS };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const [now] = (
+      await q.query<{ client_id: string | null; matter_id: string | null }>(
+        "select client_id, matter_id from public.meeting_sessions where id = $1 and workspace_id = $2",
+        [id, viewer.firm.id],
+      )
+    ).rows;
+    if (!now) return 0;
+    if (now.matter_id === matterId) return 1;
+    if ((now.client_id !== null || now.matter_id !== null) && !moveConfirmed) return "ask" as const;
+    const r = await q.query(
+      "update public.meeting_sessions set matter_id = $3, client_id = null where id = $1 and workspace_id = $2",
+      [id, viewer.firm.id, matterId],
+    );
+    return r.affectedRows ?? 0;
+  });
+  if (error) return said(error);
+  if (data === "ask") return { ok: false, message: MOVE_ASK, confirmMove: true };
+  if (!data) return { ok: false, message: NOT_YOURS };
+  refresh();
+  return { ok: true };
+}
+
+const NO_MEETING = "That meeting can't be found, or you can't open it.";
+const MEMO_FAILED = "Couldn't make the memo. Try again.";
+
+/**
+ * The meeting as a memo to file in Docs, filed with the meeting's client and matter, as the signed-in person: one
+ * transaction makes the document and saves the memo as its first revision, as Docs' Word upload does. The person's
+ * shared notes and colleagues' go in; private notes never do. The database decides who may file a document where.
+ */
+export async function openMemoInDocs(
+  id: string,
+): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+  if (!ID.safeParse(id).success) return { ok: false, message: NO_MEETING };
+  const m = await meetingDetail(id);
+  if (!m) return { ok: false, message: NO_MEETING };
+  const client = m.client;
+  if (!client)
+    return { ok: false, message: "File the meeting first: a memo is kept with its client." };
+  const tz = m.timeZone;
+  const shared = m.notes.filter((n) => n.visibility === "matter");
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const own = shared.find((n) => n.author.id === viewer.id);
+    const memo = memoToFile({
+      title: m.title,
+      when: [
+        calendarDate(new Date(m.startsAt), tz),
+        timeRange(m.startsAt, m.endsAt, tz),
+        m.how,
+        lengthLabel(m.startsAt, m.endsAt),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      filed: m.matter?.name ?? client.name,
+      author: viewer.name,
+      people: m.participants.map((p) => {
+        const role = roleOf(p);
+        return role ? `${p.name} (${PARTICIPANT_ROLE_LABEL[role]})` : p.name;
+      }),
+      notes: own ? { doc: own.doc, body: own.body } : null,
+      team: shared
+        .filter((n) => n.author.id !== viewer.id)
+        .map((n) => ({ by: n.author.name, doc: n.doc, body: n.body })),
+      tasks: m.tasks.map((t) => ({
+        title: t.title,
+        detail: [
+          t.owner,
+          t.dueAt ? `due ${calendarDate(new Date(t.dueAt), tz)}` : null,
+          t.done ? "done" : null,
+        ]
+          .filter(Boolean)
+          .join(", "),
+      })),
+    });
+    const doc = await call<string>(
+      q,
+      "public.document_create(ws => $1, client => $2, matter => $3, title => $4, template => null)",
+      [viewer.firm.id, client.id, m.matter?.id ?? null, memo.title],
+    );
+    await call<number>(
+      q,
+      "public.document_save(doc => $1, expected_revision => 0, content => $2::jsonb, body_text => $3, attempt => $4)",
+      [doc, JSON.stringify(memo.content), bodyText(memo.content as DocJSON), randomUUID()],
+    );
+    return doc;
+  });
+  if (error) {
+    if (["P0002", "42501"].includes(error.code ?? ""))
+      return { ok: false, message: "You can't make a document for this client or matter." };
+    console.error("[spector] Couldn't make a memo from a meeting", error);
+    return { ok: false, message: MEMO_FAILED };
+  }
+  return { ok: true, id: data };
+}
+
+/**
+ * The follow-up, from the panel: an event on Calendar, made by Calendar's own action so its rules hold (the firm's
+ * people are invited, behind the matter's wall), and its meeting with the same people, guests from outside the firm
+ * and their roles included. If the people can't be copied, the event still stands, and the answer says so.
+ */
+export async function scheduleFollowUp(
+  id: string,
+  raw: unknown,
+): Promise<
+  { ok: true; id: string | null } | { ok: false; message: string; field?: MeetingInputField }
+> {
+  if (!ID.safeParse(id).success) return { ok: false, message: NO_MEETING };
+  const parsed = parseMeetingInput(raw);
+  if (!parsed.ok) return parsed;
+  const v = parsed.value;
+  const m = await meetingDetail(id);
+  if (!m) return { ok: false, message: NO_MEETING };
+  const viewer = await getViewer();
+  const members = m.participants.flatMap((p) =>
+    p.userId && p.userId !== viewer.id ? [p.userId] : [],
+  );
+  const made = await createEvent({
+    kind: "meeting",
+    title: v.title,
+    allDay: false,
+    startsAt: v.startsAt,
+    endsAt: v.endsAt,
+    timeZone: v.timeZone,
+    matterId: v.matterId,
+    clientId: v.matterId ? null : v.clientId,
+    description: `Follows up on ${m.title}, ${calendarDate(new Date(m.startsAt), m.timeZone)}.`,
+    guestIds: members,
+  });
+  if (!made.ok) {
+    const field =
+      made.field === "title" || made.field === "when"
+        ? made.field
+        : made.field === "matterId" || made.field === "clientId"
+          ? "link"
+          : undefined;
+    return { ok: false, message: made.message, field };
+  }
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const session = await call<string>(q, "public.meeting_for_event(e => $1, at => null)", [
+      made.id,
+    ]);
+    // A phone call's follow-up is a phone call, until someone says otherwise.
+    if (m.medium) await q.query("update public.meeting_sessions set medium = $2 where id = $1", [session, m.medium]);
+    for (const p of m.participants) {
+      await q.query(
+        `insert into public.meeting_participants (session_id, workspace_id, user_id, guest_name, guest_email, role)
+         values ($1, $2, $3, $4, $5, $6) on conflict do nothing`,
+        [
+          session,
+          viewer.firm.id,
+          p.userId,
+          p.userId ? null : p.name,
+          p.userId ? null : p.email,
+          p.role,
+        ],
+      );
+    }
+    return session;
+  });
+  if (error) {
+    console.error("[spector] The follow-up's meeting couldn't take its people", error);
+    return { ok: true, id: null };
+  }
+  refresh();
+  return { ok: true, id: data };
 }

@@ -645,10 +645,39 @@ A new image fits the text's width and 90% of a page's height. A corner drag is o
   - A round Add comment button sits at the bottom right while the person can comment and isn't in Viewing. The comments are the panel, as in any window too narrow for the margin.
   - Editing is the text alone: a paste keeps only its text, and formatting comes only from keys a phone's keyboard doesn't have.
   - **A fix to Slice 4 found here:** a press on a comment or suggestion card's button no longer moves the keyboard focus, as in Safari. Focused, it made its card active at the press, and the cards moved under the finger (an open comment closing above), so Accept's click landed on the card instead.
+- **Task 25: Sharing (5b). Built.** Share in the title bar opens Google Docs' Share dialog: add people, a role for each (Viewer, Commenter, Editor, or Remove), and general access for everyone else.
+  - Sharing narrows what someone may do, never who can open the document: the matter's walls still decide that, and Add people offers only those who can open it. The owner always edits; someone with a share has its role; everyone else has the general access, Editor unless changed, so every document works as before.
+  - The database enforces it (`20261224005740_document_shares.sql`, P0001 `read_only`): triggers on documents (text, title, page setup, trash, general access), the lease and requests to edit (editors), and comments and reactions (commenters and editors). `document_move` checks too; merging clients still moves every document.
+  - A viewer or commenter opens it in Viewing, with "View only" or "Can comment" beside the title, and never takes the lease. Made a viewer while editing, an editor loses the lease at once; their next save is refused and the editor says so.
 
-**5. Versions and sharing.** Table `document_versions`: a snapshot kept for every editing session (grouped as Google Docs does), named versions, compare any two (a diff in `@spector/core/docs`, `diff.ts`), restore one as a new version. Share: the matter team by default; colleagues added as viewers, commenters or editors (table `document_shares`), enforced in the editor and in RLS for writes.
+**5. Versions and sharing.** Table `document_versions`: a snapshot kept for every editing session (grouped as Google Docs does), named versions, compare any two (a diff in `@spector/core/docs`, `diff.ts`), restore one as a new version. Share: the matter team by default; colleagues added as viewers, commenters or editors (table `document_shares`), enforced in the editor and in RLS for writes. It ships in two PRs.
+
+- **Task 24: Version history (5a). Built (2026-12-22).**
+  - Table `document_versions`, kept by a trigger on the document's text: one person's saves within 30 minutes of the version's last save are one version. Someone else's save, a longer pause, a name or a seal starts the next. A new document's first text is its first version, and existing documents got theirs from their text now. Readers are whoever can read the document, the trash included. Nobody writes the table directly.
+  - Naming (`document_version_name`, `document_version_name_current`) and sealing (`document_version_seal`) are functions that check the walls and the trash first.
+  - **A call where the blueprint is silent: a restore seals the newest version first.** That way a restore within someone's 30-minute stretch never joins it, and the text before the restore stays in the history.
+  - File > Version history has Name current version and See version history (⌘⌥⇧H, and the title bar's clock). The history covers the window: the version on its sheet, read only, and the versions down the right, grouped by day, newest first, with ↑ and ↓ to move through them.
+  - Each version has a ⋮ menu with Name this version (or Rename) and Remove name. Only show named versions keeps the named ones and the current version.
+  - Show changes compares the version with the one before it, or any other, word by word, in plain text (`diff.ts`).
+  - Restore this version asks first, then puts the text in place through the editor, so it saves as the restorer's edit, becomes the newest version, and Undo takes it back. Only the person editing, in Editing mode, may restore.
+- **Task 25: Sharing (5b).**
 
 **6. Templates and clauses.** The template gallery (Firm and Spector, by category). Merge fields (`{{client.name}}`, `{{matter.number}}`, `{{responsible_attorney.name}}`, today's date…) as inline nodes that fill from the client and matter when a document is made, and flag any they can't fill. Save as template with fields marked; a firm template is approved by an admin before others can use it. Table `clauses`: the clause library, searched and inserted with numbering intact.
+
+- **One library with Agreements (decided 2026-12-22, with no M6 owner running).** Docs keeps `document_templates` and Agreements keeps `agreement_templates`; the two never get a third table ([phase-4-templates.md](phase-4-templates.md)). What they share:
+  - Merge fields use the Agreements' variable keys (`Client.Name`, `Matter.Number`, `Lawyer.Name`, `Agreement.Date`…, `VARIABLES` in `@spector/core/agreements`).
+  - The record's values come from the same `recordVariables`, so the same key means the same value in a letter and in an agreement.
+  - Clauses (6b) are one library: Agreements' `agreement_clauses`, whose clauses are already editor JSON.
+- **Task 26: Merge fields, Save as template, approval and the gallery (6a). Built (2026-12-22).** Migration `20261224010340_document_template_library.sql`.
+  - `mergeField`: an inline atom `{ key }`, drawn as a chip `[Client name]`. `DOC_SCHEMA` is 6. Insert > Merge field picks one; Word and PDF write an unfilled field as its name in brackets.
+  - A document made from a template has the fields the client, the matter, the firm and the lawyer fill replaced by their values, as its first save (`fillNewDocument`, `server/docs/templates.ts`). The rest stay chips, and the home says which ("Fill in Other party: the record doesn't have it.").
+  - Spector's five starters now hold merge fields where they had bracketed blanks. Each has a category and a description.
+  - File > Save as template saves the document as last saved, with a name, a category and a description (`document_template_save`).
+    - An owner's or admin's template is approved at once. Anyone else's waits: only its maker and the admins see it or start from it, which the select policy enforces, so `document_create` refuses it for anyone else.
+    - A document with images or open suggestions is refused, with the reason.
+    - Names are unique within the firm, case aside.
+  - The gallery filters by category. A waiting template says so. Admins approve it there (`document_template_approve`), and its maker or an admin removes a firm template (`document_template_remove`), with a second click to confirm. The home's strip shows approved templates only.
+  - Tests: `document-templates.test.ts` (db), `writes.test.ts` and `file-calls.test.ts` (web), and `e2e/docs-templates.spec.ts`.
 
 **7. Word, PDF and print.** .docx import with headings, numbering, tables, footnotes and headers (through the Python service's document parser, or `mammoth` if it keeps numbering), .docx export (`docx`), print with a print stylesheet that matches the page, and Download as PDF. Tracked changes in Word stay for Phase 4. Started 2026-12-21; one PR.
 

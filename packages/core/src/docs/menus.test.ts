@@ -50,12 +50,15 @@ describe("the menus", () => {
       "new_document",
       "open",
       "make_copy",
+      "save_as_template",
       "—",
       { Download: ["download.docx", "download.pdf"] },
       "—",
       "rename",
       "move",
       "trash",
+      "—",
+      { "Version history": ["name_version", "version_history"] },
       "—",
       "page_setup",
       "print",
@@ -108,6 +111,7 @@ describe("the menus", () => {
       "—",
       "insert_date",
       "smart_chips",
+      "merge_field",
       "—",
       {
         "Special characters": [

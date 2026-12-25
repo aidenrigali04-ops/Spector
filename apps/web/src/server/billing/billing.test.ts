@@ -95,8 +95,8 @@ describe("the list", () => {
     expect(all.tabs).toEqual([
       { tab: "all", count: 12, cents: null },
       { tab: "draft", count: 2, cents: 387500 },
-      { tab: "outstanding", count: 4, cents: 6141760 },
-      { tab: "past_due", count: 2, cents: 1565510 },
+      { tab: "outstanding", count: 4, cents: 5641760 },
+      { tab: "past_due", count: 2, cents: 1065510 },
       { tab: "paid", count: 4, cents: 1329850 },
     ]);
     for (const t of ["draft", "outstanding", "past_due", "paid"] as const) {
@@ -104,7 +104,8 @@ describe("the list", () => {
       expect(l.rows, t).toHaveLength(tab(all, t).count);
       expect(l.total, t).toBe(tab(all, t).count);
     }
-    expect((await list({ tab: "past_due" })).rows.every((r) => r.status === "past_due" && r.daysPastDue === 18)).toBe(true);
+    // 17 between midnight UTC and midnight in New York: the seed counts from the UTC day, the list from the firm's.
+    expect((await list({ tab: "past_due" })).rows.every((r) => r.status === "past_due" && (r.daysPastDue === 18 || r.daysPastDue === 17))).toBe(true);
   });
 
   it("is newest first, and sorts by amount, due date and number", async () => {
@@ -186,7 +187,7 @@ describe("one invoice", () => {
     expect(inv.lines).toHaveLength(5);
     expect(inv.lines[0]).toMatchObject({ kind: "time", timekeeperName: "Sam Reyes", minutes: 150, rateCents: 47500, amountCents: 118750 });
     expect(inv.recipients).toEqual([{ kind: "to", name: "Marcus Hale", email: "marcus.hale@example.com" }]);
-    expect(inv.events.map((e) => e.type)).toEqual(["created", "edited", "finalized"]);
+    expect(inv.events.map((e) => e.type)).toEqual(["created", "edited", "finalized", "payment_recorded"]);
     expect(inv.events[2]).toMatchObject({ actorName: "Sam Reyes" });
     expect(inv.firm).toMatchObject({ name: "Marrow & Lisle LLP", timeIncrementMinutes: 6 });
   });
@@ -320,5 +321,64 @@ describe("what a person does", () => {
     expect(draft).toMatchObject({ status: "draft", number: null, totalCents: 71250, duplicateOfNumber: number });
     expect(draft.lines).toHaveLength(1);
     await actions.deleteInvoiceDraft(copy.id);
+  }, 60_000);
+
+  it("pre-bill review: a write-down, a no-charge line and a split, then ask, send back, approve and finalize", async () => {
+    const { awaitingApprovalOn } = await import("./invoices");
+    const { adjustmentText, writtenOffCents } = await import("@/lib/billing");
+    const line = input().lines[0]!;
+    as("sam");
+    const made = ok(await actions.createInvoiceDraft(ridgeway));
+    const saved = ok(
+      await actions.saveInvoiceDraft(
+        made.id,
+        1,
+        input({ recipients: [], lines: [{ ...line, writeDownCents: 11250, adjustNote: "Agreed cap" }, { ...line, description: "Courtesy call", noCharge: true }, { ...line, description: "Deposition" }] }),
+      ),
+    );
+    expect(saved).toMatchObject({ lineAmounts: [60000, 0, 71250], subtotalCents: 131250 });
+    expect(await actions.saveInvoiceDraft(made.id, saved.version, input({ lines: [{ ...line, writeDownCents: 80000 }] }))).toMatchObject({ ok: false, message: expect.stringMatching(/write-down/) });
+
+    // A written-down line doesn't split; the third does, into 30 and 60 minutes.
+    expect(await actions.splitInvoiceLine(made.id, saved.version, 0, 30)).toMatchObject({ ok: false, message: expect.stringMatching(/write-down/) });
+    ok(await actions.splitInvoiceLine(made.id, saved.version, 2, 30));
+    let inv = (await read(made.id))!;
+    expect(inv.lines.map((l) => [l.minutes, l.amountCents, l.listCents ?? null, l.noCharge])).toEqual([
+      [90, 60000, 71250, false],
+      [90, 0, 71250, true],
+      [30, 23750, null, false],
+      [60, 47500, null, false],
+    ]);
+    expect(writtenOffCents(inv.lines)).toBe(82500);
+    expect(inv.lines.map((l) => adjustmentText(l, (c) => `$${c / 100}`))).toEqual(["Courtesy discount of $112.5 from $712.5", "No charge (value $712.5)", null, null]);
+    expect(inv.events.map((e) => e.type)).toContain("line_split");
+    expect(await actions.repriceInvoice(made.id, inv.version)).toMatchObject({ ok: true });
+    inv = (await read(made.id))!;
+
+    // Sam asks; the draft waits on Dana's list and nobody else's.
+    expect(inv).toMatchObject({ canFinalize: false, canApprove: false });
+    ok(await actions.requestInvoiceApproval(made.id, inv.version, "  Ready for you  "));
+    expect(await actions.approveInvoice(made.id, inv.version)).toMatchObject({ ok: false, message: expect.stringMatching(/lead attorney/) });
+    expect(await asViewer((q, v) => awaitingApprovalOn(q, v.firm.id))).toEqual([]);
+    as("dana");
+    expect(await asViewer((q, v) => awaitingApprovalOn(q, v.firm.id))).toMatchObject([{ id: made.id, requestedByName: "Sam Reyes" }]);
+    expect((await read(made.id))!.review).toMatchObject({ requestedByName: "Sam Reyes", requestNote: "Ready for you" });
+    expect(await actions.returnInvoice(made.id, inv.version, " ")).toMatchObject({ ok: false });
+    ok(await actions.returnInvoice(made.id, inv.version, "Bill the call"));
+    expect(await asViewer((q, v) => awaitingApprovalOn(q, v.firm.id))).toEqual([]);
+
+    as("sam");
+    expect((await read(made.id))!.review).toMatchObject({ requestedAt: null, returnedByName: "Dana Okafor", returnNote: "Bill the call" });
+    ok(await actions.requestInvoiceApproval(made.id, inv.version, ""));
+    as("dana");
+    ok(await actions.approveInvoice(made.id, inv.version));
+    as("sam");
+    inv = (await read(made.id))!;
+    expect(inv).toMatchObject({ approval: "approved", canFinalize: true, review: { approvedByName: "Dana Okafor", returnNote: null } });
+    ok(await actions.finalizeInvoice(made.id, crypto.randomUUID(), inv.version));
+    inv = (await read(made.id))!;
+    expect(inv).toMatchObject({ status: "open", totalCents: inv.subtotalCents, hasPdf: true, review: { approvedByName: "Dana Okafor" } });
+    expect(inv.lines[1]).toMatchObject({ noCharge: true, amountCents: 0 });
+    expect(inv.events.map((e) => e.type)).toEqual(expect.arrayContaining(["approval_requested", "approval_returned", "approved", "finalized"]));
   }, 60_000);
 });

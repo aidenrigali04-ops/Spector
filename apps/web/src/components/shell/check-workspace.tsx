@@ -6,10 +6,11 @@ import { sentLine } from "@/components/results/results";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Button } from "@/components/ui";
-import { filingTargets } from "@/app/(paper)/(app)/checks/actions";
 import { useAgreementStarter } from "@/components/agreements/start-agreement";
 import { ChatThread } from "@/components/chat/chat-thread";
+import { ChecksOff } from "@/components/composer/checks-off";
 import { Composer } from "@/components/composer/composer";
+import { useSmartServices } from "@/components/composer/smart/services";
 import { DeleteCheck } from "@/components/history/delete-check";
 import { FileToMatter } from "@/components/firm/file-to-matter";
 import { ClientContextProvider, SelectionPopover } from "@/components/firm/selection-popover";
@@ -23,7 +24,6 @@ import { reportText } from "@/lib/report";
 import { useCheckSession } from "@/lib/use-check-session";
 import { MODE_LABELS } from "@spector/core";
 import { MessageSquare, RotateCcw } from "lucide-react";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ShellContext, type Seed } from "./shell-context";
@@ -35,9 +35,10 @@ import type { NavFeatures } from "./nav";
 import { usePreviewState } from "./preview-state";
 import { RunSteps } from "./run-steps";
 import { WIDE_QUERY } from "./use-layout";
+import { HOME_PATH } from "@/lib/site-routing";
 
 /**
- * The chat-first experience, on `/` (runId null) and at `/checks/<id>`: the frame, the run state, the
+ * The chat-first experience, on `/dashboard` (runId null) and at `/checks/<id>`: the frame, the run state, the
  * composer, and the conversation (what was sent, then the answer card), with the preview's Document,
  * Sources and Steps tabs. A start moves the address to `/checks/<id>` without a remount.
  */
@@ -52,12 +53,12 @@ export function CheckWorkspace({
   initial?: CheckRecord;
   nav?: NavFeatures;
   /**
-   * The client or matter Home's address names (`/?client=<id>`, `/?matter=<id>`), as the member may read it: a reload
+   * The client or matter Home's address names (`/dashboard?client=<id>`, `/dashboard?matter=<id>`), as the member may read it: a reload
    * or Back keeps what a record's Chat or the composer chose (D1). Unfiled when the address names none, or one the
    * member can't read.
    */
   scope?: ChatScope;
-  /** Under the composer on the first screen (Home's setup checklist). */
+  /** Under the composer on the first screen (Home's one card, when there is one). */
   below?: ReactNode;
 } = {}) {
   const session = useCheckSession({ runId, initial });
@@ -99,7 +100,7 @@ export function CheckWorkspace({
   const chooseScope = useCallback((next: ChatScope) => {
     setScope(next);
     const href = scopeHref(next);
-    if (window.location.pathname === "/" && window.location.pathname + window.location.search !== href) {
+    if (window.location.pathname === HOME_PATH && window.location.pathname + window.location.search !== href) {
       window.history.replaceState(window.history.state, "", href);
     }
   }, []);
@@ -107,6 +108,7 @@ export function CheckWorkspace({
   // Asking a question is for a signed-in member; a visitor runs checks only (owner, 2026-12-06).
   const member = useMember();
   const chatOn = nav?.chatOn === true && member !== null;
+  const services = useSmartServices(chatOn && nav?.foundation === true);
   // The check on screen's document, while this page holds its text (Choice 5: never stored).
   // The record the page opened with, while it is the check on screen; a check started in this tab has none.
   const record = initial && run && initial.id === run.id ? initial : null;
@@ -152,7 +154,7 @@ export function CheckWorkspace({
     if (chatPath && heldPath !== pathname) router.refresh();
   }, [chatPath, heldPath, pathname, router]);
 
-  // "Collect Signature" and `/send-for-signature`: a new agreement, its client chosen in the dialog.
+  // "Prepare an engagement letter for…" and `/send-for-signature`: a new agreement, for whoever the sentence is about.
   const agreement = useAgreementStarter({ client: null, matter: null });
   const agreementsOn = nav?.foundation === true && member !== null;
 
@@ -212,7 +214,7 @@ export function CheckWorkspace({
     setComposerKey((k) => k + 1);
     if (window.matchMedia?.(WIDE_QUERY).matches) {
       requestAnimationFrame(() =>
-        document.querySelector<HTMLElement>("#content textarea")?.focus({ preventScroll: true }),
+        document.querySelector<HTMLElement>("#content [data-composer-input]")?.focus({ preventScroll: true }),
       );
     }
   }
@@ -237,11 +239,7 @@ export function CheckWorkspace({
   // Checks are off (the published site): say so before anything is sent, and after a refused send, with a next step.
   const checksOff = (
     <p className="text-xs text-muted">
-      {CHECKS_OFF_COPY}{" "}
-      <Link href="/coverage" className="text-cta-ink underline-offset-4 hover:underline">
-        See what Spector checks
-      </Link>
-      .
+      <ChecksOff />
     </p>
   );
 
@@ -256,7 +254,8 @@ export function CheckWorkspace({
       <p>{session.notice.message}</p>
       {retryButton}
     </div>
-  ) : nav?.checksOn === false ? (
+  ) : nav?.checksOn === false && !(chatOn && run === null) ? (
+    // On a member's first screen the Citations tile says it.
     checksOff
   ) : null;
 
@@ -318,6 +317,7 @@ export function CheckWorkspace({
         empty={run === null}
         intro={<FirstRunIntro asking={chatOn} />}
         below={below}
+        steady={chatOn}
         composer={
           <>
           {agreementsOn ? agreement.dialog : null}
@@ -336,8 +336,10 @@ export function CheckWorkspace({
               chatOn
                 ? {
                     onAsk: (ask: ChatAsk, chosen) => openChat({ ask }, chosen),
+                    smart: services,
+                    checksOff: nav?.checksOn === false,
                     currentDocument,
-                    // The @ picker: a new chat may use earlier ones.
+                    // The @ list: a new chat may use earlier ones.
                     recall: { chatId: null },
                     matter:
                       run === null && scope.kind === "matter"
@@ -345,8 +347,6 @@ export function CheckWorkspace({
                         : null,
                     client: run === null && scope.kind === "client" ? { ...scope.client, locked: false } : null,
                     onScopeChange: run === null ? chooseScope : undefined,
-                    // A check's chat starts on the check's own page: its matter is where the check is filed.
-                    matters: run === null && nav?.foundation ? filingTargets : undefined,
                     onStartAgreement: agreementsOn ? agreement.start : undefined,
                   }
                 : undefined
@@ -409,7 +409,7 @@ export function CheckWorkspace({
                 (session.phase === "done" || session.view.status === "stopped") ? (
                   <DeleteCheck
                     checkId={run.id}
-                    onDeleted={() => router.push(nav.history ? "/checks" : "/")}
+                    onDeleted={() => router.push(nav.history ? "/checks" : HOME_PATH)}
                   />
                 ) : null}
                 {/* Filing is for a signed-in member with the firm database; a visitor has no matters. */}

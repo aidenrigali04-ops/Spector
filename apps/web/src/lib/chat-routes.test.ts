@@ -493,6 +493,100 @@ describe("D1: a chat's client or matter", () => {
 
 void STREAM_ERROR_COPY;
 
+describe("a question that names the firm's own records", () => {
+  const LEASE = "c0c00000-0000-4000-8000-0000000000a1";
+  const SECRET = "5eed0000-0000-4000-8000-0000000d0c05"; // the due diligence list: Priya is walled off from its matter
+  const END = "When does the lease end?";
+  const chip = { kind: "document", id: LEASE, label: "lease", date: null, time: null, part: null, at: END.indexOf("lease") };
+  const read = (id: string, name: string) => ({ id, name, part: null });
+  const questions = async (id: string) => (await getConversation(db, dana, id))!.messages.filter((m) => m.role === "user").map((m) => m.content);
+
+  beforeAll(async () => {
+    const line = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+    const lines = ["1. Premises. The Landlord lets 12 Harbor Road.", "2. Term. The term of this lease ends on 31 March 2027."];
+    await db.asServer((q) =>
+      q.query(
+        `insert into public.documents (id, workspace_id, client_id, matter_id, title, owner_id, created_by, updated_by, body_text, content)
+         values ($1, $2, $3, $4, 'Harbor Road lease', $5, $5, $5, $6, $7::jsonb)`,
+        [LEASE, SEED.firmId, SEED.clients.bellhaven, SEED.matters.contractDispute, SEED.people.dana, lines.join("\n"), JSON.stringify({ type: "doc", content: lines.map(line) })],
+      ),
+    );
+  });
+
+  it("reads the document with it, so its quote is checked against it, and stores which one, never its text", async () => {
+    const id = await newChat();
+    const { events: got, raw } = await events(await send(id, { text: END, mode: "quick", chips: [chip], reads: [read(LEASE, "An older title")] }));
+    expect(of(got, "source").map((e) => e.quote)).toEqual(["exact"]);
+    expect(raw).not.toContain("12 Harbor Road");
+    expect(await questions(id)).toEqual([expect.objectContaining({ text: END, document: null, chips: [chip], reads: [read(LEASE, "Harbor Road lease")] })]);
+    expect(JSON.stringify(await questions(id))).not.toContain("31 March");
+    // Only the names: nothing to read, nothing read.
+    const named = await newChat();
+    await events(await send(named, { text: END, mode: "quick", chips: [chip] }));
+    expect((await questions(named))[0]).not.toHaveProperty("reads");
+  }, 60_000);
+
+  it("a document the member can't open refuses the question before it's counted or kept, and says only that", async () => {
+    member = priya;
+    const id = await newChat();
+    const counted = async () => (await db.asServer((q) => q.query<{ runs: number }>("select coalesce(sum(runs), 0)::int as runs from public.daily_run_counts where scope = $1", [`chat:${priya.userId}`]))).rows[0]!.runs;
+    const before = await counted();
+    const walled = await send(id, { text: "Summarise it", mode: "quick", reads: [read(SECRET, "That file")] });
+    const missing = await send(id, { text: "Summarise it", mode: "quick", reads: [read("c0c00000-0000-4000-8000-0000000000ff", "That file")] });
+    expect([walled.status, missing.status]).toEqual([404, 404]);
+    expect(await walled.json()).toEqual(await missing.json());
+    expect(await counted()).toBe(before);
+    expect((await getConversation(db, priya, id))!.messages).toHaveLength(0);
+  });
+
+  it("a name the member can't see is kept as its words, and /remember reads nothing", async () => {
+    member = priya;
+    const id = await newChat();
+    const text = "/remember Due diligence request list is late";
+    const res = await send(id, { text, mode: "quick", chips: [{ ...chip, id: SECRET, label: "Due diligence request list", at: 10 }], reads: [read(SECRET, "Due diligence request list")] });
+    expect(res.status).toBe(200);
+    await events(res);
+    const [stored] = (await getConversation(db, priya, id))!.messages;
+    expect(stored!.content).toMatchObject({ slash: "remember" });
+    expect(stored!.content).not.toHaveProperty("chips");
+    expect(stored!.content).not.toHaveProperty("reads");
+  });
+
+  it("a text it asks for is written, where the same words would be taken for a question about a document", async () => {
+    const id = await newChat();
+    // Recorded as a question about a document: with none attached it asks for one, unless a text is wanted.
+    const text = "What is the rent under this lease?";
+    const asked = await events(await send(id, { text, mode: "quick" }));
+    expect(of(asked.events, "clarify")).toHaveLength(1);
+    const wanted = await events(await send(id, { text, mode: "quick", writes: true }));
+    expect(of(wanted.events, "routed").map((e) => e.intent)).toEqual(["general"]);
+    expect(of(wanted.events, "clarify")).toHaveLength(0);
+    expect((await questions(id)).map((c) => (c as { writes?: true }).writes)).toEqual([undefined, true]);
+  });
+
+  it("writes an email from the document it names, says which, and still knows it when the email is changed", async () => {
+    const id = await newChat();
+    const from = ["Harbor Road lease"];
+    const answers = async () => (await getConversation(db, dana, id))!.messages.flatMap((m) => (m.role === "assistant" && m.content.kind === "answer" ? [m.content.answer] : []));
+    const { events: got, raw } = await events(await send(id, { text: "Email the tenant the date the lease ends.", mode: "quick", chips: [chip], reads: [read(LEASE, "Harbor Road lease")], writes: true }));
+    expect(of(got, "routed")).toEqual([{ type: "routed", intent: "general", writtenFrom: from }]);
+    expect(of(got, "text_delta").length).toBeGreaterThan(0);
+    expect(of(got, "answer")[0]!.answer).toMatchObject({ kind: "general", writtenFrom: from, text: expect.stringContaining("ends on 31 March 2027") });
+    // The document's own words go to the model and nowhere else.
+    expect(raw).not.toContain("12 Harbor Road");
+    expect(await answers()).toMatchObject([{ kind: "general", writtenFrom: from }]);
+    // Changed in plain words, with the document let go: it is still a text made from it.
+    const changed = await events(await send(id, { text: "Make the email shorter and ask for a call.", mode: "quick" }));
+    expect(of(changed.events, "routed")).toEqual([{ type: "routed", intent: "general", writtenFrom: from }]);
+    // Anything else after it is an answer like any other.
+    const other = await events(await send(id, { text: "What is the capital of Australia?", mode: "quick" }));
+    expect(of(other.events, "routed")).toEqual([{ type: "routed", intent: "general" }]);
+    const [email, shorter, capital] = await answers();
+    expect([email, shorter]).toMatchObject([{ writtenFrom: from }, { writtenFrom: from }]);
+    expect(capital).not.toHaveProperty("writtenFrom");
+  }, 60_000);
+});
+
 describe("fix round 1", () => {
   it("a file sent to a chat the member can't use is never read: the 404 comes first", async () => {
     const made = await createConversation(db, sam, { matterId: SEED.matters.ridgewayAcquisition });

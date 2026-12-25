@@ -142,7 +142,7 @@ describe("the chat's header menu", () => {
     act(() => confirm.click());
     await settle();
     expect(fetchMock).toHaveBeenCalledWith("/api/chats/c1", expect.objectContaining({ method: "DELETE" }));
-    expect(push).toHaveBeenCalledWith("/");
+    expect(push).toHaveBeenCalledWith("/dashboard");
   });
 
   it("can't add a filed chat to another matter", async () => {

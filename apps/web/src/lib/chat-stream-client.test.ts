@@ -34,6 +34,15 @@ describe("readChatStream", () => {
     expect(events.map((e) => e.type)).toEqual(["routed", "answer", "final"]);
   });
 
+  it("reads what a text is about to be written from", async () => {
+    const [plain, written, wrong] = await Promise.all(
+      [{}, { writtenFrom: ["Lease amendment"] }, { writtenFrom: "Lease amendment" }].map((more) => read([JSON.stringify({ type: "routed", intent: "general", ...more }) + "\n"])),
+    );
+    expect(plain![0]).toEqual({ type: "routed", intent: "general" });
+    expect(written![0]).toEqual({ type: "routed", intent: "general", writtenFrom: ["Lease amendment"] });
+    expect(wrong![0]!.type).toBe("error");
+  });
+
   it("reads a source with a case citation, a mention and the text-unchecked note", async () => {
     const citation = { id: "c0", rawText: "309 U.S. 331", checks: {}, badge: "unverified" };
     const events = await read([

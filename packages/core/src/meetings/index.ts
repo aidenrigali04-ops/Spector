@@ -216,3 +216,209 @@ export function parseParticipantInput(raw: unknown): { ok: true; value: Particip
   }
   return { ok: false, message: "Choose someone to add" };
 }
+
+// ───────────────────────────── redesign R1: Home and the shell ─────────────────────────────
+
+/** How a meeting happens. Unset means nobody said; a meeting made from an event then goes by the event. */
+export const MEETING_MEDIA = ["video", "phone", "in_person"] as const;
+export type MeetingMedium = (typeof MEETING_MEDIA)[number];
+
+/** What Quick note starts: a phone call or an in-person meeting, or plain notes. Each opens on its own title. */
+export const QUICK_NOTES = {
+  note: { label: "Quick note", title: "Quick note", medium: null },
+  phone: { label: "Phone call", title: "Phone call", medium: "phone" },
+  in_person: { label: "In person", title: "In-person meeting", medium: "in_person" },
+} as const satisfies Record<string, { label: string; title: string; medium: MeetingMedium | null }>;
+export type QuickNoteKind = keyof typeof QUICK_NOTES;
+export function isQuickNoteKind(raw: unknown): raw is QuickNoteKind {
+  return typeof raw === "string" && Object.hasOwn(QUICK_NOTES, raw);
+}
+
+const VIDEO_HOSTS: [RegExp, string][] = [
+  [/(^|\.)zoom\.us$/, "Zoom"],
+  [/(^|\.)zoomgov\.com$/, "Zoom"],
+  [/^meet\.google\.com$/, "Google Meet"],
+  [/^teams\.(microsoft|live)\.com$/, "Teams"],
+  [/(^|\.)webex\.com$/, "Webex"],
+];
+
+/** The service a video link is on, by its host ("Zoom"), or "Video call" for one Spector doesn't know. */
+export function videoService(url: string): string {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return "Video call";
+  }
+  return VIDEO_HOSTS.find(([re]) => re.test(host))?.[1] ?? "Video call";
+}
+
+/**
+ * How a meeting happened, as Home says it: its own medium when someone said ("Phone", "In person", a video call
+ * named by its link), else its calendar event's video link or place. Null when nothing says.
+ */
+export function howItHappened(m: { medium: MeetingMedium | null; videoUrl: string | null; location: string | null }): string | null {
+  if (m.medium === "phone") return "Phone";
+  if (m.medium === "in_person") return "In person";
+  if (m.medium === "video" || m.videoUrl) return m.videoUrl ? videoService(m.videoUrl) : "Video call";
+  return m.location ? "In person" : null;
+}
+
+/** A meeting's length from its times: "45 min", "1 hr", "1 hr 30 min". */
+export function lengthLabel(startsAt: string, endsAt: string): string {
+  const minutes = Math.max(0, Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60_000));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} hr` : `${h} hr ${m} min`;
+}
+
+/**
+ * Which meetings Home shows, from its address: everything (Home), meetings colleagues run that the person can open
+ * (Shared with me), the ones they run or wrote in (My notes), the ones on no matter (Not filed), or one matter's.
+ */
+export type MeetingsFolder = { kind: "home" } | { kind: "shared" } | { kind: "mine" } | { kind: "unfiled" } | { kind: "matter"; matterId: string };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The longest search Home takes. */
+export const MAX_MEETING_SEARCH = 200;
+
+/** Home's folder (`?in=shared|mine|unfiled` or `?matter=<id>`) and search (`?q=`). Anything else is Home. */
+export function parseMeetingsAddress(params: Record<string, string | string[] | undefined>): { folder: MeetingsFolder; q: string } {
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+  const q = one(params.q).trim().slice(0, MAX_MEETING_SEARCH);
+  const matter = one(params.matter);
+  if (UUID_RE.test(matter)) return { folder: { kind: "matter", matterId: matter.toLowerCase() }, q };
+  const into = one(params.in);
+  if (into === "shared" || into === "mine" || into === "unfiled") return { folder: { kind: into }, q };
+  return { folder: { kind: "home" }, q };
+}
+
+/** Home's address for a folder, keeping nothing else. */
+export function meetingsHref(folder: MeetingsFolder): string {
+  if (folder.kind === "home") return "/meetings";
+  if (folder.kind === "matter") return `/meetings?matter=${folder.matterId}`;
+  return `/meetings?in=${folder.kind}`;
+}
+
+/** The day (YYYY-MM-DD) an instant falls on, on `timeZone`'s clocks. */
+export function dayIn(at: Date, timeZone: string): string {
+  return zonedParts(at, timeZone).date;
+}
+
+// ───────────────────────────── redesign R2: the notepad ─────────────────────────────
+
+/** The note templates a meeting can follow: each gives the notepad its headings. */
+export const MEETING_TEMPLATES = ["client_intake", "settlement_call", "deposition_prep", "witness_interview", "engagement_call"] as const;
+export type MeetingTemplate = (typeof MEETING_TEMPLATES)[number];
+
+export const MEETING_TEMPLATE: Record<MeetingTemplate, { label: string; headings: readonly string[] }> = {
+  client_intake: { label: "Client intake", headings: ["Who they are", "What happened", "Key dates and deadlines", "Other parties", "Conflicts to check", "Next steps"] },
+  settlement_call: { label: "Settlement call", headings: ["Where things stand", "Their position", "Our authority", "Offers and counteroffers", "Next steps"] },
+  deposition_prep: { label: "Deposition prep", headings: ["The witness", "Topics to cover", "Documents to review", "Likely objections", "Next steps"] },
+  witness_interview: { label: "Witness interview", headings: ["Who the witness is", "What they saw", "Timeline", "Documents they have", "Credibility notes", "Follow-up"] },
+  engagement_call: { label: "Engagement call", headings: ["Scope of the work", "Fees and billing", "Conflicts", "Who we'll hear from", "Next steps"] },
+};
+
+export function isMeetingTemplate(raw: unknown): raw is MeetingTemplate {
+  return typeof raw === "string" && (MEETING_TEMPLATES as readonly string[]).includes(raw);
+}
+
+/** A template's structure as editor blocks: each heading, with an empty point under it to write in. */
+export function templateBlocks(template: MeetingTemplate): object[] {
+  return MEETING_TEMPLATE[template].headings.flatMap((h) => [
+    { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: h }] },
+    { type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph" }] }] },
+  ]);
+}
+
+/** A note written before the notepad, as editor blocks: one paragraph per line. */
+export function textBlocks(text: string): object[] {
+  return text.split("\n").map((line) => (line ? { type: "paragraph", content: [{ type: "text", text: line }] } : { type: "paragraph" }));
+}
+
+/** Who someone is in a meeting. */
+export const PARTICIPANT_ROLES = ["firm", "client", "opposing_counsel", "other"] as const;
+export type ParticipantRole = (typeof PARTICIPANT_ROLES)[number];
+export const PARTICIPANT_ROLE_LABEL: Record<ParticipantRole, string> = { firm: "Firm", client: "Client", opposing_counsel: "Opposing counsel", other: "Other" };
+
+export function isParticipantRole(raw: unknown): raw is ParticipantRole {
+  return typeof raw === "string" && (PARTICIPANT_ROLES as readonly string[]).includes(raw);
+}
+
+/** Someone's role as the page shows it: what was said, else a member is the firm's and a guest says nothing. */
+export function roleOf(p: { role: ParticipantRole | null; userId: string | null }): ParticipantRole | null {
+  return p.role ?? (p.userId ? "firm" : null);
+}
+
+// ───────────────────────────── Redesign R3: the right panel ─────────────────────────────
+
+/** A follow-up's title: the meeting's, said once. */
+export function followUpTitle(title: string): string {
+  return (/^follow-up:/i.test(title) ? title : `Follow-up: ${title}`).slice(0, MAX_MEETING_TITLE);
+}
+
+/** A follow-up's fields: a week after the meeting, at the same time, for as long. */
+export function followUpFields(m: { startsAt: string; endsAt: string }, timeZone: string): { date: string; start: string; end: string } {
+  const f = meetingFields(m, timeZone);
+  const day = new Date(`${f.date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 7);
+  return { ...f, date: day.toISOString().slice(0, 10) };
+}
+
+/** Docs keeps a title to 200 characters. */
+const MAX_MEMO_TITLE = 200;
+
+export interface MemoInput {
+  title: string;
+  /** When and how, as the page says it: "Dec 22, 2026 · 2:00 – 2:44 PM · Zoom · 44 min". */
+  when: string;
+  /** What it's filed under: the matter, else the client. */
+  filed: string;
+  author: string;
+  /** Each person, with their role where it's known: "Rhea Bell (Client)". */
+  people: string[];
+  /** The author's shared notes, and colleagues' under their names; never anyone's private notes. */
+  notes: { doc: object | null; body: string } | null;
+  team: { by: string; doc: object | null; body: string }[];
+  tasks: { title: string; detail: string }[];
+}
+
+const bold = (text: string) => ({ type: "text", text, marks: [{ type: "bold" }] });
+const line = (label: string, value: string) => ({ type: "paragraph", content: [bold(`${label}: `), { type: "text", text: value }] });
+const heading = (text: string) => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
+
+/** A note's blocks: what the notepad saved, else its words a line at a time; nothing when it's empty. */
+function noteBlocks(note: { doc: object | null; body: string }): object[] {
+  const content = (note.doc as { content?: unknown } | null)?.content;
+  if (Array.isArray(content) && note.body.trim()) return content as object[];
+  return note.body.trim() ? textBlocks(note.body.trim()) : [];
+}
+
+/**
+ * A meeting as a memo to file, in Docs' own blocks: the privilege line, who wrote it and what it's about, the people,
+ * the notes (the author's, then each colleague's under their name) and the action items. Private notes never go in.
+ */
+export function memoToFile(m: MemoInput): { title: string; content: { type: "doc"; content: object[] } } {
+  const content: object[] = [
+    { type: "paragraph", content: [bold("Privileged and confidential · Attorney work product")] },
+    line("To", "File"),
+    line("From", m.author),
+    line("Re", m.filed === m.title ? m.title : `${m.filed}: ${m.title}`),
+    line("Meeting", m.when),
+  ];
+  if (m.people.length) content.push(line("People", m.people.join(", ")));
+  const own = m.notes ? noteBlocks(m.notes) : [];
+  content.push(heading("Notes"), ...(own.length ? own : [{ type: "paragraph", content: [{ type: "text", text: "No notes were taken." }] }]));
+  for (const note of m.team) {
+    const blocks = noteBlocks(note);
+    if (blocks.length) content.push(heading(`${note.by}'s notes`), ...blocks);
+  }
+  if (m.tasks.length) {
+    content.push(heading("Action items"), {
+      type: "bulletList",
+      content: m.tasks.map((t) => ({ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: `${t.title} (${t.detail})` }] }] })),
+    });
+  }
+  return { title: `Memo to file: ${m.title}`.slice(0, MAX_MEMO_TITLE), content: { type: "doc", content } };
+}

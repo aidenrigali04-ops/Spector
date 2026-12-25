@@ -82,6 +82,8 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     chooseImages: vi.fn(),
     openImageAlt: vi.fn(),
     openImageSize: vi.fn(),
+    openMergeField: vi.fn(),
+    saveAsTemplate: vi.fn(),
     images: { upload: vi.fn(), resolve: vi.fn(async () => ({})), notify: vi.fn() },
     addComment: vi.fn(),
     openComments: vi.fn(),
@@ -91,6 +93,8 @@ function testUi(firm: DocStyles | null = null, admin = true) {
     reviewSuggestions: () => undefined,
     phone: () => false,
     author: () => null,
+    openVersions: vi.fn(),
+    nameVersion: vi.fn(),
   } satisfies DocUi;
 }
 

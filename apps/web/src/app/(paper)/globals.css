@@ -23,7 +23,10 @@
  *
  * Contrast is measured against white unless noted, and every text pair passes WCAG AA.
  */
-:root {
+/* `.theme-light` holds the light palette whatever the device or stored theme says: the public site (landing page,
+ * directory) is light only, because its photography and product demo are. */
+:root,
+.theme-light {
   /* Surfaces, from back to front. */
   --desk: #f3f4f7; /* The frame the work sits on: the rail and the gutters around panels. */
   --paper: #ffffff; /* Work surfaces: the main panel, the preview, documents. */
@@ -58,6 +61,14 @@
   --cta-soft-hover: #e3ebff;
   --cta-line: #b9cbff; /* The edge of something selected. */
   --focus-halo: rgb(36 87 245 / 0.18); /* The soft ring around a focused field. */
+
+  /* A name, a file or a day in the chat box and in a sent message: ink on a pale blue. Amber: look at it. Red: stop. */
+  --chip: #e6edff;
+  --chip-hover: #dbe5ff;
+  --chip-warn: #ffefcf;
+  --chip-warn-ink: #6b4200;
+  --chip-problem: #fde3e5;
+  --chip-problem-ink: #9b0010;
 
   /* The product-logo family: the brand's blues, deepest to palest. Logos only. */
   --logo-deep: #1a3fd1;
@@ -216,6 +227,12 @@
   --color-cta-soft: var(--cta-soft);
   --color-cta-soft-hover: var(--cta-soft-hover);
   --color-cta-line: var(--cta-line);
+  --color-chip: var(--chip);
+  --color-chip-hover: var(--chip-hover);
+  --color-chip-warn: var(--chip-warn);
+  --color-chip-warn-ink: var(--chip-warn-ink);
+  --color-chip-problem: var(--chip-problem);
+  --color-chip-problem-ink: var(--chip-problem-ink);
   --color-logo-deep: var(--logo-deep);
   --color-logo-base: var(--logo-base);
   --color-logo-mid: var(--logo-mid);
@@ -332,6 +349,12 @@
   --cta-soft-hover: #213058;
   --cta-line: #3a5bc7;
   --focus-halo: rgb(91 131 255 / 0.3);
+  --chip: #223054;
+  --chip-hover: #2a3b67;
+  --chip-warn: #3b2d12;
+  --chip-warn-ink: #f6cb7a;
+  --chip-problem: #45212b;
+  --chip-problem-ink: #ffabb5;
   --ok: #5cc88a;
   --ok-mark: #3fb56d;
   --ok-soft: #12291c;
@@ -403,6 +426,12 @@
     --cta-soft-hover: #213058;
     --cta-line: #3a5bc7;
     --focus-halo: rgb(91 131 255 / 0.3);
+    --chip: #223054;
+    --chip-hover: #2a3b67;
+    --chip-warn: #3b2d12;
+    --chip-warn-ink: #f6cb7a;
+    --chip-problem: #45212b;
+    --chip-problem-ink: #ffabb5;
     --ok: #5cc88a;
     --ok-mark: #3fb56d;
     --ok-soft: #12291c;
@@ -478,12 +507,26 @@
     color: var(--ink);
   }
 
-  /* The app shell is a fixed frame: the page under it never scrolls, only the panes inside it do. */
-  html:has([data-app-frame]),
-  html:has([data-app-frame]) body {
+  /*
+   * The app shell is a fixed frame: the page under it never scrolls, only the panes inside it do. A page without the
+   * shell does scroll, and when it's opened by a link from inside the app, React keeps the shell in the document,
+   * hidden with an inline style. A hidden frame doesn't count.
+   *
+   * Each of the two asks for itself, and looks only at the top of the page, where the frame is. `html:has([…]) body` had
+   * the browser style every element on the page again whenever one was added anywhere or an inline style changed.
+   */
+  html:has(> body > [data-app-frame]:not([style*="display: none"])),
+  body:has(> [data-app-frame]:not([style*="display: none"])) {
     height: 100%;
     overflow: hidden;
     overscroll-behavior: none;
+  }
+
+  /* A bar stuck to the bottom of a small screen covers the page under it, so a field that takes the cursor stops above it. */
+  @media (width < 64rem) {
+    html:has([data-bottom-bar]) {
+      scroll-padding-bottom: 8rem;
+    }
   }
 
   /* One focus ring everywhere: blue, outside the control, and only for the keyboard. */

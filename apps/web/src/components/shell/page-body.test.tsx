@@ -11,7 +11,7 @@ import type { CheckRecord } from "@/lib/check-record";
 import { MODULE_LINES, ModulePlaceholder } from "./module-placeholder";
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
+  usePathname: () => "/dashboard",
   useRouter: () => ({ push: () => {} }),
 }));
 

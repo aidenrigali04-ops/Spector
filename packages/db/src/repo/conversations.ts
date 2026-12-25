@@ -18,13 +18,15 @@ export interface StoredAnswer {
   notInRecord: boolean;
 }
 
-/** A stored general answer: `GeneralAnswer` in `@spector/core` (free text from general knowledge, labelled). */
+/** A stored general answer: `GeneralAnswer` in `@spector/core` (free text, labelled with what it was made of). */
 export interface StoredGeneralAnswer {
   kind: "general";
   text: string;
   general: boolean;
   citations: string[];
   quotes: { text: string; found: boolean }[];
+  /** On a text the member asked for: the names of the documents it was written from, empty when there were none. */
+  writtenFrom?: string[];
 }
 
 export interface UserMessageContent {
@@ -33,6 +35,14 @@ export interface UserMessageContent {
   mode: "quick" | "thorough";
   /** The attached or checked document: its name and SHA-256 only, never its text (Choice 5). */
   document: { name: string; sha256: string } | null;
+  /**
+   * The names in the text (the chat box's chips) by place, and the firm's documents read with it by id, never their
+   * text. Absent when none; read back through the web app's own shapes (`sentWith`).
+   */
+  chips?: unknown[];
+  reads?: unknown[];
+  /** It asked for a text to be written. Absent otherwise. */
+  writes?: true;
 }
 
 export type AssistantMessageContent =

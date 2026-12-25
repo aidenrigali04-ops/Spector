@@ -1,0 +1,135 @@
+/* The product pages' heroes. Each scene is framed for its own words: see scene.tsx. */
+.scene { position: absolute; inset: 0 0 auto; z-index: -1; height: max(820px, 58vw); max-height: 100%; overflow: hidden; background: #0a4fdc; }
+.scene img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scene::after { content: ""; position: absolute; inset: 0; }
+
+/* The library: a deeper blue down the middle, where the words are, clearing over the shelves. */
+.scene-verify { height: max(900px, 62vw); }
+.scene-verify img { object-position: 50% 0; }
+.scene-verify::after {
+  background:
+    linear-gradient(to bottom, transparent 62%, #fff 98%),
+    radial-gradient(44% 52% at 50% 24%, #0a45d2f2 0%, #0a48d8d0 50%, transparent 100%),
+    linear-gradient(to bottom, #0a43cc66, transparent 26%);
+}
+
+.scene-agreements img { object-position: 100% 0; transform: scale(1.04) translateY(-3%); transform-origin: 100% 0; }
+.scene-agreements { height: 100%; }
+.scene-agreements::after { background: linear-gradient(to bottom, #0a43cc33, transparent 30%, transparent 78%, #fff 90%), radial-gradient(62% 44% at 16% 64%, #0a48d8b8 0%, #0a48d880 50%, transparent 100%); }
+
+/* Pushed left, so the columns stay clear of the words on a narrower laptop. */
+.scene-docs img { object-position: 100% 0; }
+.scene-docs::after { background: linear-gradient(to bottom, #0a43cc40, transparent 24%, transparent 66%, #fff 100%); }
+
+/* The door stands whole at the right at any width; the sky beside it carries on in the scene's own blue. */
+.scene-clients { height: 100%; background: linear-gradient(to bottom, #0843cf, #1a5cf0 70%, #3f7dfa); }
+.scene-clients img { inset: auto 0 0 auto; width: auto; height: 94%; max-width: none; aspect-ratio: 16 / 9; mask-image: linear-gradient(90deg, transparent, #000 34%), linear-gradient(to bottom, transparent, #000 9%); mask-composite: intersect; }
+.scene-clients::after { background: linear-gradient(to bottom, #0a43cc40, transparent 24%, transparent 90%, #fff 100%); }
+/* The words sit in the middle of what's left under the bar. */
+.door-room { display: flex; align-items: center; min-height: clamp(640px, 48vw, 800px); }
+
+/* The newer heroes: one screen at most, the words level with the middle, the picture bottom-anchored. */
+.hero-room { display: flex; align-items: center; min-height: clamp(660px, 50vw, 840px); padding-top: 104px; padding-bottom: 72px; }
+.scene-calendar, .scene-invoices, .scene-matters, .scene-portal, .scene-security, .scene-solo, .scene-small-firms, .scene-large-firms { height: 100%; }
+.scene-calendar::after, .scene-invoices::after, .scene-matters::after, .scene-portal::after, .scene-security::after, .scene-solo::after, .scene-small-firms::after, .scene-large-firms::after {
+  background: linear-gradient(to bottom, #0a43cc40, transparent 22%, transparent 84%, #fff 100%);
+}
+/* The sundial stands at the right and dissolves into the sky toward the words, so they never sit on white stone. */
+.scene-calendar { background: linear-gradient(to bottom, #0843cf, #1257ee 55%, #3f7dfa); }
+.scene-calendar img { inset: auto 0 0 auto; width: 84%; height: auto; aspect-ratio: 16 / 9; mask-image: linear-gradient(90deg, transparent 6%, #000 46%), linear-gradient(to bottom, transparent, #000 22%); mask-composite: intersect; }
+.scene-invoices img { object-position: 100% 40%; }
+.scene-matters img { object-position: 100% 70%; }
+/* The bar's links are white, so stone dissolves into the sky before it reaches them. */
+.scene-matters, .scene-security { background: linear-gradient(to bottom, #0539bd, #1155ea 60%, #3f7dfa); }
+.scene-matters img, .scene-security img { mask-image: linear-gradient(to bottom, transparent 44px, #000 170px); }
+.scene-security::after, .scene-solo::after { background: radial-gradient(48% 46% at 14% 62%, #0d50e6d9 0%, #0d50e699 50%, transparent 100%), linear-gradient(to bottom, transparent 84%, #fff 100%); }
+.hero-early { align-items: flex-start; padding-top: clamp(140px, 10.5vw, 200px); }
+.scene-portal img, .scene-small-firms img, .scene-solo img, .scene-security img { object-position: 50% 100%; }
+/* Words above, the scene below them. */
+.hero-high { min-height: clamp(740px, 54vw, 940px); padding-top: 128px; }
+.scene-large-firms { background: linear-gradient(to bottom, #0843cf, #1257ee 55%, #5b91fb); }
+.scene-large-firms img { inset: 0 0 auto 10%; mask-image: linear-gradient(90deg, transparent, #000 26%); }
+/* A folder's tab: straight top, sloping sides. */
+.folder-tab { clip-path: polygon(0 100%, 14px 0, calc(100% - 14px) 0, 100% 100%); }
+
+@media (max-width: 1023px) {
+  .hero-room { align-items: flex-start; min-height: 860px; }
+  .hero-early { padding-top: 104px; }
+  .hero-high { min-height: 860px; padding-top: 120px; }
+  .scene-matters img, .scene-portal img, .scene-security img, .scene-solo img, .scene-small-firms img, .scene-large-firms img { inset: auto 0 0; width: 100%; height: 450px; mask-image: linear-gradient(to bottom, transparent, #000 24%); }
+  .scene-matters img { height: 350px; object-position: 78% 100%; }
+  .scene-security img { object-position: 86% 100%; }
+  .scene-solo img { object-position: 64% 100%; }
+  .scene-small-firms img { object-position: 24% 100%; }
+  .scene-large-firms img { object-position: 74% 100%; }
+  .scene-calendar img, .scene-invoices img { inset: auto 0 0; width: 100%; height: 450px; mask-image: linear-gradient(to bottom, transparent, #000 24%); }
+  .scene-calendar img { object-position: 52% 100%; }
+  .scene-invoices img { object-position: 90% 100%; }
+  .scene-calendar, .scene-invoices, .scene-matters, .scene-portal, .scene-security, .scene-solo, .scene-small-firms, .scene-large-firms { height: 100%; background: linear-gradient(to bottom, #0843cf, #0d4fe4 50%, #2f74ff); }
+  .scene, .scene-verify, .scene-agreements { height: 860px; }
+  .scene-clients { height: 100%; }
+  .scene-clients img { inset: auto auto 0 calc(50% - 600px); height: 460px; mask-image: linear-gradient(to bottom, transparent, #000 14%); }
+  .door-room { align-items: flex-start; min-height: 880px; }
+  /* The signature stays above the words; the plain sky below it is the scene's own colour. */
+  .scene-agreements { background: linear-gradient(to bottom, #0a43cc 0, #0f52e6 420px, #2f74ff); }
+  .scene-agreements img { height: 450px; object-position: 74% 0; transform: translateY(-14px); mask-image: linear-gradient(to bottom, #000 48%, transparent 82%); }
+  .scene-agreements::after { background: linear-gradient(to bottom, transparent 80%, #fff 100%); }
+  .scene-docs img { object-position: 24% 0; }
+  .scene-docs::after { background: linear-gradient(to bottom, #0a45d2f0, #0a48d8cc 45%, transparent 76%, #fff 100%); }
+  .scene-verify::after { background: linear-gradient(to bottom, #0a45d2f2, #0a48d8d9 45%, transparent 74%, #fff 100%); }
+}
+
+/* Paper: white, square-cornered, with the long soft shadow the site's frames use. */
+.paper { background: #fff; border-radius: 3px; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.05), 0 2px 5px rgb(10 25 70 / 0.08), 0 40px 80px -30px rgb(10 34 120 / 0.5); }
+
+/* The two pages turned slightly to each other, as on a desk. */
+@media (min-width: 1024px) {
+  .facing { perspective: 2200px; }
+  .facing > :first-child { transform: rotateY(5deg); transform-origin: right center; }
+  .facing > :last-child { transform: rotateY(-5deg); transform-origin: left center; }
+}
+.join { stroke-dasharray: 1; stroke-dashoffset: 1; animation: join 0.9s 0.5s cubic-bezier(0.5, 0, 0.2, 1) forwards; }
+@keyframes join { to { stroke-dashoffset: 0; } }
+/* A signature is written from left to right. */
+.ink-on { animation: ink-on 0.9s cubic-bezier(0.45, 0, 0.3, 1) both; }
+@keyframes ink-on { from { clip-path: inset(-20% 100% -20% 0); } to { clip-path: inset(-20% -10% -20% 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .join, .ink-on { animation: none; stroke-dashoffset: 0; }
+}
+
+/* The scrubber through a document's versions. */
+.scrub { appearance: none; width: 100%; height: 28px; background: transparent; cursor: pointer; }
+.scrub::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #cbd6ea; }
+.scrub::-moz-range-track { height: 4px; border-radius: 2px; background: #cbd6ea; }
+.scrub::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; margin-top: -10px; border-radius: 6px; background: var(--cta); border: 3px solid #fff; box-shadow: 0 1px 5px rgb(16 34 54 / 0.35); }
+.scrub::-moz-range-thumb { width: 18px; height: 18px; border-radius: 6px; background: var(--cta); border: 3px solid #fff; box-shadow: 0 1px 5px rgb(16 34 54 / 0.35); }
+.scrub:focus-visible { outline: 2px solid var(--cta); outline-offset: 2px; border-radius: 6px; }
+
+/* The client portal's screens, side by side in the sky. --off is how many places from the front one is. */
+.portal-slot { position: absolute; top: 45px; left: 50%; margin-left: -170px; transform: translateX(calc(var(--off) * 372px)) translateY(calc(var(--far) * 30px)) scale(calc(1 - min(var(--far), 2) * 0.09)); transition: transform 0.6s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.portal-panel { box-shadow: 0 50px 80px -30px rgb(4 18 80 / 0.6), 0 14px 30px -14px rgb(4 18 80 / 0.4); }
+.firm-ground { background: linear-gradient(170deg, var(--firm) 20%, var(--firm-deep)); }
+@media (max-width: 767px) { .portal-slot { top: 32px; transform: translateX(calc(var(--off) * 352px)) translateY(calc(var(--far) * 18px)) scale(calc(1 - min(var(--far), 2) * 0.05)); } }
+@media (prefers-reduced-motion: reduce) { .portal-slot { transition: none; } }
+
+/* A hero that stands something in the clouds (Meetings, Messages): what stands there goes between .cloud-sky and the near bank, whatever must stay readable above them both. */
+.cloud-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  /* Not only hidden: bringing the pad or the cups into view would otherwise scroll the hero inside itself. */
+  overflow: clip;
+  --sky: max(115vw, 1500px);
+  --cloud: 190px;
+  background: linear-gradient(to bottom, #0636c4, #1a58ec 48%, #3b7cf6 78%, #8cbcfb);
+  color: #fff;
+}
+.cloud-hero::after { content: ""; position: absolute; z-index: 4; inset: auto 0 0; height: 90px; background: linear-gradient(to bottom, transparent, #fff 92%); pointer-events: none; }
+.cloud-sky, .cloud-bank { position: absolute; left: 50%; width: max(115%, 1500px); aspect-ratio: 16 / 9; transform: translateX(-50%); pointer-events: none; }
+.cloud-sky { z-index: -1; bottom: calc(var(--cloud) + 40px - 0.271 * var(--sky)); -webkit-mask-image: linear-gradient(to bottom, transparent 46%, #000 54%); mask-image: linear-gradient(to bottom, transparent 46%, #000 54%); }
+.cloud-bank { z-index: 3; bottom: calc(var(--cloud) - 66px - 0.242 * var(--sky)); }
+.cloud-sky img, .cloud-bank img { position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; }
+.cloud-bank img { height: 43.04%; }
+@media (min-width: 1024px) {
+  .cloud-hero { --cloud: clamp(96px, calc(40svh - 170px), 190px); min-height: min(100svh, 900px); }
+}

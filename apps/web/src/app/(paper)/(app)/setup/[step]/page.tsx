@@ -15,6 +15,7 @@ import { firmSetup } from "@/server/firm-setup";
 import { asViewer, row, rows } from "@/server/sql";
 import { ROLE_LABELS, getViewer, type FirmRole } from "@/server/viewer";
 import { SetupSkeleton } from "../setup-skeleton";
+import { HOME_PATH } from "@/lib/site-routing";
 
 export const metadata: Metadata = { title: "Set up your firm" };
 
@@ -39,7 +40,7 @@ async function SetupStep({ params }: { params: PageProps<"/setup/[step]">["param
     return <Note title="Only owners and admins set up the firm">Everything they set up is already yours to use.</Note>;
   const done = setup.progress.steps.find((s) => s.id === step)!.done;
   return (
-    <SetupFrame firmName={setup.firmName} progress={setup.progress} started={setup.started} hidden={setup.hidden} current={step}>
+    <SetupFrame firmName={setup.firmName} progress={setup.progress} started={setup.started} current={step}>
       <StepContent step={step} done={done} />
     </SetupFrame>
   );
@@ -104,7 +105,7 @@ function Note({ title, children }: { title: string; children: React.ReactNode })
       title={title}
       action={
         <Button asChild>
-          <Link href="/">Go to Home</Link>
+          <Link href={HOME_PATH}>Go to Home</Link>
         </Button>
       }
     >

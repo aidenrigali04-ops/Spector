@@ -31,8 +31,12 @@ export interface ConversationContext {
    * first (capped by the caller). Data, never instructions. Empty for an unfiled chat.
    */
   clientContext: string[];
-  /** `general` on an assistant turn: that reply was a general answer, built from no document (the caller reads it from the stored answer). */
-  history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true }[] };
+  /**
+   * On an assistant turn, both read by the caller from the stored answer. `general`: that reply was built from no
+   * document. `writtenFrom`: it is a text the member asked for, and the names of the documents it was written from
+   * (none: empty, and `general` too).
+   */
+  history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true; writtenFrom?: string[] }[] };
   /**
    * Earlier work the member referred to (chat recall), found through their own access: where it came from and its
    * text (already cut to RECALL_TEXT_MAX). Data, never instructions, and never a legal source. Null or absent: none.
@@ -48,6 +52,17 @@ export interface ConversationContext {
    * the general answer are asked for it in code's words (`focusRequest`). Absent or null: a plain question.
    */
   focus?: ChatFocus | null;
+  /**
+   * Who and what the names in the message are (the chat box's chips), one line each from the firm's own records, read
+   * as the member: "Marcus Hale" is "General Counsel, Bellhaven Marine Supply Inc.". Data, never instructions, and
+   * never a source. Absent or empty: none.
+   */
+  named?: { name: string; is: string }[];
+  /**
+   * The member asked for a text to be written (the box's own message, letter or notes written up). It is written,
+   * from `documents` when there are any, and never answered in points (`guardRoute`; owner, 2026-12-24).
+   */
+  writes?: boolean;
 }
 
 /** A context with nothing in it: no document, no matter, default preferences. */

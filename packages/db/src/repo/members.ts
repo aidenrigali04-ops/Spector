@@ -33,6 +33,20 @@ export async function listSeedMembers(db: SpectorDb): Promise<MemberRow[]> {
   return r.rows;
 }
 
+/**
+ * Local testing only: the people who signed up on this computer (S2), each at their own firm, newest first. The local
+ * "Sign in as" lists them after the seeded firm so they can come back. Server lookup (no session yet).
+ */
+export async function listLocalSignUps(db: SpectorDb): Promise<MemberRow[]> {
+  const r = await db.asServer((q) =>
+    q.query<MemberRow>(`${MEMBER_SELECT} where m.workspace_id <> $1 and m.user_id <> all($2::uuid[]) order by m.created_at desc limit 20`, [
+      SEED.firmId,
+      SEED_PEOPLE.map((p) => p.userId),
+    ]),
+  );
+  return r.rows;
+}
+
 /** The person as a member of the firm, or null when they are not (or no longer) one. Server lookup. */
 export async function memberOf(db: SpectorDb, userId: string, firmId: string): Promise<MemberRow | null> {
   const r = await db.asServer((q) =>

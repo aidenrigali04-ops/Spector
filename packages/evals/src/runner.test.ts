@@ -179,6 +179,20 @@ describe("FixtureModel", () => {
     expect((await model.generate(supportRequest)).data.verdict).toBe("unsupported");
   });
 
+  it("quotes the brief's own words only for the app, and leaves them unplaced when the opinion lacks them", async () => {
+    const asking = (words: string) => ({
+      ...supportRequest,
+      user: supportRequest.user.replace("<proposition>p<", `<proposition>Schools ${words} matter<`),
+    });
+    const quoteOf = async (model: FixtureModel, words: string) => (await model.generate(asking(words))).data.supportingQuote;
+    const app = new FixtureModel(kase(), { quoteTheBrief: true });
+    expect(await quoteOf(app, '"are inherently  unequal"')).toBe("are inherently unequal");
+    expect(await quoteOf(app, "“are inherently unequal”")).toBe("are inherently unequal");
+    expect(await quoteOf(app, '"are always equal"')).toBe("are always equal");
+    expect(await quoteOf(app, "always")).toBe("");
+    expect(await quoteOf(new FixtureModel(kase()), '"are inherently unequal"')).toBe("");
+  });
+
   it("labels treatment passages per the overruled table's truth, quoting the passage", async () => {
     const user = '<passage citing_case="A v. B" date="2000-01-01">\nWe cite Plessy. Plessy is overruled. Then more.\n</passage>';
     const req = { binding: FIXED_ROLES.treatmentPassage, system: [], user, schema: z.any() };

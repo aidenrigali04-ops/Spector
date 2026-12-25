@@ -8,7 +8,7 @@ import { CHAT_CONSTITUTION, CONSTITUTION_VERSION, LEDGER_CONSTITUTION } from "..
 import type { SystemLayer } from "../prompt";
 import { answerSystemLayers, composeAnswer } from "./compose";
 import { generalRequest, generalSystemLayers } from "./general";
-import { ANSWER_PLAYBOOK, ANSWER_PROMPT_VERSION, answerUserTurn, ROUTE_PROMPT_VERSION, GENERAL_PLAYBOOK, generalUserTurn, ROUTE_PLAYBOOK, todayIn } from "./prompt";
+import { ANSWER_PLAYBOOK, ANSWER_PROMPT_VERSION, answerUserTurn, ROUTE_PROMPT_VERSION, GENERAL_PLAYBOOK, generalUserTurn, ROUTE_PLAYBOOK, todayIn, WRITING_PLAYBOOK, WRITING_PROMPT_VERSION, writingUserTurn } from "./prompt";
 import { proposeFacts } from "./propose-facts";
 import { routeMessage } from "./route";
 import { summarizeTurns } from "./summarize";
@@ -72,9 +72,10 @@ describe("the constitution's evidence rules, per role", () => {
     expect(constitutionOf(treatmentSystemLayers())).toBe(LEDGER_CONSTITUTION);
   });
 
-  it("every chat role gets the chat variant: router, composer, general answer, summarizer and fact finder", async () => {
+  it("every chat role gets the chat variant: router, composer, general answer, writer, summarizer and fact finder", async () => {
     expect(constitutionOf(answerSystemLayers(context(), "quick"))).toBe(CHAT_CONSTITUTION);
     expect(constitutionOf(generalSystemLayers(context(), "thorough"))).toBe(CHAT_CONSTITUTION);
+    expect(constitutionOf(generalSystemLayers(context(), "thorough", WRITING_PLAYBOOK))).toBe(CHAT_CONSTITUTION);
     const requests = await chatRequests();
     expect(requests.map((r) => r.context?.purpose)).toEqual(["route", "compose", "summarize", "propose_facts"]);
     for (const r of requests) expect(constitutionOf(r.system)).toBe(CHAT_CONSTITUTION);
@@ -83,15 +84,32 @@ describe("the constitution's evidence rules, per role", () => {
 
 describe('never "good law"', () => {
   it("in either constitution or any conversation playbook", () => {
-    for (const text of [LEDGER_CONSTITUTION, CHAT_CONSTITUTION, ROUTE_PLAYBOOK, ANSWER_PLAYBOOK, GENERAL_PLAYBOOK]) {
+    for (const text of [LEDGER_CONSTITUTION, CHAT_CONSTITUTION, ROUTE_PLAYBOOK, ANSWER_PLAYBOOK, GENERAL_PLAYBOOK, WRITING_PLAYBOOK]) {
       expect(text).not.toMatch(/good law/i);
     }
   });
 });
 
-describe("the general playbook", () => {
-  it("never asks for markdown (its style section forbids most of it)", () => {
-    expect(GENERAL_PLAYBOOK).not.toMatch(/markdown/i);
+describe("the free-text playbooks", () => {
+  it("never ask for markdown (their style sections forbid most of it)", () => {
+    for (const playbook of [GENERAL_PLAYBOOK, WRITING_PLAYBOOK]) expect(playbook).not.toMatch(/markdown/i);
+  });
+
+  it("the writer says what each part of its turn is, and names none it is never sent", () => {
+    const tags = (s: string) => [...new Set(s.match(/(?<=^|\n|- )<[a-z_]+(?=[ >])/g))].sort();
+    const ctx = context({
+      writes: true,
+      documents: [{ name: "lease.txt", text: "The term ends on 31 March 2027." }],
+      clientContext: ["Prefers email."],
+      memories: ["Sign as Dana."],
+      recalled: { source: { conversationId: "c1", messageId: "m1", title: "Rent questions", matterName: null, at: "2026-12-01T10:00:00.000Z" }, text: "The rent rises 3%." },
+      history: { summary: null, turns: [{ role: "user", text: "Hello" }] },
+    });
+    const turn = userText(writingUserTurn("Email them the date.", ctx, "2026-12-24", [], "Dear "));
+    // One entry of the history, the memories and the client's notes.
+    const inside = ["<turn", "<memory", "<note"];
+    expect(tags(turn).filter((t) => !inside.includes(t))).toEqual(tags(WRITING_PLAYBOOK));
+    expect(WRITING_PLAYBOOK).toContain(`(prompt v${WRITING_PROMPT_VERSION})`);
   });
 });
 
@@ -107,9 +125,11 @@ describe("today's date", () => {
     const compose = (await chatRequests()).find((r) => r.context?.purpose === "compose")!;
     expect(userText(compose.user)).toMatch(TODAY);
     expect(systemText(compose.system)).not.toMatch(TODAY);
-    const general = generalRequest("When?", context(), "quick");
-    expect(userText(general.user)).toMatch(TODAY);
-    expect(systemText(general.system)).not.toMatch(TODAY);
+    const written = context({ writes: true, documents: [{ name: "lease.txt", text: "The term ends on 31 March 2027." }] });
+    for (const free of [generalRequest("When?", context(), "quick"), generalRequest("Email them the date.", written, "quick")]) {
+      expect(userText(free.user)).toMatch(TODAY);
+      expect(systemText(free.system)).not.toMatch(TODAY);
+    }
   });
 
   it("cannot be forged by the member: a <today> tag in the question is escaped", () => {
@@ -120,8 +140,8 @@ describe("today's date", () => {
     }
   });
 
-  it("is named in both playbooks' inputs, as the firm's date, not UTC", () => {
-    for (const playbook of [ANSWER_PLAYBOOK, GENERAL_PLAYBOOK]) {
+  it("is named in each playbook's inputs, as the firm's date, not UTC", () => {
+    for (const playbook of [ANSWER_PLAYBOOK, GENERAL_PLAYBOOK, WRITING_PLAYBOOK]) {
       expect(playbook).toMatch(/<today> is today's date where the firm is/);
       expect(playbook).not.toMatch(/UTC/);
     }
@@ -166,6 +186,6 @@ describe("versions", () => {
     expect(versions).toContain(`\`${ROUTE_PROMPT_VERSION}\``);
     expect(ROUTE_PROMPT_VERSION).toBe("2026-12-09.2");
     expect(CONSTITUTION_VERSION).toBe("2026-12-07.1");
-    expect(ANSWER_PROMPT_VERSION).toBe("2026-12-14.1");
+    expect(ANSWER_PROMPT_VERSION).toBe("2026-12-23.1");
   });
 });

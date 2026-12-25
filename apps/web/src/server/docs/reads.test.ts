@@ -372,6 +372,7 @@ describe("a document, as the editor opens it", () => {
       starred: true,
       removed: false,
       firmStyles: { styles: null, editable: true },
+      role: "editor",
     });
     // The star is Dana's: Sam's own state has none.
     as("sam");

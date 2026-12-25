@@ -8,6 +8,7 @@ import { AppFrame } from "./app-frame";
 import { PageBody } from "./page-body";
 import { historyOn, NO_FEATURES, type NavFeatures } from "./nav";
 import { usePreviewState } from "./preview-state";
+import { HOME_PATH } from "@/lib/site-routing";
 
 /** The frame for a page without a preview: the sidebar, the header with `title`, and the page. */
 export function PageFrame({
@@ -31,7 +32,7 @@ export function PageFrame({
 export function NewCheckLink() {
   return (
     <Button asChild variant="secondary" size="lg" className="px-4 text-sm">
-      <Link href="/">
+      <Link href={HOME_PATH}>
         <SquarePen aria-hidden />
         New check
       </Link>

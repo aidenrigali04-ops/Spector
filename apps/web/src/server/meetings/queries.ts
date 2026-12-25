@@ -1,5 +1,5 @@
 import "server-only";
-import { consentStanding, sortForView, type Attendance, type ConsentPurpose, type ConsentRecord, type ConsentStanding, type MeetingState, type MeetingView, type NoteVisibility } from "@spector/core/meetings";
+import { consentStanding, howItHappened, sortForView, type Attendance, type MeetingMedium, type MeetingTemplate, type ParticipantRole, type ConsentPurpose, type ConsentRecord, type ConsentStanding, type MeetingState, type MeetingView, type NoteVisibility } from "@spector/core/meetings";
 import type { ActionItem } from "@/app/(paper)/(app)/meetings/actions";
 import { asViewer, row, rows } from "@/server/sql";
 
@@ -88,6 +88,8 @@ export interface MeetingNote {
   id: string;
   author: Named;
   body: string;
+  /** The note as the editor holds it (R2); null for one written before the notepad, whose body is its text. */
+  doc: object | null;
   visibility: NoteVisibility;
   revision: number;
   updatedAt: string;
@@ -96,6 +98,12 @@ export interface MeetingNote {
 /** One meeting, its notes the person can read, and whether they run it. */
 export interface MeetingDetail extends Omit<MeetingRow, "notes"> {
   mine: boolean;
+  /** The template its notes follow (R2). */
+  template: MeetingTemplate | null;
+  /** How it happens: its own medium, else its event's video link or place ("Zoom", "Phone"); null when nothing says. */
+  how: string | null;
+  /** Its own medium, when it has one: a follow-up keeps it (redesign R3). */
+  medium: MeetingMedium | null;
   completedAt: string | null;
   completedBy: Named | null;
   /** The person's own notes first, oldest first; then colleagues' shared notes. */
@@ -113,6 +121,8 @@ export interface MeetingParticipant {
   name: string;
   email: string | null;
   invited: boolean;
+  /** Who they are in the meeting, as its organizer said (R2); null when nobody said. */
+  role: ParticipantRole | null;
   attendance: Attendance;
   attendanceSource: "organizer" | "self" | null;
   attendanceMarkedBy: string | null;
@@ -129,20 +139,24 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
   if (!UUID.test(id)) return null;
   return asViewer(async (q, viewer) => {
-    const meeting = await row<Omit<MeetingDetail, "mine" | "notes"> & { organizerId: string }>(
+    const meeting = await row<
+      Omit<MeetingDetail, "mine" | "notes" | "how" | "medium"> & { organizerId: string; medium: MeetingMedium | null; videoUrl: string | null; location: string | null }
+    >(
       q,
-      `select ${MEETING_SELECT}, s.organizer_id as "organizerId", s.completed_at as "completedAt",
+      `select ${MEETING_SELECT}, s.organizer_id as "organizerId", s.completed_at as "completedAt", s.template, s.medium,
+         ev.video_url as "videoUrl", ev.location,
          case when s.completed_by is null then null
            else json_build_object('id', s.completed_by, 'name', coalesce(nullif(cp.display_name, ''), cp.email, 'Former member')) end as "completedBy"
        ${MEETING_FROM}
        left join public.profiles cp on cp.id = s.completed_by
+       left join public.events ev on ev.id = s.event_id
        where s.id = $1 and s.workspace_id = $2`,
       [id, viewer.firm.id],
     );
     if (!meeting) return null;
     const notes = await rows<MeetingNote>(
       q,
-      `select n.id, n.body, n.visibility, n.revision, n.updated_at as "updatedAt",
+      `select n.id, n.body, n.doc, n.visibility, n.revision, n.updated_at as "updatedAt",
          json_build_object('id', n.author_id, 'name', coalesce(nullif(p.display_name, ''), p.email, 'Former member')) as author
        from public.meeting_notes n left join public.profiles p on p.id = n.author_id
        where n.session_id = $1
@@ -153,7 +167,7 @@ export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
       q,
       `select mp.id, mp.user_id as "userId",
          coalesce(mp.guest_name, nullif(p.display_name, ''), p.email, 'Former member') as name,
-         coalesce(mp.guest_email, p.email) as email, mp.invited, mp.attendance,
+         coalesce(mp.guest_email, p.email) as email, mp.invited, mp.role, mp.attendance,
          mp.attendance_source as "attendanceSource",
          coalesce(nullif(mb.display_name, ''), mb.email) as "attendanceMarkedBy",
          mp.attendance_marked_at as "attendanceMarkedAt",
@@ -171,7 +185,7 @@ export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
       [id],
     );
     const participants = people.map((x) => ({ ...x, history: x.history ?? [], consent: consentStanding(x.history ?? []) }));
-    const { organizerId, ...rest } = meeting;
+    const { organizerId, medium, videoUrl, location, ...rest } = meeting;
     const tasks = await rows<ActionItem & { fromText: string }>(
       q,
       `select t.id, t.title, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as owner, t.due_at as "dueAt",
@@ -181,6 +195,6 @@ export async function meetingDetail(id: string): Promise<MeetingDetail | null> {
        order by t.due_at nulls last, t.created_at`,
       [id, viewer.firm.id],
     );
-    return { ...rest, mine: organizerId === viewer.id, notes, participants, tasks };
+    return { ...rest, how: howItHappened({ medium, videoUrl, location }), medium, mine: organizerId === viewer.id, notes, participants, tasks };
   });
 }

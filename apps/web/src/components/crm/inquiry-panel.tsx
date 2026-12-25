@@ -68,7 +68,7 @@ export function InquiryPanel({
     <section aria-labelledby="inquiry-heading" className="mb-6 rounded-lg border border-line bg-paper p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="inquiry-heading" className="text-sm font-semibold text-ink">
-          Inquiry from the intake form
+          {inquiry.source === "profile" ? "Consultation request from your Spector page" : "Inquiry from the intake form"}
         </h2>
         <Badge tone={badge.tone}>{badge.label}</Badge>
       </div>

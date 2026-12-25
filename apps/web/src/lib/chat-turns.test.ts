@@ -95,6 +95,18 @@ describe("turnsFromMessages", () => {
     expect(turns[1]!.reply).toEqual({ kind: "clarify", question: "Which document? Add it with + or paste it." });
   });
 
+  it("a stored question comes back with its names and what it read, and without what isn't in their shape", () => {
+    const chips = [{ kind: "person", id: "p1", label: "Sam Reyes", date: null, time: null, part: null, at: 6, member: true }];
+    const reads = [{ id: "5eed0000-0000-4000-8000-0000000d0c03", name: "Lease amendment", part: null }];
+    const asked = (id: string, more: object): StoredMessage => ({ id, role: "user", content: { text: "Email Sam Reyes", slash: null, mode: "quick", document: null, ...more } });
+    const [kept, plain, damaged] = turnsFromMessages([asked("u1", { chips, reads }), asked("u2", { writes: true }), asked("u3", { chips: [{ label: "Sam" }], reads: "all of them" })]);
+    expect(kept).toMatchObject({ question: "Email Sam Reyes", chips, reads });
+    expect(plain!.writes).toBe(true);
+    expect(plain).not.toHaveProperty("chips");
+    expect(damaged).not.toHaveProperty("chips");
+    expect(damaged).not.toHaveProperty("reads");
+  });
+
   it("an answer whose checks never settled is shown as over (its unchecked sources read Not finished), never as Checking forever", () => {
     const turns = turnsFromMessages([user("u1", "Q?"), { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: false } }]);
     expect(turns[0]!.reply).toMatchObject({ kind: "answer", final: true, interrupted: true });
@@ -155,6 +167,23 @@ describe("general answers (chat phase 1)", () => {
     turn = applyChatEvent(turn, { type: "answer", messageId: "m1", answer: general });
     turn = applyChatEvent(turn, { type: "final", messageId: "m1" });
     expect(turn.reply).toMatchObject({ kind: "answer", messageId: "m1", final: true, answer: general });
+  });
+
+  it("a text written from documents carries their names from its first word, and after a reload", () => {
+    const from = ["Lease amendment"];
+    const written = { ...general, writtenFrom: from };
+    let turn = play([{ type: "routed", intent: "general", writtenFrom: from }, { type: "text_delta", text: "Dear " }]);
+    expect(turn.reply).toMatchObject({ messageId: "", answer: { text: "Dear ", writtenFrom: from } });
+    turn = applyChatEvent(applyChatEvent(turn, { type: "text_delta", text: "Marcus" }), { type: "error", message: "Stopped." });
+    expect(turn.reply).toMatchObject({ interrupted: true, answer: { text: "Dear Marcus", writtenFrom: from } });
+    const [stored] = turnsFromMessages([
+      { id: "q1", role: "user", content: { text: "Email Marcus", slash: null, mode: "quick", document: null, writes: true } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: written, sources: [], final: true } },
+    ]);
+    expect(stored!.reply).toMatchObject({ answer: written });
+    // Any other answer says nothing about it.
+    const plain = play([{ type: "routed", intent: "general" }, { type: "text_delta", text: "Hi" }]);
+    expect(plain.reply.kind === "answer" && plain.reply.answer).not.toHaveProperty("writtenFrom");
   });
 
   it("reloads a stored general answer, and still reads a stored fixed-order one", () => {

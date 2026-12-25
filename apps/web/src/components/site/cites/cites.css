@@ -1,0 +1,327 @@
+/* The free citation checker (S21). The hero's wall of law reports is drawn here in 3D: wall.tsx places the books, wall-rig.ts turns them. */
+
+.cites-hero { --cloud: 150px; }
+.cites-ask { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 18px; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px rgb(8 20 80 / 0.2), 0 22px 50px -18px rgb(4 18 80 / 0.55); }
+.cites-ask:focus-within { box-shadow: 0 0 0 3px rgb(255 255 255 / 0.45), 0 22px 50px -18px rgb(4 18 80 / 0.55); }
+.cites-link { text-decoration: underline; text-decoration-color: rgb(255 255 255 / 0.55); text-underline-offset: 4px; border-radius: 3px; }
+.cites-link:hover { text-decoration-color: #fff; }
+.cites-link:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.cites-answer { min-height: 60px; transition: opacity 0.2s; }
+.cites-busy { opacity: 0.45; }
+
+/* The scene follows the answer: the open volume first, then the wall it came from, down into the clouds. */
+.cites-scene { --k: 1; position: relative; z-index: 1; height: 474px; margin-top: 14px; }
+.cites-wall { position: absolute; inset: 0; }
+/* The ring's far ends are lost in the haze; a volume held up in front of it isn't. */
+.cites-haze { --haze: linear-gradient(90deg, transparent calc(50% - 120px), #000 calc(50% - 60px) calc(50% + 60px), transparent calc(50% + 120px)), linear-gradient(transparent 4px, #000 92px); position: absolute; inset: 0 0 -200px; -webkit-mask-image: var(--haze); mask-image: var(--haze); }
+.cites-stage { position: absolute; left: 50%; top: 84px; perspective: 1500px; perspective-origin: 0 -190px; transform: scale(var(--k)); }
+.cites-ring { position: absolute; transform-style: preserve-3d; transform: translateZ(-900px) rotateX(-9deg); }
+/* How each family of reports is bound, on the wall and lying flat. */
+:is(.tome, .flat, .year-books) { --band: linear-gradient(90deg, #0a2c93, #1c4fd8 24%, #4b7cf3 42%, #1c4fd8 62%, #0a2c93); --cloth: linear-gradient(#f3f7ff, #dbe6fd); --ink-on: #fff; --rule: #2b5be0; --side: linear-gradient(90deg, #cddcfb, #b4c9f7); }
+.tome { position: absolute; left: 0; top: 0; width: 66px; height: 330px; margin-left: -33px; transform-style: preserve-3d; font-style: normal; }
+:is(.tome, .flat, .year-books)[data-binding="supplement"] { --band: linear-gradient(90deg, #2c63dc, #5a8cf6 24%, #8db1fb 42%, #5a8cf6 62%, #2c63dc); --cloth: linear-gradient(#fff, #e9f0fe); --rule: #6d9bf7; --ink-on: #06226f; }
+:is(.tome, .flat, .year-books)[data-binding="court"] { --cloth: linear-gradient(#1a45b8, #0f3199); --band: linear-gradient(90deg, #c4d5fb, #eef3ff 24%, #fff 42%, #eef3ff 62%, #c4d5fb); --ink-on: #0b2a8a; --rule: #a9c2fa; --side: linear-gradient(90deg, #16409f, #0d2c86); }
+:is(.tome, .flat, .year-books)[data-binding="region"] { --cloth: linear-gradient(#c9dafd, #a7c2fb); --rule: #3f6ee6; --side: linear-gradient(90deg, #a9c3fa, #8dadf4); }
+:is(.tome, .flat, .year-books)[data-binding="state"] { --cloth: linear-gradient(#fff, #f0f4fd); --band: linear-gradient(90deg, #0a1c55, #14307e 24%, #3456b4 42%, #14307e 62%, #0a1c55); --rule: #14307e; }
+.tome-top, .tome-side, .tome-spine { position: absolute; display: block; backface-visibility: hidden; }
+.tome-spine { inset: 0; overflow: hidden; border-radius: 5px 5px 2px 2px / 3px; background: linear-gradient(90deg, rgb(9 40 140 / 0.34), transparent 16%, rgb(255 255 255 / 0.5) 40%, transparent 62%, rgb(9 40 140 / 0.3)), linear-gradient(var(--rule), var(--rule)) 0 26px / 100% 1.5px no-repeat, linear-gradient(var(--rule), var(--rule)) 0 158px / 100% 1.5px no-repeat, linear-gradient(var(--rule), var(--rule)) 0 298px / 100% 1.5px no-repeat, var(--cloth); }
+.tome-spine b { position: absolute; left: 0; right: 0; display: flex; align-items: center; justify-content: center; color: var(--ink-on); font: 600 15px/1 var(--font-serif), Georgia, serif; white-space: nowrap; }
+.tome-spine b::before { content: attr(data-t); }
+.tome-spine b:nth-of-type(1) { top: 38px; height: 44px; background: var(--band); letter-spacing: -0.01em; }
+.tome-spine b:nth-of-type(2) { top: 94px; height: 48px; background: var(--band); font-size: 27px; letter-spacing: -0.02em; }
+.tome-spine b:nth-of-type(3) { bottom: 40px; font-size: 13px; color: var(--rule); }
+.tome[data-size="l"] b:nth-of-type(1) { font-size: 20px; }
+.tome[data-size="s"] b:nth-of-type(1) { font-size: 11px; }
+.tome-shade { position: absolute; inset: 0; display: block; background: #0a2f9e; border-radius: inherit; }
+.tome-top { left: 0; top: -190px; width: 66px; height: 190px; border: 4px solid #c9d8fa; border-bottom: 0; background: repeating-linear-gradient(90deg, #fff 0 1.5px, #dfe7f7 1.5px 2.5px); transform: rotateX(90deg); transform-origin: 50% 100%; }
+.tome-side { top: 0; width: 190px; height: 330px; background: var(--side); visibility: hidden; }
+.tome-r { left: 100%; transform: rotateY(90deg); transform-origin: 0 50%; }
+.tome-l { right: 100%; transform: rotateY(-90deg); transform-origin: 100% 50%; }
+.tome[data-sides*="r"] .tome-r, .tome[data-sides*="l"] .tome-l { visibility: inherit; }
+/* In hand and open, the book itself is the spread. */
+.cites-wall[data-open] .tome[data-hand] { visibility: hidden; transition: visibility 0s 0.12s; }
+.tome-gap { display: flex; align-items: center; justify-content: center; border: 2px dashed rgb(255 255 255 / 0.85); border-radius: 6px; color: #fff; font: 600 25px/1 var(--font-serif), Georgia, serif; }
+.tome-gap::before { content: attr(data-t); }
+
+/* The open volume. */
+.cites-spread { position: absolute; left: 50%; top: 0; display: flex; width: 680px; margin-left: -340px; perspective: 1700px; opacity: 0; transform: translateY(150px) scale(0.24); transition: transform 0.45s cubic-bezier(0.3, 0.75, 0.25, 1), opacity 0.16s; filter: drop-shadow(0 26px 22px rgb(4 20 90 / 0.34)); }
+.cites-wall[data-open] .cites-spread { opacity: 1; transform: none; }
+.cites-page { position: relative; flex: 1; min-width: 0; height: 236px; color: #101c36; font-family: var(--font-serif), Georgia, serif; text-align: left; transition: transform 0.5s 0.05s cubic-bezier(0.3, 0.75, 0.25, 1); }
+.cites-left { padding: 20px 34px 0 30px; transform: rotateY(84deg); transform-origin: 100% 50%; }
+.cites-right { padding: 20px 30px 0 34px; transform: rotateY(-84deg); transform-origin: 0 50%; }
+.cites-wall[data-open] .cites-left { transform: rotateY(8deg); }
+.cites-wall[data-open] .cites-right { transform: rotateY(-8deg); }
+.cites-leaf { position: absolute; z-index: -1; top: 0; left: 0; width: 342px; height: 236px; }
+.cites-left .cites-leaf { left: auto; right: 0; transform: scaleX(-1); }
+.cites-head { display: flex; align-items: baseline; gap: 12px; font-size: 11.5px; line-height: 20px; font-weight: 600; }
+.cites-name { flex: 1; min-width: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.cites-no { position: relative; flex: none; font-size: 17px; }
+.cites-circled { position: absolute; left: 50%; top: 50%; width: 74px; height: 40px; margin: -21px 0 0 -37px; color: #1d53e0; }
+.cites-cite { height: 16px; overflow: hidden; font-size: 11px; line-height: 15px; text-align: center; white-space: nowrap; color: #42506b; }
+.cites-text { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 8px; }
+.cites-text[data-columns="1"] { grid-template-columns: 1fr; }
+.cites-print { display: block; width: 100%; height: 146px; stroke: #b6c3de; stroke-width: 2.4; }
+.cites-pen { position: absolute; left: 0; right: 0; bottom: 72px; text-align: center; font: 700 36px/1 var(--font-caveat), cursive; color: #1d53e0; transform: rotate(-5deg); text-shadow: 0 0 5px #fff, 0 0 5px #fff, 0 0 8px #fff, 0 0 10px #fff; }
+
+/* The wall is as wide as the window lets it be; its height and the open volume follow. */
+@media (width >= 1720px) { .cites-scene { --k: 1.22; height: 540px; } .cites-spread { scale: 1.12; transform-origin: 50% 0; } }
+@media (width < 1360px) { .cites-scene { --k: 0.92; height: 448px; } }
+@media (width < 1100px) { .cites-scene { --k: 0.8; height: 424px; } .cites-stage { top: 100px; } }
+/* On a phone there's room for one page: the one asked for. */
+@media (width < 760px) {
+  .cites-ask { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; }
+  .cites-ask input { flex: none; height: 44px; padding-inline: 10px; }
+  .cites-scene { --k: 0.7; height: 404px; margin-top: 18px; }
+  .cites-stage { top: 122px; }
+  .cites-spread { width: 330px; margin-left: -165px; }
+  .cites-page:not([data-asked]) { display: none; }
+  .cites-page { padding-inline: 26px; }
+  .cites-leaf { width: 100%; }
+}
+
+.pen-stroke { stroke-dasharray: 1; }
+
+/* ---------- The whole brief ---------- */
+/* Numbered pleading paper on the left, and beside each citation the page it lands on. Everything sits on the paper's own
+   28px lines, so the words and the line numbers never drift apart. */
+.brief-shell { --paper: 52%; }
+.brief-sheet, .cites-done { --line-numbers: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='784' font-family='Times New Roman,serif' font-size='13.5' text-anchor='end' fill='%238496b3'%3E%3Ctext x='34' y='20'%3E1%3C/text%3E%3Ctext x='34' y='48'%3E2%3C/text%3E%3Ctext x='34' y='76'%3E3%3C/text%3E%3Ctext x='34' y='104'%3E4%3C/text%3E%3Ctext x='34' y='132'%3E5%3C/text%3E%3Ctext x='34' y='160'%3E6%3C/text%3E%3Ctext x='34' y='188'%3E7%3C/text%3E%3Ctext x='34' y='216'%3E8%3C/text%3E%3Ctext x='34' y='244'%3E9%3C/text%3E%3Ctext x='34' y='272'%3E10%3C/text%3E%3Ctext x='34' y='300'%3E11%3C/text%3E%3Ctext x='34' y='328'%3E12%3C/text%3E%3Ctext x='34' y='356'%3E13%3C/text%3E%3Ctext x='34' y='384'%3E14%3C/text%3E%3Ctext x='34' y='412'%3E15%3C/text%3E%3Ctext x='34' y='440'%3E16%3C/text%3E%3Ctext x='34' y='468'%3E17%3C/text%3E%3Ctext x='34' y='496'%3E18%3C/text%3E%3Ctext x='34' y='524'%3E19%3C/text%3E%3Ctext x='34' y='552'%3E20%3C/text%3E%3Ctext x='34' y='580'%3E21%3C/text%3E%3Ctext x='34' y='608'%3E22%3C/text%3E%3Ctext x='34' y='636'%3E23%3C/text%3E%3Ctext x='34' y='664'%3E24%3C/text%3E%3Ctext x='34' y='692'%3E25%3C/text%3E%3Ctext x='34' y='720'%3E26%3C/text%3E%3Ctext x='34' y='748'%3E27%3C/text%3E%3Ctext x='34' y='776'%3E28%3C/text%3E%3C/svg%3E"); }
+.brief-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; margin-top: 40px; }
+.brief-print-it { cursor: pointer; border-radius: 3px; font-size: 15px; font-weight: 500; color: var(--cta-ink); text-decoration: underline; text-decoration-color: #9db2e8; text-underline-offset: 4px; }
+.brief-print-it:hover { text-decoration-color: currentColor; }
+.brief-print-it:focus-visible { outline: 2px solid var(--cta); outline-offset: 3px; }
+.brief-only { cursor: pointer; border-radius: 6px; padding: 5px 12px; background: #fff; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 14.5px; line-height: 22px; font-weight: 500; color: var(--ink-2); }
+.brief-only[aria-pressed="true"] { background: var(--ink); box-shadow: none; color: #fff; }
+.brief-only:focus-visible { outline: 2px solid var(--cta); outline-offset: 2px; }
+.brief-sheet { position: relative; isolation: isolate; margin-top: 18px; padding: 42px 0 14px; }
+.brief-sheet::after { content: ""; position: absolute; z-index: -1; inset: 42px auto 14px 0; width: 40px; background: var(--line-numbers) 0 0 / 40px 784px repeat-y; }
+.brief-sheet::before { content: ""; position: absolute; z-index: -1; inset: 0 auto 0 0; width: var(--paper); border-radius: 3px; background: linear-gradient(#c3d1ec, #c3d1ec) 56px 0 / 1px 100% no-repeat, linear-gradient(#c3d1ec, #c3d1ec) 60px 0 / 1px 100% no-repeat, linear-gradient(#c3d1ec, #c3d1ec) calc(100% - 66px) 0 / 1px 100% no-repeat, #fff; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.05), 0 2px 5px rgb(10 25 70 / 0.08), 0 40px 80px -30px rgb(10 34 120 / 0.3); }
+.brief-sheet[data-over]::before { box-shadow: 0 0 0 3px var(--cta), 0 40px 80px -30px rgb(10 34 120 / 0.3); }
+.brief-row { position: relative; display: grid; grid-template-columns: var(--paper) minmax(0, 1fr); }
+.brief-text { padding: 0 92px 28px 82px; font: 400 17px/28px var(--font-serif), Georgia, serif; color: var(--ink); overflow-wrap: break-word; }
+.brief-text[data-opens] { text-indent: 2.2em; }
+.brief-row:last-child :is(.brief-text, .brief-book) { padding-bottom: 0; }
+.brief-row[data-mark="wrong"] .brief-cite { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6C30 3 62 4 98 5.5S166 7 199 3.5' fill='none' stroke='%231d53e0' stroke-width='2.2' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 52% / 100% 10px no-repeat; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.brief-was { text-decoration: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6C30 3 62 4 98 5.5S166 7 199 3.5' fill='none' stroke='%231d53e0' stroke-width='2.2' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 52% / 100% 10px no-repeat; }
+.brief-now { font: 700 25px/20px var(--font-caveat), cursive; color: #1d53e0; }
+.brief-mark { position: absolute; left: calc(var(--paper) - 52px); top: -3px; width: 38px; height: 38px; color: #1d53e0; }
+.brief-book { display: grid; grid-template-columns: 216px minmax(0, 1fr); align-items: start; gap: 0 28px; padding: 0 0 28px 36px; }
+.brief-book[data-bare] { display: block; }
+.brief-said { font-size: 16px; line-height: 28px; color: var(--ink-2); }
+.brief-said b { font-weight: 500; color: var(--ink); }
+.brief-said a { border-radius: 2px; color: var(--cta-ink); text-decoration: underline; text-decoration-color: #9db2e8; text-underline-offset: 4px; }
+.brief-said a:hover { text-decoration-color: currentColor; }
+.brief-wait { grid-column: 1 / -1; color: var(--muted); }
+
+.corner { position: relative; height: 126px; margin: -7px 0; }
+.corner-page { height: 100%; padding: 12px 16px 0; background: #fff; color: #101c36; font-family: var(--font-serif), Georgia, serif; box-shadow: 2px 0 0 -0.5px #cbd8f3, 4px 0 0 -0.5px #fff, 5.5px 0 0 -0.5px #b9c9ec, 0 0 0 1px rgb(16 34 54 / 0.07); -webkit-mask: linear-gradient(#000 50%, transparent 96%) no-clip; mask: linear-gradient(#000 50%, transparent 96%) no-clip; clip-path: inset(-3px -9px 0); }
+.corner[data-side="left"] .corner-page { box-shadow: -2px 0 0 -0.5px #cbd8f3, -4px 0 0 -0.5px #fff, -5.5px 0 0 -0.5px #b9c9ec, 0 0 0 1px rgb(16 34 54 / 0.07); }
+.corner .cites-head { gap: 22px; }
+.corner .cites-cite { text-align: left; }
+.corner[data-side="left"] .cites-cite { height: 6px; }
+.corner-print { display: block; height: 76px; margin-top: 8px; background: linear-gradient(#fff, #fff) 50% 0 / 12px 100% no-repeat, repeating-linear-gradient(#b9c6e0 0 2px, transparent 2px 7.4px); }
+.corner-pen { position: absolute; left: 0; right: 0; bottom: 32px; text-align: center; font: 700 31px/1 var(--font-caveat), cursive; color: #1d53e0; transform: rotate(-5deg); text-shadow: 0 0 5px #fff, 0 0 5px #fff, 0 0 8px #fff, 0 0 10px #fff; white-space: nowrap; }
+
+/* A volume on its side, closed. */
+.flat { position: relative; display: flex; align-items: stretch; gap: 10px; height: 50px; padding-left: 30px; border-radius: 3px 4px 4px 3px; background: linear-gradient(rgb(9 40 140 / 0.3), transparent 16%, rgb(255 255 255 / 0.5) 40%, transparent 62%, rgb(9 40 140 / 0.28)), linear-gradient(var(--rule), var(--rule)) 22px 0 / 1.5px 100% no-repeat, linear-gradient(var(--rule), var(--rule)) calc(100% - 22px) 0 / 1.5px 100% no-repeat, var(--cloth); box-shadow: 0 10px 18px -8px rgb(10 34 120 / 0.45); font-family: var(--font-serif), Georgia, serif; }
+.flat b { display: flex; align-items: center; justify-content: center; min-width: 58px; padding: 0 9px; background: var(--band); color: var(--ink-on); font-size: 16px; font-weight: 600; white-space: nowrap; }
+.flat-never { border: 2px dashed #8ba4dd; background: none; box-shadow: none; }
+.flat-never b { background: none; color: var(--ink-2); }
+
+.brief-writing { padding-block: 42px 28px; }
+.brief-writing::before { width: 100%; }
+.brief-writing textarea { display: block; width: calc(100% - 82px - 90px); height: 392px; margin-left: 82px; resize: vertical; background: none; font: 400 17px/28px var(--font-serif), Georgia, serif; color: var(--ink); outline: none; }
+.brief-writing textarea::placeholder { color: #68758a; }
+.brief-writing:focus-within::before { box-shadow: 0 0 0 2px var(--cta), 0 40px 80px -30px rgb(10 34 120 / 0.3); }
+.brief-go { display: flex; gap: 12px; margin: 28px 0 0 82px; }
+
+@media (width < 1180px) {
+  .brief-text { padding-inline: 78px 78px; }
+  .brief-sheet::before { background-position: 56px 0, 60px 0, calc(100% - 58px) 0, 0 0; }
+  .brief-mark { left: calc(var(--paper) - 47px); width: 34px; }
+  .brief-book { grid-template-columns: 188px minmax(0, 1fr); gap: 0 24px; padding-left: 28px; }
+  .corner-page { padding-inline: 10px; }
+  .corner .cites-cite { font-size: 9.8px; }
+}
+/* On a phone the brief is cut into slips, each with its page under it. */
+@media (width < 900px) {
+  .brief-sheet:not(.brief-writing) { padding: 0; }
+  .brief-sheet:not(.brief-writing)::before, .brief-sheet::after { display: none; }
+  .brief-row { display: block; }
+  .brief-row + .brief-row { margin-top: 38px; }
+  .brief-text { padding: 18px 66px 20px 20px !important; border-radius: 3px; background: linear-gradient(#c3d1ec, #c3d1ec) calc(100% - 54px) 0 / 1px 100% no-repeat, #fff; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.05), 0 2px 5px rgb(10 25 70 / 0.08), 0 18px 36px -20px rgb(10 34 120 / 0.35); font-size: 16.5px; }
+  .brief-mark { left: auto; right: 10px; top: 13px; }
+  .brief-book { display: block; padding: 22px 6px 0 !important; }
+  .brief-book > .corner { max-width: 300px; margin: 0; }
+  .brief-book > .flat { max-width: 240px; }
+  .brief-said { line-height: 26px; }
+  .brief-book > * + .brief-said { margin-top: 12px; }
+  .brief-writing::before { background: #fff; }
+  .brief-writing textarea { width: calc(100% - 40px); margin-left: 20px; }
+  .brief-go { margin-left: 20px; }
+}
+
+/* On paper: the list alone, as it goes in the file. */
+.cites-print-list { display: none; }
+@page cites { size: letter; margin: 0.8in; }
+@media print {
+  .is-printing-cites :is(header.fixed, .cloud-hero, .site-foot, .site-foot-rise, nextjs-portal, .site-body > :not(#brief), .brief-shell > :not(.cites-print-list)) { display: none !important; }
+  .is-printing-cites :is(main, .site-body) { background: none; margin: 0; }
+  .is-printing-cites :is(#brief, .brief-shell) { max-width: none; margin: 0; padding: 0; }
+  .is-printing-cites .cites-print-list { page: cites; display: block; color: #000; font-size: 10.5pt; line-height: 1.45; }
+  .cites-print-list h2 { font-size: 17pt; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; }
+  .cites-print-list > p { max-width: 6in; margin: 6pt 0 14pt; font-size: 9.5pt; color: #444; }
+  .cites-print-list table { width: 100%; border-collapse: collapse; }
+  .cites-print-list :is(th, td) { padding: 6pt 14pt 7pt 0; border-bottom: 0.6pt solid #a3afc4; text-align: left; vertical-align: top; }
+  .cites-print-list th { font-size: 9.5pt; font-weight: 600; }
+  .cites-print-list td:first-child { width: 44%; font-family: var(--font-serif), Georgia, serif; }
+  .cites-print-list td span { display: block; font-size: 8.5pt; color: #444; overflow-wrap: anywhere; }
+  .cites-print-list tr { break-inside: avoid; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Whenever a volume opens, the clerk rings the page and writes beside it. */
+  .cites-wall[data-open] { --opened: 0.42s; }
+  .cites-wall[data-open] .pen-stroke { animation: pen-draw 0.42s var(--opened) cubic-bezier(0.45, 0.1, 0.4, 1) backwards; }
+  .cites-wall[data-open] .cites-pen { animation: pen-write 0.45s calc(var(--opened) + 0.38s) cubic-bezier(0.4, 0.2, 0.5, 1) backwards; }
+
+  /* The page opens on the wall coming round to the first volume. Once the rig has moved a book, none of this applies. */
+  .cites-wall[data-open]:not([data-live]) { --opened: 2.05s; }
+  .cites-wall:not([data-live]) .cites-ring { animation: cites-turn-in 1.5s cubic-bezier(0.2, 0.62, 0.2, 1) backwards; }
+  .cites-wall:not([data-live]) .tome[data-waiting] { animation: cites-passing 1.5s; }
+  .cites-wall:not([data-live]) .tome[data-hand] { animation: cites-taken-down 0.5s 1.12s cubic-bezier(0.3, 0.6, 0.25, 1) backwards; }
+  .cites-wall:not([data-live]) .cites-spread { animation: cites-opening 0.45s 1.6s cubic-bezier(0.3, 0.75, 0.25, 1) backwards; }
+  .cites-wall:not([data-live]) .cites-left { animation: cites-left-opening 0.5s 1.65s cubic-bezier(0.3, 0.75, 0.25, 1) backwards; }
+  .cites-wall:not([data-live]) .cites-right { animation: cites-right-opening 0.5s 1.65s cubic-bezier(0.3, 0.75, 0.25, 1) backwards; }
+
+  /* Lower down, the pen moves as its picture comes into view. */
+  @supports (animation-timeline: view()) {
+    .zoom-view .pen-stroke { animation: pen-draw linear both; animation-timeline: view(); animation-range: cover 28% cover 48%; }
+  }
+}
+@keyframes pen-draw { from { stroke-dashoffset: 1; } }
+@keyframes pen-write { from { clip-path: inset(-30% 100% -30% 0); } to { clip-path: inset(-30% 0 -30% 0); } }
+@keyframes cites-turn-in { from { transform: translateZ(-900px) rotateX(-9deg) rotateY(34deg); } }
+@keyframes cites-passing { from, to { visibility: visible; } }
+/* The same places as `stand(0)` and `stand(0, 1)` in wall-rig.ts. */
+@keyframes cites-taken-down { from { visibility: visible; transform: rotateY(0rad) translateZ(900px); } to { visibility: visible; transform: rotateY(0rad) translateZ(964px) translateY(-184.8px); } }
+@keyframes cites-opening { from { opacity: 0; transform: translateY(150px) scale(0.24); } 36% { opacity: 1; } }
+@keyframes cites-left-opening { from { transform: rotateY(84deg); } }
+@keyframes cites-right-opening { from { transform: rotateY(-84deg); } }
+
+/* ---------- The four questions ---------- */
+/* One citation, closer and closer: each picture is what the square on the one before it holds. Sizes are in --u, a
+   1,240th of the strip, so the whole thing scales as a drawing. */
+.zoom-line { position: relative; margin-top: 30px; padding: 17px 16px 17px 82px; border-radius: 3px; background: linear-gradient(#c3d1ec, #c3d1ec) 56px 0 / 1px 100% no-repeat, linear-gradient(#c3d1ec, #c3d1ec) 60px 0 / 1px 100% no-repeat, #fff; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.05), 0 2px 5px rgb(10 25 70 / 0.08), 0 24px 44px -26px rgb(10 34 120 / 0.35); font: 400 18.5px/28px var(--font-serif), Georgia, serif; color: var(--ink); text-wrap: pretty; }
+.zoom-line span { padding-bottom: 4px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 10' preserveAspectRatio='none'%3E%3Cpath d='M1 6C30 3 62 4 98 5.5S166 7 199 3.5' fill='none' stroke='%231d53e0' stroke-width='2.2' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 100% / 100% 8px no-repeat; }
+.zoom-line::before { content: "9"; position: absolute; left: 0; width: 34px; text-align: right; font-size: 13.5px; color: #8496b3; }
+.zoom { container-type: inline-size; margin-top: 36px; }
+.zoom-strip { --u: calc(100cqw / 1240); display: flex; gap: calc(52 * var(--u)); }
+.zoom-part ol { display: flex; gap: calc(52 * var(--u)); }
+.zoom-inside ol { gap: calc(34 * var(--u)); }
+.zoom-part h3 { position: relative; padding-top: 12px; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.zoom-part h3::before { content: ""; position: absolute; inset: 0 0 auto; height: 7px; border: 1.5px solid #9fb0ca; border-bottom: 0; }
+.zoom-inside h3 { color: var(--cta-ink); }
+.zoom-inside h3::before { border-color: var(--cta); }
+.zoom-step { width: calc(var(--w) * var(--u)); }
+.zoom-frame { position: relative; display: flex; align-items: center; height: calc(400 * var(--u)); }
+.zoom-view { position: relative; width: 100%; height: calc(var(--h) * var(--u)); overflow: hidden; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px rgb(16 34 54 / 0.06), 0 2px 5px rgb(10 25 70 / 0.07), 0 30px 56px -28px rgb(10 34 120 / 0.42); font-family: var(--font-serif), Georgia, serif; color: #101c36; }
+.zoom-part:first-child .zoom-step:nth-child(1) { --w: 206; --h: 206; }
+.zoom-part:first-child .zoom-step:nth-child(2) { --w: 262; --h: 312; }
+.zoom-inside .zoom-step:nth-child(1) { --w: 330; --h: 392; }
+.zoom-inside .zoom-step:nth-child(2) { --w: 304; --h: 392; }
+/* The beam starts at the square, inside the picture before. */
+.zoom-beam { position: absolute; z-index: 1; right: 100%; height: calc(var(--h) * var(--u)); color: #2f63ee; }
+.zoom-part:first-child .zoom-beam { width: calc(131 * var(--u)); }
+.zoom-inside .zoom-beam { width: calc(66 * var(--u)); }
+.zoom-view::after { content: none; position: absolute; border: 2px solid var(--cta); border-radius: 3px; box-shadow: 0 0 0 3px rgb(255 255 255 / 0.75); }
+.zoom-shelf::after { content: ""; left: 50%; bottom: calc(107.5 * var(--u)); width: calc(47 * var(--u)); height: calc(40 * var(--u)); margin-left: calc(-23.5 * var(--u)); }
+.zoom-leaves::after { content: ""; right: calc(14 * var(--u)); top: calc(150 * var(--u)); width: calc(66 * var(--u)); height: calc(36 * var(--u)); }
+.zoom-says { position: relative; margin-top: 14px; padding-left: 38px; }
+.zoom-part:first-child .zoom-step:first-child .zoom-says { margin-right: calc(-40 * var(--u)); }
+.zoom-mark { position: absolute; left: 0; top: -4px; width: 28px; height: 28px; color: #1d53e0; }
+
+.zoom-shelf { display: flex; align-items: flex-end; justify-content: center; gap: calc(1.5 * var(--u)); padding-bottom: calc(16 * var(--u)); background: linear-gradient(transparent calc(100% - 16 * var(--u)), #b9ccf8 0), linear-gradient(#dbe6ff, #f1f5ff); }
+.zoom-spine { flex: none; display: flex; flex-direction: column; align-items: stretch; width: calc(43 * var(--u)); height: calc(172 * var(--u)); padding-top: calc(20 * var(--u)); border-radius: 3px 3px 1px 1px; background: linear-gradient(90deg, rgb(5 20 90 / 0.5), transparent 18%, rgb(255 255 255 / 0.24) 42%, transparent 64%, rgb(5 20 90 / 0.45)), linear-gradient(#1a45b8, #0f3199); text-align: center; }
+.zoom-spine[data-out] { height: calc(180 * var(--u)); }
+.zoom-spine b { padding-block: calc(5 * var(--u)); background: linear-gradient(90deg, #c4d5fb, #eef3ff 24%, #fff 42%, #eef3ff 62%, #c4d5fb); font-size: calc(11 * var(--u)); line-height: calc(13 * var(--u)); font-weight: 600; color: #0b2a8a; }
+.zoom-spine b + b { margin-top: calc(9 * var(--u)); font-size: calc(19 * var(--u)); line-height: calc(23 * var(--u)); }
+.zoom-spine i { margin-top: auto; padding-bottom: calc(14 * var(--u)); font-style: normal; font-size: calc(10 * var(--u)); color: #a9c2fa; }
+
+.zoom-leaves { background: #dbe5fb; }
+.zoom-leaves > div { position: absolute; top: 0; bottom: 0; background: #fff; }
+.zoom-first { left: 0; width: 66%; padding: calc(20 * var(--u)) calc(16 * var(--u)) 0 calc(22 * var(--u)); }
+.zoom-first p { display: flex; align-items: baseline; gap: calc(23 * var(--u)); font-size: calc(8 * var(--u)); font-weight: 600; white-space: nowrap; }
+.zoom-first .cites-no { font-size: calc(16 * var(--u)); }
+.zoom-first .cites-circled { width: calc(62 * var(--u)); height: calc(34 * var(--u)); margin: calc(-17 * var(--u)) 0 0 calc(-31 * var(--u)); }
+.zoom-first h4 { margin-top: calc(26 * var(--u)); font-size: calc(12.5 * var(--u)); line-height: calc(17 * var(--u)); font-weight: 600; text-align: center; text-wrap: balance; }
+.zoom-print { position: absolute; inset: calc(118 * var(--u)) calc(16 * var(--u)) 0 calc(22 * var(--u)); background: repeating-linear-gradient(#b9c6e0 0 calc(2.4 * var(--u)), transparent 0 calc(9.5 * var(--u))); }
+.zoom-later { left: 66%; right: 0; border-left: 1px solid #b9c9ec; box-shadow: calc(-3 * var(--u)) 0 0 #fff, calc(-4 * var(--u)) 0 0 #b9c9ec, calc(-7 * var(--u)) 0 0 #fff, calc(-8 * var(--u)) 0 0 #b9c9ec, calc(-22 * var(--u)) 0 calc(26 * var(--u)) rgb(24 48 120 / 0.22); }
+.zoom-later p { position: absolute; right: calc(14 * var(--u)); top: calc(18 * var(--u)); font-size: calc(16 * var(--u)); font-weight: 600; }
+.zoom-later .zoom-print { inset: calc(56 * var(--u)) calc(14 * var(--u)) 0 calc(14 * var(--u)); }
+
+.zoom-words { display: flex; align-items: center; }
+.zoom-words p { position: relative; margin-left: calc(-46 * var(--u)); }
+.zoom-words span { display: block; font-size: calc(31 * var(--u)); line-height: calc(58 * var(--u)); letter-spacing: -0.005em; white-space: nowrap; }
+.zoom-words b { position: relative; font-weight: 400; }
+.zoom-ring { position: absolute; left: -11%; top: 50%; width: 122%; aspect-ratio: 150 / 52; translate: 0 -48%; color: #1d53e0; }
+.zoom-words em { position: absolute; left: calc(178 * var(--u)); bottom: calc(6 * var(--u)); font: 700 calc(36 * var(--u)) / 1 var(--font-caveat), cursive; color: #1d53e0; transform: rotate(-5deg); white-space: nowrap; }
+.zoom-after { padding: calc(24 * var(--u)) calc(26 * var(--u)); }
+.zoom-after p { padding-bottom: calc(14 * var(--u)); font-size: calc(12.5 * var(--u)); font-weight: 600; text-align: center; white-space: nowrap; }
+.zoom-after blockquote { font-size: calc(21 * var(--u)); line-height: calc(33 * var(--u)); }
+.zoom-after b { position: relative; font-weight: 400; white-space: nowrap; }
+.zoom-under { position: absolute; left: -2%; top: 88%; width: 104%; aspect-ratio: 200 / 12; color: #1d53e0; }
+/* Stacked on a phone, each picture as wide as the screen. */
+@media (width < 900px) {
+  .zoom-line { padding: 15px 18px 15px 48px; background-position: 30px 0, 33px 0, 0 0; font-size: 17px; }
+  .zoom-line::before { width: 21px; }
+  .zoom-strip { --u: calc(100cqw / 340); display: block; }
+  .zoom-part + .zoom-part { margin-top: 48px; }
+  .zoom-part ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 34px; margin-top: 12px; }
+  .zoom-step { width: auto; }
+  .zoom-frame { height: auto; }
+  .zoom-beam { display: none; }
+  .zoom-view { box-shadow: 0 0 0 1px rgb(16 34 54 / 0.06), 0 2px 5px rgb(10 25 70 / 0.07), 0 18px 34px -20px rgb(10 34 120 / 0.4); }
+  .zoom-part:first-child .zoom-step:nth-child(1) { --h: 206; }
+  .zoom-part:first-child .zoom-step:nth-child(2) { --h: 226; }
+  .zoom-inside .zoom-step:nth-child(1) { --h: 312; }
+  .zoom-inside .zoom-step:nth-child(2) { --h: 336; }
+  .zoom-part:first-child .zoom-step:first-child .zoom-says { margin-right: 0; }
+}
+
+/* ---------- One year of case law ---------- */
+.year-rule { position: relative; margin-top: 38px; }
+.year-rule input { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 34px; margin: 0; background: linear-gradient(90deg, var(--cta) calc(var(--at) * 100%), #c9d6ee 0) 50% / 100% 4px no-repeat; cursor: pointer; border-radius: 6px; }
+.year-rule input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 34px; border: 3px solid var(--cta); border-radius: 6px; background: #fff; box-shadow: 0 2px 6px rgb(16 40 120 / 0.25); }
+.year-rule input::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 34px; border: 3px solid var(--cta); border-radius: 6px; background: #fff; box-shadow: 0 2px 6px rgb(16 40 120 / 0.25); }
+.year-rule input:focus-visible { outline: 2px solid var(--cta); outline-offset: 5px; }
+.year-rule p { position: relative; height: 22px; margin: 4px 9px 0; font-size: 14px; line-height: 22px; color: var(--ink-2); }
+.year-rule p span { position: absolute; left: calc(var(--at) * 100%); translate: -50%; }
+.year-case { container-type: inline-size; display: grid; gap: 26px; margin-top: 22px; }
+.year-case h3 { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); }
+.year-row { --v: calc(100cqw / 236); display: flex; flex-wrap: wrap; margin-top: 10px; }
+.year-row li { flex: 1 0 auto; display: grid; align-content: end; min-width: 76px; margin-right: -1px; }
+/* A set's volumes side by side: --v wide each. The bands run across them as they do on a real shelf. */
+.year-books { --tall: 128px; display: block; width: calc(var(--n) * var(--v)); height: var(--tall); border-radius: 3px 3px 0 0; background: repeating-linear-gradient(90deg, rgb(5 24 110 / 0.5) 0 calc(var(--v) * 0.1), rgb(5 24 110 / 0.16) calc(var(--v) * 0.2), rgb(255 255 255 / 0) calc(var(--v) * 0.36), rgb(255 255 255 / 0.5) calc(var(--v) * 0.52), rgb(255 255 255 / 0) calc(var(--v) * 0.72), rgb(5 24 110 / 0.24) var(--v)), linear-gradient(var(--ribbon), var(--ribbon)) 0 14% / 100% 13% no-repeat, linear-gradient(var(--ribbon), var(--ribbon)) 0 39% / 100% 16% no-repeat, linear-gradient(var(--rule), var(--rule)) 0 88% / 100% 1.5px no-repeat, var(--cloth); }
+.year-books { --ribbon: #2458dd; --cloth: linear-gradient(#e4ecff, #cbdafb); }
+.year-books[data-binding="supplement"] { --ribbon: #6a96f6; --cloth: linear-gradient(#f4f8ff, #dfe9ff); --tall: 124px; }
+.year-books[data-binding="court"] { --ribbon: #e6eeff; --tall: 114px; }
+.year-books[data-binding="region"] { --ribbon: #1f4fd0; --cloth: linear-gradient(#a9c4fc, #8badf8); --tall: 121px; }
+.year-books[data-binding="state"] { --ribbon: #1b3a8f; --cloth: linear-gradient(#f3f6fd, #dde6f7); --tall: 117px; }
+.year-row li > span { padding: 7px 12px 0 0; border-top: 9px solid #c6d5f6; box-shadow: inset 0 1px 0 #fff; font-size: 14px; line-height: 20px; white-space: nowrap; color: var(--ink-2); }
+.year-row li b { display: block; font: 600 15.5px/20px var(--font-serif), Georgia, serif; color: var(--ink); }
+@media (prefers-reduced-motion: no-preference) { .year-books { transition: width 0.28s cubic-bezier(0.3, 0.7, 0.3, 1); } @starting-style { .year-books { width: 0; } } }
+@media (width < 900px) {
+  .year-row { --v: calc(100cqw / 96); gap: 16px 0; }
+  .year-row li { min-width: 33.3%; }
+  .year-books { height: calc(var(--tall) * 0.56); }
+  .year-rule p span:nth-child(odd) { visibility: hidden; }
+}
+
+/* ---------- Questions and the closing card ---------- */
+.cites-credit a { border-radius: 2px; color: var(--ink-2); text-decoration: underline; text-decoration-color: #9db2e8; text-underline-offset: 3px; }
+.cites-credit a:hover { text-decoration-color: currentColor; }
+.cites-done { height: 100%; padding: 42px 78px 0 82px; background: linear-gradient(#c3d1ec, #c3d1ec) 56px 0 / 1px 100% no-repeat, linear-gradient(#c3d1ec, #c3d1ec) 60px 0 / 1px 100% no-repeat, linear-gradient(#c3d1ec, #c3d1ec) calc(100% - 58px) 0 / 1px 100% no-repeat, var(--line-numbers) 0 42px / 40px 784px no-repeat, #fff; font: 400 18px/28px var(--font-serif), Georgia, serif; color: var(--ink); }
+.cites-done p { position: relative; padding-bottom: 28px; text-indent: 1.6em; }
+.cites-done-tick { position: absolute; right: -68px; top: -4px; width: 40px; color: #1d53e0; }
+@media (width < 640px) { .cites-done { padding: 28px 58px 0 50px; background-position: 32px 0, 35px 0, calc(100% - 46px) 0, -16px 28px, 0 0; font-size: 16.5px; } .cites-done-tick { right: -52px; width: 34px; } }

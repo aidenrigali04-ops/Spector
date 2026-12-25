@@ -97,13 +97,13 @@ describe("A pages: open to a visitor", () => {
 });
 
 describe("B pages: firm areas ask a visitor to sign in", () => {
-  it("shows the prompt in the frame with Sign in and Create account, and never renders the page", async () => {
+  it("shows the prompt in the frame with Sign in and the free trial, and never renders the page", async () => {
     const Page = vi.fn(() => <p>secret</p>);
     const out = await SignedIn({ area: "Clients", children: <Page /> });
     const html = renderToString(out as ReactElement);
     expect(html).toContain("Sign in to use Clients.");
     expect(html).toMatch(/<a[^>]*href="\/sign-in"[^>]*>Sign in<\/a>/);
-    expect(html).toMatch(/<a[^>]*href="\/sign-up"[^>]*>Create account<\/a>/);
+    expect(html).toMatch(/<a[^>]*href="\/sign-up"[^>]*>Start free trial<\/a>/);
     expect(html).toContain('data-page-body=""');
     expect(html).not.toContain("secret");
     expect(Page).not.toHaveBeenCalled();

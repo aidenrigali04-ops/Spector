@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AuthPage, SignUpGate } from "@/app/(paper)/(auth)/sign-in/screens";
+import { AuthPage } from "@/app/(paper)/(auth)/sign-in/screens";
+import { SignUpGate } from "./screens";
 
-export const metadata: Metadata = { title: "Create account" };
+export const metadata: Metadata = { title: "Create account", robots: { index: false } };
 
-/** Create account (standalone, no sidebar): the planned form only. Not found wherever /sign-in is. */
-export default function SignUpPage() {
+/** Create account (standalone, no sidebar), then onboarding (S2). Until sign-up is open, the page says so. */
+export default function SignUpPage({ searchParams }: PageProps<"/sign-up">) {
   return (
     <AuthPage>
       <Suspense fallback={null}>
-        <SignUpGate />
+        <SignUpGate searchParams={searchParams} />
       </Suspense>
     </AuthPage>
   );

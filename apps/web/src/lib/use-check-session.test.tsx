@@ -77,7 +77,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   forgetPersistentStateForTests();
-  window.history.replaceState(null, "", "/");
+  window.history.replaceState(null, "", "/dashboard");
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -289,7 +289,7 @@ describe("useCheckSession", () => {
     begin();
     await answer(0, { ok: true, runId: "wrun_1" });
     act(() => session.reset());
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/dashboard");
     expect(session.run).toBeNull();
   });
 

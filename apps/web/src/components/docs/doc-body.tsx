@@ -18,6 +18,7 @@ import { runFromKeys, type DocMode, type DocUi } from "./commands";
 import { DocumentAttributes } from "./extensions/document";
 import { FindHighlight } from "./extensions/find-highlight";
 import { Image, ImageUploads } from "./extensions/image";
+import { MergeField } from "./extensions/merge-field";
 import { bodyKit, Footnote, MarksOutsideNotes, textOf } from "./extensions/footnote";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
 import { LastEscape } from "./extensions/last-escape";
@@ -52,7 +53,7 @@ import { detectPlatform } from "./platform";
  * page carries Tiptap.
  */
 
-const BLOCKS = ["paragraph", "heading"];
+export const BLOCKS = ["paragraph", "heading"];
 
 /** What the text is made of, apart from what each editor sets for itself (its indents, its chips, its keys). */
 export const DOC_EXTENSIONS = [
@@ -92,6 +93,7 @@ export const DOC_EXTENSIONS = [
   TableOfContents,
   ContentsKeys,
   Image,
+  MergeField,
   ...Tables,
   // Suggesting mode's marks (extensions/suggestions.ts): on text, and on a whole paragraph.
   ...SuggestionMarks,
@@ -105,7 +107,7 @@ export const DOC_EXTENSIONS = [
  * their boxes, and tables the width of the text. No block has a top margin: a heading's space before
  * it, and a rule's, is padding, so a page's gap (extensions/page-layout.ts) adds exactly its height.
  */
-const TEXT = clsx(
+export const TEXT = clsx(
   "min-h-[16rem] leading-[1.5] outline-none @min-[880px]/doc:min-h-[var(--page-text-h,864px)] focus-visible:outline-none",
   // Each style's font, size, weight, slant and colour come from the variables the page sets from the
   // document's styles (styleVariables): plain declarations, written out so Tailwind finds them.

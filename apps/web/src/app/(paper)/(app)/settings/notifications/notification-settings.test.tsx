@@ -35,7 +35,7 @@ function render() {
   act(() =>
     root!.render(
       <TooltipProvider>
-        <NotificationSettings initial={{ mentions: true, assignments: false, follows: true, agreements: true }} />
+        <NotificationSettings initial={{ mentions: true, assignments: false, follows: true, agreements: true, requests: true }} />
       </TooltipProvider>,
     ),
   );
@@ -55,7 +55,7 @@ const flip = (el: HTMLElement) =>
 describe("Settings, Notifications", () => {
   it("shows each kind as the person left it, described", () => {
     render();
-    expect(switches().map((s) => s.getAttribute("aria-checked"))).toEqual(["true", "false", "true", "true"]);
+    expect(switches().map((s) => s.getAttribute("aria-checked"))).toEqual(["true", "false", "true", "true", "true"]);
     expect(named("Mentions").getAttribute("aria-checked")).toBe("true");
     expect(document.getElementById(named("Records you follow").getAttribute("aria-describedby")!)?.textContent).toContain("you follow");
     expect(document.getElementById(named("Agreements").getAttribute("aria-describedby")!)?.textContent).toContain("Everyone has signed");

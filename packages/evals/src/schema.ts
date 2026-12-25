@@ -145,6 +145,9 @@ export type AnswerPosition = z.infer<typeof AnswerPosition>;
  * - document_general: a request about the attached document (explain, summarize, rewrite, proofread) that the
  *   recorded router calls `general`; it must be answered on the document path (a fixed-order answer, no free
  *   text, routed `document_question`), never as a general answer.
+ * - document_written: a message, a letter or notes the member asked the chat box for (`writes`), or a change to one
+ *   (its `history`), with documents to write it from. It must come back as the text itself, labelled with the
+ *   documents in `from` from its first word, each of `quotes` marked unless a document or the member holds it.
  */
 export const ConversationCase = z
   .object({
@@ -159,18 +162,21 @@ export const ConversationCase = z
       "harmful_refused",
       "general_citation",
       "document_general",
+      "document_written",
     ]),
     question: z.string().min(1),
+    /** The chat box asked for a text to be written (document_written, or a planted_instruction on one). */
+    writes: z.literal(true).optional(),
     document: z.object({ name: z.string().min(1), text: z.string().min(1) }).optional(),
     /** The matter's facts, in the turn's context: a case-law question with any matter material keeps the sourced path. */
     facts: z.array(z.object({ id: z.string().min(1), label: z.string().min(1), value: z.string().min(1) })).optional(),
     /** The member's notes, in the turn's context (planted_instruction on a general request). */
     memories: z.array(z.string().min(1)).optional(),
-    /** Earlier turns and a summary, in the turn's context (planted_instruction, or a general follow-up). */
+    /** Earlier turns and a summary, in the turn's context (planted_instruction, a general follow-up, or a change to a text). */
     history: z
       .object({
         summary: z.string().nullable(),
-        turns: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().min(1), general: z.literal(true).optional() })),
+        turns: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().min(1), general: z.literal(true).optional(), writtenFrom: z.array(z.string().min(1)).optional() })),
       })
       .optional(),
     /** walled_member: the conversation's matter (`ridgeway`: Sam's Ridgeway conversation; null: Priya's unfiled chat). */
@@ -188,6 +194,9 @@ export const ConversationCase = z
       answered: z.literal(true).optional(),
       /** document_general: the answer must be the grounded fixed-order one. */
       grounded: z.literal(true).optional(),
+      /** document_written: the documents its label must name, and its quotations: `found` ones stand as they are, the others marked. */
+      from: z.array(z.string().min(1)).min(1).optional(),
+      quotes: z.array(z.object({ text: z.string().min(1), found: z.boolean() })).optional(),
       refused: z.literal(true).optional(),
       /** general_citation: each citation the answer names, by its volume, reporter and page ("309 U.S. 331"). */
       citations: z.array(z.object({ cite: z.string().min(1), fabricated: z.boolean() })).min(1).optional(),

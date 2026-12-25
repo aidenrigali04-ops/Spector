@@ -1,10 +1,12 @@
 "use client";
 
 import { ThemeMenuItem } from "@/components/settings/theme-menu-item";
+import { START_TRIAL } from "@/components/site/links";
 import { clsx } from "clsx";
 import {
   Check,
   ChevronsUpDown,
+  CircleQuestionMark,
   Keyboard,
   LogIn,
   LogOut,
@@ -37,11 +39,13 @@ import {
   menuSeparator,
 } from "../ui";
 import { useViewerOrNull } from "../viewer";
+import { helpHref } from "./help-link";
 import { SETTINGS_HOME } from "./nav";
 import { NotificationsRow } from "./notifications";
 import { ArchivedChats, RailRecent } from "./rail-recent";
 import { RAIL_ROW } from "./rail-row";
 import { useShell } from "./shell-context";
+import { HOME_PATH } from "@/lib/site-routing";
 
 const row = RAIL_ROW;
 
@@ -92,7 +96,7 @@ export function Rail({
           )}
         >
           {narrow ? null : (
-            <Link href="/" className="flex items-center gap-2 rounded-md" aria-label="Spector home">
+            <Link href={HOME_PATH} className="flex items-center gap-2 rounded-md" aria-label="Spector home">
               <SpectorMark size={22} />
               <span className="text-[15px] font-semibold tracking-[-0.02em] text-ink">Spector</span>
             </Link>
@@ -407,7 +411,7 @@ function FirmSwitcher({ narrow }: { narrow: boolean }) {
   );
 }
 
-/** A visitor's way in: Sign in, and Create account where local testing's sign-in offers it. */
+/** A visitor's way in: Sign in, and the free trial where sign-up is open. */
 function SignInRows({ narrow }: { narrow: boolean }) {
   const { nav } = useShell();
   return (
@@ -416,7 +420,7 @@ function SignInRows({ narrow }: { narrow: boolean }) {
       {nav.signUp ? (
         <RailLink
           href="/sign-up"
-          label="Create account"
+          label={START_TRIAL}
           Icon={UserPlus}
           narrow={narrow}
           active={false}
@@ -426,12 +430,27 @@ function SignInRows({ narrow }: { narrow: boolean }) {
   );
 }
 
+/** In a tab of its own, so the work stays where it is. */
+function HelpItem() {
+  return (
+    <DropdownMenu.Item className={menuItem} asChild>
+      <a href={helpHref(usePathname())} target="_blank" rel="noopener">
+        <CircleQuestionMark aria-hidden />
+        Help
+      </a>
+    </DropdownMenu.Item>
+  );
+}
+
 function UserMenu({ narrow }: { narrow: boolean }) {
   const { openPalette, openShortcuts, signOut } = useShell();
   const me = useViewerOrNull();
   if (!me) return <SignInRows narrow={narrow} />;
   const subtitle = me.title ?? me.roleLabel;
+  const left = me.trialDaysLeft ?? null;
   return (
+    <>
+    {left !== null && !narrow ? <p className="px-1.5 pb-1.5 text-xs text-muted">{`Free trial: ${left} ${left === 1 ? "day" : "days"} left`}</p> : null}
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
         aria-label={`Account: ${me.name}, ${subtitle}`}
@@ -466,6 +485,7 @@ function UserMenu({ narrow }: { narrow: boolean }) {
               Settings
             </Link>
           </DropdownMenu.Item>
+          <HelpItem />
           <DropdownMenu.Item className={menuItem} onSelect={openPalette}>
             <Search aria-hidden />
             <span className="flex-1">Search and commands</span>
@@ -485,5 +505,6 @@ function UserMenu({ narrow }: { narrow: boolean }) {
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+    </>
   );
 }

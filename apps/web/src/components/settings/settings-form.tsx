@@ -108,16 +108,19 @@ export function RadioOptions<T extends string>({
 
 /** A settings section: a panel with its title (an h2 under the frame's h1) and what it is for. */
 export function Section({
+  id,
   title,
   description,
   children,
 }: {
+  /** Lets a link on the page jump here. */
+  id?: string;
   title: string;
   description?: string;
   children: ReactNode;
 }) {
   return (
-    <Card>
+    <Card id={id} className={id ? "scroll-mt-6" : undefined}>
       <CardHeader>
         <CardTitle as="h2">{title}</CardTitle>
         {description ? <CardDescription className="text-sm">{description}</CardDescription> : null}

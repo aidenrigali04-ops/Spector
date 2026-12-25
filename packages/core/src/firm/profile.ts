@@ -170,3 +170,7 @@ export function practiceChoices(inUse: readonly string[], profile: readonly Prac
   }
   return [...choices].sort((a, b) => a.localeCompare(b));
 }
+
+export const STREET_MAX = 160;
+/** A phone number as people write one: "(212) 555-0142", "+1 212 555 0142 x12". The database holds the same rule. */
+export const isPhone = (s: string) => /^[0-9+() .x/-]{7,40}$/.test(s) && s.replace(/\D/g, "").length >= 7;

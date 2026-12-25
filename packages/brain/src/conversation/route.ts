@@ -6,6 +6,7 @@ import { BrainError, type StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { ROUTE_PLAYBOOK, routeUserTurn } from "./prompt";
 import { asksForWork, namesJurisdiction, pastedMaterial, recallAbout, refersBack, refersToDocument } from "./route-guards";
+import { writesText } from "./writing";
 
 /** Earlier work the message refers to (chat recall): in this chat or another, `about` in a few words, `last` for "last chat". */
 export const RouteRecall = z.object({
@@ -33,14 +34,18 @@ const ROUTE_MAX_TOKENS = 4_000;
  *
  * Code has the last word on what is missing: never ask for a document that is attached or a jurisdiction
  * that is set, and always ask for a document when a document question has nothing to read. Code also has the
- * last word on `general` (owner ruling, 2026-12-07): a message sent with a document is never general. It is
- * answered on the document path (grounded, fixed order), so a general answer never sees a document's text.
+ * last word on `general` (owner ruling, 2026-12-07): a question sent with a document is never general. It is
+ * answered on the document path (grounded, fixed order), so an answer from general knowledge never sees a document's
+ * text.
  *
  * Text pasted in the message is the material (`pastedMaterial`, 2026-12-08): with no document attached, a
  * document or case-law question about it is answered on the general path, which reads the message, and no
  * document is asked for. A jurisdiction is never asked for when the message or its recent turns name one
  * (`namesJurisdiction`), or when the message asks for work (drafting, review, strategy, arguments:
  * `asksForWork`): that is answered under general US principles, the assumption said in one line.
+ *
+ * A text the member asked for (`writesText`: the chat box's message, letter or notes, or a change to one) is written, on
+ * the general path (2026-12-23), from the documents it names or has attached (owner, 2026-12-24).
  */
 export async function routeMessage(text: string, ctx: ConversationContext, model: StructuredModel): Promise<RouteDecision> {
   const hasDocuments = ctx.documents.length > 0;
@@ -82,7 +87,11 @@ export function guardRoute(decision: RouteDecision, text: string, ctx: Conversat
   const detected = refersBack(text);
   let recall: RouteRecall | null = decision.recall ?? (detected ? { ...detected, about: recallAbout(text) } : null);
   if (recall?.scope === "this_chat" && !earlier) recall = { ...recall, scope: "other_chats" };
-  let intent = decision.intent === "general" && hasDocuments ? "document_question" : decision.intent;
+  // A message, a letter or notes written up: the text is what was asked for, so it is written, on the general path, from
+  // whatever documents came with it, not answered in points and never with "Which document?".
+  const writing = writesText(text, ctx);
+  let intent = decision.intent === "general" && hasDocuments && !writing ? "document_question" : decision.intent;
+  if (writing && (intent === "document_question" || intent === "case_law_question")) intent = "general";
   if (!hasDocuments && intent === "document_question" && nothingToRead && (pasted || earlier)) intent = "general";
   if (!hasDocuments && intent === "document_question" && nothingToRead && !refersToDocument(text)) intent = "general";
   // A case-law question with nothing to read (no document, fact or check) has no sources for the composed answer,

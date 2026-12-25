@@ -12,12 +12,13 @@ import { MenuSearch } from "./menu-search";
 import { OpenDialog } from "./open-dialog";
 import { ShortcutList } from "./shortcut-list";
 import { TablePicker } from "./table-picker";
+import { MergeFieldDialog, SaveTemplateDialog, type TemplateDraft } from "./template-dialogs";
 import { useWordUpload } from "./word-upload";
 
 /*
  * The dialogs File, Insert, Format and Help open from inside a document (New document and Move, which are
- * the file-under dialog; Open; Insert > Table's grid picker; Format > Image's Alt text and Size; Keyboard
- * shortcuts; Search the menus)
+ * the file-under dialog; Open; Insert > Table's grid picker; Insert > Merge field; File > Save as template;
+ * Format > Image's Alt text and Size; Keyboard shortcuts; Search the menus)
  * and the Edit menu's clipboard help. Each keeps its own open state here; the editor's `ui` opens them through the handle.
  * Closing one gives the keyboard back to the text.
  */
@@ -30,7 +31,9 @@ export type DocDialog =
   | "shortcuts"
   | "menuSearch"
   | "imageAlt"
-  | "imageSize";
+  | "imageSize"
+  | "mergeField"
+  | "saveTemplate";
 
 export interface DocDialogsHandle {
   open: (dialog: DocDialog) => void;
@@ -44,6 +47,8 @@ export function DocDialogs({
   filing,
   onCreate,
   onMove,
+  approvedAtOnce,
+  onSaveTemplate,
   editor,
   ui,
   onRun,
@@ -57,6 +62,10 @@ export function DocDialogs({
   /** File > New document and Move: true once done, so the dialog closes. */
   onCreate: (to: DocFiling) => Promise<boolean>;
   onMove: (to: DocFiling) => Promise<boolean>;
+  /** File > Save as template: an admin's is approved as it's saved. */
+  approvedAtOnce: boolean;
+  /** Saves it: null once saved, else why not. */
+  onSaveTemplate: (draft: TemplateDraft) => Promise<string | null>;
   editor: Editor | null;
   ui: DocUi;
   /** A command picked in menu search, run once the search has closed. */
@@ -73,6 +82,8 @@ export function DocDialogs({
     menuSearch: false,
     imageAlt: false,
     imageSize: false,
+    mergeField: false,
+    saveTemplate: false,
   });
   const [clipboardHelp, setClipboardHelp] = useState<ClipboardRefusal | null>(null);
   const setOpen = useCallback(
@@ -160,6 +171,20 @@ export function DocDialogs({
         open={opened.imageSize}
         onOpenChange={setOpen("imageSize")}
         editor={editor}
+        onCloseAutoFocus={onReturn}
+      />
+      <MergeFieldDialog
+        open={opened.mergeField}
+        onOpenChange={setOpen("mergeField")}
+        editor={editor}
+        onCloseAutoFocus={onReturn}
+      />
+      <SaveTemplateDialog
+        open={opened.saveTemplate}
+        onOpenChange={setOpen("saveTemplate")}
+        title={title}
+        approvedAtOnce={approvedAtOnce}
+        onSave={onSaveTemplate}
         onCloseAutoFocus={onReturn}
       />
       <ShortcutList

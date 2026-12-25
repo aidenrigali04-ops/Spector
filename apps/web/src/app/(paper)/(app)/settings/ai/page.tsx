@@ -86,7 +86,7 @@ async function WorkLog() {
         </div>
       ) : (
         <div className="rounded-lg border border-line bg-card">
-          <Table>
+          <Table label="AI calls">
             <THead>
               <tr>
                 <TH>When</TH>

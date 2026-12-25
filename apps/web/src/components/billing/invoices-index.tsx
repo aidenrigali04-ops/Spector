@@ -20,8 +20,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { createInvoiceDraft } from "@/app/(paper)/(app)/invoices/actions";
 import { STATUS_TONES, formatDay, formatInstantDay } from "@/lib/billing";
-import type { Choice, InvoiceList, InvoiceRow } from "@/server/billing/invoices";
+import type { AwaitingApproval, Choice, InvoiceList, InvoiceRow } from "@/server/billing/invoices";
 import { Pagination } from "../crm/pagination";
+import { BillingNav } from "./billing-nav";
+import { MoneyBar } from "./money-bar";
 import { Badge, Button, Callout, Chip, Dialog, EmptyState, Field, FOCUS_RING, Input, Popover, Select, Table, TBody, TD, TH, THead } from "../ui";
 
 const FRAME = "mx-auto flex w-full max-w-[1120px] flex-col gap-4 px-4 py-6 md:px-6";
@@ -50,12 +52,15 @@ export function InvoicesIndex({
   list,
   choices,
   matters,
+  awaiting = [],
   timeZone,
 }: {
   query: InvoiceQuery;
   list: InvoiceList;
   choices: { clients: Choice[]; matters: (Choice & { clientId: string })[] };
   matters: Choice[];
+  /** Drafts whose approval was asked of the reader. */
+  awaiting?: AwaitingApproval[];
   timeZone: string;
 }) {
   const router = useRouter();
@@ -98,6 +103,7 @@ export function InvoicesIndex({
   if (!list.any) {
     return (
       <div className={FRAME}>
+        <BillingNav current="invoices" seesBilling />
         <p className="text-sm text-muted">{DESCRIPTION}</p>
         <EmptyState art={<FileText aria-hidden className="size-8 text-icon" />} title="No invoices yet" action={<CreateInvoice matters={matters} />}>
           Start one from a matter. It stays a draft until it is finalized.
@@ -111,10 +117,31 @@ export function InvoicesIndex({
 
   return (
     <div className={FRAME}>
+      <BillingNav current="invoices" seesBilling />
       <div className="flex flex-wrap items-center gap-3">
         <p className="mr-auto text-sm text-muted">{DESCRIPTION}</p>
         <CreateInvoice matters={matters} />
       </div>
+
+      {awaiting.length ? (
+        <Callout tone="info" title={awaiting.length === 1 ? "1 draft is waiting for your approval" : `${awaiting.length} drafts are waiting for your approval`}>
+          <ul className="flex flex-col gap-1">
+            {awaiting.map((a) => (
+              <li key={a.id}>
+                <Link href={`/invoices/${a.id}`} className={`rounded-sm font-medium underline ${FOCUS_RING}`}>
+                  {a.label}
+                </Link>
+                <span className="text-ink-2">
+                  {" "}
+                  · {formatMoney(a.totalCents)}
+                  {a.requestedByName ? ` · asked by ${a.requestedByName}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Callout>
+      ) : null}
+      <MoneyBar bar={list.bar} hrefOf={(tab) => addressOf({ ...query, ...NO_FILTERS, search: "", tab, page: 1 })} />
 
       <nav aria-label="Invoice status" className="flex flex-wrap gap-2">
         {INVOICE_TABS.map((tab) => {

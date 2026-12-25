@@ -8,7 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
  * keys do, the page's own group first.
  */
 
-let pathname = "/";
+let pathname = "/dashboard";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
 
 const { ShortcutsDialog, useShortcutsKey } = await import("./shortcuts-dialog");
@@ -22,7 +22,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = "";
-  pathname = "/";
+  pathname = "/dashboard";
   Object.defineProperty(navigator, "platform", { value: "", configurable: true });
 });
 
