@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { SpectorWordmark } from "@/components/brand/logos";
 import { SignedCopy } from "@/components/agreements/signed-copy";
 import { copyView } from "@/server/agreements/signing";
+import { portalOfLink } from "@/server/portal/client";
 
 /*
  * The signed copy for someone outside the firm who was only copied in, from the link the firm passed on once
@@ -17,21 +18,22 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
-export default function CopyPage({ params }: PageProps<"/copy/[token]">) {
+export default function CopyPage({ params, searchParams }: PageProps<"/copy/[token]">) {
   return (
     <Suspense fallback={null}>
-      <Loader params={params} />
+      <Loader params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function Loader({ params }: Pick<PageProps<"/copy/[token]">, "params">) {
-  const { token } = await params;
+async function Loader({ params, searchParams }: Pick<PageProps<"/copy/[token]">, "params" | "searchParams">) {
+  const [{ token }, { from }] = await Promise.all([params, searchParams]);
   // Read fresh every time (the agreement may have gone to the trash since): never prerendered.
   await connection();
   const view = await copyView(token);
   if (!view) return <NotALink />;
-  return <SignedCopy copy={view.copy} timeZone={view.timeZone} recipient />;
+  const portal = from === "portal" ? await portalOfLink(token) : null;
+  return <SignedCopy copy={view.copy} timeZone={view.timeZone} recipient portal={portal ? `/portal/${portal}` : null} />;
 }
 
 /** A link that isn't one (mistyped, or its agreement since removed): said plainly, nothing else shown. */

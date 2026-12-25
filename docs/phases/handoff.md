@@ -50,7 +50,7 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M3. Messages** | ✅ Slices 1 to 3 (live channels; the composer; threads, direct messages, Activity, Later and tasks) | Slice 5, then 4 and 7 (the owner's order, Dec 25). 6 is AI |
 | **M4. Docs** | Slices 1 to 6a and 7 merged | Slice 6b, then Slice 9 |
 | **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
-| **M6. Agreements and the portal** | ✅ Slices 1 to 27 merged | The portal's Slices 3 to 5 |
+| **M6. Agreements and the portal** | ✅ Slices 1 to 27 and the portal's Slice 3 merged | The portal's Slices 4 and 5 |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R4 and R5 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
 | **S. Site and directory** | ✅ S1 to S27 merged. 🌿 S28 | Finish S28: merge main into it first, since S27 is on main now. About waits for the owner. |
@@ -173,7 +173,8 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 24: everyone copied in gets their own link to the signed copy (#115, migration renamed `20261224004460` when it merged, which closed issue #143). Ignore `agreements/s24-copied-signed-copy`: it was a second attempt at the same slice.
 - ✅ Slice 25: a chat asked beside an agreement stays with it (migration `20261224012560`). It's filed where the agreement is and read only by who can read the agreement. Its own page links back.
 - ✅ Slice 27: an onboarding checklist when an engagement is signed (migration `20261224012460`). The checklist is on the matter's record, engagements with no matter wait on Agreements' home for an attorney, an admin or an owner to file (and can come off again), and the firm sets its checklists at Agreements → Templates → After signing. Opening the matter from it goes through `move_matter`, so the stage's rules hold. Ignore `agreements/slice27-engagement-onboarding`: its work is in this one.
-- ⬜ Client accounts, one missing item, portal acceptance ([phase-3-client-portal.md](phase-3-client-portal.md) Slices 3 to 5)
+- ✅ Portal Slice 3: client accounts (migration `20261224012660`). A lawyer gives someone at a client a sign-in from the client's record and passes the link on. They choose a password, and find their agreements and the updates sent through Portal. On each client, a sign-in shows only what someone whose link they used there can open. To show a client something new (M7's R4, M5's invoices), read "For other modules" under Slice 3 in [phase-3-client-portal.md](phase-3-client-portal.md).
+- ⬜ One missing item, portal acceptance ([phase-3-client-portal.md](phase-3-client-portal.md) Slices 4 and 5)
 - 🔒 Fee tables and payments. Wait on M5.
 - 🔒 AI edits you keep or undo. Needs AI tool use, and the owner's yes to paid test runs.
 
@@ -422,6 +423,7 @@ git config user.email "<that address>"
 | Reads | [queries.ts](../../apps/web/src/server/agreements/queries.ts), with the home in [desk.ts](../../apps/web/src/server/agreements/desk.ts) and the client's side in [signing.ts](../../apps/web/src/server/agreements/signing.ts) |
 | The firm's pages | [agreements](<../../apps/web/src/app/(paper)/(app)/agreements>): home, one agreement, templates, clauses, outbox, reports |
 | The client's signing page | [sign/[token]](<../../apps/web/src/app/(paper)/(sign)/sign>) |
+| The client portal | [portal/[address]](<../../apps/web/src/app/(paper)/(portal)/portal>) for its pages, [server/portal](../../apps/web/src/server/portal) and [components/portal](../../apps/web/src/components/portal) for both sides of it |
 | The signed copy and its certificate | [certificate](<../../apps/web/src/app/(paper)/(print)/agreements>); `?for=outside` is the copy for people outside the firm |
 | Components | [components/agreements](../../apps/web/src/components/agreements); [agreement-view.tsx](../../apps/web/src/components/agreements/agreement-view.tsx) is the page, `ai-panel.tsx` the AI beside it, `signing/` the client's page |
 | Sample agreements | [seed-agreements.ts](../../packages/db/src/seed-agreements.ts) |

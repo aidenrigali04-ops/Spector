@@ -149,7 +149,7 @@ describe("the brand kit form", () => {
     render();
     type(byLabel("Portal address"), "Smith Law");
     expect(byLabel("Portal address").value).toBe("smith-law");
-    expect(text()).toContain("smith-law.localhost:3000");
+    expect(text()).toContain("localhost:3000/portal/smith-law");
   });
 
   it("saves the draft against what the page showed, then says so", async () => {
@@ -283,11 +283,12 @@ describe("the brand kit form", () => {
     expect(themes()[0]!.style.getPropertyValue("--brand")).toBe("#7c3aed");
   });
 
-  it("names the portal address under this site's own host", () => {
+  it("names the portal's address on this site, and says what a new one breaks", () => {
     render({ portalDomain: "spector.example" });
-    expect(text()).toContain("Clients will sign in at marrow-lisle.spector.example once the portal opens.");
-    expect(text()).toContain("marrow-lisle.spector.example");
+    expect(text()).toContain("Clients sign in at spector.example/portal/marrow-lisle once it's published.");
     expect(text()).not.toContain("localhost:3000");
+    type(byLabel("Portal address"), "Marrow");
+    expect(text()).toContain("Clients will sign in at spector.example/portal/marrow. Once you publish, the old address stops working");
   });
 
   it("takes a colour typed without # and doesn't call it wrong on leaving the field", () => {

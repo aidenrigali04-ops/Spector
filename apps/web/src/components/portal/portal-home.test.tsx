@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PortalAgreement, PortalFirm, PortalHome, PortalUpdate } from "@/server/portal/client";
+
+const seen = vi.fn<(address: string, ids: string[]) => Promise<void>>();
+vi.mock("@/app/(paper)/(portal)/portal/[address]/actions", () => ({ seen, signOut: vi.fn() }));
+vi.mock("@/lib/brand-fonts", () => ({ BRAND_FONT_VARIABLES: "" }));
+
+const { PortalHomeView } = await import("./portal-home");
+
+// An invented firm and client.
+const FIRM: PortalFirm = {
+  firm: "Fenwick & Doyle",
+  color: "#0f766e",
+  font: "inter",
+  footer: "12 Mill Lane",
+  privacy_url: null,
+  logo: null,
+  logo_on_brand: null,
+  time_zone: "America/New_York",
+};
+const HARBOR = { id: "c1", name: "Harbor Supply Inc.", as: "Ada Moss" };
+const HOME: PortalHome = { email: "ada@example.com", clients: [HARBOR], agreements: [], updates: [] };
+const agreement = (over: Partial<PortalAgreement> = {}): PortalAgreement => ({
+  id: "r1",
+  title: "Engagement letter",
+  client_id: "c1",
+  state: "theirs",
+  role: "signer",
+  sent_at: "2026-12-20T15:00:00Z",
+  expires_at: null,
+  completed_at: null,
+  ...over,
+});
+const update = (over: Partial<PortalUpdate> = {}): PortalUpdate => ({
+  id: "u1",
+  body: "The hearing is on March 3.",
+  sent_at: "2026-12-22T15:00:00Z",
+  client_id: "c1",
+  matter: { id: "m1", name: "Pier lease" },
+  seen: false,
+  ...over,
+});
+
+/** The browser's own way of saying what's on screen, told by hand. */
+let onScreen: (ids: string[]) => void;
+class FakeObserver {
+  watched: Element[] = [];
+  constructor(tell: (entries: { target: Element; isIntersecting: boolean }[]) => void) {
+    onScreen = (ids) =>
+      tell(
+        this.watched
+          .filter((el) => !(el as HTMLElement).dataset.update || ids.includes((el as HTMLElement).dataset.update!))
+          .map((target) => ({ target, isIntersecting: true })),
+      );
+  }
+  observe(el: Element) {
+    this.watched.push(el);
+  }
+  disconnect() {
+    this.watched = [];
+  }
+}
+
+let root: Root;
+let host: HTMLDivElement;
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IntersectionObserver", FakeObserver);
+  seen.mockResolvedValue(undefined);
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  seen.mockReset();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const show = (home: Partial<PortalHome> = {}, notice: "link" | "agreement" | null = null) =>
+  act(() => root.render(<PortalHomeView address="fenwick-doyle" firm={FIRM} home={{ ...HOME, ...home }} now="2026-12-25T15:00:00Z" notice={notice} />));
+const region = (name: string) => [...host.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === name);
+
+describe("a client's portal", () => {
+  it("says there's nothing yet, and what will be here", () => {
+    show();
+    expect(host.querySelector("h1")!.textContent).toBe("Welcome, Ada");
+    expect(host.textContent).toContain("Harbor Supply Inc.");
+    expect(host.textContent).toContain("When Fenwick & Doyle sends you something to sign, or an update, you'll find it here.");
+  });
+
+  it("says to ask for a new link when their sign-in opens nothing any more", () => {
+    show({ clients: [] });
+    expect(host.querySelector("h1")!.textContent).toBe("Welcome");
+    expect(host.textContent).toContain("You need a new link from Fenwick & Doyle to see your agreements and updates here.");
+    expect(host.textContent).not.toContain("Nothing here yet");
+  });
+
+  it("puts what's waiting for them first, and opens each without holding its link", () => {
+    show({
+      agreements: [
+        agreement({ expires_at: "2027-01-05T15:00:00Z" }),
+        agreement({ id: "r2", title: "Conflict waiver", role: "approver" }),
+        agreement({ id: "r3", title: "Fee schedule", state: "others" }),
+        agreement({ id: "r4", title: "Mutual NDA", state: "completed", completed_at: "2026-12-21T15:00:00Z" }),
+        agreement({ id: "r5", title: "Side letter", state: "completed", role: "cc", completed_at: "2026-12-19T15:00:00Z" }),
+      ],
+    });
+    const rows = (name: string) => [...region(name)!.querySelectorAll("li")].map((li) => [li.querySelector("h3")!.textContent, li.querySelector("p")!.textContent, li.querySelector("a")!.textContent]);
+    expect(rows("Needs you")).toEqual([
+      ["Engagement letter", "Sent Dec 20 · Open until Jan 5, 2027", "Review and sign"],
+      ["Conflict waiver", "Sent Dec 20", "Review and approve"],
+    ]);
+    expect(rows("Agreements")).toEqual([
+      ["Fee schedule", "You signed it. Others still have to.", "View"],
+      ["Mutual NDA", "Signed by everyone on Dec 21", "Signed copy"],
+      ["Side letter", "Signed by everyone on Dec 19", "Signed copy"],
+    ]);
+    const links = [...host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(links).toContain("/portal/fenwick-doyle/agreements/r1");
+    expect(host.innerHTML).not.toMatch(/\/(sign|copy)\//);
+  });
+
+  it("has the latest on each matter, with what was said before under it", () => {
+    show({
+      clients: [HARBOR, { id: "c2", name: "Moss Family Trust", as: "Ada Moss" }],
+      updates: [
+        update(),
+        update({ id: "u2", body: "Your trust is funded.", client_id: "c2", matter: null, seen: true }),
+        update({ id: "u3", body: "We filed the answer.", seen: true, sent_at: "2026-12-10T15:00:00Z" }),
+      ],
+    });
+    const items = [...region("Updates")!.querySelectorAll(":scope > ul > li")];
+    expect(items.map((li) => li.querySelector("h3")!.textContent)).toEqual(["Pier lease", "Moss Family Trust"]);
+    expect(items[0]!.textContent).toContain("The hearing is on March 3.");
+    expect(items[0]!.querySelector("summary")!.textContent).toBe("1 earlier update");
+    expect(items[0]!.querySelector("details")!.textContent).toContain("We filed the answer.");
+    expect([...host.querySelectorAll("[data-update]")].map((el) => el.textContent!.includes("New"))).toEqual([true, false, false]);
+  });
+
+  it("tells the firm once what was on screen long enough to read, and that they looked", async () => {
+    show({ updates: [update(), update({ id: "u2", body: "Below the fold." })] });
+    act(() => onScreen(["u1"]));
+    expect(seen).not.toHaveBeenCalled();
+    await act(async () => void vi.advanceTimersByTime(1000));
+    expect(seen.mock.calls).toEqual([["fenwick-doyle", ["u1"]]]);
+    act(() => onScreen(["u1", "u2"]));
+    await act(async () => void vi.advanceTimersByTime(1000));
+    expect(seen.mock.calls.at(-1)).toEqual(["fenwick-doyle", ["u2"]]);
+    act(() => onScreen(["u1", "u2"]));
+    await act(async () => void vi.advanceTimersByTime(1000));
+    expect(seen).toHaveBeenCalledTimes(2);
+  });
+
+  it("says when a link was someone else's, or an agreement isn't theirs any more", () => {
+    show({}, "link");
+    expect(host.querySelector("[role=status]")!.textContent).toContain("That link was made for a different email address");
+    show({}, "agreement");
+    expect(host.querySelector("[role=status]")!.textContent).toContain("That agreement isn't open to you any more.");
+  });
+});

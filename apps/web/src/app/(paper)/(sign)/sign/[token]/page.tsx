@@ -7,6 +7,7 @@ import { AccessPrompt } from "@/components/agreements/signing/access-prompt";
 import { SigningPage, SigningPageSkeleton } from "@/components/agreements/signing/signing-page";
 import { readAccessKey } from "@/server/agreements/access-cookie";
 import { signingHost, signingLock, signingView } from "@/server/agreements/signing";
+import { portalOfLink } from "@/server/portal/client";
 
 /*
  * Where a recipient signs, from the link the firm sent them: no account, the link is who they are. Kept out of
@@ -40,7 +41,9 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/sign/[token]">,
   }
   // Opened from the agreement's page in Spector (someone at the firm signing): the way back to it.
   const back = from === "spector" ? `/agreements/${view.agreement.id}` : null;
-  return <SigningPage token={token} view={view} back={back} />;
+  // Opened from the firm's client portal: the way back to that.
+  const portal = from === "portal" && !view.host ? await portalOfLink(token) : null;
+  return <SigningPage token={token} view={view} back={back} portal={portal ? `/portal/${portal}` : null} />;
 }
 
 /** A link that isn't one (mistyped, or from an agreement since removed): said plainly, nothing else shown. */

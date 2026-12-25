@@ -1,26 +1,19 @@
 "use client";
 
-import { brandTheme } from "@spector/core";
 import { INQUIRY_SUMMARY_MAX, parseInquiry, type InquiryField, type InquiryKind } from "@spector/core/intake";
 import { clsx } from "clsx";
-import { CircleAlert, CircleCheck, Loader2 } from "lucide-react";
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { CircleCheck } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
 import { sendInquiry } from "@/app/(paper)/(intake)/intake/[address]/actions";
-import { BookingStep } from "./booking-step";
-import { BRAND_FONT_VARIABLES } from "@/lib/brand-fonts";
 import type { IntakeForm } from "@/server/intake";
+import { CARD, FIELD, FirmAlert, FirmButton, FirmField, FirmFooter, FirmMark, FirmTheme, INK, MUTED } from "../portal/firm-page";
+import { BookingStep } from "./booking-step";
 
 /*
- * The public intake form (Phase 3, Slice 1), in the firm's published brand. Styled through brandTheme()'s variables
- * and fixed light colours, as the brand previews are: a firm's page looks the same whatever the visitor's device
- * theme. Sending it says thank you and nothing else, whatever the firm's records hold, then offers the open times
- * for a consultation (Slice 2).
+ * The public intake form (Phase 3, Slice 1), in the firm's published brand (portal/firm-page.tsx). Sending it says
+ * thank you and nothing else, whatever the firm's records hold, then offers the open times for a consultation
+ * (Slice 2).
  */
-
-const INK = "text-[#161a24]";
-const MUTED = "text-[#5d6575]";
-const FIELD =
-  "w-full rounded-md border border-[#cfd4dc] bg-white px-3 text-base text-[#161a24] shadow-[0_1px_1px_rgb(14_20_34/0.04)] outline-none placeholder:text-[#8a91a0] focus-visible:border-[var(--brand)] focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] aria-invalid:border-[#c41d3a]";
 
 type Values = { kind: InquiryKind; name: string; email: string; phone: string; summary: string; otherParties: string; website: string };
 const EMPTY: Values = { kind: "person", name: "", email: "", phone: "", summary: "", otherParties: "", website: "" };
@@ -33,7 +26,6 @@ const SEND_ERROR = {
 } as const;
 
 export function IntakeFormView({ address, form }: { address: string; form: IntakeForm }) {
-  const theme = { ...brandTheme(form), fontFamily: "var(--brand-font)" } as CSSProperties;
   // Made once per opening, so sending twice (a double click, a retry) is one inquiry.
   const [id] = useState(() => crypto.randomUUID());
   const [values, setValues] = useState<Values>(EMPTY);
@@ -70,12 +62,12 @@ export function IntakeFormView({ address, form }: { address: string; form: Intak
   }
 
   return (
-    <div style={theme} className={clsx("flex flex-1 flex-col", BRAND_FONT_VARIABLES, INK)}>
+    <FirmTheme brand={form}>
       <main className="mx-auto w-full max-w-xl flex-1 px-5 py-10 sm:py-14">
-        <FirmMark form={form} />
+        <FirmMark brand={form} />
         {sent ? (
           <>
-            <section aria-live="polite" className="mt-8 rounded-lg border border-[#e3e6ec] bg-white p-6 shadow-[0_1px_2px_rgb(14_20_34/0.06)]">
+            <section aria-live="polite" className={clsx(CARD, "mt-8 p-6")}>
               <CircleCheck aria-hidden className="size-6 text-[var(--brand)]" />
               <h1 className="mt-3 text-xl font-semibold">Thank you. {form.firm} has your message.</h1>
               <p className={clsx("mt-2 text-sm leading-6", MUTED)}>
@@ -90,7 +82,7 @@ export function IntakeFormView({ address, form }: { address: string; form: Intak
             ref={formRef}
             noValidate
             aria-labelledby="intake-title"
-            className="mt-8 rounded-lg border border-[#e3e6ec] bg-white p-6 shadow-[0_1px_2px_rgb(14_20_34/0.06)] sm:p-8"
+            className={clsx(CARD, "mt-8 p-6 sm:p-8")}
             onSubmit={(e) => {
               e.preventDefault();
               if (!sending) void submit();
@@ -168,46 +160,19 @@ export function IntakeFormView({ address, form }: { address: string; form: Intak
             </div>
 
             {sendError ? (
-              <p role="alert" className="mt-5 flex items-start gap-2 rounded-md bg-[#fdf0f2] px-3 py-2.5 text-sm text-[#a3172f]">
-                <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                {sendError}
-              </p>
+              <div className="mt-5">
+                <FirmAlert>{sendError}</FirmAlert>
+              </div>
             ) : null}
 
-            <button
-              type="submit"
-              aria-disabled={sending}
-              className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[var(--brand)] px-4 text-base font-medium text-[var(--brand-on)] hover:bg-[var(--brand-hover)] focus-visible:shadow-[0_0_0_3px_var(--brand-soft)] focus-visible:outline-none aria-disabled:opacity-70 sm:w-auto"
-            >
-              {sending ? <Loader2 aria-hidden className="size-4 animate-spin" /> : null}
+            <FirmButton type="submit" busy={sending} className="mt-6 w-full sm:w-auto">
               {sending ? "Sending…" : "Send to the firm"}
-            </button>
+            </FirmButton>
           </form>
         )}
       </main>
-      <Footer form={form} />
-    </div>
-  );
-}
-
-function FirmMark({ form }: { form: IntakeForm }) {
-  if (form.logo) {
-    // eslint-disable-next-line @next/next/no-img-element -- a data URL from the firm's published kit
-    return <img src={form.logo} alt={form.firm} className="h-10 w-auto max-w-[220px] object-contain object-left" />;
-  }
-  return <p className="text-lg font-semibold text-[var(--brand)]">{form.firm}</p>;
-}
-
-function Footer({ form }: { form: IntakeForm }) {
-  return (
-    <footer className={clsx("mx-auto w-full max-w-xl px-5 pb-8 text-xs leading-5", MUTED)}>
-      {form.footer ? <p className="whitespace-pre-line">{form.footer}</p> : null}
-      {form.privacy_url ? (
-        <a href={form.privacy_url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block underline underline-offset-2">
-          Privacy policy
-        </a>
-      ) : null}
-    </footer>
+      <FirmFooter brand={form} />
+    </FirmTheme>
   );
 }
 
@@ -236,34 +201,17 @@ function TextField({
   autoComplete?: string;
   maxLength?: number;
 }) {
-  const id = useId();
-  const noteId = `${id}-note`;
-  const note = error ?? hint;
-  const common = {
-    id,
-    value,
-    "aria-invalid": error ? true : undefined,
-    "aria-describedby": note ? noteId : undefined,
-    maxLength,
-  } as const;
+  const common = { value, maxLength } as const;
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-        {optional ? <span className={clsx("ml-0.5 font-normal", MUTED)}> Optional</span> : null}
-      </label>
-      {multiline ? (
-        <textarea {...common} rows={rows} onChange={(e) => onChange(e.target.value)} className={clsx(FIELD, "resize-y py-2 leading-6")} />
-      ) : (
-        <input {...common} type={type} autoComplete={autoComplete} onChange={(e) => onChange(e.target.value)} className={clsx(FIELD, "h-11")} />
-      )}
-      {note ? (
-        <p id={noteId} className={clsx("flex items-start gap-1.5 text-xs leading-5", error ? "text-[#a3172f]" : MUTED)}>
-          {error ? <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" /> : null}
-          {note}
-        </p>
-      ) : null}
-    </div>
+    <FirmField label={label} error={error} hint={hint} optional={optional}>
+      {(field) =>
+        multiline ? (
+          <textarea {...field} {...common} rows={rows} onChange={(e) => onChange(e.target.value)} className={clsx(FIELD, "resize-y py-2 leading-6")} />
+        ) : (
+          <input {...field} {...common} type={type} autoComplete={autoComplete} onChange={(e) => onChange(e.target.value)} className={clsx(FIELD, "h-11")} />
+        )
+      }
+    </FirmField>
   );
 }
 
