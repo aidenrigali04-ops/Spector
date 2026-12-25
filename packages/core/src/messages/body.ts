@@ -1,5 +1,5 @@
 import { isAddress, isRecord } from "./links";
-import type { MessageBody } from "./types";
+import type { MessageBody, MessageRecord, MessageRow } from "./types";
 
 /** The longest message, in characters of its plain text. The database refuses longer. */
 export const MESSAGE_LIMIT = 40_000;
@@ -86,14 +86,17 @@ function areMarks(marks: unknown, onText: boolean): boolean {
 export function hrefOf(n: unknown): string | null {
   const marks = isObject(n) && Array.isArray(n.marks) ? (n.marks as Node[]) : [];
   const href = (marks.find((m) => m?.type === "link")?.attrs as { href?: unknown } | undefined)?.href;
-  return typeof href === "string" ? href : null;
+  return typeof href === "string" && isAddress(href) ? href : null;
 }
 
-function inlineText(nodes: Node[] = []): string {
+function inlineText(nodes: Node[] = [], records: readonly MessageRecord[]): string {
   return nodes
     .map((n, i) => {
       if (n.type === "hardBreak") return "\n";
-      if (n.type === "record") return `[${(n.attrs as { kind: string }).kind}]`;
+      if (n.type === "record") {
+        const { kind, id } = n.attrs as { kind: string; id: string };
+        return records.find((r) => r.kind === kind && r.id === id.toLowerCase())?.title ?? `[${kind}]`;
+      }
       if (n.type === "mention") {
         const { id, label } = n.attrs as { id: string; label?: string | null };
         return `@${label || id}`;
@@ -108,21 +111,26 @@ function inlineText(nodes: Node[] = []): string {
 /**
  * The plain text of a body, for search, previews and notifications: blocks on their own lines, list items one per
  * line with their bullet or number, quoted lines one per line, mentions as "@Name", an address after the words that
- * lead to it. A record is only its kind, "[matter]": everyone who reads the message reads this.
+ * lead to it. A record is only its kind, "[matter]", since what's stored is the same for everyone; `records` are those
+ * one reader may open, which this then names.
  */
-export function bodyText(body: MessageBody): string {
+export function bodyText(body: MessageBody, records: readonly MessageRecord[] = []): string {
   const lines: string[] = [];
+  const inline = (n: Node | undefined) => inlineText(n?.content as Node[] | undefined, records);
   for (const b of body.content as Node[]) {
     const kids = (b.content as Node[] | undefined) ?? [];
-    if (b.type === "paragraph") lines.push(inlineText(kids));
-    else if (b.type === "blockquote") for (const p of kids) lines.push(inlineText(p.content as Node[] | undefined));
+    if (b.type === "paragraph") lines.push(inline(b));
+    else if (b.type === "blockquote") for (const p of kids) lines.push(inline(p));
     else if (b.type === "bulletList" || b.type === "orderedList") {
       const start = b.type === "orderedList" ? listStart(b.attrs) : null;
-      kids.forEach((li, k) => lines.push(`${start === null ? "•" : `${start + k}.`} ${inlineText((li.content as Node[] | undefined)?.[0]?.content as Node[] | undefined)}`));
+      kids.forEach((li, k) => lines.push(`${start === null ? "•" : `${start + k}.`} ${inline((li.content as Node[] | undefined)?.[0])}`));
     } else if (b.type === "codeBlock") lines.push((kids[0]?.text as string | undefined) ?? "");
   }
   return lines.join("\n");
 }
+
+/** A message's plain text for one reader, who sees by name the records its chips are for and they may open. */
+export const textOf = (m: Pick<MessageRow, "body" | "bodyText" | "records">): string => (m.records?.length ? bodyText(m.body, m.records) : m.bodyText);
 
 /** The number an ordered list starts at. */
 export function listStart(attrs: unknown): number {

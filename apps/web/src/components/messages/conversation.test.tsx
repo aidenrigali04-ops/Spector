@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { MessageRow } from "@spector/core/messages";
+import { composeMessage, type MessageRow } from "@spector/core/messages";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +35,7 @@ vi.mock("@/server/messages/actions", () => server);
 const posting = vi.fn<(m: PostBody) => Sent | Promise<Sent>>();
 const threads = {
   openThread: vi.fn(),
+  composerFor: vi.fn(),
   earlierReplies: vi.fn(),
   readThread: vi.fn(async () => {}),
   followThread: vi.fn(async () => done),
@@ -55,7 +56,7 @@ const setTaskDone = vi.fn();
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
 vi.mock("next/navigation", () => ({ useRouter: () => router, useParams: () => ({ channel: "c" }), usePathname: () => "/messages/c" }));
-vi.mock("next/link", () => ({ default: ({ onClick, ...p }: React.ComponentProps<"a">) => <a {...p} onClick={(e) => (e.preventDefault(), onClick?.(e))} /> }));
+vi.mock("next/link", () => ({ default: ({ onClick, prefetch: _, ...p }: React.ComponentProps<"a"> & { prefetch?: boolean }) => <a {...p} onClick={(e) => (e.preventDefault(), onClick?.(e))} /> }));
 const shell = { openRecord: vi.fn(), closePreview: vi.fn(), preview: { open: false }, notify: vi.fn() };
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell }));
 const scrollWithin = vi.fn();
@@ -470,6 +471,55 @@ describe("the other tabs", () => {
     expect(await drop("lease.pdf")).toBe(true);
     expect(server.startUploads).toHaveBeenCalledWith("c", [expect.objectContaining({ name: "lease.pdf" })]);
     expect(selected()).toBe("Messages");
+  });
+});
+
+describe("editing", () => {
+  const HALE = { kind: "matter" as const, id: "5eed3000-0000-4000-8000-000000000001", title: "Hale v. Ortiz" };
+  const said = (text: string): MessageRow => ({ ...row("m1", ""), ...composeMessage({ text, mentions: [{ ...HALE, label: HALE.title }] }), authorId: "dana", records: [HALE] });
+  const field = () => document.querySelector<HTMLTextAreaElement>('[aria-label="Edit message"]')!;
+  const type = (value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), value);
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+      field().dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+    });
+  const press = (key: string, more: KeyboardEventInit = {}) => act(async () => void field().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more })));
+  const open = async (text: string) => {
+    await show([said(text)]);
+    // From an empty field, ↑ edits your last message.
+    await act(async () => void document.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })));
+  };
+
+  it("keeps the records it names, and names people as a new message does", async () => {
+    threads.composerFor.mockResolvedValue({ ok: true, data: { people: [{ id: "sam", label: "Sam Reyes", hint: null }], channels: [], draft: null } });
+    server.editMessage.mockResolvedValue({ ok: true, data: said("saved") });
+    await open("Notes on @Hale v. Ortiz");
+    expect(field().value).toBe("Notes on @Hale v. Ortiz");
+    type("Notes on @Hale v. Ortiz, @sa");
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(["Sam Reyes"]);
+    // The first closes the list, and the text is still being edited.
+    await press("Escape");
+    expect(document.querySelector('[role="option"]')).toBeNull();
+    type("Notes on @Hale v. Ortiz, @sam");
+    await press("Enter");
+    expect(server.editMessage).not.toHaveBeenCalled();
+    await press("Enter");
+    expect(server.editMessage).toHaveBeenCalledWith("m1", {
+      text: "Notes on @Hale v. Ortiz, @Sam Reyes ",
+      mentions: [{ id: HALE.id, kind: "matter", label: "Hale v. Ortiz" }, { id: "sam", label: "Sam Reyes", name: "Sam Reyes" }],
+    });
+  });
+
+  it("has the shortcuts for formatting, and Escape leaves it as it was", async () => {
+    threads.composerFor.mockResolvedValue({ ok: false, error: "Not now." });
+    await open("the draft");
+    act(() => field().setSelectionRange(4, 9));
+    await press("b", { metaKey: true });
+    expect(field().value).toBe("the *draft*");
+    await press("Escape");
+    expect(field()).toBeNull();
+    expect(server.editMessage).not.toHaveBeenCalled();
   });
 });
 

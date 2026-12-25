@@ -162,8 +162,9 @@ function inlines(s: string, picks: readonly MentionPick[], marks: Marked[] = [],
     }
     if (ch === "@" && !leads && OPEN_BEFORE.test(prev)) {
       const rest = s.slice(i + 1, i + 1 + LABEL_AT_MOST);
-      const special = /^(here|channel)\b/.exec(rest);
-      const pick = special ? null : picks.find((p) => rest.startsWith(p.label) && !/[\p{L}\p{N}]/u.test(rest[p.label.length] ?? " "));
+      // Before @channel, a pick whose name begins with the word: the client "channel partners".
+      const pick = pickedAt(rest, picks);
+      const special = pick ? null : /^(here|channel)\b/.exec(rest);
       if (special || pick) {
         if (pick?.kind) out.push({ type: "record", attrs: { kind: pick.kind, id: pick.id }, ...marked(marks) });
         else out.push({ type: "mention", attrs: special ? { id: special[1]!, label: special[1]! } : { id: pick!.id, label: pick!.name || pick!.label }, ...marked(marks) });
@@ -178,6 +179,9 @@ function inlines(s: string, picks: readonly MentionPick[], marks: Marked[] = [],
 }
 
 const LABEL_AT_MOST = 400;
+
+/** The pick that what follows an @ names, whole. */
+export const pickedAt = (rest: string, picks: readonly MentionPick[]) => picks.find((p) => rest.startsWith(p.label) && !/[\p{L}\p{N}]/u.test(rest[p.label.length] ?? " "));
 const marked = (marks: Marked[]) => (marks.length ? { marks } : {});
 
 /** Whether a mark's character stands by itself, with none of its own beside it. */
@@ -234,11 +238,16 @@ const signs = (m: { type: string; attrs?: { href?: string } }) => {
   return m.type === "link" ? { mark: `](${m.attrs?.href})`, open: "[", close: `](${m.attrs?.href})` } : { mark: char, open: char, close: char };
 };
 
-/** A label for a pick, its own among the others: the second "Sam Reyes" is typed "Sam Reyes (2)". */
-export function pickLabel(picks: readonly MentionPick[], id: string, label: string): string {
-  const taken = new Set(picks.filter((p) => p.id !== id).map((p) => p.label));
+/** How long what's typed for a pick can be. A record's title can be longer. */
+const PICK_AT_MOST = 190;
+
+/** A label for a pick: what it's called, on one line, and its own among the others. The second "Sam Reyes" is typed "Sam Reyes (2)". */
+export function pickLabel(picks: readonly MentionPick[], id: string, called: string): string {
+  const had = picks.find((p) => p.id === id);
+  if (had) return had.label;
+  const label = [...called.replace(/\s+/g, " ").trim()].slice(0, PICK_AT_MOST).join("").trim();
   let own = label;
-  for (let n = 2; taken.has(own); n++) own = `${label} (${n})`;
+  for (let n = 2; picks.some((p) => p.label === own); n++) own = `${label} (${n})`;
   return own;
 }
 
@@ -251,9 +260,9 @@ function inlineMarkup(nodes: AnyNode[], mentions: MentionPick[], titles: Readonl
     if (n.type === "mention" || n.type === "record") {
       const id = String(n.attrs?.id ?? "");
       const kind = n.type === "record" ? (n.attrs?.kind as RecordKind) : undefined;
-      const called = String((kind ? titles.get(id)?.slice(0, LABEL_AT_MOST / 2) : n.attrs?.label) || (kind ?? id));
+      const called = String((kind ? titles.get(id) : n.attrs?.label) || (kind ?? id));
       const wide = !kind && (id === "here" || id === "channel");
-      const label = mentions.find((m) => m.id === id)?.label ?? pickLabel(mentions, id, called);
+      const label = pickLabel(mentions, id, called);
       if (!wide && !mentions.some((m) => m.id === id)) mentions.push({ id, label, ...(kind ? { kind } : {}) });
       text = `@${wide ? id : label}`;
     }

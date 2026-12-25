@@ -1,0 +1,222 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { MentionPick } from "@spector/core/messages";
+import { openLocalDb, SEED, seedLocalFirm, type SpectorDb } from "@spector/db";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/*
+ * The records a message names, against the seeded firm: who may make a chip, who is told what it's called, what @
+ * finds, and where each leads. Priya is outside the wall around Ridgeway.
+ */
+
+let db: SpectorDb | null = null;
+const person = (id: string, name: string, role: string) => ({ userId: id, firmId: SEED.firmId, firmName: SEED.firmName, role, name, email: `${id}@example.com` });
+const DANA = person(SEED.people.dana, "Dana Okafor", "owner");
+const PRIYA = person(SEED.people.priya, "Priya Natarajan", "attorney");
+let me: typeof DANA | null = DANA;
+const as = async <T>(who: typeof DANA | null, fn: () => Promise<T>): Promise<T> => {
+  const was = me;
+  me = who;
+  try {
+    return await fn();
+  } finally {
+    me = was;
+  }
+};
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => undefined }) }));
+vi.mock("next/server", () => ({ after: () => undefined }));
+vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
+vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: async () => me }));
+vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => ({}) }));
+
+const { editMessage, postMessage, recordPreviews } = await import("./actions");
+const { eventOnCalendar, findRecords } = await import("./chips");
+const { messagesBefore } = await import("./history");
+const { earlierVersions } = await import("./versions");
+const { POST } = await import("@/app/api/messages/records/route");
+
+const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
+const { contractDispute: dispute, leaseRenewal: lease, ridgewayAcquisition: ridgeway } = SEED.matters;
+/** The firm's clocks. */
+const ZONE = "America/New_York";
+let dir: string;
+let general: string;
+const server = async <T>(sql: string, params: unknown[] = []) => (await db!.asServer((q) => q.query<T & Record<string, unknown>>(sql, params))).rows as T[];
+const one = async <T>(sql: string, params: unknown[] = []) => (await server<T>(sql, params))[0]!;
+const got = <T>(r: { ok: true; data: T } | { ok: false; error: string }): T => {
+  if (!r.ok) throw new Error(r.error);
+  return r.data;
+};
+const pick = (kind: MentionPick["kind"], id: string, label: string): MentionPick => ({ id, label, kind });
+const post = async (text: string, mentions: MentionPick[]) => got(await postMessage(general, { text, mentions }, randomUUID()));
+/** A message as someone reads it. */
+const read = async (id: string) => (await messagesBefore(general, null)).messages.find((m) => m.id === id)!;
+const chipsIn = (body: unknown) => JSON.stringify(body).match(/"type":"record"/g)?.length ?? 0;
+const RIDGEWAY = pick("matter", ridgeway, "Ridgeway acquisition review");
+const DISPUTE = pick("matter", dispute, "Bellhaven contract dispute");
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "spector-chips-"));
+  db = await openLocalDb(join(dir, "db"), MIGRATIONS);
+  await seedLocalFirm(db);
+  general = (await one<{ id: string }>("select id from public.channels where workspace_id = $1 and kind = 'general'", [SEED.firmId])).id;
+}, 180_000);
+
+afterAll(async () => {
+  await db?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  me = DANA;
+});
+
+describe("a chip", () => {
+  it("is named only for those who may open its record, whatever its writer called it", async () => {
+    const m = await post("Ready on @Ridgeway acquisition review and @Bellhaven contract dispute", [RIDGEWAY, DISPUTE]);
+    expect(m.bodyText).toBe("Ready on [matter] and [matter]");
+    expect(JSON.stringify(m.body)).not.toMatch(/Ridgeway|Bellhaven/);
+    const named = (r: Awaited<ReturnType<typeof read>>) => (r.records ?? []).map((x) => x.title).sort();
+    expect(named(m)).toEqual(["Bellhaven contract dispute", "Ridgeway acquisition review"]);
+    expect(named(await as(PRIYA, () => read(m.id)))).toEqual(["Bellhaven contract dispute"]);
+    // By the name it has now, as people are.
+    await server("update public.matters set name = 'Bellhaven v. Coastline' where id = $1", [dispute]);
+    try {
+      expect(named(await read(m.id))).toEqual(["Bellhaven v. Coastline", "Ridgeway acquisition review"]);
+    } finally {
+      await server("update public.matters set name = 'Bellhaven contract dispute' where id = $1", [dispute]);
+    }
+  });
+
+  it("is made only of a record its writer may open: anything else stays the words they typed", async () => {
+    const words = "On @Ridgeway acquisition review";
+    const hers = await as(PRIYA, () => post(words, [RIDGEWAY]));
+    expect([chipsIn(hers.body), hers.bodyText, hers.records]).toEqual([0, words, null]);
+    const forged = [pick("matter", randomUUID(), "Nothing"), pick("client", ridgeway, "Wrong kind"), { ...DISPUTE, kind: "wall" as never }];
+    const m = await post("@Nothing, @Wrong kind, @Bellhaven contract dispute", forged);
+    expect([chipsIn(m.body), m.bodyText]).toEqual([0, "@Nothing, @Wrong kind, @Bellhaven contract dispute"]);
+  });
+
+  it("stays in a message that's edited after its record has closed to the writer, and none is added", async () => {
+    const LEASE = pick("matter", lease, "Bellhaven lease renewal");
+    const m = await as(PRIYA, () => post("See @Bellhaven lease renewal", [LEASE]));
+    expect(m.records).toEqual([{ kind: "matter", id: lease, title: "Bellhaven lease renewal" }]);
+    await server("delete from public.matter_team where matter_id = $1 and user_id = $2", [lease, PRIYA.userId]);
+    try {
+      const { data } = (await as(PRIYA, () => editMessage(m.id, { text: "Do see @Bellhaven lease renewal, not @Ridgeway acquisition review", mentions: [LEASE, RIDGEWAY] }))) as { data: typeof m };
+      expect([chipsIn(data.body), data.bodyText, data.records]).toEqual([1, "Do see [matter], not @Ridgeway acquisition review", null]);
+      expect((await read(m.id)).records).toEqual([{ kind: "matter", id: lease, title: "Bellhaven lease renewal" }]);
+      // What it said before is read the same way.
+      expect(await as(PRIYA, () => earlierVersions(m.id))).toMatchObject([{ text: "See [matter]", records: null }]);
+      expect(await earlierVersions(m.id)).toMatchObject([{ text: "See [matter]", records: [{ title: "Bellhaven lease renewal" }] }]);
+    } finally {
+      await server("insert into public.matter_team (workspace_id, matter_id, user_id, added_by) values ($1, $2, $3, $4)", [SEED.firmId, lease, PRIYA.userId, DANA.userId]);
+    }
+  });
+});
+
+describe("a card", () => {
+  it("is there for each kind of record, for those who may open it", async () => {
+    const event = await one<{ id: string }>("select id from public.events where title = 'Call with Ridgeway''s CFO'");
+    const invoice = await one<{ id: string; number: string }>("select id, number from public.invoices where matter_id = $1 and number is not null order by number limit 1", [ridgeway]);
+    const paths = {
+      client: `/clients/${SEED.clients.ridgeway}`,
+      matter: `/matters/${ridgeway}`,
+      document: "/docs/5eed0000-0000-4000-8000-0000000d0c05",
+      event: `/calendar?event=${event.id}`,
+      invoice: `/invoices/${invoice.id}`,
+    };
+    const hrefs = Object.values(paths);
+    const cards = await recordPreviews(hrefs);
+    expect(cards.map((c) => [c.kind, c.href, c.title])).toEqual([
+      ["client", paths.client, "Ridgeway Holdings LLC"],
+      ["matter", paths.matter, "Ridgeway acquisition review"],
+      ["document", paths.document, "Due diligence request list"],
+      ["event", paths.event, "Call with Ridgeway's CFO"],
+      ["invoice", paths.invoice, `Invoice ${invoice.number}`],
+    ]);
+    const [, , filed, when, billed] = cards.map((c) => c.detail);
+    expect(filed).toContain("Ridgeway");
+    expect(when).toMatch(/^Monday, \w+ \d+(, \d{4})? · 11 – 11:45 AM$/);
+    expect(billed).toMatch(/^Ridgeway Holdings LLC · \$[\d,.]+ · /);
+    expect(await as(PRIYA, () => recordPreviews(hrefs))).toEqual([]);
+    expect(await as(null, () => recordPreviews(hrefs))).toEqual([]);
+  });
+});
+
+describe("what @ finds", () => {
+  const names = (found: Awaited<ReturnType<typeof findRecords>>) => found.map((f) => `${f.kind}: ${f.title}`);
+
+  it("is clients, matters, documents and events by name, a few of each, that whoever types may open", async () => {
+    const found = names(await findRecords("ridgeway"));
+    expect(found.slice(0, 2)).toEqual(["client: Ridgeway Holdings LLC", "matter: Ridgeway acquisition review"]);
+    expect(found.filter((f) => f.startsWith("event: "))).toHaveLength(5);
+    expect(names(await findRecords("due diligence request"))).toEqual(["document: Due diligence request list"]);
+    expect(await as(PRIYA, () => findRecords("ridgeway"))).toEqual([]);
+    expect(await as(PRIYA, () => findRecords("due diligence request"))).toEqual([]);
+    expect(await findRecords("  ")).toEqual([]);
+    expect(await findRecords("%")).toEqual([]);
+  });
+
+  it("puts events that are coming up first, and one that repeats once, by how it repeats", async () => {
+    const [series, ...more] = await findRecords("week in review");
+    expect(more).toEqual([]);
+    expect(series).toMatchObject({ kind: "event", title: "Bellhaven: week in review", detail: expect.stringMatching(/^Weekly on Friday/) });
+    const at = (id: string) =>
+      one<{ over: boolean; at: number }>(
+        `select coalesce(ends_at, end_date::timestamp at time zone '${ZONE}') <= now() as over,
+                extract(epoch from coalesce(starts_at, start_date::timestamp at time zone '${ZONE}'))::float8 as at from public.events where id = $1`,
+        [id],
+      );
+    const events = await Promise.all((await findRecords("ridgeway")).filter((f) => f.kind === "event").map((f) => at(f.id)));
+    const coming = events.filter((e) => !e.over).map((e) => e.at);
+    expect(coming).toEqual([...coming].sort((a, b) => a - b));
+    expect(events.findIndex((e) => e.over)).toBe(coming.length < events.length ? coming.length : -1);
+  });
+
+  it("is asked for by a signed-in member, and never in an address", async () => {
+    const ask = async (body: unknown) => {
+      const res = await POST(new Request("http://localhost/api/messages/records", { method: "POST", body: JSON.stringify(body) }));
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      return { status: res.status, said: (await res.json()) as { found?: { title: string }[] } };
+    };
+    expect(await ask({ q: "due diligence request" })).toMatchObject({ status: 200, said: { found: [{ title: "Due diligence request list" }] } });
+    for (const bad of [{}, null, { q: 5 }, { q: "x".repeat(81) }]) expect((await ask(bad)).status).toBe(400);
+    expect((await as(null, () => ask({ q: "due" }))).status).toBe(401);
+    const was = db;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    db = null;
+    try {
+      expect((await ask({ q: "due" })).status).toBe(500);
+    } finally {
+      db = was;
+      logged.mockRestore();
+    }
+  });
+});
+
+describe("an event's chip leads to the calendar", () => {
+  const dayOf = (id: string) => one<{ day: string }>(`select to_char(starts_at at time zone '${ZONE}', 'YYYY-MM-DD') as day from public.events where id = $1`, [id]);
+
+  it("on its day, for those who may open it", async () => {
+    const { id } = await one<{ id: string }>("select id from public.events where title = 'Call with Ridgeway''s CFO'");
+    expect(await eventOnCalendar(id)).toBe(`/calendar?date=${(await dayOf(id)).day}&event=${id}`);
+    expect(await as(PRIYA, () => eventOnCalendar(id))).toBeNull();
+    expect(await eventOnCalendar(randomUUID())).toBeNull();
+  });
+
+  it("on its next day when it repeats", async () => {
+    const { id } = await one<{ id: string }>("select id from public.events where title = 'Bellhaven: week in review' and recurrence is not null");
+    const to = new URL((await eventOnCalendar(id))!, "http://localhost");
+    expect(to.searchParams.get("event")).toBe(id);
+    const at = new Date(to.searchParams.get("at")!);
+    expect(at.getTime()).toBeGreaterThan(Date.now() - 30 * 60_000);
+    expect(at.getTime()).toBeLessThan(Date.now() + 15 * 86_400_000);
+    expect(new Date(`${to.searchParams.get("date")}T12:00:00Z`).getUTCDay()).toBe(5);
+  });
+});

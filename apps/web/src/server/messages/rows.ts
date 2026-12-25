@@ -2,11 +2,12 @@ import "server-only";
 import type { MessageRow } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { call } from "@/server/sql";
+import { recordsIn } from "./chips";
 
 /*
  * The columns of a message as the browser holds it (MessageRow), for every read: history pages, writes' results and
- * the live stream. Read as the viewer, so reactions, pins, files and tasks come through row-level security like the
- * message itself. `m` is public.channel_messages.
+ * the live stream. Read as the viewer, so reactions, pins, files, tasks and the names of the records its chips are for
+ * come through row-level security like the message itself. `m` is public.channel_messages.
  */
 export const MESSAGE_COLUMNS = `m.id, m.channel_id as "channelId", m.author_id as "authorId", m.author_kind as "authorKind", m.kind,
   m.body, m.body_text as "bodyText", m.client_msg_id as "clientMsgId", m.created_at as "createdAt",
@@ -23,7 +24,8 @@ export const MESSAGE_COLUMNS = `m.id, m.channel_id as "channelId", m.author_id a
     (select json_build_object('remindAt', sv.remind_at) from public.saved_messages sv
       where sv.message_id = m.id and sv.user_id = (select auth.uid()) and sv.state = 'in_progress') as saved,
     coalesce((select json_agg(json_build_object('id', t.id, 'title', t.title, 'dueAt', t.due_at, 'doneAt', t.completed_at, 'ownerId', t.assignee_id) order by tl.linked_at)
-      from public.message_tasks tl join public.tasks t on t.id = tl.task_id where tl.message_id = m.id and t.deleted_at is null), '[]'::json) as tasks`;
+      from public.message_tasks tl join public.tasks t on t.id = tl.task_id where tl.message_id = m.id and t.deleted_at is null), '[]'::json) as tasks,
+    ${recordsIn("m.body")} as records`;
 
 /** SQL: keeps to a conversation's own messages, leaving out replies that stayed in their thread. */
 export const OWN_MESSAGES = "(m.thread_parent_id is null or m.also_in_channel)";

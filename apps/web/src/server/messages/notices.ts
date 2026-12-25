@@ -3,6 +3,7 @@ import { noticeText, notifies, pausedUntil, reminderText, waitingIn, type Channe
 import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
+import { chipsIn, withNames, type Chips } from "./chips";
 import { clock } from "./history";
 import { NAME, whereOf } from "./names";
 import { prefsOf, quietOf } from "./prefs";
@@ -49,6 +50,7 @@ interface Candidate {
   /** Kept to its thread. */
   reply: boolean;
   text: string;
+  chips: Chips;
   who: string;
   where: string;
   kind: ChannelKind;
@@ -64,9 +66,9 @@ const FILES = "coalesce((select json_agg(a.name order by a.created_at, a.id) fro
 
 /** Their reminders that came due between two times. */
 const remindersDue = (q: Queryable, viewer: Viewer, from: string, to: string) =>
-  rows<Pick<Candidate, "id" | "channelId" | "text" | "who" | "where" | "kind" | "files"> & { at: string; note: boolean }>(
+  rows<Pick<Candidate, "id" | "channelId" | "text" | "chips" | "who" | "where" | "kind" | "files"> & { at: string; note: boolean }>(
     q,
-    `select m.id, m.channel_id as "channelId", s.remind_at as at, m.body_text as text,
+    `select m.id, m.channel_id as "channelId", s.remind_at as at, m.body_text as text, ${chipsIn("m.body")} as chips,
             case when m.author_id is null then 'Spector' when m.author_id = $1 then 'You' else ${NAME} end as who,
             ${whereOf("$1")} as where, c.kind, c.kind = 'dm' and c.dm_key = $1::uuid::text as note, ${FILES} as files
      from public.saved_messages s join public.channel_messages m on m.id = s.message_id and m.deleted_at is null
@@ -96,7 +98,7 @@ export async function noticesSince(since: string | null, dueSince = since): Prom
       q,
       `select * from (
          select m.id, m.channel_id as "channelId", m.thread_parent_id is not null and not m.also_in_channel as reply,
-                m.body_text as text, case when m.author_id is null then 'Spector' else ${NAME} end as who, ${whereOf("$1")} as where, c.kind,
+                m.body_text as text, ${chipsIn("m.body")} as chips, case when m.author_id is null then 'Spector' else ${NAME} end as who, ${whereOf("$1")} as where, c.kind,
                 cp.notify as level, coalesce(cp.muted, false) as muted, coalesce(f.following, false) as follows,
                 exists (select 1 from public.message_mentions x where x.message_id = m.id and (x.member_id = $1 or (x.special is not null and cm.user_id is not null))) as mentioned,
                 ${FILES} as files,
@@ -119,14 +121,14 @@ export async function noticesSince(since: string | null, dueSince = since): Prom
     );
     const reminders = (await remindersDue(q, viewer, later(dueSince ?? since, DUE_MS, now), now)).reverse().map((m): Notice => ({
       ...{ key: `${m.id}@${m.at}`, messageId: m.id, channelId: m.channelId, reminder: true },
-      ...(prefs.previews ? reminderText(m) : { title: "Reminder", body: "It’s in Later." }),
+      ...(prefs.previews ? reminderText(withNames(m)) : { title: "Reminder", body: "It’s in Later." }),
     }));
     const messages = found
       .filter((m) => notifies(m, prefs))
       .slice(-MOST)
       .map((m): Notice => ({
         ...{ key: m.id, messageId: m.id, channelId: m.channelId, reminder: false },
-        ...(prefs.previews ? noticeText(m) : { title: "Spector", body: "You have a new message." }),
+        ...(prefs.previews ? noticeText(withNames(m)) : { title: "Spector", body: "You have a new message." }),
       }));
     return { now, waiting, notices: [...reminders, ...messages], paused };
   });

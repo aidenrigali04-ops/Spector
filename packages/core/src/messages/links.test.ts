@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkedWords, linkMarkup, splitLinks } from "./links";
+import { linkAt, linkedWords, linkMarkup, splitLinks } from "./links";
 
 const links = (t: string) => splitLinks(t).filter((p) => p.type === "link").map((p) => p.text);
 
@@ -46,6 +46,7 @@ describe("linkedWords", () => {
 
   it("doesn't dress one address up as another", () => {
     expect(read("[https://bank.example](https://other.example)")).toBeNull();
+    expect(read("[sign in at https://bank.example now](https://other.example)")).toBeNull();
     expect(read("[https://x.co](https://x.co)")).toMatchObject({ words: "https://x.co", href: "https://x.co" });
   });
 
@@ -80,6 +81,27 @@ describe("linkMarkup", () => {
     for (const address of ["", "the markup", "javascript:alert(1)", "https://", "file:///etc/passwd", "mailto:sam@example.com", "https://x.co/a b", "nodots"]) expect(linkMarkup("x", address), address).toBeNull();
     expect(linkMarkup("half [a bracket", "https://x.co")).toBeNull();
     expect(linkMarkup("https://bank.example", "https://other.example")).toBeNull();
+  });
+});
+
+describe("linkAt", () => {
+  const text = "see [the markup](https://x.co/a) and https://x.co/b.\n[two](https://x.co/c)";
+  const at = (from: string, to = from) => linkAt(text, text.indexOf(from), text.indexOf(to) + (to === from ? 0 : to.length));
+
+  it("finds the link the caret or the selection is in", () => {
+    expect(at("markup")).toEqual({ from: 4, to: 32, words: "the markup", href: "https://x.co/a" });
+    expect(at("the markup", "x.co/a")).toMatchObject({ words: "the markup" });
+    expect(at("/b")).toEqual({ from: 37, to: 51, words: "", href: "https://x.co/b" });
+    expect(at("two")).toMatchObject({ words: "two", href: "https://x.co/c" });
+    expect(linkAt(text, text.length)).toMatchObject({ words: "two" });
+  });
+
+  it("answers null beside one, across two, and in plain text", () => {
+    expect(at("see")).toBeNull();
+    expect(at("and")).toBeNull();
+    expect(at("the markup", "x.co/b")).toBeNull();
+    expect(linkAt("", 0)).toBeNull();
+    expect(linkAt("plain", 5)).toBeNull();
   });
 });
 

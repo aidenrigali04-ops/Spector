@@ -1,8 +1,9 @@
 import "server-only";
-import { composeMessage, MESSAGE_LIMIT, MESSAGE_TOO_LONG, type MentionPick, type MessageRow, type Typed } from "@spector/core/messages";
+import { composeMessage, isRecord, MESSAGE_LIMIT, MESSAGE_TOO_LONG, toMarkup, type MentionPick, type MessageBody, type MessageRow, type Typed } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { pgCode, row, rows, tryAsViewer, type DbError } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
+import { openRecords } from "./chips";
 import { MESSAGE_COLUMNS } from "./rows";
 
 /* What Messages' writes share: their answers, their refusals in words, and a message made from what was typed. */
@@ -54,27 +55,35 @@ export function wrongWith(typed: Typed, besideFiles = false): string | null {
   return null;
 }
 
-/** The people picked with @, down to what a pick is. The newest are kept when there are too many. */
+/** The people and records picked with @, down to what a pick is. The newest are kept when there are too many. */
 export const picksOf = (mentions: MentionPick[]): MentionPick[] =>
   mentions
-    .filter((m) => isId(m?.id) && typeof m.label === "string" && m.label.length > 0 && m.label.length <= 200)
+    .filter((m) => isId(m?.id) && typeof m.label === "string" && m.label.length > 0 && m.label.length <= 200 && (m.kind === undefined || isRecord(m.kind, m.id)))
     .slice(-MAX_MENTIONS)
-    .map(({ id, label }) => ({ id, label }));
+    .map(({ id, label, kind }) => (kind ? { id, label, kind } : { id, label }));
 
-/** The message for what was typed. Only the firm's people are mentioned, each by the name they have now. */
-export async function compose(q: Queryable, firmId: string, typed: Typed) {
+/**
+ * The message for what was typed. Only the firm's people are mentioned, each by the name they have now, and only a
+ * record its writer may open becomes a chip; anything else stays the words they typed. Edited, a message keeps the
+ * chips it had (`was`), whether its writer may still open them or not.
+ */
+export async function compose(q: Queryable, firmId: string, typed: Typed, was?: MessageBody) {
   const picks = picksOf(typed.mentions);
-  const people = picks.length
+  const named = picks.filter((p) => !p.kind);
+  const people = named.length
     ? await rows<{ id: string; name: string }>(
         q,
         `select wm.user_id as id, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as name
          from public.workspace_members wm left join public.profiles p on p.id = wm.user_id
          where wm.workspace_id = $1 and wm.user_id = any($2::uuid[])`,
-        [firmId, picks.map((p) => p.id)],
+        [firmId, named.map((p) => p.id)],
       )
     : [];
   const names = new Map(people.map((p) => [p.id, p.name]));
-  return composeMessage({ text: typed.text, mentions: picks.flatMap((p) => (names.has(p.id) ? [{ ...p, name: names.get(p.id)! }] : [])) });
+  const open = await openRecords(q, picks.filter((p) => p.kind));
+  for (const m of was ? toMarkup(was).mentions : []) if (m.kind) open.add(m.id);
+  const mentions = picks.flatMap((p) => (p.kind ? (open.has(p.id) ? [p] : []) : names.has(p.id) ? [{ ...p, name: names.get(p.id)! }] : []));
+  return composeMessage({ text: typed.text, mentions });
 }
 
 /** A reply: any message of its thread, and whether the conversation gets it too. */

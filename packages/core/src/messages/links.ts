@@ -46,8 +46,8 @@ function balanced(s: string, open: string, close: string): boolean {
 
 /**
  * Words that lead to an address, `[the markup](https://…)`, starting at `at`, with where they end; null when something
- * else is there. Each may hold brackets that open and close in it. Words that are an address themselves lead nowhere
- * else, so what a link says is never one place while it opens another.
+ * else is there. Each may hold brackets that open and close in it. Words with another address in them lead nowhere, so
+ * what a link says is never one place while it opens another.
  */
 export function linkedWords(text: string, at: number): { words: string; href: string; end: number } | null {
   if (text[at] !== "[") return null;
@@ -63,13 +63,13 @@ export function linkedWords(text: string, at: number): { words: string; href: st
     else if (run[end] === ")" && depth-- === 0) break;
   }
   const href = run.slice(0, end);
-  if (end === run.length || !isAddress(href) || (words !== href && linkLength(words.trim(), 0) > 0)) return null;
+  if (end === run.length || !isAddress(href) || splitLinks(words).some((p) => p.type === "link" && p.href !== href)) return null;
   return { words, href, end: from + end + 1 };
 }
 
 /**
  * The markup for words that lead to an address, or the address alone without words of its own. "example.com/a" is
- * https. Null for what isn't an address, and for words that wouldn't read back: half a pair of brackets, or an address.
+ * https. Null for what isn't an address, and for words that wouldn't read back: half a pair of brackets, or another address.
  */
 export function linkMarkup(words: string, address: string): string | null {
   const typed = address.trim();
@@ -80,6 +80,22 @@ export function linkMarkup(words: string, address: string): string | null {
   const closed = balanced(href, "(", ")") ? href : href.replaceAll("(", "%28").replaceAll(")", "%29");
   const made = `[${said}](${closed})`;
   return linkedWords(made, 0)?.end === made.length ? made : null;
+}
+
+/**
+ * The link in typed text that the selection is in: words and their address, or an address alone (without words). Null
+ * when it isn't in one, or reaches past it.
+ */
+export function linkAt(text: string, start: number, end = start): { from: number; to: number; words: string; href: string } | null {
+  const line = text.lastIndexOf("\n", start - 1) + 1;
+  for (let i = line; i <= start && i < text.length; ) {
+    const found = linkedWords(text, i);
+    const length = found ? 0 : linkLength(text, i);
+    const to = found ? found.end : i + length;
+    if (to > i && start <= to && end <= to) return { from: i, to, words: found ? found.words : "", href: found ? found.href : text.slice(i, to) };
+    i = to > i ? to : i + 1;
+  }
+  return null;
 }
 
 /**

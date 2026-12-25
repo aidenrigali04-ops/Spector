@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bodyText, isValidBody } from "./body";
-import { composeMessage, parseMarkup, prefixLines, toMarkup, wideMention, wrapSelection } from "./markup";
+import { composeMessage, parseMarkup, pickLabel, prefixLines, toMarkup, wideMention, wrapSelection } from "./markup";
 
 const SAM = { id: "00000000-0000-4000-8000-000000000002", label: "Sam Reyes" };
 
@@ -143,6 +143,11 @@ describe("parseMarkup", () => {
     expect(JSON.stringify(body)).not.toContain("Vendor");
   });
 
+  it("names a pick before @channel, when its name begins with that word", () => {
+    const partners = { id: "5eed3000-0000-4000-8000-000000000002", label: "channel partners", kind: "client" as const };
+    expect((p("@channel partners, @channel", [partners]).content[0] as { content: { type: string }[] }).content.map((n) => n.type)).toEqual(["record", "text", "mention"]);
+  });
+
   it("quotes only after a space: >50% is a number", () => {
     expect(p(">50% chance they settle").content).toEqual([{ type: "paragraph", content: [{ type: "text", text: ">50% chance they settle" }] }]);
     expect(p("> a\n>\n> b").content).toEqual([
@@ -230,6 +235,16 @@ describe("toMarkup, for editing a message again", () => {
       expect(isValidBody(body), typed).toBe(true);
       expect(again(body), typed).toEqual(body);
     }
+  });
+});
+
+describe("pickLabel", () => {
+  const picks = [{ id: "a", label: "Hale" }, { id: "b", label: "Hale (2)", kind: "client" as const }];
+  it("is the pick's own, the same each time it's picked, and never too long to send", () => {
+    expect(pickLabel([], "a", " Hale\n v.  Ortiz ")).toBe("Hale v. Ortiz");
+    expect(pickLabel(picks, "c", "Hale")).toBe("Hale (3)");
+    expect(pickLabel(picks, "b", "Hale & Sons, renamed")).toBe("Hale (2)");
+    expect(pickLabel([{ id: "x", label: "👍".repeat(190) }], "c", "👍".repeat(300))).toBe(`${"👍".repeat(190)} (2)`);
   });
 });
 

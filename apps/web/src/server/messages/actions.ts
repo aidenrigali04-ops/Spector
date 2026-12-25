@@ -1,6 +1,6 @@
 "use server";
 
-import { isKnownEmoji, MESSAGE_LIMIT, recordLink, type MessageRow, type Typed } from "@spector/core/messages";
+import { isKnownEmoji, MESSAGE_LIMIT, recordLink, type MessageBody, type MessageRow, type RecordKind, type Typed } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { cookies } from "next/headers";
 import { after } from "next/server";
@@ -9,6 +9,7 @@ import { call, pgCode, row, rows, tryAsMember, tryAsViewer } from "@/server/sql"
 import { LAST_CHANNEL_COOKIE } from "./channel";
 import { messagesBefore, type HistoryPage } from "./history";
 import { filesForYou, filesIn, pinnedIn, placeNames, type FilesPage, type PinnedPage, type SharedFile } from "./panels";
+import { recordCards, type RecordCard } from "./chips";
 import { asLoaded, asResult, CLOSED, compose, GONE, isId, passing, picksOf, postOnce, readRow, refusal, wrongWith, type ReplyTo, type Result, type Sent } from "./write";
 
 /*
@@ -80,7 +81,8 @@ export async function editMessage(messageId: string, typed: Typed): Promise<Resu
   const wrong = isId(messageId) ? wrongWith(typed) : GONE;
   if (wrong) return { ok: false, error: wrong };
   return asResult(async (q, viewer) => {
-    const { body, bodyText } = await compose(q, viewer.firm.id, typed);
+    const was = await row<{ body: MessageBody }>(q, "select m.body from public.channel_messages m where m.id = $1 and m.author_id = $2", [messageId, viewer.id]);
+    const { body, bodyText } = await compose(q, viewer.firm.id, typed, was?.body);
     await q.query("select public.message_edit($1, $2::jsonb, $3)", [messageId, JSON.stringify(body), bodyText]);
     return readRow(q, messageId);
   });
@@ -258,43 +260,20 @@ async function takeBack(userId: string, fileIds: string[]): Promise<void> {
   });
 }
 
-export interface RecordPreview {
+export interface RecordPreview extends RecordCard {
   href: string;
-  kind: "client" | "matter";
-  title: string;
-  detail: string | null;
+  kind: RecordKind;
 }
 
 /**
- * Previews for links to Spector records, read as the viewer: a client or matter they may not open (a wall, another
- * firm, deleted) gives nothing, so its name never reaches them.
+ * Cards for links to Spector's records, read as the viewer: one they may not open (a wall, another firm, deleted) gives
+ * nothing, so its name never reaches them.
  */
 export async function recordPreviews(hrefs: string[]): Promise<RecordPreview[]> {
-  const wanted = [...new Set(hrefs)].slice(0, 20).map(recordLink).filter((x): x is { href: string; kind: "client" | "matter"; id: string } => Boolean(x));
+  const wanted = [...new Set(hrefs)].slice(0, 20).flatMap((h) => recordLink(h) ?? []);
   if (!wanted.length) return [];
-  const r = await tryAsViewer(async (q, viewer) => {
-    const out: RecordPreview[] = [];
-    const clients = wanted.filter((w) => w.kind === "client").map((w) => w.id);
-    const matters = wanted.filter((w) => w.kind === "matter").map((w) => w.id);
-    const cs = clients.length
-      ? await q.query<{ id: string; title: string; detail: string | null }>(
-          "select c.id, c.name as title, null::text as detail from public.clients c where c.id = any($1::uuid[]) and c.workspace_id = $2 and c.deleted_at is null",
-          [clients, viewer.firm.id],
-        )
-      : { rows: [] };
-    const ms = matters.length
-      ? await q.query<{ id: string; title: string; detail: string | null }>(
-          "select m.id, m.name as title, m.number as detail from public.matters m where m.id = any($1::uuid[]) and m.workspace_id = $2 and m.deleted_at is null",
-          [matters, viewer.firm.id],
-        )
-      : { rows: [] };
-    for (const w of wanted) {
-      const hit = (w.kind === "client" ? cs.rows : ms.rows).find((x) => x.id === w.id);
-      if (hit) out.push({ href: w.href, kind: w.kind, title: hit.title, detail: hit.detail });
-    }
-    return out;
-  });
-  return r.error ? [] : r.data;
+  const r = await tryAsViewer((q, viewer) => recordCards(q, viewer, wanted));
+  return r.error ? [] : wanted.flatMap(({ href, kind, id }) => (r.data.has(id) ? [{ href, kind, ...r.data.get(id)! }] : []));
 }
 
 export async function channelPins(channelId: string): Promise<Result<PinnedPage>> {

@@ -1,4 +1,4 @@
-import type { MessageBody, MessageRow } from "@spector/core/messages";
+import type { MessageBody, MessageRecord, MessageRow } from "@spector/core/messages";
 import { daysText, messageDay, messageTime } from "@spector/core/messages";
 import { exactTime, toCsv } from "@spector/core";
 
@@ -17,13 +17,15 @@ export interface ExportedMessage {
   /** What it says; for one of the channel's own lines, all of it, with who. */
   text: string;
   body: MessageBody;
+  /** The records its chips name, those open to whoever exports it. */
+  records: MessageRecord[] | null;
   threadParentId: string | null;
   alsoInChannel: boolean;
   editedAt: string | null;
   deletedAt: string | null;
   deletedBy: string | null;
   /** What it said before, oldest first; a deleted message's last words are the last of them. */
-  earlier: { text: string; body: MessageBody; until: string; by: string; reason: "edited" | "deleted" }[];
+  earlier: { text: string; body: MessageBody; records: MessageRecord[] | null; until: string; by: string; reason: "edited" | "deleted" }[];
   reactions: { emoji: string; by: string; at: string }[];
   pinned: { by: string | null; at: string } | null;
 }

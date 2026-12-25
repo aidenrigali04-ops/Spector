@@ -3,6 +3,7 @@ import { excerpt, matchRanges, named, parseSearch, searchesFor, searchQuery, sea
 import type { Queryable } from "@spector/db";
 import { asViewer, rows } from "@/server/sql";
 import { ROLE_LABELS, type FirmRole, type Viewer } from "@/server/viewer";
+import { chipsIn, withNames, type Chips } from "./chips";
 import { NAME, whereOf } from "./names";
 
 /*
@@ -176,9 +177,9 @@ export async function search(text: string, tab: SearchTab, sort: SearchSort, ski
 
     const messages =
       tab === "messages"
-        ? await rows<Counted<Omit<FoundMessage, "line">> & { text: string }>(
+        ? await rows<Counted<Omit<FoundMessage, "line">> & { text: string; chips: Chips }>(
             q,
-            `select s.total::int as total, m.body_text as text, json_build_object('id', m.id, 'channelId', m.channel_id, 'where', ${whereOf("$16")},
+            `select s.total::int as total, m.body_text as text, ${chipsIn("m.body")} as chips, json_build_object('id', m.id, 'channelId', m.channel_id, 'where', ${whereOf("$16")},
                     'authorId', m.author_id, 'author', case when m.author_id is null then 'Spector' else ${NAME} end, 'at', m.created_at,
                     'files', coalesce((select json_agg(f.name order by f.created_at, f.id) from public.message_files f where f.message_id = m.id), '[]'::json),
                     'inThread', m.thread_parent_id is not null, 'replies', m.reply_count) as it
@@ -242,7 +243,7 @@ export async function search(text: string, tab: SearchTab, sort: SearchSort, ski
           channels: channels[0]?.total ?? 0,
           people: people[0]?.total ?? 0,
         },
-        messages: messages.map(({ it, text }) => ({ ...it, line: excerpt(text, parts) })),
+        messages: messages.map((m) => ({ ...m.it, line: excerpt(withNames(m).text, parts) })),
         files: files.map(({ it }) => ({ ...it, marks: marks(it.name) })),
         channels: tab === "channels" ? channels.map(({ it }) => ({ ...it, marks: marks(it.name) })) : [],
         people: tab === "people" ? people.map(({ it }) => ({ ...it, marks: marks(it.name), role: ROLE_LABELS[it.role as FirmRole] ?? it.role })) : [],
