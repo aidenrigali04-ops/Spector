@@ -609,7 +609,7 @@ describe("holding a message on a phone", () => {
     await touch("pointerdown");
     expect(sheet()).toBeNull();
     await held();
-    expect([...sheet()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Reply in thread", "Save for later", "Copy text", "Mark unread", "Remind me", "Copy link", "Pin to this conversation", "Create or link a task", "Edit message", "Delete message"]);
+    expect([...sheet()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Reply in thread", "Save for later", "Copy text", "Mark unread", "Remind me", "Copy link", "Pin to this conversation", "Create or link a task", "Create event", "Edit message", "Delete message"]);
     await touch("pointerup");
     const tapped = new MouseEvent("click", { bubbles: true, cancelable: true });
     message("m1").dispatchEvent(tapped);
@@ -933,6 +933,19 @@ describe("a message put off", () => {
     await answer.settle({ ok: false, error: "That message isn't there anymore." });
     expect(button("Save for later", message("m1"))).toBeTruthy();
     expect(message("m1").textContent).toContain("That message isn't there anymore.");
+  });
+});
+
+describe("an event from a message", () => {
+  it("opens Calendar's new event with it, and isn't offered in a direct message", async () => {
+    await show([row("m1", "Call with the clerk")], null, null, { record: { kind: "matter", id: "matter-1", label: "Bellhaven" } });
+    await menu("m1");
+    const item = [...document.querySelectorAll<HTMLAnchorElement>('[role="menuitem"]')].find((i) => i.textContent === "Create event")!;
+    expect(Object.fromEntries(new URL(item.href).searchParams)).toEqual({ title: "Call with the clerk", description: `From a message in #bell-dispute: ${location.origin}/messages/c?m=m1`, matter: "matter-1" });
+    await act(async () => void item.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await show([row("m1", "Call with the clerk")], null, null, { kind: "dm", title: "Sam Reyes" });
+    await menu("m1");
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent)).not.toContain("Create event");
   });
 });
 

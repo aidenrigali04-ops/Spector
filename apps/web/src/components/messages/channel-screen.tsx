@@ -172,7 +172,7 @@ function Screen({ channel, initial, composer, opened, unread, me, canModerate, p
       canModerate={canModerate}
       timeZone={timeZone}
       now={now}
-      places={[{ ...channel, onHold: channel.hold !== null }]}
+      places={[{ ...channel, onHold: channel.hold !== null, matterId: channel.record?.kind === "matter" ? channel.record.id : null }]}
       channels={composer.channels}
       messages={messages}
       authors={authors}

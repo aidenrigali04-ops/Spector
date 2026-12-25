@@ -1,23 +1,18 @@
 "use client";
 
 import { fold, zonedParts, zonedTime } from "@spector/core";
-import { whenDue } from "@spector/core/messages";
+import { textOf, whenDue } from "@spector/core/messages";
 import { useEffect, useState } from "react";
 import { Button, Dialog, Field, Input, Segmented, Select } from "@/components/ui";
 import { linkTask, loadTaskOptions, makeTask, shareTask } from "@/server/messages/task-actions";
 import type { TaskOptions } from "@/server/messages/tasks";
 import type { Result } from "@/server/messages/write";
+import { titleFrom } from "./from-message";
 import type { DialogProps } from "./message-dialogs";
 import { offline, useMessages } from "./use-messages";
 
 /** A task's due time when only its day is chosen, on the firm's clocks, as everywhere tasks are made. */
 const DUE_TIME = "09:00";
-
-/** A title from the message: its first line, up to 300 characters. */
-const titleFrom = (text: string) => {
-  const line = text.trim().split("\n")[0]!.trim();
-  return line.length > 300 ? `${line.slice(0, 299)}…` : line;
-};
 
 /**
  * Makes a task from a message, or links one that's already there. The person says what it is, who does it and when.
@@ -119,7 +114,7 @@ export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProp
         </>
       }
     >
-      {m.bodyText ? <blockquote className="mb-4 line-clamp-3 border-l-2 border-line-strong pl-3 text-sm whitespace-pre-line text-ink-2">{m.bodyText}</blockquote> : null}
+      {m.bodyText ? <blockquote className="mb-4 line-clamp-3 border-l-2 border-line-strong pl-3 text-sm whitespace-pre-line text-ink-2">{textOf(m)}</blockquote> : null}
       {open.length ? (
         <Segmented<"new" | "existing">
           aria-label="Which task"

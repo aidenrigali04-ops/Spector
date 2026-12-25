@@ -18,6 +18,7 @@ export interface UnreadPlace {
   canPost: boolean;
   /** Its matter is on legal hold: nothing in it can be deleted. */
   onHold: boolean;
+  matterId: string | null;
   /** More is unread in it than is here. */
   hasMore: boolean;
   /** How far they'd read in it, to go back there once it's been marked read. */
@@ -49,7 +50,7 @@ export async function unreadConversations(): Promise<UnreadConversations> {
       q,
       `select c.id, c.kind, ${whereOf("$1")} as where, s.unread_count as unread, s.mention_count as mentions,
               (select count(*)::int from public.channel_members n where n.channel_id = c.id) as "memberCount",
-              private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold", s.unread_count > ${EACH} as "hasMore", s.last_read_message_id as was,
+              private.can_post(c.id) as "canPost", private.channel_held(c.id) as "onHold", c.matter_id as "matterId", s.unread_count > ${EACH} as "hasMore", s.last_read_message_id as was,
               (select m.id from public.channel_messages m where m.channel_id = c.id and (m.thread_parent_id is null or m.also_in_channel)
                order by m.created_at desc, m.id desc limit 1) as newest
        from public.channel_sidebar s join public.channels c on c.id = s.channel_id

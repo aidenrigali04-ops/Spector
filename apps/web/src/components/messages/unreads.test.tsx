@@ -81,7 +81,7 @@ const row = (id: string, channelId: string, minute: number, extra: Partial<Messa
   createdAt: `2026-12-22T15:${String(minute).padStart(2, "0")}:00.000Z`,
   ...extra,
 });
-const place = (id: string, where: string, extra: Partial<UnreadPlace> = {}): UnreadPlace => ({ id, kind: "open", where, unread: 1, mentions: 0, memberCount: 3, canPost: true, onHold: false, hasMore: false, was: null, newest: "last", ...extra });
+const place = (id: string, where: string, extra: Partial<UnreadPlace> = {}): UnreadPlace => ({ id, kind: "open", where, unread: 1, mentions: 0, memberCount: 3, canPost: true, onHold: false, matterId: null, hasMore: false, was: null, newest: "last", ...extra });
 
 let root: Root;
 const show = (view: React.ReactNode) => act(async () => root.render(<TooltipProvider>{view}</TooltipProvider>));
