@@ -82,6 +82,9 @@ export function messageFileStore(env: Env = process.env): MessageFileStore | nul
   };
 }
 
+/** A download's name in its header (RFC 5987). `encodeURIComponent` leaves '()* as they are, and a browser then drops the whole name. */
+export const nameInHeader = (name: string) => `filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+
 // ───────────────────────────── this computer ─────────────────────────────
 
 export type LocalOp = "get" | "put";
