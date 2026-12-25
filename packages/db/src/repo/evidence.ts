@@ -1,7 +1,7 @@
 import { locateOccurrences } from "@spector/core";
 import type { SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import { isRlsRefusal, pgCode, type Actor } from "./errors";
+import { isRlsRefusal, pgCode, pgConstraint, type Actor } from "./errors";
 
 /**
  * A matter's records (track D, slice 1): files the firm received, kept as immutable originals with their text page
@@ -18,6 +18,11 @@ export type RecordStatus = "queued" | "processing" | "ready" | "failed";
 export type PageTextSource = "layer" | "ocr" | "none";
 export type PageQuality = "ok" | "low_confidence" | "unreadable" | "blank" | "duplicate";
 
+export const WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+/** What a record's file can be: a PDF, a Word file, a photo or a scan. It's kept as the firm received it. */
+export const RECORD_TYPES = ["application/pdf", WORD_TYPE, "image/jpeg", "image/png", "image/tiff"] as const;
+export type RecordType = (typeof RECORD_TYPES)[number];
+
 /** The database's limits. */
 export const RECORD_NAME_MAX = 300;
 export const RECORD_MAX_BYTES = 200 * 1024 * 1024;
@@ -29,6 +34,7 @@ export interface RecordRow {
   name: string;
   sha256: string;
   bytes: number;
+  type: RecordType;
   storagePath: string;
   kind: RecordKind;
   /** YYYY-MM-DD. */
@@ -71,6 +77,8 @@ export type FileRecordResult =
   | { outcome: "filed"; id: string; storagePath: string }
   | { outcome: "duplicate"; existingId: string }
   | { outcome: "invalid" }
+  /** This kind of file can't be filed until its migration has run (minutes after the code that asks goes live). */
+  | { outcome: "not_yet" }
   | { outcome: "not_allowed" };
 
 export type RecordChange = "ok" | "not_allowed";
@@ -85,7 +93,7 @@ const day = (v: Date | string | null): string | null =>
 
 const SELECT_RECORD = `
   select f.id::text as id, f.matter_id::text as "matterId", f.name, f.sha256, f.bytes::bigint as bytes,
-         f.storage_path as "storagePath", f.kind, f.received_on::text as "receivedOn", f.document_date::text as "documentDate",
+         f.content_type as type, f.storage_path as "storagePath", f.kind, f.received_on::text as "receivedOn", f.document_date::text as "documentDate",
          f.status, f.failure, f.page_count as "pageCount", f.pages_text as "pagesText", f.pages_ocr as "pagesOcr",
          f.pages_flagged as "pagesFlagged", f.processed_at as "processedAt", f.uploaded_by::text as "uploadedById",
          coalesce(p.display_name, '') as "uploadedByName", f.created_at as "createdAt", f.updated_by::text as "updatedById",
@@ -167,17 +175,20 @@ export async function listRecordPages(db: SpectorDb, m: Actor, fileId: string): 
 /**
  * Files a record on a matter before its bytes are uploaded. The database picks the storage path; the server
  * signs an upload to it, and processing checks the uploaded bytes against `sha256` before reading a page.
+ * `type` is the kind of file it is; a PDF, when it isn't said.
  */
 export async function fileRecord(
   db: SpectorDb,
   m: Actor,
   matterId: string,
-  input: { name: string; sha256: string; bytes: number },
+  input: { name: string; sha256: string; bytes: number; type?: RecordType },
 ): Promise<FileRecordResult> {
   const name = input.name.trim();
+  const type = input.type ?? "application/pdf";
   if (
     !name ||
     name.length > RECORD_NAME_MAX ||
+    !RECORD_TYPES.includes(type) ||
     !SHA256.test(input.sha256) ||
     !Number.isInteger(input.bytes) ||
     input.bytes < 1 ||
@@ -190,10 +201,10 @@ export async function fileRecord(
     const r = await db.asMember(m.userId, (q) =>
       q.query<{ id: string; storagePath: string }>(
         `insert into public.evidence_files (matter_id, name, sha256, bytes, content_type, storage_path, uploaded_by)
-         select $1, $2, $3, $4, 'application/pdf', '', $5
+         select $1, $2, $3, $4, $7, '', $5
          where exists (select 1 from public.matters where id = $1 and workspace_id = $6)
          returning id::text as id, storage_path as "storagePath"`,
-        [matterId, name, input.sha256, input.bytes, m.userId, m.firmId],
+        [matterId, name, input.sha256, input.bytes, m.userId, m.firmId, type],
       ),
     );
     const row = r.rows[0];
@@ -209,6 +220,7 @@ export async function fileRecord(
       if (existing.rows[0]) return { outcome: "duplicate", existingId: existing.rows[0].id };
       return { outcome: "not_allowed" };
     }
+    if (pgConstraint(err) === "evidence_files_content_type_check") return { outcome: "not_yet" };
     if (refused(err)) return { outcome: "not_allowed" };
     throw err;
   }
@@ -290,6 +302,7 @@ export interface RecordToProcess {
   matterId: string;
   sha256: string;
   bytes: number;
+  type: RecordType;
   storagePath: string;
 }
 
@@ -301,7 +314,7 @@ export async function startRecordProcessing(db: SpectorDb, id: string): Promise<
       `update public.evidence_files set status = 'processing', failure = null
        where id = $1 and status = 'queued' and removed_at is null
        returning id::text as id, workspace_id::text as "workspaceId", matter_id::text as "matterId", sha256,
-                 bytes::bigint as bytes, storage_path as "storagePath"`,
+                 bytes::bigint as bytes, content_type as type, storage_path as "storagePath"`,
       [id],
     ),
   );
@@ -409,17 +422,17 @@ export async function deleteRecordForClosure(db: SpectorDb, id: string): Promise
 }
 
 /**
- * Claims a queued record for processing, or resumes one already processing (a crashed or retried run).
- * Null when it is missing, removed, ready or failed.
+ * Claims a queued record for processing, or resumes one already processing (a crashed or retried run). One that was
+ * removed is read too: nothing would start it again once it's put back. Null when it is missing, ready or failed.
  */
 export async function claimRecordProcessing(db: SpectorDb, id: string): Promise<RecordToProcess | null> {
   if (!isUuid(id)) return null;
   const r = await db.asServer((q) =>
     q.query<Omit<RecordToProcess, "bytes"> & { bytes: number | string }>(
       `update public.evidence_files set status = 'processing', failure = null
-       where id = $1 and status in ('queued', 'processing') and removed_at is null
+       where id = $1 and status in ('queued', 'processing')
        returning id::text as id, workspace_id::text as "workspaceId", matter_id::text as "matterId", sha256,
-                 bytes::bigint as bytes, storage_path as "storagePath"`,
+                 bytes::bigint as bytes, content_type as type, storage_path as "storagePath"`,
       [id],
     ),
   );

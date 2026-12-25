@@ -50,7 +50,7 @@ async function openRecords(page: Page, matterId: string) {
 }
 
 async function addRecord(page: Page, name: string, line: string) {
-  await page.getByLabel("Choose PDF records to add").setInputFiles({ name, mimeType: "application/pdf", buffer: onePagePdf(line) });
+  await page.getByLabel("Choose records to add").setInputFiles({ name, mimeType: "application/pdf", buffer: onePagePdf(line) });
   const row = page.getByRole("row").filter({ has: page.getByRole("link", { name }) });
   await expect(row).toBeVisible();
   await expect(row.getByText(/^(Waiting|Reading pages|Ready|Couldn't read)$/)).toBeVisible();
@@ -67,7 +67,7 @@ test.describe("a matter's records, as Dana", () => {
 
     const row = await addRecord(page, "ER visit 2026-03-03.pdf", "Patient presented with lower back pain after the collision.");
     // The same file again is refused, not filed twice.
-    await page.getByLabel("Choose PDF records to add").setInputFiles({
+    await page.getByLabel("Choose records to add").setInputFiles({
       name: "ER visit copy.pdf",
       mimeType: "application/pdf",
       buffer: onePagePdf("Patient presented with lower back pain after the collision."),

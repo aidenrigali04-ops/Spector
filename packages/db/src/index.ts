@@ -238,9 +238,11 @@ export {
   RECORD_MAX_BYTES,
   RECORD_MAX_PAGES,
   RECORD_NAME_MAX,
+  RECORD_TYPES,
   removeRecord,
   restoreRecord,
   startRecordProcessing,
+  WORD_TYPE,
   searchRecordPages,
   type RecordPageHit,
   findInRecord,
@@ -282,6 +284,7 @@ export {
   type RecordRow,
   type RecordStatus,
   type RecordToProcess,
+  type RecordType,
 } from "./repo/evidence";
 export {
   addDiscoveryItem,

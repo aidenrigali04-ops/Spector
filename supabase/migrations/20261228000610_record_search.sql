@@ -194,7 +194,7 @@ create index evidence_pages_unread_idx on public.evidence_pages (matter_id) wher
 
 -- A record's name is found as a page is, without ".pdf".
 alter table public.evidence_files
-  add column name_search tsvector generated always as (private.all_words(regexp_replace(name, '\.(pdf|docx?|jpe?g|png|tiff?)$', '', 'i'))) stored;
+  add column name_search tsvector generated always as (private.all_words(regexp_replace(name, '\.(pdf|docx?|jpe?g|jpe|jfif|png|tiff?)$', '', 'i'))) stored;
 
 -- As before (20261224004500), and what the file holds beside the page doesn't change either.
 create or replace function private.check_evidence_page()

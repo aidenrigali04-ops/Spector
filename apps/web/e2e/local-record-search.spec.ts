@@ -77,7 +77,7 @@ function addresses(page: Page): string[] {
 
 async function addRecords(page: Page, matter: string, files: [string, string[]][]) {
   await page.goto(`/matters/${matter}?tab=records`);
-  const drop = page.getByLabel("Choose PDF records to add");
+  const drop = page.getByLabel("Choose records to add");
   await expectHydrated(drop);
   await drop.setInputFiles(files.map(([name, lines]) => ({ name, mimeType: "application/pdf", buffer: pdf(lines) })));
   for (const [name] of files) {

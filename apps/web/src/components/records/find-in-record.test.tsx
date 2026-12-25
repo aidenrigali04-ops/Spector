@@ -139,7 +139,7 @@ describe("what the file holds beside the page", () => {
     expect(beside.textContent).toBe("Deleted: the lumbar exam.");
     expect([...beside.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["lumbar"]);
     expect(marks()).toEqual(["lumbar"]);
-    expect(host.querySelector("section")!.textContent).toContain("In the file, not on the page");
+    expect(host.querySelector("section")!.textContent).toContain("Changes, comments and hidden text");
   });
 });
 

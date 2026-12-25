@@ -227,12 +227,12 @@ export function UnshownText({ text }: { text: string }) {
   return (
     <section aria-labelledby="unshown-heading" className="flex flex-col gap-1">
       <h3 id="unshown-heading" className="text-sm font-medium text-ink">
-        In the file, not on the page
+        Changes, comments and hidden text
       </h3>
       <pre ref={box} data-testid="unshown-text" className={cn("max-h-[40vh]", TEXT_BOX)}>
         {marked(text, unshown)}
       </pre>
-      <p className="text-xs text-muted">Words that were deleted, moved or hidden, and comments. Spector doesn&apos;t answer from these.</p>
+      <p className="text-xs text-muted">What was deleted, added, moved or hidden, and comments. Spector doesn&apos;t answer from these.</p>
     </section>
   );
 }

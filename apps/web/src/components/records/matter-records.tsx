@@ -12,6 +12,7 @@ import {
   type RecordSummary,
 } from "@/app/(paper)/(app)/matters/[id]/records/actions";
 import { cn } from "@/lib/cn";
+import { RECORD_ACCEPT, RECORD_MAX_BYTES, recordKind, recordTypeOf } from "@/lib/record-files";
 import { SearchBox } from "../crm/quick-filters";
 import { Badge, Button, Callout, EmptyState, FOCUS_RING, Skeleton, Table, TBody, TD, TH, THead } from "../ui";
 import { formatBytes, plural, RECORD_STATUS } from "./record-copy";
@@ -19,7 +20,6 @@ import { RecordResults, useRecordSearch } from "./record-results";
 import { RecordsReview } from "./records-review";
 import { useFindWords } from "./use-find-words";
 
-const MAX_BYTES = 200 * 1024 * 1024;
 const POLL_MS = 3_000;
 /** A record still waiting this long after it was added never had its upload finish: stop watching it. */
 const WAITING_MS = 10 * 60_000;
@@ -32,8 +32,9 @@ async function sha256Hex(file: File): Promise<string> {
 }
 
 /**
- * A matter's records (track D, slice 1): add PDFs, watch their pages being read, and open the page viewer.
- * Each record shows how its pages were read and how many are flagged for a look at the image. While something is
+ * A matter's records (track D, slice 1): add PDFs, Word files and photos, watch their pages being read, and open the
+ * page viewer.
+ * Each record shows how its pages were read and how many are flagged for a look at the original. While something is
  * being looked for, what was found takes the list's place.
  */
 export function MatterRecords({ matterId, readOnly, timeZone }: { matterId: string; readOnly: boolean; timeZone: string }) {
@@ -79,14 +80,17 @@ export function MatterRecords({ matterId, readOnly, timeZone }: { matterId: stri
     const key = `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`;
     setUploads((all) => [...all, { key, name: file.name, state: "hashing" }]);
     const fail = (message: string) => setUpload(key, { state: "failed", message });
-    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) return fail("Only PDF files can be added.");
-    if (file.size === 0 || file.size > MAX_BYTES) return fail("A record must be a PDF up to 200 MB.");
+    if (file.size === 0) return fail("This file is empty.");
+    if (file.size > RECORD_MAX_BYTES) return fail("This file is larger than 200 MB. Split it, then add the parts.");
     try {
+      const kind = recordTypeOf(file.name, new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
+      if ("message" in kind) return fail(kind.message);
+      const { type } = kind;
       const sha256 = await sha256Hex(file);
-      const filed = await fileMatterRecord(matterId, { name: file.name, sha256, bytes: file.size });
+      const filed = await fileMatterRecord(matterId, { name: file.name, sha256, bytes: file.size, type });
       if (!filed.ok) return fail(filed.message);
       setUpload(key, { state: "uploading" });
-      const put = await fetch(filed.uploadUrl, { method: "PUT", body: file, headers: { "content-type": "application/pdf", "x-upsert": "true" } });
+      const put = await fetch(filed.uploadUrl, { method: "PUT", body: file, headers: { "content-type": type, "x-upsert": "true" } });
       // Refused as already there: an earlier try stored this original (it is written once). Reading checks its hash.
       const stored = put.ok || put.status === 409 || (put.status === 400 && /exists/i.test(await put.text().catch(() => "")));
       if (!stored) return fail("The upload didn't finish. Add the file again to retry.");
@@ -143,18 +147,18 @@ export function MatterRecords({ matterId, readOnly, timeZone }: { matterId: stri
           )}
         >
           <FileUp aria-hidden className="size-5 text-muted" />
-          <p className="text-sm text-ink-2">Drop medical or billing records here, as PDFs up to 200 MB.</p>
+          <p className="text-sm text-ink-2">Drop records here: PDFs, Word files or photos, up to 200 MB each.</p>
           <Button size="sm" onClick={() => input.current?.click()}>
-            Choose PDFs
+            Choose files
           </Button>
           <input
             ref={input}
             type="file"
-            accept="application/pdf,.pdf"
+            accept={RECORD_ACCEPT}
             multiple
             className="sr-only"
             tabIndex={-1}
-            aria-label="Choose PDF records to add"
+            aria-label="Choose records to add"
             onChange={(e) => {
               addAll(e.target.files);
               e.target.value = "";
@@ -217,7 +221,9 @@ export function MatterRecords({ matterId, readOnly, timeZone }: { matterId: stri
                   <Link href={`/matters/${matterId}/records/${r.id}`} className={cn("font-medium text-cta-ink hover:underline", FOCUS_RING)}>
                     {r.name}
                   </Link>
-                  <span className="block text-xs text-muted">{formatBytes(r.bytes)}</span>
+                  <span className="block text-xs text-muted">
+                    {recordKind(r.type)} · {formatBytes(r.bytes)}
+                  </span>
                 </TD>
                 <TD>
                   <Badge tone={RECORD_STATUS[r.status].tone}>{RECORD_STATUS[r.status].label}</Badge>

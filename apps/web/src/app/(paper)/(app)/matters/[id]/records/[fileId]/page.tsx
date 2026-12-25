@@ -7,12 +7,13 @@ import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { FindBar, FindProvider, FoundPages, PageText, UnshownText, ViewerLink } from "@/components/records/find-in-record";
 import { PageReading } from "@/components/records/page-reading";
 import { PassageChoice, type PassagePlace } from "@/components/records/passage-choice";
-import { isFlagged, PAGE_QUALITY, passageSpan, plural, RECORD_STATUS, TEXT_SOURCE } from "@/components/records/record-copy";
+import { isFlagged, PAGE_QUALITY, passageSpan, plural, readingSummary, RECORD_STATUS, textSource } from "@/components/records/record-copy";
 import { Badge, Callout, FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { errorSummary } from "@/lib/error-summary";
 import { evidenceStore } from "@/lib/evidence-storage";
 import { firmContext, tryLoad } from "@/lib/firm";
+import { isShownAsTaken, WORD_FILE, type RecordFileType } from "@/lib/record-files";
 import { getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Record" };
@@ -23,6 +24,8 @@ const IMAGE_LINK_SECONDS = 600;
 /**
  * A record's page viewer (track D, slice 1): each page's image beside the text Spector kept for it, with how
  * the text was read and whether the page is flagged. Flagged pages are listed first, so they're checked first.
+ * A photo is shown as it was taken, unless it was too tall for one page. A Word file has no page images: its pages are
+ * text, and the original is there to download, as it is for every record.
  * Words can be looked for in it (Firm setup slice 5): a search's result opens here with them marked.
  * A walled or missing record reads the same as not found.
  */
@@ -87,9 +90,10 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
     : "";
 
   let imageUrl: string | null = null;
-  if (current?.imagePath) {
+  const image = current && isShownAsTaken(record) ? record.storagePath : current?.imagePath;
+  if (image) {
     try {
-      imageUrl = (await evidenceStore()?.signRead(current.imagePath, IMAGE_LINK_SECONDS)) ?? null;
+      imageUrl = (await evidenceStore()?.signRead(image, IMAGE_LINK_SECONDS)) ?? null;
     } catch {
       imageUrl = null;
     }
@@ -126,6 +130,7 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
             matterId={id}
             fileId={fileId}
             page={current}
+            type={record.type}
             total={record.pageCount ?? pages.length}
             imageUrl={imageUrl}
             span={picked ?? span}
@@ -149,16 +154,23 @@ async function RecordViewer({ params, searchParams }: PageProps<"/matters/[id]/r
 }
 
 function Summary({ record, flagged }: { record: RecordRow; flagged: number }) {
-  if (record.status !== "ready" || record.pageCount === null) return null;
-  const parts = [
-    plural(record.pageCount, "page"),
-    `${record.pagesText ?? 0} from the PDF's text`,
-    `${record.pagesOcr ?? 0} transcribed from the image`,
-  ];
+  // Still waiting: its file may never have arrived.
+  if (record.status === "queued") return null;
+  const { pageCount } = record;
   return (
     <p className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
-      <span>{parts.join(" · ")}</span>
-      {flagged > 0 ? <Badge tone="warn">{plural(flagged, "page")} to check</Badge> : <Badge tone="ok">No pages to check</Badge>}
+      {record.status === "ready" && pageCount !== null ? (
+        <>
+          <span>{readingSummary({ ...record, pageCount })}</span>
+          {flagged > 0 ? <Badge tone="warn">{plural(flagged, "page")} to check</Badge> : <Badge tone="ok">No pages to check</Badge>}
+        </>
+      ) : null}
+      {/* Not a page of the app: the browser follows it to the file, and saves that. One that was removed isn't handed out. */}
+      {record.removedAt ? null : (
+        <a href={`/api/crm/records/${record.id}/original`} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
+          Download the original
+        </a>
+      )}
     </p>
   );
 }
@@ -211,6 +223,7 @@ function PageView({
   matterId,
   fileId,
   page,
+  type,
   total,
   imageUrl,
   span,
@@ -226,6 +239,7 @@ function PageView({
   matterId: string;
   fileId: string;
   page: RecordPage;
+  type: RecordFileType;
   total: number;
   imageUrl: string | null;
   span: { start: number; end: number } | null;
@@ -247,6 +261,8 @@ function PageView({
   // The one the link's "#passage" goes to.
   const at = marks.findIndex((m) => span && m.start === span.start);
   const lead = marks.length ? Math.max(at, 0) : null;
+  const word = type === WORD_FILE;
+  const shows = word ? "text" : view;
   return (
     <section aria-labelledby="page-heading" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -254,7 +270,7 @@ function PageView({
           Page {page.pageNo} of {total}
         </h2>
         <Badge tone={q.tone}>{q.label}</Badge>
-        <span className="text-xs text-muted">{TEXT_SOURCE[page.textSource]}</span>
+        <span className="text-xs text-muted">{textSource(page.textSource, type)}</span>
         <span className="ml-auto flex gap-3 text-sm">
           {page.pageNo > 1 ? (
             <ViewerLink href={pageHref(matterId, fileId, page.pageNo - 1)} className={cn("text-cta-ink hover:underline", FOCUS_RING)}>
@@ -291,29 +307,31 @@ function PageView({
           .
         </p>
       ) : null}
-      <nav aria-label="Show" className="flex flex-wrap items-center gap-3 text-sm">
-        <span className="text-muted">Show</span>
-        {(
-          [
-            ["both", "Text and image", here],
-            ["text", "Text", `${here}&v=text`],
-            ["image", "Image", `${here}&v=image`],
-          ] as const
-        ).map(([key, label, href]) => (
-          <ViewerLink
-            key={key}
-            href={href}
-            end={span ? "#passage" : ""}
-            aria-current={view === key ? "true" : undefined}
-            className={cn(view === key ? "font-medium text-ink" : "text-cta-ink hover:underline", FOCUS_RING)}
-          >
-            {label}
-          </ViewerLink>
-        ))}
-      </nav>
-      <div className={cn("grid gap-4", view === "both" && "lg:grid-cols-2")}>
-        <figure className={cn("flex flex-col gap-1", view === "text" && "hidden")}>
-          {imageUrl ? (
+      {word ? null : (
+        <nav aria-label="Show" className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-muted">Show</span>
+          {(
+            [
+              ["both", "Text and image", here],
+              ["text", "Text", `${here}&v=text`],
+              ["image", "Image", `${here}&v=image`],
+            ] as const
+          ).map(([key, label, href]) => (
+            <ViewerLink
+              key={key}
+              href={href}
+              end={span ? "#passage" : ""}
+              aria-current={shows === key ? "true" : undefined}
+              className={cn(shows === key ? "font-medium text-ink" : "text-cta-ink hover:underline", FOCUS_RING)}
+            >
+              {label}
+            </ViewerLink>
+          ))}
+        </nav>
+      )}
+      <div className={cn("grid gap-4", shows === "both" && "lg:grid-cols-2")}>
+        <figure className={cn("flex flex-col gap-1", shows === "text" && "hidden")}>
+          {word ? null : imageUrl ? (
             // A signed, short-lived link to a private image: not one for the image optimizer to fetch and cache.
             // eslint-disable-next-line @next/next/no-img-element
             <img src={imageUrl} alt={`Image of page ${page.pageNo}`} className="w-full rounded-sm border border-line bg-white" />
@@ -324,16 +342,17 @@ function PageView({
           )}
           <figcaption className="text-xs text-muted">The page as it is in the record.</figcaption>
         </figure>
-        <div className={cn("flex flex-col gap-3", view === "image" && "hidden")}>
+        <div className={cn("flex min-w-0 flex-col gap-3", shows === "image" && "hidden", word && "max-w-3xl")}>
           {page.text ? (
             <PageText text={page.text} passages={marks} lead={lead} />
           ) : (
             <p className="rounded-sm border border-line p-3 text-sm text-muted">
-              {page.quality === "blank" ? "This page is blank." : "No text was kept for this page. Read it from the image."}
+              {page.quality === "blank" ? "This page is blank." : word ? "No text was kept for this page. Read it in the original." : "No text was kept for this page. Read it from the image."}
             </p>
           )}
           <p className="text-xs text-muted">
             The text Spector uses for this page{page.textRevision > 1 ? `, as corrected (version ${page.textRevision})` : ""}.
+            {word ? " Page numbers can differ from the ones Word shows." : null}
           </p>
           {page.unshown ? <UnshownText text={page.unshown} /> : null}
           {places.length > 1 ? <PassageChoice key={`c${page.id}`} pageId={page.id} revision={page.textRevision} places={places} picked={picked} timeZone={timeZone} /> : null}
@@ -346,6 +365,7 @@ function PageView({
               revision={page.textRevision}
               text={page.text}
               span={span}
+              against={word ? "original" : "image"}
               comparisons={comparisons}
               corrections={corrections}
               timeZone={timeZone}

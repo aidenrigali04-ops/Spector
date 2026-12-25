@@ -201,7 +201,7 @@ describe("searching every matter's records", () => {
 });
 
 describe("a matter's Records tab", () => {
-  const LISTED = { id: "a", name: "ER visit.pdf", bytes: 100, status: "ready", failure: null, pageCount: 9, pagesText: 9, pagesOcr: 0, pagesFlagged: 0, createdAt: "2026-12-20T10:00:00Z", uploadedByName: "Dana Okafor", removedAt: null };
+  const LISTED = { id: "a", name: "ER visit.pdf", type: "application/pdf", bytes: 100, status: "ready", failure: null, pageCount: 9, pagesText: 9, pagesOcr: 0, pagesFlagged: 0, createdAt: "2026-12-20T10:00:00Z", uploadedByName: "Dana Okafor", removedAt: null };
 
   it("puts what was found in the list's place, from this matter only, and the list back after", async () => {
     window.history.replaceState(null, "", `/matters/${MATTER.id}`);

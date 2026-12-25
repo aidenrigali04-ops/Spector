@@ -1325,3 +1325,16 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - **A word inside a Chinese or Japanese sentence isn't found,** since nothing stands between the words there. Every character could be kept as a word of its own.
 - **A quote with "the" or "of" in it reads the text of long pages,** those that say the word over 255 times (about 15,000 characters, the most a page of a Word file holds). A hundred of them take about a second, so a matter with some 500 reaches the five-second limit. Keeping such a page's words in parts would settle them by the index.
 - **A page of over about 100,000 characters can be too much for the index** when nearly every word on it is different and long, as in a page of Chinese or Japanese lines that each end in a number. Postgres refuses to keep it, and the record fails.
+- **An iPhone's HEIC photo is refused,** with how to save it as a JPEG. The file chooser asks for JPEGs, so an iPhone should make them by itself; nobody has tried it on one. `pi-heif` in `services/verify` would read HEIC.
+- **Several photos of one document are several records.** Nothing joins them into one.
+- **A very wide picture is shrunk to 2,576 dots across,** the most the page reader takes as it is, so the small print of a wide spreadsheet's picture may be lost. A long one is cut into pages instead; a wide one isn't.
+- **A scan that shows fewer than 20 letters counts as a page nobody could read** (`MIN_OCR_CHARS` in `packages/brain/src/evidence/ingest.ts`): a photo of an exhibit sticker, a sheet with only a stamped number. Its page is flagged, and a search counts it among the pages it couldn't look at.
+- **A record that couldn't be read has no "Try again".** It has to be removed and added again.
+- **The Word reader was checked against the file format's rules, not against Word.** Numbers of lists, page breaks and which page has which header haven't been compared with Word's own printout. A number only Word can work out is marked "[Number]" and flags its page.
+- **A shape drawn over words doesn't take them out of a Word page's text.** Where a shape lies isn't worked out, so the words under a black box are read, with "[Drawing]" next to them. Words in the color of their highlight, their shading or the paper are told beside the page. White words stay in the text when something wide and colored is drawn behind their page, since they may stand on it.
+- **A Word page has no picture beside its text.** Whoever has to see the layout opens the original.
+- **Chat doesn't read a Word page's deletions and comments,** so it can't answer "what did they take out of the lease?". They're shown beside the page and found by the search.
+- **A quote with a word that a line breaks in two isn't marked on its page.** The search finds the word, but `locateOccurrences` (`packages/core/src/review/passage.ts`) looks for the letters without the break.
+- **Words in a photo or a scan are found only when a model has transcribed them.** Until then its page says it couldn't be read, and every search counts it.
+- **Old Word files (.doc), .rtf, spreadsheets and emails can't be records.** They have to be saved as PDFs first.
+- **Search knows English endings only** ("sprained" finds "sprain"). In another language a word is found as it's written, or by its start.
