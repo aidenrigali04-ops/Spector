@@ -1,13 +1,15 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { WaitingItem } from "./crm/follow-through";
 
 /**
- * A merge is live a few minutes before its migrations are, so for those minutes the site's code (S1 to S23) reads the
- * old database. The workspace has to keep working: its frame on every page, and a client's record.
+ * A merge is live a few minutes before its migrations are, so for those minutes the new code (the site's, S1 to S23, and
+ * the client portal's) reads the old database. The workspace has to keep working: its frame on every page, a client's
+ * record, and a matter with what it's waiting for.
  */
 
 let db: SpectorDb | null = null;
@@ -19,6 +21,9 @@ vi.mock("@/lib/member", () => ({ currentMember: async () => DANA, requireMember:
 
 const { getViewerOrNull } = await import("./viewer");
 const { inquiryForClient } = await import("./intake");
+const { matterFollowThrough, waitingList } = await import("./crm/follow-through");
+const { inbox, unreadCount } = await import("./notifications");
+const { reviewPart } = await import("@/app/(paper)/(app)/clients/follow-through-actions");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
 const INQUIRY = "00000000-0000-4000-8000-0000000be401";
@@ -54,4 +59,62 @@ describe("the workspace on either side of the site's migrations", () => {
     expect(await getViewerOrNull()).toMatchObject({ id: SEED.people.dana, firm: { id: SEED.firmId }, trialDaysLeft: null });
     expect(await inquiryForClient(SEED.clients.bellhaven)).toMatchObject({ id: INQUIRY, source: "form", summary: "A lease that ends in June." });
   });
+});
+
+describe("a matter on either side of the client portal's requests", () => {
+  /** The firm's database as it is until `name`'s migration is pushed: only the ones before it. */
+  async function before(name: string): Promise<SpectorDb> {
+    const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
+    const at = files.findIndex((f) => f.endsWith(`_${name}.sql`));
+    expect(at).toBeGreaterThan(0);
+    const older = join(dir, `before-${name}`);
+    mkdirSync(older);
+    for (const f of files.slice(0, at)) copyFileSync(join(MIGRATIONS, f), join(older, f));
+    const opened = await openLocalDb(join(dir, name), older);
+    await seedLocalFirm(opened);
+    return opened;
+  }
+
+  /** Something asked for and received, then accepted: what the matter, the waiting list and the notices say throughout. */
+  async function throughReview() {
+    const { contractDispute } = SEED.matters;
+    const as = (sql: string, params: unknown[]) => db!.asMember(SEED.people.dana, (q) => q.query(sql, params));
+    const parts = (items: WaitingItem[]) => items.filter((w) => w.expectedResult === "Signed lease").flatMap((w) => w.parts.map(({ review, asked }) => ({ review, asked })));
+    const look = async () => ({
+      matter: parts((await matterFollowThrough(contractDispute))!.waiting),
+      open: parts((await waitingList({ tab: "open" })).items),
+      closed: parts((await waitingList({ tab: "closed" })).items),
+      notices: (await inbox({ unread: false })).map((n) => ({ kind: n.kind, object: n.object, record: n.recordName, reply: n.reply })),
+      unread: await unreadCount(),
+    });
+    await as(
+      `insert into public.waiting_items (workspace_id, matter_id, expected_result, counterparty, owner_id, review_on, created_by)
+       values ($1, $2, 'Signed lease', 'The landlord', $3, current_date + 7, $3)`,
+      [SEED.firmId, contractDispute, SEED.people.dana],
+    );
+    await as("insert into public.waiting_item_parts (workspace_id, item_id, label, received_at) select workspace_id, id, 'Signed lease', now() from public.waiting_items where expected_result = 'Signed lease'", []);
+    const received = await look();
+    const [part] = (await as("select id from public.waiting_item_parts where label = 'Signed lease'", [])).rows as { id: string }[];
+    expect(await reviewPart(part!.id, "accepted", "")).toEqual({ ok: true });
+    return { received, accepted: await look() };
+  }
+
+  it("says the same and takes the same review before them, with nothing asked of the client", async () => {
+    const after = await throughReview();
+    const [pending, accepted] = (["pending", "accepted"] as const).map((review) => [{ review, asked: null }]);
+    expect(after.received).toMatchObject({ matter: pending, open: pending, closed: [] });
+    expect(after.accepted).toMatchObject({ matter: [], open: [], closed: accepted });
+    expect(after.received.notices.length).toBeGreaterThan(0);
+
+    const now = db!;
+    const older = await before("portal_requests");
+    try {
+      db = older;
+      expect((await server("select to_regclass('public.portal_requests') as requests")).rows).toEqual([{ requests: null }]);
+      expect(await throughReview()).toEqual(after);
+    } finally {
+      db = now;
+      await older.close();
+    }
+  }, 120_000);
 });

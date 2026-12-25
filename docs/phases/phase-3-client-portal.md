@@ -77,11 +77,31 @@ A lawyer gives someone at a client a sign-in from the client's record and passes
 
 What's parked is in [OPEN-ITEMS](../OPEN-ITEMS.md), "From Phase 3, Slice 3".
 
-## Slice 4: One missing item
+## Slice 4: One missing item (built)
 
-- Each request is for one item, with an example and the exact date range. Its link expires and needs the client's identity, so a forwarded link opens nothing.
-- The client can upload a photo or file, say they don't have it, or ask for help.
-- Uploads are checked for unreadable pages, wrong dates and duplicates before staff file them. The client can fix one item without resubmitting everything.
+Someone on a matter asks one person at the client for one thing: a photo or PDF, or a few words. The matter then waits for it, under Waiting on. The client opens a page about that one thing, sends it, says they don't have it, or asks for help. What they send waits until an attorney accepts it, which files it in the matter's Records, or sends it back with a reason. Database: [20261224012760_portal_requests.sql](../../supabase/migrations/20261224012760_portal_requests.sql). The client's side is `apps/web/src/server/portal/requests.ts` with `components/portal/portal-request.tsx` and `portal-files.tsx`; the firm's is `server/portal/asks.ts` with `ask-client.tsx` and `asked-part.tsx`.
+
+**Calls made where the plan is silent:**
+- *A request is always for a part of something the matter is waiting for* (M1's `waiting_item_parts`), so one list says where everything stands. "Ask the client" beside Waiting on adds a new one, and "Ask client" on a part asks for that part. A part has one open request at a time.
+- *It says what makes a good one.* What's asked for most (pay stubs, bank statements and so on) starts with words for that, which can be changed. The dates it should cover are exact, both or neither.
+- *Its link holds no key.* It's the request's own page, which asks whoever opens it to sign in and tells anyone else nothing. When the client can't see that matter in the portal yet, a lawyer's link also signs them in and shows it to them. A paralegal can ask someone who can already see the matter; for anyone else, they're told a lawyer has to make the link.
+- *It's open until the end of a day the firm picks,* from tomorrow to 90 days off, on the firm's clock. After that the client sees nothing of it, and the matter says it ran out, with "Keep open longer"; one they've answered still shows, and takes nothing more. Sent back or answered, it stays open to the end of a day a week off at least.
+- *Photos become one PDF, a page each,* made in their browser, so a page can be taken again without the rest. A PDF goes as it is. Up to 20 files of 100 MB, sent straight to storage by a link the server signs.
+- *Each file is looked at as it arrives, with no AI* (the verify service): pages too blurred, dark or faint to read, blank pages, and dates that aren't the ones asked for. It's said to the client before they send, and to the firm. It never stops a file, and when a file can't be looked at, the firm is told that. When no date can be read, the client is asked whether it covers the dates.
+- *The same file twice* is refused on the client's page. When the matter's Records hold it already, the firm is told, and accepting it files no second copy.
+- *Nothing is filed without an attorney.* Until then the firm can open the files from the matter, and the client can add more. An attorney accepts, or sends back, what was on their page: when more has come since, they're told to look at it first (the review names the last thing it showed). Sent back, the client changes only what's wrong: the rest goes again as it is.
+- *Whoever asked gets a notice* when the client answers, with the client's words. If they can't open the matter any more, whoever owns the waiting item does. Off with "Assignments" in notification settings.
+- *It ends with what it's for:* the part logged as received another way, the item cancelled, or their portal turned off. A merged client's requests go to the kept client. What they said by then stays on the matter.
+- *What a client has sent isn't lost with it.* An item can't be cancelled until an attorney has looked at what came for it. Turned off, what someone sent still waits there; sent back, nobody is asked, and someone else can be. Given the portal again, they're asked again.
+- *The client's page works before its scripts load,* except adding a file. With no connection, it stays as it was, with what was typed and any photos, and says so.
+
+**Tests:**
+- db: `packages/db/test/portal-requests.test.ts`
+- web: `server/portal/requests.test.ts` (the whole exchange on the local database), `server/before-migrations.test.ts`, and the component tests in `components/portal`
+- verify: `services/verify/tests/test_pages.py`
+- e2e: `e2e/local-portal-request.spec.ts`, with `SPECTOR_E2E_VERIFY=1` for what's found in a file
+
+What's parked is in [OPEN-ITEMS](../OPEN-ITEMS.md), "From Phase 3, Slice 4".
 
 **Done when, across the phase:**
 - A client sees nothing from another client and nothing from private notes.

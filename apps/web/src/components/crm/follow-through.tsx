@@ -15,7 +15,6 @@ import {
   receivePart,
   resolvePromise,
   reviewPart,
-  type Done,
 } from "@/app/(paper)/(app)/clients/follow-through-actions";
 import type {
   ClientPromise,
@@ -27,11 +26,14 @@ import type {
   WaitingItem,
   WaitingPart,
 } from "@/server/crm/follow-through";
+import { AskClient } from "../portal/ask-client";
+import { AskedActions, AskedDetails, askedStanding } from "../portal/asked-part";
 import { PortalAudience } from "../portal/portal-audience";
-import { useShell } from "../shell/shell-context";
-import { Badge, Button, DialogClose, Dialog, Field, floating, IconButton, Input, menuItem, Select, Sheet, Textarea, type BadgeTone } from "../ui";
+import { Badge, Button, DialogClose, Field, floating, IconButton, Input, menuItem, Select, Sheet, Textarea, type BadgeTone } from "../ui";
 import { DateCell, TimeCell } from "./cells";
+import { ReasonDialog } from "./reason-dialog";
 import { AddButton, Quiet, SubHeading } from "./record-frame";
+import { useRun } from "./use-run";
 
 /*
  * M1 Slice 8: status and follow-through on a matter. The status pane answers "where are we on this?" in
@@ -218,14 +220,26 @@ export function MatterFollowThroughView({
   readOnly: boolean;
   onActivities: () => void;
 }) {
-  const [adding, setAdding] = useState<"waiting" | "promise" | "update" | null>(null);
+  const [adding, setAdding] = useState<"waiting" | "ask" | "promise" | "update" | null>(null);
   const add = readOnly ? undefined : (what: "waiting" | "promise" | "update") => () => setAdding(what);
   return (
     <div className="flex flex-col gap-8">
       <StatusPane status={data.status} context={context} onActivities={onActivities} />
 
       <section aria-labelledby="waiting-on">
-        <SubHeading id="waiting-on" action={add ? <AddButton label="Add a waiting item" onClick={add("waiting")} /> : undefined}>
+        <SubHeading
+          id="waiting-on"
+          action={
+            add ? (
+              <div className="flex shrink-0 items-center gap-1">
+                <Button variant="ghost" size="xs" onClick={() => setAdding("ask")}>
+                  Ask the client
+                </Button>
+                <AddButton label="Add a waiting item" onClick={add("waiting")} />
+              </div>
+            ) : undefined
+          }
+        >
           Waiting on
         </SubHeading>
         {data.waiting.length ? (
@@ -276,34 +290,18 @@ export function MatterFollowThroughView({
       </section>
 
       <WaitingSheet open={adding === "waiting"} onOpenChange={(o) => setAdding(o ? "waiting" : null)} context={context} />
+      {adding === "ask" ? (
+        <AskClient
+          about={{ matterId: context.matter.id, clientId: context.matter.clientId, part: null }}
+          today={todayIn(context.timeZone, new Date(context.now))}
+          timeZone={context.timeZone}
+          onClose={() => setAdding(null)}
+        />
+      ) : null}
       <PromiseSheet open={adding === "promise"} onOpenChange={(o) => setAdding(o ? "promise" : null)} context={context} />
       <UpdateSheet open={adding === "update"} onOpenChange={(o) => setAdding(o ? "update" : null)} context={context} />
     </div>
   );
-}
-
-/** Runs an action, says what happened, and rereads the page. */
-function useRun() {
-  const { notify } = useShell();
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const run = async (action: () => Promise<Done>, done: string): Promise<boolean> => {
-    if (busy) return false;
-    setBusy(true);
-    try {
-      const r = await action();
-      if (!r.ok) {
-        notify(r.message);
-        return false;
-      }
-      notify(done);
-      router.refresh();
-      return true;
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { run, busy };
 }
 
 /* ───────────────────────────── waiting items ───────────────────────────── */
@@ -379,7 +377,7 @@ export function WaitingCard({
       <ul className="mt-2 flex flex-col gap-1.5" aria-label="Parts">
         {item.parts.map((part) => (
           <li key={part.id}>
-            <PartRow part={part} canReview={context.canReview} readOnly={readOnly || closed} />
+            <PartRow part={part} item={item} context={context} readOnly={readOnly || closed} />
           </li>
         ))}
       </ul>
@@ -387,40 +385,90 @@ export function WaitingCard({
   );
 }
 
-function PartRow({ part, canReview, readOnly }: { part: WaitingPart; canReview: boolean; readOnly: boolean }) {
+/** How a part stands, with what the client said when they were asked for it. */
+function standing(part: WaitingPart, now: string): [string, BadgeTone] {
+  if (part.review === "accepted") return ["Accepted", "ok"];
+  if (part.receivedAt !== null && part.review === "pending") return ["Needs review", "warn"];
+  const asked = part.asked && part.asked.state !== "accepted" && part.asked.state !== "closed" ? askedStanding(part.asked, now) : null;
+  if (part.review === "returned" && asked?.[1] !== "warn") return ["Sent back", "danger"];
+  return asked ?? ["Outstanding", "neutral"];
+}
+
+function PartRow({
+  part,
+  item,
+  context,
+  readOnly,
+}: {
+  part: WaitingPart;
+  item: Pick<WaitingItem, "matter" | "client">;
+  context: Pick<FollowThroughContext, "members" | "canReview" | "timeZone" | "now">;
+  readOnly: boolean;
+}) {
+  const { canReview, timeZone, now, members } = context;
   const { run } = useRun();
-  const [asking, setAsking] = useState<"receive" | "return" | null>(null);
+  const router = useRouter();
+  const [asking, setAsking] = useState<"receive" | "return" | "client" | null>(null);
   const toReview = part.receivedAt !== null && part.review === "pending";
-  const [word, tone]: [string, BadgeTone] =
-    part.review === "accepted" ? ["Accepted", "ok"] : toReview ? ["Needs review", "warn"] : part.review === "returned" ? ["Sent back", "danger"] : ["Outstanding", "neutral"];
+  // What the client was asked for it, and whether that's still going. Over, it's there for what they said.
+  const asked = part.asked?.state === "closed" && !part.asked.notes.length ? null : part.asked;
+  const open = asked?.state === "accepted" || asked?.state === "closed" ? null : asked;
+  const files = open?.state === "sent" && open.files.length > 0;
+  /** On what's here. Refused when they've sent more since: the page is read again, to have it. */
+  const review = async (decision: "accepted" | "returned", note: string, done: string) => {
+    const ok = await run(() => reviewPart(part.id, decision, note, open?.notes.at(-1)?.id ?? null), done);
+    if (!ok) router.refresh();
+    return ok;
+  };
+  const today = todayIn(timeZone, new Date(now));
+  const [word, tone] = standing(part, now);
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="min-w-0 flex-1">
-        <span className="text-ink">{part.label}</span>
-        {part.receivedNote && part.receivedAt ? <span className="text-muted"> · {part.receivedNote}</span> : null}
-        {part.review === "returned" && part.reviewNote ? <span className="text-muted"> · {part.reviewNote}</span> : null}
-      </span>
-      <Badge tone={tone}>{word}</Badge>
-      {!readOnly && part.receivedAt === null ? (
-        <Button size="xs" variant="secondary" onClick={() => setAsking("receive")} aria-label={`Received: ${part.label}`}>
-          Received
-        </Button>
-      ) : null}
-      {!readOnly && toReview && canReview ? (
-        <>
-          <Button size="xs" variant="secondary" onClick={() => void run(() => reviewPart(part.id, "accepted", ""), "Part accepted")} aria-label={`Accept ${part.label}`}>
-            Accept
-          </Button>
-          <Button size="xs" variant="ghost" onClick={() => setAsking("return")} aria-label={`Send back ${part.label}`}>
-            Send back
-          </Button>
-        </>
+    <div>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="min-w-0 flex-1">
+          <span className="text-ink">{part.label}</span>
+          {part.receivedNote && part.receivedAt ? <span className="text-muted"> · {part.receivedNote}</span> : null}
+          {part.review === "returned" && part.reviewNote && !open ? <span className="text-muted"> · {part.reviewNote}</span> : null}
+        </span>
+        <Badge tone={tone}>{word}</Badge>
+        {!readOnly && part.receivedAt === null && !open ? (
+          <>
+            <Button size="xs" variant="secondary" onClick={() => setAsking("receive")} aria-label={`Received: ${part.label}`}>
+              Received
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setAsking("client")} aria-label={`Ask client for ${part.label}`}>
+              Ask client
+            </Button>
+          </>
+        ) : null}
+        {!readOnly && toReview && canReview ? (
+          <>
+            <Button
+              size="xs"
+              variant="secondary"
+              onClick={() => void review("accepted", "", files ? "Accepted, and filed in Records" : "Part accepted")}
+              aria-label={`${files ? "Accept and file" : "Accept"} ${part.label}`}
+            >
+              {files ? "Accept and file" : "Accept"}
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setAsking("return")} aria-label={`Send back ${part.label}`}>
+              Send back
+            </Button>
+          </>
+        ) : null}
+        {!readOnly && open && open.state !== "sent" ? (
+          <AskedActions asked={open} label={part.label} clientId={item.client.id} today={today} timeZone={timeZone} now={now} run={run} onReceived={() => setAsking("receive")} />
+        ) : null}
+      </div>
+      {asked ? (
+        <AskedDetails asked={asked} label={part.label} matterId={item.matter.id} nameOf={(id) => nameOf(members, id)} canReview={canReview} timeZone={timeZone} now={now} />
       ) : null}
       <ReasonDialog
         open={asking === "receive"}
         onOpenChange={(o) => setAsking(o ? "receive" : null)}
         title={`Received: ${part.label}`}
         label="What came back"
+        hint={open ? `${open.person} isn't asked for it any more once this is logged.` : undefined}
         optional
         submit="Log it"
         onSubmit={(note) => run(() => receivePart(part.id, note), "Logged as received")}
@@ -430,67 +478,21 @@ function PartRow({ part, canReview, readOnly }: { part: WaitingPart; canReview: 
         onOpenChange={(o) => setAsking(o ? "return" : null)}
         title={`Send back ${part.label}`}
         label="Why it's sent back"
+        hint={
+          !open ? undefined : open.off ? `${open.person} doesn't have the portal any more, so this doesn't reach them. You can ask someone else for it after.` : `${open.person} reads this in the portal.`
+        }
         submit="Send back"
-        onSubmit={(note) => run(() => reviewPart(part.id, "returned", note), "Part sent back")}
+        onSubmit={(note) => review("returned", note, "Part sent back")}
       />
+      {asking === "client" ? (
+        <AskClient
+          about={{ matterId: item.matter.id, clientId: item.client.id, part: { id: part.id, label: part.label } }}
+          today={today}
+          timeZone={timeZone}
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
     </div>
-  );
-}
-
-/** A short question with one text answer: what came back, why it's sent back, why a send failed. */
-function ReasonDialog({
-  open,
-  onOpenChange,
-  title,
-  label,
-  optional,
-  submit,
-  onSubmit,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  label: string;
-  optional?: boolean;
-  submit: string;
-  onSubmit: (text: string) => Promise<boolean>;
-}) {
-  const [text, setText] = useState("");
-  const formId = useId();
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) setText("");
-        onOpenChange(o);
-      }}
-      title={title}
-      footer={
-        <>
-          <DialogClose asChild>
-            <Button>Cancel</Button>
-          </DialogClose>
-          <Button variant="primary" type="submit" form={formId} disabled={!optional && !text.trim()}>
-            {submit}
-          </Button>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await onSubmit(text.trim())) {
-            setText("");
-            onOpenChange(false);
-          }
-        }}
-      >
-        <Field label={label} optional={optional}>
-          {(ids) => <Textarea id={ids.id} aria-describedby={ids.describedBy} value={text} onChange={(e) => setText(e.currentTarget.value)} autoFocus rows={3} />}
-        </Field>
-      </form>
-    </Dialog>
   );
 }
 

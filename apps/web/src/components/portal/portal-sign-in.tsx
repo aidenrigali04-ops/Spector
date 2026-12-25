@@ -13,21 +13,30 @@ import { PortalCard, PortalFrame } from "./portal-frame";
  * emailed, so someone who forgot asks the firm for a new link. The form works before the page's scripts do.
  */
 
-export function PortalSignIn({ address, firm }: { address: string; firm: PortalFirm }) {
+export function PortalSignIn({ address, firm, to = null, used = false }: { address: string; firm: PortalFirm; to?: string | null; /** They came by a link that doesn't open any more. */ used?: boolean }) {
   return (
     <PortalFrame firm={firm} narrow>
-      <PortalCard title="Sign in" said={`See your agreements and updates from ${firm.firm}.`}>
-        <SignInForm address={address} token={null} />
+      <PortalCard
+        title="Sign in"
+        said={
+          used
+            ? `That link has been used, or has run out. Sign in with the password you chose, or ask ${firm.firm} for a new link.`
+            : to
+              ? `See what ${firm.firm} asked you for.`
+              : `See your agreements and updates from ${firm.firm}.`
+        }
+      >
+        <SignInForm address={address} token={null} to={to} />
       </PortalCard>
     </PortalFrame>
   );
 }
 
-/** With a link's token, signing in takes the link too. */
-export function SignInForm({ address, token }: { address: string; token: string | null }) {
+/** With a link's token, signing in takes the link too; `to` is what they were asked for, when that's where they're going. */
+export function SignInForm({ address, token, to }: { address: string; token: string | null; to: string | null }) {
   const [state, action, pending] = useActionState(signIn, EMPTY_FORM);
   return (
-    <PortalForm from={{ address, token }} state={state} action={action} pending={pending} send="Sign in" sending="Signing in…">
+    <PortalForm from={{ address, token, to }} state={state} action={action} pending={pending} send="Sign in" sending="Signing in…">
       <EmailField state={state} />
       <PasswordField label="Password" autoComplete="current-password" state={state} />
       <p className={clsx("text-xs leading-5", MUTED)}>
@@ -37,12 +46,20 @@ export function SignInForm({ address, token }: { address: string; token: string 
   );
 }
 
+/** The portal a form is sent from, the link they came by, and what they were asked for. */
+export interface From {
+  address: string;
+  token: string | null;
+  to: string | null;
+}
+
 /** Where a form is sent from, kept in the form: one sent before the page's scripts load can't use an action bound to it. */
-export function SentFrom({ address, token }: { address: string; token: string | null }) {
+export function SentFrom({ address, token, to }: From) {
   return (
     <>
       <input type="hidden" name="address" value={address} />
       {token === null ? null : <input type="hidden" name="token" value={token} />}
+      {to === null ? null : <input type="hidden" name="to" value={to} />}
     </>
   );
 }
@@ -57,7 +74,7 @@ export function PortalForm({
   sending,
   children,
 }: {
-  from: { address: string; token: string | null };
+  from: From;
   state: PortalFormState;
   action: (form: FormData) => void;
   pending: boolean;

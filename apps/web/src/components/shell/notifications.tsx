@@ -22,7 +22,8 @@ import { useShell } from "./shell-context";
  * A notice is named by its group's key, however many records one change touched. A deadline's reminder (M2,
  * Slice 3) comes from no one: it reads as the deadline and how far off it is, with its matter under it. An
  * invitation and a guest's answer (Slice 4a) name the event, and an answer quotes its note. How an agreement ended
- * names who signed last or who declined, quoting why; one that expired, which no one did, reads as a deadline does.
+ * names who signed last or who declined, quoting why; one that expired, which no one did, reads as a deadline does. What
+ * a client sent for something they were asked for (client portal, Slice 4) is from them, with its matter under it.
  */
 
 type Tab = "unread" | "all";
@@ -56,9 +57,9 @@ function about(n: Notice): string {
 const LOGGED = { note: "added a note on", call: "logged a call on", meeting: "logged a meeting on" } as const;
 const ANSWERED = { yes: "accepted", no: "declined", maybe: "said maybe" } as const;
 
-/** Who a notice is from: whoever did it, or whoever signed just before or ended the agreement (a client, often). */
+/** Who a notice is from: whoever did it, whoever signed just before or ended the agreement (a client, often), or the client who answered. */
 export function noticeBy(n: Notice): string {
-  return (n.kind === "sign" ? n.agreement?.after : (n.ending?.by ?? n.request?.from)) ?? n.actorName;
+  return (n.kind === "sign" ? n.agreement?.after : (n.ending?.by ?? n.request?.from ?? n.reply?.from)) ?? n.actorName;
 }
 
 /** A notice no one sent: a deadline's reminder, an agreement that expired. It reads on its own, with its record under it. */
@@ -122,6 +123,19 @@ export function noticeText(n: Notice): string {
     case "bar_check": {
       const state = US_STATES.find((s) => s.code === n.bar?.state)?.name ?? n.bar?.state ?? "";
       return n.bar?.verified ? `Your ${state} bar admission is verified` : `We couldn't verify your ${state} bar admission`;
+    }
+    case "client_reply": {
+      const what = n.reply?.what ?? "something they were asked for";
+      switch (n.reply?.kind) {
+        case "answer":
+          return `answered: ${what}`;
+        case "none":
+          return `${n.reply.wants === "answer" ? "doesn't know" : "doesn't have it"}: ${what}`;
+        case "help":
+          return `needs help with: ${what}`;
+        default:
+          return `sent files: ${what}`;
+      }
     }
     case "agreement_expired":
       return n.count > 1 ? `${n.count} agreements expired before they were finished` : `Expired before it was finished: ${n.ending?.title ?? "an agreement"}`;
@@ -405,6 +419,12 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                             <span className="font-medium text-ink">{noticeBy(n)}</span> {noticeText(n)}
                           </span>
                         )}
+                        {n.reply && n.recordName ? <span className="truncate text-xs text-muted">{n.recordName}</span> : null}
+                        {n.reply?.words ? (
+                          <span data-notice-note className="line-clamp-2 text-xs text-muted">
+                            “{n.reply.words}”
+                          </span>
+                        ) : null}
                         {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (
                           <span className="line-clamp-2 text-xs text-muted">“{n.activity.excerpt}”</span>
                         ) : null}
@@ -453,11 +473,11 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
               </ul>
             ) : tab === "unread" ? (
               <EmptyState title="You're all caught up." className="py-10">
-                New mentions, assignments, invitations, deadline reminders, signed agreements and changes to records you follow show up here.
+                New mentions, assignments, invitations, deadline reminders, signed agreements, clients&apos; replies and changes to records you follow show up here.
               </EmptyState>
             ) : (
               <EmptyState title="No notifications yet." className="py-10">
-                You&apos;ll hear here when someone mentions you, assigns you something, invites you, signs your agreement or changes a record you follow, and as your deadlines come due.
+                You&apos;ll hear here when someone mentions you, assigns you something, invites you, signs your agreement, sends what you asked for or changes a record you follow, and as your deadlines come due.
               </EmptyState>
             )}
           </div>

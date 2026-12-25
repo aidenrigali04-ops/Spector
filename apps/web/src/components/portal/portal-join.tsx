@@ -16,7 +16,20 @@ import { EmailField, PasswordField, PortalForm, SentFrom, SignInForm } from "./p
  * one they have.
  */
 
-export function PortalJoin({ address, token, firm, link }: { address: string; token: string; firm: PortalFirm; link: LinkOffer | null }) {
+export function PortalJoin({
+  address,
+  token,
+  to = null,
+  firm,
+  link,
+}: {
+  address: string;
+  token: string;
+  /** What they're asked for, when the link goes on to it. */
+  to?: string | null;
+  firm: PortalFirm;
+  link: LinkOffer | null;
+}) {
   const [state, action, pending] = useActionState(join, EMPTY_FORM);
   const [renewed, renew, renewing] = useActionState(newPassword, EMPTY_FORM);
   const [, add, adding] = useActionState(takeLink, undefined);
@@ -28,7 +41,7 @@ export function PortalJoin({ address, token, firm, link }: { address: string; to
         <PortalCard title="This link doesn't open any more" said={`A link works once, for seven days. Ask ${firm.firm} for a new one.`}>
           <p className="mt-4 text-sm">
             Already chose a password?{" "}
-            <a href={`/portal/${address}`} className={BRAND_LINK}>
+            <a href={`/portal/${address}${to ? `/requests/${to}` : ""}`} className={BRAND_LINK}>
               Sign in
             </a>
           </p>
@@ -47,7 +60,7 @@ export function PortalJoin({ address, token, firm, link }: { address: string; to
               : `It opens what ${firm.firm} shared with this link, and everything you see here now.`
           }
         >
-          <PortalForm from={{ address, token }} state={renewed} action={renew} pending={renewing} send="Set password and go to my portal" sending="Setting up…">
+          <PortalForm from={{ address, token, to }} state={renewed} action={renew} pending={renewing} send={to ? "Set password and continue" : "Set password and go to my portal"} sending="Setting up…">
             {/* For whatever keeps their passwords: which one this replaces. */}
             <input type="text" name="email" autoComplete="username" value={link.email} readOnly hidden />
             <PasswordField label="New password" autoComplete="new-password" hint={PASSWORD_RULE_COPY} state={renewed} />
@@ -68,9 +81,9 @@ export function PortalJoin({ address, token, firm, link }: { address: string; to
             }}
             className="mt-6"
           >
-            <SentFrom address={address} token={token} />
+            <SentFrom address={address} token={token} to={to} />
             <FirmButton type="submit" busy={adding} className="w-full">
-              Add it and go to my portal
+              {to ? "Add it and continue" : "Add it and go to my portal"}
             </FirmButton>
           </form>
           <Switch onSwitch={() => setChanging(true)}>Choose a new password instead</Switch>
@@ -82,12 +95,12 @@ export function PortalJoin({ address, token, firm, link }: { address: string; to
     <PortalFrame firm={firm} narrow>
       {has ? (
         <PortalCard title="Sign in" said={`Sign in to add what ${firm.firm} shared with this link to your portal.`}>
-          <SignInForm address={address} token={token} />
+          <SignInForm address={address} token={token} to={to} />
           <Switch onSwitch={() => setHas(false)}>I don&apos;t have a password yet</Switch>
         </PortalCard>
       ) : (
-        <PortalCard title="Set up your sign-in" said={`See your agreements and updates from ${firm.firm} in one place.`}>
-          <PortalForm from={{ address, token }} state={state} action={action} pending={pending} send="Set password and sign in" sending="Setting up…">
+        <PortalCard title="Set up your sign-in" said={to ? `Choose a password, and see what ${firm.firm} asked you for.` : `See your agreements and updates from ${firm.firm} in one place.`}>
+          <PortalForm from={{ address, token, to }} state={state} action={action} pending={pending} send="Set password and sign in" sending="Setting up…">
             <EmailField state={state} hint="The address the firm has for you." />
             <PasswordField label="Choose a password" autoComplete="new-password" hint={PASSWORD_RULE_COPY} state={state} />
           </PortalForm>

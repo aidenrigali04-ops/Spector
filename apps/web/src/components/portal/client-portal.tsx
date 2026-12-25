@@ -2,17 +2,18 @@
 
 import { yearDate } from "@spector/core";
 import { clsx } from "clsx";
-import { Check, Copy, Link2, Mail, MoreHorizontal, Plus, UserMinus } from "lucide-react";
-import Link from "next/link";
+import { Check, Link2, MoreHorizontal, Plus, UserMinus } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { endPortal, givePortal, renewPortalLink } from "@/app/(paper)/(app)/clients/portal-actions";
 import type { PortalChange, PortalLink, PortalLinkResult, PortalPeople, PortalPerson } from "@/server/portal/people";
 import { Section } from "../crm/record-frame";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, Callout, Dialog, DialogClose, Field, floating, IconButton, Input, menuItem, menuItemDanger, Skeleton } from "../ui";
 import { pillClasses } from "../ui/pill";
-import { firstName, listed } from "./names";
+import { listed } from "./names";
+import { NotOpenYet } from "./not-open-yet";
+import { PassOnDialog } from "./pass-on";
 import { portalPeopleChanged, usePortalPeople } from "./readers";
 
 /*
@@ -131,21 +132,7 @@ export function ClientPortal({
 
 /** No one has it, or nobody can yet: what to do about it, for whoever can. */
 function Nobody({ data }: { data: PortalPeople }) {
-  if (!data.address)
-    return (
-      <p className="text-sm text-muted">
-        {data.canPublish ? (
-          <>
-            Your clients can sign in once your firm&apos;s brand is published: it gives the portal its address.{" "}
-            <Link href="/settings/brand" className="rounded-sm text-cta-ink hover:underline hover:underline-offset-2">
-              Go to Brand
-            </Link>
-          </>
-        ) : (
-          "Clients can sign in once an owner or admin publishes the firm's brand."
-        )}
-      </p>
-    );
+  if (!data.address) return <NotOpenYet canPublish={data.canPublish} />;
   return (
     <p className="text-sm text-muted">
       {data.canInvite ? "No one at this client can sign in yet." : "No one at this client can sign in yet. An attorney, an admin or an owner can give someone access."}
@@ -346,83 +333,18 @@ function GiveDialog({
   );
 }
 
-/** The link, once: to copy, or to open in their own mail app. */
-function LinkDialog({
-  person,
-  link,
-  firm,
-  timeZone,
-  onClose,
-}: {
-  person: { name: string; email: string };
-  link: PortalLink;
-  firm: string;
-  timeZone: string;
-  onClose: () => void;
-}) {
-  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
-  const field = useRef<HTMLInputElement>(null);
-  const copy = useRef<HTMLButtonElement>(null);
-  const url = `${window.location.origin}${link.path}`;
+/** The link, once. */
+function LinkDialog({ person, link, firm, timeZone, onClose }: { person: { name: string; email: string }; link: PortalLink; firm: string; timeZone: string; onClose: () => void }) {
   const until = yearDate(new Date(link.expiresAt), new Date(), timeZone);
-  const first = firstName(person.name);
-  const message = [
-    `Hello${first ? ` ${first}` : ""},`,
-    `This link opens ${firm}'s client portal, where you'll find your agreements and our updates. Use this email address, and choose a password. The link works once, until ${until}:`,
-    url,
-  ].join("\n\n");
-  const mail = `mailto:${encodeURIComponent(person.email).replace(/%40/g, "@")}?subject=${encodeURIComponent(`Your client portal at ${firm}`)}&body=${encodeURIComponent(message)}`;
   return (
-    <Dialog
-      open
-      onOpenChange={(o) => {
-        if (!o) onClose();
-      }}
-      title={`Pass this link on to ${person.name}`}
-      description={`Spector doesn't send it. Pass it on yourself: whoever uses it sees there what you can open. It works once, until ${until}, and only for ${person.email}. You can't see it again here, but you can make a new one.`}
-      onOpenAutoFocus={(e) => {
-        e.preventDefault();
-        copy.current?.focus();
-      }}
-      // Clicked outside by mistake, the link would be gone.
-      onPointerDownOutside={(e) => e.preventDefault()}
-      footer={
-        <DialogClose asChild>
-          <Button>Done</Button>
-        </DialogClose>
-      }
-    >
-      <div className="flex flex-col gap-3">
-        <Input ref={field} readOnly aria-label="Their link" value={url} onFocus={(e) => e.currentTarget.select()} />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            ref={copy}
-            variant="primary"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(url);
-                setCopied("yes");
-              } catch {
-                setCopied("no");
-                field.current?.focus();
-              }
-            }}
-          >
-            <Copy aria-hidden />
-            Copy link
-          </Button>
-          <Button asChild>
-            <a href={mail}>
-              <Mail aria-hidden />
-              Open in my mail app
-            </a>
-          </Button>
-          <p role="status" className="text-sm text-muted">
-            {copied === "yes" ? "Copied." : copied === "no" ? "Couldn't copy it. It's selected above: copy it from there." : null}
-          </p>
-        </div>
-      </div>
-    </Dialog>
+    <PassOnDialog
+      to={person}
+      path={link.path}
+      works={`whoever uses it sees there what you can open. It works once, until ${until}, and only for ${person.email}. You can't see it again here, but you can make a new one.`}
+      subject={`Your client portal at ${firm}`}
+      message={`This link opens ${firm}'s client portal, where you'll find your agreements and our updates. Use this email address, and choose a password. The link works once, until ${until}:`}
+      onClose={onClose}
+    />
   );
 }
 
@@ -449,7 +371,7 @@ function TurnOffDialog({ person, clientName, onClose, onDone }: { person: Portal
         if (!o && !busy) onClose();
       }}
       title={`Turn off the portal for ${person.name}?`}
-      description={`They stop seeing ${clientName} there at once, and any link you've passed on stops working. Signing links you've already sent them still open.`}
+      description={`They stop seeing ${clientName} there at once, and any link you've passed on stops working. What they've sent for a matter is still there to review. Signing links you've already sent them still open.`}
       footer={
         <>
           <DialogClose asChild>

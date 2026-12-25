@@ -310,6 +310,6 @@ export const addRecords = (matter: string, names: string[], page?: string) =>
 /** Reads a record's first page again as other text, as reprocessing would. */
 export const rewritePage = (name: string, text: string) => ask({ op: "rewritePage", name, text }).then(() => undefined);
 
-/** Deletes the review tables, and the records, whose names start with `prefix`. */
-export const deleteReviewTables = (prefix: string) =>
-  ask({ op: "deleteReviewTables", prefix }).then(() => undefined);
+/** Deletes the review tables, and the records, whose names start with one of `prefixes`. */
+export const deleteReviewTables = (...prefixes: string[]) =>
+  ask({ op: "deleteReviewTables", prefixes }).then(() => undefined);
