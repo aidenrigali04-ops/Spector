@@ -727,6 +727,8 @@ left join lateral (
     and m.deleted_at is null
     and (m.thread_parent_id is null or m.also_in_channel)
     and m.author_id is distinct from cm.user_id
+    -- From where they'd read to: the index starts there, and not at the first message of a long channel.
+    and m.created_at >= case when mk.id is null then '-infinity'::timestamptz else mk.created_at end
     and (mk.id is null or (m.created_at, m.id) > (mk.created_at, mk.id))
 ) u on true
 where cm.user_id = (select auth.uid())

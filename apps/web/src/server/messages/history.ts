@@ -3,7 +3,7 @@ import type { MessageRow } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { asViewer, call, row, rows } from "@/server/sql";
 import { isId } from "./write";
-import { MESSAGE_COLUMNS, OWN_MESSAGES, peopleOf } from "./rows";
+import { AFTER_MARK, MESSAGE_COLUMNS, OWN_MESSAGES, peopleOf } from "./rows";
 
 /*
  * A channel's messages, read as the signed-in member: row-level security (private.can_read_channel) decides. Pages
@@ -101,7 +101,7 @@ export async function unreadIn(channelId: string): Promise<Unread | null> {
        from public.channel_members cm
        left join public.channel_messages mk on mk.id = cm.last_read_message_id
        join public.channel_messages m on m.channel_id = cm.channel_id and m.kind = 'message' and m.deleted_at is null and ${OWN_MESSAGES}
-         and m.author_id is distinct from cm.user_id and (mk.id is null or (m.created_at, m.id) > (mk.created_at, mk.id))
+         and m.author_id is distinct from cm.user_id and ${AFTER_MARK}
        where cm.channel_id = $1 and cm.user_id = $2 and cm.workspace_id = $3
        having count(*) > 0`,
       [channelId, viewer.id, viewer.firm.id],

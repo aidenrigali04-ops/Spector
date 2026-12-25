@@ -28,6 +28,13 @@ export const MESSAGE_COLUMNS = `m.id, m.channel_id as "channelId", m.author_id a
 /** SQL: keeps to a conversation's own messages, leaving out replies that stayed in their thread. */
 export const OWN_MESSAGES = "(m.thread_parent_id is null or m.also_in_channel)";
 
+/**
+ * SQL: message `m` came after the one its reader had read to, `mk` (a left join). The first line has the index start
+ * there, which row-level security allows of a case and not of a coalesce.
+ */
+export const AFTER_MARK = `m.created_at >= case when mk.id is null then '-infinity'::timestamptz else mk.created_at end
+  and (mk.id is null or (m.created_at, m.id) > (mk.created_at, mk.id))`;
+
 let ready = false;
 
 /**
