@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { statusClearsAt, type ActivityItem, type MessageRow } from "@spector/core/messages";
+import { composeMessage, statusClearsAt, type ActivityItem, type MessageRow } from "@spector/core/messages";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -413,6 +413,14 @@ describe("Drafts & sent", () => {
     expect(posting.unscheduleMessage).not.toHaveBeenCalled();
     expect(posting.saveDraft).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it("names the records in what wasn't sent, as its author does", async () => {
+    const hale = { kind: "matter" as const, id: "5eed3000-0000-4000-8000-000000000001", title: "Hale v. Ortiz" };
+    left("dana-3", "four", "", { ...composeMessage({ text: "Notes on @Hale v. Ortiz", mentions: [{ ...hale, label: hale.title }] }), records: [hale] }, "Not now.");
+    posting.placesOf.mockResolvedValue({ ok: true, data: { c: "#bell" } });
+    await show(screen("dana-3"));
+    expect(listed()[0]).toContain("Notes on Hale v. OrtizNot sent: Not now.");
   });
 
   it("lists what waits for a connection too, which goes by itself", async () => {

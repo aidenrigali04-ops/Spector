@@ -753,6 +753,25 @@ describe("a thread", () => {
     expect(listed(document)).toEqual(["m1", "m2", "m3"]);
   });
 
+  it("shows what a reply in the channel answers, with its records by name", async () => {
+    const hale = { kind: "matter" as const, id: "5eed3000-0000-4000-8000-000000000001", title: "Hale v. Ortiz" };
+    const { body, bodyText } = composeMessage({ text: "The terms for @Hale v. Ortiz", mentions: [{ ...hale, label: hale.title }] });
+    const first = row("m1", "", { body, bodyText, records: [hale] });
+    const line = (id: string) => [...message(id).querySelectorAll("button")].find((b) => b.textContent!.startsWith("Replied to"))?.textContent;
+    threads.openThread.mockResolvedValue({ ok: true, data: page([first], { following: false }) });
+    const { promise, settle } = promised<Sent>();
+    posting.mockReturnValue(promise);
+    const answer = { alsoInChannel: true, parentText: bodyText };
+    await show([first, reply("m2", "Read it.", { ...answer, parentChips: { body, records: [hale] } }), reply("m3", "So have I.", { ...answer, parentChips: { body, records: null } })]);
+    expect([line("m2"), line("m3")]).toEqual(["Replied to a thread:The terms for Hale v. Ortiz", "Replied to a thread:The terms for [matter]"]);
+    // Before it's stored too.
+    await click(button("Reply in thread", message("m1")));
+    await click(panel().querySelector<HTMLElement>('[role="checkbox"]')!);
+    await post("Agreed.", panel());
+    expect(line(listed(document).at(-1)!)).toBe("Replied to a thread:The terms for Hale v. Ortiz");
+    await settle({ ok: false, error: "Not now." });
+  });
+
   it("opens with the reply a link leads to, and takes in what a colleague says", async () => {
     const held = page([row("m1", "the terms", { replyCount: 2 }), reply("m2", "Is 2.3 new?", { authorId: "dana" }), reply("m3", "Yes.")], { readAt: "2026-12-22T15:02:00.000Z" });
     await show([row("m1", "the terms", { replyCount: 2 })], "m3", held);

@@ -2,7 +2,7 @@ import "server-only";
 import type { MessageRow } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { call } from "@/server/sql";
-import { recordsIn } from "./chips";
+import { chipsIn, recordsIn } from "./chips";
 
 /*
  * The columns of a message as the browser holds it (MessageRow), for every read: history pages, writes' results and
@@ -20,6 +20,7 @@ export const MESSAGE_COLUMNS = `m.id, m.channel_id as "channelId", m.author_id a
       from public.message_files f where f.message_id = m.id), '[]'::json) as files,
     m.thread_parent_id as "threadParentId", m.also_in_channel as "alsoInChannel",
     case when m.also_in_channel then (select left(rt.body_text, 140) from public.channel_messages rt where rt.id = m.thread_parent_id) end as "parentText",
+    case when m.also_in_channel then (select ${chipsIn("rt.body")} from public.channel_messages rt where rt.id = m.thread_parent_id) end as "parentChips",
     m.reply_count as "replyCount", m.last_reply_at as "lastReplyAt", m.reply_authors as "replyAuthors",
     (select json_build_object('remindAt', sv.remind_at) from public.saved_messages sv
       where sv.message_id = m.id and sv.user_id = (select auth.uid()) and sv.state = 'in_progress') as saved,

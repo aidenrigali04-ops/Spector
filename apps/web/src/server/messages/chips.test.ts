@@ -3,8 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { MentionPick } from "@spector/core/messages";
+import { bodyText, type MentionPick } from "@spector/core/messages";
 import { openLocalDb, SEED, seedLocalFirm, type SpectorDb } from "@spector/db";
+import { strFromU8, unzipSync } from "fflate";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
@@ -34,9 +35,15 @@ vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db
 vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: async () => me }));
 vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => ({}) }));
 
-const { editMessage, postMessage, recordPreviews } = await import("./actions");
+const { editMessage, postMessage, recordPreviews, scheduleMessage } = await import("./actions");
 const { eventOnCalendar, findRecords } = await import("./chips");
+const { exportMatter } = await import("./export");
 const { messagesBefore } = await import("./history");
+const { noticesSince } = await import("./notices");
+const { draftsAndSent } = await import("./panels");
+const { directMessages } = await import("./people");
+const { openDirect } = await import("./people-actions");
+const { search } = await import("./search");
 const { earlierVersions } = await import("./versions");
 const { POST } = await import("@/app/api/messages/records/route");
 
@@ -118,6 +125,70 @@ describe("a chip", () => {
       await server("insert into public.matter_team (workspace_id, matter_id, user_id, added_by) values ($1, $2, $3, $4)", [SEED.firmId, lease, PRIYA.userId, DANA.userId]);
     }
   });
+});
+
+describe("a chip in a message's words", () => {
+  const BOTH = [RIDGEWAY, DISPUTE];
+  const said = "Exhibits for @Ridgeway acquisition review and @Bellhaven contract dispute";
+  const mine = "Exhibits for Ridgeway acquisition review and Bellhaven contract dispute";
+  const hers = "Exhibits for [matter] and Bellhaven contract dispute";
+
+  it("is named for each reader in direct messages, notifications, search, and Drafts & sent", async () => {
+    const from = (await as(PRIYA, () => noticesSince(null))).now;
+    const direct = got(await openDirect([PRIYA.userId]));
+    const dm = got(await postMessage(direct, { text: said, mentions: BOTH }, randomUUID()));
+    const last = async () => (await directMessages()).find((d) => d.id === direct)!.last!.text;
+    expect([await last(), await as(PRIYA, last)]).toEqual([mine, hers]);
+    expect((await as(PRIYA, () => noticesSince(from))).notices.map((n) => [n.messageId, n.body])).toEqual([[dm.id, hers]]);
+    const found = async () => {
+      const r = await search("exhibits", "messages", "newest");
+      return r.state === "found" ? r.found.messages.find((m) => m.id === dm.id)!.line.text : r.state;
+    };
+    expect([await found(), await as(PRIYA, found)]).toEqual([mine, hers]);
+    got(await scheduleMessage(direct, { text: said, mentions: BOTH }, new Date(Date.now() + 3_600_000).toISOString()));
+    const lists = await draftsAndSent();
+    expect(lists.scheduled.map((s) => s.text)).toEqual([mine]);
+    expect(lists.sent.find((s) => s.id === dm.id)!.text).toBe(mine);
+  }, 60_000);
+
+  it("is named in the line a reply shows of the message it answers", async () => {
+    const first = await post(said, BOTH);
+    const reply = got(await postMessage(general, { text: "Filed", mentions: [] }, randomUUID(), [], { to: first.id, alsoInChannel: true }));
+    const line = async () => {
+      const { parentText, parentChips } = await read(reply.id);
+      return [parentText, parentChips && bodyText(parentChips.body, parentChips.records ?? [])];
+    };
+    expect([await line(), await as(PRIYA, line)]).toEqual([["Exhibits for [matter] and [matter]", mine], ["Exhibits for [matter] and [matter]", hers]]);
+    const plain = await post("No chips here", []);
+    const answer = got(await postMessage(general, { text: "None", mentions: [] }, randomUUID(), [], { to: plain.id, alsoInChannel: true }));
+    expect(await read(answer.id)).toMatchObject({ parentText: "No chips here", parentChips: null });
+  }, 60_000);
+
+  it("is named in an export as whoever exports it may read it", async () => {
+    const { id: channel } = await one<{ id: string }>("select id from public.channels where matter_id = $1", [dispute]);
+    const m = got(await postMessage(channel, { text: said, mentions: BOTH }, randomUUID()));
+    got(await editMessage(m.id, { text: `${said}, in order`, mentions: BOTH }));
+    const exported = async () => {
+      const file = await exportMatter(dispute);
+      if (!file.ok) throw new Error(file.error);
+      const zip = unzipSync(new Uint8Array(await new Response(file.zip).arrayBuffer()));
+      const data = JSON.parse(strFromU8(zip["messages.json"]!)) as { messages: { id: string; text: string; earlier: { text: string }[] }[] };
+      return { page: strFromU8(zip["transcript.html"]!), message: data.messages.find((x) => x.id === m.id)! };
+    };
+    const dana = await exported();
+    expect([dana.message.text, dana.message.earlier[0]!.text]).toEqual([`${mine}, in order`, mine]);
+    expect(dana.page).toContain(`${mine}, in order`);
+    // An admin who can open this matter, and not the other.
+    await server("update public.workspace_members set role = 'admin' where user_id = $1", [PRIYA.userId]);
+    try {
+      const priya = await as({ ...PRIYA, role: "admin" }, exported);
+      expect([priya.message.text, priya.message.earlier[0]!.text]).toEqual([`${hers}, in order`, hers]);
+      expect(priya.page).toContain(`${hers}, in order`);
+      expect(JSON.stringify(priya)).not.toContain("Ridgeway");
+    } finally {
+      await server("update public.workspace_members set role = 'attorney' where user_id = $1", [PRIYA.userId]);
+    }
+  }, 60_000);
 });
 
 describe("a card", () => {

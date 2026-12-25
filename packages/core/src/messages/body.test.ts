@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyText, isValidBody, MESSAGE_LIMIT, textBody } from "./body";
+import { bodyText, isValidBody, MESSAGE_LIMIT, textBody, textOf } from "./body";
 
 const para = (...content: unknown[]) => ({ type: "doc", content: [{ type: "paragraph", content }] });
 
@@ -39,6 +39,25 @@ describe("bodyText and textBody", () => {
     expect(isValidBody(para({ type: "record", attrs: { ...chip("matter").attrs, label: "Ridgeway" } }))).toBe(false);
     expect(isValidBody(para({ type: "record", attrs: { kind: "matter", id: "not-an-id" } }))).toBe(false);
     expect(bodyText(para({ type: "text", text: "See " }, chip("matter"), { type: "text", text: " and " }, chip("document")) as never)).toBe("See [matter] and [document]");
+  });
+
+  it("names the records one reader may open, and leaves the rest as their kind", () => {
+    const id = "5eed3000-0000-4000-8000-00000000000a";
+    const chip = (kind: string, of = id) => ({ type: "record", attrs: { kind, id: of } });
+    const body = {
+      type: "doc",
+      content: [
+        { type: "blockquote", content: [{ type: "paragraph", content: [{ type: "text", text: "On " }, chip("matter", id.toUpperCase())] }] },
+        { type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [chip("client")] }] }] },
+      ],
+    } as never;
+    const records = [{ kind: "matter" as const, id, title: "Bellhaven v. Coastline" }];
+    // The same id as another kind of record isn't that record.
+    expect(bodyText(body, records)).toBe("On Bellhaven v. Coastline\n• [client]");
+    const bodyAsStored = bodyText(body);
+    expect(bodyAsStored).toBe("On [matter]\n• [client]");
+    expect(textOf({ body, bodyText: bodyAsStored, records })).toBe("On Bellhaven v. Coastline\n• [client]");
+    for (const none of [null, undefined, []]) expect(textOf({ body, bodyText: bodyAsStored, records: none })).toBe(bodyAsStored);
   });
 
   it("gives a link's address after its words", () => {

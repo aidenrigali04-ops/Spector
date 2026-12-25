@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  bodyText,
   composeMessage,
   dividerLabel,
   lastReplyLabel,
@@ -9,6 +10,7 @@ import {
   messageTime,
   reactionShortcut,
   repliesLabel,
+  textOf,
   toMarkup,
   whenDue,
   type MessageRow,
@@ -91,6 +93,7 @@ export function useList(
       return Promise.resolve(null);
     }
     const clientMsgId = crypto.randomUUID();
+    const first = alsoInChannel ? rows.find((r) => r.id === thread) : undefined;
     return post({
       id: `pending-${clientMsgId}`,
       channelId,
@@ -105,7 +108,7 @@ export function useList(
       editedAt: null,
       deletedAt: null,
       files,
-      ...(thread ? { threadParentId: thread, alsoInChannel, parentText: alsoInChannel ? (rows.find((r) => r.id === thread)?.bodyText.slice(0, 140) ?? null) : null } : {}),
+      ...(thread ? { threadParentId: thread, alsoInChannel, parentText: first ? textOf(first).slice(0, 140) : null } : {}),
     });
   };
   const editLast = () => {
@@ -258,7 +261,7 @@ export function Message({
                 className="flex max-w-full gap-1 rounded-sm text-xs text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="shrink-0">Replied to a thread{m.parentText ? ":" : ""}</span>
-                <span className="truncate text-cta-ink">{m.parentText}</span>
+                <span className="truncate text-cta-ink">{m.parentChips?.records ? bodyText(m.parentChips.body, m.parentChips.records) : m.parentText}</span>
               </button>
             )}
             <MessageBody body={m.body} me={me.id} channels={channels} records={m.records} />

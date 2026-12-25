@@ -46,6 +46,8 @@ export interface MessageRow {
   /** A reply shown in the conversation too, with the start of the message it answers. */
   alsoInChannel?: boolean;
   parentText?: string | null;
+  /** That message, when it has chips, with the records the viewer may open: its text by their names. */
+  parentChips?: { body: MessageBody; records: MessageRecord[] | null } | null;
   /** On a thread's first message: its replies, when the last one came, and who wrote the latest (three at most, the latest first). */
   replyCount?: number;
   lastReplyAt?: string | null;
