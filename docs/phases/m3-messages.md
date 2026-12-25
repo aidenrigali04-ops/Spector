@@ -354,7 +354,7 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 - **Scheduled messages** go out as their author, through the same checks as any send, each minute on hosted (`pg_cron`), and also while you have Messages open. If the conversation has closed to you by then, the refusal shows in Drafts & sent. A message with files can't be scheduled yet.
 - **@here and @channel ask first** when they'd reach more than 10 people, for a send and for a scheduled message.
 - **The message list is one Tab stop.** The arrow keys go from message to message, and Tab from a message goes to its tools.
-- **Before the migration has run** (a deploy is live a few minutes ahead of it), Messages works as it did in Slice 1. Drafts, reactions, files and pins appear once it has (`composerReady` in `server/messages/rows.ts`).
+- **Before the migration has run** (a deploy is live a few minutes ahead of it), Messages works as it did in Slice 1. Drafts, reactions, files and pins appear once it has. Slice 3 took this check out: the migration had run by then.
 
 ### Tasks
 
@@ -378,10 +378,13 @@ The app and its e2e tests run on the built-in local database (PGlite, Marrow & L
 - **A thread opens beside the conversation** when there's room for both (46rem), and over it when there isn't. On a phone it covers the page.
 - **⌘N and ⌘⇧T belong to Chrome in an ordinary tab** (a new window, the last closed tab), and no page can take them. They work where the browser lets them through, and each view has a button. A view opened by its keys takes the keyboard, so Tab goes on from there. ⌘. and ⌘⇧K are taken from the app's shell on Messages' pages only: ⌘. works the thread, and the record preview when there's no thread.
 - **Activity is read, not stored.** Mentions, replies, reactions and reminders are what's in the tables, asked for as the person looking, so nothing outlives someone's access. Something is unread when it's newer than your last look at Activity and you haven't read it where it was said. Invitations join when Slice 4 can send one.
-- **A reminder has no job behind it.** It's due once its time passes. Activity and Later show it within ten seconds, and an open tab gets a desktop notification if you've allowed them, which Spector asks about when you set your first one.
+- **A reminder has no job behind it.** It's due once its time passes. Activity and Later show it within ten seconds, and while Messages is open you get a desktop notification if you've allowed them, which Spector asks about when you set your first one. The dialog says it needs Messages open.
 - **The DMs badge counts unread messages;** a direct message's own row shows a number only when it mentions you, as a channel's does.
 - **The profile card has no local time.** The firm has one time zone, so everyone's would be the same.
 - **An empty direct message shows only to whoever opened it,** until something is said in it.
+- **A direct message is always with the people it was opened with** (`channels.dm_key`). When one of them leaves the firm it keeps their name, or says "Former member", so it never looks like a note to yourself.
+- **Mark unread is for channels you're in.** Someone who only reads a channel has no read marker there, so they're told to post in it to join. Answering in a conversation you marked unread reads it again.
+- **What you left in a thread is safe from what you type next.** If you start typing before the thread has loaded, the draft it had goes first and yours after it, and nothing is saved over it meanwhile. Files stay on a reply when its thread is closed, and go on uploading.
 - **A task from a message** goes on the channel's client or matter, or on none in a channel without one. Direct messages never make tasks: they're tied to nothing. The task keeps the message, the version of it you were looking at, and who linked it. If the message was edited meanwhile, you're asked to read it again. Its owner has to be able to open the matter. A title the message or the matter already has as an open task is pointed out before a second one is made.
 - **Telling the thread** posts "Linked a task to this message." and nothing of the task itself. The card under it is drawn for each reader from the task as it is now, and only for people who may open it. If anyone who reads the channel couldn't open the task, nothing is posted; the task stays.
 - **Before the migration has run,** Messages works as it did in Slice 2, and the new views say there's nothing there yet (`threadsReady` in `server/messages/rows.ts`).

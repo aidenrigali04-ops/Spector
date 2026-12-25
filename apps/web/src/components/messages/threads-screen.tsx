@@ -15,6 +15,7 @@ import { heldDraft } from "./drafts";
 import { Message } from "./message";
 import { MessagesProvider } from "./messages-provider";
 import { Replies, useThread, type ThreadApi } from "./thread";
+import { hasFiles } from "./uploads";
 import { offline, useMessages, type Place } from "./use-messages";
 
 export interface ThreadsScreenProps extends FollowedThreads {
@@ -164,7 +165,7 @@ function ThreadCard({ thread: t, scroller }: { thread: FollowedThread; scroller:
 /** A thread's reply field: a line until it's used, or open when something was left in it. */
 function Reply({ thread: t, api, box }: { thread: FollowedThread; api: ThreadApi; box: RefObject<ComposerHandle | null> }) {
   const { timeZone } = useMessages();
-  const [open, setOpen] = useState<"used" | "left" | null>(() => (t.draft?.text || heldDraft(t.rootId).text ? "left" : null));
+  const [open, setOpen] = useState<"used" | "left" | null>(() => (t.draft?.text || heldDraft(t.rootId).text || hasFiles(t.rootId) ? "left" : null));
   // Typing starts at once; whom @ offers and which channels # does arrive a moment later.
   const [data, setData] = useState<ComposerData>({ people: [], channels: [], draft: t.draft });
   useEffect(() => {

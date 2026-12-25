@@ -62,9 +62,9 @@ const reply = async (to: { id: string; channelId: string }, text: string, who = 
   as(who, async () => got(await postMessage(to.channelId, typed(text, o.mentions), randomUUID(), [], { to: to.id, alsoInChannel: o.also ?? false })));
 
 /** What a stream on these conversations brings: once it's up, `then` happens, and it's read until `until` is true of what came after. */
-async function live(channels: string[], then: () => Promise<unknown>, until: (events: { event: string; data: never }[]) => boolean) {
+async function live(channels: string[], then: () => Promise<unknown>, until: (events: { event: string; data: never }[]) => boolean, who = me) {
   const stop = new AbortController();
-  const res = await GET(new Request(`http://localhost/api/messages/live?channel=${channels.join(",")}`, { signal: stop.signal }));
+  const res = await as(who, () => GET(new Request(`http://localhost/api/messages/live?channel=${channels.join(",")}`, { signal: stop.signal })));
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   const events: { event: string; data: never }[] = [];
   const end = Date.now() + 12_000;
@@ -346,6 +346,31 @@ describe("people", () => {
     expect((await directMessages()).find((r) => r.id === SEED_CHANNELS.group)?.label).toBe(name);
   });
 
+  it("a conversation keeps the name of someone who left, and no one takes it for their notes", async () => {
+    const [pat, sams] = [randomUUID(), got(await as(SAM, () => openDirect([])))];
+    await server("insert into auth.users (id, email) values ($1, 'pat@example.com')", [pat]);
+    await server("update public.profiles set display_name = 'Pat Quinn' where id = $1", [pat]);
+    await server("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'member')", [SEED.firmId, pat]);
+    const names = async (id: string) =>
+      as(SAM, async () => {
+        const m = await post(id, "Between us", SAM);
+        got(await remindMe(m.id, new Date(Date.now() + 60_000).toISOString()));
+        return [
+          (await channelView(id))!.title,
+          (await messagesSidebar()).direct.find((r) => r.id === id)!.label,
+          (await directMessages()).find((r) => r.id === id)!.label,
+          (await savedForLater()).items.find((i) => i.message.id === m.id)!.where,
+        ];
+      });
+    const [two, three] = await as(SAM, async () => [got(await openDirect([pat])), got(await openDirect([pat, priya]))]);
+    expect(await names(two)).toEqual(Array(4).fill("Pat Quinn"));
+    await server("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [SEED.firmId, pat]);
+    // Whoever has left may be a name no longer shared with the firm.
+    const gone = new Set([...(await names(two)), ...(await names(three)).map((n) => n.replace("Priya Natarajan", "").replace(/^, |, $/, ""))]);
+    expect([...gone]).toEqual([expect.stringMatching(/^(Pat Quinn|Former member)$/)]);
+    expect(await as(SAM, async () => (await messagesSidebar()).direct.filter((r) => r.label.endsWith("(you)")).map((r) => r.id))).toEqual([sams]);
+  });
+
   it("a card shows the matters its reader may open", async () => {
     expect((await personCard(sam))!.matters.map((m) => m.id)).toContain(SEED.matters.ridgewayAcquisition);
     const seen = await as(PRIYA, () => personCard(sam));
@@ -368,7 +393,8 @@ describe("tasks from messages", () => {
     const task = { id: randomUUID(), title: "  Redline 5.1 ", ownerId: priya, dueAt: "2027-01-08T14:00:00.000Z" };
     const made = got(await makeTask(m.id, seenOf(m), task));
     expect(made.tasks).toMatchObject([{ id: task.id, title: "Redline 5.1", ownerId: priya, doneAt: null }]);
-    expect(got(await makeTask(m.id, seenOf(m), task)).tasks).toHaveLength(1);
+    expect(got(await makeTask(m.id, seenOf(m), { ...task, title: "Redline 5.1 and 5.2" })).tasks).toMatchObject([{ title: "Redline 5.1 and 5.2" }]);
+    expect(got(await makeTask(m.id, seenOf(m), task)).tasks).toMatchObject([{ title: "Redline 5.1" }]);
     expect(await server("select matter_id, client_id, created_by from public.tasks where id = $1", [task.id])).toEqual([{ matter_id: SEED.matters.contractDispute, client_id: SEED.clients.bellhaven, created_by: dana }]);
     expect(got(await loadTaskOptions(m.id)).open.some((t) => t.id === task.id)).toBe(false);
     // The thread hears of it once, in words that name nothing.
@@ -430,8 +456,28 @@ describe("the live stream", () => {
     expect(people.find((p) => p.id === sam)).toMatchObject({ emoji: "🏛️", text: "In court", clearsAt: null });
     expect(people.find((p) => p.id === priya)).toMatchObject({ state: "away", away: true });
 
+    // A status that has cleared leaves no time behind, or the next one would be saved with it.
+    await server("update public.member_status set clears_at = now() - interval '1 minute' where user_id = $1", [sam]);
+    const cleared = (await live([], async () => undefined, () => true)).first.find((e) => e.event === "presence")!.data as { people: { id: string }[] };
+    expect(cleared.people.find((p) => p.id === sam)).toMatchObject({ emoji: null, text: null, clearsAt: null });
+
     const reacted = (await live([], () => as(PRIYA, () => react(root.id, "👀", true)), (e) => e.some((x) => x.event === "activity"))).after;
     expect(reacted.filter((e) => e.event === "activity").map((e) => e.data)).toEqual([{ channels: [general] }]);
     expect(messagesIn(reacted)).toEqual([]);
   }, 40_000);
+
+  it("tells someone who reads a channel without being in it of a mention, and of replies in a thread they follow", async () => {
+    const dispute = await channelOf("matter_id", SEED.matters.contractDispute);
+    await server("delete from public.channel_members where channel_id = $1 and user_id = $2", [dispute, priya]);
+    await as(PRIYA, () => seeActivity());
+    const told = (then: () => Promise<unknown>) => live([], then, (e) => e.some((x) => x.event === "activity"), PRIYA);
+    const isTold = [expect.objectContaining({ event: "activity", data: { channels: [dispute] } })];
+    let root!: { id: string; channelId: string };
+    expect((await told(async () => (root = await post(dispute, "@Priya Natarajan can you take this?", SAM, [{ id: priya, label: "Priya Natarajan" }])))).after).toEqual(expect.arrayContaining(isTold));
+    expect((await told(() => reply(root, "It's due Friday"))).after).toEqual(expect.arrayContaining(isTold));
+    expect(await as(PRIYA, () => badges())).toMatchObject({ activity: 1, threads: 1 });
+    expect(await server("select 1 from public.channel_members where channel_id = $1 and user_id = $2", [dispute, priya])).toEqual([]);
+    const [m] = (await as(PRIYA, () => messagesBefore(dispute, null))).messages.slice(-1);
+    expect(await as(PRIYA, () => markUnread(m!.id, false))).toEqual({ ok: false, error: "You're not in this channel yet, so nothing in it counts as unread. Post in it to join." });
+  }, 60_000);
 });

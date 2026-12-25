@@ -49,6 +49,7 @@ export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProp
     };
   }, [m.id]);
 
+  const { open = [], people = [], record = null } = options?.ok ? options.data : {};
   /** The version of the message on screen. If it was edited since, the server says so and it's read again. */
   const seen = m.editedAt ?? m.createdAt;
   const run = async (write: () => ReturnType<typeof linkTask>, then: () => void) => {
@@ -57,7 +58,8 @@ export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProp
     const r = await write().catch(offline("Nothing was saved."));
     setBusy(false);
     if (!r.ok) return setProblem(r.error);
-    learn([r.data], []);
+    // Whoever it's for may not have written here yet.
+    learn([r.data], people);
     then();
   };
   // A thread is told where someone may post; the task is made either way.
@@ -69,7 +71,6 @@ export function TaskDialog({ message: m, onClose, onCloseAutoFocus }: DialogProp
     );
   const link = (task: string) => run(() => linkTask(m.id, seen, task), () => done(task));
 
-  const { open = [], people = [], record = null } = options?.ok ? options.data : {};
   const named = (t: { title: string }) => fold(t.title.trim()) === fold(title.trim());
   const twin = open.find(named);
   /** The message's own open task by this name. What could be linked leaves out what already is. */

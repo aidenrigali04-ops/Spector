@@ -247,6 +247,15 @@ describe("following a thread", () => {
     expect(await followers(root.id)).toEqual({ [RACHEL]: 0, [PRIYA]: 1 });
   });
 
+  it("someone an edit mentions follows from that reply on", async () => {
+    const root = await post(RACHEL, general, "Who has the exhibits?");
+    await reply(PRIYA, root.id, "Not me.");
+    const answer = await reply(PRIYA, root.id, "Ask Daniel.");
+    expect((await followers(root.id))[DANIEL]).toBeUndefined();
+    await run(PRIYA, "select public.message_edit($1, $2::jsonb, $3)", [answer.id, body("Ask Daniel.", [DANIEL]), "Ask Daniel."]);
+    expect((await followers(root.id))[DANIEL]).toBe(1);
+  });
+
   it("stopping holds when they're mentioned again, and ends when they reply", async () => {
     const root = await post(RACHEL, general, "Snack order");
     await reply(PRIYA, root.id, "Pretzels");
@@ -307,6 +316,14 @@ describe("marking a conversation unread", () => {
     await run(DANIEL, "select public.message_mark_unread($1, false)", [a.id]);
     expect(await sidebarOf(DANIEL, quiet)).toMatchObject({ unread_count: 2, last_read_message_id: null });
     expect(await refusedAs(DEV, "select public.message_mark_unread($1, false)", [a.id])).toBe("42501");
+  });
+
+  it("is refused in words to a reader who isn't in the channel: nothing there counts as unread", async () => {
+    const said = await post(RACHEL, general, "For the whole firm");
+    await db.query("delete from public.channel_members where channel_id = $1 and user_id = $2", [general, DEV]);
+    const { code, message } = await asUser(DEV, (tx) => refusal(tx, () => tx.query("select public.message_mark_unread($1, false)", [said.id])));
+    expect([code, message]).toEqual(["22023", expect.stringContaining("Post in it to join.")]);
+    await db.query("insert into public.channel_members (channel_id, workspace_id, user_id) values ($1, $2, $3)", [general, firm, DEV]);
   });
 
   it("a reply shown in both places is marked where the reader is", async () => {
@@ -383,6 +400,21 @@ describe("direct messages", () => {
     expect(await read(RACHEL, "select 1 from public.channel_messages where id = $1", [m.id])).toEqual([]);
   });
 
+  it("keep whom they were opened with when one of them leaves the firm, and never become a note", async () => {
+    const people = async (user: string, id: string) => (await read<{ who: string[] }>(user, "select dm_members::text[] as who from public.channel_sidebar where channel_id = $1", [id]))[0]?.who;
+    const [note, two, three] = [await open(DEV, []), await open(DEV, [DANIEL]), await open(DEV, [DANIEL, PRIYA])];
+    for (const id of [note, two, three]) await post(DEV, id, "Hello");
+    await db.query("begin");
+    await db.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, DANIEL]);
+    expect([await one<{ n: number }>("select count(*)::int as n from public.channel_members where channel_id = $1", [two])]).toEqual([{ n: 1 }]);
+    await db.query("set local role authenticated");
+    await db.query("select set_config('request.jwt.claim.sub', $1, true)", [DEV]);
+    const seen = (await db.query<{ id: string; who: string[] }>("select channel_id as id, dm_members::text[] as who from public.channel_sidebar where channel_id = any($1::uuid[])", [[note, two, three]])).rows;
+    await db.query("rollback");
+    expect(Object.fromEntries(seen.map((r) => [r.id, r.who]))).toEqual({ [note]: [], [two]: [DANIEL], [three]: [PRIYA, DANIEL].sort() });
+    expect(await people(DEV, two)).toEqual([DANIEL]);
+  });
+
   it("are for the firm's own people, up to nine of them", async () => {
     expect(await refusedAs(RACHEL, "select public.channel_open_dm($1, $2::uuid[])", [firm, [OLU]])).toBe("22023");
     expect(await refusedAs(OLU, "select public.channel_open_dm($1, $2::uuid[])", [firm, [RACHEL]])).toBe("42501");
@@ -423,6 +455,7 @@ describe("statuses", () => {
   });
 
   it("are short, one emoji, and only for someone in the firm", async () => {
+    expect(await refusedAs(PRIYA, "select public.member_set_status($1, '📅', 'In a meeting', now() - interval '1 minute')", [firm])).toBe("22023");
     const SET = "select public.member_set_status($1, $2, $3, null)";
     expect(await refusedAs(PRIYA, SET, [firm, "", "x".repeat(101)])).toBe("22001");
     expect(await refusedAs(PRIYA, SET, [firm, "<b>", "hi"])).toBe("23514");

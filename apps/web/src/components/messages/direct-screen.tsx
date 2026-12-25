@@ -3,6 +3,7 @@
 import { fold } from "@spector/core";
 import { SquarePen, Users } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Avatar, Button, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -21,8 +22,13 @@ export interface DirectScreenProps {
   now: string;
 }
 
-/** Direct and group messages, the latest first, each with the last thing said. */
-export function DirectScreen({ rows, people, me, timeZone, now: loadedAt }: DirectScreenProps) {
+/** Direct and group messages, the latest first, each with the last thing said. A fresh visit starts over. */
+export function DirectScreen(props: DirectScreenProps) {
+  const { bfcacheId } = useRouter();
+  return <Screen key={bfcacheId} {...props} />;
+}
+
+function Screen({ rows, people, me, timeZone, now: loadedAt }: DirectScreenProps) {
   const now = useClock(loadedAt);
   const [query, setQuery] = useState("");
   const [writing, setWriting] = useState(false);

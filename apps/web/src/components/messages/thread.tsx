@@ -21,6 +21,8 @@ interface Held {
   following: boolean;
   /** The first reply that was new. */
   news: string | null;
+  /** Marked unread from here: being on screen doesn't read it again until you reply, or come back to it. */
+  left: boolean;
 }
 
 export type ThreadStart = Pick<ThreadPage, "hasOlder" | "following" | "readAt">;
@@ -29,6 +31,7 @@ const heldFrom = (replies: readonly MessageRow[], { hasOlder, following, readAt 
   first: hasOlder ? (replies[0] ?? null) : null,
   following,
   news: following ? firstUnreadReply(replies, readAt, me) : null,
+  left: false,
 });
 
 /**
@@ -36,20 +39,19 @@ const heldFrom = (replies: readonly MessageRow[], { hasOlder, following, readAt 
  * own; this knows how far back the thread is loaded, whether you follow it and how far you've read.
  */
 export function useThread(channelId: string, rootId: string, start: ThreadStart | null, box: RefObject<ComposerHandle | null>, toEnd: () => void) {
-  const { me, rows, learn } = useMessages();
+  const { me, rows, learn, say } = useMessages();
   const { reload } = useLive();
   const [held, setHeld] = useState(() => start && heldFrom(rows.filter((r) => r.threadParentId === rootId), start, me.id));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const readTo = useRef(start?.readAt ?? null);
-  /** Marked unread from here: being on screen doesn't read it again. */
-  const [left, setLeft] = useState(false);
 
   const first = held?.first ?? null;
   const root = rows.find((r) => r.id === rootId);
   const replies = useMemo(() => rows.filter((r) => r.threadParentId === rootId && (Boolean(r.pending) || !first || compareMessages(r, first) >= 0)), [rows, rootId, first]);
   const newest = replies.findLast((r) => !r.pending);
   const following = held?.following ?? false;
+  const left = held?.left ?? false;
 
   /** Takes in the thread once it's read. */
   const begin = useCallback(
@@ -96,13 +98,22 @@ export function useThread(channelId: string, rootId: string, start: ThreadStart 
     toEnd,
     focus: () => box.current?.focus(),
     onUnread: (m) => {
-      setLeft(true);
-      setHeld((h) => h && { ...h, following: true, news: m.id });
-      void markUnread(m.id, true).then(reload).catch(() => undefined);
+      const unread = held && { ...held, following: true, news: m.id, left: true };
+      setHeld(unread);
+      void markUnread(m.id, true)
+        .catch(offline("Nothing changed."))
+        .then((r) => {
+          say(m.id, r.ok ? null : r.error);
+          if (r.ok) reload();
+          else setHeld((h) => (h === unread ? held : h));
+        });
     },
   });
-  // Whoever replies follows the thread.
-  const send = (m: Outgoing) => void list.send(m).then((stored) => stored && setHeld((h) => h && { ...h, following: true }));
+  // Whoever replies follows the thread, and is reading it.
+  const send = (m: Outgoing) => {
+    setHeld((h) => h && { ...h, left: false });
+    void list.send(m).then((stored) => stored && setHeld((h) => h && { ...h, following: true }));
+  };
   return { root, replies, held, following, busy, problem, setProblem, begin, showEarlier, seen, follow, list, send };
 }
 
@@ -163,7 +174,7 @@ export function Thread({
   const { timeZone } = useMessages();
   const scroller = useRef<HTMLDivElement>(null);
   const spot = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<Typed | null>(page?.draft ?? null);
+  const [draft, setDraft] = useState<Typed | null | undefined>(page?.draft);
   const [tries, setTries] = useState(0);
   const thread = useThread(channel.id, rootId, page, box, () => scroller.current?.scrollTo({ top: 0 }));
   const { root, held, following, problem, setProblem, begin, seen, follow, list, send } = thread;

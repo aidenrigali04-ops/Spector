@@ -1,6 +1,6 @@
 import "server-only";
 import { asViewer, row, rows } from "@/server/sql";
-import { NAME } from "./names";
+import { DM_PEOPLE, NAME } from "./names";
 import { isDirect, type ChannelKind } from "./sidebar";
 
 /*
@@ -60,9 +60,10 @@ export async function channelView(id: string): Promise<ChannelView | null> {
     // A direct message's people by name, as the sidebar has them; a channel's by when they joined.
     const members = await rows<ChannelMember>(
       q,
-      `select cm.user_id as id, ${NAME} as name
-       from public.channel_members cm left join public.profiles p on p.id = cm.user_id
-       where cm.channel_id = $1 order by ${direct ? NAME : "cm.joined_at"}, cm.user_id`,
+      direct
+        ? `select k.id, ${NAME} as name from public.channels c, ${DM_PEOPLE} left join public.profiles p on p.id = k.id where c.id = $1 order by 2, 1`
+        : `select cm.user_id as id, ${NAME} as name from public.channel_members cm left join public.profiles p on p.id = cm.user_id
+           where cm.channel_id = $1 order by cm.joined_at, cm.user_id`,
       [id],
     );
     const others = members.filter((m) => m.id !== viewer.id).map((m) => m.name);

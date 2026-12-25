@@ -120,7 +120,7 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
 - ✅ Slice 2: the composer and the message (`messages/slice2-composer-2`, which replaces `messages/slice2-composer`). Migration `20261224012430_messages_composer.sql`. Formatting, @ # : completion, files, drafts, scheduled messages, reactions, pins, the topic, copied links and record cards. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 2. Worth knowing for the next slices:
   - The composer sends what was typed (`Typed`: the text and the people picked), and the server makes the body with `composeMessage`. Threads and new messages should use the same call.
   - A reaction, a pin, an edit and a delete all move `channel_messages.changed_at`, and `mergeMessages` keeps the newest version by it. A new thing that changes how a message looks should move it too, and then needs no stream of its own.
-  - `composerReady` (`server/messages/rows.ts`) lets the page work before the migration has run. Each slice's new tables need a check like it, because a merge is live a few minutes before its migration.
+  - A merge is live a few minutes before its migration, so each slice's new tables need a check that lets the page work without them (Slice 3's is `threadsReady` in `server/messages/rows.ts`). The next slice takes the last one's out.
   - Next keeps the last pages mounted but hidden, so a second composer can be on the page. Tests have to ask for the visible one, and a draft is read through `useDraft`, so a hidden composer sees it change.
   - Two bugs from Slice 1 are fixed here. Jump to unread and copied links (`?m=`) didn't scroll to their message: `lib/scroll-within.ts` worked out the wrong range for a list laid out bottom first. And a link followed by thousands of closing brackets froze the browser of everyone reading that conversation; reading links now takes time in proportion to the text.
   - The browser tests are `pnpm --filter web e2e:messages`, on a production build.
@@ -129,12 +129,12 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - `useMessages` holds what every list of messages shares (the people, the clock, the tools and their dialogs). A new screen with messages in it goes inside a `MessagesProvider`.
   - A page keeps its state while it's hidden, so each view starts over on a fresh visit: its screen is keyed by `useRouter().bfcacheId`.
   - After a write that changes the sidebar, call `router.push` first and `router.refresh()` second. A layout isn't drawn again by going to another page.
-  - `threadsReady` (`server/messages/rows.ts`) is this slice's check that the migration has run.
+  - What's typed and what's attached are held for the page by conversation or thread (`drafts.ts`, `uploads.ts`), not in the composer, so closing one loses neither. A draft that isn't known yet is `undefined`, and nothing is saved over it.
+  - A direct message's people are `channels.dm_key`, not `channel_members`: a member's row goes when they leave the firm.
   - The merged stream sent the newest messages again every 15 seconds, for as long as a conversation stayed open. `lately` (`server/messages/known.ts`) remembers what went out.
   - A group's name was in one order in the sidebar and in another at the top of the conversation. Both now go by name.
-- ⬜ Slice 3: threads, direct messages and Activity
+- ⬜ Slice 5: search, history and holds (next: the owner's order is 5, 4, 7)
 - ⬜ Slice 4: channels and the sidebar
-- ⬜ Slice 5: search, history and holds
 - ⬜ Slice 7: acceptance
 
 ### M4. Docs

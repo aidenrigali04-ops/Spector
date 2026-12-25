@@ -25,7 +25,7 @@ import { cn } from "@/lib/cn";
 import { saveDraft, setTyping } from "@/server/messages/actions";
 import type { ChannelView } from "@/server/messages/channel";
 import type { ComposerData } from "@/server/messages/panels";
-import { heldDraft, holdDraft, useDraft } from "./drafts";
+import { draftArrived, draftWaits, heldDraft, holdDraft, typedAfter, useDraft } from "./drafts";
 import { EmojiPicker } from "./emoji-picker";
 import { usedEmoji, useEmojiPrefs } from "./emoji-prefs";
 import { fileSize } from "./message-files";
@@ -118,8 +118,8 @@ export function Composer({
   ref: Ref<ComposerHandle>;
   channel: Pick<ChannelView, "id" | "kind" | "title" | "memberCount">;
   thread?: string | null;
-  /** Its draft is the thread's own, for a thread. */
-  data: ComposerData;
+  /** Its draft is the thread's own, for a thread, and undefined until it's known. */
+  data: Omit<ComposerData, "draft"> & { draft: Typed | null | undefined };
   timeZone: string;
   autoFocus?: boolean;
   onSend: (m: Outgoing) => void;
@@ -132,7 +132,8 @@ export function Composer({
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const key = thread ?? channel.id;
-  const { text, mentions: picks } = useDraft(key, data.draft);
+  const { draft: saved } = data;
+  const { text, mentions: picks } = useDraft(key, saved ?? null);
   const [caret, setCaret] = useState(0);
   const [at, setAt] = useState(0);
   const [shut, setShut] = useState(false);
@@ -142,7 +143,7 @@ export function Composer({
   const [notice, setNotice] = useState<string | null>(null);
   const { tone } = useEmojiPrefs();
   const [also, setAlso] = useState(false);
-  const up = useAttachments(channel.id);
+  const up = useAttachments(channel.id, key);
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), attach: (files) => void up.add(files) }));
   const listId = useId();
   const noteId = useId();
@@ -172,14 +173,26 @@ export function Composer({
     select.current = null;
   }, [text]);
 
+  // A thread's draft arrives after its field: what's been typed by then goes after it, the caret where it was.
+  useEffect(() => {
+    if (saved === undefined) return;
+    const typed = heldDraft(key).text.length;
+    const both = draftArrived(key, saved);
+    if (!both) return;
+    const from = both.text.length - typed;
+    if (from && field.current) select.current = [field.current.selectionStart + from, field.current.selectionEnd + from];
+    keepDraft(channel.id, thread, both);
+  }, [saved, key, channel.id, thread]);
+
   const update = (next: string, mentions = picks) => {
     const typed = { text: next, mentions };
-    holdDraft(key, typed);
+    holdDraft(key, typed, saved !== undefined);
     setShut(false);
     setAt(0);
     setNotice(null);
     if (!thread) announceTyping(channel.id, Boolean(next));
     clearTimeout(saving.current);
+    if (draftWaits(key)) return;
     saving.current = setTimeout(
       () => {
         saving.current = undefined;
@@ -251,8 +264,8 @@ export function Composer({
     const error = await scheduled;
     if (error) {
       // Back in the field, ahead of anything typed since.
-      const since = heldDraft(key);
-      update(since.text ? `${typed.text}\n${since.text}` : typed.text, [...typed.mentions, ...since.mentions]);
+      const both = typedAfter(typed, heldDraft(key));
+      update(both.text, both.mentions);
     }
     setNotice(error ?? "Scheduled. Find it in Drafts & sent.");
   };
@@ -520,7 +533,7 @@ function CustomTime({
   );
 }
 
-function suggest(sign: "@" | "#" | ":", query: string, data: ComposerData, direct: boolean, tone: number): Suggestion[] {
+function suggest(sign: "@" | "#" | ":", query: string, data: Pick<ComposerData, "people" | "channels">, direct: boolean, tone: number): Suggestion[] {
   const q = fold(query);
   if (sign === ":")
     return searchEmoji(q, 8).map((e) => {

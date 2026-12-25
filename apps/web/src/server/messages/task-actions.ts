@@ -41,9 +41,10 @@ export async function makeTask(messageId: string, seen: string, task: NewTask): 
     );
     if (!on) throw Object.assign(new Error(GONE), { code: "42501" });
     await q.query(
+      // Asked again after an answer that was lost, it's as they have it now.
       `insert into public.tasks (id, workspace_id, title, due_at, assignee_id, client_id, matter_id) values ($1, $2, $3, $4, $5, $6, $7)
-       on conflict (id) do nothing`,
-      [task.id, viewer.firm.id, title, task.dueAt, task.ownerId, on.client, on.matter],
+       on conflict (id) do update set title = excluded.title, due_at = excluded.due_at, assignee_id = excluded.assignee_id where tasks.created_by = $8`,
+      [task.id, viewer.firm.id, title, task.dueAt, task.ownerId, on.client, on.matter, viewer.id],
     );
     await link(q, messageId, task.id, seen);
     return readRow(q, messageId);

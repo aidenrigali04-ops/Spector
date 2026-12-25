@@ -195,6 +195,7 @@ export function MessagesProvider({ me, canModerate, timeZone, now: loadedAt, pla
     channels,
     previews,
     quick,
+    say,
     learn,
     deliver,
     toggleReaction,

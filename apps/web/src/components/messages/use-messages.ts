@@ -52,6 +52,8 @@ export interface MessagesApi {
   previews: ReadonlyMap<string, RecordPreview>;
   /** Three reactions a click away. */
   quick: string[];
+  /** Says on a message what went wrong with it, or takes that back. */
+  say: (id: string, error: string | null) => void;
   /** Takes in messages that arrived, and the names of the people in them. */
   learn: (messages: readonly MessageRow[], people: readonly Author[]) => void;
   /** Sends a row (new, or one that failed) and keeps it on screen, and in this tab, until the server has it. */

@@ -14,7 +14,7 @@ import { ChannelIntro } from "./channel-intro";
 import { Composer, type ComposerHandle, type Outgoing } from "./composer";
 import { typingLine, useLive } from "./live";
 import { Message, NewLine, useList } from "./message";
-import { useMessages } from "./use-messages";
+import { offline, useMessages } from "./use-messages";
 
 export interface ConversationProps {
   channel: ChannelView;
@@ -42,7 +42,7 @@ export interface ConversationProps {
  */
 export function Conversation({ channel, initial, composer: data, target, again, shown, beside, box, autoFocus, onFocus }: ConversationProps) {
   const router = useRouter();
-  const { me, rows, timeZone, now, learn } = useMessages();
+  const { me, rows, timeZone, now, learn, say } = useMessages();
   const { typing } = useLive();
   const scroller = useRef<HTMLDivElement>(null);
   const newLineRef = useRef<HTMLDivElement>(null);
@@ -58,21 +58,25 @@ export function Conversation({ channel, initial, composer: data, target, again, 
   // Opened at an old message, with newer ones below what's loaded: nothing joins the end until you go to the latest.
   const to = initial.hasNewer ? initial.messages.at(-1)! : null;
   const behind = to !== null;
-  const here = useMemo(
-    () =>
-      rows.filter(
-        (r) => r.channelId === channel.id && inConversation(r) && (Boolean(r.pending) || ((!from || compareMessages(r, from) >= 0) && (!to || compareMessages(r, to) <= 0))),
-      ),
-    [rows, channel.id, from, to],
-  );
+  const here = useMemo(() => {
+    const own = rows.filter((r) => r.channelId === channel.id);
+    const list = own.filter((r) => inConversation(r) && (Boolean(r.pending) || ((!from || compareMessages(r, from) >= 0) && (!to || compareMessages(r, to) <= 0))));
+    // A reply that wasn't sent is told of on its thread's first message, or here itself when that is further back.
+    const lost = own.filter((r) => r.pending === "failed" && !inConversation(r) && !list.some((x) => x.id === r.threadParentId));
+    return lost.length ? [...list, ...lost].sort(compareMessages) : list;
+  }, [rows, channel.id, from, to]);
   const days = useMemo(() => groupMessages(here, { timeZone, now }), [here, timeZone, now]);
 
-  // The New line stays where it was when the conversation opened, until you leave it or mark a message unread.
-  const [news, setNews] = useState(() => ({ id: newLinePosition(initial.messages, channel.lastReadMessageId, me.id), count: unreadCount(initial.messages, channel.lastReadMessageId, me.id) }));
+  // The New line stays where it was when the conversation opened, until you leave it or mark a message unread. `left`:
+  // marked unread from here, so being on screen doesn't read it again until you post, or come back to it.
+  const [news, setNews] = useState(() => ({
+    id: newLinePosition(initial.messages, channel.lastReadMessageId, me.id),
+    count: unreadCount(initial.messages, channel.lastReadMessageId, me.id),
+    dismissed: false,
+    left: false,
+  }));
+  const { left } = news;
   const [newLineVisible, setNewLineVisible] = useState(true);
-  const [bannerGone, setBannerGone] = useState(false);
-  /** Marked unread from here: being on screen doesn't read it again until you come back to it. */
-  const [left, setLeft] = useState(false);
 
   useEffect(() => {
     void rememberChannel(channel.id).catch(() => undefined);
@@ -92,8 +96,7 @@ export function Conversation({ channel, initial, composer: data, target, again, 
     [channel.id, router],
   );
   const markAllRead = () => {
-    setLeft(false);
-    setBannerGone(true);
+    setNews((n) => ({ ...n, dismissed: true, left: false }));
     readUpTo(newest?.id);
   };
   const markIfAtBottom = useCallback(() => {
@@ -154,13 +157,18 @@ export function Conversation({ channel, initial, composer: data, target, again, 
     toEnd: () => scroller.current?.scrollTo({ top: 0 }),
     focus: () => box.current?.focus(),
     onUnread: (m) => {
-      setNews({ id: m.id, count: here.slice(here.findIndex((r) => r.id === m.id)).filter((r) => r.kind === "message" && r.authorId !== me.id && !r.deletedAt).length });
-      setBannerGone(false);
-      setLeft(true);
+      const read = lastMarked.current;
+      const unread = { id: m.id, count: here.slice(here.findIndex((r) => r.id === m.id)).filter((r) => r.kind === "message" && r.authorId !== me.id && !r.deletedAt).length, dismissed: false, left: true };
+      setNews(unread);
       lastMarked.current = null;
       void markUnread(m.id, false)
-        .then(() => navigator.onLine && router.refresh())
-        .catch(() => undefined);
+        .catch(offline("Nothing changed."))
+        .then((r) => {
+          say(m.id, r.ok ? null : r.error);
+          if (r.ok) return void (navigator.onLine && router.refresh());
+          lastMarked.current ??= read;
+          setNews((n) => (n === unread ? news : n));
+        });
     },
   });
 
@@ -180,7 +188,7 @@ export function Conversation({ channel, initial, composer: data, target, again, 
   };
 
   const firstNew = here.find((r) => r.id === news.id);
-  const showBanner = Boolean(firstNew && !newLineVisible && !bannerGone && news.count > 0);
+  const showBanner = Boolean(firstNew && !newLineVisible && !news.dismissed && news.count > 0);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -242,7 +250,10 @@ export function Conversation({ channel, initial, composer: data, target, again, 
           data={data}
           timeZone={timeZone}
           autoFocus={autoFocus}
-          onSend={(m) => void list.send(m)}
+          onSend={(m) => {
+            setNews((n) => ({ ...n, left: false }));
+            void list.send(m);
+          }}
           onSchedule={schedule}
           onEditLast={list.editLast}
           onFocus={onFocus}

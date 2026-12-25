@@ -24,6 +24,8 @@ create index channel_messages_thread_idx on public.channel_messages (thread_pare
 -- Recounts a thread from its replies. Its first message changes with it, so open conversations redraw the line under it.
 create or replace function private.count_replies(root uuid)
 returns void language sql security invoker set search_path = '' as $$
+  -- Held first, so a reply being stored meanwhile is waited for and then counted.
+  select 1 from public.channel_messages p where p.id = root for update;
   update public.channel_messages p
   set reply_count = r.n, last_reply_at = r.latest, reply_authors = r.who
   from (
@@ -148,7 +150,9 @@ end;
 $$;
 
 -- Per viewer: each live channel they're in, with unread messages after their read marker (never their own), and
--- mentions of them among those. A direct message nothing has been said in shows only to whoever opened it.
+-- mentions of them among those. A direct message nothing has been said in shows only to whoever opened it. Its people
+-- are who it was opened with (dm_key), so it stays theirs, and never looks like a note to yourself, once one has left
+-- the firm.
 create or replace view public.channel_sidebar with (security_invoker = true) as
 select
   c.id as channel_id,
@@ -164,7 +168,7 @@ select
   c.last_message_at,
   cm.last_read_message_id,
   case when c.kind in ('dm', 'group_dm') then
-    array(select o.user_id from public.channel_members o where o.channel_id = c.id and o.user_id <> cm.user_id order by o.user_id)
+    array(select k.id from unnest(string_to_array(c.dm_key, ':')::uuid[]) k (id) where k.id <> cm.user_id order by k.id)
   end as dm_members
 from public.channel_members cm
 join public.channels c on c.id = cm.channel_id
@@ -339,6 +343,47 @@ begin
 end;
 $$;
 
+-- Changes a message's words, keeping what it said before. Whom an edit mentions in a reply follows its thread, as if the
+-- reply had mentioned them from the start.
+create or replace function public.message_edit(message_id uuid, body jsonb, body_text text)
+returns public.channel_messages language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := (select auth.uid());
+  msg public.channel_messages;
+begin
+  select * into msg from public.channel_messages m where m.id = message_edit.message_id for update;
+  if not found or not private.can_read_channel(msg.channel_id) then
+    raise exception 'That message isn''t open to you.' using errcode = '42501';
+  end if;
+  if msg.author_id is distinct from me or msg.kind <> 'message' then
+    raise exception 'Only the person who wrote a message can edit it.' using errcode = '42501';
+  end if;
+  if msg.deleted_at is not null then
+    raise exception 'That message was deleted.' using errcode = '42501';
+  end if;
+  if not private.can_post(msg.channel_id) then
+    raise exception 'This channel is archived.' using errcode = '42501';
+  end if;
+  perform private.check_body(body, body_text);
+  if msg.body = body then return msg; end if;
+
+  insert into public.message_edits (workspace_id, message_id, body, body_text, replaced_by, reason)
+  values (msg.workspace_id, msg.id, msg.body, msg.body_text, me, 'edited');
+  update public.channel_messages m
+  set body = message_edit.body, body_text = message_edit.body_text, edited_at = clock_timestamp()
+  where m.id = msg.id returning * into msg;
+  perform private.record_mentions(msg);
+  if msg.thread_parent_id is not null then
+    perform private.follow_thread(
+      root,
+      array(select mm.member_id from public.message_mentions mm where mm.message_id = msg.id and mm.member_id is not null),
+      msg.created_at - interval '1 microsecond'
+    ) from public.channel_messages root where root.id = msg.thread_parent_id;
+  end if;
+  return msg;
+end;
+$$;
+
 -- ───────────────────────────── reading a thread, and marking unread ─────────────────────────────
 -- Moves your place in a thread forward to one of its messages.
 create or replace function public.thread_mark_read(message_id uuid)
@@ -404,6 +449,9 @@ begin
     order by b.created_at desc, b.id desc limit 1
   )
   where cm.channel_id = target.channel_id and cm.user_id = me;
+  if not found then
+    raise exception 'You''re not in this channel yet, so nothing in it counts as unread. Post in it to join.' using errcode = '22023';
+  end if;
 end;
 $$;
 revoke all on function public.message_mark_unread(uuid, boolean) from public, anon;
@@ -522,6 +570,7 @@ begin
     raise exception 'not a member of this firm' using errcode = '42501';
   end if;
   if length(words) > 100 then raise exception 'A status can be up to 100 characters.' using errcode = '22001'; end if;
+  if member_set_status.clears_at <= now() then raise exception 'That time has passed. Choose another.' using errcode = '22023'; end if;
   insert into public.member_status as s (workspace_id, user_id, emoji, text, clears_at)
   values (member_set_status.workspace_id, me, nullif(member_set_status.emoji, ''), words,
           case when words is not null or nullif(member_set_status.emoji, '') is not null then member_set_status.clears_at end)
@@ -737,7 +786,7 @@ declare
 begin
   if me is null then raise exception 'Sign in first.' using errcode = '42501'; end if;
   -- Held while the link is made, so an edit is either seen here or comes after.
-  select * into msg from public.channel_messages m where m.id = message_link_task.message_id for share;
+  select * into msg from public.channel_messages m where m.id = message_link_task.message_id for update;
   if not found or not private.can_read_channel(msg.channel_id) or msg.kind <> 'message' or msg.deleted_at is not null then
     raise exception 'That message isn''t there anymore.' using errcode = '42501';
   end if;

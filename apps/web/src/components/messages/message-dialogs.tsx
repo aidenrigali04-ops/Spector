@@ -97,7 +97,7 @@ export function RemindDialog({
       onOpenChange={(open) => !open && onClose()}
       onCloseAutoFocus={onCloseAutoFocus}
       title="Remind me about this message"
-      description={current ? `You have a reminder for ${whenDue(current, opened, timeZone)}.` : "The message is kept in Later, and Spector reminds you then."}
+      description={current ? `You have a reminder for ${whenDue(current, opened, timeZone)}.` : "The message is kept in Later. If Messages is open at the time, Spector reminds you."}
       width={420}
       footer={
         <>

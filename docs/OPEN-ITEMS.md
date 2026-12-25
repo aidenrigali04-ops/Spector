@@ -1139,7 +1139,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M3, Slice 3 (Messages: threads, direct messages and Activity; 2026-12-25)
 
-- **A reminder needs Spector open to notify you.** With no tab open, it waits in Activity and Later. Email and phone notifications come with hosting (the plan's own call).
+- **A reminder needs Messages open to notify you.** Otherwise it waits in Activity and Later. The dialog says so. Email and phone notifications come with hosting (the plan's own call).
 - **Activity shows the latest 50 of each kind, and Later the latest 100 in each tab.** Neither has a "show more". Threads and conversations do.
 - **Invitations aren't in Activity yet.** Slice 4 is the first that can send one.
 - **A task can't be unlinked from a message.** Deleting the task takes its card away.

@@ -16,7 +16,7 @@ import { getViewerOrNull, type Viewer } from "@/server/viewer";
  * - `message`: a full row for an open conversation (`channel`, or several with commas between), posted, edited,
  *   deleted, reacted to, pinned or replied to, or whose task changed, with its people's names;
  * - `activity`: something the sidebar and the badges count: a new message in another conversation the viewer is in, a
- *   reply in a thread, a reaction to what they wrote;
+ *   reply in a thread, one that mentions them or is in a thread they follow wherever it is, a reaction to what they wrote;
  * - `reminder`: the viewer's reminders whose time has come, with who wrote the message and where, never its words;
  * - `typing`: who is typing in the open channel (the viewer aside), when that changes;
  * - `presence`: who in the firm is active, and their statuses, when that changes.
@@ -40,21 +40,25 @@ const TASKS_MS = 2_000;
 /** How many conversations one stream brings in full: the Threads view follows those of its threads. */
 const MAX_OPEN = 30;
 
-type Change = Pick<MessageRow, "id" | "channelId" | "authorId" | "createdAt" | "editedAt" | "deletedAt"> & { changedAt: string; member: boolean; reply: boolean };
+type Change = Pick<MessageRow, "id" | "channelId" | "authorId" | "createdAt" | "editedAt" | "deletedAt"> & { changedAt: string; reply: boolean; /** The viewer's badges count it. */ counts: boolean };
 
-const changesSince = async (q: Queryable, viewer: Viewer, since: string) =>
-  rows<Change>(
+const changesSince = async (q: Queryable, viewer: Viewer, since: string) => {
+  const ready = await threadsReady(q);
+  return rows<Change>(
     q,
     `select m.id, m.channel_id as "channelId", m.author_id as "authorId", m.created_at as "createdAt",
             m.edited_at as "editedAt", m.deleted_at as "deletedAt", m.changed_at as "changedAt",
-            ${(await threadsReady(q)) ? "m.thread_parent_id is not null and not m.also_in_channel" : "false"} as reply,
-            exists (select 1 from public.channel_members cm where cm.channel_id = m.channel_id and cm.user_id = $3) as member
+            ${ready ? "m.thread_parent_id is not null and not m.also_in_channel" : "false"} as reply,
+            exists (select 1 from public.channel_members cm where cm.channel_id = m.channel_id and cm.user_id = $3)
+              or exists (select 1 from public.message_mentions x where x.message_id = m.id and x.member_id = $3)
+              ${ready ? "or exists (select 1 from public.thread_follows f where f.parent_id = m.thread_parent_id and f.user_id = $3 and f.following)" : ""} as counts
      from public.channel_messages m
      where m.workspace_id = $1 and m.changed_at > $2::timestamptz
      order by m.changed_at, m.id
      limit ${PAGE}`,
     [viewer.firm.id, since, viewer.id],
   );
+};
 
 /** Which of these messages, the viewer's own, someone else reacted to since. */
 const reactedTo = (q: Queryable, viewer: Viewer, ids: string[], since: string) =>
@@ -103,7 +107,7 @@ const presenceIn = async (q: Queryable, viewer: Viewer) =>
      ${
        (await threadsReady(q))
          ? `, st.away, case when st.clears_at is null or st.clears_at > now() then st.emoji end as emoji,
-            case when st.clears_at is null or st.clears_at > now() then st.text end as text, st.clears_at as "clearsAt"
+            case when st.clears_at is null or st.clears_at > now() then st.text end as text, case when st.clears_at > now() then st.clears_at end as "clearsAt"
             from (select wm.user_id, mp.state, mp.seen_at from public.workspace_members wm
                   left join public.member_presence mp on mp.workspace_id = wm.workspace_id and mp.user_id = wm.user_id where wm.workspace_id = $1) pr
             left join public.member_status st on st.workspace_id = $1 and st.user_id = pr.user_id`
@@ -197,7 +201,7 @@ export async function GET(request: Request) {
             const message = messages.get(c.id);
             const here = channels.includes(c.channelId);
             if (here && message) emit("message", { message, people }, cursor);
-            const news = c.member && c.authorId !== viewer.id && !c.editedAt && !c.deletedAt && Date.parse(c.createdAt) >= Date.parse(since);
+            const news = c.counts && c.authorId !== viewer.id && !c.editedAt && !c.deletedAt && Date.parse(c.createdAt) >= Date.parse(since);
             if (news && (!here || c.reply)) activity.add(c.channelId);
           }
           for (const x of reactions) activity.add(x.channelId);
