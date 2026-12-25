@@ -71,3 +71,38 @@ export async function choose(page: Page, button: string, files: Chosen[]): Promi
   await page.getByRole("button", { name: button }).click();
   await (await opens).setFiles(files);
 }
+
+const ORIGIN = `http://localhost:${process.env.SPECTOR_E2E_PORT ?? 3100}`;
+/** One step taken at the firm by the server's test-data route (server/portal/e2e-data.ts); its answer. */
+export async function plant<T = unknown>(op: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${ORIGIN}/api/portal/e2e`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(op) });
+  const body = (await res.json().catch(() => ({}))) as { result?: T; error?: string };
+  if (!res.ok) throw new Error(`The test-data route said ${res.status} to ${JSON.stringify(op).slice(0, 200)}: ${body.error ?? ""}`);
+  return body.result as T;
+}
+
+/** Everything the server sends a page from here on: its HTML, its data and the answers to its forms. */
+export function sentTo(page: Page): { without: (words: string[]) => Promise<void> } {
+  const bodies: Promise<string>[] = [];
+  page.on("response", (r) => {
+    if (new URL(r.url()).origin === ORIGIN && !r.url().includes("/_next/static/")) bodies.push(r.text().catch(() => ""));
+  });
+  return {
+    /** None of these is anywhere in it, as text or as HTML writes it. */
+    without: async (words) => {
+      const all = (await Promise.all(bodies)).join("\n");
+      expect(all.length, "the server sent something").toBeGreaterThan(0);
+      const written = (w: string) => [w, w.replaceAll("&", "&amp;").replaceAll("'", "&#x27;")];
+      expect(words.filter((w) => written(w).some((x) => all.includes(x)))).toEqual([]);
+    },
+  };
+}
+
+/** Whoever has the page open sets up their sign-in there. */
+export async function signInHere(page: Page, email: string, password: string): Promise<void> {
+  const send = page.getByRole("button", { name: "Set password and sign in" });
+  await expect(send).toBeVisible();
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Choose a password").fill(password);
+  await send.click();
+}

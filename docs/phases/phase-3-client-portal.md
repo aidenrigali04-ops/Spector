@@ -103,6 +103,22 @@ Someone on a matter asks one person at the client for one thing: a photo or PDF,
 
 What's parked is in [OPEN-ITEMS](../OPEN-ITEMS.md), "From Phase 3, Slice 4".
 
+## Slice 5: Acceptance (built)
+
+The done-when list below, walked in a real browser as two clients of the seeded firm (Marcus Hale at Bellhaven on a phone, Elena Voss at Ridgeway) and as a stranger: `apps/web/e2e/local-portal-acceptance.spec.ts`. "Nothing" is looked for in everything the server sent the browser (the pages, their data and what each form got back), not only in what's on screen.
+
+| Done when | How it's walked | The rules behind it |
+|---|---|---|
+| A client sees nothing from another client and nothing from private notes | Each signs in and reads their portal, then opens the other's request and agreement by address. The firm's notes, drafts and emailed updates are never sent to either | `portal-accounts.test.ts`, `portal-requests.test.ts` in `packages/db/test/` |
+| An expired or forwarded link reveals nothing | A stranger, and then a client of the same firm, open someone else's sign-in link, request and agreement. A used link, one that ran out, and a request whose last day has passed open nothing | The same, and `server/portal/requests.test.ts` |
+| A poor image stays pending until staff accept it | Marcus sends a dark photo. It's on the matter, marked as hard to read, and in Records only once Dana accepts it. Priya can read it and can't accept it | `portal-requests.test.ts`, `services/verify/tests/test_pages.py` |
+| An inquiry that matches an existing client is flagged, never merged | The intake form is sent in Bellhaven's name from Marcus's address. It makes a lead of its own, flagged, and nothing of Marcus's portal changes | `intake.test.ts` |
+| Money held for a client goes to trust and never pays card fees | Not walked here: clients pay on M5's pay page, not in the portal | `payments.test.ts` |
+
+Every page a client can meet also fits a 320-pixel phone without sideways scrolling, with nothing axe can find.
+
+**The test's data** comes from `/api/portal/e2e`, behind the same gate as Docs': a 404 anywhere but the local test server's database. Each step is taken as someone at the seeded firm, by the functions their screens use. The one exception puts a last day in the past, which nobody can do.
+
 **Done when, across the phase:**
 - A client sees nothing from another client and nothing from private notes.
 - An expired or forwarded link reveals nothing.
