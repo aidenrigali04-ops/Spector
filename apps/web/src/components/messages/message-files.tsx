@@ -4,6 +4,7 @@ import type { MessageFile } from "@spector/core/messages";
 import { Download, FileText } from "lucide-react";
 import { useState } from "react";
 import { Button, Dialog } from "@/components/ui";
+import { cn } from "@/lib/cn";
 
 export function fileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`;
@@ -18,7 +19,7 @@ const href = (f: MessageFile, download = false) => `/api/messages/files/${f.id}$
 export function MessageFiles({ files }: { files: MessageFile[] }) {
   const [open, setOpen] = useState<MessageFile | null>(null);
   return (
-    <div className="mt-1 flex flex-wrap gap-2">
+    <div className="mt-1 flex flex-wrap items-start gap-2">
       {files.map((f) => {
         if (!PICTURE.test(f.mime)) return <FileRow key={f.id} file={f} />;
         // The space is held before the picture arrives, so the list doesn't move.
@@ -59,13 +60,13 @@ export function MessageFiles({ files }: { files: MessageFile[] }) {
   );
 }
 
-export function FileRow({ file, detail }: { file: MessageFile; detail?: string }) {
+export function FileRow({ file, detail, className = "w-72" }: { file: MessageFile; detail?: string; className?: string }) {
   const shows = file.mime === "application/pdf" || PICTURE.test(file.mime);
   return (
     <a
       href={href(file, !shows)}
       {...(shows ? { target: "_blank", rel: "noopener" } : {})}
-      className="flex w-72 max-w-full items-center gap-2 rounded-md border border-line bg-card px-3 py-2 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn("flex max-w-full items-center gap-2 rounded-md border border-line bg-card px-3 py-2 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring", className)}
     >
       <FileText aria-hidden className="size-5 shrink-0 text-muted" />
       <span className="min-w-0">

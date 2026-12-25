@@ -4,23 +4,25 @@ import type { MessageRow } from "./types";
 /** One person's messages within this long sit under one name. */
 export const GROUP_WINDOW_MS = 5 * 60_000;
 
-export type ListItem =
-  | { type: "divider"; key: string; label: string }
-  | { type: "message"; key: string; message: MessageRow; startsGroup: boolean };
+export interface Day {
+  key: string;
+  label: string;
+  messages: { message: MessageRow; startsGroup: boolean }[];
+}
 
 /**
- * The list as drawn: a date divider before each new day in the firm's time zone, and each message marked when it
- * starts a group (a new author, more than five minutes since the last, after a divider or a system line).
+ * The list as drawn: messages by day in the firm's time zone, under each day's label, and each marked when it starts
+ * a group (the day's first, a new author, more than five minutes since the last, or after a system line).
  */
-export function groupMessages(rows: readonly MessageRow[], { timeZone, now }: { timeZone: string; now: Date }): ListItem[] {
-  const items: ListItem[] = [];
-  let day: string | null = null;
+export function groupMessages(rows: readonly MessageRow[], { timeZone, now }: { timeZone: string; now: Date }): Day[] {
+  const days: Day[] = [];
   let prev: MessageRow | null = null;
   for (const m of rows) {
-    const d = dayKey(m.createdAt, timeZone);
-    if (d !== day) {
-      items.push({ type: "divider", key: `day-${d}`, label: dividerLabel(m.createdAt, now, timeZone) });
-      day = d;
+    const key = `day-${dayKey(m.createdAt, timeZone)}`;
+    let day = days.at(-1);
+    if (day?.key !== key) {
+      day = { key, label: dividerLabel(m.createdAt, now, timeZone), messages: [] };
+      days.push(day);
       prev = null;
     }
     const continues =
@@ -30,8 +32,8 @@ export function groupMessages(rows: readonly MessageRow[], { timeZone, now }: { 
       prev.authorKind === m.authorKind &&
       prev.authorId === m.authorId &&
       Date.parse(m.createdAt) - Date.parse(prev.createdAt) <= GROUP_WINDOW_MS;
-    items.push({ type: "message", key: m.id, message: m, startsGroup: !continues });
+    day.messages.push({ message: m, startsGroup: !continues });
     prev = m;
   }
-  return items;
+  return days;
 }

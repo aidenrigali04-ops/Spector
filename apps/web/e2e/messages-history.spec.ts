@@ -65,6 +65,16 @@ test.describe("the message list", () => {
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
 
+  test("the labels of two days don't pile up at the top of the list", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 440 });
+    await page.goto("/messages", { waitUntil: "commit" });
+    await openChannel(page, CHANNELS.dispute);
+    const labels = log(page).getByRole("separator").filter({ hasNotText: "New" });
+    await expect(labels.nth(1)).toBeVisible();
+    const [before, today] = await labels.evaluateAll((all) => all.slice(-2).map((l) => l.getBoundingClientRect().toJSON() as DOMRect));
+    expect(before!.bottom).toBeLessThanOrEqual(today!.top);
+  });
+
   test("a message containing a script tag shows the tag as text", async ({ page }) => {
     await page.goto("/messages", { waitUntil: "commit" });
     await openChannel(page, CHANNELS.client);

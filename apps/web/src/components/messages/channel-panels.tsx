@@ -83,7 +83,7 @@ export function FilesPanel({ channelId, timeZone, now }: PanelProps) {
     <ul className="flex flex-1 flex-col gap-2 overflow-y-auto px-5 py-4">
       {state.data.map((f) => (
         <li key={f.id}>
-          <FileRow file={f} detail={`${f.by}, ${messageDay(f.at, now, timeZone)}, ${fileSize(f.size)}`} />
+          <FileRow className="w-[34rem]" file={f} detail={`${f.by}, ${messageDay(f.at, now, timeZone)}, ${fileSize(f.size)}`} />
         </li>
       ))}
     </ul>

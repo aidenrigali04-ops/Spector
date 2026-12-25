@@ -17,7 +17,7 @@ const row = (id: string, at: string, author = "sam", extra: Partial<MessageRow> 
   deletedAt: null,
   ...extra,
 });
-const shape = (items: ReturnType<typeof groupMessages>) => items.map((i) => (i.type === "divider" ? `| ${i.label}` : `${i.message.id}${i.startsGroup ? "*" : ""}`));
+const shape = (days: ReturnType<typeof groupMessages>) => days.flatMap((d) => [`| ${d.label}`, ...d.messages.map((m) => `${m.message.id}${m.startsGroup ? "*" : ""}`)]);
 
 describe("groupMessages", () => {
   const now = new Date("2026-12-20T17:00:00Z");

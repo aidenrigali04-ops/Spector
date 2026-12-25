@@ -104,7 +104,7 @@ export function Conversation({ channel, initial, composer: data, target, again =
   const quick = useMemo(() => quickReactions(recent), [recent]);
 
   const clock = useMemo(() => new Date(now), [now]);
-  const items = useMemo(() => groupMessages(rows, { timeZone, now: clock }), [rows, timeZone, clock]);
+  const days = useMemo(() => groupMessages(rows, { timeZone, now: clock }), [rows, timeZone, clock]);
 
   const learnAuthors = useCallback((list: Author[]) => {
     if (!list.length) return;
@@ -410,54 +410,56 @@ export function Conversation({ channel, initial, composer: data, target, again =
       <div ref={scroller} onScroll={markIfAtBottom} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto [overflow-anchor:none]">
         <div role="log" aria-label={`Messages in ${channel.title}`} onKeyDown={onArrow} className="pb-2">
           {hasOlder ? <div ref={sentinel} className="h-px" /> : <ChannelIntro channel={channel} timeZone={timeZone} now={clock} />}
-          {items.map((item) =>
-            item.type === "divider" ? (
-              <div key={item.key} className="sticky top-0 z-10 flex items-center px-5 py-1" role="separator" aria-label={item.label}>
+          {days.map((day) => (
+            // Its label stays at the top while the day is in view, and leaves with it.
+            <div key={day.key}>
+              <div className="sticky top-0 z-10 flex items-center px-5 py-1" role="separator" aria-label={day.label}>
                 <span className="mx-auto rounded-full border border-line bg-paper px-3 py-0.5 text-xs font-medium text-ink-2 shadow-button">
-                  {item.label}
+                  {day.label}
                 </span>
               </div>
-            ) : (
-              <div key={item.key} ref={item.message.id === target ? targetRef : undefined}>
-                {item.message.id === newLine ? (
-                  <div ref={newLineRef} className="flex items-center gap-2 px-5 py-1" role="separator" aria-label="New messages">
-                    <span className="h-px flex-1 bg-danger" />
-                    <span className="text-xs font-semibold text-danger">New</span>
-                  </div>
-                ) : null}
-                <Message
-                  message={item.message}
-                  startsGroup={item.startsGroup}
-                  author={item.message.authorId ? (authors.get(item.message.authorId) ?? "Former member") : "Spector"}
-                  me={me.id}
-                  timeZone={timeZone}
-                  now={clock}
-                  editing={editing === item.message.id}
-                  error={errors[item.message.id]}
-                  canEdit={item.message.authorId === me.id}
-                  canDelete={item.message.authorId === me.id || canModerate}
-                  onEdit={() => setEditing(item.message.id)}
-                  onCancelEdit={() => {
-                    setEditing(null);
-                    composer.current?.focus();
-                  }}
-                  onSaveEdit={(typed) => saveEdit(item.message.id, typed)}
-                  onDelete={() => setDeleting(item.message.id)}
-                  onRetry={() => void deliver(item.message)}
-                  highlighted={item.message.id === target}
-                  stop={item.message.id === stop}
-                  onVisit={() => setVisited(item.message.id)}
-                  people={authors}
-                  channels={channels}
-                  previews={previews}
-                  quick={quick}
-                  canAct={channel.canPost}
-                  onReact={(emoji) => toggleReaction(item.message, emoji)}
-                  onPin={() => togglePin(item.message)}
-                />
-              </div>
-            ),
-          )}
+              {day.messages.map(({ message: m, startsGroup }) => (
+                <div key={m.id} ref={m.id === target ? targetRef : undefined}>
+                  {m.id === newLine ? (
+                    <div ref={newLineRef} className="flex items-center gap-2 px-5 py-1" role="separator" aria-label="New messages">
+                      <span className="h-px flex-1 bg-danger" />
+                      <span className="text-xs font-semibold text-danger">New</span>
+                    </div>
+                  ) : null}
+                  <Message
+                    message={m}
+                    startsGroup={startsGroup}
+                    author={m.authorId ? (authors.get(m.authorId) ?? "Former member") : "Spector"}
+                    me={me.id}
+                    timeZone={timeZone}
+                    now={clock}
+                    editing={editing === m.id}
+                    error={errors[m.id]}
+                    canEdit={m.authorId === me.id}
+                    canDelete={m.authorId === me.id || canModerate}
+                    onEdit={() => setEditing(m.id)}
+                    onCancelEdit={() => {
+                      setEditing(null);
+                      composer.current?.focus();
+                    }}
+                    onSaveEdit={(typed) => saveEdit(m.id, typed)}
+                    onDelete={() => setDeleting(m.id)}
+                    onRetry={() => void deliver(m)}
+                    highlighted={m.id === target}
+                    stop={m.id === stop}
+                    onVisit={() => setVisited(m.id)}
+                    people={authors}
+                    channels={channels}
+                    previews={previews}
+                    quick={quick}
+                    canAct={channel.canPost}
+                    onReact={(emoji) => toggleReaction(m, emoji)}
+                    onPin={() => togglePin(m)}
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
         </div>
       </div>
       <p className="h-5 shrink-0 px-5 text-xs text-muted" aria-live="polite">
