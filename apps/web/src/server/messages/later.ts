@@ -3,7 +3,7 @@ import type { MessageRow } from "@spector/core/messages";
 import { asViewer, rows } from "@/server/sql";
 import { authorsOf, type Author } from "./history";
 import { whereOf } from "./names";
-import { messageColumns, threadsReady } from "./rows";
+import { MESSAGE_COLUMNS } from "./rows";
 
 export type LaterState = "in_progress" | "archived" | "completed";
 
@@ -24,10 +24,9 @@ const EACH = 100;
 /** What the signed-in person saved: reminders whose time has come first, then the latest saved. */
 export async function savedForLater(): Promise<Later> {
   return asViewer(async (q, viewer) => {
-    if (!(await threadsReady(q))) return { items: [], authors: [] };
     const found = await rows<MessageRow & Omit<LaterItem, "message">>(
       q,
-      `select ${await messageColumns(q)}, ${whereOf("$1")} as where, s.state, s.remind_at as "remindAt"
+      `select ${MESSAGE_COLUMNS}, ${whereOf("$1")} as where, s.state, s.remind_at as "remindAt"
        from (select x.*, row_number() over (partition by x.state order by coalesce(x.remind_at <= now(), false) desc, x.saved_at desc) as n
              from public.saved_messages x where x.user_id = $1 and x.workspace_id = $2) s
        join public.channel_messages m on m.id = s.message_id

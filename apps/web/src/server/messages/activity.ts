@@ -6,7 +6,7 @@ import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 import { authorsOf, type Author } from "./history";
 import { whereOf } from "./names";
-import { messageColumns, threadsReady } from "./rows";
+import { MESSAGE_COLUMNS } from "./rows";
 
 /*
  * Activity: what's the signed-in person's to know, read from the messages themselves as them, so nothing here
@@ -81,12 +81,11 @@ export interface Activity {
 
 export async function activityFeed(): Promise<Activity> {
   return asViewer(async (q, viewer) => {
-    if (!(await threadsReady(q))) return { items: [], authors: [] };
     const list = await found(q, viewer, false);
     if (!list.length) return { items: [], authors: [] };
     const messages = await rows<MessageRow & { where: string }>(
       q,
-      `select ${await messageColumns(q)}, ${whereOf("$2")} as where
+      `select ${MESSAGE_COLUMNS}, ${whereOf("$2")} as where
        from public.channel_messages m join public.channels c on c.id = m.channel_id where m.id = any ($1::uuid[])`,
       [[...new Set(list.map((f) => f.id))], viewer.id],
     );
@@ -113,7 +112,6 @@ export interface Badges {
 /** Read once for a page: Messages' rail and its sidebar both ask. */
 export const badges = cache(async (): Promise<Badges> => {
   return asViewer(async (q, viewer) => {
-    if (!(await threadsReady(q))) return { threads: 0, activity: 0, more: false, due: 0 };
     const news = (await found(q, viewer, true)).filter((f) => f.unread);
     const loud = news.filter((f) => f.kind === "mention" || f.kind === "reminder");
     const [n] = await rows<{ threads: number; due: number }>(

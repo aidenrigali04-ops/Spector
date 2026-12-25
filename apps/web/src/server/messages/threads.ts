@@ -4,7 +4,7 @@ import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
 import { authorsOf, clock, type Author } from "./history";
 import { whereOf } from "./names";
-import { messageColumns, threadsReady } from "./rows";
+import { MESSAGE_COLUMNS } from "./rows";
 import type { ChannelKind } from "./sidebar";
 import { isId } from "./write";
 
@@ -37,7 +37,7 @@ export interface ThreadPage {
 const repliesTo = async (q: Queryable, rootId: string, before: string | null, limit: number) =>
   rows<MessageRow>(
     q,
-    `select ${await messageColumns(q)} from public.channel_messages m
+    `select ${MESSAGE_COLUMNS} from public.channel_messages m
      where m.thread_parent_id = $1 and ($2::uuid is null or (m.created_at, m.id) < (select b.created_at, b.id from public.channel_messages b where b.id = $2::uuid))
      order by m.created_at desc, m.id desc limit $3`,
     [rootId, before, limit],
@@ -47,10 +47,9 @@ const repliesTo = async (q: Queryable, rootId: string, before: string | null, li
 export async function threadPage(rootId: string, through: string | null = null): Promise<ThreadPage | null> {
   if (!isId(rootId)) return null;
   return asViewer(async (q, viewer) => {
-    if (!(await threadsReady(q))) return null;
     const root = await row<MessageRow>(
       q,
-      `select ${await messageColumns(q)} from public.channel_messages m
+      `select ${MESSAGE_COLUMNS} from public.channel_messages m
        where m.id = $1 and m.workspace_id = $2 and m.thread_parent_id is null and m.kind = 'message'`,
       [rootId, viewer.firm.id],
     );
@@ -125,7 +124,6 @@ export interface FollowedThreads {
 export async function followedThreads(before: string | null = null): Promise<FollowedThreads> {
   return asViewer(async (q, viewer) => {
     const asOf = await clock(q);
-    if (!(await threadsReady(q))) return { threads: [], messages: [], authors: [], asOf, hasMore: false };
     const found = await rows<FollowedThread & { unread: number; total: number }>(
       q,
       `select r.id as "rootId", r.channel_id as "channelId", true as following, f.last_read_at as "readAt", r.last_reply_at as "lastReplyAt",
@@ -147,7 +145,7 @@ export async function followedThreads(before: string | null = null): Promise<Fol
     const messages = threads.length
       ? await rows<MessageRow>(
           q,
-          `select ${await messageColumns(q)} from public.channel_messages m
+          `select ${MESSAGE_COLUMNS} from public.channel_messages m
            where m.id = any ($1::uuid[]) or m.id in (
              select x.id from (
                select r.id, r.thread_parent_id, row_number() over (partition by r.thread_parent_id order by r.created_at desc, r.id desc) as n

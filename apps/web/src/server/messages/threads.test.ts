@@ -1,15 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLocalDb, SEED, SEED_CHANNELS, seedLocalFirm, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-/*
- * Threads, direct messages, Activity, Later and tasks from messages, read and written as the seeded firm's people.
- * First on the database as it is in the minutes between a merge and its migration: Messages works as it did.
- */
+/* Threads, direct messages, Activity, Later and tasks from messages, read and written as the seeded firm's people. */
 
 let db: SpectorDb | null = null;
 const person = (id: string, firmId: string, name: string) => ({ userId: id, firmId, firmName: "A firm", role: "Attorney", name, email: `${id}@example.com` });
@@ -35,7 +32,7 @@ vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db
 vi.mock("@/lib/member", () => ({ currentMember: async () => me, requireMember: async () => me }));
 vi.mock("@/lib/message-file-storage", () => ({ messageFileStore: () => null }));
 
-const { deleteMessage, editMessage, postMessage, react, saveDraft } = await import("./actions");
+const { editMessage, postMessage, react, saveDraft } = await import("./actions");
 const { messagesBefore, placeOf } = await import("./history");
 const { composerData, draftsAndSent } = await import("./panels");
 const { channelView } = await import("./channel");
@@ -44,7 +41,7 @@ const { followedThreads, repliesBefore, threadPage } = await import("./threads")
 const { activityFeed, badges } = await import("./activity");
 const { savedForLater } = await import("./later");
 const { directMessages, personCard } = await import("./people");
-const { followThread, markUnread, openThread, readThread, remindMe, saveForLater, seeActivity } = await import("./thread-actions");
+const { followThread, markUnread, readThread, remindMe, saveForLater, seeActivity } = await import("./thread-actions");
 const { openDirect, setAway, setStatus } = await import("./people-actions");
 const { linkTask, loadTaskOptions, makeTask, shareTask } = await import("./task-actions");
 const { GET } = await import("@/app/api/messages/live/route");
@@ -92,19 +89,11 @@ async function live(channels: string[], then: () => Promise<unknown>, until: (ev
 }
 const messagesIn = (events: { event: string; data: never }[]) => events.filter((e) => e.event === "message").map((e) => (e.data as { message: { id: string; tasks?: { doneAt: string | null }[] } }).message);
 
-const OLD_FIRM = "5eed0000-0000-4000-8000-0000000f01d0";
-const OLD_USER = "5eed0000-0000-4000-8000-0000000f01d1";
-
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "spector-threads-"));
-  // The migrations before this one.
-  const before = join(dir, "before");
-  mkdirSync(before);
-  const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
-  for (const f of files.slice(0, files.findIndex((f) => f.endsWith("_messages_threads.sql")))) symlinkSync(join(MIGRATIONS, f), join(before, f));
-  db = await openLocalDb(join(dir, "db"), before);
-  await server("insert into auth.users (id, email) values ($1, 'old@example.com')", [OLD_USER]);
-  await server("insert into public.workspaces (id, kind, name, created_by) values ($1, 'org', 'Old firm', $2)", [OLD_FIRM, OLD_USER]);
+  db = await openLocalDb(join(dir, "db"), MIGRATIONS);
+  await seedLocalFirm(db);
+  general = (await server<{ id: string }>("select id from public.channels where workspace_id = $1 and kind = 'general'", [SEED.firmId]))[0]!.id;
 }, 180_000);
 
 afterAll(async () => {
@@ -114,44 +103,6 @@ afterAll(async () => {
 
 beforeEach(() => {
   me = DANA;
-});
-
-describe("in the minutes before the migration runs", () => {
-  it("Messages works as it did, and what's new says there's nothing yet", async () => {
-    await as(person(OLD_USER, OLD_FIRM, "Old"), async () => {
-      const [general] = (await messagesSidebar()).channels;
-      const m = got(await postMessage(general!.id, typed("still *here*"), randomUUID()));
-      expect(m).toMatchObject({ bodyText: "still here", reactions: [], files: [] });
-      expect(got(await editMessage(m.id, typed("still here, edited")))).toMatchObject({ bodyText: "still here, edited" });
-      expect(got(await react(m.id, "👍", true)).reactions).toEqual([{ emoji: "👍", users: [OLD_USER] }]);
-      expect((await messagesBefore(general!.id, null)).messages.at(-1)?.id).toBe(m.id);
-      expect(await placeOf(general!.id, m.id)).toEqual({ at: m.id, thread: null });
-      await saveDraft(general!.id, typed("half a thought"));
-      expect((await composerData(general!.id)).draft).toEqual(typed("half a thought"));
-      expect((await draftsAndSent()).drafts).toMatchObject([{ channelId: general!.id, threadId: null, text: "half a thought" }]);
-      got(await postMessage(general!.id, typed("half a thought"), randomUUID()));
-      expect((await composerData(general!.id)).draft).toBeNull();
-      expect(await directMessages()).toEqual([]);
-      expect(await followedThreads()).toMatchObject({ threads: [], hasMore: false });
-      expect(await activityFeed()).toEqual({ items: [], authors: [] });
-      expect(await badges()).toEqual({ threads: 0, activity: 0, more: false, due: 0 });
-      expect((await savedForLater()).items).toEqual([]);
-      expect((await openThread(m.id)).ok).toBe(false);
-      expect((await postMessage(general!.id, typed("a reply"), randomUUID(), [], { to: m.id, alsoInChannel: false })).ok).toBe(false);
-      const { after } = await live([general!.id], () => deleteMessage(m.id), (e) => messagesIn(e).some((x) => x.id === m.id));
-      expect(messagesIn(after)).toMatchObject([{ id: m.id, bodyText: "", deletedAt: expect.any(String) }]);
-    });
-  }, 60_000);
-
-  it("and picks threads up when it has, with no restart", async () => {
-    await db!.close();
-    db = await openLocalDb(join(dir, "db"), MIGRATIONS);
-    await seedLocalFirm(db);
-    general = (await server<{ id: string }>("select id from public.channels where workspace_id = $1 and kind = 'general'", [SEED.firmId]))[0]!.id;
-    const root = await post(general, "Who has the exhibit list?");
-    expect(root).toMatchObject({ threadParentId: null, replyCount: 0, saved: null, tasks: [] });
-    expect(await reply(root, "I do", SAM)).toMatchObject({ threadParentId: root.id, alsoInChannel: false });
-  }, 120_000);
 });
 
 let general: string;

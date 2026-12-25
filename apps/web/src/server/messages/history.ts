@@ -3,7 +3,7 @@ import type { MessageRow } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { asViewer, call, row, rows } from "@/server/sql";
 import { isId } from "./write";
-import { messageColumns, ownMessages, peopleOf, threadsReady } from "./rows";
+import { MESSAGE_COLUMNS, OWN_MESSAGES, peopleOf } from "./rows";
 
 /*
  * A channel's messages, read as the signed-in member: row-level security (private.can_read_channel) decides. Pages
@@ -46,8 +46,8 @@ export async function messagesBefore(channelId: string, beforeId: string | null,
     const asOf = await clock(q);
     const found = await rows<MessageRow>(
       q,
-      `select ${await messageColumns(q)} from public.channel_messages m
-       where m.channel_id = $1 and m.workspace_id = $4 ${await ownMessages(q)}
+      `select ${MESSAGE_COLUMNS} from public.channel_messages m
+       where m.channel_id = $1 and m.workspace_id = $4 and ${OWN_MESSAGES}
          and ($2::uuid is null or (m.created_at, m.id) < (select b.created_at, b.id from public.channel_messages b where b.id = $2::uuid))
        order by m.created_at desc, m.id desc
        limit $3`,
@@ -67,13 +67,11 @@ const AFTER = 200;
  */
 export async function messagesAround(channelId: string, messageId: string): Promise<HistoryPage | null> {
   return asViewer(async (q, viewer) => {
-    const columns = await messageColumns(q);
-    const own = await ownMessages(q);
     const side = (op: "<" | ">=", dir: "desc" | "asc", limit: number) =>
       rows<MessageRow>(
         q,
-        `select ${columns} from public.channel_messages m
-         where m.channel_id = $1 and m.workspace_id = $3 ${own}
+        `select ${MESSAGE_COLUMNS} from public.channel_messages m
+         where m.channel_id = $1 and m.workspace_id = $3 and ${OWN_MESSAGES}
            and (m.created_at, m.id) ${op} (select a.created_at, a.id from public.channel_messages a where a.id = $2::uuid and a.channel_id = $1)
          order by m.created_at ${dir}, m.id ${dir} limit $4`,
         [channelId, messageId, viewer.firm.id, limit],
@@ -93,13 +91,11 @@ export async function messagesAround(channelId: string, messageId: string): Prom
  */
 export async function placeOf(channelId: string, messageId: string): Promise<{ at: string; thread: string | null } | null> {
   if (!isId(messageId)) return null;
-  return asViewer(async (q, viewer) =>
+  return asViewer((q, viewer) =>
     row(
       q,
-      (await threadsReady(q))
-        ? `select case when m.also_in_channel then m.id else coalesce(m.thread_parent_id, m.id) end as at, m.thread_parent_id as thread
-           from public.channel_messages m where m.id = $1 and m.channel_id = $2 and m.workspace_id = $3`
-        : "select m.id as at, null as thread from public.channel_messages m where m.id = $1 and m.channel_id = $2 and m.workspace_id = $3",
+      `select case when m.also_in_channel then m.id else coalesce(m.thread_parent_id, m.id) end as at, m.thread_parent_id as thread
+       from public.channel_messages m where m.id = $1 and m.channel_id = $2 and m.workspace_id = $3`,
       [messageId, channelId, viewer.firm.id],
     ),
   );

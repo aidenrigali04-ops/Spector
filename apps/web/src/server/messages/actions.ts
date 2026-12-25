@@ -9,7 +9,6 @@ import { call, pgCode, row, rows, tryAsMember, tryAsViewer } from "@/server/sql"
 import { LAST_CHANNEL_COOKIE } from "./channel";
 import { messagesBefore, type HistoryPage } from "./history";
 import { filesIn, pinnedIn, type PinnedPage, type SharedFile } from "./panels";
-import { threadsReady } from "./rows";
 import { asLoaded, asResult, CLOSED, compose, GONE, isId, picksOf, postOnce, readRow, refusal, wrongWith, type Result } from "./write";
 
 /*
@@ -49,11 +48,10 @@ export async function postMessage(channelId: string, typed: Typed, clientMsgId: 
 
 /** A draft goes with its message. The composer clears it too, but that word can be lost, and it would be sent twice. */
 async function dropDraft(q: Queryable, userId: string, channelId: string, typed: Typed, thread: string | null = null): Promise<void> {
-  const threads = await threadsReady(q);
   await q.query(
-    `select public.message_save_draft(d.channel_id, '', '[]'${threads ? ", d.thread_parent_id" : ""}) from public.message_drafts d
-     where d.channel_id = $1 and d.user_id = $2 and d.text = $3 ${threads ? "and d.thread_parent_id is not distinct from $4::uuid" : ""}`,
-    [channelId, userId, typed.text, ...(threads ? [thread] : [])],
+    `select public.message_save_draft(d.channel_id, '', '[]', d.thread_parent_id) from public.message_drafts d
+     where d.channel_id = $1 and d.user_id = $2 and d.text = $3 and d.thread_parent_id is not distinct from $4::uuid`,
+    [channelId, userId, typed.text, thread],
   );
 }
 
@@ -156,10 +154,7 @@ export async function setTopic(channelId: string, topic: string): Promise<Result
 export async function saveDraft(channelId: string, typed: Typed, thread: string | null = null): Promise<void> {
   if (!isId(channelId) || (thread !== null && !isId(thread))) return;
   if (typeof typed?.text !== "string" || typed.text.length > MESSAGE_LIMIT || !Array.isArray(typed.mentions)) return;
-  const draft = [channelId, typed.text, JSON.stringify(picksOf(typed.mentions))];
-  await tryAsViewer((q) =>
-    thread ? q.query("select public.message_save_draft($1, $2, $3::jsonb, $4)", [...draft, thread]) : q.query("select public.message_save_draft($1, $2, $3::jsonb)", draft),
-  );
+  await tryAsViewer((q) => q.query("select public.message_save_draft($1, $2, $3::jsonb, $4)", [channelId, typed.text, JSON.stringify(picksOf(typed.mentions)), thread]));
 }
 
 export interface Scheduled {

@@ -3,7 +3,7 @@ import { composeMessage, MESSAGE_LIMIT, MESSAGE_TOO_LONG, type MentionPick, type
 import type { Queryable } from "@spector/db";
 import { pgCode, row, rows, tryAsViewer, type DbError } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
-import { messageColumns } from "./rows";
+import { MESSAGE_COLUMNS } from "./rows";
 
 /* What Messages' writes share: their answers, their refusals in words, and a message made from what was typed. */
 
@@ -40,7 +40,7 @@ export async function asLoaded<T>(read: () => Promise<T | null>, error: string):
 
 /** A message as the browser holds it, read as the viewer after a write. */
 export async function readRow(q: Queryable, id: string): Promise<MessageRow> {
-  const found = await row<MessageRow>(q, `select ${await messageColumns(q)} from public.channel_messages m where m.id = $1`, [id]);
+  const found = await row<MessageRow>(q, `select ${MESSAGE_COLUMNS} from public.channel_messages m where m.id = $1`, [id]);
   if (!found) throw Object.assign(new Error(GONE), { code: "42501" });
   return found;
 }
