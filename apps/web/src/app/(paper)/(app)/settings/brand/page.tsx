@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BrandKitForm } from "@/components/settings/brand-kit-form";
 import { ConsultationSettings } from "@/components/settings/consultation-settings";
-import { IntakeLink } from "@/components/settings/intake-link";
+import { IntakeLink, PortalLink } from "@/components/settings/public-link";
 import { Skeleton } from "@/components/ui";
 import { brandKit } from "@/server/brand-kit";
 import { firmMembers } from "@/server/crm/members";
@@ -33,7 +33,12 @@ async function Brand() {
   const takers = members.filter((m) => ["owner", "admin", "attorney"].includes(m.role) || m.id === consult?.consultWith);
   return (
     <>
-      {view.isFirm && view.published ? <IntakeLink address={view.published.portalAddress} /> : null}
+      {view.isFirm && view.published ? (
+        <>
+          <PortalLink address={view.published.portalAddress} />
+          <IntakeLink address={view.published.portalAddress} />
+        </>
+      ) : null}
       {consult ? <ConsultationSettings view={consult} members={takers.map(({ id, name }) => ({ id, name }))} canEdit={view.canEdit} /> : null}
       <BrandKitForm
       initial={view.draft}

@@ -27,6 +27,7 @@ import type {
   WaitingItem,
   WaitingPart,
 } from "@/server/crm/follow-through";
+import { PortalAudience } from "../portal/portal-audience";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, DialogClose, Dialog, Field, floating, IconButton, Input, menuItem, Select, Sheet, Textarea, type BadgeTone } from "../ui";
 import { DateCell, TimeCell } from "./cells";
@@ -758,16 +759,26 @@ const CHANNELS: { value: UpdateChannel; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 
-/** The moves an update can make from where it is, as its menu offers them. */
-export function updateMoves(status: UpdateStatus, canReview: boolean): { to: UpdateStatus; label: string; done: string }[] {
+/** The moves an update can make from where it is, as its menu offers them. Sent through the portal, it's on the client's screen. */
+export function updateMoves(status: UpdateStatus, canReview: boolean, channel: UpdateChannel = "email"): { to: UpdateStatus; label: string; done: string }[] {
+  const portal = channel === "portal";
   switch (status) {
     case "draft":
       return [
         { to: "held", label: "Hold for attorney review", done: "Held for review" },
-        { to: "sent", label: "Mark sent", done: "Marked sent" },
+        portal ? { to: "sent", label: "Show it in the portal", done: "Added to the client's portal" } : { to: "sent", label: "Mark sent", done: "Marked sent" },
       ];
     case "held":
-      return [...(canReview ? [{ to: "sent" as const, label: "Approve and mark sent", done: "Approved and marked sent" }] : []), { to: "draft", label: "Back to draft", done: "Back to draft" }];
+      return [
+        ...(canReview
+          ? [
+              portal
+                ? { to: "sent" as const, label: "Approve and show in the portal", done: "Approved, and added to the client's portal" }
+                : { to: "sent" as const, label: "Approve and mark sent", done: "Approved and marked sent" },
+            ]
+          : []),
+        { to: "draft", label: "Back to draft", done: "Back to draft" },
+      ];
     case "sent":
       return [
         { to: "delivered", label: "Confirm delivered", done: "Delivery confirmed" },
@@ -784,7 +795,7 @@ function UpdateRow({ update, context, readOnly }: { update: ClientUpdate; contex
   const [word, tone] = UPDATE_STATUS[update.status];
   const { run } = useRun();
   const [failing, setFailing] = useState(false);
-  const moves = readOnly ? [] : updateMoves(update.status, context.canReview);
+  const moves = readOnly ? [] : updateMoves(update.status, context.canReview, update.channel);
   const channel = CHANNELS.find((c) => c.value === update.channel)?.label ?? "Other";
   const when = update.deliveredAt ?? update.sentAt ?? update.createdAt;
   return (
@@ -880,7 +891,9 @@ function UpdateSheet({ open, onOpenChange, context }: { open: boolean; onOpenCha
               }} rows={5} autoFocus required />}
         </Field>
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Channel">{(ids) => <Select id={ids.id} value={v.channel} onValueChange={(x) => setV((y) => ({ ...y, channel: x as UpdateChannel }))} options={CHANNELS} />}</Field>
+          <Field label="Channel">
+            {(ids) => <Select id={ids.id} value={v.channel} onValueChange={(x) => setV((y) => ({ ...y, channel: x as UpdateChannel }))} options={CHANNELS} />}
+          </Field>
           <Field label="About">
             {(ids) => (
               <Select
@@ -895,6 +908,11 @@ function UpdateSheet({ open, onOpenChange, context }: { open: boolean; onOpenCha
             )}
           </Field>
         </div>
+        {v.channel === "portal" ? (
+          <p role="status" className="-mt-2 text-xs text-muted">
+            <PortalAudience clientId={context.matter.clientId} matterId={v.scope === "matter" ? context.matter.id : null} />
+          </p>
+        ) : null}
         <Field label="Status" hint="Settlement offers, advice and strategy go to an attorney: hold the update for review.">
           {(ids) => (
             <Select
@@ -905,7 +923,7 @@ function UpdateSheet({ open, onOpenChange, context }: { open: boolean; onOpenCha
               options={[
                 { value: "draft", label: "Draft" },
                 { value: "held", label: "Hold for attorney review" },
-                { value: "sent", label: "Already sent" },
+                { value: "sent", label: v.channel === "portal" ? "Show it in the portal now" : "Already sent" },
               ]}
             />
           )}

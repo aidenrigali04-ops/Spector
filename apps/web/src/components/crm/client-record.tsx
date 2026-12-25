@@ -13,6 +13,7 @@ import type { InquiryView } from "@/server/intake";
 import { tabTitle } from "@/lib/title";
 import { RecordAgreements } from "../agreements/record-agreements";
 import { RecordDocuments } from "../docs/record-documents";
+import { ClientPortal } from "../portal/client-portal";
 import { AddPersonSheet } from "./add-person";
 import { ContactMenu, useContactChanges, type ContactChanges } from "./contact-menu";
 import { CreateMatterSheet } from "./create-matter-sheet";
@@ -98,6 +99,7 @@ export function ClientRecordView({
       people={people}
       contacts={contacts}
       clientName={client.name}
+      timeZone={timeZone}
       onAllMatters={() => setTab("matters")}
       onAdd={
         readOnly
@@ -537,6 +539,7 @@ function Connected({
   people,
   contacts,
   clientName,
+  timeZone,
   onAllMatters,
   onAdd,
 }: {
@@ -545,6 +548,7 @@ function Connected({
   people: PersonSummary[];
   contacts: ContactChanges;
   clientName: string;
+  timeZone: string;
   onAllMatters: () => void;
   /** Absent on a deleted client's record: nothing is added, and contacts have no menu. */
   onAdd?: (what: "person" | "matter", from: HTMLElement) => void;
@@ -582,6 +586,7 @@ function Connected({
 
       <RecordDocuments kind="client" id={clientId} />
       <RecordAgreements kind="client" id={clientId} />
+      <ClientPortal clientId={clientId} clientName={clientName} contacts={shown} timeZone={timeZone} readOnly={!onAdd} />
 
       <Section title="People" count={shown.length} action={onAdd ? <AddButton label="Add person" onClick={(el) => onAdd("person", el)} /> : null}>
         {shown.length ? (

@@ -536,7 +536,7 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - **A taken name gets a mark** ("Marla Quince (web inquiry)"), because a firm's client names are unique (`client_name_free`). The inquiry keeps the name as given. Staff merge or rename once they know who it is.
 - **Nobody is told about a new inquiry.** It lands as a lead with a "Conflict check to review" panel. A notification or a Leads filter for unreviewed inquiries is a later slice's call.
 - **Spam guard is a hidden field and thirty inquiries an hour per firm.** Vercel BotID on the form waits for go-live.
-- **The form lives at `/intake/<portal address>`**, not on the portal's own host: the portal host doesn't answer until Slice 3.
+- **The form lives at `/intake/<portal address>`**, and the portal at `/portal/<portal address>` (Slice 3). Neither has a host of its own.
 
 ## Not started
 
@@ -1177,3 +1177,14 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **Back can show a chat without its latest questions**, when more was asked in the other place since. Refresh the page when it's shown again, from the agreement's page and not from the panel.
 - **A chat deleted from the list while its panel is open** leaves the panel on a chat that can't take another question, until New chat or a reload.
 - **Filing an agreement moves its old chats into Today in the lists**, since moving one counts as a change to it. Merging two clients does the same.
+
+### From Phase 3, Slice 3 (client accounts; 2026-12-25)
+
+- **A client can't change their password while signed in.** A new link from the firm sets a new one.
+- **Nothing is emailed:** no link, no "you have something to sign", no "there's an update". It waits for the email integration, as the Agreements Outbox does.
+- **A portal has no web address of the firm's own** (`portal.smith-law.com`). It's on Spector's site under the firm's name.
+- **There's no second step at sign-in.** A client has an email address and a password; what they can reach is what the firm shared.
+- **The firm can't see where a client is signed in, or sign one browser out.** Turning access off, or a new password, signs out all of them.
+- **When a lawyer leaves, the people whose link they made see nothing until each uses a new one,** unless another lawyer whose link they used for that client is still there. Each client's record says so, but nothing lists them all, and removing someone from the firm doesn't mention it.
+- **An update marked sent through Portal before this slice shows once a client has a sign-in.** It was marked as sent there, though nothing showed it then.
+- **A client's record names a client as the firm does,** marks and all ("Marla Quince (web inquiry)"), and the portal shows that name. Rename the client before giving them a sign-in.

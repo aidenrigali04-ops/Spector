@@ -26,14 +26,14 @@ export function BrandPreview({
   kind: PreviewKind;
   kit: BrandKit;
   firmName: string;
-  /** The host the portal address sits under, e.g. `localhost:3000`. */
+  /** This site's own host, which the portal is on, e.g. `localhost:3000`. */
   portalDomain: string;
 }) {
   const theme = { ...brandTheme(kit), fontFamily: "var(--brand-font)" } as CSSProperties;
   return (
     <figure aria-label={`${PREVIEW_LABELS[kind]} preview`} data-brand-preview={kind} className={`w-full max-w-[360px] ${BRAND_FONT_VARIABLES}`}>
       <div className={`overflow-hidden rounded-md border ${LINE} bg-white shadow-[0_1px_2px_rgb(14_20_34/0.06)]`}>
-        {kind === "portal" ? <BrowserBar address={`${kit.portalAddress || "your-firm"}.${portalDomain}`} /> : null}
+        {kind === "portal" ? <BrowserBar address={`${portalDomain}/portal/${kit.portalAddress || "your-firm"}`} /> : null}
         {kind === "email" ? <MailBar kit={kit} /> : null}
         <div style={theme} data-brand-theme className={`${INK} text-[13px] leading-5`}>
           {kind === "portal" ? <Portal kit={kit} firmName={firmName} /> : null}
@@ -112,29 +112,27 @@ function Portal({ kit, firmName }: { kit: BrandKit; firmName: string }) {
     <>
       <div className="flex h-12 items-center justify-between gap-3 bg-[var(--brand)] px-4">
         <Logo id={kit.logoDark} firmName={firmName} onBrand />
-        <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-white/60 text-[11px] font-medium text-[var(--brand-on)]">
-          JE
-        </span>
+        <span className="shrink-0 text-[12px] font-medium text-[var(--brand-on)]">Sign out</span>
       </div>
-      <div className={`flex gap-1 border-b ${LINE} px-3 py-2 text-[12px]`}>
-        <span className="rounded-[4px] bg-[var(--brand-soft)] px-2 py-0.5 font-medium text-[var(--brand-soft-text)]">Matters</span>
-        <span className={`px-2 py-0.5 ${MUTED}`}>Documents</span>
-        <span className={`px-2 py-0.5 ${MUTED}`}>Invoices</span>
-        <span className={`px-2 py-0.5 ${MUTED}`}>Messages</span>
-      </div>
-      <div className="space-y-3 p-4">
-        <p className="text-[16px] font-semibold">Welcome back, Jordan</p>
-        <div className={`rounded-md border ${LINE} p-3`}>
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-medium">Ellis estate plan</p>
-            <span className="rounded-full border border-[#f1d7a6] bg-[#fff6e5] px-2 text-[11px] font-medium text-[#7a4b00]">Needs you</span>
-          </div>
-          <p className={`mt-1 text-[12px] ${MUTED}`}>Your will and trust are ready to sign.</p>
+      <div className="space-y-3 bg-[#f6f7f9] p-4">
+        <p className="text-[16px] font-semibold">Welcome, Jordan</p>
+        <p className="font-semibold">Needs you</p>
+        <div className={`rounded-md border ${LINE} bg-white p-3`}>
+          <p className="font-medium">Will and trust</p>
+          <p className={`text-[12px] ${MUTED}`}>Sent Dec 4</p>
           <div className="mt-3">
             <PrimaryButton>Review and sign</PrimaryButton>
           </div>
         </div>
-        <p className="text-[12px] text-[var(--brand)] underline underline-offset-2">Message your team</p>
+        <p className="font-semibold">Updates</p>
+        <div className={`rounded-md border ${LINE} bg-white p-3`}>
+          <p className="font-medium">Ellis estate plan</p>
+          <p className="mt-1 text-[12px]">The county recorded your deed today.</p>
+          <p className="mt-1.5 flex items-center gap-2 text-[11px]">
+            <span className={MUTED}>Dec 5</span>
+            <span className="rounded-full bg-[var(--brand-soft)] px-2 font-medium text-[var(--brand-soft-text)]">New</span>
+          </p>
+        </div>
       </div>
       <Footer kit={kit} firmName={firmName} />
     </>
