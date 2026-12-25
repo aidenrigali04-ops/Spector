@@ -20,12 +20,9 @@ const goTo = async (page: Page, channel: string) => {
 const search = async (page: Page, words: string) => {
   await page.goto("/messages/channels", { waitUntil: "commit" });
   await expect(heading(page, "Channels")).toBeVisible();
-  await expect(listed(page).first()).toBeVisible();
-  // Until it's hydrated, what's typed is lost.
-  await expect(async () => {
-    await page.getByRole("searchbox", { name: "Search channels" }).fill(words);
-    await expect(page.getByRole("status").filter({ hasText: /^\d+ channels?$/ })).toHaveCount(1, { timeout: 3_000 });
-  }).toPass();
+  // At once, as someone does who knows what they're after.
+  await page.getByRole("searchbox", { name: "Search channels" }).fill(words);
+  await expect(page.getByRole("status").filter({ hasText: /^\d+ channels?$/ })).toHaveCount(1);
 };
 
 const creating = (page: Page) => page.getByRole("dialog", { name: "Create a channel" });
@@ -236,6 +233,7 @@ test.describe("channels", () => {
     await page.keyboard.press("ControlOrMeta+Shift+i");
     await expect(details(page).getByRole("tab", { name: "About" })).toBeFocused();
     await page.keyboard.press("ArrowRight");
+    await expect(details(page).getByRole("tab", { name: /^Members/ })).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await expect(details(page).getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Tab");

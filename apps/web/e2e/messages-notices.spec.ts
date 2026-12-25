@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CHANNELS, composer, expectAccessible, log, MESSAGES_AUTH, openChannel, openDirect, pageAs, press, ready, said, send, sidebar, toChannel } from "./messages-support";
+import { CHANNELS, composer, expectAccessible, expectMenuAccessible, log, MESSAGES_AUTH, openChannel, openDirect, pageAs, press, ready, said, send, sidebar, toChannel } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -128,7 +128,7 @@ test.describe("notifications", () => {
     // Back on, what came meanwhile isn't told of afterwards. What comes next is.
     await goTo(page, CHANNELS.general);
     await page.getByRole("button", { name: /^You: / }).click();
-    await expectAccessible(page);
+    await expectMenuAccessible(page);
     await page.getByRole("menuitem", { name: "Resume notifications" }).click();
     await expect(sam.getByText(/^Dana Okafor has notifications paused/)).toHaveCount(0);
     await elsewhere(page);

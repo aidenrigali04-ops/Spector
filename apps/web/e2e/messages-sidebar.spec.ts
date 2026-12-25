@@ -222,7 +222,8 @@ test.describe("the sidebar", () => {
       await box.press("Enter");
       await expect(box).toHaveValue("");
     };
-    await box.pressSequentially("/");
+    // Whatever was being written here goes.
+    await box.fill("/");
     await expect(page.getByRole("option", { name: /^\/remind/ })).toBeVisible();
     await expectAccessible(page);
     await box.pressSequentially("mu");
