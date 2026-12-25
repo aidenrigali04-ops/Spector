@@ -7,14 +7,14 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PageThumb } from "@/components/docs/page-thumb";
 import { StatusPill } from "@/components/agreements/status-pill";
-import { Badge, Button, Dialog, Field, Input, Select, buttonClass } from "@/components/ui";
+import { Badge, Button, Field, Input, buttonClass } from "@/components/ui";
 import { AGREEMENT_TEMPLATES, CLAUSES } from "./data/templates";
 import { memberName } from "./data/people";
-import { termsFor } from "./data/work";
 import { money, nearDate, shortDate } from "./dates";
 import { DocView } from "./doc-view";
+import { StartAgreement } from "./new-agreement";
 import { fill, firstLines, termLabel, toDoc, variablesIn } from "./markup";
-import { add, clientName, current, matterName, newId, patch, remove, useDemo } from "./store";
+import { add, clientName, current, matterName, patch, remove, useDemo } from "./store";
 import { NowYours } from "./own-work";
 import type { Agreement, AgreementTemplate, Demo } from "./types";
 import { Block, Crumbs, Fact, Missing, ModulePage, NothingHere, SearchField, TRY, textLink, useDemoShell, ViewTabs } from "./ui";
@@ -236,45 +236,6 @@ export function ClauseLibrary() {
         </div>
       </ModulePage>
     </>
-  );
-}
-
-function StartAgreement({ template: t, onClose }: { template: AgreementTemplate; onClose: () => void }) {
-  const d = useDemo();
-  const router = useRouter();
-  const open = d.matters.filter((m) => m.stage !== "Closed");
-  const [matter, setMatter] = useState(open[0]?.id ?? "");
-  const start = () => {
-    const m = d.matters.find((x) => x.id === matter);
-    const c = d.clients.find((x) => x.id === m?.client);
-    if (!m || !c) return;
-    const id = newId("ag");
-    add("agreements", {
-      id, name: t.name, template: t.id, client: c.id, matter: m.id, status: "draft", approval: null, value: null, updated: d.today, body: t.body, terms: termsFor(d.today, c.id, m.id),
-      signers: t.roles.map((r) => ({ key: r.key, status: "pending", on: null, ...(r.key === "client" ? { name: c.contact, email: c.email } : r.key === "firm" ? { name: "Dana Okafor", email: "dana@marrowlisle.example" } : { name: m.other[0]?.name ?? r.label, email: "signer@otherside.example" }) })),
-      history: [{ on: d.today, what: `You created this from ${t.name}` }],
-    });
-    router.push(`${TRY}/agreements/${id}`);
-  };
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t.name}
-      description={t.about}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={start} disabled={!matter}>
-            Create draft
-          </Button>
-        </>
-      }
-    >
-      <Field label="Matter" hint="Names, dates and your usual rates are filled in for you.">
-        {({ id, describedBy }) => <Select id={id} aria-describedby={describedBy} value={matter} onValueChange={setMatter} options={open.map((m) => ({ value: m.id, label: `${m.name} (${clientName(d, m.client)})` }))} />}
-      </Field>
-    </Dialog>
   );
 }
 

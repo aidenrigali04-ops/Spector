@@ -1,5 +1,5 @@
 import { addDays, longDate, weekStart, workday } from "../dates";
-import type { Agreement, CalEvent, Channel, Invoice, Line, Meeting, Message, Signer } from "../types";
+import type { Agreement, CalEvent, Channel, Invoice, Line, Meeting, Message, Signer, TimeEntry } from "../types";
 import { AGREEMENT_TEMPLATES } from "./templates";
 import { clientsFor, FIRM, mattersFor, memberName } from "./people";
 
@@ -60,7 +60,8 @@ export function agreementsFor(today: string): Agreement[] {
   ];
 }
 
-const RATE: Record<string, number> = { dana: 450, marcus: 450, priya: 310, sam: 165 };
+/** What an hour of each person's time costs. */
+export const RATE: Record<string, number> = { dana: 450, marcus: 450, priya: 310, sam: 165 };
 
 export function invoicesFor(today: string): Invoice[] {
   const on = (n: number) => workday(today, n);
@@ -81,39 +82,64 @@ export function invoicesFor(today: string): Invoice[] {
 
 export const TRUST: Record<string, number> = { bellhaven: 8600, ridgeway: 15000, tidewater: 2400, greer: 1150, hassan: 640, vasquez: 0 };
 
+/** Time nobody has billed yet, so an invoice started for a matter has something on it. Halden is on a contingency fee and Cobalt Street on a flat one: neither keeps hours. */
+export function timeFor(today: string): TimeEntry[] {
+  let n = 0;
+  const t = (matter: string, by: string, days: number, hours: number, what: string): TimeEntry => ({ id: `t${(n += 1)}`, matter, by, on: workday(today, days), hours, what });
+  return [
+    t("coastline", "dana", -1, 0.4, "Call with Jordan Pike about settlement"),
+    t("coastline", "priya", -1, 0.8, "Read and comment on the draft opposition"),
+    t("pier4", "priya", -3, 1.6, "Call with Harbor Point about repairs"),
+    t("pier4", "dana", -2, 0.6, "Review the letter on lease changes"),
+    t("northgate", "marcus", -3, 0.7, "Diligence call with the seller’s counsel"),
+    t("northgate", "priya", -2, 0.5, "Calls to Gatewise about its license"),
+    t("northgate", "marcus", -1, 2.5, "Write the memo on contracts needing consent"),
+    t("northgate", "sam", -1, 1.4, "Check loan balances against the statements"),
+    t("seriesa", "priya", -2, 1.8, "Revise the board consent"),
+    t("greerestate", "priya", -4, 2.2, "Prepare the estate inventory"),
+    t("greerestate", "sam", -2, 3.1, "Gather appraisals and account values"),
+    t("wharf", "priya", -1, 2.3, "Write lease comments for Owen Marsh"),
+    t("parenting", "dana", -6, 0.6, "Call with Noor Hassan about the summer schedule"),
+    t("parenting", "dana", -5, 1.2, "Update the parenting plan"),
+    t("vendornda", "priya", -10, 1.9, "Review Quayside’s draft NDA"),
+  ];
+}
+
+const EVERYONE = ["dana", "marcus", "priya", "sam"];
+
 export function eventsFor(today: string): CalEvent[] {
   // The sample week is the visitor's own; from Friday evening on, the days ahead are in the next one.
   const sunday = weekStart(today);
   const w = (d: number) => workday(addDays(sunday, d), 0);
   const on = (n: number) => (n === 0 ? today : workday(today, n));
-  const e = (id: string, title: string, kind: CalEvent["kind"], day: string, start: number | null, minutes: number, matter: string | null, where: string, notes = ""): CalEvent => ({
-    id, title, kind, day, start, end: start === null ? null : start + minutes, matter, where, notes,
+  const e = (id: string, title: string, kind: CalEvent["kind"], day: string, start: number | null, minutes: number, who: string[], matter: string | null, where: string, notes = ""): CalEvent => ({
+    id, title, kind, day, start, end: start === null ? null : start + minutes, who, matter, where, notes,
   });
   const h = (hour: number, m = 0) => hour * 60 + m;
   return [
-    e("e1", "Team check-in", "Meeting", w(1), h(9), 30, null, "Conference room A", "Each person: what’s due this week, what’s stuck."),
-    e("e2", "Call with Jordan Pike", "Meeting", w(1), h(11), 45, "coastline", "Phone", "Ask whether Coastline ever replied to the demand email."),
-    e("e3", "Diligence call with Faure Partners", "Meeting", w(1), h(14), 60, "northgate", "Video"),
-    e("e4", "Prepare deposition outline", "Meeting", w(2), h(9, 30), 90, "coastline", "Office"),
-    e("e5", "Fathom: open points on the stock purchase agreement", "Meeting", w(2), h(13), 60, "seriesa", "Video"),
-    e("e6", "Owen Marsh, lease walk-through", "Meeting", w(2), h(15, 30), 45, "wharf", "52 Wharf Street"),
-    e("e7", "Scheduling conference", "Hearing", w(3), h(9, 30), 45, "coastline", "U.S. District Court, Portland, Courtroom 2", "Bring the proposed discovery schedule."),
-    e("e8", "Helen Greer, review inventory", "Meeting", w(3), h(13), 60, "greerestate", "Conference room B"),
-    e("e9", "Lunch with Marcus", "Meeting", w(4), h(12), 60, null, "Exchange Street"),
-    e("e10", "Noor Hassan, get ready for mediation", "Meeting", w(4), h(14, 30), 60, "parenting", "Video"),
-    e("e11", "Elena Vasquez, answer to Halden", "Meeting", w(5), h(10), 45, "halden", "Phone"),
-    e("e12", "Tidewater board call", "Meeting", w(5), h(15), 60, "seriesa", "Video"),
-    e("e13", "Consultation: Marisol Dean", "Consultation", on(2), h(16), 30, "deposit", "Video", "Booked online. She’ll bring the lease and move-out photos."),
-    e("e14", "Opposition to motion to dismiss due", "Deadline", on(3), null, 0, "coastline", "", "Twenty-one days after the motion was filed. Priya checked the count."),
-    e("e15", "Answer Halden’s offer", "Deadline", on(4), null, 0, "halden", ""),
-    e("e16", "Estate inventory due", "Deadline", on(8), null, 0, "greerestate", "Probate court"),
-    e("e17", "Mediation: Hassan", "Meeting", on(9), h(10), 180, "parenting", "Casco Mediation, 2 Portland Square"),
-    e("e18", "Lease comments to Wharf Street Partners", "Deadline", on(1), null, 0, "wharf", ""),
-    e("e19", "Deposition: Coastline warehouse manager", "Hearing", on(14), h(9, 30), 240, "coastline", "Marrow & Lisle, Conference room A"),
-    e("e20", "Northgate closing", "Deadline", on(24), null, 0, "northgate", ""),
-    e("e21", "Team check-in", "Meeting", w(8), h(9), 30, null, "Conference room A"),
-    e("e22", "Team check-in", "Meeting", w(-6), h(9), 30, null, "Conference room A"),
-    e("e23", "Fathom Ventures, term sheet call", "Meeting", w(-4), h(11), 60, "seriesa", "Video"),
+    e("e1", "Team check-in", "Meeting", w(1), h(9), 30, EVERYONE, null, "Conference room A", "Each person: what’s due this week, what’s stuck."),
+    e("e2", "Call with Jordan Pike", "Meeting", w(1), h(11), 45, ["dana"], "coastline", "Phone", "Ask whether Coastline ever replied to the demand email."),
+    e("e3", "Diligence call with Faure Partners", "Meeting", w(1), h(14), 60, ["marcus", "priya", "sam"], "northgate", "Video"),
+    e("e4", "Prepare deposition outline", "Meeting", w(2), h(9, 30), 90, ["dana"], "coastline", "Office"),
+    e("e5", "Fathom: open points on the stock purchase agreement", "Meeting", w(2), h(13), 60, ["marcus", "priya"], "seriesa", "Video"),
+    e("e6", "Owen Marsh, lease walk-through", "Meeting", w(2), h(15, 30), 45, ["priya"], "wharf", "52 Wharf Street"),
+    e("e7", "Scheduling conference", "Hearing", w(3), h(9, 30), 45, ["dana", "priya"], "coastline", "U.S. District Court, Portland, Courtroom 2", "Bring the proposed discovery schedule."),
+    e("e8", "Helen Greer, review inventory", "Meeting", w(3), h(13), 60, ["priya", "sam"], "greerestate", "Conference room B"),
+    e("e9", "Lunch with Marcus", "Meeting", w(4), h(12), 60, ["dana", "marcus"], null, "Exchange Street"),
+    e("e10", "Noor Hassan, get ready for mediation", "Meeting", w(4), h(14, 30), 60, ["dana"], "parenting", "Video"),
+    e("e11", "Elena Vasquez, answer to Halden", "Meeting", w(5), h(10), 45, ["dana"], "halden", "Phone"),
+    e("e12", "Tidewater board call", "Meeting", w(5), h(15), 60, ["marcus", "priya"], "seriesa", "Video"),
+    e("e13", "Consultation: Marisol Dean", "Consultation", on(2), h(16), 30, ["dana"], "deposit", "Video", "Booked online. She’ll bring the lease and move-out photos."),
+    e("e14", "Opposition to motion to dismiss due", "Deadline", on(3), null, 0, [], "coastline", "", "Twenty-one days after the motion was filed. Priya checked the count."),
+    e("e15", "Answer Halden’s offer", "Deadline", on(4), null, 0, [], "halden", ""),
+    e("e16", "Estate inventory due", "Deadline", on(8), null, 0, [], "greerestate", "Probate court"),
+    e("e17", "Mediation: Hassan", "Meeting", on(9), h(10), 180, ["dana"], "parenting", "Casco Mediation, 2 Portland Square"),
+    e("e18", "Lease comments to Wharf Street Partners", "Deadline", on(1), null, 0, [], "wharf", ""),
+    e("e19", "Deposition: Coastline warehouse manager", "Hearing", on(14), h(9, 30), 240, ["dana", "sam"], "coastline", "Marrow & Lisle, Conference room A"),
+    e("e20", "Northgate closing", "Deadline", on(24), null, 0, [], "northgate", ""),
+    e("e21", "Team check-in", "Meeting", w(8), h(9), 30, EVERYONE, null, "Conference room A"),
+    e("e22", "Team check-in", "Meeting", w(-6), h(9), 30, EVERYONE, null, "Conference room A"),
+    e("e23", "Fathom Ventures, term sheet call", "Meeting", w(-4), h(11), 60, ["marcus", "priya"], "seriesa", "Video"),
   ];
 }
 

@@ -84,7 +84,7 @@ export function DocsHome() {
             <StartTile label="Blank document" onClick={blank}>
               <Plus aria-hidden className="m-auto size-9 text-cta" strokeWidth={1.5} />
             </StartTile>
-            <StartTile label="Draft with Spector" onClick={() => ask("Draft a reply to Harbor Point about repairs")}>
+            <StartTile label="Draft with Spector" onClick={() => ask("Draft a letter to Harbor Point about repairs in the Pier 4 lease")}>
               <Sparkles aria-hidden className="m-auto size-9 text-cta" strokeWidth={1.5} />
             </StartTile>
             <StartTile label="Upload your own" onClick={() => own("docs")}>

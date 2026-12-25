@@ -63,14 +63,15 @@ export function useShelves(text: string): Shelves | null {
   return shelves;
 }
 
-/** What the lookup said of each citation in the sentence, by its label. */
-export function useCaseChecks(s: Sentence): ReadonlyMap<string, CaseCheck | null> {
+/** What the lookup said of each citation in the sentence, by its label. `known` answers it here instead, and nothing is asked for. */
+export function useCaseChecks(s: Sentence, known?: (label: string) => CaseCheck): ReadonlyMap<string, CaseCheck | null> {
   const [checks, setChecks] = useState<ReadonlyMap<string, CaseCheck | null>>(new Map());
   const asked = useRef(new Set<string>());
   const labels = chipsOf(s, "case").map((c) => c.label);
   const key = labels.join("\n");
+  const here = known !== undefined;
   useEffect(() => {
-    for (const label of key ? key.split("\n") : []) {
+    for (const label of key && !here ? key.split("\n") : []) {
       if (asked.current.has(label)) continue;
       asked.current.add(label);
       checkCase(label).then(
@@ -79,8 +80,8 @@ export function useCaseChecks(s: Sentence): ReadonlyMap<string, CaseCheck | null
         () => asked.current.delete(label),
       );
     }
-  }, [key]);
-  return checks;
+  }, [key, here]);
+  return known ? new Map(labels.map((label) => [label, known(label)])) : checks;
 }
 
 /** By day and people; null where a calendar couldn't be read. */

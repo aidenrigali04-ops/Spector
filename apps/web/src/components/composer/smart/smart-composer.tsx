@@ -81,7 +81,7 @@ const REVIEW_THIS: Sentence = { scan: "Review this document", chips: [] };
  * out of one Send: most are answered in the chat, and the rest open a page with the sentence already filled in.
  */
 export function SmartComposer({ onStart, starting, running, stopping = false, onStop, canStop = true, firstRun = false, chat, initialText = "" }: ComposerProps & { chat: ComposerChat }) {
-  const services = chat.smart;
+  const { smart: services, sample } = chat;
   const id = useId();
   const [statusId, reasonId, actionsId, namesId] = [`${id}-status`, `${id}-reason`, `${id}-actions`, `${id}-names`];
   const field = useRef<FieldHandle>(null);
@@ -105,8 +105,8 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   const [focused, setFocused] = useState(false);
   /** They stopped typing: what the sentence still needs is shown. */
   const [paused, setPaused] = useState(false);
-  /** Words the box wrote itself: a tile's, an example's. */
-  const [wrote, setWrote] = useState<string | null>(null);
+  /** Words the box wrote itself: a tile's, an example's, and the sentence the sample firm opens with. */
+  const [wrote, setWrote] = useState<string | null>(sample ? initialText || null : null);
   /** An offered ending was waved off, for the word that starts here. */
   const [unended, setUnended] = useState<number | null>(null);
   const [card, setCard] = useState<{ at: number; by: "pointer" | "keyboard" } | null>(null);
@@ -141,14 +141,15 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
 
   const named = services?.names ?? null;
   const names = useMemo(() => (named ? buildNames(named.entries, new Set(named.ordinary)) : NO_NAMES), [named]);
-  const connected = named?.connected ?? NO_APPS;
+  // Null in the sample firm, where a tool's name is only a word.
+  const connected = sample ? null : (named?.connected ?? NO_APPS);
   // The calendar's own clock, and until it's known this computer's: never another one's.
   const timeZone = useTimeZone(named?.timeZone ?? null);
   const now = useNow(timeZone);
   const [clientId, matterId] = [scope.kind === "client" ? scope.client.id : scope.kind === "matter" ? scope.clientId : null, scope.kind === "matter" ? scope.matter.id : null];
   const about: About = useMemo(() => ({ clientId, matterId }), [clientId, matterId]);
   const shelves = useShelves(able ? box.input : "");
-  const cases = useCaseChecks(sentence);
+  const cases = useCaseChecks(sentence, sample?.cite);
 
   const document = box.chips.find((c) => isDocumentChip(c) || c.kind === "record");
   /** What goes with the sentence already: "the lease" is that one. */
@@ -167,7 +168,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   const menuOpen = box.menu.open && commands.length > 0;
   const commandInFront = Math.min(box.menu.active, commands.length - 1);
   const command = commands[commandInFront];
-  const list = useAtList({ state, caret, live: focused && !menuOpen, names, now, timeZone, about, services, recall: chat.recall, needs: (before) => needIn({ ...state, sentence: before }), lacksTime: paused && need?.want === "time" });
+  const list = useAtList({ state, caret, live: focused && !menuOpen, names, now, timeZone, about, services, recall: chat.recall, apps: connected !== null, needs: (before) => needIn({ ...state, sentence: before }), lacksTime: paused && need?.want === "time" });
   const { at, options, active } = list;
   const listOpen = at !== null;
 
@@ -262,7 +263,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
     if (!at) return;
     if (!o.chip) {
       putBack();
-      return fileInput.current?.click();
+      return chooseFile();
     }
     if (o.chip.kind === "chat" && chipsOf(sentence, "chat").length >= RECALL_PICK_LIMIT) {
       list.close(at.at);
@@ -428,8 +429,9 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
       return input && (await onStart(input)) ? { type: "sent" } : null;
     });
 
-  /** An example is a whole sentence: what was chosen for other words says nothing about it. */
+  /** An example is a whole sentence: what was chosen for other words says nothing about it. Nor does the sample's own file. */
   function tryExample(e: Example) {
+    if (sample) for (const c of box.chips) if (isDocumentChip(c)) inBox({ type: "remove", id: c.id });
     dispatch({ type: "pin", pin: null });
     lend(e.text);
   }
@@ -470,6 +472,16 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
     }
   }
 
+  // Send was pressed before the page was live. A form with an action has its press kept by React, and it's made here once the box can read what it holds.
+  const [early, setEarly] = useState(0);
+  const earlySent = useRef(0);
+  const readable = now !== null && services?.settled !== false;
+  useEffect(() => {
+    if (early === earlySent.current || !readable) return;
+    earlySent.current = early;
+    send();
+  }, [early, readable]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // A next prompt picked under an answer is sent once, as a plain question, whatever is in the box.
   const promptSent = useRef<number | null>(null);
   const prompt = chat.prompt ?? null;
@@ -505,8 +517,11 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
     }
   }
 
+  const chooseFile = () => (sample ? sample.onOwnFile() : fileInput.current?.click());
+
   function addFiles(files: File[]) {
     if (files.length === 0) return;
+    if (sample) return sample.onOwnFile();
     inBox({ type: "addFiles", files });
     focusInput();
   }
@@ -514,8 +529,9 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
 
   function onPaste(text: string, files: File[]): boolean {
     if (files.length > 0) addFiles(files);
-    else if (isLongPaste(text)) inBox({ type: "paste", text });
-    else return false;
+    else if (!isLongPaste(text)) return false;
+    else if (sample) sample.onOwnFile();
+    else inBox({ type: "paste", text });
     return true;
   }
 
@@ -600,10 +616,11 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
     return <ChipFace chip={chip} side={side} stop={inText && warnedAt(chip)?.tone === "problem"} size={size} />;
   };
   const apps = chipsOf(sentence, "app");
-  const unconnected = apps.find((c) => c.id !== null && !connected.includes(c.id));
+  const isConnected = (id: string | null) => id !== null && connected?.includes(id) === true;
+  const unconnected = apps.find((c) => c.id !== null && !isConnected(c.id));
   const tones: { at: number; tone: ChipTone }[] = [
     ...warnings.flatMap((w) => (w.at === null ? [] : [{ at: w.at, tone: w.tone }])),
-    ...sentence.chips.filter(({ chip }) => chip.kind === "app" && !(chip.id && connected.includes(chip.id))).map((c) => ({ at: c.at, tone: "off" as const })),
+    ...sentence.chips.filter(({ chip }) => chip.kind === "app" && !isConnected(chip.id)).map((c) => ({ at: c.at, tone: "off" as const })),
     ...(card ? [{ at: card.at, tone: "open" as const }] : []),
   ];
   const tail = ending ? (
@@ -627,7 +644,8 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
   const words = starting ? "Starting…" : need?.must ? (need.want === "file" ? "Choose a file" : "Choose a name") : sendLabel(fn, sentence);
   const pinnedTo = !pin ? null : "fn" in pin ? functionOf(pin.fn).name : VERBS.find((v) => v.id === pin.verb)!.label;
   const today = now ? Number(now.date.slice(8)) : null;
-  const examples = useMemo(() => (firstRun && now && (services?.settled ?? true) ? examplesFor(names, { now: { date: now.date, time: "12:00" }, offered: new Set([...offered].filter((f) => f !== closed)) }) : null), [firstRun, now?.date, services?.settled, names, offered, closed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ownExamples = sample?.examples;
+  const examples = useMemo(() => (ownExamples ?? (firstRun && now && (services?.settled ?? true) ? examplesFor(names, { now: { date: now.date, time: "12:00" }, offered: new Set([...offered].filter((f) => f !== closed)) }) : null)), [ownExamples, firstRun, now?.date, services?.settled, names, offered, closed]); // eslint-disable-line react-hooks/exhaustive-deps
   const hint = box.message?.tone === "hint" ? box.message.text : null;
   // "Check the citations in this" is what is being done, not words left behind.
   const leftOut = typedTextNotSent(box, true) && readFunction(sentence) !== "citations";
@@ -638,6 +656,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
         <form
           ref={form}
           data-smart={firstRun ? "home" : "chat"}
+          action={() => setEarly((n) => n + 1)}
           onSubmit={(e) => {
             e.preventDefault();
             send();
@@ -715,17 +734,18 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
             <ModeSelect
               value={depthOf(box)}
               models
+              coming={!sample}
               usual={isDeepTab(box.tab) ? INITIAL_TAB_OPTIONS.deepMode : DEFAULT_RUN_MODE}
               pinned={pinnedTo}
               onAuto={() => dispatch({ type: "pin", pin: null })}
               onChange={(mode) => {
                 if (isDeepTab(box.tab)) return inBox({ type: "options", options: { deepMode: mode } });
                 inBox({ type: "mode", mode });
-                setStoredMode(mode);
+                if (!sample) setStoredMode(mode);
               }}
             />
             <div className="flex flex-1 items-center justify-end gap-1 @max-[40rem]:basis-full">
-              <button type="button" aria-label="Attach a file" title={FILE_KINDS_COPY} onClick={() => fileInput.current?.click()} className={ICON_BUTTON}>
+              <button type="button" aria-label="Attach a file" title={sample ? "Use your own file" : FILE_KINDS_COPY} onClick={chooseFile} className={ICON_BUTTON}>
                 <Paperclip aria-hidden className="size-[18px]" />
               </button>
               <input
@@ -745,7 +765,7 @@ export function SmartComposer({ onStart, starting, running, stopping = false, on
               ) : null}
               {running && canStop ? <StopCheckButton stopping={stopping} onPress={() => setConfirmStop(true)} /> : null}
               {/* While a check can be stopped, its button has their place. */}
-              <IntegrationsButton page={page} onPage={setPage} first={apps.flatMap((c) => c.id ?? [])} className={cn("@max-[40rem]:mr-auto", running && canStop && "hidden")} />
+              {sample ? null : <IntegrationsButton page={page} onPage={setPage} first={apps.flatMap((c) => c.id ?? [])} className={cn("@max-[40rem]:mr-auto", running && canStop && "hidden")} />}
               {chat.answering && chat.onStopAnswer ? (
                 <button
                   type="button"

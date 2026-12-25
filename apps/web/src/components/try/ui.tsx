@@ -9,9 +9,9 @@ import { EmptyState, Input } from "@/components/ui";
 import { useDayOfMonth } from "@/lib/use-day-of-month";
 import type { FirstStep } from "@/components/site/links";
 import type { NotifyOptions } from "@/components/shell/shell-context";
+import type { Asked } from "./types";
 
-/** Where the demo lives; every link in it stays under here. */
-export const TRY = "/try";
+export { TRY } from "./paths";
 
 export interface DemoShellApi {
   notify: (text: string, options?: NotifyOptions) => void;
@@ -19,8 +19,8 @@ export interface DemoShellApi {
   signUp: (question?: string) => void;
   /** They reached for work of their own: says what an account gives them, and offers one. */
   own: (step: FirstStep) => void;
-  /** Starts a chat with this question; `file` sends the case PDF along. */
-  ask: (question: string, file?: boolean) => void;
+  /** Starts a chat with this question, or with what the question box made of one. */
+  ask: (asked: string | Asked) => void;
 }
 export const DemoShellContext = createContext<DemoShellApi | null>(null);
 export function useDemoShell(): DemoShellApi {

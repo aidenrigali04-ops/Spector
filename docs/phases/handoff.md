@@ -38,7 +38,7 @@ The product is built as modules, each modeled on a product people already know. 
 
 ## Where each module stands
 
-Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migration on `main` was `20261224010340_document_template_library.sql` (M4 Slice 6a). The public site went in after that, and its newest is `20261224011890_site_letters.sql`. The build sessions closed on the evening of Dec 22, each at a safe point; since then one session finished M0's F track and M5's Slices 2b to 3b, and started M3. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
+Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migration on `main` was `20261224010340_document_template_library.sql` (M4 Slice 6a). The public site went in after that, and by Dec 24 (#213) the newest is `20261224012090_advertising_rules.sql`. The build sessions closed on the evening of Dec 22, each at a safe point; since then one session finished M0's F track and M5's Slices 2b to 3b, and started M3. Unfinished work is on the 🌿 branches and 🔄 pull requests below, each with what's left to do. The table of [PLAN.md §6](../PLAN.md) has the module-level done-when for each one.
 
 **At a glance (Dec 23):**
 
@@ -53,7 +53,7 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M6. Agreements and the portal** | Slices 1 to 24 and 26 merged. 🌿 Slice 27 | Slice 25 and Slice 27; then the portal's Slices 3 to 5 |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R4 and R5 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
-| **S. Site and directory** | ✅ S1 to S23 merged | About waits for the owner. |
+| **S. Site and directory** | ✅ S1 to S27 merged. 🌿 S28 | Finish S28: merge main into it first, since S27 is on main now. About waits for the owner. |
 
 Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #184, #151, #145.
 
@@ -197,6 +197,13 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - ✅ **Help center** (S22, `site/help-center`): `/help` and 54 answers, each with the steps beside the product's real screen.
 - ✅ **Share tab** (S25, `site/profile-kit`, migration `20261224011990_profile_visits.sql`): a link, a business card ready to print, an email signature and a badge for a lawyer's page, and how often each brought someone. The numbers S6 left open are here.
 - ✅ **Lighter pages** (S26, `site/lighter-for-visitors`): public pages show up sooner, and one line of CSS that made every page of the site and the app restyle itself at each change is gone.
+- ✅ **The sample firm's chat is the real one** (S27, #216, no migration): `/try` has the product's own chat box, and its answers claim only what the real chat can do. It's on the screen in less than half the time.
+  - While gating it, the "Book a call…" example lost a click made as the page loaded. The server draws the sample from its own day, so that sentence named another weekday there, and the examples were keyed by their text. They're now keyed by what each one does (`function-tiles.tsx`).
+  - Still open from its notes: `docs-comments.spec.ts:81` failed once on a production build (a comment 40 px from its words; the test allows 24). It passed in the full dev-server run, and nobody has checked a production build of `main`.
+- 🌿 **Nothing typed or pressed early is lost** (S28, `site/keeps-early`, `wip`, on top of S27's branch, no migration, no PR). On a slow connection a page can be typed in before its scripts are here, and then the words are wiped: on the live site, everything typed in the Contact letter and the billable-hours calculator. `components/shell/keeps-early.tsx` keeps words, choices, presses and sent forms, and does them again once the page is awake. It's around the public pages, sign-in, onboarding and `/try`.
+  - Passed: its unit tests, and three of its four browser tests (`local-early.spec.ts`).
+  - Left: the fourth. A question sent early on `/help` opens the wrong answer, because the press is made again before the list has caught up with the words (`useDeferredValue` in `help/lookup.tsx`). Let the press wait until it has. The citation checker's part of that test hasn't run yet.
+  - Then: its row in the plan, the full checks, and a try on the intake, signing and payment pages, which clients open on their phones.
 - ⬜ **About**: waits for the owner's story and names.
 - ✅ **Advertising rules** (S7, `site/ad-rules`, migration `20261224012090_advertising_rules.sql`): notes under a lawyer's words, and a firm's, while they write, a look before publishing, the sentences some states ask for, and every published version of a lawyer's page kept to print.
 
@@ -212,6 +219,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - **A public page that's the same for everyone says `ensureStatic = "navigation"`** and is served as a finished file. If your change makes the build stop on one, move what needs the request into the browser or onto another page.
 - **Never write a style like `html:has(…) body` or `main:has(…) .card`.** It asks the page's frame what it holds on behalf of something inside it, and then the browser styles the whole page again whenever anything is added or taken away, wherever you are. Ask the element itself: `body:has(…)`. A test (`style-reach.test.ts`) finds these.
 - **The typeface of documents, Source Serif 4, isn't fetched ahead any more.** It comes with the first words set in it. If you measure words in it, measure again when it arrives (`document.fonts`, event `loadingdone`), as Docs does.
+- **A file in `packages/core` does nothing when it's imported.** It only defines things: no call, no bare `import "…"`, no change to something outside it. `package.json` there says so (`"sideEffects": false`), and that lets a page leave out the parts of the library it doesn't use. 89 of our 149 pages got lighter, the payment page by almost half. A file that does something on import could be left out without a word, so a test (`no-work-on-import.test.ts`) finds it first.
 - **Browsers keep a picture from `public/site` or `public/brand` for a day.** If you change one and it can't wait, give it a new name.
 - **`/templates` and `/agents` lead somewhere else for now.** Both had been a mock-up anyone could open. When you build one, take its line out of `src/deploy/redirects.ts`. The old screens' parts are still in `components/modules/`.
 - **Eleven migrations**, `20261224011090_site_inquiries.sql` to `20261224012090_advertising_rules.sql`. They replace nothing of yours.
@@ -229,7 +237,7 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 **What each page promises, and who has to know:**
 
 - **S7, a lawyer's public page:** it's an advertisement, and the states have rules for those. **If you add anything a lawyer types that ends up on it,** pass it through `adNotes()` in `packages/core/src/firm/ad-rules.ts` and add it to `private.member_profile_copy`. What a page holds is fixed when it's published, and every version is kept.
-- **S8, `/try`:** a full sample firm in the visitor's own tab, with recorded answers and no server. It copies the look of each product, so when you change how yours looks, tell the S owner.
+- **S8, `/try`:** a full sample firm in the visitor's own tab, with recorded answers and no server. It copies the look of each product, so when you change how yours looks, tell the S owner. **Its chat isn't a copy any more (S27):** it's the product's own box, sent line, answer card, citation lines and conflict list, so a change to those shows at `/try` at once. Three things to know. A link inside a shared component goes through `useAppHref()` (`components/shell/app-href.tsx`), or it would lead a visitor into the real app. The box asks for names, documents and conflicts through `chat.smart`, never by importing a server action, and `try-isolation.test.ts` fails if it does. What a sample firm can't do hides behind `chat.sample`.
 - **S9, the product pages:** they state what each product does and doesn't do yet. When you ship something they list as missing, tell the S owner.
 - **S10, Terms and Privacy:** written, not in effect. The Privacy policy states what the code does, so if your slice collects, keeps, sends out or stores something new, change `components/site/legal/documents.ts` in the same PR.
 - **S11, `/firms/[slug]`:** edited at `/settings/firm/page`. Which lawyers show comes from the directory's own `LISTED` rule in `repo/directory.ts`, so change it there and both follow.

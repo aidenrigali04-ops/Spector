@@ -1,5 +1,6 @@
 "use client";
 
+import { useAppHref } from "@/components/shell/app-href";
 import { FOCUS_RING, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { Card, CardRow } from "@/lib/smart/card";
@@ -47,6 +48,7 @@ export function ChipCard({
   onClose: () => void;
 }) {
   const anchor = useAnchor({ place, rectAt, box });
+  const appHref = useAppHref();
   return (
     <Popover.Root open>
       <Popover.Anchor virtualRef={anchor} />
@@ -108,7 +110,7 @@ export function ChipCard({
                   <ArrowUpRight aria-hidden className="size-3.5" />
                 </a>
               ) : (
-                <Link href={card.open.href} target="_blank" className={cn(QUIET, "ml-auto text-cta-ink")}>
+                <Link href={appHref(card.open.href)} target="_blank" className={cn(QUIET, "ml-auto text-cta-ink")}>
                   {card.open.label}
                   <ArrowUpRight aria-hidden className="size-3.5" />
                 </Link>

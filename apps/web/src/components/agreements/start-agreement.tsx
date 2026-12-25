@@ -1,31 +1,16 @@
 "use client";
 
-import { fold } from "@spector/core";
 import { useContext, useRef, useState, type ReactNode } from "react";
 import { templatesForNewAgreement } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementAbout } from "../composer/composer-parts";
+import { templateAsked } from "@/lib/template-asked";
 import type { AgreementTemplate } from "@/server/agreements/queries";
 import type { PickedClient } from "../docs/client-combobox";
 import { ShellContext } from "../shell/shell-context";
 import { NewAgreementDialog } from "./new-agreement-dialog";
 import { readRecordAgreements } from "./record-agreements";
 
-/** What people call a template by another name than its own. */
-const ALSO_CALLED: readonly (readonly [name: RegExp, said: RegExp])[] = [
-  [/^engagement letter$/, /\b(?:engagement agreement|retainer)\b/],
-  [/\bnda\b/, /\b(?:nda|non-?disclosure|confidentiality agreement)\b/],
-];
-
-/** The one template the words ask for: "an engagement letter", "an NDA". The firm's own before Spector's; null when several would do. */
-export function templateAsked(words: string, templates: readonly AgreementTemplate[]): AgreementTemplate | null {
-  const said = fold(words);
-  const named = templates.filter((t) => said.includes(fold(t.name)));
-  // "Flat fee agreement" was said, not "Fee agreement".
-  const longest = Math.max(...named.map((t) => t.name.length));
-  const asked = named.length > 0 ? named.filter((t) => t.name.length === longest) : templates.filter((t) => ALSO_CALLED.some(([name, called]) => name.test(fold(t.name)) && called.test(said)));
-  const own = asked.filter((t) => t.source === "firm");
-  return own.length === 1 ? own[0]! : asked.length === 1 ? asked[0]! : null;
-}
+export { templateAsked };
 
 /**
  * Starts a new agreement from somewhere other than the Agreements page: a chat's `/send-for-signature`.

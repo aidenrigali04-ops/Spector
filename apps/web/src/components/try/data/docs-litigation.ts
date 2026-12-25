@@ -44,7 +44,7 @@ This agreement runs for two years. It renews for one more year unless either par
 The laws of the State of Maine govern this agreement. Any action must be brought in a state or federal court in Cumberland County, Maine.`,
     },
     {
-      id: "opposition", title: "Opposition to motion to dismiss", kind: "Brief", matter: "coastline", owner: "dana", updated: 0, status: "In review",
+      id: "opposition", title: "Opposition brief", kind: "Brief", matter: "coastline", owner: "dana", updated: 0, status: "In review",
       text: `# Plaintiff’s opposition to defendant’s motion to dismiss
 
 Bellhaven Marine Supply Inc. v. Coastline Freight LLC
@@ -109,6 +109,8 @@ Dana Okafor`,
       id: "noticememo", title: "Research memo: notice and cure", kind: "Memo", matter: "coastline", owner: "priya", updated: -8, status: "Final",
       text: `# Notice and cure under the Coastline agreement
 
+Privileged and confidential. Attorney work product.
+
 To: Dana Okafor
 From: Priya Natarajan
 Date: ${on(-8)}
@@ -156,6 +158,8 @@ Please answer each question in writing and under oath within thirty days.
     {
       id: "depooutline", title: "Deposition outline: warehouse manager", kind: "Outline", matter: "coastline", owner: "dana", updated: -2, status: "Draft",
       text: `# Deposition outline
+
+Privileged and confidential. Attorney work product.
 
 Witness: Coastline’s warehouse manager
 Goal: show the fittings were corroding before they left Coastline’s site
@@ -216,14 +220,14 @@ Employee has seven days to sign. If she does not sign by then, this offer ends.
 
 Employee will return her laptop, keys and phone before any payment is made.`,
       suggestions: [
-        { find: "including claims Employee may bring in the future", replace: "through the date Employee signs this agreement", why: "A release should stop at the date she signs. Future claims shouldn’t be given up in advance." },
-        { find: "For twenty-four months, Employee will not work for any business in the food industry in New England.", replace: "Employee will not use or share Halden’s confidential recipes or customer lists.", why: "A two-year ban on a whole industry would keep Elena out of work. This protects what Halden can fairly ask for." },
-        { find: "Employee has seven days to sign.", replace: "Employee has twenty-one days to consider this agreement and seven days after signing to revoke it.", why: "Seven days is short for a general release. More time also makes the release harder to challenge later." },
+        { by: "sam", find: "including claims Employee may bring in the future", replace: "through the date Employee signs this agreement", why: "A release should stop at the date she signs. Future claims shouldn’t be given up in advance." },
+        { by: "sam", find: "For twenty-four months, Employee will not work for any business in the food industry in New England.", replace: "Employee will not use or share Halden’s confidential recipes or customer lists.", why: "A two-year ban on a whole industry would keep Elena out of work. This protects what Halden can fairly ask for." },
+        { by: "sam", find: "Employee has seven days to sign.", replace: "Employee has twenty-one days to consider this agreement and seven days after signing to revoke it.", why: "Seven days is short for a general release. More time also makes the release harder to challenge later." },
       ],
       comments: [{ by: "dana", on: -2, quote: "with anyone for any reason", text: "Needs carve-outs: her spouse, her lawyer, her tax adviser, and any government agency." }],
     },
     {
-      id: "haldenreply", title: "Reply to Halden’s separation offer", kind: "Letter", matter: "halden", owner: "dana", updated: -1, status: "Draft",
+      id: "haldenreply", title: "Reply letter to Halden Foods", kind: "Letter", matter: "halden", owner: "dana", updated: -1, status: "Draft",
       text: `# Reply to separation offer
 
 ${on(1)}
@@ -280,7 +284,7 @@ Either parent may ask to review this plan once a year, or sooner if a parent mov
       comments: [{ by: "sam", on: -5, quote: "Adil proposes one month each", text: "His lawyer’s email from Tuesday says he’d accept three-week blocks. Worth raising at mediation." }],
     },
     {
-      id: "depositletter", title: "Demand for return of security deposit", kind: "Letter", matter: "deposit", owner: "dana", updated: -1, status: "Draft",
+      id: "depositletter", title: "Deposit letter to Alder Property Group", kind: "Letter", matter: "deposit", owner: "dana", updated: -1, status: "Draft",
       text: `# Return of security deposit
 
 ${on(3)}

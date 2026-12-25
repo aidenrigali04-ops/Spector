@@ -86,7 +86,7 @@ Mostly, between businesses that could have negotiated. The limits come from thre
 
 If you can win only one point, choose the exception that matches your worst loss over a larger general cap. For the same reason, look at the whole [service agreement](/templates/service-agreement) together, since a warranty with a sole-remedy sentence can limit you before the cap ever does.
 
-![Spector answering whether a claim is capped, with the exception and the warranty quoted from the agreement](/site/shots/answer-cap.webp#1656x1000 "Asked whether a cap applies, Spector points to the exception. The contract is a sample.")
+![Spector answering whether a claim is capped, with the exception and the warranty each matched to a quote in the agreement](/site/shots/answer-cap.webp#1656x1000 "Asked whether a cap applies, Spector points to the exception. The contract is a sample.")
 
 ## Red flags
 

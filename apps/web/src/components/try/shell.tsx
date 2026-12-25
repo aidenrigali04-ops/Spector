@@ -8,14 +8,16 @@ import { Dialog as RadixDialog } from "radix-ui";
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ProductLogo, SpectorMark, type Product } from "@/components/brand/logos";
 import { RAIL_ROW } from "@/components/shell/rail-row";
+import { AppHrefProvider } from "@/components/shell/app-href";
 import { Toasts, type Toast } from "@/components/shell/toasts";
 import { FIRST_QUESTION_KEY, SITE_LINKS, START_TRIAL, TRIAL_NOTE, type FirstStep } from "@/components/site/links";
-import { Avatar, Button, Dialog, IconButton, Kbd, Monogram, TooltipProvider } from "@/components/ui";
+import { Avatar, Button, buttonClass, Dialog, IconButton, Kbd, Monogram, TooltipProvider } from "@/components/ui";
 import { MODULES } from "@/lib/modules";
 import { useDayOfMonth } from "@/lib/use-day-of-month";
 import { FIRM } from "./data/people";
 import { OwnWorkDialog } from "./own-work";
-import { clientName, newId, startOver, update, useDemoOrNull } from "./store";
+import { tryHref } from "./paths";
+import { clientName, startOver, useDemo, useDemoOrNull } from "./store";
 import type { Demo } from "./types";
 import { DemoShellContext, TRY, useDemoShell, type DemoShellApi } from "./ui";
 
@@ -53,10 +55,8 @@ export function DemoShell({ children }: { children: ReactNode }) {
         }
         router.push(SITE_LINKS.startFree);
       },
-      ask: (question, file) => {
-        const id = startChat(question, file);
-        router.push(`${TRY}/chats/${id}`);
-      },
+      // The answers are a script of the chat's own, which the first page may not have needed.
+      ask: (asked) => void import("./turns").then(({ startChat }) => router.push(`${TRY}/chats/${startChat(asked)}`)),
     }),
     [notify, router],
   );
@@ -106,11 +106,13 @@ export function DemoShell({ children }: { children: ReactNode }) {
               <Button variant="ghost" size="sm" onClick={() => setResetting(true)} aria-label="Start over">
                 <RotateCcw aria-hidden /> <span className="hidden sm:inline">Start over</span>
               </Button>
-              <Button variant="primary" size="sm" onClick={() => api.signUp()}>
+              <Link href={SITE_LINKS.startFree} className={buttonClass("primary", "sm")}>
                 {START_TRIAL}
-              </Button>
+              </Link>
             </header>
-            <main className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto">{children}</main>
+            <main className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto">
+              <AppHrefProvider value={tryHref}>{children}</AppHrefProvider>
+            </main>
           </div>
         </div>
 
@@ -144,15 +146,8 @@ export function DemoShell({ children }: { children: ReactNode }) {
   );
 }
 
-/** A new chat holding one question, at the top of the rail's list. */
-function startChat(question: string, file = false): string {
-  const id = newId("chat");
-  update((d) => ({ ...d, chats: [{ id, title: question.slice(0, 80), turns: [{ id: newId("turn"), question, answer: null, file }] }, ...d.chats].slice(0, 20) }));
-  return id;
-}
-
 function Rail({ onFind, onNavigate, close }: { onFind: () => void; onNavigate?: () => void; close?: ReactNode }) {
-  const { own, signUp } = useDemoShell();
+  const { own } = useDemoShell();
   return (
     <>
       <div className="flex h-[52px] shrink-0 items-center justify-between pr-2 pl-3.5">
@@ -185,9 +180,9 @@ function Rail({ onFind, onNavigate, close }: { onFind: () => void; onNavigate?: 
       <div className="mx-2 rounded-lg bg-paper p-3 shadow-xs ring-1 ring-line">
         <p className="font-medium">Ready for your own work?</p>
         <p className="mt-0.5 text-muted">{TRIAL_NOTE}</p>
-        <Button variant="primary" className="mt-3 w-full" onClick={() => signUp()}>
+        <Link href={SITE_LINKS.startFree} className={clsx(buttonClass("primary"), "mt-3 w-full")}>
           {START_TRIAL}
-        </Button>
+        </Link>
         <p className="mt-2 text-center text-xs text-muted">
           Have one?{" "}
           <Link href={SITE_LINKS.signIn} className="font-medium text-cta-ink hover:underline">
@@ -211,15 +206,14 @@ function RailHere({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 /** What waits on you in a product, as the rail's number. */
-function waiting(d: Demo | null, slug: string): number {
-  if (!d) return 0;
+function waiting(d: Demo, slug: string): number {
   if (slug === "messages") return d.channels.reduce((n, c) => n + c.unread, 0);
   if (slug === "agreements") return d.agreements.filter((a) => a.approval).length;
   return 0;
 }
 
 function RailList({ pathname, onNavigate }: { pathname: string | null; onNavigate?: () => void }) {
-  const d = useDemoOrNull();
+  const d = useDemo();
   const today = useDayOfMonth();
   const at = (href: string) => pathname !== null && (pathname === href || pathname.startsWith(`${href}/`));
   return (
@@ -244,7 +238,7 @@ function RailList({ pathname, onNavigate }: { pathname: string | null; onNavigat
           );
         })}
       </ul>
-      {d && d.chats.length > 0 ? (
+      {d.chats.length > 0 ? (
         <>
           <h2 className="px-2 pt-6 pb-1.5 text-xs font-medium text-muted">Chats</h2>
           <ul className="flex flex-col gap-px">

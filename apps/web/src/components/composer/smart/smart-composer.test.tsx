@@ -223,6 +223,59 @@ describe("the text", () => {
     expect(said()).toBe("Email Sam Reyes about the Lease amendment");
   });
 
+  /** The page as the server sends it, before anything of ours has run in it. */
+  function drawn(smart: Stubbed, props: Partial<ComposerProps> = {}) {
+    const onAsk = vi.fn<ComposerChat["onAsk"]>(async () => true);
+    const box = (by: Stubbed) => (
+      <TooltipProvider>
+        <Composer onStart={async () => true} starting={false} running={false} onStop={() => undefined} chat={{ onAsk, smart: by }} {...props} />
+      </TooltipProvider>
+    );
+    const host = document.body.appendChild(document.createElement("div"));
+    host.innerHTML = renderToString(box(smart));
+    // React's own few lines, which keep a press on Send until the page is live. They came with the page.
+    for (const script of host.querySelectorAll("script")) window.eval(script.textContent!);
+    const wake = () =>
+      act(async () => {
+        root = hydrateRoot(host, box(smart));
+        await vi.dynamicImportSettled();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    const have = (by: Stubbed) => act(async () => root!.render(box(by)));
+    return { onAsk, host, wake, have };
+  }
+
+  it("Send pressed before the page was ready goes once, as soon as the names are here to read it with", async () => {
+    const { onAsk, wake, have } = drawn(services({ names: null, settled: false }), { initialText: "Email Sam about the lease amendment" });
+    act(() => send().click());
+    await wake();
+    await wait(PAUSE);
+    expect(onAsk).not.toHaveBeenCalled();
+    await have(services());
+    await wait(PAUSE);
+    expect(onAsk).toHaveBeenCalledOnce();
+    expect(onAsk.mock.lastCall![0]).toMatchObject({
+      text: "Email Sam Reyes about the Lease amendment",
+      reads: [{ id: "lease", name: "Lease amendment", part: null }],
+      writes: true,
+    });
+    expect(said()).toBe("");
+    // The next one is a press like any other.
+    await say("What is a tort?");
+    await press("Enter");
+    expect(onAsk).toHaveBeenCalledTimes(2);
+  });
+
+  it("words the page came with can't be typed in before it's ready, since React would put them back; an empty box can", async () => {
+    const { host, wake } = drawn(services(), { initialText: "Email Sam" });
+    expect(host.querySelector("textarea")!.readOnly).toBe(true);
+    await wake();
+    await say(" about the lease amendment");
+    expect(said()).toBe("Email Sam Reyes about the Lease amendment");
+    act(() => root!.unmount());
+    expect(drawn(services()).host.querySelector("textarea")!.readOnly).toBe(false);
+  });
+
   it("still asks, with nothing to read names with: a plain field, and only what works without them", async () => {
     const { onAsk } = await mount({}, { firstRun: true }, null);
     const area = document.querySelector("textarea")!;
@@ -1062,5 +1115,83 @@ describe("the bar", () => {
     expect(document.querySelector("[data-verb]")).toBeNull();
     expect(document.querySelector('button[aria-label^="Integrations"]')).toBeNull();
     expect(document.querySelector('section[aria-label="What Spector can do"]')).toBeNull();
+  });
+});
+
+describe("in the sample firm, where everyone is a visitor", () => {
+  const MOTION = { name: "Motion to dismiss.pdf", text: "The complaint fails to state a claim." };
+  const TWOMBLY = "550 U.S. 544";
+  const sampleOf = () => ({
+    examples: [
+      { fn: "review" as const, text: "Review the lease amendment for risks" },
+      { fn: "message" as const, text: "Email Marcus about the lease amendment" },
+    ],
+    onOwnFile: vi.fn(),
+    cite: vi.fn(() => ({ state: "ok" as const, said: "550 U.S. 544 is Bell Atlantic Corp. v. Twombly.", note: null, link: null })),
+  });
+  const tries = () => [...document.querySelectorAll<HTMLElement>('section[aria-label="Sentences to try"] button')];
+
+  it("it opens with a case and a question, and asks it from that case", async () => {
+    const { onAsk } = await mount({ sample: sampleOf(), initialDocument: MOTION }, { firstRun: true, initialText: "What does the lease amendment say about this motion?" });
+    await wait(PAUSE);
+    expect(kept()).toEqual([expect.stringContaining("Motion to dismiss.pdf")]);
+    expect(chips()).toEqual(["Lease amendment"]);
+    await click(send());
+    expect(onAsk.mock.lastCall![0]).toMatchObject({ document: { name: "Motion to dismiss.pdf" }, reads: [{ id: "lease" }] });
+  });
+
+  it("offers the sample's own sentences, and one of them is asked without the case that was there", async () => {
+    const { onAsk } = await mount({ sample: sampleOf(), initialDocument: MOTION }, { firstRun: true, initialText: "What does this motion say?" });
+    expect(tries().map((b) => b.textContent)).toEqual([expect.stringContaining("Review the lease amendment for risks"), expect.stringContaining("Email Marcus about the lease amendment")]);
+    // The words it opened with are the box's own: they step aside for an example.
+    await click(tries()[1]);
+    await wait(PAUSE);
+    expect(kept()).toEqual([]);
+    expect(flat()).toBe("Email Marcus Hale about the Lease amendment");
+    await click(send());
+    expect(onAsk.mock.lastCall![0]).toMatchObject({ document: null, writes: true });
+  });
+
+  it("a file or a long text of the visitor's own is never taken in, by any way there is", async () => {
+    const sample = sampleOf();
+    await mount({ sample }, { firstRun: true });
+    const picker = vi.spyOn(document.querySelector<HTMLInputElement>('input[type="file"]')!, "click");
+    await click(button("Attach a file"));
+    expect(sample.onOwnFile).toHaveBeenCalledTimes(1);
+    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new File(["Ours."], "ours.txt")] } });
+    act(() => void window.dispatchEvent(drop));
+    expect(sample.onOwnFile).toHaveBeenCalledTimes(2);
+    await paste("Our own agreement. ".repeat(200));
+    expect(sample.onOwnFile).toHaveBeenCalledTimes(3);
+    await say("Review ");
+    await click(send());
+    await click(options().at(-1));
+    expect(sample.onOwnFile).toHaveBeenCalledTimes(4);
+    expect(picker).not.toHaveBeenCalled();
+    expect(kept()).toEqual([]);
+    expect(flat()).toBe("Review ");
+  });
+
+  it("nothing on the page is looked up elsewhere, no app is offered, and a choice of mode isn't kept", async () => {
+    const sample = sampleOf();
+    await mount({ sample }, { firstRun: true });
+    await say(`Is ${TWOMBLY} still good law?`);
+    // The list of law books comes with the page's own scripts.
+    await act(async () => void (await vi.dynamicImportSettled()));
+    await wait(PAUSE);
+    expect(sample.cite).toHaveBeenCalledWith(TWOMBLY);
+    // A tool's name is only a word here.
+    await say(" Send it by gmail.");
+    expect(chips()).toEqual([TWOMBLY]);
+    expect(document.querySelector('button[aria-label^="Integrations"]')).toBeNull();
+    const mode = button("Mode: Auto, Quick")!;
+    act(() => mode.focus());
+    await press("Enter", mode);
+    const menu = document.querySelector('[role="menu"]')!;
+    expect(menu.textContent).not.toContain("coming soon");
+    await click([...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((i) => i.textContent!.includes("Thorough")));
+    expect(button("Mode: Thorough")).toBeDefined();
+    expect(localStorage.length).toBe(0);
+    expect(asked).toEqual([]);
   });
 });

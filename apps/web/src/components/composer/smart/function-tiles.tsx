@@ -115,8 +115,10 @@ export function Examples({ examples, day, away, onPick }: { examples: readonly E
   return (
     <section aria-label="Sentences to try" inert={away || !examples} className={cn("@container min-h-32 pt-2 transition-opacity duration-[var(--dur-slow)] max-sm:hidden", (away || !examples) && "opacity-0")}>
       <ul className="grid gap-x-3 @xl:grid-cols-2">
+        {/* Kept by what each one does, not its words: the server draws the sample's dates from a day of its own, so a
+            sentence can change as the page wakes, and a press made in that moment must find the same button. */}
         {(examples ?? []).map((e) => (
-          <li key={e.text} className="min-w-0">
+          <li key={e.fn} className="min-w-0">
             <button
               type="button"
               onClick={() => onPick(e)}

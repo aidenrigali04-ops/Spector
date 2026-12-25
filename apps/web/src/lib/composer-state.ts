@@ -471,12 +471,12 @@ export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): 
   return { kind: "question", text, citations: countCitations(text) };
 }
 
-/** "In context: 1 file · Quick": what will be read and the mode. `named` is what the sentence itself names. */
+/** "In context: 1 file · Quick": what will be read and the mode. A document handed over goes by its name. `named` is what the sentence itself names. */
 export function statusLine(state: ComposerState, chatOn = false, named: readonly string[] = []): string {
   const files = state.chips.filter((c) => c.kind === "file").length;
-  const pasted = state.chips.some((c) => c.kind === "paste");
+  const given = state.chips.flatMap((c) => (c.kind === "paste" ? [c.name === PASTED_NAME ? "pasted text" : c.name] : []));
   const scope = state.chips.find(isScopeChip);
-  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null, scope?.name, ...named].filter(Boolean);
+  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, ...given, scope?.name, ...named].filter(Boolean);
   const context = parts.length ? `In context: ${parts.join(", ")}` : "Nothing in context";
   const note = typedTextNotSent(state, chatOn) ? " · typed text not sent" : "";
   return `${context}${note} · ${MODE_LABELS[depthOf(state)]}`;

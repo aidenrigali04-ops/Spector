@@ -2,14 +2,15 @@
 
 import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { Badge, Button, Dialog, Field, IconButton, Input, Select, Table, TBody, TD, TH, THead } from "@/components/ui";
+import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Select, Table, TBody, TD, TH, THead } from "@/components/ui";
 import { FIRM, ME, memberName } from "./data/people";
+import { RATE } from "./data/work";
 import { addDays, dateWithYear, money, shortDate } from "./dates";
-import { add, clientName, invoiceTotal, isOverdue, matterName, newId, patch, update, useDemo } from "./store";
+import { clientName, invoiceTotal, isOverdue, matterName, newId, patch, update, useDemo } from "./store";
 import { NowYours } from "./own-work";
-import type { Invoice } from "./types";
+import type { Invoice, Line, TimeEntry } from "./types";
 import { Crumbs, Missing, ModulePage, NothingHere, SearchField, TRY, textLink, useDemoShell, ViewTabs } from "./ui";
 
 export function InvoiceBadge({ invoice, overdue }: { invoice: Invoice; overdue: boolean }) {
@@ -21,6 +22,9 @@ const sum = (list: Invoice[]) => list.reduce((n, i) => n + invoiceTotal(i), 0);
 export function InvoicesHome() {
   const d = useDemo();
   const router = useRouter();
+  // One asked for in the chat opens here, on its matter.
+  const params = useSearchParams();
+  const asked = params.get("new") === "1";
   const [text, setText] = useState("");
   const [show, setShow] = useState<"all" | "Draft" | "open" | "late" | "Paid">("all");
   const [creating, setCreating] = useState(false);
@@ -74,34 +78,90 @@ export function InvoicesHome() {
           </TBody>
         </Table>
       )}
-      {creating ? <CreateInvoice onClose={() => setCreating(false)} /> : null}
+      {asked ? <CreateInvoice key={params.toString()} matter={params.get("matter")} onClose={() => router.replace(`${TRY}/invoices`)} /> : creating ? <CreateInvoice matter={null} onClose={() => setCreating(false)} /> : null}
     </ModulePage>
   );
 }
 
-function CreateInvoice({ onClose }: { onClose: () => void }) {
+const costOf = (by: string, hours: number) => Math.round(hours * (RATE[by] ?? 0) * 100) / 100;
+const lineOf = ({ what, by, on, hours }: Omit<TimeEntry, "id" | "matter">): Line => ({ what, by, on, hours, amount: costOf(by, hours) });
+
+/** A draft from a matter's unbilled time, all of it unless the visitor leaves some out, and anything they add. */
+function CreateInvoice({ matter: asked, onClose }: { matter: string | null; onClose: () => void }) {
   const d = useDemo();
   const router = useRouter();
-  const open = d.matters.filter((m) => m.stage !== "Closed");
-  const [matter, setMatter] = useState(open[0]?.id ?? "");
+  const matters = d.matters.filter((m) => m.stage !== "Closed" || m.id === asked);
+  const [matter, setMatter] = useState(() => matters.find((m) => m.id === asked)?.id ?? matters[0]?.id ?? "");
+  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [what, setWhat] = useState("");
   const [hours, setHours] = useState("1.0");
+  const time = d.time.filter((t) => t.matter === matter);
+  const picked = time.filter((t) => !left.has(t.id));
   const h = Number(hours);
-  const ok = what.trim() !== "" && Number.isFinite(h) && h > 0 && h <= 100;
+  const more = what.trim() === "" ? [] : [lineOf({ what: what.trim(), by: ME, on: d.today, hours: h })];
+  const lines = [...picked.map(lineOf), ...more];
+  const ok = lines.length > 0 && (more.length === 0 || (Number.isFinite(h) && h > 0 && h <= 100));
   const create = () => {
     const m = d.matters.find((x) => x.id === matter);
     if (!m || !ok) return;
     const id = newId("inv");
     const number = String(Math.max(...d.invoices.map((i) => Number(i.number))) + 1);
-    add("invoices", { id, number, client: m.client, matter: m.id, status: "Draft", issued: null, due: null, paid: null, lines: [{ what: what.trim(), by: ME, on: d.today, hours: h, amount: Math.round(h * 45000) / 100 }] });
-    router.push(`${TRY}/invoices/${id}`);
+    const billed = new Set(picked.map((t) => t.id));
+    update((x) => ({ ...x, time: x.time.filter((t) => !billed.has(t.id)), invoices: [{ id, number, client: m.client, matter: m.id, status: "Draft", issued: null, due: null, paid: null, lines }, ...x.invoices] }));
+    // In the place of the address that opened this, so Back doesn't open it again.
+    router[asked ? "replace" : "push"](`${TRY}/invoices/${id}`);
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title="Create invoice" footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!ok} onClick={create}>Create draft</Button></>}>
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Create invoice"
+      footer={
+        <>
+          <p className="mr-auto font-medium tabular-nums">{ok ? money(lines.reduce((n, l) => n + l.amount, 0)) : null}</p>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!ok} onClick={create}>Create draft</Button>
+        </>
+      }
+    >
       <div className="flex flex-col gap-4">
-        <Field label="Matter">{({ id }) => <Select id={id} value={matter} onValueChange={setMatter} options={open.map((m) => ({ value: m.id, label: m.name }))} />}</Field>
-        <Field label="Work done">{({ id }) => <Input id={id} value={what} onChange={(e) => setWhat(e.target.value)} placeholder="Call with client about the draft" />}</Field>
-        <Field label="Hours" hint="Your rate is $450 an hour.">{({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} inputMode="decimal" className="w-24" value={hours} onChange={(e) => setHours(e.target.value)} />}</Field>
+        <Field label="Matter">{({ id }) => <Select id={id} value={matter} onValueChange={(v) => (setMatter(v), setLeft(new Set()))} options={matters.map((m) => ({ value: m.id, label: m.name }))} />}</Field>
+        {time.length > 0 ? (
+          <fieldset>
+            <legend className="text-sm font-medium">Unbilled time</legend>
+            <ul className="mt-1 border-b border-line">
+              {time.map((t) => (
+                <li key={t.id} className="border-t border-line">
+                  <label className="flex items-start gap-3 py-2.5 text-sm">
+                    <Checkbox
+                      className="mt-0.5"
+                      checked={!left.has(t.id)}
+                      onCheckedChange={(on) =>
+                        setLeft((was) => {
+                          const next = new Set(was);
+                          if (on === true) next.delete(t.id);
+                          else next.add(t.id);
+                          return next;
+                        })
+                      }
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block">{t.what}</span>
+                      <span className="block text-muted">{memberName(t.by)}, {shortDate(t.on)}, {t.hours} {t.hours === 1 ? "hour" : "hours"}</span>
+                    </span>
+                    <span className="tabular-nums">{money(costOf(t.by, t.hours))}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        ) : (
+          <p className="text-sm text-muted">Nothing is waiting to be billed on this matter. Add the work below.</p>
+        )}
+        <div className="grid gap-4 sm:grid-cols-[1fr_7rem]">
+          <Field label="Other work" optional={time.length > 0} hint={`Your rate is $${RATE[ME]} an hour.`}>{({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} value={what} onChange={(e) => setWhat(e.target.value)} />}</Field>
+          <Field label="Hours">{({ id }) => <Input id={id} inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} />}</Field>
+        </div>
       </div>
     </Dialog>
   );

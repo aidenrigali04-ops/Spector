@@ -12,12 +12,14 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProductLogo } from "@/components/brand/logos";
 import { Avatar, Badge, Button, buttonClass, IconButton, Select, Textarea } from "@/components/ui";
 import { scrollWithin } from "@/lib/scroll-within";
+import { questionAbout } from "./answers";
 import { ME, memberName } from "./data/people";
 import { CASE_FILE } from "./data/case-file";
 import { nearDate } from "./dates";
 import { PdfPages } from "./doc-view";
 import { marksKey, PageMarks, type PageMark } from "./marks";
 import { docText, replaceText } from "./markup";
+import { asTyped } from "./sentence";
 import { matterName, newId, patch, useDemo } from "./store";
 import type { Doc, Suggestion } from "./types";
 import { Missing, TRY, textLink, useDemoShell } from "./ui";
@@ -55,7 +57,7 @@ function Filing({ doc, pdf }: { doc: Doc; pdf: NonNullable<Doc["pdf"]> }) {
         <a href={pdf.href} download={pdf.name} className={buttonClass("secondary")}>
           Download PDF
         </a>
-        <Button variant="primary" onClick={() => ask(CASE_FILE.prompt, true)}>
+        <Button variant="primary" onClick={() => ask(asTyped(CASE_FILE.prompt, d, [], true))}>
           <Sparkles aria-hidden /> Ask Spector
         </Button>
       </div>
@@ -132,7 +134,7 @@ function DocEditor({ doc }: { doc: Doc }) {
   };
 
   const words = docText(doc.body).split(/\s+/).filter(Boolean).length;
-  const question = QUESTIONS[doc.id];
+  const question = questionAbout(doc.id);
   return (
     <div className="flex min-h-full flex-col">
       <div className="sticky top-0 z-[var(--z-sticky)] border-b border-line bg-paper">
@@ -170,7 +172,7 @@ function DocEditor({ doc }: { doc: Doc }) {
             options={(["Draft", "In review", "Final", "Received"] as const).map((v) => ({ value: v, label: v }))}
           />
           {question ? (
-            <Button onClick={() => ask(question)}>
+            <Button onClick={() => ask(asTyped(question, d, [{ id: doc.id, name: doc.title, part: null }]))}>
               <Sparkles aria-hidden /> Ask Spector
             </Button>
           ) : null}
@@ -185,12 +187,16 @@ function DocEditor({ doc }: { doc: Doc }) {
         {doc.suggestions.length + openComments.length > 0 || note !== null ? (
           <aside aria-label="Edits and comments" className="flex w-full max-w-[816px] flex-col gap-3 xl:sticky xl:top-32 xl:w-[300px]">
             {doc.suggestions.length > 0 ? (
-              <h2 className="flex items-center gap-2 font-medium">
-                <Sparkles aria-hidden className="size-4 text-cta" /> Suggested edits <span className="text-muted">{doc.suggestions.length}</span>
+              <h2 className="font-medium">
+                Suggested edits <span className="font-normal text-muted">{doc.suggestions.length}</span>
               </h2>
             ) : null}
             {doc.suggestions.map((s) => (
               <Note key={s.id} onOpen={() => showMark(s.id)}>
+                <p className="mb-2 flex items-center gap-2">
+                  <Avatar name={memberName(s.by)} size="sm" />
+                  <span className="font-medium">{memberName(s.by)}</span>
+                </p>
                 <p className="font-serif text-[14px] leading-snug text-muted line-through">{s.find}</p>
                 <p className="mt-1.5 font-serif text-[14px] leading-snug text-ink">{s.replace}</p>
                 <p className="mt-2 text-ink-2">{s.why}</p>
@@ -242,17 +248,6 @@ function DocEditor({ doc }: { doc: Doc }) {
     </div>
   );
 }
-
-/** The recorded question a document answers best. */
-const QUESTIONS: Record<string, string> = {
-  pier4lease: "What are the risks in the Pier 4 lease?",
-  opposition: "Check the citations in our opposition brief",
-  separation: "What’s wrong with Halden’s separation offer?",
-  consentmemo: "Which Northgate contracts need consent?",
-  quaysidenda: "Is the Quayside NDA fair to Tidewater?",
-  supply: "Did we give Coastline proper notice?",
-  termsheet: "What does Fathom get to approve?",
-};
 
 function Note({ children, onOpen }: { children: ReactNode; onOpen: () => void }) {
   return (

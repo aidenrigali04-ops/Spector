@@ -56,12 +56,14 @@ export const BAR_CHIP = cn(
  * menu with a radio group: Enter, Space or ↓ opens it, arrows move, Enter picks, Escape closes and returns
  * focus to the chip. With `models` (a signed-in member's composer), the chip reads "Auto" until the person sets
  * something by hand, then says what: the depth, when it isn't the `usual` one, or (`pinned`) what the box does, which
- * the menu's first row gives back to Auto. That menu ends with Spector's own models, each coming soon.
+ * the menu's first row gives back to Auto. That menu ends with Spector's own models, each coming soon (`coming`: left
+ * out of the sample firm's, which is a public page).
  */
 export function ModeSelect({
   value,
   onChange,
   models = false,
+  coming = models,
   usual = DEFAULT_RUN_MODE,
   pinned = null,
   onAuto,
@@ -70,6 +72,7 @@ export function ModeSelect({
   value: RunMode;
   onChange: (mode: RunMode) => void;
   models?: boolean;
+  coming?: boolean;
   usual?: RunMode;
   pinned?: string | null;
   onAuto?: () => void;
@@ -126,7 +129,7 @@ export function ModeSelect({
             />
           ))}
         </MenuRadioGroup>
-        {models ? (
+        {coming ? (
           <>
             <MenuSeparator />
             <MenuLabel>Spector models, coming soon</MenuLabel>
