@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { scopeBody, scopeFromRefs, scopeHref, UNFILED, type ChatScope } from "./chat-scope";
+import { scopeBody, scopeFromRefs, scopeHref, UNFILED, type AgreementScope, type ChatScope } from "./chat-scope";
 import { startChat } from "./use-chat";
 
 const BELLHAVEN = { id: "5eed0000-0000-4000-8000-0000000c11e1", name: "Bellhaven Marine Supply Inc." };
@@ -23,11 +23,13 @@ describe("a chat's scope (D1)", () => {
   });
 
   it("is sent to POST /api/chats as one strict scope; a matter whose client isn't known goes as the old request", async () => {
-    const cases: [ChatScope, unknown][] = [
+    const cases: [ChatScope | AgreementScope, unknown][] = [
       [UNFILED, { scope: { kind: "unfiled" } }],
       [{ kind: "client", client: BELLHAVEN }, { scope: { kind: "client", clientId: BELLHAVEN.id } }],
       [{ kind: "matter", matter: LEASE, clientId: BELLHAVEN.id }, { scope: { kind: "matter", matterId: LEASE.id, clientId: BELLHAVEN.id } }],
       [{ kind: "matter", matter: LEASE, clientId: null }, { matterId: LEASE.id }],
+      // Beside an agreement, only the agreement: the server files the chat where it is.
+      [{ kind: "agreement", agreementId: "a1" }, { scope: { kind: "agreement", agreementId: "a1" } }],
     ];
     for (const [scope, body] of cases) {
       expect(scopeBody(scope)).toEqual(body);

@@ -37,6 +37,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import { scrollWithin } from "@/lib/scroll-within";
+import type { AgreementChat } from "@/server/agreements/chat";
 import type { AgreementDetail } from "@/server/agreements/queries";
 import { useIsWide } from "../shell/use-layout";
 import { useShell } from "../shell/shell-context";
@@ -94,6 +95,7 @@ export function AgreementView({
   justSigned = false,
   chatOn = false,
   openAi = false,
+  keptChat,
 }: {
   agreement: AgreementDetail;
   reader: { id: string };
@@ -108,6 +110,8 @@ export function AgreementView({
   chatOn?: boolean;
   /** Opened with Spector beside it (?ai=1). */
   openAi?: boolean;
+  /** The reader's latest chat on it, still being read as the page opens: only Spector's panel waits for it. */
+  keptChat?: Promise<AgreementChat | null>;
 }) {
   const draft = saved.status === "draft";
   // A draft's text is the editor's from the moment it opens; what's derived from it (fields, empty values) follows it.
@@ -509,6 +513,7 @@ export function AgreementView({
             timeZone={timeZone}
             now={now}
             chatOn={chatOn}
+            kept={keptChat}
             asked={aiAsks}
             modal={!wide}
             hidden={!ai}

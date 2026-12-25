@@ -16,7 +16,7 @@
 | Slice | What you can do at the end | Waits on |
 |---|---|---|
 | **24. Signed copy for people copied in** | Everyone copied on an agreement gets their own link to the signed copy when the last person signs. **Built:** branch `agreements/slice24-copied-links`, migration `20261224004460` | Nothing |
-| 25. A chat that stays with its agreement | The AI panel's chat comes back on reload, and the chat page links to its agreement | Phase D Slice 1 (both change `conversations`) |
+| **25. A chat that stays with its agreement** | The AI panel's chat comes back on reload, and the chat page links to its agreement. **Built:** branch `agreements/slice25-kept-chat`, migration `20261224012560` | Phase D Slice 1 (both change `conversations`) |
 | 26. Send and sign, end to end (built) | A Playwright test sends an agreement and signs it as the client, on the local database | Nothing |
 | **27. Open the file after an engagement is signed** | Signing an engagement letter opens one onboarding checklist for the intake owner to confirm. **Built:** branch `agreements/onboarding`, migration `20261224012460` | Slice 24 |
 | Later: AI edits you keep or undo | Waits on live AI and the owner's yes to paid runs | |
@@ -39,6 +39,19 @@
 - Recorded replies are enough to build and test it.
 
 **Done when:** a reload keeps the chat; Priya can't open a chat whose agreement is behind the Ridgeway wall; and a deleted agreement's chat follows the rule you chose.
+
+**Built (2026-12-24).** A chat asked beside an agreement carries `conversations.agreement_id` ([20261224012560_agreement_chats.sql](../../supabase/migrations/20261224012560_agreement_chats.sql)). [chat.ts](../../apps/web/src/server/agreements/chat.ts) reads the reader's latest one as the agreement opens, and the panel goes on from there.
+
+**Calls made where the plan is silent:**
+- *Whose chat comes back:* the reader's own latest chat on the agreement. A colleague's never shows in the panel, even when it's shared; it's in Chats, as any shared chat is.
+- *New chat* in the panel's header starts over. The one before stays in Chats, and the newest is what comes back next time. An archived chat isn't brought back.
+- *Where it's filed:* where the agreement is: on its matter, or on its client while it has no matter. When the agreement is filed under a matter later, or its client is merged into another, its chats go with it. It can't be moved to another agreement.
+- *Who can read it:* the chat's own rule, and only while they can read the agreement. This holds for its owner and for anyone it's shared with.
+- *A deleted agreement:* in the trash it takes its chats with it, and restoring it brings them back. Deleting it for good deletes them.
+- *The chat's own page* shows the agreement before the chat's title. The link opens the agreement with the panel beside it. What's asked in one place shows in the other.
+- *If the chat can't be read,* the agreement still opens, with an empty panel.
+
+**Tests:** `packages/db/test/agreement-chats.test.ts`, `ai-panel.test.tsx`, `use-chat.test.tsx`, `chat-routes.test.ts`, `chat.test.ts` in `apps/web/src/server/agreements`, and `e2e/local-agreements-chat.spec.ts`, on recorded replies.
 
 ## Slice 26: Send and sign, end to end
 

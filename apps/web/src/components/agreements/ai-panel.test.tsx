@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { signingSteps, type SendTodo } from "@spector/core/agreements";
-import { act, type ComponentProps } from "react";
+import { act, Activity, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,15 +10,20 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
  */
 
 const send = vi.fn<(ask: { text: string; matterId: string | null; document: { name: string; text: string } }) => Promise<boolean>>(async () => true);
-const started = vi.fn();
+const started = vi.fn(async (scope: object) => ({ ok: true, id: "chat-new", scope }));
+const used = vi.fn<(id: string | (() => Promise<string>), stored: { question: string }[]) => void>();
 const retry = vi.fn();
 let chat = { turns: [] as object[], busy: false };
 vi.mock("@/lib/use-chat", () => ({
   StartChatError: class extends Error {},
   startChat: started,
-  useChat: () => ({ ...chat, send, retry, swap: vi.fn(), stop: vi.fn() }),
+  useChat: (id: string | (() => Promise<string>), stored: { question: string }[]) => {
+    used(id, stored);
+    return { ...chat, turns: chat.turns.length ? chat.turns : stored, send, retry, swap: vi.fn(), stop: vi.fn() };
+  },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const router = { push: vi.fn(), refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("../chat/chat-thread", () => ({ ChatTurn: ({ turn, onRetry }: { turn: { question: string }; onRetry: () => void }) => (
     <p data-testid="turn">
       {turn.question} <button onClick={onRetry}>Try again</button>
@@ -81,13 +86,16 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-const show = (over: Partial<Props> = {}) => {
+/** `away`: another page is on screen, and Next keeps this one, hidden, for the browser's Back. */
+const show = ({ away = false, ...over }: Partial<Props> & { away?: boolean } = {}) => {
   const a = over.agreement ?? agreement();
   const steps = signingSteps({ ...a, unready: (over.todos ?? []).length > 0 }, { id: "u-dana" }, new Date(NOW), "America/New_York");
   act(() =>
     root.render(
       <TooltipProvider>
-        <AiPanel agreement={a} steps={steps} todos={[]} timeZone="America/New_York" now={NOW} chatOn asked={1} modal={false} hidden={false} toPassOn={0} onFix={onFix} onPass={onPass} onClose={onClose} {...over} />
+        <Activity mode={away ? "hidden" : "visible"}>
+          <AiPanel agreement={a} steps={steps} todos={[]} timeZone="America/New_York" now={NOW} chatOn asked={1} modal={false} hidden={false} toPassOn={0} onFix={onFix} onPass={onPass} onClose={onClose} {...over} />
+        </Activity>
       </TooltipProvider>,
     ),
   );
@@ -101,6 +109,76 @@ const type = (text: string) =>
     box().dispatchEvent(new Event("input", { bubbles: true }));
   });
 const press = (on: Element, init: KeyboardEventInit) => act(async () => void on.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })));
+
+/** The reader's chat on it, already read. */
+const kept = (id: string, ...questions: string[]) =>
+  Object.assign(Promise.resolve(null), {
+    status: "fulfilled",
+    value: { id, messages: questions.map((text, i) => ({ id: `q${i}`, role: "user", content: { text, slash: null, mode: "quick", document: null } })) },
+  }) as unknown as Props["kept"];
+const questions = () => [...document.querySelectorAll("[data-testid=turn]")].map((t) => t.firstChild!.textContent);
+
+describe("the chat that stays with the agreement", () => {
+  it("is there when the panel opens, and goes on", () => {
+    show({ kept: kept("chat-9", "Is anything missing?", "How does it end?") });
+    expect(questions()).toEqual(["Is anything missing?", "How does it end?"]);
+    expect(used.mock.lastCall![0]).toBe("chat-9");
+    expect(document.querySelector("a[href='/chats/chat-9']")).not.toBeNull();
+    expect(button("Explain this in plain words")).toBeUndefined();
+    // Read again as the page refreshes: the same chat goes on, and another one never takes its place.
+    show({ kept: kept("chat-9", "Is anything missing?", "How does it end?", "Asked on its own page") });
+    expect(used.mock.lastCall![1]).toHaveLength(3);
+    show({ kept: kept("chat-8", "An older one") });
+    expect(used.mock.lastCall![0]).toBe("chat-9");
+    expect(used.mock.lastCall![1]).toHaveLength(0);
+  });
+
+  it("is read again when Back shows the page as it was left: it may have gone on elsewhere", () => {
+    const read = kept("chat-9", "Is anything missing?");
+    show({ kept: read });
+    expect(router.refresh).not.toHaveBeenCalled();
+    show({ kept: read, away: true });
+    expect(router.refresh).not.toHaveBeenCalled();
+    show({ kept: read });
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("with no chat yet, there's nothing to read again", () => {
+    show();
+    show({ away: true });
+    show();
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("is made with the first question, by the agreement alone", async () => {
+    show();
+    const make = used.mock.lastCall![0] as () => Promise<string>;
+    await act(async () => expect(await make()).toBe("chat-new"));
+    expect(started).toHaveBeenCalledExactlyOnceWith({ kind: "agreement", agreementId: "a1" });
+    expect(document.querySelector("a[href='/chats/chat-new']")).not.toBeNull();
+  });
+
+  it("New chat starts over, with what was being typed and the keyboard still there", () => {
+    show();
+    expect(button("New chat")).toBeUndefined();
+    const before = kept("chat-9", "Is anything missing?");
+    act(() => root.render(null));
+    show({ kept: before });
+    type("And the fee?");
+    act(() => button("New chat").click());
+    expect(questions()).toEqual([]);
+    expect(typeof used.mock.lastCall![0]).toBe("function");
+    expect(box().value).toBe("And the fee?");
+    expect(document.activeElement).toBe(box());
+    expect(button("Explain this in plain words")).toBeDefined();
+  });
+
+  it("can't start over while a question is being answered", () => {
+    chat = { turns: [{ id: "t1", question: "Is anything missing?", reply: { kind: "none" } }], busy: true };
+    show();
+    expect(button("New chat").disabled).toBe(true);
+  });
+});
 
 describe("Spector beside an agreement", () => {
   it("says who made it and the step it's on", () => {

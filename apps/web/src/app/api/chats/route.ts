@@ -8,9 +8,9 @@ import { currentMember } from "@/lib/member";
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
 /**
- * Starts a chat: `{ scope }` (unfiled, a client, or a matter with its client; the old `{ matterId? }` still works) →
- * `{ id }`. 404 while chat is off (`chatOn`), 401 signed out. A matter or client the member can't read, and a matter
- * under another client, answer the same 404 as an unknown one.
+ * Starts a chat: `{ scope }` (unfiled, a client, a matter with its client, or an agreement; the old `{ matterId? }`
+ * still works) → `{ id }`. 404 while chat is off (`chatOn`), 401 signed out. A matter, client or agreement the member
+ * can't read, and a matter under another client, answer the same 404 as an unknown one.
  */
 export async function POST(request: Request) {
   await connection();

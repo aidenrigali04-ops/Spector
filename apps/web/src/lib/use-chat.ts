@@ -4,7 +4,7 @@ import type { ChatEvent } from "@spector/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readChatStream, STREAM_ERROR_COPY } from "./chat-stream-client";
 import { applyChatEvent, newTurn, type Turn } from "./chat-turns";
-import { scopeBody, type ChatScope } from "./chat-scope";
+import { scopeBody, type AgreementScope, type ChatScope } from "./chat-scope";
 import type { ChatAsk } from "./composer-state";
 import { sentWith } from "./smart/sent";
 
@@ -68,8 +68,8 @@ export const STOPPED_COPY = "This answer stopped before it finished. Please try 
 
 export const START_CHAT_FAILED_COPY = "Spector couldn't start a chat. Please try again.";
 
-/** `POST /api/chats`: a new chat on `scope` (unfiled, a client, or a matter with its client), or the reason it couldn't start. */
-export async function startChat(scope: ChatScope, fetchImpl: FetchLike = (u, i) => fetch(u, i)): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+/** `POST /api/chats`: a new chat on `scope` (unfiled, a client, a matter with its client, or an agreement), or the reason it couldn't start. */
+export async function startChat(scope: ChatScope | AgreementScope, fetchImpl: FetchLike = (u, i) => fetch(u, i)): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
   try {
     const res = await fetchImpl("/api/chats", {
       method: "POST",
@@ -134,6 +134,8 @@ export class StartChatError extends Error {}
 export type ChatIdSource = string | (() => Promise<string>);
 
 /**
+ * `initial`: its stored turns. A chat shown in two places (its own page, beside its agreement) can go on in the other
+ * one: when more are stored than are on screen, they're shown, once nothing is being answered here.
  * `first`: a question asked as the chat opens (Home's first question, in place). It is on screen, answering, from
  * the first render (no empty frame), and sent once the mount settles.
  */
@@ -145,20 +147,17 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
       : initial,
   );
   const [busy, setBusy] = useState(opening !== null);
+  if (!busy && initial.length > turns.length) setTurns(initial);
   const live = useRef<AbortController | null>(null);
   /** Streams past their answer's `final`, still open only to deliver the next prompts and `facts` proposals. They no longer hold the chat. */
   const tails = useRef(new Set<AbortController>());
   const asks = useRef(new Map<string, ChatAsk>());
 
-  const mounted = useRef(false);
-
-  // Leaving the page (or the chat) stops the answer: the server stops its checks too. Under StrictMode the
-  // cleanup also runs on the simulated remount; a turn stopped that way while the page stays gets a notice.
+  // Leaving the page (or the chat) stops the answer: the server stops its checks too. The page isn't always gone:
+  // Next keeps it for the browser's Back, and StrictMode runs the cleanup as it opens. So a turn stopped here says so.
   useEffect(() => {
-    mounted.current = true;
     const open = tails.current;
     return () => {
-      mounted.current = false;
       live.current?.abort();
       for (const tail of open) tail.abort();
     };
@@ -185,8 +184,8 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
       } catch (err) {
         if (!controller.signal.aborted) update({ type: "error", message: err instanceof StartChatError ? err.message : STREAM_ERROR_COPY });
       } finally {
-        // Never a question left with no answer and no notice while the page is open.
-        if (controller.signal.aborted && mounted.current) update({ type: "error", message: STOPPED_COPY });
+        // Never a question left with no answer and no notice.
+        if (controller.signal.aborted) update({ type: "error", message: STOPPED_COPY });
         tails.current.delete(controller);
         if (live.current === controller) {
           live.current = null;

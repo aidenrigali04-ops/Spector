@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useEffect } from "react";
+import { act, Activity, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { STREAM_ERROR_COPY } from "./chat-stream-client";
@@ -41,6 +41,9 @@ function mount() {
   root = createRoot(host);
   act(() => root!.render(<Harness />));
 }
+/** The page refreshed, with the turns stored by then. */
+const refresh = (...questions: string[]) =>
+  act(() => root!.render(<Harness turns={questions.map((text, i) => newTurn(`stored-${i}`, { text, mode: "quick", document: null }))} />));
 const flush = () => act(async () => await new Promise((r) => setTimeout(r, 0)));
 
 afterEach(() => {
@@ -67,6 +70,39 @@ describe("useChat", () => {
     await flush();
     expect(chat.turns[0]!.reply).toMatchObject({ kind: "answer", final: true });
     expect(chat.busy).toBe(false);
+  });
+
+  it("goes on with what was asked elsewhere, once nothing is being answered here", async () => {
+    const stream = feed();
+    vi.stubGlobal("fetch", vi.fn(async () => stream.response));
+    mount();
+    await act(async () => void (await chat.send({ text: "First?", mode: "quick", document: null, matterId: null })));
+    refresh("First?", "Asked on its own page");
+    expect(chat.turns.map((t) => t.question)).toEqual(["First?"]);
+    stream.push({ type: "final", messageId: "m1" });
+    stream.end();
+    await flush();
+    expect(chat.turns.map((t) => t.question)).toEqual(["First?", "Asked on its own page"]);
+    // A refresh with no more than what's here changes nothing.
+    refresh("First?");
+    expect(chat.turns).toHaveLength(2);
+  });
+
+  it("says an answer stopped when the page was left as it was written, and Back shows it again", async () => {
+    const stream = feed();
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      init.signal?.addEventListener("abort", () => stream.error(new DOMException("Aborted", "AbortError")));
+      return stream.response;
+    }));
+    const page = (mode: "visible" | "hidden") => act(async () => root!.render(<Activity mode={mode}><Harness /></Activity>));
+    root = createRoot(document.createElement("div"));
+    await page("visible");
+    await act(async () => void (await chat.send({ text: "Q?", mode: "quick", document: null, matterId: null })));
+    await page("hidden");
+    await flush();
+    await page("visible");
+    expect(chat.busy).toBe(false);
+    expect(chat.turns[0]!.error).toBe(STOPPED_COPY);
   });
 
   it("stops reading when the page goes away (navigation aborts the request)", async () => {
