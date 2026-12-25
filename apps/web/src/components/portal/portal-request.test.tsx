@@ -205,6 +205,23 @@ describe("one thing the firm asked for", () => {
     expect(row()).not.toContain("too blurred");
   });
 
+  it("takes a file that couldn't be looked at, and says how many pages only when it knows", async () => {
+    looked = { pages: null, checks: [{ kind: "unchecked" }] };
+    show();
+    await choose("IMG_1.jpg", "IMG_2.jpg");
+    await choose("January.pdf");
+    expect([row(0), row(1)]).toEqual([expect.stringContaining("Pay stubs.pdf2 pages · Not sent yet"), expect.stringContaining("January.pdfNot sent yet")]);
+    // Nothing is said of a check that didn't happen; the dates are asked, as nobody read them.
+    expect(row(1)).toContain("Does it cover January 1 to March 31, 2026?");
+    expect(host.textContent).not.toContain("couldn't be checked");
+    looked = { ok: false, why: "unavailable" };
+    await choose("February.pdf");
+    expect(row(2)).toContain(TROUBLE.unavailable);
+    looked = { pages: 3, checks: [] };
+    await press("Try again");
+    expect(row(2)).toContain("3 pages · Not sent yet");
+  });
+
   it("asks whether a file covers the dates when it doesn't say so itself, and never waits for the answer", async () => {
     looked = { pages: 1, checks: [{ kind: "other_dates", latest: "2025-12-31" }] };
     show();

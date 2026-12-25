@@ -62,13 +62,8 @@ export async function stubPdf(browser: Browser, name: string, period: string): P
   return { name, mimeType: "application/pdf", buffer };
 }
 
-/**
- * Takes what a walk filed out of the matter's Records, by how each name starts: every spec shares the seeded firm. The
- * last filed goes first, since a page that repeats an earlier one points at it.
- */
-export async function unfile(...names: string[]): Promise<void> {
-  for (const name of names.toReversed()) await deleteReviewTables(name);
-}
+/** Takes what a walk filed out of the matter's Records, by how each name starts: every spec shares the seeded firm. */
+export const unfile = (...names: string[]): Promise<void> => deleteReviewTables(...names);
 
 /** Files, by the button that asks for them. */
 export async function choose(page: Page, button: string, files: Chosen[]): Promise<void> {

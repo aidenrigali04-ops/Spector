@@ -203,7 +203,8 @@ function standing(f: FileEntry, date: (at: string) => string): string {
     case "failed":
       return "Not added";
     case "ready": {
-      const pages = f.looked?.pages;
+      // A file made of photos here has a page for each, whether or not it could be looked at.
+      const pages = f.looked?.pages ?? f.photos?.length;
       return [pages ? `${pages} ${pages === 1 ? "page" : "pages"}` : null, f.sentAt ? `Sent ${date(f.sentAt)}` : "Not sent yet"].filter(Boolean).join(" · ");
     }
   }

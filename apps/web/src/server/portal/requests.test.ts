@@ -215,6 +215,20 @@ describe("what they send", () => {
     expect((await put(stubs, "february.pdf", new Error("The verify service isn't running."))).looked).toEqual({ ok: true, pages: null, checks: [{ kind: "unchecked" }] });
     vi.stubGlobal("fetch", async () => new Response("<html>"));
     expect((await put(stubs, "a page.pdf", new Error("The verify service isn't running."))).looked).toEqual({ ok: false, why: "unreadable" });
+    // Nor can storage be asked: nothing is wrong with the file, so it keeps its place, and the next try looks at it.
+    vi.stubGlobal("fetch", async () => new Response("Try later", { status: 503 }));
+    const late = await put(stubs, "march.pdf", new Error("The verify service isn't running."));
+    expect([late.looked, stored.has(late.path)]).toEqual([{ ok: false, why: "unavailable" }, true]);
+    // Next hands over one of two copies of an answer, and calling off one alone never finishes: it isn't waited for.
+    const copies: ReadableStream[] = [];
+    vi.stubGlobal("fetch", async () => {
+      const [one, other] = new Response("%PDF-1.7 and the rest").body!.tee();
+      copies.push(other);
+      return new Response(one);
+    });
+    expect(await (await arrived(new Request("http://localhost/"), on(late.file))).json()).toEqual({ ok: true, pages: null, checks: [{ kind: "unchecked" }] });
+    expect(copies).toHaveLength(1);
+    expect(await (await takeOut(new Request("http://localhost/"), on(late.file))).json()).toEqual({ ok: true });
     vi.unstubAllGlobals();
     expect((await theirs(stubs))!.files.map((f) => f.name)).toEqual(["january.pdf", "february.pdf"]);
     expect(stored.size).toBe(2);

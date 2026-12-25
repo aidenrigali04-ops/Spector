@@ -93,11 +93,14 @@ export interface Looked {
   pages: number | null;
   checks: UploadCheck[];
 }
-export type CheckUpload = ({ ok: true } & Looked) | { ok: false; why: "gone" | "unreadable" };
+/** unavailable: storage couldn't be asked. The file keeps its place, and is looked at when they try again. */
+export type CheckUpload = ({ ok: true } & Looked) | { ok: false; why: "gone" | "unreadable" | "unavailable" };
 
 /** Pages asked of the verify service at once. */
 const BATCH = 50;
 const LINK_SECONDS = 600;
+/** How long storage may take over a file's first bytes. */
+const START_MS = 15_000;
 
 /**
  * Looks at a file that arrived: that it's the one they chose and opens, which pages can't be read, and whether its dates
@@ -117,6 +120,7 @@ export async function checkUpload(address: string, session: string | null, uploa
   if (!file || !store) return { ok: false, why: "gone" };
   if (file.state === "ready") return { ok: true, pages: file.pages, checks: file.checks };
   const found = await lookAt(store, file);
+  if (found === "unavailable") return { ok: false, why: found };
   if (found === "unreadable") {
     await removeUpload(address, session, uploadId);
     return { ok: false, why: "unreadable" };
@@ -125,7 +129,7 @@ export async function checkUpload(address: string, session: string | null, uploa
   return kept ? { ok: true, ...found } : { ok: false, why: "gone" };
 }
 
-async function lookAt(store: EvidenceStore, file: { path: string; sha256: string; from: string | null; to: string | null }): Promise<Looked | "unreadable"> {
+async function lookAt(store: EvidenceStore, file: { path: string; sha256: string; from: string | null; to: string | null }): Promise<Looked | "unreadable" | "unavailable"> {
   try {
     const records = recordsClientFromEnv();
     const source_url = await store.signRead(file.path, LINK_SECONDS);
@@ -140,21 +144,25 @@ async function lookAt(store: EvidenceStore, file: { path: string; sha256: string
   } catch (err) {
     if (err instanceof VerifyRejectedError) return "unreadable";
     console.error("[spector] A client's file couldn't be looked at", errorSummary(err));
-    return (await startsAsPdf(store, file.path)) ? { pages: null, checks: [{ kind: "unchecked" }] } : "unreadable";
+    const pdf = await startsAsPdf(store, file.path);
+    if (pdf === null) return "unavailable";
+    return pdf ? { pages: null, checks: [{ kind: "unchecked" }] } : "unreadable";
   }
 }
 
-/** All that's asked of a file when the verify service can't be reached: that it's there, and is a PDF. */
-async function startsAsPdf(store: EvidenceStore, path: string): Promise<boolean> {
+/** All that's asked of a file when the verify service can't be reached: that it's there, and is a PDF. Null when storage can't say. */
+async function startsAsPdf(store: EvidenceStore, path: string): Promise<boolean | null> {
   try {
-    const res = await fetch(await store.signRead(path, LINK_SECONDS), { headers: { range: "bytes=0-1023" } });
+    const res = await fetch(await store.signRead(path, LINK_SECONDS), { headers: { range: "bytes=0-1023" }, signal: AbortSignal.timeout(START_MS) });
+    if (res.status >= 500) throw new Error(`storage returned HTTP ${res.status}`);
     const reader = res.ok ? res.body?.getReader() : undefined;
     const start = await reader?.read();
-    await reader?.cancel();
+    // Never waited for: Next can hand over one of two copies of an answer, and calling off one alone never finishes.
+    void reader?.cancel().catch(() => undefined);
     return Buffer.from(start?.value ?? []).subarray(0, 1024).includes("%PDF-");
   } catch (err) {
     console.error("[spector] A client's file couldn't be read back", errorSummary(err));
-    return false;
+    return null;
   }
 }
 

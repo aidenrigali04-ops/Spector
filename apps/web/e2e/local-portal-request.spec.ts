@@ -233,6 +233,8 @@ test("Marcus asks for help before the page's scripts have loaded, and Dana answe
 });
 
 test("Marcus adds a PDF and sends it all; accepted, it's in the matter's Records", async ({ browser }) => {
+  // How many pages someone else's PDF has is read with the rest of it.
+  const counted = checked ? "1 page · " : "";
   const page = await marcus.newPage();
   await page.goto(request);
   await expect(page.getByRole("region", { name: `${FIRM} answered you` })).toContainText("Ask payroll for it.");
@@ -241,7 +243,7 @@ test("Marcus adds a PDF and sends it all; accepted, it's in the matter's Records
   await choose(page, "Add another photo or PDF", [await stubPdf(browser, "March stub.pdf", "March 16 to March 31, 2026")]);
   const files = page.getByRole("region", { name: "Your files" });
   const added = files.getByRole("listitem").filter({ hasText: "March stub.pdf" });
-  await expect(added).toContainText("1 page · Not sent yet", { timeout: 60_000 });
+  await expect(added).toContainText(`${counted}Not sent yet`, { timeout: 60_000 });
   // Its dates were read, and are the ones asked for: nothing to ask, nothing to put right.
   if (checked) await expect(added.getByRole("group")).toHaveCount(0);
   await shot(page, "80-both", true);
@@ -257,9 +259,9 @@ test("Marcus adds a PDF and sends it all; accepted, it's in the matter's Records
   // He sends one more while she has them open. She's told, and it's in front of her before anything is filed.
   await choose(page, "Add another photo or PDF", [await stubPdf(browser, "Employer letter.pdf", "March 16 to March 31, 2026")]);
   const letter = files.getByRole("listitem").filter({ hasText: "Employer letter.pdf" });
-  await expect(letter).toContainText("1 page · Not sent yet", { timeout: 60_000 });
+  await expect(letter).toContainText(`${counted}Not sent yet`, { timeout: 60_000 });
   await page.getByRole("button", { name: `Send to ${FIRM}` }).click();
-  await expect(letter).toContainText("1 page · Sent");
+  await expect(letter).toContainText(`${counted}Sent`);
   await accept.click();
   await expect(dana.getByText("They've sent something since you opened this page. Look at it first.")).toBeVisible();
   await expect(item(dana)).toContainText("Employer letter.pdf");

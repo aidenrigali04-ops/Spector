@@ -1,4 +1,4 @@
-import type { Looked, StartUpload } from "@/server/portal/requests";
+import type { CheckUpload, Looked, StartUpload } from "@/server/portal/requests";
 
 /*
  * One file on its way out of a client's browser: a place for it is asked for, its bytes go straight to storage, and the
@@ -79,7 +79,7 @@ export async function sendUpload(name: string, file: Blob, way: Way): Promise<Se
     if ("looked" in place) return { id: place.id, ...place.looked };
     if (way.stop.aborted || !(await put(place.uploadUrl, file, way.onPart, way.stop))) return { trouble: "offline" };
     way.onThere();
-    const looked = await answer<({ ok: true } & Looked) | { ok: false; why: "gone" | "unreadable" }>(`${base}/files/${place.id}`, { method: "POST" });
+    const looked = await answer<CheckUpload>(`${base}/files/${place.id}`, { method: "POST" });
     return looked.ok ? { id: place.id, pages: looked.pages, checks: looked.checks } : { trouble: looked.why };
   } catch (err) {
     if (!way.stop.aborted) console.error("[spector] A file didn't upload", err);
