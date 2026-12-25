@@ -160,20 +160,46 @@ test.describe("threads", () => {
     await replyBox(panel(page)).fill("");
   });
 
+  test("a file stays on a reply while its thread is closed, and goes with it", async ({ page }) => {
+    const s = Date.now();
+    await goTo(page, CHANNELS.dispute);
+    await send(page, `the signed copy ${s}`);
+    await openThread(page, `the signed copy ${s}`);
+    await panel(page).getByLabel("Files to attach").setInputFiles({ name: `signed-${s}.txt`, mimeType: "text/plain", buffer: Buffer.from("Synthetic lease") });
+    await replyBox(panel(page)).fill(`here it is ${s}`);
+    await replyBox(panel(page)).press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+    await openThread(page, `the signed copy ${s}`);
+    await expect(replyBox(panel(page))).toHaveValue(`here it is ${s}`);
+    await expect(panel(page).getByRole("list", { name: "Attached files" })).toContainText(`signed-${s}.txt`);
+    await expect(panel(page).getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    await replyBox(panel(page)).press("Enter");
+    const m = said(replies(page), `here it is ${s}`);
+    const link = m.getByRole("link", { name: new RegExp(`signed-${s}`) });
+    expect(await (await page.request.get((await link.getAttribute("href"))!)).text()).toBe("Synthetic lease");
+    await expect(panel(page).getByRole("list", { name: "Attached files" })).toHaveCount(0);
+  });
+
   test("a task made from a message is on it for both, is told to the thread and is finished from its card", async ({ page, browser }) => {
     const s = Date.now();
     const text = `redline section 5.1 ${s}`;
     const sam = await pageAs(browser, "sam");
     await goTo(page, CHANNELS.dispute);
     await goTo(sam, CHANNELS.dispute);
+    const dialog = page.getByRole("dialog", { name: "Create or link a task" });
+    const tell = page.getByRole("dialog", { name: "Tell the thread?" });
+    // The matter's other open task.
+    const other = `check the exhibits ${s}`;
+    await send(page, other);
+    await choose(page, said(conversation(page), other), "Create or link a task");
+    await dialog.getByRole("button", { name: "Create task" }).click();
+    await tell.getByRole("button", { name: "Not now" }).click();
     await send(page, text);
     await choose(page, said(conversation(page), text), "Create or link a task");
-    const dialog = page.getByRole("dialog", { name: "Create or link a task" });
     await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(text);
     await dialog.getByRole("combobox", { name: "Owner" }).click();
     await page.getByRole("option", { name: "Sam Reyes" }).click();
     await dialog.getByRole("button", { name: "Create task" }).click();
-    const tell = page.getByRole("dialog", { name: "Tell the thread?" });
     await tell.getByRole("button", { name: "Post in the thread" }).click();
     await expect(tell).toHaveCount(0);
     // Asked for once more, it says there's one, and offers the matter's others.
@@ -182,7 +208,7 @@ test.describe("threads", () => {
     await expect(dialog).toContainText("This message already has this task: Sam Reyes.");
     await dialog.getByRole("radio", { name: "Existing task" }).click();
     await expect(dialog.getByRole("button", { name: text })).toHaveCount(0);
-    await dialog.getByRole("list", { name: "Open tasks" }).getByRole("button").first().click();
+    await dialog.getByRole("list", { name: "Open tasks" }).getByRole("button", { name: other }).click();
     await expectAccessible(page);
     await dialog.getByRole("button", { name: "Link task" }).click();
     await tell.getByRole("button", { name: "Not now" }).click();
