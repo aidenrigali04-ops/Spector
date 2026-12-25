@@ -86,10 +86,10 @@ describe("signed engagements with no matter", () => {
     expect(router.push).toHaveBeenCalledWith("/matters/m1");
   });
 
-  it("says whose letter it is when that's someone else, who can file it too", () => {
+  it("says whose letter it is when that's someone else, and who else can file it", () => {
     show([queued({ writtenBy: "Sam Reyes" })]);
     expect(host.textContent).toContain("Bellhaven Marine Supply Inc. · written by Sam Reyes · signed Dec 23");
-    expect(host.textContent).toContain("whoever wrote it can file it too");
+    expect(host.textContent).toContain("whoever sent it can file it too");
   });
 
   it("undone, takes it off that matter and goes back to file it again", async () => {
@@ -105,7 +105,7 @@ describe("signed engagements with no matter", () => {
     expect(router.push).not.toHaveBeenCalled();
     takeOff.mockResolvedValueOnce({ ok: true });
     expect(await undo.run()).toBe(true);
-    expect(takeOff).toHaveBeenCalledWith("o1");
+    expect(takeOff).toHaveBeenCalledWith("o1", "m1");
     expect(router.push).toHaveBeenCalledWith("/agreements");
     // The same row, kept: the matter it was wrongly on isn't still picked.
     expect(button("File").disabled).toBe(true);

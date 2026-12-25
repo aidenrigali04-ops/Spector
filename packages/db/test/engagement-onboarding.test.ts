@@ -126,7 +126,11 @@ const setDeleted = (m: string, deleted: boolean) =>
   asUser(RACHEL, (tx) => tx.query(`update public.matters set deleted_at = ${deleted ? "now()" : "null"} where id = $1`, [m]));
 
 const fileOn = (by: string, onb: string, m: string) => asUser(by, (tx) => tx.query("select public.onboarding_set_matter($1, $2)", [onb, m]));
-const takeOff = (by: string, onb: string) => asUser(by, (tx) => tx.query("select public.onboarding_unfile($1)", [onb]));
+/** Takes a letter off the matter it's on now, or the one they saw it on. */
+const takeOff = async (by: string, onb: string, seenOn?: string) => {
+  const on = seenOn ?? (await one<{ matter_id: string | null }>("select matter_id from public.matter_onboardings where id = $1", [onb])).matter_id;
+  return asUser(by, (tx) => tx.query("select public.onboarding_unfile($1, $2)", [onb, on]));
+};
 const nameForIntake = (who: string | null) => db.query("update public.onboarding_settings set intake_owner_id = $2 where workspace_id = $1", [firm, who]);
 
 const stepsOf = (onb: string) =>
@@ -450,16 +454,18 @@ describe("signing an engagement opens the file", () => {
     const left = await db.query<{ id: string }>("select id from public.tasks where matter_id = $1 and deleted_at is null", [wrong]);
     expect(left.rows.map((t) => t.id)).toEqual([made[0]]);
     expect(await one("select matter_id, actor_id from public.audit_events where target_id = $1 and action = 'agreement.unfiled'", [ag])).toEqual({ matter_id: wrong, actor_id: OMAR });
-    expect((await refused(takeOff(OMAR, onb!.id))).hint).toBe("onboarding_not_filed");
+    // Someone with the page still open tries too, now that it's off, and again once it's where it belongs.
+    expect((await refused(takeOff(SAM, onb!.id, wrong))).hint).toBe("onboarding_matter_changed");
 
     await fileOn(SAM, onb!.id, defence);
+    expect((await refused(takeOff(SAM, onb!.id, wrong))).hint).toBe("onboarding_matter_changed");
     expect((await onboardingOf(ag)).rows[0]).toMatchObject({ status: "open", matter_id: defence });
     expect((await stepsOf(onb!.id)).rows.map((s) => s.kind)).toEqual(["conflicts", "task", "task", "stage"]);
     // From behind the wall, only someone who can see it takes it off.
     expect((await refused(takeOff(OMAR, onb!.id))).hint).toBe("onboarding_not_found");
   });
 
-  it("leaves a matter as it is where the engagement was written for it, it has opened, or another is signed on it", async () => {
+  it("leaves a matter signed where the engagement was written for it, or another is signed on it", async () => {
     const written = await matter();
     const own = await sent({ matter: written });
     await complete(own);
@@ -484,15 +490,87 @@ describe("signing an engagement opens the file", () => {
     expect(await one("select engagement_status from public.matters where id = $1", [m])).toEqual({ engagement_status: "signed" });
     expect(await count("select count(*)::int as n from public.tasks where matter_id = $1 and deleted_at is null", [m])).toBe(2);
 
-    // Opened on it: the matter stays open, and the letter can still be put right.
+  });
+
+  it("never leaves a matter saying it has a signed engagement it doesn't have, opened on it or closed", async () => {
+    const ag = await sent({ matter: null });
+    await complete(ag);
+    const [onb] = (await onboardingOf(ag)).rows;
+    const state = (m: string) => one("select status, engagement_status from public.matters where id = $1", [m]);
+
+    // Opened on it: the matter stays open, with nothing signed, and the letter can still be put right.
     const opened = await matter();
-    await fileOn(OMAR, second!.id, opened);
+    await fileOn(OMAR, onb!.id, opened);
     await clearConflicts(opened);
-    await confirmAll(second!.id);
-    expect(await activate(OMAR, second!.id)).toEqual({ opened: true });
-    await takeOff(OMAR, second!.id);
-    expect(await one("select status, engagement_status from public.matters where id = $1", [opened])).toEqual({ status: "open", engagement_status: "signed" });
-    expect((await onboardingOf(beside)).rows[0]).toMatchObject({ status: "waiting", matter_id: null });
+    await confirmAll(onb!.id);
+    expect(await activate(OMAR, onb!.id)).toEqual({ opened: true });
+    await takeOff(OMAR, onb!.id);
+    expect(await state(opened)).toEqual({ status: "open", engagement_status: "not_sent" });
+    expect((await onboardingOf(ag)).rows[0]).toMatchObject({ status: "waiting", matter_id: null });
+
+    // Turned down with the letter on it.
+    const closed = await matter();
+    await fileOn(OMAR, onb!.id, closed);
+    await asUser(RACHEL, (tx) => tx.query("update public.matters set status = 'closed' where id = $1", [closed]));
+    await takeOff(OMAR, onb!.id);
+    expect(await state(closed)).toEqual({ status: "closed", engagement_status: "not_sent" });
+  });
+
+  it("puts a matter back as it was once every letter misfiled there is off it, in any order", async () => {
+    const letters: string[] = [];
+    for (const title of ["First letter", "Second letter", "Third letter"]) {
+      const ag = await sent({ matter: null, title });
+      await complete(ag);
+      letters.push((await onboardingOf(ag)).rows[0]!.id);
+    }
+    const [first, second, third] = letters as [string, string, string];
+    const open = (m: string) => count("select count(*)::int as n from public.tasks where matter_id = $1 and deleted_at is null", [m]);
+    const orders: string[][] = [
+      [first, second, third],
+      [third, second, first],
+      [second, first, third],
+    ];
+    for (const order of orders) {
+      const m = await matter();
+      await asUser(SAM, (tx) => tx.query("update public.matters set engagement_status = 'sent' where id = $1", [m]));
+      for (const onb of letters) await fileOn(OMAR, onb, m);
+      expect(await open(m)).toBe(2);
+      for (const [i, onb] of order.entries()) {
+        await takeOff(OMAR, onb);
+        const last = i === order.length - 1;
+        expect(await one("select engagement_status from public.matters where id = $1", [m])).toEqual({ engagement_status: last ? "sent" : "signed" });
+        expect(await open(m)).toBe(last ? 0 : 2);
+      }
+    }
+
+    // Off, filed there again while the other is still on it, then both off.
+    const m = await matter();
+    await fileOn(OMAR, first, m);
+    await fileOn(OMAR, second, m);
+    await takeOff(OMAR, first);
+    await fileOn(OMAR, first, m);
+    await takeOff(OMAR, second);
+    expect([await one("select engagement_status from public.matters where id = $1", [m]), await open(m)]).toEqual([{ engagement_status: "signed" }, 2]);
+    await takeOff(OMAR, first);
+    expect([await one("select engagement_status from public.matters where id = $1", [m]), await open(m)]).toEqual([{ engagement_status: "not_sent" }, 0]);
+  });
+
+  it("takes only what it made there with it, and lets someone covering undo what they filed", async () => {
+    const [m, other] = [await matter({ lead: RACHEL, access: "team", by: RACHEL }), await matter({ access: "walled", by: SAM })];
+    // Sam covers Rachel's matter for a day, without its tasks.
+    await asUser(RACHEL, (tx) => tx.query("select public.grant_cover($1, $2, array[$3]::uuid[], now() + interval '1 day', '{}'::text[])", [RACHEL, SAM, m]));
+    const ag = await sent({ matter: null });
+    await complete(ag);
+    const [onb] = (await onboardingOf(ag)).rows;
+    await fileOn(SAM, onb!.id, m);
+    const [moved, stayed] = (await stepsOf(onb!.id)).rows.filter((s) => s.kind === "task").map((s) => s.task_id!);
+    // One of its tasks is another matter's now.
+    await db.query("update public.tasks set matter_id = $2 where id = $1", [moved, other]);
+    await takeOff(SAM, onb!.id);
+    const left = await db.query<{ id: string }>("select id from public.tasks where id = any ($1) and deleted_at is null", [[moved, stayed]]);
+    expect(left.rows.map((t) => t.id)).toEqual([moved]);
+    expect(await one("select engagement_status from public.matters where id = $1", [m])).toEqual({ engagement_status: "not_sent" });
+    expect(await one("select actor_id from public.audit_events where target_id = $1 and action = 'agreement.unfiled'", [ag])).toEqual({ actor_id: SAM });
   });
 
   it("isn't filed once it's in the trash", async () => {
@@ -503,6 +581,17 @@ describe("signing an engagement opens the file", () => {
     await db.query("update public.agreements set deleted_at = now() where id = $1", [ag]);
     expect((await refused(fileOn(OMAR, onb!.id, m))).hint).toBe("onboarding_agreement_removed");
     expect(await one("select engagement_status from public.matters where id = $1", [m])).toEqual({ engagement_status: "not_sent" });
+  });
+
+  it("takes what kind of agreement it is only from the firm's own templates, or Spector's", async () => {
+    const elsewhere = await id("insert into public.workspaces (kind, name, created_by) values ('org', 'Another firm', $1) returning id", [LEA]);
+    const theirs = await id(
+      `insert into public.agreement_templates (workspace_id, name, category, roles, body, content, source)
+       select $1, 'Their letter', 'engagement', roles, body, $3::jsonb, 'firm' from public.agreement_templates where id = $2 returning id`,
+      [elsewhere, engagementTemplate, JSON.stringify(markupToDoc(BODY))],
+    );
+    const ag = await sent({ matter: null, template: theirs });
+    expect(await one("select category from public.agreements where id = $1", [ag])).toEqual({ category: null });
   });
 
   it("leaves an agreement that isn't an engagement alone", async () => {

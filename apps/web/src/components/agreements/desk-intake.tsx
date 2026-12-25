@@ -12,7 +12,7 @@ import { Button, buttonClass, Select } from "../ui";
 /*
  * The intake queue: engagements that were signed with no matter to open. A lawyer or an admin picks one of the client's
  * matters, or creates it here, and the engagement's checklist opens on it. None is picked for them, though the client
- * has only one they can see: the letter may be for a matter behind a wall, and whoever wrote it knows. Nothing waiting,
+ * has only one they can see: the letter may be for a matter behind a wall, and whoever sent it knows. Nothing waiting,
  * no section.
  */
 
@@ -37,7 +37,7 @@ export function IntakeQueueSection({ queue }: { queue: IntakeQueue }) {
           Checklists
         </Link>
       </div>
-      <p className="text-sm text-muted">File each one on the matter it&apos;s for. If you&apos;re not sure which, whoever wrote it can file it too.</p>
+      <p className="text-sm text-muted">File each one on the matter it&apos;s for. If you&apos;re not sure which, whoever sent it can file it too.</p>
       <ul className="mt-2 divide-y divide-line rounded-lg border border-line bg-card">
         {queue.items.map((e) => (
           <QueueRow key={e.id} engagement={e} options={queue.options} />
@@ -70,7 +70,7 @@ function QueueRow({ engagement: e, options }: { engagement: QueuedEngagement; op
     notify("Filed. Its checklist is on the matter.", {
       undo: {
         run: async () => {
-          const back = await takeEngagementOffMatter(e.id);
+          const back = await takeEngagementOffMatter(e.id, matterId);
           // Back where it's filed from, to file it again.
           if (back.ok) router.push("/agreements");
           return back.ok;

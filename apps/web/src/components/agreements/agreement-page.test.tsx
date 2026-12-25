@@ -190,15 +190,16 @@ describe("a signed engagement filed on its matter from the intake queue", () => 
     const item = (await menu()).find((i) => i.textContent === "Take it off its matter")!;
     await act(async () => item.click());
     const dialog = document.querySelector("[role=dialog]")!;
-    expect(dialog.textContent).toContain("The steps it added to 2026-0107 Harbor lease that nobody has finished go too. If the matter has opened since, it stays open.");
+    expect(dialog.textContent).toContain("The steps it added to 2026-0107 Harbor lease that nobody has finished go too, and the matter's engagement goes back to what it said before.");
     const go = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Take it off")!;
-    takeOff.mockResolvedValueOnce({ ok: false, message: "Onboarding not found." });
+    takeOff.mockResolvedValueOnce({ ok: false, message: "This engagement isn't on that matter any more. Refresh the page." });
     await act(async () => go.click());
-    expect(dialog.textContent).toContain("Onboarding not found.");
+    expect(dialog.textContent).toContain("Not taken off");
+    expect(dialog.textContent).toContain("This engagement isn't on that matter any more. Refresh the page.");
     expect(router.push).not.toHaveBeenCalled();
     takeOff.mockResolvedValueOnce({ ok: true });
     await act(async () => go.click());
-    expect(takeOff).toHaveBeenLastCalledWith("o1");
+    expect(takeOff).toHaveBeenLastCalledWith("o1", "m1");
     expect(router.push).toHaveBeenCalledWith("/agreements");
   });
 

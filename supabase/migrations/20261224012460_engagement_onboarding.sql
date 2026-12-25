@@ -278,7 +278,9 @@ returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if new.template_id is not null then
     new.made_from := new.template_id;
-    new.category := (select t.category from public.agreement_templates t where t.id = new.template_id);
+    -- One of the firm's own templates, or Spector's.
+    new.category := (select t.category from public.agreement_templates t
+                     where t.id = new.template_id and (t.workspace_id is null or t.workspace_id = new.workspace_id));
   else
     new.made_from := case when tg_op = 'UPDATE' then old.made_from end;
     new.category := case when tg_op = 'UPDATE' then old.category end;
@@ -637,7 +639,7 @@ declare
 begin
   select * into o from public.matter_onboardings where id = onb for update;
   if o.id is null or not private.can_see_linked(o.workspace_id, o.client_id, o.matter_id) then
-    raise exception 'Onboarding not found.' using errcode = 'P0002', hint = 'onboarding_not_found';
+    raise exception 'That isn''t there any more. Refresh the page.' using errcode = 'P0002', hint = 'onboarding_not_found';
   end if;
   if (select auth.uid()) is distinct from private.onboarding_owner(o.id) and not private.is_workspace_admin(o.workspace_id) then
     raise exception 'Only the intake owner confirms an onboarding.' using errcode = '42501', hint = 'onboarding_not_intake_owner';
@@ -687,7 +689,7 @@ declare
 begin
   select * into o from public.matter_onboardings where id = onb for update;
   if o.id is null or not private.can_see_linked(o.workspace_id, o.client_id, o.matter_id) then
-    raise exception 'Onboarding not found.' using errcode = 'P0002', hint = 'onboarding_not_found';
+    raise exception 'That isn''t there any more. Refresh the page.' using errcode = 'P0002', hint = 'onboarding_not_found';
   end if;
   if not private.can_create_in_firm(o.workspace_id) then
     raise exception 'Only an attorney, an admin or an owner files a signed engagement.' using errcode = '42501', hint = 'onboarding_not_attorney';
@@ -744,28 +746,57 @@ $$;
 revoke all on function public.onboarding_set_matter(uuid, uuid) from public, anon;
 grant execute on function public.onboarding_set_matter(uuid, uuid) to authenticated, service_role;
 
--- Filed on the wrong matter: it comes off, back to the queue, for whoever can see the right one. What it did there is
--- undone as far as it can be. Its tasks that nobody finished go, unless another engagement's checklist has them too, and
--- a matter still in intake says of its engagement what it said before, unless another is signed on it. One that has
--- opened since stays open. An engagement written for its matter stays there.
-create or replace function public.onboarding_unfile(p_onboarding uuid)
+-- Filed on the wrong matter: it comes off, back to the queue, for whoever can see the right one. p_matter is the one
+-- they saw it on: moved since, it stays where it is now. What it did there is undone as far as it can be: its tasks
+-- that nobody finished go, and the matter says of its engagement what it said before. A matter that has opened since
+-- stays open, but no longer says it has a signed engagement. While another letter is on that matter, both are that
+-- one's, to undo if it comes off too. An engagement written for its matter stays there.
+create or replace function public.onboarding_unfile(p_onboarding uuid, p_matter uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   o public.matter_onboardings;
+  sub text := current_setting('request.jwt.claim.sub', true);
+  claims text := current_setting('request.jwt.claims', true);
 begin
+  -- One at a time on a matter, as filing is. Before the letter's own row, so two coming off it don't wait on each other.
+  perform 1 from public.matters m where m.id = p_matter for update;
   o := private.onboarding_for_filing(p_onboarding);
+  if p_matter is null or o.matter_id is distinct from p_matter then
+    raise exception 'This engagement isn''t on that matter any more. Refresh the page.' using errcode = '23514', hint = 'onboarding_matter_changed';
+  end if;
   if o.filed_at is null then
     raise exception 'This engagement was written for its matter, so it stays there.' using errcode = '23514', hint = 'onboarding_not_filed';
   end if;
+
+  update public.matter_onboarding_steps x set linked = false
+  where x.id in (
+    select distinct on (s.task_id) other.id
+    from public.matter_onboarding_steps s
+    join public.matter_onboarding_steps other on other.task_id = s.task_id and other.onboarding_id <> s.onboarding_id
+    where s.onboarding_id = o.id and not s.linked
+    order by s.task_id, other.id
+  );
+  -- They go as they were made, by the database: someone covering a matter without its tasks can undo what they filed.
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform set_config('request.jwt.claims',
+    case when coalesce(claims, '') = '' then '' else (claims::jsonb - 'sub')::text end, true);
   update public.tasks t set deleted_at = now()
-  where t.completed_at is null and t.deleted_at is null
-    and t.id in (select s.task_id from public.matter_onboarding_steps s where s.onboarding_id = o.id and s.kind = 'task' and not s.linked)
+  where t.matter_id = o.matter_id and t.completed_at is null and t.deleted_at is null
+    and t.id in (select s.task_id from public.matter_onboarding_steps s where s.onboarding_id = o.id and not s.linked)
     and not exists (select 1 from public.matter_onboarding_steps x where x.task_id = t.id and x.onboarding_id <> o.id);
-  if o.engagement_before is not null and not exists (
-    select 1 from public.matter_onboardings x where x.matter_id = o.matter_id and x.id <> o.id and x.path = 'onboarding'
-  ) then
-    update public.matters set engagement_status = o.engagement_before
-    where id = o.matter_id and engagement_status = 'signed' and status = 'intake';
+  perform set_config('request.jwt.claim.sub', coalesce(sub, ''), true);
+  perform set_config('request.jwt.claims', coalesce(claims, ''), true);
+
+  if o.engagement_before is not null then
+    if exists (select 1 from public.matter_onboardings x where x.matter_id = o.matter_id and x.id <> o.id and x.path = 'onboarding') then
+      update public.matter_onboardings x set engagement_before = coalesce(x.engagement_before, o.engagement_before)
+      where x.id = (select y.id from public.matter_onboardings y
+                    where y.matter_id = o.matter_id and y.id <> o.id and y.filed_at is not null
+                    order by y.filed_at, y.id limit 1);
+    else
+      update public.matters set engagement_status = o.engagement_before
+      where id = o.matter_id and engagement_status = 'signed';
+    end if;
   end if;
   delete from public.matter_onboarding_steps where onboarding_id = o.id;
   update public.matter_onboardings
@@ -775,8 +806,8 @@ begin
   update public.agreements set matter_id = null where id = o.agreement_id;
 end;
 $$;
-revoke all on function public.onboarding_unfile(uuid) from public, anon;
-grant execute on function public.onboarding_unfile(uuid) to authenticated, service_role;
+revoke all on function public.onboarding_unfile(uuid, uuid) from public, anon;
+grant execute on function public.onboarding_unfile(uuid, uuid) to authenticated, service_role;
 
 -- Confirm one person's place on the matter, as it is now. A lead who isn't on its team joins it when whoever confirms
 -- could add them there (private.can_manage_matter); when they couldn't, and the lead can't open the matter without it,

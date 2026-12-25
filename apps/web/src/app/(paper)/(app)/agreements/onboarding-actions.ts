@@ -70,10 +70,10 @@ export async function fileSignedEngagement(onboardingId: string, matterId: strin
   return run((q) => setOnboardingMatterOn(q, onboardingId, matterId));
 }
 
-/** Filed on the wrong matter: off it, and back to the queue. */
-export async function takeEngagementOffMatter(onboardingId: string): Promise<OnboardingResult> {
-  if (!Id.safeParse(onboardingId).success) return NOT_THERE;
-  return run((q) => unfileOnboardingOn(q, onboardingId));
+/** Filed on the wrong matter, the one they saw it on: off it, and back to the queue. */
+export async function takeEngagementOffMatter(onboardingId: string, matterId: string): Promise<OnboardingResult> {
+  if (!Id.safeParse(onboardingId).success || !Id.safeParse(matterId).success) return NOT_THERE;
+  return run((q) => unfileOnboardingOn(q, onboardingId, matterId));
 }
 
 const Settings = z.object({

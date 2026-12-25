@@ -137,13 +137,13 @@ export function AgreementMenu({
       {dialog === "void" ? <VoidDialog agreement={a} onClose={() => setDialog(null)} /> : null}
       {dialog === "revert" ? <RevertDialog agreement={a} onClose={() => setDialog(null)} /> : null}
       {dialog === "template" ? <SaveAsTemplateDialog agreement={a} onClose={() => setDialog(null)} /> : null}
-      {dialog === "unfile" && filed ? <UnfileDialog agreement={a} filed={filed} onClose={() => setDialog(null)} /> : null}
+      {dialog === "unfile" && filed && a.matter_id ? <UnfileDialog agreement={a} filed={filed} matterId={a.matter_id} onClose={() => setDialog(null)} /> : null}
     </>
   );
 }
 
 /** Filed on the wrong matter: off it, and back to the letters that need one. */
-function UnfileDialog({ agreement: a, filed, onClose }: { agreement: AgreementDetail; filed: string; onClose: () => void }) {
+function UnfileDialog({ agreement: a, filed, matterId, onClose }: { agreement: AgreementDetail; filed: string; matterId: string; onClose: () => void }) {
   const router = useRouter();
   const { notify } = useShell();
   const [error, setError] = useState<string | null>(null);
@@ -151,7 +151,7 @@ function UnfileDialog({ agreement: a, filed, onClose }: { agreement: AgreementDe
   const go = () =>
     start(async () => {
       setError(null);
-      const r = await takeEngagementOffMatter(filed).catch(() => ({ ok: false as const, message: "Couldn't reach Spector. Check your connection and try again." }));
+      const r = await takeEngagementOffMatter(filed, matterId).catch(() => ({ ok: false as const, message: "Couldn't reach Spector. Check your connection and try again." }));
       if (!r.ok) {
         setError(r.message);
         return;
@@ -179,11 +179,12 @@ function UnfileDialog({ agreement: a, filed, onClose }: { agreement: AgreementDe
       }
     >
       <p className="text-sm text-ink-2">
-        The steps it added to {a.matter_number} {a.matter_title} that nobody has finished go too. If the matter has opened since, it stays open.
+        The steps it added to {a.matter_number} {a.matter_title} that nobody has finished go too, and the matter&apos;s engagement goes back to
+        what it said before. If the matter has opened since, it stays open.
       </p>
       {error ? (
         <div className="mt-3">
-          <Callout tone="danger" title="Still on its matter">
+          <Callout tone="danger" title="Not taken off">
             {error}
           </Callout>
         </div>

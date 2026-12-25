@@ -405,8 +405,9 @@ export const activateOnboardingOn = (q: Queryable, onboardingId: string) =>
   call<{ opened: true } | ({ opened: false; fillable: boolean } & OpeningNeeds)>(q, "public.onboarding_activate($1)", [onboardingId]);
 export const setOnboardingMatterOn = (q: Queryable, onboardingId: string, matterId: string) =>
   q.query("select public.onboarding_set_matter($1, $2)", [onboardingId, matterId]);
-export const unfileOnboardingOn = (q: Queryable, onboardingId: string) =>
-  q.query("select public.onboarding_unfile($1)", [onboardingId]);
+/** Off the matter they saw it on. Moved since, it stays where it is, and they're told. */
+export const unfileOnboardingOn = (q: Queryable, onboardingId: string, matterId: string) =>
+  q.query("select public.onboarding_unfile($1, $2)", [onboardingId, matterId]);
 
 export async function saveOnboardingSettingsOn(
   q: Queryable,

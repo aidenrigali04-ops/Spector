@@ -232,9 +232,12 @@ describe("the intake queue", () => {
     // The letter is among the matter's signed agreements now.
     expect((await recordAgreements("matter", matter)).signed.map((a) => a.id)).toEqual([id]);
 
-    // On the wrong one? It comes off, and waits again.
+    // On the wrong one? It comes off, and waits again. From a page that's out of date, it doesn't.
     expect(await filedEngagement(id)).toBe(waiting!.id);
-    expect(await actions.takeEngagementOffMatter(waiting!.id)).toEqual({ ok: true });
+    const stale = { ok: false, message: "This engagement isn't on that matter any more. Refresh the page." };
+    expect(await actions.takeEngagementOffMatter(waiting!.id, SEED.matters.contractDispute)).toEqual(stale);
+    expect(await actions.takeEngagementOffMatter(waiting!.id, matter)).toEqual({ ok: true });
+    expect(await actions.takeEngagementOffMatter(waiting!.id, matter)).toEqual(stale);
     expect(await filedEngagement(id)).toBeNull();
     expect((await intakeQueue()).map((o) => o.agreement.id)).toEqual([id]);
     expect((await recordAgreements("matter", matter)).signed).toEqual([]);
@@ -255,7 +258,7 @@ describe("the intake queue", () => {
     expect(await actions.fileSignedEngagement(waiting!.id, matter)).toEqual({ ok: true });
     as("priya");
     expect(await filedEngagement(waiting!.agreement.id)).toBeNull();
-    expect(await actions.takeEngagementOffMatter(waiting!.id)).toEqual(refused);
+    expect(await actions.takeEngagementOffMatter(waiting!.id, matter)).toEqual(refused);
     as("dana");
     expect(await actions.saveOnboardingSettings({ intakeOwnerId: null, engagementCategories: ["engagement"] })).toEqual({ ok: true });
   });
