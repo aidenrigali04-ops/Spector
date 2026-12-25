@@ -129,7 +129,10 @@ describe("what's stored is what was typed", () => {
   });
 
   it("two people by one name are told apart by their emails", async () => {
-    expect((await composerData(general)).people.every((p) => p.hint === null)).toBe(true);
+    const { people: everyone } = await composerData(general);
+    expect(everyone.every((p) => p.hint === null)).toBe(true);
+    // The list is of whom to mention: yourself last.
+    expect(everyone.map((p) => p.id).indexOf(SEED.people.dana)).toBe(everyone.length - 1);
     await server("update public.profiles set display_name = 'Sam Reyes' where id = $1", [SEED.people.priya]);
     try {
       const people = (await composerData(general)).people.filter((p) => p.label === "Sam Reyes");
@@ -159,8 +162,11 @@ describe("scheduled messages", () => {
   it("in a conversation that has closed to you stay on the list, unnamed, and can be canceled", async () => {
     const room = (await server<{ id: string }>("insert into public.channels (workspace_id, kind, name, created_by) values ($1, 'private', 'trial-team', $2) returning id", [SEED.firmId, SAM.userId]))[0]!.id;
     await server("select private.channel_add_members($1, $2)", [room, [DANA.userId, SAM.userId]]);
-    const r = await scheduleMessage(room, typed("the *numbers* at nine"), new Date(Date.now() + 3_600_000).toISOString());
+    const later = typed("the *numbers* at nine");
+    await saveDraft(room, later);
+    const r = await scheduleMessage(room, later, new Date(Date.now() + 3_600_000).toISOString());
     expect(r).toMatchObject({ ok: true, data: { bodyText: "the numbers at nine" } });
+    expect((await composerData(room)).draft).toBeNull();
     expect((await draftsAndSent()).scheduled).toMatchObject([{ channelId: room, where: "#trial-team", text: "the numbers at nine", failure: null }]);
     await server("delete from public.channel_members where channel_id = $1 and user_id = $2", [room, DANA.userId]);
     const [left] = (await draftsAndSent()).scheduled;

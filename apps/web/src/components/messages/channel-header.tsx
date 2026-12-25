@@ -15,32 +15,37 @@ export function ChannelHeader({ channel }: { channel: ChannelView }) {
     channel.kind === "dm" ? MessageCircle : channel.kind === "group_dm" ? Users : channel.kind === "private" ? Lock : Hash;
   const faces = channel.members.slice(0, 3);
   return (
-    <header className="flex h-[53px] shrink-0 items-center gap-3 border-b border-line px-4">
-      <h1 className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold text-ink">
-        <Icon aria-hidden className="size-4 shrink-0 text-muted" />
-        <span className="truncate">{channel.title.replace(/^#/, "")}</span>
-      </h1>
-      {channel.record ? (
-        <button
-          type="button"
-          onClick={() => openRecord({ kind: channel.record!.kind, id: channel.record!.id, label: channel.record!.label })}
-          className="inline-flex h-6 max-w-56 items-center gap-1 rounded-full border border-line bg-surface px-2 text-xs font-medium text-ink outline-none hover:bg-surface-strong focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={`Open ${channel.record.label} in the preview`}
-        >
-          {channel.record.kind === "matter" ? <Briefcase aria-hidden className="size-3.5 text-muted" /> : <Building2 aria-hidden className="size-3.5 text-muted" />}
-          <span className="truncate">{channel.record.label}</span>
-        </button>
-      ) : null}
-      <Topic channel={channel} />
-      <div className="ml-auto flex shrink-0 items-center gap-1.5" aria-label={`${channel.memberCount} ${channel.memberCount === 1 ? "member" : "members"}`} role="img">
-        <span aria-hidden className="flex -space-x-1.5">
-          {faces.map((m) => (
-            <Avatar key={m.id} name={m.name} size="sm" className="ring-2 ring-paper" />
-          ))}
-        </span>
-        <span aria-hidden className="text-sm text-muted">
-          {channel.memberCount}
-        </span>
+    <header className="@container shrink-0 border-b border-line">
+      {/* The name is what gives way last. In a narrow window the record and the topic take a line of their own. */}
+      <div className="flex min-h-13 items-center gap-x-3 gap-y-1 px-4 @max-[36rem]:flex-wrap @max-[36rem]:py-2">
+        <h1 className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold text-ink @max-[36rem]:basis-0 @max-[36rem]:grow">
+          <Icon aria-hidden className="size-4 shrink-0 text-muted" />
+          <span className="truncate">{channel.title.replace(/^#/, "")}</span>
+        </h1>
+        <div className="contents empty:hidden @max-[36rem]:order-last @max-[36rem]:flex @max-[36rem]:basis-full @max-[36rem]:items-center @max-[36rem]:gap-3">
+          {channel.record ? (
+            <button
+              type="button"
+              onClick={() => openRecord({ kind: channel.record!.kind, id: channel.record!.id, label: channel.record!.label })}
+              className="inline-flex h-6 max-w-56 min-w-24 shrink-[99] items-center gap-1 rounded-full border border-line bg-surface px-2 text-xs font-medium text-ink outline-none hover:bg-surface-strong focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={`Open ${channel.record.label} in the preview`}
+            >
+              {channel.record.kind === "matter" ? <Briefcase aria-hidden className="size-3.5 shrink-0 text-muted" /> : <Building2 aria-hidden className="size-3.5 shrink-0 text-muted" />}
+              <span className="truncate">{channel.record.label}</span>
+            </button>
+          ) : null}
+          <Topic channel={channel} />
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5" aria-label={`${channel.memberCount} ${channel.memberCount === 1 ? "member" : "members"}`} role="img">
+          <span aria-hidden className="flex -space-x-1.5">
+            {faces.map((m) => (
+              <Avatar key={m.id} name={m.name} size="sm" className="ring-2 ring-paper" />
+            ))}
+          </span>
+          <span aria-hidden className="text-sm text-muted">
+            {channel.memberCount}
+          </span>
+        </div>
       </div>
     </header>
   );
@@ -54,7 +59,7 @@ function Topic({ channel }: { channel: ChannelView }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (channel.kind === "dm" || channel.kind === "group_dm" || !channel.canPost)
-    return channel.topic ? <p className="min-w-0 truncate text-sm text-muted">{channel.topic}</p> : null;
+    return channel.topic ? <p className="min-w-0 shrink-[9999] truncate text-sm text-muted">{channel.topic}</p> : null;
   const save = async () => {
     setBusy(true);
     const r = await setTopic(channel.id, text).catch(() => ({ ok: false as const, error: "You're offline. The topic wasn't saved." }));
@@ -73,7 +78,7 @@ function Topic({ channel }: { channel: ChannelView }) {
           setError(null);
           setOpen(true);
         }}
-        className="min-w-0 truncate rounded-sm text-sm text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+        className="min-w-12 shrink-[9999] truncate rounded-sm text-sm text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
       >
         {channel.topic ?? "Add a topic"}
       </button>

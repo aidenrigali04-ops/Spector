@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CHANNELS, composer, log, MESSAGES_AUTH, openChannel, pageAs, send, sidebar } from "./messages-support";
+import { CHANNELS, log, MESSAGES_AUTH, openChannel, pageAs, send, sidebar } from "./messages-support";
 
 test.use({ storageState: MESSAGES_AUTH.dana });
 
@@ -25,6 +25,32 @@ test.describe("the message list", () => {
     await expect(sidebar(page).getByRole("link", { name: `${CHANNELS.client} channel` })).not.toHaveAttribute("data-unread", "true");
     await page.keyboard.press("Escape");
     await expect(newLine).toBeVisible();
+  });
+
+  test("Jump to unread and a copied link go to their message, however far up it is", async ({ page, browser, request }) => {
+    await page.setViewportSize({ width: 1280, height: 480 });
+    const sam = await pageAs(browser, "sam");
+    await sam.goto("/messages", { waitUntil: "commit" });
+    await openChannel(sam, CHANNELS.client);
+    const stamp = Date.now();
+    for (let i = 1; i <= 12; i++) await send(sam, `while you were out ${i} ${stamp}`);
+    await sam.context().close();
+    await page.goto("/messages", { waitUntil: "commit" });
+    await openChannel(page, CHANNELS.client);
+    const newLine = log(page).getByRole("separator", { name: "New messages" });
+    await expect(newLine).toBeAttached();
+    await expect(newLine).not.toBeInViewport();
+    await page.getByRole("button", { name: "Jump to unread" }).click();
+    await expect(newLine).toBeInViewport();
+    await expect(log(page).getByText(`while you were out 1 ${stamp}`, { exact: true })).toBeInViewport();
+
+    const { result } = (await (await request.post("/api/messages/e2e", { data: { op: "long-channel" } })).json()) as { result: { channel: string } };
+    await page.goto(`/messages/${result.channel}`);
+    const old = log(page).getByRole("article").filter({ hasText: "Docket note 9951" });
+    await expect(old).not.toBeInViewport();
+    await page.goto(`/messages/${result.channel}?m=${await old.getAttribute("data-message-id")}`);
+    await expect(page.locator("[data-highlighted]")).toContainText("Docket note 9951");
+    await expect(page.locator("[data-highlighted]")).toBeInViewport({ ratio: 1 });
   });
 
   test("history has its date dividers, groups, the deleted line and (edited)", async ({ page }) => {

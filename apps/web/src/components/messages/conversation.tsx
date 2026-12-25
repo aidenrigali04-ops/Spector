@@ -524,8 +524,16 @@ function Message(props: {
   const time = messageTime(m.createdAt, timeZone);
   const full = messageFullTime(m.createdAt, now, timeZone);
   const [slow, setSlow] = useState(false);
-  // The tools stay while one of their menus is open.
+  // The tools stay while one of their menus is open, and for someone here from the keyboard. That isn't left to a
+  // focus style: it's off for the moment focus takes to go from the message to a tool, and a hidden tool can't take it.
   const [busy, setBusy] = useState(false);
+  const [keys, setKeys] = useState(false);
+  const self = useRef<HTMLDivElement>(null);
+  /** A menu of the tools closes: back to the message, which is there whether its tools are or not. */
+  const back = (e: Event) => {
+    e.preventDefault();
+    self.current?.focus({ preventScroll: true });
+  };
   useEffect(() => {
     if (m.pending !== "sending") return;
     const t = setTimeout(() => setSlow(true), 2000);
@@ -549,19 +557,24 @@ function Message(props: {
   const nameOf = (id: string) => (id === props.me ? "You" : (props.people.get(id) ?? "Former member"));
   return (
     <div
+      ref={self}
       role="article"
       aria-label={`${author}, ${time}`}
       data-message-id={m.id}
       tabIndex={props.stop ? 0 : -1}
-      onFocus={props.onVisit}
-      className={cn("group relative flex gap-2 px-5 outline-none hover:bg-surface focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset has-focus-visible:bg-surface", startsGroup ? "mt-2 pt-1" : "", m.pending === "failed" && "bg-danger-soft/40", props.highlighted && "bg-warn-soft")}
+      onFocus={(e) => {
+        props.onVisit();
+        setKeys(e.target.matches(":focus-visible"));
+      }}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setKeys(false)}
+      className={cn("group relative flex gap-2 px-5 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", keys && "bg-surface", startsGroup ? "mt-2 pt-1" : "", m.pending === "failed" && "bg-danger-soft/40", props.highlighted && "bg-warn-soft")}
       data-highlighted={props.highlighted || undefined}
     >
       <div className="w-9 shrink-0">
         {startsGroup ? (
           <Avatar name={author} size="lg" />
         ) : (
-          <time dateTime={m.createdAt} title={full} className="invisible block pt-0.5 text-right text-[11px] text-muted group-hover:visible group-focus-visible:visible group-has-focus-visible:visible">
+          <time dateTime={m.createdAt} title={full} className={cn("block pt-0.5 text-right text-[11px] text-muted group-hover:visible", !keys && "invisible")}>
             {time.replace(/ [AP]M$/, "")}
           </time>
         )}
@@ -645,7 +658,7 @@ function Message(props: {
         <div
           role="toolbar"
           aria-label="Message actions"
-          className={cn("absolute -top-3 right-4 z-10 gap-0.5 rounded-md border border-line bg-card p-0.5 shadow-float group-hover:flex group-focus-visible:flex group-has-focus-visible:flex", busy ? "flex" : "hidden")}
+          className={cn("absolute -top-3 right-4 z-10 gap-0.5 rounded-md border border-line bg-card p-0.5 shadow-float group-hover:flex", busy || keys ? "flex" : "hidden")}
         >
           {props.canAct ? (
             <>
@@ -657,6 +670,7 @@ function Message(props: {
               <EmojiPicker
                 onPick={props.onReact}
                 onOpenChange={setBusy}
+                onCloseAutoFocus={back}
                 trigger={
                   <button type="button" aria-label="Add reaction" className="inline-flex size-7 items-center justify-center rounded-md text-icon outline-none hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-ring">
                     <SmilePlus aria-hidden className="size-4" />
@@ -681,7 +695,7 @@ function Message(props: {
                 <MoreHorizontal aria-hidden className="size-4" />
               </button>
             </MenuTrigger>
-            <MenuContent align="end">
+            <MenuContent align="end" onCloseAutoFocus={back}>
               <MenuItem onSelect={copyLink}>
                 <Link2 aria-hidden />
                 Copy link

@@ -39,6 +39,7 @@ export interface Outgoing {
 const SAVE_AFTER_MS = 800;
 /** @here and @channel ask first when they'd reach more people than this. */
 const ASK_ABOVE = 10;
+const STILL_UPLOADING = "Your files are still uploading.";
 
 const typedAt = new Map<string, number>();
 
@@ -202,6 +203,11 @@ export function Composer({
     const r = prefixLines(text, el.selectionStart, el.selectionEnd, kind);
     put(r.text, kind === "codeBlock" ? r.start : r.end, r.end);
   };
+  /** What opened from the composer closes, and typing goes on. */
+  const back = (e: Event) => {
+    e.preventDefault();
+    field.current?.focus();
+  };
   const insert = (s: string) => {
     const el = field.current;
     const start = el?.selectionStart ?? text.length;
@@ -210,6 +216,7 @@ export function Composer({
 
   /** Sends what's typed, now or at a time. It leaves the field at once, so it can't go twice. */
   const submit = async (when: string | null = null, confirmed = false) => {
+    if (when === null && up.uploading) return setNotice(STILL_UPLOADING);
     if (when === null ? !ready : !text.trim() || tooLong) return;
     if (when !== null && up.files.length) return setNotice("A message with files can't be scheduled yet. Send it now, or take the files off.");
     const typed: Typed = { text, mentions: picks };
@@ -284,7 +291,7 @@ export function Composer({
   };
 
   const placeholder = `Message ${channel.title}`;
-  const note = tooLong ? MESSAGE_TOO_LONG : (up.problem ?? notice);
+  const note = tooLong ? MESSAGE_TOO_LONG : (up.problem ?? (notice === STILL_UPLOADING && !up.uploading ? null : notice));
   return (
     <div className="relative shrink-0 px-4 pb-4">
       {dragging ? (
@@ -392,7 +399,9 @@ export function Composer({
             }}
           />
           <EmojiPicker
+            align="start"
             onPick={insert}
+            onCloseAutoFocus={back}
             trigger={
               <button type="button" aria-label="Emoji" className="inline-flex size-7 items-center justify-center rounded-md text-icon outline-none hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-ring">
                 <Smile aria-hidden className="size-4" />
@@ -412,7 +421,7 @@ export function Composer({
                 <ChevronDown aria-hidden />
               </Button>
             </MenuTrigger>
-            <MenuContent align="end" side="top">
+            <MenuContent align="end" side="top" onCloseAutoFocus={back}>
               {scheduleChoices(new Date(), timeZone).map((c) => (
                 <MenuItem key={c.label} onSelect={() => void submit(c.at)}>
                   {c.label}
@@ -426,6 +435,7 @@ export function Composer({
       <Dialog
         open={asking !== null}
         onOpenChange={(o) => !o && setAsking(null)}
+        onCloseAutoFocus={back}
         title={`Notify ${channel.memberCount} people?`}
         description={`@${asking?.wide ?? "channel"} notifies ${asking?.wide === "here" ? "everyone active" : "everyone"} in ${channel.title}.`}
         footer={
@@ -437,18 +447,31 @@ export function Composer({
           </>
         }
       />
-      <CustomTime open={custom} onOpenChange={setCustom} timeZone={timeZone} onPick={(at) => void submit(at)} />
+      <CustomTime open={custom} onOpenChange={setCustom} onCloseAutoFocus={back} timeZone={timeZone} onPick={(at) => void submit(at)} />
     </div>
   );
 }
 
-function CustomTime({ open, onOpenChange, timeZone, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; timeZone: string; onPick: (at: string) => void }) {
+function CustomTime({
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+  timeZone,
+  onPick,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onCloseAutoFocus: (e: Event) => void;
+  timeZone: string;
+  onPick: (at: string) => void;
+}) {
   const [date, setDate] = useState("");
   const [time, setTime] = useState("09:00");
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus}
       title="Schedule message"
       description={`Times are in ${timeZone.replaceAll("_", " ")}.`}
       footer={

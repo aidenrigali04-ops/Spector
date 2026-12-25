@@ -29,6 +29,11 @@ describe("parseMarkup", () => {
     }
   });
 
+  it("keeps doubled marks as typed: a blank to sign on, a name in code, someone else's bold", () => {
+    for (const s of ["window.__xss = 1 and window.__xss=2", "By: ____ Date: ____", "____Dana____", "see __init__ now", "**not ours**", "~~nor this~~", "``x``"]) expect(first(s)).toEqual([{ type: "text", text: s }]);
+    expect(first("*a __b__ c*")).toEqual([{ type: "text", text: "a __b__ c", marks: [{ type: "bold" }] }]);
+  });
+
   it("reads nothing inside code", () => {
     expect(first("`*not bold* @Sam Reyes`")).toEqual([{ type: "text", text: "*not bold* @Sam Reyes", marks: [{ type: "code" }] }]);
   });

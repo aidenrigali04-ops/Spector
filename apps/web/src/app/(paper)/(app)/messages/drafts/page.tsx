@@ -8,9 +8,14 @@ export const metadata: Metadata = { title: "Drafts & sent" };
 
 export default function DraftsPage() {
   return (
-    <Suspense fallback={<div className="flex-1" aria-busy="true" />}>
-      <Drafts />
-    </Suspense>
+    <section className="flex min-h-0 flex-1 flex-col">
+      <header className="flex h-[53px] shrink-0 items-center border-b border-line px-4">
+        <h1 className="text-[17px] font-semibold text-ink">Drafts & sent</h1>
+      </header>
+      <Suspense fallback={<div className="flex-1" aria-busy="true" />}>
+        <Drafts />
+      </Suspense>
+    </section>
   );
 }
 

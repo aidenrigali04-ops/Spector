@@ -43,14 +43,16 @@ export function RecordCard({ preview }: { preview: RecordPreview }) {
   return (
     <button
       type="button"
-      aria-label={`Open ${preview.title} in the preview`}
       onClick={() => openRecord({ kind: preview.kind, id, label: preview.title })}
       className="mt-1 flex w-80 max-w-full items-center gap-2 rounded-md border border-line bg-card px-3 py-2 text-left outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Icon aria-hidden className="size-4 shrink-0 text-muted" />
       <span className="min-w-0">
         <span className="block truncate text-sm font-medium text-ink">{preview.title}</span>
-        <span className="block truncate text-xs text-muted">{preview.detail ?? (preview.kind === "matter" ? "Matter" : "Client")}</span>
+        <span className="block truncate text-xs text-muted">
+          {preview.detail ?? (preview.kind === "matter" ? "Matter" : "Client")}
+          <span className="sr-only">, opens in the preview</span>
+        </span>
       </span>
     </button>
   );

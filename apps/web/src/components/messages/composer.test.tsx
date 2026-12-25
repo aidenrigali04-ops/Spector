@@ -110,8 +110,10 @@ const press = (key: string, more: KeyboardEventInit & { keyCode?: number } = {})
 };
 const button = (name: string, within: ParentNode = document) =>
   [...within.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
+/** As the browser does it: the button takes the keyboard, then it's clicked. */
 const click = async (el: HTMLElement) => {
   await act(async () => {
+    if (el instanceof HTMLButtonElement) el.focus();
     el.click();
     await new Promise((r) => setTimeout(r, 0));
   });
@@ -173,7 +175,7 @@ describe("the composer's draft", () => {
 
 describe("scheduling", () => {
   it("takes the message out of the field at once, so it isn't sent now as well", async () => {
-    let answer = (_: string | null) => {};
+    let answer: (error: string | null) => void = () => {};
     onSchedule.mockReturnValue(new Promise((r) => (answer = r)));
     show();
     type("the closing is on Friday");
@@ -187,7 +189,7 @@ describe("scheduling", () => {
   });
 
   it("puts it back when it's refused, ahead of anything typed since", async () => {
-    let answer = (_: string | null) => {};
+    let answer: (error: string | null) => void = () => {};
     onSchedule.mockReturnValue(new Promise((r) => (answer = r)));
     show();
     type("the closing is on Friday");
@@ -297,6 +299,33 @@ describe("the keyboard", () => {
   });
 });
 
+describe("the field has the keyboard again", () => {
+  const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+  it("after an emoji is picked, where it was", async () => {
+    show();
+    type("done and dusted", 4);
+    await click(button("Emoji"));
+    await click(button("tada"));
+    await settle();
+    expect(field().value).toBe("done🎉 and dusted");
+    expect(document.activeElement).toBe(field());
+    expect(field().selectionStart).toBe("done🎉".length);
+  });
+
+  it("after a time is chosen, or a question is answered", async () => {
+    show({ memberCount: 14 });
+    type("@here the closing is on Friday");
+    await later();
+    await click(button("Cancel", dialog()!));
+    await settle();
+    expect(document.activeElement).toBe(field());
+    type("the closing is on Friday");
+    await later();
+    await settle();
+    expect(document.activeElement).toBe(field());
+  });
+});
+
 describe("files", () => {
   const chips = () => [...document.querySelectorAll('[aria-label="Attached files"] li')].map((li) => li.firstChild!.textContent);
 
@@ -318,8 +347,10 @@ describe("files", () => {
     await paste([picture("lease.png")]);
     press("Enter");
     expect(onSend).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Your files are still uploading.");
     expect(uploads[0]!.headers["content-type"]).toBe("declared/0");
     await uploads[0]!.finish();
+    expect(document.body.textContent).not.toContain("still uploading");
     press("Enter");
     expect(onSend.mock.lastCall![0].files.map((f: MessageFile) => f.id)).toEqual(["up-lease.png"]);
     expect(chips()).toEqual([]);

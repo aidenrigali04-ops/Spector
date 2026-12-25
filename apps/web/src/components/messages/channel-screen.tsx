@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { Tabs as RadixTabs } from "radix-ui";
 import { useMemo, useState } from "react";
-import { Tabs } from "@/components/ui";
+import { TabPanel, Tabs } from "@/components/ui";
 import { ChannelHeader } from "./channel-header";
 import { FilesPanel, PinsPanel } from "./channel-panels";
 import { Conversation, type ConversationProps } from "./conversation";
@@ -39,17 +40,23 @@ function Screen(props: ConversationProps) {
         aria-label="Conversation views"
         value={tab}
         onValueChange={setTab}
-        className="shrink-0 px-4"
+        className="flex min-h-0 flex-1 flex-col [&>[role=tablist]]:px-4"
         tabs={[
           { value: "messages", label: "Messages" },
           { value: "files", label: "Files" },
           { value: "pins", label: "Pins" },
         ]}
-      />
-      <div className={tab === "messages" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-        <Conversation {...props} again={again} shown={tab === "messages"} onShow={() => setTab("messages")} />
-      </div>
-      {tab === "files" ? <FilesPanel {...panel} /> : tab === "pins" ? <PinsPanel {...panel} onGo={onGo} /> : null}
+      >
+        <RadixTabs.Content forceMount value="messages" tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none data-[state=inactive]:hidden">
+          <Conversation {...props} again={again} shown={tab === "messages"} onShow={() => setTab("messages")} />
+        </RadixTabs.Content>
+        <TabPanel value="files" className="flex min-h-0 flex-1 flex-col">
+          <FilesPanel {...panel} />
+        </TabPanel>
+        <TabPanel value="pins" className="flex min-h-0 flex-1 flex-col">
+          <PinsPanel {...panel} onGo={onGo} />
+        </TabPanel>
+      </Tabs>
     </>
   );
 }

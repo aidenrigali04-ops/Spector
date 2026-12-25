@@ -9,7 +9,20 @@ import { setTone, usedEmoji, useEmojiPrefs } from "./emoji-prefs";
 const TONE_NAMES = ["Default", "Light", "Medium-light", "Medium", "Medium-dark", "Dark"];
 
 /** The emoji picker: search, your recent ones, the categories, and your skin tone. */
-export function EmojiPicker({ trigger, onPick, onOpenChange }: { trigger: React.ReactNode; onPick: (char: string) => void; onOpenChange?: (open: boolean) => void }) {
+export function EmojiPicker({
+  trigger,
+  align = "end",
+  onPick,
+  onOpenChange,
+  onCloseAutoFocus,
+}: {
+  trigger: React.ReactNode;
+  align?: "start" | "end";
+  onPick: (char: string) => void;
+  onOpenChange?: (open: boolean) => void;
+  /** Where the keyboard goes as it closes, when it isn't back to the trigger. */
+  onCloseAutoFocus?: (e: Event) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const { recent, tone } = useEmojiPrefs();
@@ -33,7 +46,7 @@ export function EmojiPicker({ trigger, onPick, onOpenChange }: { trigger: React.
         })),
       ];
   return (
-    <Popover trigger={trigger} open={open} onOpenChange={change} label="Pick an emoji" side="top" align="end" className="w-80">
+    <Popover trigger={trigger} open={open} onOpenChange={change} onCloseAutoFocus={onCloseAutoFocus} label="Pick an emoji" side="top" align={align} className="w-80">
       <Input aria-label="Search emoji" placeholder="Search emoji" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
       <div className="mt-2 h-60 overflow-y-auto">
         {groups.map((g) => (

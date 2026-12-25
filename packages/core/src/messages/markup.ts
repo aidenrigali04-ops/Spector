@@ -8,8 +8,8 @@ import type { MentionPick, MessageBody, Typed } from "./types";
  * Blocks, one per line as Slack keeps them: a paragraph; `> ` a quote; `- `, `* ` or `• ` a bulleted item; `1. ` a
  * numbered item, which keeps the number typed; a fenced block between lines of three backticks is code, kept exactly.
  * Inline: `*bold*`, `_italic_`, `~strike~` and `` `code` ``, which open only after a space or punctuation and close
- * only before one, with no space just inside, so `2*3*4`, `snake_case_name` and `a ~ b` stay plain. Inside code or a
- * link nothing else is read. A mention is `@Label` for a person picked from autocomplete (passed in `mentions`), or
+ * only before one, with no space just inside, so `2*3*4`, `snake_case_name` and `a ~ b` stay plain. Two in a row are
+ * no mark either: `____` is a blank to sign on. Inside code or a link nothing else is read. A mention is `@Label` for a person picked from autocomplete (passed in `mentions`), or
  * `@here` / `@channel`; it takes the marks around it.
  */
 
@@ -137,11 +137,11 @@ function inlines(s: string, picks: readonly MentionPick[], marks: Mark[] = [], o
     const ch = s[i]!;
     const prev = i === 0 ? " " : s[i - 1]!;
     const mark = DELIMS[ch];
-    if (mark && !marks.includes(mark) && !unclosed.has(ch) && OPEN_BEFORE.test(prev) && s[i + 1] && !/\s/.test(s[i + 1]!)) {
+    if (mark && !marks.includes(mark) && !unclosed.has(ch) && alone(s, i) && OPEN_BEFORE.test(prev) && s[i + 1] && !/\s/.test(s[i + 1]!)) {
       const end = closing(s, i + 1, ch);
       if (end === -1) unclosed.add(ch);
-      const inner = s.slice(i + 1, end);
-      if (end > i + 1 && (mark !== "code" || /[^`]/.test(inner))) {
+      else {
+        const inner = s.slice(i + 1, end);
         if (mark === "code") write(inner, [...marks, mark]);
         else inlines(inner, picks, [...marks, mark], out);
         i = end + 1;
@@ -168,12 +168,14 @@ function inlines(s: string, picks: readonly MentionPick[], marks: Mark[] = [], o
 const LABEL_AT_MOST = 400;
 const marked = (marks: Mark[]) => (marks.length ? { marks: marks.map((type) => ({ type })) } : {});
 
+/** Whether a mark's character stands by itself, with none of its own beside it. */
+const alone = (s: string, i: number) => s[i - 1] !== s[i] && s[i + 1] !== s[i];
+
 /** Where a mark opened just before `from` closes; -1 when it doesn't. One of its characters inside a link isn't it. */
 function closing(s: string, from: number, ch: string): number {
   for (let j = from; j < s.length; j++) {
     if (ch !== "`") j += linkLength(s, j);
-    if (s[j] !== ch) continue;
-    if (/\s/.test(s[j - 1]!)) continue;
+    if (s[j] !== ch || !alone(s, j) || /\s/.test(s[j - 1]!)) continue;
     const after = s[j + 1];
     if (after === undefined || CLOSE_AFTER.test(after)) return j;
   }

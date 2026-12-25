@@ -35,8 +35,8 @@ export async function composerData(channelId: string): Promise<ComposerData> {
        where wm.workspace_id = $2
          and (c.kind not in ('private', 'dm', 'group_dm')
               or exists (select 1 from public.channel_members cm where cm.channel_id = c.id and cm.user_id = wm.user_id))
-       order by 2, 3`,
-      [channelId, viewer.firm.id],
+       order by wm.user_id = $3, 2, 3`,
+      [channelId, viewer.firm.id, viewer.id],
     );
     const channels = await rows<{ id: string; name: string }>(
       q,
