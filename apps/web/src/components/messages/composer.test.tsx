@@ -385,6 +385,49 @@ describe("naming a record", () => {
     expect(onSend.mock.lastCall![0].typed.mentions).toEqual([expect.objectContaining({ id: "priya", label: "Priya Natarajan" }), expect.objectContaining({ kind: "client", label: "Priya Natarajan (2)" })]);
   });
 
+  it("keeps the name that's there when you come back to its end, and Enter sends it", async () => {
+    show();
+    type("ask @hale");
+    await pause();
+    press("Enter");
+    // Another one that goes on from the same words.
+    asked.mockImplementation(() => [{ ...CLIENT, title: "Hale v. Ortiz Holdings" }, HALE]);
+    type("ask @Hale v. Ortiz");
+    await pause();
+    expect(options()).toEqual(["Hale v. OrtizMatter", "Hale v. Ortiz HoldingsClient"]);
+    press("Enter");
+    expect(onSend.mock.lastCall![0].typed).toMatchObject({ text: "ask @Hale v. Ortiz", mentions: [{ id: HALE.id }] });
+    // The other is still there to choose, and nothing's offered when there's no other.
+    type("ask @hale");
+    await pause();
+    press("ArrowDown");
+    press("Enter");
+    type("ask @Hale v. Ortiz's lease", 18);
+    await pause();
+    press("ArrowDown");
+    press("Tab");
+    expect(field().value).toBe("ask @Hale v. Ortiz Holdings 's lease");
+    asked.mockImplementation((q: string) => [CLIENT, HALE].filter((r) => `${r.title} ${r.detail}`.toLowerCase().includes(q)));
+  });
+
+  it("isn't offered in a topic or a status, which everyone reads as it's typed", async () => {
+    show();
+    for (const command of ["/topic Files for @hale", "/status In court on @hale", "/invite @hale"]) {
+      type(command);
+      await pause();
+      expect(options()).toEqual([]);
+    }
+    expect(asked).not.toHaveBeenCalled();
+    type("about @hale");
+    await pause();
+    press("Tab");
+    type("/topic about @Hale v. Ortiz");
+    press("Escape");
+    press("Enter");
+    expect(onCommand).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Take “@Hale v. Ortiz” out.");
+  });
+
   it("goes on without them when they can't be asked for", async () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError("offline"));
     show();
@@ -459,6 +502,29 @@ describe("a link", () => {
     await click(button("Remove link"));
     await settle();
     expect(field().value).toBe("see the markup today");
+  });
+
+  it("saved as it was leaves the caret where it's put next", async () => {
+    show();
+    type("see [the markup](https://example.com/a) today", 8);
+    press("u", { metaKey: true, shiftKey: true });
+    await click(button("Save"));
+    await settle();
+    expect(field().selectionStart).toBe("see [the markup](https://example.com/a)".length);
+    type("see [the markup](https://example.com/a) today,");
+    expect(field().selectionStart).toBe(field().value.length);
+  });
+
+  it("without words of its own stays apart from a word right after it, and only that", async () => {
+    show();
+    for (const [after, becomes] of [["today", "https://example.com/a today"], [". Then", "https://example.com/a. Then"], [" today", "https://example.com/a today"]] as const) {
+      type(`see ${after}`, 4);
+      press("u", { metaKey: true, shiftKey: true });
+      fill("Link", "https://example.com/a");
+      await click(button("Save"));
+      await settle();
+      expect(field().value).toBe(`see ${becomes}`);
+    }
   });
 
   it("is an address pasted over words, and nowhere else", async () => {

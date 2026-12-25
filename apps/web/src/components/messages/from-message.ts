@@ -1,4 +1,4 @@
-import { bodyText, type MessageRow } from "@spector/core/messages";
+import { bodyText, isValidBody, type MessageRow } from "@spector/core/messages";
 import type { Place } from "./use-messages";
 
 /* What's made from a message somewhere else in Spector. */
@@ -8,6 +8,7 @@ import type { Place } from "./use-messages";
  * the message names, so they're left out ("…"), but for the matter it's made on.
  */
 export function titleFrom(m: Pick<MessageRow, "body" | "records">, matterId?: string | null): string {
+  if (!isValidBody(m.body)) return "";
   const named = (m.records ?? []).filter((r) => r.kind === "matter" && r.id === matterId);
   const line = bodyText(m.body, named, "…").trim().split("\n")[0]!.trim();
   return line === "…" ? "" : line.length > 300 ? `${line.slice(0, 299)}…` : line;

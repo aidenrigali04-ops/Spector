@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  bodyText,
+  namedText,
   composeMessage,
   dividerLabel,
   lastReplyLabel,
@@ -263,7 +263,7 @@ export function Message({
                 className="flex max-w-full gap-1 rounded-sm text-xs text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="shrink-0">Replied to a thread{m.parentText ? ":" : ""}</span>
-                <span className="truncate text-cta-ink">{m.parentChips?.records ? bodyText(m.parentChips.body, m.parentChips.records) : m.parentText}</span>
+                <span className="truncate text-cta-ink">{m.parentChips ? namedText(m.parentChips.body, m.parentChips.records, m.parentText ?? "") : m.parentText}</span>
               </button>
             )}
             <MessageBody body={m.body} me={me.id} channels={channels} records={m.records} />

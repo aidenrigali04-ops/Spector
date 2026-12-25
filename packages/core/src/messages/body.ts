@@ -136,7 +136,14 @@ export function bodyText(body: MessageBody, records: readonly MessageRecord[] = 
 }
 
 /** A message's plain text for one reader, who sees by name the records its chips are for and they may open. */
-export const textOf = (m: Pick<MessageRow, "body" | "bodyText" | "records">): string => (m.records?.length ? bodyText(m.body, m.records) : m.bodyText);
+export const textOf = (m: Pick<MessageRow, "body" | "bodyText" | "records">): string => namedText(m.body, m.records, m.bodyText);
+
+/**
+ * The same, for a line about a message. `text` is its plain text, which it stays when there's no record to name, or when
+ * the body isn't one Spector made: someone can store any with the database's own function.
+ */
+export const namedText = (body: MessageBody, records: readonly MessageRecord[] | null | undefined, text: string): string =>
+  records?.length && isValidBody(body) ? bodyText(body, records) : text;
 
 /** The number an ordered list starts at. */
 export function listStart(attrs: unknown): number {

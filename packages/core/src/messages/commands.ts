@@ -47,6 +47,12 @@ const FOR = new RegExp(String.raw`^\s*/(${COMMANDS.map((c) => c.name).join("|")}
 
 const explain = (why: string): Ask => ({ does: "explain", why });
 
+/** Whether what's typed is a command with no place for a client, matter, document or event: @ doesn't offer them. */
+export const namesNoRecords = (text: string): boolean => /^\s*\/(?:topic|status|invite)\s/i.test(text);
+
+/** The record picked with @ in these words, if there's one. A message hides its name from those who can't open it; these don't. */
+const pickedRecord = (words: string, typed: Typed) => typed.mentions.find((p) => p.kind && words.includes(`@${p.label}`));
+
 /**
  * What the typed text asks for when it's a command, or null when it's a message. Only the seven words are commands:
  * lawyers begin lines with a slash ("/s/ Jane Doe"), and those are sent as they were typed.
@@ -60,8 +66,11 @@ export function readCommand(typed: Typed, direct: boolean, now: Date, timeZone: 
   switch (name) {
     case "remind":
       return remind(rest, now, timeZone);
-    case "topic":
+    case "topic": {
+      const record = pickedRecord(rest, typed);
+      if (record) return explain(`Take “@${record.label}” out. Everyone in the channel would read its name in the topic.`);
       return rest ? { does: "topic", topic: rest } : { does: "open", what: "topic" };
+    }
     case "invite": {
       if (!rest) return { does: "open", what: "invite" };
       const people = mentioned(typed);
@@ -72,8 +81,10 @@ export function readCommand(typed: Typed, direct: boolean, now: Date, timeZone: 
       return rest ? explain("Nothing goes after “/leave”. It takes you out of this channel.") : { does: "leave" };
     case "mute":
       return rest ? explain("Nothing goes after “/mute”. It mutes this conversation until you unmute it.") : { does: "mute" };
-    case "status":
-      return status(rest, now, timeZone);
+    case "status": {
+      const record = pickedRecord(rest, typed);
+      return record ? explain(`Take “@${record.label}” out. The whole firm would read its name in your status.`) : status(rest, now, timeZone);
+    }
     case "dnd":
       return pause(rest, now, timeZone);
   }

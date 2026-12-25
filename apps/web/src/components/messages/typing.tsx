@@ -5,7 +5,9 @@ import {
   emojiByCode,
   isAddress,
   linkAt,
+  linkLength,
   linkMarkup,
+  namesNoRecords,
   pickedAt,
   pickLabel,
   prefixLines,
@@ -74,7 +76,7 @@ export function completing(text: string, caret: number, picks: readonly MentionP
   // Typed whole, it can still be another that begins the same way.
   const whole = name && pickedAt(text.slice(from + 1), picks);
   if (whole && whole.label.length !== query.length) return null;
-  const rest = /^[\p{L}\p{M}\p{N}_+'’-]*/u.exec(text.slice(caret))![0];
+  const rest = whole ? "" : /^[\p{L}\p{M}\p{N}_+'’-]*/u.exec(text.slice(caret))![0];
   return { sign, query, from, to: caret + rest.length };
 }
 
@@ -205,8 +207,14 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
   const put = (next: string, start: number, end = start, mentions = picks) => {
     const el = field.current;
     setCaret(end);
+    if (el?.value === next) {
+      // A link saved as it was: with no text to wait for, the selection goes there now, and not after the next key.
+      change(next, mentions);
+      el.focus();
+      return el.setSelectionRange(start, end);
+    }
     putting.current = mentions;
-    const done = el !== null && el.value !== next && typeInto(el, next);
+    const done = el !== null && typeInto(el, next);
     putting.current = null;
     if (done) return el.setSelectionRange(start, end);
     select.current = [start, end];
@@ -215,18 +223,24 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
   };
 
   const word = shut ? null : completing(text, caret, picks);
-  const found = useRecords(word?.sign === "@" ? word.query : "");
+  /** The pick that stands whole before the caret, while another name could go on from it. */
+  const kept = word?.sign === "@" ? pickedAt(text.slice(word.from + 1), picks) : null;
+  const records = !(commands && namesNoRecords(text));
+  const found = useRecords(word?.sign === "@" && records ? word.query : "");
   const { names, refresh } = useNames();
   const naming = word?.sign === "#";
   useEffect(() => {
     if (naming) refresh();
   }, [naming, refresh]);
-  const suggestions: Suggestion[] =
+  const others: Suggestion[] =
     !word ? []
     : word.sign === "/" ? (commands?.(word.query) ?? []).map(suggestCommand)
     : word.sign === ":" ? suggestEmoji(word.query, tone)
     : word.sign === "#" ? suggestChannels(word.query, names?.channels ?? [])
     : [...suggestPeople(word.query, data.people, picks), ...(wide ? suggestWide(word.query) : []), ...suggestRecords(found, picks)];
+  // What's picked already comes first: going on from here keeps it, and another takes choosing.
+  const rest = kept ? others.filter((s) => s.key !== kept.id) : others;
+  const suggestions = kept && rest.length ? [suggestKept(kept), ...rest] : rest;
   const active = suggestions[Math.min(at, suggestions.length - 1)];
   const activeId = active ? `${listId}-${suggestions.indexOf(active)}` : undefined;
   useEffect(() => {
@@ -270,15 +284,19 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
     setLinking(there ? { ...there, set: true } : { from, to, words: text.slice(from, to), href: "", set: false });
   };
   const linked = (made: string | null) => {
-    if (linking && made !== null) put(text.slice(0, linking.from) + made + text.slice(linking.to), linking.from + made.length);
-    else field.current?.focus();
+    if (!linking || made === null) return field.current?.focus();
+    const [before, after] = [text.slice(0, linking.from), text.slice(linking.to)];
+    // An address by itself would take in a word right after it.
+    const space = linkLength(before + made + after, linking.from) > made.length ? " " : "";
+    put(before + made + space + after, linking.from + made.length);
   };
 
   /** Completes a name or formats what's typed. True when the key was for that. */
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     // Still composing, or the Enter that ends it: Safari reports that one after the composition, as key 229.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return true;
-    const act = (active && onList(e.key, active)) || (e.metaKey || e.ctrlKey ? shortcut(e) : null);
+    // Enter on the name that's there already isn't for the list: it sends, or saves.
+    const act = (active && !(e.key === "Enter" && active.pick === kept && kept) && onList(e.key, active)) || (e.metaKey || e.ctrlKey ? shortcut(e) : null);
     if (!act) return false;
     e.preventDefault();
     act();
@@ -349,7 +367,7 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
         put(text.slice(0, from) + made + text.slice(to), from + made.length);
       },
     } as const,
-    list: { id: listId, suggestions, active, choose, more: word?.sign === "@" && plain(word.query).trim().length < LETTERS },
+    list: { id: listId, suggestions, active, choose, more: word?.sign === "@" && records && plain(word.query).trim().length < LETTERS },
     formatting: { mark, lines, link },
     dialog: linking ? <LinkDialog link={linking} onClose={() => setLinking(null)} onDone={linked} /> : null,
   };
@@ -542,6 +560,13 @@ const suggestPeople = (typed: string, people: ComposerData["people"], picks: rea
       const label = pickLabel(picks, p.id, p.hint ? `${p.label} (${p.hint})` : p.label);
       return { key: p.id, label: p.label, hint: p.hint ?? undefined, art: <Avatar name={p.label} size="xs" />, insert: `@${label}`, pick: { id: p.id, label, name: p.label } };
     });
+
+/** A name that's picked and in the text, as it is there. */
+const suggestKept = (pick: MentionPick): Suggestion => {
+  const { id, kind, label, name = label } = pick;
+  const Icon = kind && RECORD_ICON[kind];
+  return { key: id, label: name, about: kind && RECORD_NAME[kind], art: Icon ? <Icon aria-hidden className="size-4 shrink-0 text-muted" /> : <Avatar name={name} size="xs" />, insert: `@${label}`, pick };
+};
 
 const WIDE: Suggestion[] = [
   { key: "here", label: "@here", hint: "Notify everyone active in this channel", insert: "@here" },

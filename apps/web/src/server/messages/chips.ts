@@ -1,6 +1,6 @@
 import "server-only";
 import { describeRepeat, DISPLAY_STATUS_LABELS, eventWhen, formatMoney, longDay, nearestOccurrence, zonedParts, type CalendarPrefs, type DisplayStatus } from "@spector/core";
-import { bodyText, type MessageBody, type MessageRecord, type RecordKind } from "@spector/core/messages";
+import { namedText, type MessageBody, type MessageRecord, type RecordKind } from "@spector/core/messages";
 import type { Queryable } from "@spector/db";
 import { filingLabel } from "@/components/docs/filing";
 import { calendarPrefsOn } from "@/server/calendar/preferences";
@@ -44,7 +44,7 @@ export const chipsIn = (body: string) => `case when ${body} @? ${RECORD_NODES} t
 
 /** A line about a message, for where its plain text is shown: its chips by name, for the viewer who may open them. */
 export function withNames<T extends { text: string; chips: Chips }>({ chips, ...line }: T): Omit<T, "chips"> {
-  return chips?.records ? { ...line, text: bodyText(chips.body, chips.records) } : line;
+  return chips ? { ...line, text: namedText(chips.body, chips.records, line.text) } : line;
 }
 
 export interface RecordCard {

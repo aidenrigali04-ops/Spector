@@ -27,7 +27,7 @@ interface Change {
  */
 export function useArranged(data: Sidebar, prefs: MessagePrefs) {
   const { notify } = useShell();
-  const { reload, shownTo } = useLive();
+  const { reload } = useLive();
   const [changes, setChanges] = useState<Change[]>([]);
   const count = useRef(0);
   const [was, setWas] = useState(data);
@@ -64,7 +64,11 @@ export function useArranged(data: Sidebar, prefs: MessagePrefs) {
     /** When a conversation notifies its owner. Null goes by their preferences. */
     level: (id: string, notify: NotifyLevel | null) => row(id, { notify }, () => setNotify(id, notify)),
     /** Marks one read, as far as it's been shown: what comes meanwhile is new. */
-    read: (id: string) => row(id, { unread: 0, mentions: 0 }, () => readConversation(id, { asOf: shownTo(data.asOf) })),
+    read: (id: string) => {
+      const { asOf } = data;
+      const seen = (r: SidebarRow) => r.id === id && !(r.lastMessageAt && Date.parse(r.lastMessageAt) > Date.parse(asOf));
+      void change((s) => ({ ...s, rows: s.rows.map((r) => (seen(r) ? { ...r, unread: 0, mentions: 0 } : r)) }), () => readConversation(id, { asOf }));
+    },
     /** Puts a conversation in a section, or (null) back where it began. */
     place: (id: string, sectionId: string | null) => row(id, { sectionId }, () => placeConversation(id, sectionId)),
     /** Moves a section before another, or to the end. */

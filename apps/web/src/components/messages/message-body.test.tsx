@@ -113,6 +113,16 @@ describe("a record's chip", () => {
   });
 });
 
+describe("a body Spector didn't make", () => {
+  it("is drawn for what it is, and takes nothing else down with it", () => {
+    const odd = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "See " }, { type: "record" }] }] };
+    for (const [body, text] of [[odd, "See Record not available"], [{ type: "doc" }, ""]] as const) {
+      show(<MessageBody body={body as never} me="dana" channels={new Map()} records={[HEARING]} />);
+      expect(document.body.textContent).toBe(text);
+    }
+  });
+});
+
 describe("a record's card", () => {
   it("opens a document beside the conversation, and an invoice on its page", () => {
     show(<RecordCard preview={{ kind: "document", href: `https://spector.example/docs/${id(3)}`, title: "Demand letter", detail: "HO-2026-003 · Hale v. Ortiz" }} />);

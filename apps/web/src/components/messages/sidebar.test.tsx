@@ -210,6 +210,19 @@ describe("a conversation's menu", () => {
     expect(document.activeElement).toBe(link("d1"));
   });
 
+  it("marks nothing read of a conversation that has something newer than the page showed", async () => {
+    const newer = ROWS.map((r) => (r.id === "d1" ? { ...r, lastMessageAt: "2099-01-01T00:00:00Z" } : r));
+    await show();
+    link("d1").focus();
+    await press("F10", { shiftKey: true });
+    await click(item("Mark as read"));
+    expect(names("direct")[1]).toBe("Sam Reyes, active");
+    // The one reading that follows has it, and the time the page was read is still the old one.
+    await say({ rows: newer });
+    expect(names("direct").join()).toContain("Sam Reyes, active, 3 unread");
+    await settle();
+  });
+
   it("sets when it notifies you, and says what you have otherwise", async () => {
     await show();
     await rightClick(link("d1"));

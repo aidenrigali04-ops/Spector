@@ -1,7 +1,6 @@
 "use client";
 
 import { channelLine, compareMessages, groupMessages, inConversation, isAfter, isDirect, isNewsTo, messageFullTime, messageTime, sinceWhen, untilText, type MessageRow } from "@spector/core/messages";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui";
 import { scrollWithin } from "@/lib/scroll-within";
@@ -71,7 +70,6 @@ interface News {
  * first message says how many there are.
  */
 export function Conversation({ channel, initial, unread, start, reading, announce, composer: data, target, again, shown, beside, box, autoFocus, onFocus }: ConversationProps) {
-  const router = useRouter();
   const go = useGo();
   const { me, rows, timeZone, now, learn, say } = useMessages();
   const { typing, reload } = useLive();
@@ -155,10 +153,10 @@ export function Conversation({ channel, initial, unread, start, reading, announc
       lastMarked.current = id;
       // Offline, neither goes through: the marker moves the next time a message is read.
       void markRead(channel.id, id)
-        .then(() => navigator.onLine && router.refresh())
+        .then(reload)
         .catch(() => undefined);
     },
-    [channel.id, router, joining],
+    [channel.id, reload, joining],
   );
   /** What was new isn't, from here on. */
   const settle = (n: News): News => (keeps ? { id: null, at: null, count: 0, upTo: newest ?? null, dismissed: false, left: false } : { ...n, dismissed: true, left: false });
@@ -244,7 +242,7 @@ export function Conversation({ channel, initial, unread, start, reading, announc
         .catch(offline("Nothing changed."))
         .then((r) => {
           say(m.id, r.ok ? null : r.error);
-          if (r.ok) return void (navigator.onLine && router.refresh());
+          if (r.ok) return reload();
           lastMarked.current ??= read;
           putOff.current = null;
           setNews((n) => (n === unread ? news : n));

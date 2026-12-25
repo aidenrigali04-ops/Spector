@@ -20,7 +20,7 @@ interface Context {
 export function MessageBody({ body, ...ctx }: { body: Body } & Context) {
   return (
     <div className="text-[15px] leading-[1.45] text-ink [overflow-wrap:anywhere] whitespace-pre-wrap" dir="auto">
-      {(body.content as Node[]).map((b, i) => (
+      {((body.content as Node[] | undefined) ?? []).map((b, i) => (
         <Block key={i} node={b} ctx={ctx} />
       ))}
     </div>
@@ -95,7 +95,7 @@ function Line({ nodes, ctx }: { nodes: Node[]; ctx: Context }) {
 function Inline({ node, ctx, linked }: { node: Node; ctx: Context; linked: boolean }) {
   if (node.type === "hardBreak") return <br />;
   if (node.type === "record") {
-    const { kind, id } = node.attrs!;
+    const { kind, id } = node.attrs ?? {};
     const open = ctx.records?.find((r) => r.id === id);
     const called = open?.title ?? `${RECORD_NAME[kind!] ?? "Record"} not available`;
     if (linked) return called;

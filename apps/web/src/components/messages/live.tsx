@@ -63,15 +63,13 @@ interface LiveApi {
   follow: (channels: string, upTo: Followed["upTo"], onMessage: Followed["onMessage"], onClosed: Followed["onClosed"]) => () => void;
   /** Reads the page again, for the sidebar's and the rail's counts: once for a burst. */
   reload: () => void;
-  /** The last this window has shown, given when its page was read: then, or when a message came to what's on screen since. */
-  shownTo: (asOf: string) => string;
   /** Says which mark of what you've read the counts on the page have (readsMark). */
   countedAt: (reads: string | null) => void;
 }
 
 const NOBODY: Typing = { channel: "", people: [] };
 
-const LiveContext = createContext<LiveApi>({ typing: NOBODY, presence: {}, here: "active", follow: () => () => {}, reload: () => {}, shownTo: (asOf) => asOf, countedAt: () => {} });
+const LiveContext = createContext<LiveApi>({ typing: NOBODY, presence: {}, here: "active", follow: () => () => {}, reload: () => {}, countedAt: () => {} });
 
 export const useLive = () => useContext(LiveContext);
 
@@ -81,8 +79,6 @@ const REOPEN_AFTER_MS = 3_000;
 const REOPEN_AT_MOST_MS = 60_000;
 /** Long enough for the window you read something in to have read its own counts again. */
 const READ_HERE_MS = 600;
-
-const later = (a: string, b: string | null) => (b && Date.parse(b) > Date.parse(a) ? b : a);
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
   const { channel } = useParams<{ channel?: string }>();
@@ -96,9 +92,6 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const listening = useRef<Followed | null>(null);
   const cursor = useRef<string | null>(null);
   const failures = useRef(0);
-  /** When the newest message that came to what was on screen was sent. */
-  const newest = useRef<string | null>(null);
-  const shownTo = useCallback((asOf: string) => later(asOf, newest.current), []);
   /** The due reminders this tab last heard of: each new stream says them again. */
   const due = useRef("");
   const [reopened, setReopened] = useState(0);
@@ -167,8 +160,9 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       // Off the screen, a conversation takes nothing in: it gets this from its own place when it's back.
       if (onScreen()) {
         const came = JSON.parse(e.data) as LiveMessage;
+        // One that's new is new to the sidebar too: whoever has scrolled up, or is on Threads, hasn't seen it.
+        if (Date.parse(came.message.createdAt) >= Date.parse(followed!.upTo.current)) reload();
         followed!.onMessage(came);
-        newest.current = later(came.message.createdAt, newest.current);
       } else reload();
       track(e);
       somethingCame();
@@ -242,7 +236,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  return <LiveContext.Provider value={{ typing, presence, here, follow, reload, shownTo, countedAt }}>{children}</LiveContext.Provider>;
+  return <LiveContext.Provider value={{ typing, presence, here, follow, reload, countedAt }}>{children}</LiveContext.Provider>;
 }
 
 /** "Priya is typing…", "Priya and Sam are typing…", then "Several people are typing…". */

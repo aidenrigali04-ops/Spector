@@ -203,6 +203,17 @@ describe("a chip in a message's words", () => {
     expect(lists.sent.find((s) => s.id === dm.id)!.text).toBe(mine);
   }, 60_000);
 
+  it("beside something Spector doesn't make takes no list, search or export down with it", async () => {
+    const direct = got(await openDirect([PRIYA.userId]));
+    // As anyone in the firm can store one, with the database's own function.
+    const body = { type: "doc", content: [{ type: "paragraph", content: [{ type: "record", attrs: { kind: "matter", id: dispute } }, { type: "record" }] }] };
+    const id = (await one<{ id: string }>("insert into public.channel_messages (channel_id, workspace_id, author_id, body, body_text) values ($1, $2, $3, $4, 'zebra crossing') returning id", [direct, SEED.firmId, PRIYA.userId, JSON.stringify(body)])).id;
+    expect((await directMessages()).find((d) => d.id === direct)!.last!.text).toBe("zebra crossing");
+    const r = await search("zebra", "messages", "newest");
+    expect(r.state === "found" && r.found.messages.map((m) => [m.id, m.line.text])).toEqual([[id, "zebra crossing"]]);
+    await server("delete from public.channel_messages where id = $1", [id]);
+  }, 60_000);
+
   it("is named in the line a reply shows of the message it answers", async () => {
     const first = await post(said, BOTH);
     const reply = got(await postMessage(general, { text: "Filed", mentions: [] }, randomUUID(), [], { to: first.id, alsoInChannel: true }));
