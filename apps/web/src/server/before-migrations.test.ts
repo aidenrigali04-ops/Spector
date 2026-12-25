@@ -20,7 +20,7 @@ vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db
 vi.mock("@/lib/member", () => ({ currentMember: async () => DANA, requireMember: async () => DANA }));
 
 const { getViewerOrNull } = await import("./viewer");
-const { inquiryForClient } = await import("./intake");
+const { inquiriesForClient } = await import("./intake");
 const { matterFollowThrough, waitingList } = await import("./crm/follow-through");
 const { inbox, unreadCount } = await import("./notifications");
 const { reviewPart } = await import("@/app/(paper)/(app)/clients/follow-through-actions");
@@ -50,14 +50,14 @@ afterAll(async () => {
 describe("the workspace on either side of the site's migrations", () => {
   it("after them: the trial's days and where an inquiry came from", async () => {
     expect(await getViewerOrNull()).toMatchObject({ id: SEED.people.dana, firm: { id: SEED.firmId }, trialDaysLeft: 7 });
-    expect(await inquiryForClient(SEED.clients.bellhaven)).toMatchObject({ id: INQUIRY, source: "profile" });
+    expect(await inquiriesForClient(SEED.clients.bellhaven)).toMatchObject([{ id: INQUIRY, source: "profile" }]);
   });
 
   it("before them: the same screens, with no trial and every inquiry from the form", async () => {
     await server("alter table public.workspaces drop column trial_started_at cascade");
     await server("alter table public.intake_inquiries drop column source cascade");
     expect(await getViewerOrNull()).toMatchObject({ id: SEED.people.dana, firm: { id: SEED.firmId }, trialDaysLeft: null });
-    expect(await inquiryForClient(SEED.clients.bellhaven)).toMatchObject({ id: INQUIRY, source: "form", summary: "A lease that ends in June." });
+    expect(await inquiriesForClient(SEED.clients.bellhaven)).toMatchObject([{ id: INQUIRY, source: "form", summary: "A lease that ends in June." }]);
   });
 });
 

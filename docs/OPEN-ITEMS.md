@@ -1220,3 +1220,12 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 ### From Phase 3, Slice 5 (acceptance; 2026-12-25)
 
 - **"Just now" can differ between the server and the browser on the Agreements Outbox** when a minute passes in between, so React draws the list again (`outbox.tsx`). Other lists that say how long ago work the same way. Pass the time the page was read, as the client portal does.
+
+### From M1, a merge moves everything (2026-12-25)
+
+- **A merged client's channel stays with it** until Messages moves it (M3's Slice 4).
+- **There's no undoing a merge.** Restoring the merged record brings it back with its own values and without what moved, as before.
+- **The sheet counts what the person merging can see.** Someone who can't see billing isn't told that invoices or rates move, though they do.
+- **The inquiries list says a consultation isn't booked** to everyone but the attorney who takes it, when that attorney can't open the client the inquiry was merged into: the event is private to them (`server/intake.ts` reads it as the person looking). It could say one is booked, without the time.
+- **The conflict search doesn't read other names.** Only a matter's conflicts recheck does. A merged client is found by its old name while it's in Recently deleted, and by a recheck after that. The search should read `name_aliases` too, and say which name matched.
+- **Something saved on a matter at the very moment its client is merged can land under the merged client.** The save waits for the merge, then keeps the client it read before it. A trigger that reads the matter's client again after the wait would close it (`portal_invite` does this).

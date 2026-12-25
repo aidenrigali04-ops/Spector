@@ -58,7 +58,7 @@ type RecordTab = "overview" | "activities" | "events" | "matters";
 export function ClientRecordView({
   record,
   custom,
-  inquiry = null,
+  inquiries = [],
   members,
   choices,
   logChoices,
@@ -67,8 +67,8 @@ export function ClientRecordView({
   events,
 }: {
   record: ClientRecord;
-  /** The intake form's inquiry that made this lead, with its conflict check; null for a client added another way. */
-  inquiry?: InquiryView | null;
+  /** The inquiries that made this lead, each with its conflict check: none for a client added another way. */
+  inquiries?: InquiryView[];
   /** The firm's own properties of clients, and this client's values of them. */
   custom: RecordCustom;
   members: Member[];
@@ -157,7 +157,9 @@ export function ClientRecordView({
         ]}
       >
         <TabPanel value="overview" className="pt-5">
-          {inquiry ? <InquiryPanel inquiry={inquiry} timeZone={timeZone} readOnly={readOnly} onChanged={reread} /> : null}
+          {inquiries.map((i) => (
+            <InquiryPanel key={i.id} inquiry={i} timeZone={timeZone} readOnly={readOnly} onChanged={reread} />
+          ))}
           <Overview
             record={record}
             now={now}

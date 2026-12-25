@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DuplicatePair, MergePreview, MergeSide } from "@/server/crm/merge";
+import type { DuplicatePair, MergeEffect, MergePreview, MergeSide } from "@/server/crm/merge";
 import type { TimelineItem } from "@/server/crm/timeline";
 import { ShellContext } from "../shell/shell-context";
 import { TooltipProvider } from "../ui";
@@ -45,6 +45,7 @@ const side = (id: string, name: string, values: Record<string, unknown>, counts:
   client: null,
   counts,
 });
+const NOBODY: MergeEffect = { opens: null, shared: 0, closes: [], portal: { sees: [], loses: [] } };
 const PREVIEW: MergePreview = {
   object: "client",
   sides: [
@@ -54,7 +55,10 @@ const PREVIEW: MergePreview = {
   defs: [],
   members: [],
   canMerge: true,
+  effects: { kept: [NOBODY, NOBODY] },
 };
+/** The same two, with what a merge would change for people: the first kept, then the second. */
+const withEffects = (first: Partial<MergeEffect>, second: Partial<MergeEffect> = {}): MergePreview => ({ ...PREVIEW, effects: { kept: [{ ...NOBODY, ...first }, { ...NOBODY, ...second }] } });
 const PAIR: DuplicatePair = {
   a: { id: KEPT_ID, name: "Quarry Lane Partners", detail: "quarrylane.example", createdAt: "2026-01-05T15:00:00.000Z" },
   b: { id: OTHER_ID, name: "Quarry Lane", detail: "quarrylane.example", createdAt: "2026-02-05T15:00:00.000Z" },
@@ -141,6 +145,74 @@ describe("the merge sheet", () => {
     expect(document.querySelector("[role=alert]")?.textContent).toBe("Part of this record is on a matter you can't open. Someone on that matter's team can merge it.");
     expect(onMerged).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("says who will see more and what happens to rates, before anything changes", async () => {
+    await sheet();
+    expect(text()).not.toContain("Some people at the firm");
+    expect(text()).not.toContain("have a rate for someone");
+    act(() => root.unmount());
+
+    const [kept, other] = PREVIEW.sides;
+    loadMergePreview.mockResolvedValue({
+      ok: true,
+      preview: {
+        ...withEffects({ opens: "team", shared: 2, closes: [{ name: "Priya Natarajan", work: 1 }], portal: { sees: ["Kay Ross"], loses: ["Tom Vale"] } }, { opens: "team" }),
+        sides: [kept, { ...other, counts: { ...other.counts, rates: 1 } }],
+      },
+    });
+    await sheet();
+    expect(text()).toContain("Some people at the firm can open only one of these clients.");
+    expect(text()).toContain("Quarry Lane Partners is shared with 2 people, who will be able to open the matters that move.");
+    expect(text()).toContain("Where both clients have a rate for someone, each matter keeps its own.");
+    expect(text()).toContain("Priya Natarajan won't be able to open the merged client");
+    expect(text()).toContain("Kay Ross signs in to the client portal for one of these clients");
+    expect(text()).toContain("Tom Vale won't see anything in the client portal any more");
+    // Kept the other way round, nobody it's shared with sees more, and nobody loses it.
+    await click(button("Keep this one")!);
+    expect(text()).toContain("Some people at the firm can open only one of these clients.");
+    expect(text()).not.toContain("is shared with");
+    expect(text()).not.toContain("won't be able to open");
+    expect(button("Merge")!.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("won't join two clients with a wall between them, and says why", async () => {
+    loadMergePreview.mockResolvedValue({ ok: true, preview: withEffects({ opens: "walled" }, { opens: "walled" }) });
+    await sheet();
+    expect(text()).toContain("Some people at the firm are kept out of one of these clients.");
+    expect(text()).not.toContain("You can merge them");
+    expect(button("Merge")!.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("tells someone who can't see the wall only that part of one is on a matter they can't open", async () => {
+    loadMergePreview.mockResolvedValue({ ok: true, preview: withEffects({ opens: "apart" }, { opens: "restricted" }) });
+    await sheet();
+    expect(text()).toContain("Part of one of these clients is on a matter you can't open, so these two stay apart.");
+    expect(text()).not.toContain("You can merge them");
+    expect(button("Merge")!.hasAttribute("disabled")).toBe(true);
+    // The other way round it's the one that would go.
+    await click(button("Keep this one")!);
+    expect(text()).toContain("Part of Quarry Lane Partners is on a matter you can't open. Someone who can open that matter may be able to merge them.");
+    expect(text()).not.toContain("You can merge them");
+    expect(button("Merge")!.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("says when keeping the other one would do", async () => {
+    loadMergePreview.mockResolvedValue({ ok: true, preview: withEffects({ opens: "walled" }) });
+    await sheet();
+    expect(text()).toContain("You can merge them if you keep Quarry Lane instead.");
+    expect(button("Merge")!.hasAttribute("disabled")).toBe(true);
+    await click(button("Keep this one")!);
+    expect(text()).not.toContain("kept out of one of these clients");
+    expect(button("Merge")!.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("opens on a database that can't say what a merge would change yet, and leaves out what that one doesn't do", async () => {
+    const [kept, other] = PREVIEW.sides;
+    loadMergePreview.mockResolvedValue({ ok: true, preview: { ...PREVIEW, sides: [kept, { ...other, counts: { ...other.counts, rates: 1 } }], effects: null } });
+    await sheet();
+    expect(text()).not.toContain("have a rate for someone");
+    expect(button("Merge")!.hasAttribute("disabled")).toBe(false);
   });
 
   it("won't merge for someone who may not, and says who may", async () => {

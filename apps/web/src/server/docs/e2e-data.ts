@@ -101,7 +101,7 @@ export const e2eOp = z.discriminatedUnion("op", [
     ids: z.array(uuid).optional(),
     titleStartsWith: z.string().min(1).optional(),
   }),
-  /** Deletes for good the clients with this name, with their matters and documents. */
+  /** Deletes for good the clients with this name, with their matters, documents, events, notes and tasks. */
   z.object({ op: z.literal("deleteClients"), name: z.string() }),
   /** As `person`, through the lease's function: takes a document's lease, or says who holds it. */
   z.object({ op: z.literal("lock"), id: uuid, person }),
@@ -378,8 +378,9 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       if (ids.some((id) => id.startsWith(SEEDED_ID)))
         throw new Refused("A sample client is not for tests to delete.");
       if (ids.length) {
-        await q.query("delete from public.documents where client_id = any($1::uuid[])", [ids]);
-        await q.query("delete from public.matters where client_id = any($1::uuid[])", [ids]);
+        // What a merge moved sits on the kept client, whatever matter it's about.
+        for (const table of ["tasks", "activities", "events", "documents", "matters"])
+          await q.query(`delete from public.${table} where client_id = any($1::uuid[])`, [ids]);
         await q.query("delete from public.clients where id = any($1::uuid[])", [ids]);
       }
       return null;

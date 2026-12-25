@@ -279,7 +279,7 @@ describe("merging two clients", () => {
     });
     expect(got.answer).toEqual({
       merged: true,
-      moved: { matters: 1, people: 1, parties: 1, activities: 2, tasks: 1, documents: 1, emails: 1 },
+      moved: { matters: 1, people: 1, parties: 1, activities: 2, tasks: 1, documents: 1, events: 0, meetings: 0 },
     });
     expect(got.matter).toBe(kept);
     expect(got.iris).toBe(kept);
