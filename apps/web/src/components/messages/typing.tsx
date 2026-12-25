@@ -169,8 +169,9 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
   // text after every key, and ⌘Z would then take back a letter at a time and not what was typed in one go.
   const early = useRef(true);
   const fill = useEffectEvent((el: HTMLTextAreaElement) => {
-    // Typed before the page was ready.
-    if (early.current && !text) onTyped({ text: el.value, mentions: [] });
+    // Typed before the page was ready, or the draft as the browser kept it when the page was loaded again. The server doesn't
+    // draw a draft, so what was typed without seeing it goes after it, on a line of its own.
+    if (early.current && el.value) onTyped({ text: el.value.startsWith(text) ? el.value : `${text}\n${el.value}`, mentions: picks });
     else el.value = text;
   });
   useLayoutEffect(() => {

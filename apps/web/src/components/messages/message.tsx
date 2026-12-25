@@ -94,6 +94,8 @@ export function useList(
     }
     const clientMsgId = crypto.randomUUID();
     const first = alsoInChannel ? rows.find((r) => r.id === thread) : undefined;
+    // The keyboard goes to what's just been sent, and not back to the message it was on before.
+    setVisited(null);
     return post({
       id: `pending-${clientMsgId}`,
       channelId,

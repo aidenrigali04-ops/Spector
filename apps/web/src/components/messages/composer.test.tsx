@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { Ask, MessageFile } from "@spector/core/messages";
+import type { Ask, MessageFile, Typed } from "@spector/core/messages";
 import { Activity, act, createRef } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -94,14 +94,14 @@ const onCommand = vi.fn<(asked: Ask) => Promise<string | null>>();
 
 const handle = createRef<ComposerHandle>();
 /** In a conversation or, with `thread`, in one of its threads. */
-const composer = ({ hidden = false, memberCount = 3, thread = null as string | null } = {}) => (
+const composer = ({ hidden = false, memberCount = 3, thread = null as string | null, draft = null as Typed | null } = {}) => (
   <TooltipProvider>
     <Activity mode={hidden ? "hidden" : "visible"}>
       <Composer
         ref={handle}
         thread={thread}
         channel={{ id: channelId, kind: "matter", title: "#bell-dispute", memberCount, canPost: true } as ChannelView}
-        data={{ people: PEOPLE, draft: null }}
+        data={{ people: PEOPLE, draft }}
         timeZone="America/New_York"
         onSend={onSend}
         onSchedule={thread ? undefined : onSchedule}
@@ -553,16 +553,20 @@ describe("the keyboard", () => {
   });
 });
 
-it("keeps what's typed before the page is ready", () => {
+it.each([
+  ["", null, "Early bird"],
+  [", after the draft it hadn't shown yet", { text: "Ask @Sam Reyes", mentions: [{ id: "sam", label: "Sam Reyes" }] }, "Ask @Sam Reyes\nEarly bird"],
+  [", once, where the draft is how it begins", { text: "Early", mentions: [] }, "Early bird"],
+])("keeps what's typed before the page is ready%s", (_, draft, text) => {
   const host = document.createElement("div");
-  host.innerHTML = renderToString(composer());
+  host.innerHTML = renderToString(composer({ draft }));
   document.body.append(host);
   put(field(), "Early bird");
   let early: Root;
-  act(() => void (early = hydrateRoot(host, composer())));
-  expect(field().value).toBe("Early bird");
+  act(() => void (early = hydrateRoot(host, composer({ draft }))));
+  expect(field().value).toBe(text);
   press("Enter");
-  expect(onSend.mock.lastCall![0].typed.text).toBe("Early bird");
+  expect(onSend.mock.lastCall![0].typed).toEqual({ text, mentions: draft?.mentions ?? [] });
   expect(field().value).toBe("");
   act(() => early.unmount());
 });

@@ -443,6 +443,16 @@ describe("the messages, from the keyboard", () => {
     expect(document.activeElement).toBe(message("m2"));
     expect(scrollWithin).toHaveBeenLastCalledWith(message("m2"), { block: "nearest" });
   });
+
+  it("are gone to at what was just sent, and not where they were left", async () => {
+    posting.mockImplementation(({ clientMsgId }) => ({ ok: true, data: row("m3", "three", { authorId: "dana", clientMsgId }) }));
+    await show([row("m1", "one"), row("m2", "two")]);
+    act(() => message("m1").focus());
+    act(() => field(document).focus());
+    expect(stops()).toEqual(["m1"]);
+    await post("three", document);
+    expect(stops()).toEqual(["m3"]);
+  });
 });
 
 describe("the other tabs", () => {
