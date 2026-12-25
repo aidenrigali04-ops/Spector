@@ -82,16 +82,17 @@ export function RecordsSettings({ limits: initial, holds, manage, timeZone, now 
                   </p>
                 </div>
                 {manage ? (
-                  <Select
-                    aria-label={`How long ${what(scope)} are kept`}
-                    aria-describedby={`${id}-${scope}`}
-                    className="w-32 shrink-0"
-                    value={limit.days === null ? FOREVER : String(limit.days)}
-                    // A limit set some other way still has its line in the list.
-                    options={limit.days === null || RETENTION_DAYS.includes(limit.days) ? LENGTHS : [...LENGTHS, { value: String(limit.days), label }]}
-                    disabled={saving !== null}
-                    onValueChange={(value) => void choose(limit, value)}
-                  />
+                  <div className="w-32 shrink-0">
+                    <Select
+                      aria-label={`How long ${what(scope)} are kept`}
+                      aria-describedby={`${id}-${scope}`}
+                      value={limit.days === null ? FOREVER : String(limit.days)}
+                      // A limit set some other way still has its line in the list.
+                      options={limit.days === null || RETENTION_DAYS.includes(limit.days) ? LENGTHS : [...LENGTHS, { value: String(limit.days), label }]}
+                      disabled={saving !== null}
+                      onValueChange={(value) => void choose(limit, value)}
+                    />
+                  </div>
                 ) : (
                   <p className="shrink-0 text-sm text-ink">{label}</p>
                 )}

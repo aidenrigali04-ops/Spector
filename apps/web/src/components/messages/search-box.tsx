@@ -13,7 +13,7 @@ import { openDirect } from "@/server/messages/people-actions";
 import type { SearchNames, SearchSort, SearchTab } from "@/server/messages/search";
 import { loadSearchNames } from "@/server/messages/search-actions";
 import { keep, readKept } from "./kept";
-import { useStep } from "./phone";
+import { useNarrow, useStep } from "./phone";
 import { offline } from "./use-messages";
 
 /*
@@ -113,7 +113,8 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
               e.preventDefault();
               if (!went.current && opener.current?.isConnected) opener.current.focus({ preventScroll: true });
             }}
-            className="fixed top-[14vh] left-1/2 z-[var(--z-palette)] flex max-h-[min(520px,72vh)] w-[min(600px,calc(100vw-24px))] -translate-x-1/2 flex-col overflow-hidden rounded-lg bg-card shadow-modal animate-rise outline-none"
+            // On a phone all of it stands above the keyboard.
+            className="fixed top-[14vh] left-1/2 z-[var(--z-palette)] flex max-h-[min(520px,72vh)] w-[min(600px,calc(100vw-24px))] -translate-x-1/2 flex-col overflow-hidden rounded-lg bg-card shadow-modal animate-rise outline-none max-md:top-3 max-md:max-h-[46dvh]"
           >
             <Dialog.Title className="sr-only">Search Messages</Dialog.Title>
             {box ? (
@@ -155,6 +156,7 @@ const PLACES = 4;
 function Box({ first, pick, names, onGo }: { first: string; pick: boolean; names: SearchNames | null; onGo: (href: string) => void }) {
   const router = useRouter();
   const me = useViewerOrNull()?.id ?? "";
+  const narrow = useNarrow();
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -287,7 +289,7 @@ function Box({ first, pick, names, onGo }: { first: string; pick: boolean; names
           spellCheck={false}
           enterKeyHint="search"
           maxLength={500}
-          placeholder="Search messages, files, channels and people"
+          placeholder={narrow ? "Search Messages" : "Search messages, files, channels and people"}
           value={text}
           onChange={(e) => {
             setTyped({ text: e.target.value, caret: e.target.selectionStart ?? e.target.value.length });
@@ -304,6 +306,7 @@ function Box({ first, pick, names, onGo }: { first: string; pick: boolean; names
           className="h-13 min-w-0 flex-1 bg-transparent text-md text-ink outline-none placeholder:text-faint focus-visible:outline-none max-sm:text-[16px]"
         />
         <Kbd className="max-md:hidden">Esc</Kbd>
+        <Dialog.Close className="-mr-2 h-11 rounded-md px-2 text-sm font-medium text-cta-ink outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden">Cancel</Dialog.Close>
       </div>
       {problem ? (
         <p role="alert" className="border-b border-line px-4 py-2 text-sm text-danger">
