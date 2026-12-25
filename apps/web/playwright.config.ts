@@ -98,12 +98,12 @@ export default defineConfig({
     {
       name: "setup",
       testMatch: /.*\.setup\.ts/,
-      testIgnore: /\/(docs|acceptance)-[^/]*$/,
+      testIgnore: /\/(docs|acceptance|messages)-[^/]*$/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "chromium",
-      testIgnore: /\/(docs|acceptance|local|help)-[^/]*$/,
+      testIgnore: /\/(docs|acceptance|local|help|messages)-[^/]*$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["setup"],
     },
@@ -149,6 +149,20 @@ export default defineConfig({
       testMatch: /\/acceptance-[^/]*\.spec\.ts$/,
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["acceptance-setup"],
+    },
+    // Messages (M3): signs Dana, Sam and Priya in on local mode, once, then runs messages-*.spec.ts.
+    {
+      name: "messages-setup",
+      testMatch: /\/messages-[^/]*\.setup\.ts$/,
+      use: { ...devices["Desktop Chrome"] },
+      // The first sign-in waits for the dev server to compile the app and warms Messages' routes.
+      timeout: 600_000,
+    },
+    {
+      name: "messages",
+      testMatch: /\/messages-[^/]*\.spec\.ts$/,
+      use: { ...devices["Desktop Chrome"] },
+      dependencies: ["messages-setup"],
     },
   ],
   webServer: process.env.SPECTOR_E2E_VERIFY === "1" ? [verify, web] : web,

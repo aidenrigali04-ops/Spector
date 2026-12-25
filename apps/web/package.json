@@ -14,7 +14,8 @@
     "e2e:acceptance": "playwright test --project=acceptance-setup --project=acceptance",
     "e2e:help": "SPECTOR_SITE_URL=https://spector.example SPECTOR_CHECKS_ENABLED=true SPECTOR_FIXTURE_MODE=true SPECTOR_E2E_VERIFY=1 playwright test --project=docs-setup --project=help",
     "help:pictures": "SPECTOR_HELP_RECORD=1 pnpm e2e:help",
-    "e2e:docs:perf": "playwright test --project=docs-setup --project=docs-perf"
+    "e2e:docs:perf": "playwright test --project=docs-setup --project=docs-perf",
+    "e2e:messages": "SPECTOR_E2E_BUILD=production playwright test --project=messages-setup --project=messages"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

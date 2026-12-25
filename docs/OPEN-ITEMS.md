@@ -1111,3 +1111,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **Filing an advertisement with a state isn't covered.** Florida, Nevada and Mississippi don't ask for it for a website. Connecticut and Louisiana weren't checked.
 - **Copies published before this have close dates, not exact ones.** Where a firm approved a copy that was later replaced, the day it was sent for approval stands in for the day it went up.
 - **Spector doesn't check certifications**, and the page says so beside each one.
+
+### From M3, Slice 1 (Messages: the frame and live channels; 2026-12-24)
+
+- **Opening a long channel misses the plan's 300 ms on some runs.** A production build on a laptop shows the newest messages of the 10,000-message channel in 230 to 630 ms; the database's share is a few milliseconds. The browser test's gate is 900 ms (1.5 s on the dev server, three times either on CI). Measure on hosted before tightening it.
+- **The offline-retry browser test only passes on a production build**, because the dev server drops the page when the browser goes offline. `e2e:messages` sets `SPECTOR_E2E_BUILD=production` for that reason.
+- **A conversation you just left can stay on the page, hidden**, so a test that looks for text in "the" conversation has to ask for the visible one (the typing test does).

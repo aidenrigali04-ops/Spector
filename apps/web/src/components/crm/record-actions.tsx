@@ -172,6 +172,11 @@ export function RecordActionsMenu({
             <DropdownMenu.Item className={clsx(menuItem, "pl-8")} onSelect={() => void copyLink()}>
               Copy link
             </DropdownMenu.Item>
+            {target.object === "client" || target.object === "matter" ? (
+              <DropdownMenu.Item className={clsx(menuItem, "pl-8")} onSelect={() => router.push(`/messages/for/${target.object}/${target.id}`)}>
+                Open channel
+              </DropdownMenu.Item>
+            ) : null}
             {merge && target.object !== "matter" ? (
               <DropdownMenu.Item
                 className={clsx(menuItem, "pl-8")}
