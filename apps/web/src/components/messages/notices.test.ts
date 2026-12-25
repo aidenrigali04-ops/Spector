@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { textBody } from "@spector/core/messages";
 import type { Notice, Notices } from "@/server/messages/notices";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,17 +54,23 @@ class FakeNotification implements Shown {
   close() {}
 }
 
-/** One holder at a time, and the next when it lets go. */
+/** As the browser has them: for each name, one holder at a time, and the next when it lets go. */
 function locks() {
-  const queue: (() => void)[] = [];
-  let held = false;
+  const queues = new Map<string, (() => void)[]>();
   return {
-    request: async (_: string, { signal }: { signal: AbortSignal }, run: () => Promise<void>) => {
-      if (held) await new Promise<void>((next, no) => (queue.push(next), signal.addEventListener("abort", () => no(new Error("aborted")))));
-      held = true;
+    request: async (name: string, options: { signal: AbortSignal } | (() => Promise<void>), work?: () => Promise<void>) => {
+      const [signal, run] = typeof options === "function" ? [undefined, options] : [options.signal, work!];
+      const queue = queues.get(name);
+      if (!queue) queues.set(name, []);
+      else
+        await new Promise<void>((next, no) => {
+          queue.push(next);
+          signal?.addEventListener("abort", () => (queue.splice(queue.indexOf(next), 1), no(new Error("aborted"))));
+        });
       await run().finally(() => {
-        held = false;
-        queue.shift()?.();
+        const next = queues.get(name)!.shift();
+        if (next) next();
+        else queues.delete(name);
       });
     },
   };
@@ -280,6 +287,19 @@ describe("with more than one tab", () => {
     await pass(150);
     expect(asked).toEqual([null, "2026-12-25T10:00:00.000Z", "2026-12-25T10:00:01.000Z"]);
     expect(shown.map((n) => n.title)).toEqual(["from a", "from b"]);
+  });
+
+  it("what's written still goes out while one asks", async () => {
+    withLocks(locks());
+    await tab();
+    const { createOutbox } = await import("./outbox");
+    const box = createOutbox(ME, async (m) => ({ stored: { ...m, id: "stored" } }));
+    box.start();
+    const got = vi.fn();
+    const createdAt = new Date().toISOString();
+    void box.post({ id: "pending", channelId: ROOM, authorId: ME, authorKind: "member", kind: "message", body: textBody("hello"), bodyText: "hello", clientMsgId: "one", createdAt, editedAt: null, deletedAt: null }).then((m) => got(m?.id));
+    await pass(0);
+    expect(got).toHaveBeenCalledWith("stored");
   });
 
   it("one that's on Messages says so, and tells of what it's given", async () => {

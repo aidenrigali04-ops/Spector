@@ -157,8 +157,9 @@ export function watchNotices(me: string, go: (href: string) => void): () => void
   const onBack = () => document.visibilityState === "visible" && hurry();
   window.addEventListener("online", onBack);
   document.addEventListener("visibilitychange", onBack);
-  // The first tab has the lock, and asks. When it closes, the next one does.
-  if (navigator.locks) void navigator.locks.request(`spector-messages:${me}`, { signal }, askOnAndOn).catch(() => undefined);
+  // The first tab has the lock, and asks. When it closes, the next one does. It's not the lock the outbox sends under
+  // (outbox.ts): this one is held for as long as the tab is open, and nothing would ever be sent.
+  if (navigator.locks) void navigator.locks.request(`spector-notices:${me}`, { signal }, askOnAndOn).catch(() => undefined);
   else void askOnAndOn();
   return () => {
     stop.abort();
