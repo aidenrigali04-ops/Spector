@@ -162,6 +162,23 @@ describe("client updates", () => {
   });
 });
 
+describe("a matter's updates", () => {
+  it("are its newest 20, and however old it is, one that's held or didn't go through", async () => {
+    await db!.asServer(async (q) => {
+      const old = (status: string, day: string) =>
+        q.query("insert into public.client_updates (workspace_id, client_id, matter_id, channel, body, status, created_by, created_at) values ($1, $2, $3, 'email', $4, $5, $6, $7) returning id", [SEED.firmId, bellhaven, contractDispute, `Old and ${status}`, status, dana, day]);
+      await old("held", "2025-02-03");
+      await old("draft", "2025-02-02");
+      await q.query("insert into public.client_updates (workspace_id, client_id, matter_id, channel, body, status, created_by) select $1, $2, $3, 'email', 'Newer', 'sent', $4 from generate_series(1, 20)", [SEED.firmId, bellhaven, contractDispute, dana]);
+    });
+    const { updates } = (await matterFollowThrough(contractDispute))!;
+    expect(updates.filter((u) => u.body === "Newer")).toHaveLength(20);
+    expect(updates.map((u) => u.body)).not.toContain("Old and draft");
+    // Last, where its date puts it.
+    expect(updates.at(-1)).toMatchObject({ body: "Old and held", status: "held" });
+  });
+});
+
 describe("the address", () => {
   it("falls back for a hand-edited tab or matter", () => {
     expect(parseWaitingQuery({ tab: "secret", matter: "not-a-uuid" })).toEqual({ tab: "attention", matter: null, review: false });

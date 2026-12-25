@@ -1147,7 +1147,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M3, Slice 5 (Messages: search, history and holds; 2026-12-25)
 
-- **Closing a matter doesn't ask about a legal hold.** A matter on hold can be closed, and its messages stay: a hold blocks deleting, not closing. O5's closing review (W18) should show an active hold as something to settle first, and nothing that deletes a matter's papers later should pass over it.
+- **Whatever deletes a matter's papers later has to keep those of a matter on legal hold.** Closing a matter asks about its hold (O, Slice 5), and deletes nothing.
 - **A hold covers the matter's channel only.** Direct messages, documents and email aren't in it, and the dialog says so. A firm that has to keep those needs holds in Docs and in Email too.
 - **A limit covers messages only.** `/ai-for-law-firms` still says a firm can't write its own retention rules, twice (`components/site/ai/law-firms.tsx` and `components/site/ai/shell.tsx`). Once this is live, say that it can for messages, and not yet for anything else.
 - **An export holds up to 4 GB of files and has five minutes to finish** (`export.ts`, and `maxDuration` on its route). A bigger channel is refused with the reason. If a firm reaches that, make the ZIP in the background and send a link to it.
@@ -1284,3 +1284,10 @@ Built: `case_index_*` tables, the loader (`pnpm --filter @spector/db case-index`
 - The index is refreshed by hand each quarter. Recommended: a scheduled reminder, not an automatic load.
 - **`/api/health` reports disk pressure, but nothing watches it (2026-12-27).** It answers `disk: "high"` and 503 once the database and its write-ahead log fill 80% of the disk (`SPECTOR_DB_DISK_GB`, 8 by default). Production has no SMTP settings and no `CRON_SECRET`, so the app cannot alert anyone itself. Owner: point an outside uptime monitor at `/api/health` and have it alert on a 503. Not confirmed on production: the reading needs the app's database role to be allowed `pg_ls_waldir()`; without that it stays `unknown`, which does not degrade.
 - From its review (2026-12-27): fixed, a span that does not hold its citation is no longer blanked; lines ending "\r\n" read correctly across pieces; one load at a time (an advisory lock). Left: the index keeps no docket id, so the four cases whose docket names no court stay without one (the live path would have asked for the docket).
+
+### From O, Slice 5 (closing a matter; 2026-12-25)
+
+- **Money held for the client is a question, not a reading,** until Invoicing keeps trust balances. Then it belongs in `private.closing_items`, and the question goes.
+- **Nobody is told when a closing check is given to them.** They see their name on the matter's closing page.
+- **Suggested tasks nobody has accepted or skipped aren't on the list.** They're offers, not promises, so a matter closes with them (`workflow_proposals`).
+- **Nobody can open a walled matter once everyone on its team has left the firm,** or put someone on its team. A task or a promise about its client's contact, on another matter, can't be finished or deleted then either. It doesn't hold up that matter's closing: a lawyer can leave it open, under a label that says nobody can open it.

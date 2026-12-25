@@ -317,7 +317,10 @@ describe("clients and matters", () => {
   });
 
   it("a closed matter always has a closing date: closing it dates it, and the date can't be cleared", async () => {
+    // An open matter closes through its checklist; this says so, as public.close_matter does.
+    const declare = "select set_config('spector.closing_matter', $1, true)";
     const closed = await asUser(db, RACHEL, async (tx) => {
+      await tx.query(declare, [nda]);
       await tx.query("update public.matters set status = 'closed' where id = $1", [nda]);
       const r = await tx.query<{ closed_on: string; today: string }>(
         "select closed_on::text as closed_on, (now() at time zone 'America/New_York')::date::text as today from public.matters where id = $1",
@@ -329,6 +332,7 @@ describe("clients and matters", () => {
 
     await expect(
       asUser(db, RACHEL, async (tx) => {
+        await tx.query(declare, [nda]);
         await tx.query("update public.matters set status = 'closed' where id = $1", [nda]);
         await tx.query("update public.matters set closed_on = null where id = $1", [nda]);
       }),

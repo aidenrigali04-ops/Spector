@@ -27,6 +27,7 @@ import { RecordAnnouncer, useAnnounce, type PropertyChoices } from "./properties
 import { opensElsewhere, useIndexState } from "./record-index";
 import { dateOnly } from "./record-parts";
 import { RequiredDialog, type RequiredAsk } from "./required-dialog";
+import { closesOrReopens, closingHref } from "@/lib/closing";
 import { toRefusal, useOpenBlockers, type Refusal } from "./stage-track";
 
 /*
@@ -176,8 +177,11 @@ function BoardView({ board, now, timeZone, choices }: { board: Board; now: strin
     dismiss(card.id);
     setActive(card.id);
     if (how !== "drag") keep.current = card.id;
-    // As on the record: only a move that will likely go through shows before the answer.
-    const likely = !(to.kind === "open" && card.blockers.length) && to.required.every((p) => card.filled.includes(p));
+    // As on the record: only a move that will likely go through shows before the answer. Closing an open matter, or
+    // opening a closed one again, is a page of its own: the card says so and links there.
+    const status = from.kind === "active" ? "intake" : from.kind;
+    const elsewhere = board.pipeline.kind === "intake" && closesOrReopens({ status, openedOn: card.openedOn }, to.kind);
+    const likely = !elsewhere && !(to.kind === "open" && card.blockers.length) && to.required.every((p) => card.filled.includes(p));
     const settled = () => setAsking((a) => (a.has(card.id) ? new Set([...a].filter((k) => k !== card.id)) : a));
     if (!likely) setAsking((a) => new Set(a).add(card.id));
     inFlight.current.add(card.id);
@@ -743,6 +747,17 @@ function CardNote({ what, card, timeZone, onDismiss }: { what: Refusal; card: Ca
       break;
     case "stale":
       body = <p className="text-ink">That stage changed while you were here. The board is up to date now.</p>;
+      break;
+    case "closing":
+    case "reopening":
+      body = (
+        <>
+          <p className="text-ink">{what.reason === "closing" ? "An open matter closes through its checklist." : "A closed matter opens again with a reason."}</p>
+          <Link href={closingHref(card.id)} className={clsx(buttonClass("link", "sm"), "mt-1")}>
+            {what.reason === "closing" ? "Go to the checklist" : "Go to its closing"}
+          </Link>
+        </>
+      );
       break;
     case "missing":
       tone = "danger";

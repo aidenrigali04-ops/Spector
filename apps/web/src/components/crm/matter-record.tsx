@@ -12,6 +12,8 @@ import type { MatterDetail, MatterParty, MatterRecord } from "@/server/crm/matte
 import type { Member } from "@/server/crm/members";
 import type { RecordCustom } from "@/server/crm/record-custom";
 import type { RecordRef } from "@/server/crm/timeline";
+import { closesOrReopens, closingHref } from "@/lib/closing";
+import type { MatterTab } from "@/lib/matter-tabs";
 import { tabTitle } from "@/lib/title";
 import { MatterDiscovery } from "../discovery/matter-discovery";
 import { MatterRecords } from "../records/matter-records";
@@ -46,8 +48,6 @@ import { TimelineSubject } from "./timeline";
  * the top, with Restore, and nothing in it changes until it's restored.
  */
 
-type MatterTab = "overview" | "activities" | "events" | "records" | "discovery" | "negotiations";
-
 /** Who resolves a substantive discovery objection, reviews a response, records counsel's notes and confirms a client's instruction (the database checks it too). */
 const DECIDES = new Set(["owner", "admin", "attorney"]);
 /** Who sees the firm's money, so who gets Create invoice (M5). */
@@ -66,6 +66,7 @@ export function MatterRecordView({
   now,
   timeZone,
   events,
+  startTab = "overview",
 }: {
   record: MatterRecord;
   /** The status pane and what the matter is following through on (Slice 8). */
@@ -82,8 +83,10 @@ export function MatterRecordView({
   timeZone: string;
   /** The matter's events (Calendar); left out, the record has no Events tab. Null when they couldn't be read. */
   events?: RecordEvents | null;
+  /** The tab a link names (?tab=discovery). */
+  startTab?: MatterTab;
 }) {
-  const [tab, setTab] = useState<MatterTab>("overview");
+  const [tab, setTab] = useState<MatterTab>(startTab);
   const router = useRouter();
   const { matter, client } = record;
   const reread = () => router.refresh();
@@ -326,6 +329,13 @@ function Identity({
             following={record.following}
             kept={null}
             leaveTo={listHref}
+            closing={
+              closesOrReopens(matter, "closed")
+                ? { label: "Close matter…", href: closingHref(matter.id) }
+                : closesOrReopens(matter, "open")
+                  ? { label: "Reopen matter…", href: closingHref(matter.id) }
+                  : undefined
+            }
             onChanged={onChanged}
           />
         </div>
@@ -346,8 +356,13 @@ function Identity({
               {client.name}
             </Link>
           </p>
-          <p className="mt-2">
+          <p className="mt-2 flex flex-wrap items-center gap-x-2">
             <Badge tone={STATUS_TONE[matter.status]}>{MATTER_STATUS[matter.status]}</Badge>
+            {matter.status === "closed" && matter.openedOn ? (
+              <Link href={closingHref(matter.id)} className="rounded-sm text-sm text-cta-ink underline-offset-[3px] hover:underline">
+                How it closed
+              </Link>
+            ) : null}
           </p>
         </div>
       </div>

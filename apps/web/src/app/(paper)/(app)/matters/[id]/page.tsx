@@ -4,6 +4,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { MatterRecordView } from "@/components/crm/matter-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
+import { matterTab } from "@/lib/matter-tabs";
 import { eventsForRecord, type RecordEvents } from "@/server/calendar/search";
 import { clientFacets } from "@/server/crm/clients";
 import { matterFollowThrough, type MatterFollowThrough } from "@/server/crm/follow-through";
@@ -29,16 +30,17 @@ export async function generateMetadata({ params }: PageProps<"/matters/[id]">): 
 }
 
 /** A matter's record. The frame is the same for every matter, so its shape shows at once. */
-export default function MatterPage({ params }: PageProps<"/matters/[id]">) {
+export default function MatterPage({ params, searchParams }: PageProps<"/matters/[id]">) {
   return (
     <Suspense fallback={<RecordSkeleton tabs={2} />}>
-      <MatterRecordLoader params={params} />
+      <MatterRecordLoader params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "params">) {
+async function MatterRecordLoader({ params, searchParams }: PageProps<"/matters/[id]">) {
   const { id } = await params;
+  const { tab } = await searchParams;
   let loaded: [
     MatterRecord | null,
     Awaited<ReturnType<typeof getViewer>>,
@@ -69,8 +71,11 @@ async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "
   if (!record) notFound();
   // The practice areas the firm uses, those with a pipeline of their own, and the firm profile's.
   const practices = practiceChoices([...facets.practices, ...record.practiceAreas], areas);
+  const startTab = matterTab(tab);
   return (
     <MatterRecordView
+      // A link to another tab opens that one, whichever was open here before.
+      key={startTab}
       record={record}
       custom={custom}
       members={members}
@@ -86,6 +91,7 @@ async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
       events={events}
+      startTab={startTab}
     />
   );
 }
