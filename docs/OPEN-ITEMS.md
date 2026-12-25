@@ -259,6 +259,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The 34 wrong-name cases don't include an abbreviated plaintiff, a "… Cases" title or a reversed pair; those are guarded by unit tests only.
 - The report still labels the wrong-name, wrong-year and wrong-court measure "Wrong year or court".
 - No person with legal training has checked the test labels. The spot-check list is in `packages/evals/reports/latest.md`.
+- Two browser tests depend on the day they run, and fail on `main` too: `help-steps.spec.ts` "How do I take notes in a meeting?" (and the meeting-note-to-task one) looks for the sample's "Settlement conference" under **Coming up**, but it's Thursday at 2 pm (`seed-events.ts`), so from Thursday afternoon to Sunday it has passed; `local-invoices.spec.ts:32` counts "18 days past due". Both should take their day from the seed, not the clock (Dec 24).
 
 ### Web app and stream
 

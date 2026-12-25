@@ -53,7 +53,7 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M6. Agreements and the portal** | Slices 1 to 24 and 26 merged. 🌿 Slice 27 | Slice 25 and Slice 27; then the portal's Slices 3 to 5 |
 | **M7. Meetings** | Slices 1 to 5 and R1 to R3 merged | R4 and R5 |
 | **M8. Review Tables** | ✅ Every slice merged | Nothing open |
-| **S. Site and directory** | ✅ S1 to S26 merged. 🌿 S27 and S28 | Open S27's pull request, then finish S28. About waits for the owner. |
+| **S. Site and directory** | ✅ S1 to S27 merged. 🌿 S28 | Finish S28: merge main into it first, since S27 is on main now. About waits for the owner. |
 
 Open issues: #192 (two calendar tests in `apps/web` fail on some days of the month, on `main` too), #184, #151, #145.
 
@@ -197,10 +197,9 @@ The public site: the landing page, sign-up, lawyer and intern profiles, the dire
 - ✅ **Help center** (S22, `site/help-center`): `/help` and 54 answers, each with the steps beside the product's real screen.
 - ✅ **Share tab** (S25, `site/profile-kit`, migration `20261224011990_profile_visits.sql`): a link, a business card ready to print, an email signature and a badge for a lawyer's page, and how often each brought someone. The numbers S6 left open are here.
 - ✅ **Lighter pages** (S26, `site/lighter-for-visitors`): public pages show up sooner, and one line of CSS that made every page of the site and the app restyle itself at each change is gone.
-- 🌿 **The sample firm's chat is the real one** (S27, `site/try-chat-box`, no migration, no PR): `/try` has the product's own chat box, and its answers claim only what the real chat can do. It's on the screen in less than half the time. Built and documented; stopped on Dec 24 before its last checks.
-  - Passed: lint, types, the unit tests, the evals, the verify tests, and `/try`'s own browser tests (`local-try.spec.ts`). One database speed test (`crm.test.ts`, "answers in under a second") failed while the computer was busy and passed alone.
-  - Left: the browser tests of the pages that share its parts, `local-chat-box.spec.ts` first. A run of 28 specs on a production build (`SPECTOR_E2E_BUILD=production`, the only place the lighter `packages/core` shows) was stopped at test 29 of 196.
-  - Look into `docs-comments.spec.ts:81`. It failed in that run: a comment sat 40 px from its words, and the test allows 24. Nobody has checked whether it comes from this branch or fails on a production build of `main` too.
+- ✅ **The sample firm's chat is the real one** (S27, #216, no migration): `/try` has the product's own chat box, and its answers claim only what the real chat can do. It's on the screen in less than half the time.
+  - While gating it, the "Book a call…" example lost a click made as the page loaded. The server draws the sample from its own day, so that sentence named another weekday there, and the examples were keyed by their text. They're now keyed by what each one does (`function-tiles.tsx`).
+  - Still open from its notes: `docs-comments.spec.ts:81` failed once on a production build (a comment 40 px from its words; the test allows 24). It passed in the full dev-server run, and nobody has checked a production build of `main`.
 - 🌿 **Nothing typed or pressed early is lost** (S28, `site/keeps-early`, `wip`, on top of S27's branch, no migration, no PR). On a slow connection a page can be typed in before its scripts are here, and then the words are wiped: on the live site, everything typed in the Contact letter and the billable-hours calculator. `components/shell/keeps-early.tsx` keeps words, choices, presses and sent forms, and does them again once the page is awake. It's around the public pages, sign-in, onboarding and `/try`.
   - Passed: its unit tests, and three of its four browser tests (`local-early.spec.ts`).
   - Left: the fourth. A question sent early on `/help` opens the wrong answer, because the press is made again before the list has caught up with the words (`useDeferredValue` in `help/lookup.tsx`). Let the press wait until it has. The citation checker's part of that test hasn't run yet.
