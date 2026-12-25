@@ -1161,8 +1161,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ### From M3, Slice 4 (Messages: channels and the sidebar; 2026-12-25)
 
-- **Merging two clients' channels has only been tried on PGlite.** The first real merge of two clients with busy channels is worth watching.
-- **Clients merged before this slice keep two channels.** The merged client's own is still there, for whoever could open it.
+- **When a private channel's only member leaves the firm, nobody can open it.** Its messages stay in the database, and an export can't have them. Decide whether it should pass to an owner, and whether they'd be told. Someone who leaves it themselves is warned first.
+- **A private channel can be left with no manager for a moment,** when its last two managers leave at the same time. An owner or admin who's in it can still manage it.
+- **A tab left open from before this slice doesn't tell of reminders** until it's reloaded: the page's new code asks for them.
 - **A client's or a matter's channel shows no number of members in the channel list,** because each member's access would have to be asked for. Its header and its details have it.
 - **A notification can come up to 20 seconds after its message** while no tab has Messages open: one tab asks every 20 seconds. With Messages open it's told at once.
 - **A command you're typing shows others that you're typing,** as any message does.
