@@ -120,7 +120,17 @@ const text = () => document.body.textContent;
 const settled = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
 const listed = () => [...document.querySelectorAll('[role="tabpanel"] li')].map((li) => li.textContent);
 
+/** A page opened afresh. */
+let visits = 0;
+const visit = () => void (router.bfcacheId = String(++visits));
+/** The browser is at another step of its history. The router has let go of the page that was at this one. */
+const step = (key: string) => {
+  visit();
+  (window as { navigation?: unknown }).navigation = { currentEntry: { key } };
+};
+
 beforeEach(() => {
+  visit();
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
   localStorage.clear();
   watched = [];
@@ -133,6 +143,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
+  delete (window as { navigation?: unknown }).navigation;
   vi.clearAllMocks();
   vi.useRealTimers();
 });
@@ -260,6 +271,35 @@ describe("Activity", () => {
     expect(document.querySelector('[role="tabpanel"] a')!.getAttribute("href")).toBe("/messages/c?m=m2");
     await tab("Reactions");
     expect(text()).toContain("No reactions to your messages yet.");
+  });
+
+  it("is as it was left when Back leads to it, and starts over on a fresh visit", async () => {
+    const items = [item("mention", "m1", 5, { unread: true }), item("mention", "m2", 4), item("reaction", "m3", 3, { emoji: ["👍"] })];
+    const read = items.map((i) => ({ ...i, unread: false }));
+    const chosen = () => document.querySelector('[role="tab"][aria-selected="true"]')!.textContent;
+    const list = () => document.querySelector<HTMLElement>('[role="tabpanel"] ul')!;
+    step("activity");
+    await show(screen(items));
+    await tab("Mentions");
+    await click(document.querySelector('[role="switch"]')!);
+    list().scrollTop = 40;
+    await act(async () => void list().dispatchEvent(new Event("scroll")));
+    step("message");
+    await show(<p>The message, which reading marked as read</p>);
+    step("activity");
+    await show(screen(read));
+    expect(chosen()).toBe("Mentions");
+    // What was new when it was left still is, or there'd be nothing to go on with.
+    expect(listed()).toHaveLength(1);
+    expect(listed()[0]).toContain("words of m1");
+    expect(list().scrollTop).toBe(40);
+    step("later");
+    await show(<p>Another view</p>);
+    step("afresh");
+    await show(screen(read));
+    expect(chosen()).toBe("All");
+    expect(listed()).toHaveLength(3);
+    expect(list().scrollTop).toBe(0);
   });
 });
 

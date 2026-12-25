@@ -77,6 +77,11 @@ test.describe("Messages' own views", () => {
     await mention.getByRole("link").click();
     await expect(heading(page, CHANNELS.client)).toBeVisible();
     await expect(page.locator("[data-highlighted]")).toContainText(`can you go ${s}`);
+    // Reading there refreshes what's on screen, and Back still goes on from where the list was.
+    await expect(composer(page)).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole("tab", { name: "Mentions" })).toHaveAttribute("aria-selected", "true");
+    await expect(mention).toHaveCount(1);
     await sam.context().close();
   });
 
@@ -165,6 +170,9 @@ test.describe("Messages' own views", () => {
       await expect(heading(page, name)).toBeVisible();
       await expect(page.getByRole("region", { name, exact: true })).toBeFocused();
     }
+    // While it loads there's nothing in it to go on to.
+    await expect(page.locator("section[aria-busy]")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Direct messages", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("region", { name: "Direct messages" }).getByRole("button", { name: "New message" })).toBeFocused();
     await page.keyboard.press("ControlOrMeta+n");

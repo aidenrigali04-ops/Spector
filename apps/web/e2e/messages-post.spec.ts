@@ -112,8 +112,10 @@ test.describe("post, edit and delete", () => {
     await expect(stored(page, `goes on ${s}`)).toHaveCount(1);
     const refused = shown(page, `refused ${s}`);
     await expect(refused.getByRole("alert")).toContainText("Not this one.");
+    // Its conversation, and Drafts & sent, which lists it.
     const marked = sidebar(page).getByRole("link", { name: /, a message wasn’t sent$/ });
-    await expect(marked).toHaveCount(1);
+    await expect(marked).toHaveCount(2);
+    await expect(marked.first()).toHaveAccessibleName(/^Drafts & sent/);
     await expectAccessible(page);
     await page.unroute(POST);
     await refused.getByRole("button", { name: "Retry" }).click();

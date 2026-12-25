@@ -53,7 +53,9 @@ const named = (role: string, name: string) => [...document.querySelectorAll<HTML
 const settled = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
 let online = true;
 
+let visits = 0;
 beforeEach(() => {
+  router.bfcacheId = String(++visits);
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T16:00:00.000Z") });
   localStorage.clear();
   history.replaceState(null, "", "/messages");
@@ -65,6 +67,7 @@ beforeEach(() => {
       { id: "c2", name: "vendor-nda" },
     ],
     people: [
+      { id: "dana", name: "Dana Okafor" },
       { id: "rachel", name: "Rachel Torres" },
       { id: "sam", name: "Sam Reyes" },
     ],
@@ -174,6 +177,17 @@ describe("the search box", () => {
     expect(box().value).toBe("indemnity");
   });
 
+  it("finds you by your own name as well as by me", async () => {
+    await show(<Field />);
+    await press("g", { metaKey: true });
+    await type("from:");
+    expect(options()).toEqual(["meYou", "Rachel Torres", "Sam Reyes"]);
+    await type("from:dan");
+    expect(options()).toEqual(["Dana OkaforYou", "Search for from:dan"]);
+    await type("dana");
+    expect(options()).toEqual(["Search for dana", "Dana OkaforYou"]);
+  });
+
   it("offers a name two people have once", async () => {
     loaders.loadSearchNames.mockResolvedValue({ channels: [], people: [{ id: "sam", name: "Sam Reyes" }, { id: "sam2", name: "Sam Reyes" }] });
     await show(<Field />);
@@ -274,6 +288,25 @@ describe("what a search found", () => {
     expect([...rows()[0]!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/api/messages/files/f", "/messages/c2?m=m1"]);
   });
 
+  it("comes back to the tab it was left on, whichever the page was read for", async () => {
+    const counts = { messages: 1, files: 1, channels: 0, people: 0 };
+    const first = found({ counts, messages: [message("m1")] });
+    const files = { ok: true, data: { state: "found", found: found({ counts }) } };
+    const chosen = () => document.querySelector('[role="tab"][aria-selected="true"]')!.textContent;
+    await show(screen("lease", first));
+    loaders.moreFound.mockResolvedValue(files);
+    await act(async () => void [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent!.startsWith("Files"))!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+    await show(<p>What was found, opened</p>);
+    loaders.moreFound.mockClear();
+    await show(screen("lease", first));
+    await settled();
+    expect(chosen()).toMatch(/^Files/);
+    expect(loaders.moreFound).toHaveBeenCalledWith("lease", "files", "relevant", 0);
+    // Another search is another page.
+    await show(screen("rent", first));
+    expect(chosen()).toMatch(/^Messages/);
+  });
+
   it("shows what narrows it, each to take away, and names nobody has", async () => {
     await show(screen('lease from:"Rachel Torres" -in:#firm-general has:file', found({ unknown: [{ key: "from", value: "Rachel Torres" }] })));
     expect(document.body.textContent).toContain("No one here is named “Rachel Torres”.");
@@ -289,7 +322,7 @@ describe("what a search found", () => {
     const one = found({ counts: { messages: 1, files: 0, channels: 0, people: 0 }, messages: [message("m1")] });
     await show(screen("lease", one));
     history.replaceState(null, "", "/messages/search?q=lease");
-    const change = named("button", "Change the search: lease");
+    const change = named("button", "Change the search: lease⌘G");
     expect(change.querySelector("[aria-hidden]:last-child")!.textContent).toBe("⌘G");
     let answer!: (r: unknown) => void;
     loaders.moreFound.mockReturnValue(new Promise((r) => (answer = r)));

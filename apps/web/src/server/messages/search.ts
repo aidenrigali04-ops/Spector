@@ -257,7 +257,7 @@ export async function search(text: string, tab: SearchTab, sort: SearchSort, ski
 
 export interface SearchNames {
   channels: { id: string; name: string }[];
-  /** Everyone at the firm but the viewer. */
+  /** Everyone at the firm, the viewer too. */
   people: { id: string; name: string }[];
 }
 
@@ -265,6 +265,6 @@ export interface SearchNames {
 export async function searchNames(): Promise<SearchNames> {
   return asViewer(async (q, viewer) => ({
     channels: await rows(q, "select c.id, c.name from public.channels c where c.workspace_id = $1 and c.name is not null order by c.archived_at is not null, c.name", [viewer.firm.id]),
-    people: await rows(q, `select wm.user_id as id, ${NAME} as name from public.workspace_members wm left join public.profiles p on p.id = wm.user_id where wm.workspace_id = $1 and wm.user_id <> $2 order by 2`, [viewer.firm.id, viewer.id]),
+    people: await rows(q, `select wm.user_id as id, ${NAME} as name from public.workspace_members wm left join public.profiles p on p.id = wm.user_id where wm.workspace_id = $1 order by 2`, [viewer.firm.id]),
   }));
 }

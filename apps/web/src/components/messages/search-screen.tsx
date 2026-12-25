@@ -10,6 +10,7 @@ import { openDirect } from "@/server/messages/people-actions";
 import type { Found, FoundChannel, FoundFile, FoundMessage, FoundPerson, Search, SearchSort, SearchTab } from "@/server/messages/search";
 import { moreFound } from "@/server/messages/search-actions";
 import { useGo } from "./connection";
+import { useLeft, useLeftAt } from "./left";
 import { FileRow, fileSize } from "./message-files";
 import { PresenceDot, usePersonState } from "./presence";
 import { searchHref, useSearch } from "./search-box";
@@ -56,12 +57,14 @@ export function SearchScreen(props: SearchScreenProps) {
       field={
         <button
           type="button"
-          aria-label={text ? `Change the search: ${text}` : "Search Messages"}
           onClick={() => open(text)}
           className="flex h-8 max-w-2xl min-w-0 flex-1 items-center gap-2 rounded-md border border-line-strong bg-paper px-2.5 text-left text-sm shadow-xs outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
         >
           <SearchIcon aria-hidden className="size-4 shrink-0 text-icon" />
-          <span className={text ? "truncate text-ink" : "truncate text-muted"}>{text || "Search messages, files, channels and people"}</span>
+          <span className={text ? "truncate text-ink" : "truncate text-muted"}>
+            {text ? <span className="sr-only">Change the search: </span> : null}
+            {text || "Search messages, files, channels and people"}
+          </span>
           {/* A hint, not a part of the button's name. */}
           <span aria-hidden className="ml-auto max-md:hidden">
             <Kbd>⌘G</Kbd>
@@ -86,11 +89,12 @@ const joined = <T extends { id: string }>(had: readonly T[], more: readonly T[])
 
 function Results({ text, tab: firstTab, sort: firstSort, first, timeZone, now: loadedAt }: SearchScreenProps & { first: Found }) {
   const now = useClock(loadedAt);
-  const [{ tab, sort }, setView] = useState({ tab: firstTab, sort: firstSort });
+  const [{ tab, sort }, setView] = useLeft(`search ${text}`, { tab: firstTab, sort: firstSort });
   const [held, setHeld] = useState<ReadonlyMap<string, Found>>(() => new Map([[keyOf(firstTab, firstSort), first]]));
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLUListElement>(null);
+  const scroll = useLeftAt<HTMLDivElement>();
   /** The first of the results that just came, which takes the keyboard: the button that asked for them moves away. */
   const from = useRef<number | null>(null);
   const found = held.get(keyOf(tab, sort));
@@ -123,6 +127,14 @@ function Results({ text, tab: firstTab, sort: firstSort, first, timeZone, now: l
     void load(tab, sort, 0);
   });
   useEffect(() => onAgain(() => lookAgain()), [onAgain]);
+  // Come back to on a tab that isn't the one the page was read for.
+  const catchUp = useEffectEvent(() => {
+    if (!held.has(keyOf(tab, sort))) void load(tab, sort, 0);
+  });
+  useEffect(() => {
+    const soon = setTimeout(() => catchUp());
+    return () => clearTimeout(soon);
+  }, []);
   const show = (to: { tab?: SearchTab; sort?: SearchSort }) => {
     const next = { tab, sort, ...to };
     setView(next);
@@ -145,7 +157,7 @@ function Results({ text, tab: firstTab, sort: firstSort, first, timeZone, now: l
       tabs={TABS.map(({ value, label }) => ({ value, label, count: counts[value] }))}
     >
       <TabPanel value={tab} className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div {...scroll} className="min-h-0 flex-1 overflow-y-auto">
           {narrows(tab) ? <Filters text={text} parts={parts} tab={tab} sort={sort} onSort={(to) => show({ sort: to })} /> : null}
           {first.unknown.map((u) => (
             <p key={`${u.key}:${u.value}`} role="status" className="px-5 pt-3 text-sm text-muted">

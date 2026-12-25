@@ -3,12 +3,13 @@
 import { dividerLabel, messageTime, threadIn, type MessageRow } from "@spector/core/messages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, TabPanel, Tabs } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { placesOf, saveDraft, unscheduleMessage } from "@/server/messages/actions";
 import type { Outgoing } from "@/server/messages/panels";
 import { holdDraft } from "./drafts";
+import { useLeft, useLeftAt } from "./left";
 import { useOutbox } from "./outbox";
 
 type View = "drafts" | "scheduled" | "sent";
@@ -46,9 +47,9 @@ function usePlaces(ids: string[]): ReadonlyMap<string, string | null> {
 /** Drafts & sent: what you haven't sent, or couldn't, what waits for its time, and what you sent. */
 export function DraftsScreen({ me, timeZone, now, ...lists }: Record<View, Outgoing[]> & { me: string; timeZone: string; now: string }) {
   const router = useRouter();
-  const [view, setView] = useState<View>("drafts");
+  const [view, setView] = useLeft<View>("drafts", "drafts");
   const [error, setError] = useState<string | null>(null);
-  const list = useRef<HTMLUListElement>(null);
+  const { ref: list, onScroll } = useLeftAt<HTMLUListElement>();
   const { unsent, outbox } = useOutbox(me);
   const names = usePlaces(unsent.map((u) => u.row.channelId));
   const clock = new Date(now);
@@ -101,7 +102,7 @@ export function DraftsScreen({ me, timeZone, now, ...lists }: Record<View, Outgo
           </p>
         ) : null}
         {shown[view].length === 0 ? <p className="px-5 py-6 text-sm text-muted">{EMPTY[view]}</p> : null}
-        <ul ref={list} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
+        <ul ref={list} onScroll={onScroll} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
           {shown[view].map((o) => (
             <li key={o.id} className="flex items-center gap-3 border-b border-line px-5 py-3 hover:bg-surface">
               {o.channelId ? (

@@ -192,10 +192,9 @@ describe("searching", () => {
     for (const empty of ["", "   ", "from:", "-draft", "👍"]) expect(await search(empty, "messages", "relevant")).toEqual({ state: "empty" });
   });
 
-  it("offers everyone but you, and the channels you can see", async () => {
+  it("offers everyone, you too, and the channels you can see", async () => {
     const names = await searchNames();
-    expect(names.people.map((p) => p.name)).not.toContain("Dana Okafor");
-    expect(names.people.map((p) => p.name)).toContain("Sam Reyes");
+    expect(names.people.map((p) => p.name)).toEqual(expect.arrayContaining(["Dana Okafor", "Sam Reyes"]));
     expect(names.channels).toContainEqual({ id: general, name: "firm-general" });
   });
 });

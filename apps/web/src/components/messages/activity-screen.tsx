@@ -4,11 +4,12 @@ import { activityKey, activityLine, type ActivityItem, type ActivityKind } from 
 import { AtSign, Clock, MessageSquareText, SmilePlus, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { Avatar, Switch, TabPanel, Tabs } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { Activity } from "@/server/messages/activity";
 import { seeActivity } from "@/server/messages/thread-actions";
+import { useLeft, useLeftAt } from "./left";
 import { useLive } from "./live";
 import { useClock } from "./use-clock";
 import { Excerpt, When } from "./view-frame";
@@ -41,10 +42,11 @@ function Screen({ items, authors, me, timeZone, now: loadedAt }: ActivityScreenP
   const { reload } = useLive();
   const now = useClock(loadedAt);
   const names = useMemo(() => new Map(authors.map((a) => [a.id, a.name])), [authors]);
-  const [view, setView] = useState<View>("all");
-  const [unreadsOnly, setUnreadsOnly] = useState(false);
+  const [view, setView] = useLeft<View>("activity", "all");
+  const [unreadsOnly, setUnreadsOnly] = useLeft("activity unreads", false);
+  const scroll = useLeftAt<HTMLUListElement>();
   // Looking at Activity reads it. What was new while you're here stays marked until you leave.
-  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  const [marked, setMarked] = useLeft<ReadonlySet<string>>("activity new", new Set());
   const unread = items.filter((i) => i.unread);
   if (unread.some((i) => !marked.has(activityKey(i)))) setMarked(new Set([...marked, ...unread.map(activityKey)]));
   const news = unread.map((i) => `${activityKey(i)}@${i.at}`).join();
@@ -69,7 +71,7 @@ function Screen({ items, authors, me, timeZone, now: loadedAt }: ActivityScreenP
       <Tabs<View> aria-label="Kinds of activity" value={view} onValueChange={setView} className="flex min-h-0 flex-1 flex-col [&>[role=tablist]]:px-5" tabs={VIEWS}>
         <TabPanel value={view} className="flex min-h-0 flex-1 flex-col">
           {list.length ? (
-            <ul className="min-h-0 flex-1 overflow-y-auto">
+            <ul {...scroll} className="min-h-0 flex-1 overflow-y-auto">
               {list.map((i) => (
                 <Item key={activityKey(i)} item={i} unread={isNew(i)} names={names} me={me} timeZone={timeZone} now={now} />
               ))}

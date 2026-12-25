@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn";
 import type { Later, LaterItem, LaterState } from "@/server/messages/later";
 import { remindMe, saveForLater } from "@/server/messages/thread-actions";
 import type { Result } from "@/server/messages/write";
+import { useLeft, useLeftAt } from "./left";
 import { useLive } from "./live";
 import { RemindDialog } from "./message-dialogs";
 import { useClock } from "./use-clock";
@@ -44,7 +45,8 @@ function Screen({ items, authors, timeZone, now: loadedAt }: LaterScreenProps) {
   const { reload } = useLive();
   const now = useClock(loadedAt);
   const names = useMemo(() => new Map(authors.map((a) => [a.id, a.name])), [authors]);
-  const [view, setView] = useState<LaterState>("in_progress");
+  const [view, setView] = useLeft<LaterState>("later", "in_progress");
+  const scroll = useLeftAt<HTMLUListElement>();
   const [changes, setChanges] = useState<ReadonlyMap<string, Change>>(new Map());
   const [problem, setProblem] = useState<string | null>(null);
   const [reminding, setReminding] = useState<{ item: LaterItem; back: HTMLElement } | null>(null);
@@ -93,7 +95,7 @@ function Screen({ items, authors, timeZone, now: loadedAt }: LaterScreenProps) {
             </p>
           ) : null}
           {list.length ? (
-            <ul className="@container min-h-0 flex-1 overflow-y-auto">
+            <ul {...scroll} className="@container min-h-0 flex-1 overflow-y-auto">
               {list.map((i) => (
                 <Item key={i.message.id} item={i} author={names.get(i.message.authorId ?? "") ?? "Former member"} now={now} timeZone={timeZone} onMove={(to) => move(i, to)} onRemind={(back) => setReminding({ item: i, back })} />
               ))}

@@ -401,6 +401,12 @@ describe("holding a message on a phone", () => {
     act(async () => void message("m1").dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, clientX: 100, clientY: 100, ...init })));
   const held = () => act(() => new Promise<void>((r) => setTimeout(r, 500)));
   const sheet = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const inSheet = (name: string) => [...(sheet()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === name)!;
+  /** A click with the press before it, as a finger makes one. */
+  const tap = async (el: HTMLElement) => {
+    await act(async () => void el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true })));
+    await click(el);
+  };
 
   it("opens what can be done with it, and lifting the finger doesn't tap what's under it", async () => {
     server.react.mockResolvedValue(done);
@@ -417,6 +423,33 @@ describe("holding a message on a phone", () => {
     await click(sheet()!.querySelector<HTMLElement>('[aria-label^="React with"]')!);
     expect(sheet()).toBeNull();
     expect(server.react).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the click that ends the hold for nothing on the sheet too, and what's pressed next as meant", async () => {
+    server.react.mockResolvedValue(done);
+    await show([row("m1", "the terms")]);
+    await touch("pointerdown");
+    await held();
+    await touch("pointerup");
+    // The sheet came up under the finger.
+    await click(inSheet("Create or link a task"));
+    expect(inSheet("Create or link a task")).toBeDefined();
+    await tap(sheet()!.querySelector<HTMLElement>('[aria-label^="React with"]')!);
+    expect(server.react).toHaveBeenCalledTimes(1);
+    expect(sheet()).toBeNull();
+  });
+
+  it("waits for that click no longer than one takes to come, for the phones that send none", async () => {
+    server.react.mockResolvedValue(done);
+    await show([row("m1", "the terms")]);
+    await touch("pointerdown");
+    await held();
+    await touch("pointerup");
+    await held();
+    // Enter on a button is a click with no press before it.
+    await click(sheet()!.querySelector<HTMLElement>('[aria-label^="React with"]')!);
+    expect(server.react).toHaveBeenCalledTimes(1);
+    expect(sheet()).toBeNull();
   });
 
   it("runs what's pressed in the sheet, however long the finger is on it", async () => {
@@ -462,7 +495,7 @@ describe("holding a message on a phone", () => {
     await act(() => vi.waitFor(() => expect(sheet()).toBeNull()));
 
     await hold();
-    await click([...sheet()!.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Reply in thread")!);
+    await tap(inSheet("Reply in thread"));
     await held();
     expect(sheet()).toBeNull();
     expect(thread()).not.toBeNull();

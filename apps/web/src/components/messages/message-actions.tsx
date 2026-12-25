@@ -127,23 +127,30 @@ export function MessageTools({ open, onBusy, ...props }: ActionsProps & { open: 
 const HOLD_MS = 450;
 /** How far a finger may stray and still be holding, not scrolling. */
 const STILL_PX = 10;
+/** How soon after the finger lifts the click that ends a hold comes, on the phones that send one. */
+const CLICK_MS = 350;
 
 /** Tells when a message is held with a finger; without `onHeld` it can't be. What's spread on it goes on the message. */
 export function useHeld(onHeld: (() => void) | null) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const from = useRef({ x: 0, y: 0, touch: false });
-  /** It was held: lifting the finger isn't a tap on whatever is under it. */
+  /** It was held: lifting the finger isn't a tap on whatever is under it by then, the message or the sheet that came over it. */
   const held = useRef(false);
   const stop = () => clearTimeout(timer.current);
   useEffect(() => () => clearTimeout(timer.current), []);
+  const lift = () => {
+    stop();
+    if (held.current) timer.current = setTimeout(() => (held.current = false), CLICK_MS);
+  };
   /** React also tells a message of what happens in its card and its sheet, which aren't on it. */
   const on = (e: SyntheticEvent) => e.currentTarget.contains(e.target as Node);
   return {
     onPointerDown: (e: PointerEvent) => {
-      if (!on(e)) return;
-      from.current = { x: e.clientX, y: e.clientY, touch: e.pointerType === "touch" };
+      // What's pressed after a hold is meant, in the sheet too.
       held.current = false;
       stop();
+      if (!on(e)) return;
+      from.current = { x: e.clientX, y: e.clientY, touch: e.pointerType === "touch" };
       if (!onHeld || e.pointerType !== "touch" || !e.isPrimary) return;
       timer.current = setTimeout(() => {
         held.current = true;
@@ -151,13 +158,13 @@ export function useHeld(onHeld: (() => void) | null) {
       }, HOLD_MS);
     },
     onPointerMove: (e: PointerEvent) => {
-      if (Math.hypot(e.clientX - from.current.x, e.clientY - from.current.y) > STILL_PX) stop();
+      if (!held.current && Math.hypot(e.clientX - from.current.x, e.clientY - from.current.y) > STILL_PX) stop();
     },
-    onPointerUp: stop,
+    onPointerUp: lift,
     // The list began to scroll.
-    onPointerCancel: stop,
+    onPointerCancel: lift,
     onClickCapture: (e: React.MouseEvent) => {
-      if (!held.current || !on(e)) return;
+      if (!held.current) return;
       held.current = false;
       e.preventDefault();
       e.stopPropagation();

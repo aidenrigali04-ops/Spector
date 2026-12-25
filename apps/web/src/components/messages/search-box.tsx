@@ -208,8 +208,11 @@ function Box({ first, pick, names, onGo }: { first: string; pick: boolean; names
   const offered = suggestSearch(text, caret, { channels: [...new Set(names?.channels.map((c) => c.name))], people: [...new Set(names?.people.map((p) => p.name))] });
   // What's typed already is one of them: there's nothing left to finish, and Enter searches.
   const finished = !key || offered.some((s) => s.text.trim() === text.trim());
+  const mine = names?.people.find((p) => p.id === me)?.name;
   const fill = offered
     .filter((s) => s.text.trim() !== text.trim())
+    // "me" says it already.
+    .filter((s) => s.label !== mine || !offered.some((o) => o.label === "me"))
     .map((s): Option => {
       const person = key && key !== "has" && key !== "is" && !DATES.has(key) ? names?.people.find((p) => p.name === s.label) : undefined;
       return {
@@ -217,7 +220,7 @@ function Box({ first, pick, names, onGo }: { first: string; pick: boolean; names
         group: key ? null : "Narrow it down",
         art: person ? <Avatar name={person.name} size="xs" /> : s.label.startsWith("#") ? <Hash /> : <ListFilter />,
         label: s.label.replace(/^#/, ""),
-        hint: s.hint,
+        hint: person?.id === me ? "You" : s.hint,
         fills: true,
         run: () => {
           if (pick && key) return search(s.text);
@@ -240,7 +243,7 @@ function Box({ first, pick, names, onGo }: { first: string; pick: boolean; names
           ...names.people
             .filter((p) => namedBy(text, p.name))
             .slice(0, PLACES)
-            .map((p): Option => ({ id: `open-${p.id}`, group: "Open", art: <Avatar name={p.name} size="xs" />, label: p.name, hint: "Direct message", run: () => void openPerson(p.id) })),
+            .map((p): Option => ({ id: `open-${p.id}`, group: "Open", art: <Avatar name={p.name} size="xs" />, label: p.name, hint: p.id === me ? "You" : "Direct message", run: () => void openPerson(p.id) })),
         ]
       : [];
   const options = blank
