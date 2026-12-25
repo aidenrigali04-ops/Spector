@@ -1137,6 +1137,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - **A file's link works for 5 minutes after its message is deleted**, for someone who had just opened it.
 - **Editing a message that mentions two people by one name** points both mentions at the last of them.
 
+### From M3, Slice 3 (Messages: threads, direct messages and Activity; 2026-12-25)
+
+- **A reminder needs Spector open to notify you.** With no tab open, it waits in Activity and Later. Email and phone notifications come with hosting (the plan's own call).
+- **Activity shows the latest 50 of each kind, and Later the latest 100 in each tab.** Neither has a "show more". Threads and conversations do.
+- **Invitations aren't in Activity yet.** Slice 4 is the first that can send one.
+- **A task can't be unlinked from a message.** Deleting the task takes its card away.
+- **Shift+Tab from the composer goes through its eight formatting buttons** before it reaches the messages. Slice 7: make the toolbar one Tab stop, as the message list is.
+- **⌘N and ⌘⇧T are Chrome's in an ordinary tab.** They reach Spector only where the browser lets them (installed as an app, or in some other browsers).
+
 ### From the chat walkthrough as a lawyer (2026-12-24)
 
 Fixed in the same change: a "case: point" list is checked point by point; a Research answer that runs out of room is written again with less thinking, and a question with no reply after 270 seconds gets one saying so; the chat's first message stays in view past six turns; an answer no longer repeats its label; event titles drop "for 30 minutes".

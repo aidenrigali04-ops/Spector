@@ -119,6 +119,17 @@ describe("Keyboard shortcuts", () => {
     ]);
   });
 
+  it("shows Messages' keys on its own pages only, before the rest", () => {
+    for (const path of ["/messages", "/messages/threads"]) {
+      pathname = path;
+      mount(<ShortcutsDialog open onOpenChange={() => {}} />);
+      expect(groups().slice(0, 2)).toEqual(["Messages", "Anywhere"]);
+      expect(document.querySelector("[data-shortcut]")?.textContent).toBe("New messageCtrlN");
+      act(() => root!.unmount());
+      root = null;
+    }
+  });
+
   it("names the keys as this computer does: ⌘ on a Mac, Ctrl elsewhere", () => {
     mount(<ShortcutsDialog open onOpenChange={() => {}} />);
     const search = () => [...document.querySelectorAll("[data-shortcut]")].find((r) => r.textContent?.includes("Search Spector"))?.querySelector("[data-keys]")?.textContent;

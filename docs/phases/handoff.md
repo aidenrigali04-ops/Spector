@@ -47,7 +47,7 @@ Last brought up to date on Dec 23 by E1, after #198 merged, when the newest migr
 | **M0. Chat and Verify** | ✅ D1 to D8 and F1 to F3 merged | Nothing open. AI slices wait for the owner. |
 | **M1. Clients and matters** | Mostly merged. 🌿 Firm setup Slice 4 | Finish Firm setup Slice 4; then O5 and Firm setup Slice 5 |
 | **M2. Calendar** | ✅ Every slice merged | Nothing open |
-| **M3. Messages** | ✅ Slice 1 (the frame and live channels) | Slice 2 |
+| **M3. Messages** | ✅ Slices 1 to 3 (live channels; the composer; threads, direct messages, Activity, Later and tasks) | Slice 5, then 4 and 7 (the owner's order, Dec 25). 6 is AI |
 | **M4. Docs** | Slices 1 to 6a and 7 merged | Slice 6b, then Slice 9 |
 | **M5. Invoicing** | ✅ Slices 1 to 3 merged (what the owner asked for first) | Slices 4, 5 and 7 are held; Slice 6 (AI) waits. Email needs a mail provider. |
 | **M6. Agreements and the portal** | Slices 1 to 24, 26 and 27 merged | Slice 25; then the portal's Slices 3 to 5 |
@@ -124,6 +124,14 @@ Restarted on Dec 23. Slice 1 comes first, then Slice 2 is rebased on it.
   - Next keeps the last pages mounted but hidden, so a second composer can be on the page. Tests have to ask for the visible one, and a draft is read through `useDraft`, so a hidden composer sees it change.
   - Two bugs from Slice 1 are fixed here. Jump to unread and copied links (`?m=`) didn't scroll to their message: `lib/scroll-within.ts` worked out the wrong range for a list laid out bottom first. And a link followed by thousands of closing brackets froze the browser of everyone reading that conversation; reading links now takes time in proportion to the text.
   - The browser tests are `pnpm --filter web e2e:messages`, on a production build.
+- ✅ Slice 3: threads, direct messages and Activity (`messages/slice3-threads`). Migration `20261224012530_messages_threads.sql`. Threads beside the conversation and in their own view, New message, DMs, Activity, Later with reminders, a status, the profile card, Mark unread, and a task made from a message. What was decided on the way is in [m3-messages.md](m3-messages.md), under Slice 3. Worth knowing for the next slices:
+  - A reply is a row in `channel_messages` with a `thread_parent_id`. A query for a conversation's messages has to leave out replies that weren't also sent to it (`ownMessages` in `server/messages/rows.ts`).
+  - `useMessages` holds what every list of messages shares (the people, the clock, the tools and their dialogs). A new screen with messages in it goes inside a `MessagesProvider`.
+  - A page keeps its state while it's hidden, so each view starts over on a fresh visit: its screen is keyed by `useRouter().bfcacheId`.
+  - After a write that changes the sidebar, call `router.push` first and `router.refresh()` second. A layout isn't drawn again by going to another page.
+  - `threadsReady` (`server/messages/rows.ts`) is this slice's check that the migration has run.
+  - The merged stream sent the newest messages again every 15 seconds, for as long as a conversation stayed open. `lately` (`server/messages/known.ts`) remembers what went out.
+  - A group's name was in one order in the sidebar and in another at the top of the conversation. Both now go by name.
 - ⬜ Slice 3: threads, direct messages and Activity
 - ⬜ Slice 4: channels and the sidebar
 - ⬜ Slice 5: search, history and holds

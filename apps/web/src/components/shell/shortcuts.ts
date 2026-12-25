@@ -102,8 +102,38 @@ export const SHORTCUTS: ShortcutGroup[] = [
   },
 ];
 
-/** Groups shown on their own pages only, never with the rest: a document's keys (Docs' shortcut table). */
-const PAGE_ONLY: ShortcutGroup[] = [DOCUMENT_SHORTCUTS];
+const MESSAGES: ShortcutGroup = {
+  title: "Messages",
+  where: (path) => path === "/messages" || path.startsWith("/messages/"),
+  items: [
+    { keys: [["⌘", "N"]], does: "New message" },
+    { keys: [["⌥", "↑"], ["⌥", "↓"]], does: "The conversation above or below" },
+    { keys: [["⌥", "⇧", "↑"], ["⌥", "⇧", "↓"]], does: "The unread conversation above or below" },
+    { keys: [["⌘", "⇧", "K"]], does: "Direct messages" },
+    { keys: [["⌘", "⇧", "T"]], does: "Threads" },
+    { keys: [["⌘", "⇧", "M"]], does: "Activity" },
+    { keys: [["⌘", "."]], does: "Close the thread, or open it again" },
+    { keys: [["Esc"]], does: "Close the thread, or mark the conversation read" },
+    { keys: [["↑"], ["↓"]], does: "From a message, the one before or after it" },
+    { keys: [["⌥", "Click"]], does: "Mark unread from a message" },
+    { keys: [["↑"]], does: "From an empty field, edit your last message" },
+    { keys: [["Enter"]], does: "Send" },
+    { keys: [["⇧", "Enter"]], does: "A new line" },
+    { keys: [["@"], ["#"], [":"]], does: "Name a person, a channel or an emoji" },
+    { keys: [["⌘", "U"]], does: "Attach files" },
+    { keys: [["⌘", "B"]], does: "Bold" },
+    { keys: [["⌘", "I"]], does: "Italic" },
+    { keys: [["⌘", "⇧", "X"]], does: "Strikethrough" },
+    { keys: [["⌘", "⇧", "C"]], does: "Code" },
+    { keys: [["⌘", "⌥", "⇧", "C"]], does: "Code block" },
+    { keys: [["⌘", "⇧", "7"]], does: "Numbered list" },
+    { keys: [["⌘", "⇧", "8"]], does: "Bulleted list" },
+    { keys: [["⌘", "⇧", "9"]], does: "Quote" },
+  ],
+};
+
+/** Groups shown on their own pages only, never with the rest: a document's keys (Docs' shortcut table) and Messages'. */
+const PAGE_ONLY: ShortcutGroup[] = [DOCUMENT_SHORTCUTS, MESSAGES];
 
 /** The page's own group first, then Anywhere, then the rest as listed. */
 export function shortcutGroupsFor(path: string): ShortcutGroup[] {
