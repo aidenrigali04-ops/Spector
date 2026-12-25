@@ -118,7 +118,7 @@ describe("Unreads", () => {
     messages: [row("m1", "c1", 10), row("m2", "c1", 12), row("m3", "d1", 20)],
     more: false,
   };
-  const screen = (to: Partial<UnreadsScreenProps> = {}) => <UnreadsScreen {...data} authors={authors} asOf={now} channels={[]} me={authors[0]!} canModerate={false} timeZone={zone} now={now} {...to} />;
+  const screen = (to: Partial<UnreadsScreenProps> = {}) => <UnreadsScreen {...data} authors={authors} asOf={now} me={authors[0]!} canModerate={false} timeZone={zone} now={now} {...to} />;
   const shown = () => all("main li, ul > li").filter((li) => li.querySelector("h2")).map((li) => [li.querySelector("h2")!.textContent, li.querySelector('[role="status"]')!.textContent, all('[role="article"], article', li).length]);
 
   it("has what's new in each conversation, and leads to where it begins", async () => {

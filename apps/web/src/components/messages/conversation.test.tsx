@@ -129,12 +129,12 @@ const show = (messages: MessageRow[], target: string | null = null, thread: Thre
           channel={
             {
               ...{ id: "c", kind: "matter", title: "#bell-dispute", members: [], memberCount: 2, canPost: true, record: null, topic: null, lastReadMessageId: messages.at(-1)!.id },
-              ...{ createdAt: "2026-12-01T12:00:00Z", hold: null, limit: null, joined: true, manages: false, ready: true, mine: { notify: null, muted: false, sectionId: null } },
+              ...{ createdAt: "2026-12-01T12:00:00Z", hold: null, limit: null, joined: true, manages: false, mine: { notify: null, muted: false, sectionId: null } },
               ...channel,
             } as unknown as ChannelView
           }
           initial={{ messages, authors: people, asOf: "2026-12-22T16:00:00.000Z", hasOlder }}
-          composer={{ people: [], channels: [], draft: null }}
+          composer={{ people: [], draft: null }}
           opened={{ message: target ? { id: target, at: target } : null, start, thread }}
           unread={unread}
           me={people[0]!}
@@ -492,7 +492,7 @@ describe("editing", () => {
   };
 
   it("keeps the records it names, and names people as a new message does", async () => {
-    threads.composerFor.mockResolvedValue({ ok: true, data: { people: [{ id: "sam", label: "Sam Reyes", hint: null }], channels: [], draft: null } });
+    threads.composerFor.mockResolvedValue({ ok: true, data: { people: [{ id: "sam", label: "Sam Reyes", hint: null }], draft: null } });
     server.editMessage.mockResolvedValue({ ok: true, data: said("saved") });
     await open("Notes on @Hale v. Ortiz");
     expect(field().value).toBe("Notes on @Hale v. Ortiz");

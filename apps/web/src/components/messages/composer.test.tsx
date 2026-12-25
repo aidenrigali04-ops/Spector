@@ -15,6 +15,19 @@ const server = {
   discardUploads: vi.fn(async () => {}),
 };
 vi.mock("@/server/messages/actions", () => server);
+const firm = {
+  names: {
+    channels: [
+      { id: "b", name: "bell-general", archived: false },
+      { id: "g", name: "firm-general", archived: false },
+      { id: "r", name: "general-news", archived: false },
+      { id: "o", name: "general-old", archived: true },
+    ],
+    people: [],
+  },
+  refresh: vi.fn(),
+};
+vi.mock("./names", () => ({ useNames: () => firm }));
 
 const { Composer } = await import("./composer");
 const { completing } = await import("./typing");
@@ -89,7 +102,7 @@ const show = ({ hidden = false, memberCount = 3, thread = null as string | null 
             ref={handle}
             thread={thread}
             channel={{ id: channelId, kind: "matter", title: "#bell-dispute", memberCount, canPost: true } as ChannelView}
-            data={{ people: PEOPLE, channels: [{ id: "g", name: "firm-general" }], draft: null }}
+            data={{ people: PEOPLE, draft: null }}
             timeZone="America/New_York"
             onSend={onSend}
             onSchedule={thread ? undefined : onSchedule}
@@ -281,6 +294,17 @@ describe("completing a name", () => {
     expect(options()).toEqual([]);
     press("Enter");
     expect(onSend.mock.lastCall![0].typed.mentions).toEqual([{ id: "priya", label: "Priya Natarajan", name: "Priya Natarajan" }]);
+  });
+
+  it("offers the channels that begin with what's typed first, and none that's archived", () => {
+    show();
+    expect(firm.refresh).not.toHaveBeenCalled();
+    type("see #general");
+    expect(options()).toEqual(["#general-news", "#bell-general", "#firm-general"]);
+    // Whoever begins one may mean a channel that's just been made.
+    expect(firm.refresh).toHaveBeenCalledOnce();
+    press("Enter");
+    expect(field().value).toBe("see #general-news ");
   });
 
   it("turns an emoji's whole name into the emoji", () => {

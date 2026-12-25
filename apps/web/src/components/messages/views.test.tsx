@@ -16,7 +16,7 @@ const threads = {
   markUnread: vi.fn(async () => done),
   earlierReplies: vi.fn(),
   moreThreads: vi.fn(),
-  composerFor: vi.fn(async () => ({ ok: true, data: { people: [], channels: [], draft: null } })),
+  composerFor: vi.fn(async () => ({ ok: true, data: { people: [], draft: null } })),
   seeActivity: vi.fn(async () => done),
   saveForLater: vi.fn(),
   remindMe: vi.fn(async () => done),
@@ -174,7 +174,7 @@ describe("Threads", () => {
   const terms = [row("a", "the terms", 1, { replyCount: 1 }), row("a1", "Is 2.3 new?", 2, { threadParentId: "a" })];
   const lunch = [row("b", "lunch?", 3, { replyCount: 1 }), row("b1", "At noon.", 40, { threadParentId: "b" })];
   const screen = (list: FollowedThread[], messages: MessageRow[], hasMore = false) => (
-    <ThreadsScreen threads={list} messages={messages} authors={people} asOf="2026-12-22T15:30:00.000Z" hasMore={hasMore} channels={[]} me={people[0]!} canModerate={false} timeZone={zone} now={now} />
+    <ThreadsScreen threads={list} messages={messages} authors={people} asOf="2026-12-22T15:30:00.000Z" hasMore={hasMore} me={people[0]!} canModerate={false} timeZone={zone} now={now} />
   );
   const cards = () => [...document.querySelectorAll("h2")].map((h) => h.textContent);
 
@@ -510,7 +510,7 @@ describe("direct messages", () => {
 describe("the rail", () => {
   const rail = (counts = {}) => (
     <AskProvider>
-      <MessagesRail me={people[0]!} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0, ...counts }} ready timeZone={zone} now={now} />
+      <MessagesRail me={people[0]!} counts={{ threads: 0, activity: 0, more: false, due: 0, dms: 0, ...counts }} timeZone={zone} now={now} />
     </AskProvider>
   );
   const you = () => document.querySelector<HTMLElement>('button[aria-label^="You: "]')!;

@@ -463,9 +463,9 @@ function EditBox({ message: m, onSave, onCancel }: { message: MessageRow; onSave
   );
 }
 
-/** Whom @ offers and which channels # does in a conversation, once they're known. */
-function useNamed(channelId: string): Pick<ComposerData, "people" | "channels"> {
-  const [data, setData] = useState<Pick<ComposerData, "people" | "channels">>({ people: [], channels: [] });
+/** Whom @ offers in a conversation, once they're known. */
+function useNamed(channelId: string): Pick<ComposerData, "people"> {
+  const [data, setData] = useState<Pick<ComposerData, "people">>({ people: [] });
   useEffect(() => {
     let here = true;
     void composerFor(channelId)

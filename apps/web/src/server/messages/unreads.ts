@@ -3,7 +3,7 @@ import type { ChannelKind, MessageRow } from "@spector/core/messages";
 import { asViewer, rows } from "@/server/sql";
 import { authorsOf, clock, type Author } from "./history";
 import { whereOf } from "./names";
-import { AFTER_MARK, channelsReady, MESSAGE_COLUMNS, OWN_MESSAGES } from "./rows";
+import { AFTER_MARK, MESSAGE_COLUMNS, OWN_MESSAGES } from "./rows";
 
 /* All unreads: each conversation with something new for the viewer, and what's new in it, as the sidebar counts it. */
 
@@ -45,7 +45,6 @@ const EACH = 20;
 export async function unreadConversations(): Promise<UnreadConversations> {
   return asViewer(async (q, viewer) => {
     const asOf = await clock(q);
-    const muted = (await channelsReady(q)) ? "s.muted" : "false";
     const found = await rows<UnreadPlace>(
       q,
       `select c.id, c.kind, ${whereOf("$1")} as where, s.unread_count as unread, s.mention_count as mentions,
@@ -54,7 +53,7 @@ export async function unreadConversations(): Promise<UnreadConversations> {
               (select m.id from public.channel_messages m where m.channel_id = c.id and (m.thread_parent_id is null or m.also_in_channel)
                order by m.created_at desc, m.id desc limit 1) as newest
        from public.channel_sidebar s join public.channels c on c.id = s.channel_id
-       where s.workspace_id = $2 and s.unread_count > 0 and (s.mention_count > 0 or not ${muted})
+       where s.workspace_id = $2 and s.unread_count > 0 and (s.mention_count > 0 or not s.muted)
        order by s.mention_count > 0 or c.kind in ('dm', 'group_dm') desc, s.last_message_at desc, c.id limit ${PLACES + 1}`,
       [viewer.id, viewer.firm.id],
     );

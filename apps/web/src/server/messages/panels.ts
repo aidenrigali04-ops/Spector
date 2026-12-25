@@ -19,8 +19,6 @@ export interface Person extends MentionPick {
 export interface ComposerData {
   /** Who @ offers: a private conversation's members, or the firm's. */
   people: Person[];
-  /** The channels # offers, and the ones a #name in a message links to. */
-  channels: { id: string; name: string }[];
   draft: Typed | null;
 }
 
@@ -38,14 +36,9 @@ export async function composerData(channelId: string): Promise<ComposerData> {
        order by wm.user_id = $3, 2, 3`,
       [channelId, viewer.firm.id, viewer.id],
     );
-    const channels = await rows<{ id: string; name: string }>(
-      q,
-      "select c.id, c.name from public.channels c where c.workspace_id = $1 and c.name is not null and c.kind not in ('dm', 'group_dm') and c.archived_at is null order by c.name",
-      [viewer.firm.id],
-    );
     // A thread's draft is read with the thread.
     const draft = await row<Typed>(q, "select d.text, d.mentions from public.message_drafts d where d.channel_id = $1 and d.user_id = $2 and d.thread_parent_id is null", [channelId, viewer.id]);
-    return { people, channels, draft };
+    return { people, draft };
   });
 }
 

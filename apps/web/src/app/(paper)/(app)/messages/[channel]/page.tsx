@@ -37,11 +37,19 @@ async function Channel({ params, searchParams }: PageProps<"/messages/[channel]"
   // A copied link opens at its message, in its thread when it's a reply. `new` opens it at what was new, and so does the
   // preference to start where you left off, unless the latest is asked for. `thread` opens one beside the messages.
   // What isn't here, or isn't the viewer's to read, leaves the conversation as it would open by itself.
-  const [place, unread] = await Promise.all([linked ? placeOf(channel.id, linked) : null, unreadIn(channel.id)]);
-  const start = place ? null : typeof since === "string" && isId(since) ? since : prefs.reading === "left_off" && at !== "latest" ? (unread?.id ?? null) : null;
-  const from = place?.at ?? start;
-  const [around, composer] = await Promise.all([from ? messagesAround(channel.id, from) : null, composerData(channel.id)]);
-  const initial = around ?? (await messagesBefore(channel.id, null));
+  const from = typeof since === "string" && isId(since) ? since : null;
+  const leftOff = prefs.reading === "left_off" && at !== "latest";
+  const [place, unread, composer, latest] = await Promise.all([
+    linked ? placeOf(channel.id, linked) : null,
+    unreadIn(channel.id),
+    composerData(channel.id),
+    // The end of it, where nothing says to open it elsewhere.
+    linked || from || leftOff ? null : messagesBefore(channel.id, null),
+  ]);
+  const start = place ? null : (from ?? (leftOff ? (unread?.id ?? null) : null));
+  const opensAt = place?.at ?? start;
+  const around = opensAt ? await messagesAround(channel.id, opensAt) : null;
+  const initial = around ?? latest ?? (await messagesBefore(channel.id, null));
   // Read after the messages, so whatever changes in it meanwhile is the live stream's to bring.
   const rootId = place ? place.thread : typeof asked === "string" ? asked : null;
   const found = rootId ? await threadPage(rootId, linked) : null;

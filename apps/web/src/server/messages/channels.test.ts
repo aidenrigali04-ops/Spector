@@ -8,8 +8,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 /*
  * Slice 4 as the seeded firm's people use it: channels, the sidebar, what's unread, notifications and two clients
- * merged. First on the database as it is in the minutes between a merge and its migration: Messages works as it did,
- * and what's new isn't offered.
+ * merged. First on the database as it is in the minutes between Slice 7's merge and its migration: Messages works as it
+ * did, and Activity says it's on its way.
  */
 
 let db: SpectorDb | null = null;
@@ -113,11 +113,11 @@ const told = (events: { event: string; data: never }[], event: string) => events
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "spector-channels-"));
-  // The migrations before this slice's.
+  // The migrations before Slice 7's.
   const before = join(dir, "before");
   mkdirSync(before);
   const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort();
-  for (const f of files.slice(0, files.findIndex((f) => f.endsWith("_messages_line_kinds.sql")))) symlinkSync(join(MIGRATIONS, f), join(before, f));
+  for (const f of files.slice(0, files.findIndex((f) => f.endsWith("_messages_records.sql")))) symlinkSync(join(MIGRATIONS, f), join(before, f));
   db = await openLocalDb(join(dir, "db"), before);
   await server("insert into auth.users (id, email) values ($1, 'old@example.com'), ($2, 'older@example.com')", [OLD_USER, OLDER_USER]);
   await server("insert into public.workspaces (id, kind, name, created_by) values ($1, 'org', 'Old firm', $2)", [OLD_FIRM, OLD_USER]);
@@ -137,43 +137,41 @@ describe("in the minutes before the migration runs", () => {
   const OLD = person(OLD_USER, "Old", "Owner", OLD_FIRM);
   const OLDER = person(OLDER_USER, "Older", "Attorney", OLD_FIRM);
 
-  it("Messages works as it did, and what's new isn't offered", async () => {
+  it("Messages works as it did, and Activity is on its way", async () => {
     me = OLD;
     const sidebar = await messagesSidebar();
-    expect(sidebar).toMatchObject({ ready: false, sections: [], rows: [{ kind: "general", unread: 0, muted: false, sectionId: null }] });
+    expect(sidebar).toMatchObject({ sections: [], rows: [{ kind: "general", unread: 0, muted: false, sectionId: null }] });
     const channel = sidebar.rows[0]!.id;
     const m = await post(channel, "still *here*", OLD);
     got(await editMessage(m.id, typed("still here, edited")));
     got(await react(m.id, "👍", true));
     await reply(m, "a reply", OLDER);
     expect((await followedThreads()).threads).toMatchObject([{ rootId: m.id }]);
-    expect(await channelView(channel)).toMatchObject({ joined: true, manages: false, mine: null, memberCount: 2, canPost: true });
+    expect(await channelView(channel)).toMatchObject({ joined: true, manages: true, mine: { muted: false }, memberCount: 2, canPost: true });
     expect(await search("here", "messages", "relevant")).toMatchObject({ state: "found", found: { messages: [{ id: m.id }] } });
 
     const theirs = await post(channel, "for you to read", OLDER);
-    const feed = { threads: 1, activity: 0, more: true };
-    expect(await badges()).toMatchObject(feed);
-    expect((await activityFeed()).items).toMatchObject([{ kind: "thread" }]);
+    expect([await badges(), await activityFeed()]).toEqual([{ threads: 0, activity: 0, more: false, due: 0 }, null]);
     expect(await unreadConversations()).toMatchObject({ places: [{ id: channel, unread: 1 }], messages: [{ id: theirs.id }] });
     const { after } = await live([channel], () => post(channel, "and another", OLDER), (e) => told(e, "message").length > 0);
     expect(told(after, "message")).toMatchObject([{ message: { bodyText: "and another" } }]);
 
     expect([await messagePrefs(), await myQuiet()]).toMatchObject([{ notify: "mentions", sort: "name", reading: "newest" }, { until: null, hours: null }]);
-    expect(await noticesSince("2026-01-01T00:00:00Z")).toMatchObject({ waiting: 0, notices: [] });
-    expect([await findChannels({ words: "", show: "all", after: null }), await movedTo(channel)]).toEqual([null, null]);
+    expect(await noticesSince("2026-01-01T00:00:00Z")).toMatchObject({ waiting: 0, paused: false });
+    expect([(await findChannels({ words: "", show: "all", after: null })).channels.length, await movedTo(channel)]).toEqual([1, null]);
     expect((await channelPeople(channel))!.members).toHaveLength(2);
     expect(await directory()).toHaveLength(2);
     expect((await filesForYou(null)).files).toEqual([]);
-    const refused = [await actions.createChannel({ name: "new", description: "", isPrivate: false, people: [] }), await mine.setMuted(channel, true), await mine.readEverything((await messagesSidebar()).asOf)];
-    expect(refused.map((r) => r.ok)).toEqual([false, false, false]);
     await readNow(channel);
     expect((await messagesSidebar()).rows[0]).toMatchObject({ unread: 0 });
   }, 60_000);
 
-  it("and offers it once it has, with no restart", async () => {
+  it("and has it all once it has, with no restart", async () => {
     await db!.close();
     db = await openLocalDb(join(dir, "db"), MIGRATIONS);
-    expect(await as(OLD, () => messagesSidebar())).toMatchObject({ ready: true, rows: [{ kind: "general", unread: 0 }] });
+    expect(await as(OLD, () => messagesSidebar())).toMatchObject({ rows: [{ kind: "general", unread: 0 }] });
+    expect(await as(OLD, () => badges())).toMatchObject({ threads: 1, more: true });
+    expect((await as(OLD, () => activityFeed()))!.items).toMatchObject([{ kind: "thread" }]);
     await seedLocalFirm(db);
     const channel = async (where: string, id: string) => (await server<{ id: string }>(`select id from public.channels where ${where} = $1 and workspace_id = $2`, [id, SEED.firmId]))[0]!.id;
     general = await channel("kind::text", "general");
@@ -522,7 +520,7 @@ describe("being added to a channel", () => {
     await seeActivity();
     const id = await make("added-to", SAM, { isPrivate: true, people: [dana] });
     expect(await badges()).toMatchObject({ activity: 0, more: true });
-    const news = async () => (await activityFeed()).items.filter((i) => i.kind === "added" && i.unread);
+    const news = async () => (await activityFeed())!.items.filter((i) => i.kind === "added" && i.unread);
     expect(await news()).toMatchObject([{ who: [sam], where: "#added-to", message: { channelId: id } }]);
     // Joining one yourself says nothing.
     got(await actions.joinChannel(await make("open-door", SAM)));

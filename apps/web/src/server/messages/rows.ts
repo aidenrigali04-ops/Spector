@@ -41,12 +41,12 @@ export const AFTER_MARK = `m.created_at >= case when mk.id is null then '-infini
 let ready = false;
 
 /**
- * Whether making channels, and what each person sets for theirs, is in the database. A merge is live a few minutes
- * before its migration: until that runs the sidebar, reading and posting go on as before, and none of it is offered.
- * Asked until the answer is yes.
+ * Whether the database has what this release added (private.message_badges is part of it). A merge is live a few minutes
+ * before its migration: until that runs Activity says it's on its way, the rail has no numbers, and a search finds no
+ * channels by their names. Asked until the answer is yes.
  */
-export async function channelsReady(q: Queryable): Promise<boolean> {
-  return (ready ||= await call<boolean>(q, "to_regclass('public.channel_prefs') is not null"));
+export async function databaseReady(q: Queryable): Promise<boolean> {
+  return (ready ||= await call<boolean>(q, "to_regprocedure('private.message_badges(uuid)') is not null"));
 }
 
 /** Everyone a set of rows names: authors, whoever added or removed someone, reactors, who replied and who does a task. */

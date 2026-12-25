@@ -310,7 +310,7 @@ export function Conversation({ channel, initial, unread, start, reading, announc
       <p className="h-5 shrink-0 truncate px-5 text-xs text-muted" aria-live={announce ? "polite" : "off"}>
         {typingLine(typing.channel === channel.id ? typing.people.filter((t) => t.id !== me.id) : []) ?? paused}
       </p>
-      {channel.ready && channel.canPost && !channel.joined && !isDirect(channel.kind) ? <JoinBar channel={channel} onJoined={() => box.current?.focus()} /> : null}
+      {channel.canPost && !channel.joined && !isDirect(channel.kind) ? <JoinBar channel={channel} onJoined={() => box.current?.focus()} /> : null}
       {channel.canPost ? (
         <Composer
           key={channel.id}
@@ -325,7 +325,7 @@ export function Conversation({ channel, initial, unread, start, reading, announc
             void list.send(m);
           }}
           onSchedule={schedule}
-          onCommand={channel.ready ? commands.run : undefined}
+          onCommand={commands.run}
           onEditLast={list.editLast}
           onFocus={onFocus}
         />

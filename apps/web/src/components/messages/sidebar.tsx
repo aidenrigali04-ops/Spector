@@ -104,7 +104,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
   const readAll = useReadAll();
   // Before the shell's own keys, which have ⌘⇧K too.
   const onShortcut = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key === "Escape" && e.shiftKey && data.ready) {
+    if (e.key === "Escape" && e.shiftKey) {
       e.preventDefault();
       return void readAll(data.asOf);
     }
@@ -179,7 +179,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
   return (
     <aside ref={frame} tabIndex={-1} aria-label="Conversations" className={cn("flex w-64 outline-none shrink-0 flex-col border-r border-line bg-paper", home ? "max-md:w-full max-md:border-r-0" : "max-md:hidden")}>
       <div className="flex h-[53px] shrink-0 items-center gap-0.5 border-b border-line pr-2 pl-4 max-md:gap-1 max-md:pl-5">
-        <Title className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink max-md:text-[17px]">{data.ready ? <FirmMenu firmName={firmName} sidebar={sidebar} onNewSection={() => newSection()} /> : firmName}</Title>
+        <Title className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink max-md:text-[17px]"><FirmMenu firmName={firmName} sidebar={sidebar} onNewSection={() => newSection()} /></Title>
         <IconButton label="Search messages" shortcut="⌘G" onClick={() => openSearch()}>
           <Search />
         </IconButton>
@@ -197,11 +197,9 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
       ) : null}
       <div className="flex-1 overflow-y-auto px-2 py-3 max-md:px-3">
         <ul className="mb-3">
-          {data.ready ? (
-            <Place href="/messages/unreads" at={pathname} Icon={ListChecks} news={rows.some(isUnread)}>
-              Unreads
-            </Place>
-          ) : null}
+          <Place href="/messages/unreads" at={pathname} Icon={ListChecks} news={rows.some(isUnread)}>
+            Unreads
+          </Place>
           <Place href="/messages/threads" at={pathname} Icon={MessageSquareText} unread={unreadThreads}>
             Threads
           </Place>
@@ -220,16 +218,16 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
             title={p.name}
             shut={p.shut}
             onToggle={() => sidebar.toggle(p.key)}
-            onMenu={data.ready ? (at) => showMenu({ ...at, part: p }) : undefined}
-            heading={data.ready && p.own ? drag.heading(p) : undefined}
+            onMenu={(at) => showMenu({ ...at, part: p })}
+            heading={p.own ? drag.heading(p) : undefined}
             over={drag.over === p.key}
             {...drag.target(p)}
           >
             {p.shown.map((r) => (
-              <Row key={r.id} row={r} current={r.id === open} unsent={unsentIn.has(r.id)} lit={r.id === menuFor} onMenu={data.ready ? (at) => showMenu({ ...at, row: r }) : undefined} {...(data.ready && drag.row(r))} />
+              <Row key={r.id} row={r} current={r.id === open} unsent={unsentIn.has(r.id)} lit={r.id === menuFor} onMenu={(at) => showMenu({ ...at, row: r })} {...drag.row(r)} />
             ))}
             {p.rows.length || p.shut ? null : <li className="px-2 py-1 text-sm text-muted">{p.own ? "Drag a conversation here, or choose Move to in its menu" : p.key === "direct" ? "No direct messages yet" : "No channels yet"}</li>}
-            {p.key === "channels" && data.ready && !p.shut && !unreadsOnly ? <AddChannels /> : null}
+            {p.key === "channels" && !p.shut && !unreadsOnly ? <AddChannels /> : null}
           </Section>
         ))}
         {unreadsOnly && parts.length === 0 ? <p className="px-2 pb-3 text-sm text-muted">You’re up to date.</p> : null}
@@ -245,7 +243,7 @@ export function MessagesSidebar({ firmName, data, prefs, unreadThreads, due, peo
           )}
         </Section>
       </div>
-      {data.ready ? <DesktopCard onDone={() => frame.current?.focus({ preventScroll: true })} /> : null}
+      <DesktopCard onDone={() => frame.current?.focus({ preventScroll: true })} />
       <PointMenu of={menu?.of ?? null} open={menu?.open ?? false} label={menu ? ("row" in menu.of ? menu.of.row.label : menu.of.part.name) : ""} onClose={() => setMenu((m) => m && { ...m, open: false })} back={backToIt}>
         {menu ? menuItems(menu.of) : null}
       </PointMenu>

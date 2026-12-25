@@ -23,9 +23,11 @@ import { RecordIcon } from "@/components/brand/record-icon";
 import { Avatar, Button, Dialog, Field, IconButton, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { scrollWithin } from "@/lib/scroll-within";
-import type { ComposerData } from "@/server/messages/panels";
 import type { FoundRecord } from "@/server/messages/chips";
+import type { ComposerData } from "@/server/messages/panels";
+import type { SearchNames } from "@/server/messages/search";
 import { usedEmoji, useEmojiPrefs } from "./emoji-prefs";
+import { useNames } from "./names";
 import { RECORD_NAME } from "./record-previews";
 
 /*
@@ -142,8 +144,8 @@ type Lines = (typeof LINE_TOOLS)[number]["kind"];
 export interface TypingOptions {
   typed: Typed;
   onTyped: (typed: Typed) => void;
-  /** Whom @ offers, and which channels # does. */
-  data: Pick<ComposerData, "people" | "channels">;
+  /** Whom @ offers. */
+  data: Pick<ComposerData, "people">;
   /** @here and @channel are offered: not in a thread or a direct message, where they reach no one more. */
   wide: boolean;
   /** The commands for what's typed after a / that begins the message, where there are any. */
@@ -194,11 +196,16 @@ export function useTyping({ typed: { text, mentions: picks }, onTyped, data, wid
 
   const word = shut ? null : completing(text, caret, picks);
   const found = useRecords(word?.sign === "@" ? word.query : "");
+  const { names, refresh } = useNames();
+  const naming = word?.sign === "#";
+  useEffect(() => {
+    if (naming) refresh();
+  }, [naming, refresh]);
   const suggestions: Suggestion[] =
     !word ? []
     : word.sign === "/" ? (commands?.(word.query) ?? []).map(suggestCommand)
     : word.sign === ":" ? suggestEmoji(word.query, tone)
-    : word.sign === "#" ? suggestChannels(word.query, data.channels)
+    : word.sign === "#" ? suggestChannels(word.query, names?.channels ?? [])
     : [...suggestPeople(word.query, data.people, picks), ...(wide ? suggestWide(word.query) : []), ...suggestRecords(found, picks)];
   const active = suggestions[Math.min(at, suggestions.length - 1)];
   const activeId = active ? `${listId}-${suggestions.indexOf(active)}` : undefined;
@@ -496,11 +503,12 @@ const suggestEmoji = (typed: string, tone: number): Suggestion[] =>
     return { key: e.code, label: `${char} :${e.code}:`, insert: char, emoji: char };
   });
 
-const suggestChannels = (typed: string, channels: ComposerData["channels"]): Suggestion[] =>
-  channels
-    .filter((c) => c.name.includes(fold(typed)))
-    .slice(0, 8)
-    .map((c) => ({ key: c.id, label: `#${c.name}`, insert: `#${c.name}` }));
+const suggestChannels = (typed: string, channels: SearchNames["channels"]): Suggestion[] => {
+  const words = fold(typed);
+  const has = channels.filter((c) => !c.archived && c.name.includes(words));
+  // Those that begin with it first: a firm has a channel for each client and matter.
+  return [...has.filter((c) => c.name.startsWith(words)), ...has.filter((c) => !c.name.startsWith(words))].slice(0, 8).map((c) => ({ key: c.id, label: `#${c.name}`, insert: `#${c.name}` }));
+};
 
 const suggestPeople = (typed: string, people: ComposerData["people"], picks: readonly MentionPick[]): Suggestion[] =>
   people

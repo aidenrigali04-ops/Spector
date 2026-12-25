@@ -148,7 +148,9 @@ export async function followedThreads(before: string | null = null): Promise<Fol
       ? await rows<MessageRow>(
           q,
           `select ${MESSAGE_COLUMNS} from public.channel_messages m
-           where m.id = any ($1::uuid[]) or m.id in (
+           where m.id in (
+             select unnest($1::uuid[])
+             union all
              select x.id from (
                select r.id, r.thread_parent_id, row_number() over (partition by r.thread_parent_id order by r.created_at desc, r.id desc) as n
                from public.channel_messages r where r.thread_parent_id = any ($1::uuid[])

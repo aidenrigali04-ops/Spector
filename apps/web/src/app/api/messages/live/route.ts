@@ -5,7 +5,7 @@ import { call, rows, tryAsMember } from "@/server/sql";
 import { authorsOf } from "@/server/messages/history";
 import { lately } from "@/server/messages/known";
 import { QUIET } from "@/server/messages/prefs";
-import { channelsReady, MESSAGE_COLUMNS } from "@/server/messages/rows";
+import { MESSAGE_COLUMNS } from "@/server/messages/rows";
 import { upkeep } from "@/server/messages/upkeep";
 import { isId } from "@/server/messages/write";
 import { getViewerOrNull, type Viewer } from "@/server/viewer";
@@ -107,13 +107,13 @@ const closedOf = (q: Queryable, channels: string[]) =>
   rows<{ id: string }>(q, "select x.id from unnest($1::uuid[]) x (id) where not exists (select 1 from public.channels c where c.id = x.id)", [channels]);
 
 /** Everyone in the firm: active while a tab of theirs is in use, unless they said they're away; a status until it clears; and until when they're not notified. */
-async function presenceIn(q: Queryable, viewer: Viewer, ready: boolean) {
+async function presenceIn(q: Queryable, viewer: Viewer) {
   const people = await rows<{ id: string; state: "active" | "away"; quiet: Quiet | null }>(
     q,
     `select wm.user_id as id, case when mp.state = 'active' and mp.seen_at > now() - make_interval(secs => $2) then 'active' else 'away' end as state,
             st.away, case when st.clears_at is null or st.clears_at > now() then st.emoji end as emoji,
             case when st.clears_at is null or st.clears_at > now() then st.text end as text, case when st.clears_at > now() then st.clears_at end as "clearsAt",
-            ${ready ? `case when st.user_id is not null then ${QUIET} end` : "null"} as quiet
+            case when st.user_id is not null then ${QUIET} end as quiet
      from public.workspace_members wm
      left join public.member_presence mp on mp.workspace_id = wm.workspace_id and mp.user_id = wm.user_id
      left join public.member_status st on st.workspace_id = wm.workspace_id and st.user_id = wm.user_id
@@ -200,10 +200,9 @@ export async function GET(request: Request) {
           const people = await authorsOf(q, shown);
           const typing = channels.length === 1 ? await typingIn(q, viewer, channels[0]!) : [];
           const reminders = due ? await dueReminders(q, viewer) : null;
-          const ready = await channelsReady(q);
           const gone = slow && watched.length ? await closedOf(q, watched) : [];
-          const mark = slow && ready ? await call<string>(q, "private.my_channels_mark($1)", [viewer.firm.id]) : null;
-          return { changes, reactions, taskChanges, messages: new Map(shown.map((m) => [m.id, m])), people, typing, reminders, gone, mark, presence: await presenceIn(q, viewer, ready) };
+          const mark = slow ? await call<string>(q, "private.my_channels_mark($1)", [viewer.firm.id]) : null;
+          return { changes, reactions, taskChanges, messages: new Map(shown.map((m) => [m.id, m])), people, typing, reminders, gone, mark, presence: await presenceIn(q, viewer) };
         });
         if (!open || request.signal.aborted) break;
         if (!r.error) {

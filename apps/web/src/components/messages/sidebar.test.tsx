@@ -88,7 +88,7 @@ const show = (data: Partial<Sidebar> = {}, prefs: Partial<MessagePrefs> = {}) =>
     root.render(
       <TooltipProvider>
         <AskProvider>
-          <Side data={{ rows: ROWS, sections: SECTIONS, ready: true, asOf: READ_AT, ...data }} prefs={{ ...PREFS, ...prefs }} />
+          <Side data={{ rows: ROWS, sections: SECTIONS, asOf: READ_AT, ...data }} prefs={{ ...PREFS, ...prefs }} />
           <Asked />
         </AskProvider>
       </TooltipProvider>,
@@ -154,18 +154,6 @@ describe("what it shows", () => {
     expect(server.savePrefs).toHaveBeenLastCalledWith({ unreadsOnly: true });
     await click(button("Show all"));
     expect(names("direct")).toHaveLength(2);
-  });
-
-  it("before the database has channels of your own making, it's as it was", async () => {
-    await show({ sections: [], ready: false });
-    expect(button("Marrow & Lisle LLP")).toBeUndefined();
-    expect(document.querySelector("h2")!.textContent).toBe("Marrow & Lisle LLP");
-    expect(all("a").map(text)).not.toContain("Unreads, something new");
-    await rightClick(link("c2"));
-    expect(all('[role="menu"]')).toHaveLength(0);
-    await click(button("Channels"));
-    expect(names("channels")).toEqual(["bellhaven channel, unread", "firm-general channel", "vendor-nda channel, 1 mention"]);
-    expect(server.savePrefs).not.toHaveBeenCalled();
   });
 });
 

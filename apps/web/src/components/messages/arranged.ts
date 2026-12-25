@@ -43,7 +43,6 @@ export function useArranged(data: Sidebar, prefs: MessagePrefs) {
   const change = async (make: Change["make"], write: () => Promise<Result<unknown>>) => {
     const n = ++count.current;
     setChanges((all) => [...all, { n, make, read: null }]);
-    if (!data.ready) return;
     const r = await write().catch(offline("Nothing changed."));
     setChanges((all) => (r.ok ? all.map((c) => (c.n === n ? { ...c, read: 0 } : c)) : all.filter((c) => c.n !== n)));
     if (r.ok) reload();

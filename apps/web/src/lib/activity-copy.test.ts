@@ -42,6 +42,7 @@ describe("activityLine", () => {
     expect(activityLine(row("matter.hold_placed", { reason: "Litigation expected" }))).toBe("Dana Okafor put this matter on legal hold");
     expect(activityLine(row("matter.hold_released"))).toBe("Dana Okafor released this matter's legal hold");
     expect(activityLine(row("messages.exported", { messages: 12, files: 1 }))).toBe("Dana Okafor exported this matter's messages");
+    expect(activityLine(row("message.deleted"))).toBe("Dana Okafor deleted a message in this matter's channel");
   });
 
   it("never shows a name the reader can't see, nor a raw value", () => {

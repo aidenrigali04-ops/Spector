@@ -20,8 +20,6 @@ import { hasFiles } from "./uploads";
 import { offline, useMessages, type Place } from "./use-messages";
 
 export interface ThreadsScreenProps extends FollowedThreads {
-  /** The channels a #name links to. */
-  channels: ComposerData["channels"];
   me: { id: string; name: string };
   canModerate: boolean;
   timeZone: string;
@@ -167,8 +165,8 @@ function ThreadCard({ thread: t, scroller }: { thread: FollowedThread; scroller:
 function Reply({ thread: t, api, box }: { thread: FollowedThread; api: ThreadApi; box: RefObject<ComposerHandle | null> }) {
   const { timeZone } = useMessages();
   const [open, setOpen] = useState<"used" | "left" | null>(() => (t.draft?.text || heldDraft(t.rootId).text || hasFiles(t.rootId) ? "left" : null));
-  // Typing starts at once; whom @ offers and which channels # does arrive a moment later.
-  const [data, setData] = useState<ComposerData>({ people: [], channels: [], draft: t.draft });
+  // Typing starts at once; whom @ offers arrives a moment later.
+  const [data, setData] = useState<ComposerData>({ people: [], draft: t.draft });
   useEffect(() => {
     if (!open) return;
     let here = true;

@@ -4,7 +4,6 @@ import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, row } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
-import { channelsReady } from "./rows";
 
 /* What someone chose for Messages, and when they're not to be notified. Only they can read the first. */
 
@@ -38,7 +37,7 @@ export const prefsOf = async (q: Queryable, viewer: Viewer): Promise<MessagePref
   )) ?? DEFAULTS;
 
 /** Read once for a page. */
-export const messagePrefs = cache(async (): Promise<MessagePrefs> => asViewer(async (q, viewer) => ((await channelsReady(q)) ? prefsOf(q, viewer) : DEFAULTS)));
+export const messagePrefs = cache(async (): Promise<MessagePrefs> => asViewer(prefsOf));
 
 /** SQL: when a person isn't to be notified, from their status `st`. */
 export const QUIET = `json_build_object('until', st.paused_until, 'awake', st.awake_until, 'hours', case when st.hours_days is not null then
@@ -50,5 +49,5 @@ export const quietOf = async (q: Queryable, viewer: Viewer): Promise<Quiet> =>
   (await row<{ quiet: Quiet }>(q, `select ${QUIET} as quiet from public.member_status st where st.workspace_id = $1 and st.user_id = $2`, [viewer.firm.id, viewer.id]))?.quiet ?? NEVER;
 
 export async function myQuiet(): Promise<Quiet> {
-  return asViewer(async (q, viewer) => ((await channelsReady(q)) ? quietOf(q, viewer) : NEVER));
+  return asViewer(quietOf);
 }

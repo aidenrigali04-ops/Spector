@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, EmptyState } from "@/components/ui";
-import type { ComposerData } from "@/server/messages/panels";
 import { readConversation, unreadEverything } from "@/server/messages/sidebar-actions";
 import type { UnreadConversations, UnreadPlace } from "@/server/messages/unreads";
 import { useGo } from "./connection";
@@ -20,8 +19,6 @@ import { offline, useMessages, type Place } from "./use-messages";
 import { ViewFrame } from "./view-frame";
 
 export interface UnreadsScreenProps extends UnreadConversations {
-  /** The channels a #name links to. */
-  channels: ComposerData["channels"];
   me: { id: string; name: string };
   canModerate: boolean;
   timeZone: string;

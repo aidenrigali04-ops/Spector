@@ -71,6 +71,8 @@ export function activityLine(a: ActivityRow): string {
       return `${actor} released this matter's legal hold`;
     case "messages.exported":
       return `${actor} exported this matter's messages`;
+    case "message.deleted":
+      return `${actor} deleted a message in this matter's channel`;
     default:
       return `${actor} made a change`;
   }

@@ -7,7 +7,6 @@ import { chipsIn, withNames, type Chips } from "./chips";
 import { clock } from "./history";
 import { NAME, whereOf } from "./names";
 import { prefsOf, quietOf } from "./prefs";
-import { channelsReady } from "./rows";
 
 /*
  * What to tell the signed-in person of outside the page, and how much waits for them. It's decided here, as them, so
@@ -84,7 +83,6 @@ const later = (a: string, ms: number, now: string) => new Date(Math.max(Date.par
 export async function noticesSince(since: string | null, dueSince = since): Promise<Notices> {
   return asViewer(async (q, viewer) => {
     const now = await clock(q);
-    if (!(await channelsReady(q))) return { now, waiting: 0, notices: [], paused: false };
     const all = await rows<{ kind: ChannelKind; unread: number; mentions: number; muted: boolean }>(
       q,
       "select s.kind, s.unread_count as unread, s.mention_count as mentions, s.muted from public.channel_sidebar s where s.workspace_id = $1",
