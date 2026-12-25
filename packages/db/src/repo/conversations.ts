@@ -128,15 +128,18 @@ export function conversationTitle(question: string): string | null {
 export type ConversationScope =
   | { kind: "unfiled" }
   | { kind: "client"; clientId: string }
-  | { kind: "matter"; matterId: string; clientId: string | null };
+  | { kind: "matter"; matterId: string; clientId: string | null }
+  /** Beside an agreement: filed where it is, and read only by those who can read it. */
+  | { kind: "agreement"; agreementId: string };
 
 /** The scope of an old `{ matterId }` input. */
 const scopeOf = (input: ConversationScope | { matterId: string | null }): ConversationScope =>
   "kind" in input ? input : input.matterId === null ? { kind: "unfiled" } : { kind: "matter", matterId: input.matterId, clientId: null };
 
 /**
- * Starts a conversation for the member: unfiled, on a client they can read, or on a matter they can read (whose client
- * is the one given). Anything else is "not_allowed", the same for an unknown id as for one they can't read.
+ * Starts a conversation for the member: unfiled, on a client they can read, on a matter they can read (whose client
+ * is the one given), or beside an agreement they can read, filed where it is. Anything else is "not_allowed", the same
+ * for an unknown id as for one they can't read.
  */
 export async function createConversation(
   db: SpectorDb,
@@ -144,10 +147,11 @@ export async function createConversation(
   input: ConversationScope | { matterId: string | null },
 ): Promise<{ id: string } | { error: "not_allowed" }> {
   const scope = scopeOf(input);
-  const matterId = scope.kind === "matter" ? scope.matterId : null;
-  const clientId = scope.kind === "client" ? scope.clientId : null;
+  let matterId = scope.kind === "matter" ? scope.matterId : null;
+  let clientId = scope.kind === "client" ? scope.clientId : null;
   const pairClient = scope.kind === "matter" ? scope.clientId : null;
-  if ([matterId, clientId, pairClient].some((v) => v !== null && !isUuid(v))) return { error: "not_allowed" };
+  const agreementId = scope.kind === "agreement" ? scope.agreementId : null;
+  if ([matterId, clientId, pairClient, agreementId].some((v) => v !== null && !isUuid(v))) return { error: "not_allowed" };
   const id = crypto.randomUUID();
   try {
     const made = await db.asMember(m.userId, async (q) => {
@@ -158,6 +162,22 @@ export async function createConversation(
           [matterId, m.firmId],
         );
         if (own.rows[0]?.clientId !== pairClient) return false;
+      }
+      if (agreementId !== null) {
+        const filed = await q.query<{ matterId: string | null; clientId: string | null }>(
+          `select matter_id::text as "matterId", client_id::text as "clientId" from public.agreements
+           where id = $1 and workspace_id = $2 and deleted_at is null`,
+          [agreementId, m.firmId],
+        );
+        const at = filed.rows[0];
+        if (!at) return false;
+        matterId = at.matterId;
+        clientId = at.matterId === null ? at.clientId : null;
+        await q.query(
+          "insert into public.conversations (id, workspace_id, matter_id, client_id, created_by, agreement_id) values ($1, $2, $3, $4, $5, $6)",
+          [id, m.firmId, matterId, clientId, m.userId, agreementId],
+        );
+        return true;
       }
       await q.query(
         "insert into public.conversations (id, workspace_id, matter_id, client_id, created_by) values ($1, $2, $3, $4, $5)",
@@ -216,6 +236,39 @@ export async function getConversation(db: SpectorDb, m: Actor, id: string): Prom
     );
     return { ...c, messages: messages.rows };
   });
+}
+
+/**
+ * The chat beside an agreement the member asked in last, with its messages: what its panel opens with. One they
+ * archived was put away, so it isn't brought back. Null when there's none, or they can't read the agreement.
+ */
+export async function latestAgreementChat(db: SpectorDb, m: Actor, agreementId: string): Promise<ConversationRow | null> {
+  if (!isUuid(agreementId)) return null;
+  const latest = await db.asMember(m.userId, (q) =>
+    q.query<{ id: string }>(
+      `select c.id::text as id from public.conversations c
+       where c.agreement_id = $1 and c.workspace_id = $2 and c.created_by = $3
+         and not exists (select 1 from public.conversation_marks mk
+                         where mk.conversation_id = c.id and mk.user_id = $3 and mk.archived_at is not null)
+       order by (select max(ms.created_at) from public.messages ms where ms.conversation_id = c.id) desc nulls last, c.updated_at desc, c.id limit 1`,
+      [agreementId, m.firmId, m.userId],
+    ),
+  );
+  const id = latest.rows[0]?.id;
+  return id ? getConversation(db, m, id) : null;
+}
+
+/** The agreement a chat was started beside, for its page's link back; null when there's none or the member can't read the chat. */
+export async function chatAgreement(db: SpectorDb, m: Actor, id: string): Promise<{ id: string; title: string } | null> {
+  if (!isUuid(id)) return null;
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<{ id: string; title: string }>(
+      `select a.id::text as id, a.title from public.conversations c join public.agreements a on a.id = c.agreement_id
+       where c.id = $1 and c.workspace_id = $2`,
+      [id, m.firmId],
+    ),
+  );
+  return r.rows[0] ?? null;
 }
 
 /** The member's conversations, most recently active first; optionally one matter's. */

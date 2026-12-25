@@ -3,6 +3,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { AgreementView, AgreementViewSkeleton } from "@/components/agreements/agreement-view";
 import { chatOn } from "@/lib/chat-server";
+import { agreementChat } from "@/server/agreements/chat";
 import { filedEngagement } from "@/server/agreements/onboarding";
 import { getAgreementOn } from "@/server/agreements/queries";
 import { sweepAgreements } from "@/server/agreements/run";
@@ -40,6 +41,16 @@ async function Loader({ params, searchParams }: Pick<PageProps<"/agreements/[id]
   }
   if (!loaded.agreement || loaded.agreement.deleted_at) notFound();
   const filed = loaded.agreement.status === "completed" && loaded.agreement.matter_id ? await filedEngagement(id) : null;
-  // ?signed=1: back from signing it in Spector. ?ai=1: with Spector open beside it.
-  return <AgreementView {...loaded} agreement={loaded.agreement} filed={filed} justSigned={signed === "1"} chatOn={chatOn(process.env)} openAi={ai === "1"} />;
+  // ?signed=1: back from signing it in Spector. ?ai=1: with Spector open beside it, where the chat on it goes on.
+  return (
+    <AgreementView
+      {...loaded}
+      agreement={loaded.agreement}
+      filed={filed}
+      justSigned={signed === "1"}
+      chatOn={chatOn(process.env)}
+      openAi={ai === "1"}
+      keptChat={agreementChat(id)}
+    />
+  );
 }

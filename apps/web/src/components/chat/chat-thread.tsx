@@ -78,6 +78,8 @@ export interface ChatThreadProps {
   client?: { id: string; name: string } | null;
   /** The chat is on its client alone, with no matter (D1): the client shows as its chip, and it isn't filed or shared yet. */
   clientChat?: boolean;
+  /** The agreement it was started beside: the way back to it. */
+  agreement?: { id: string; title: string } | null;
   /** The chat's stored document (its name only), still attached after a reload until its chip is removed. */
   storedDocument?: { name: string } | null;
   /** The record pages the stored answers quote from, as they read now (D, Slice 3). */
@@ -148,6 +150,7 @@ export function ChatThread({
   matter,
   client = null,
   clientChat = false,
+  agreement: beside = null,
   storedDocument = null,
   pages,
   filedChecks,
@@ -285,6 +288,7 @@ export function ChatThread({
       >
         {menu && chatId ? (
           <ChatBar
+            agreement={beside}
             chat={{
               id: chatId,
               title: called,

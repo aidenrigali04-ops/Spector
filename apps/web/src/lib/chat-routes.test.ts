@@ -453,6 +453,25 @@ describe("D1: a chat's client or matter", () => {
     expect(await walled.text()).toBe(await missing.text());
   });
 
+  it("starts one beside an agreement, filed where it is; a walled agreement reads like a missing one", async () => {
+    const made = await db.asMember(dana.userId, (q) =>
+      q.query<{ id: string }>(
+        "insert into public.agreements (workspace_id, client_id, matter_id, title) values ($1, $2, $3, 'Lease rider'), ($1, $4, $5, 'Ridgeway rider') returning id",
+        [dana.firmId, bellhaven, leaseRenewal, ridgeway, ridgewayAcquisition],
+      ),
+    );
+    const [rider, walledOff] = made.rows.map((r) => r.id);
+    const res = await create({ scope: { kind: "agreement", agreementId: rider } });
+    expect(res.status).toBe(200);
+    expect((await getConversation(db, dana, await idOf(res)))!).toMatchObject({ matterId: leaseRenewal, clientId: null });
+
+    member = priya;
+    const walled = await create({ scope: { kind: "agreement", agreementId: walledOff } });
+    const missing = await create({ scope: { kind: "agreement", agreementId: "5eed0000-0000-4000-8000-0000000fffff" } });
+    expect(walled.status).toBe(404);
+    expect(await walled.text()).toBe(await missing.text());
+  });
+
   it("refuses to file or share a client chat, with its own words", async () => {
     const id = await idOf(await create({ scope: { kind: "client", clientId: bellhaven } }));
     const filed = await CHANGE(new Request(`http://localhost/api/chats/${id}`, json("PATCH", { matterId: contractDispute })), params(id));

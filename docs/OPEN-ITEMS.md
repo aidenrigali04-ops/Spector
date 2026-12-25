@@ -1170,3 +1170,10 @@ Fixed in the same change: a "case: point" list is checked point by point; a Rese
 - **A closed matter's checklist can't be finished**, so it's hidden rather than settled. A matter closed with a conflict keeps one nobody can complete.
 - **A step finished on the wrong matter still counts there.** It stays when the letter comes off, so that matter's own checklist shows it done later.
 - **An attorney who neither wrote nor sent a letter isn't shown it in the queue**, though they may be the only one who can see the matter it's for. The database would let them file it.
+
+### From M6, Slice 25 (a chat that stays with its agreement; 2026-12-25)
+
+- **The agreement's name on a chat's page doesn't always open the panel.** When the agreement was opened earlier in the same visit, Next brings back the kept page, and `agreement-view.tsx` reads `openAi` only when it first mounts. `cameSigned` just above it shows the pattern to follow.
+- **Back can show a chat without its latest questions**, when more was asked in the other place since. Refresh the page when it's shown again, from the agreement's page and not from the panel.
+- **A chat deleted from the list while its panel is open** leaves the panel on a chat that can't take another question, until New chat or a reload.
+- **Filing an agreement moves its old chats into Today in the lists**, since moving one counts as a change to it. Merging two clients does the same.

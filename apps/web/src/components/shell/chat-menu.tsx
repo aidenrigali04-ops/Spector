@@ -12,9 +12,11 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { useContext, useEffect, useState } from "react";
+import { ProductLogo } from "../brand/logos";
 import { Button, Checkbox, Dialog, Input, menuItem, menuItemDanger, menuLabel, menuSeparator } from "../ui";
 import { ShellContext } from "./shell-context";
 import { TopBarActions, TopBarCrumbs } from "./top-bar-crumbs";
@@ -232,9 +234,10 @@ export async function renameChat(id: string, next: string, before: string, notif
 
 /**
  * A chat's header (Claude-style): its title with a chevron that opens the chat's menu (ChatMenu), and a Share
- * button at the right for the owner. Rename edits the title in place.
+ * button at the right for the owner. Rename edits the title in place. A chat started beside an agreement has that
+ * agreement before its title: it opens with the chat beside it.
  */
-export function ChatBar({ chat }: { chat: ChatMenuChat }) {
+export function ChatBar({ chat, agreement = null }: { chat: ChatMenuChat; agreement?: { id: string; title: string } | null }) {
   const router = useRouter();
   const shell = useContext(ShellContext);
   const [renaming, setRenaming] = useState(false);
@@ -262,6 +265,22 @@ export function ChatBar({ chat }: { chat: ChatMenuChat }) {
   return (
     <>
       <TopBarCrumbs>
+        {agreement ? (
+          <>
+            <li className="min-w-0 shrink">
+              <Link
+                href={`/agreements/${agreement.id}?ai=1`}
+                className={clsx("flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-ink-2 transition-colors hover:bg-surface hover:text-ink", FOCUS)}
+              >
+                <ProductLogo product="agreements" size={16} />
+                <span className="truncate">{agreement.title}</span>
+              </Link>
+            </li>
+            <li aria-hidden className="text-muted">
+              /
+            </li>
+          </>
+        ) : null}
         <li aria-current="page" className="flex min-w-0 items-center">
           {renaming ? (
             <RenameField initial={title} onDone={rename} onCancel={() => setRenaming(false)} />
