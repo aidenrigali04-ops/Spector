@@ -192,6 +192,14 @@ describe("the list of channels", () => {
     expect(all("ul[aria-label=Channels] a")).toHaveLength(0);
     await click(button("Create #depositions-2027"));
     expect(ask).toHaveBeenCalledWith({ what: "channel", name: "Depositions 2027" }, search);
+    // A closed matter's channel is archived, and most of what's looked for and isn't here is one.
+    server.listChannels.mockResolvedValueOnce({ ok: true, data: { channels: [listed("c5", "depositions-2027", { archived: true })], more: false } });
+    await click(button("Look in archived channels"));
+    expect(document.activeElement).toBe(search);
+    await paused();
+    expect(server.listChannels).toHaveBeenLastCalledWith({ words: "Depositions 2027", show: "archived", after: null }, undefined);
+    expect(all("ul[aria-label=Channels] a")).toHaveLength(1);
+    expect(button("Look in archived channels")).toBeUndefined();
   });
 
   it("says what went wrong, and asks again", async () => {

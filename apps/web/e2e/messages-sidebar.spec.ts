@@ -139,7 +139,7 @@ test.describe("the sidebar", () => {
     await expect(sidebar(page).locator("[data-conversation][data-unread]")).toHaveCount(0);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(row(page, CHANNELS.client)).toHaveAccessibleName(`${CHANNELS.client} channel, unread`);
-    await expect(sidebar(page).getByRole("link", { name: /^Sam Reyes\s*, (active|away), 1 unread$/ })).toBeVisible();
+    await expect(sidebar(page).getByRole("link", { name: /^Sam Reyes\s*, (active|away)(, [^,]+)?, 1 unread$/ })).toBeVisible();
     // It opens where the news begins.
     await page.getByRole("link", { name: `#${CHANNELS.client}` }).first().click();
     await expect(page.locator('[role="separator"][aria-label="New messages"] + [role="article"]')).toContainText(`first of two ${s}`);
@@ -209,7 +209,7 @@ test.describe("the sidebar", () => {
     await toChannel(page, CHANNELS.client);
     await page.getByRole("status").filter({ hasText: /new messages? since/ }).getByRole("button", { name: "Mark as read" }).click();
     await expect(row(page, CHANNELS.client)).toHaveAccessibleName(`${CHANNELS.client} channel`);
-    await prefer(/mark it read$/);
+    await prefer(/and mark it read/);
     await sam.context().close();
   });
 

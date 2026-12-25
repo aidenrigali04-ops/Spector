@@ -1,7 +1,7 @@
 "use client";
 
 import { channelName } from "@spector/core/messages";
-import { Check, Hash, Lock, Plus, Search } from "lucide-react";
+import { Archive, Check, Hash, Lock, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -117,12 +117,27 @@ function Screen({ initial }: { initial: ChannelsPage }) {
       {found.channels.length === 0 && !problem ? (
         <div className="flex flex-col items-start gap-3 px-5 py-6 text-sm text-muted">
           {nothing}
-          {name ? (
-            <Button size="sm" onClick={() => ask({ what: "channel", name: words }, field.current)}>
-              <Plus aria-hidden />
-              Create #{name}
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap gap-2 empty:hidden">
+            {words && show !== "archived" ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setShow("archived");
+                  // The button goes away with what it answered.
+                  field.current?.focus();
+                }}
+              >
+                <Archive aria-hidden />
+                Look in archived channels
+              </Button>
+            ) : null}
+            {name ? (
+              <Button size="sm" onClick={() => ask({ what: "channel", name: words }, field.current)}>
+                <Plus aria-hidden />
+                Create #{name}
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
       <ul {...scroll} aria-label="Channels" className="min-h-0 flex-1 overflow-y-auto">

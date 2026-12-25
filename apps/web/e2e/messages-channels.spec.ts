@@ -181,9 +181,12 @@ test.describe("channels", () => {
     await expect(row(page, renamed)).toHaveCount(0);
     await expect(priya.getByText("This channel is archived.")).toBeVisible();
     await expect(row(priya, renamed)).toHaveCount(0);
-    // It's still found, by its old way in too.
+    // It isn't among the channels there are, and what's said there leads to where it is.
     await search(priya, renamed);
+    await expect(priya.getByText(`No channel matches “${renamed}”.`)).toBeVisible();
+    await priya.getByRole("button", { name: "Look in archived channels" }).click();
     await expect(listed(priya)).toContainText("Archived");
+    await expect(priya.getByRole("searchbox", { name: "Search channels" })).toBeFocused();
     await details(page).getByRole("button", { name: "Unarchive channel" }).click();
     await expect(row(page, renamed)).toBeVisible();
     await expect(composer(page)).toBeVisible();

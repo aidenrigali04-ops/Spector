@@ -158,7 +158,8 @@ export function Row({ row, current, unsent, onMenu, lit, draggable, ...drag }: R
           </span>
         ) : null}
         {pausedUntil ? <Moon aria-hidden className="size-3 shrink-0 text-muted" /> : null}
-        <span className={cn("ml-auto flex shrink-0 items-center gap-1.5", onMenu && "md:group-hover:invisible")}>
+        {/* The menu's button takes this place under the pointer. Unseen, it's still part of the link's name. */}
+        <span className={cn("ml-auto flex shrink-0 items-center gap-1.5", onMenu && "md:group-hover:opacity-0")}>
           {row.muted ? <BellOff aria-hidden className="size-3 text-muted" /> : null}
           {record ? <span aria-hidden title={row.kind === "client" ? "Client channel" : "Matter channel"} className="size-1.5 rounded-full bg-line-strong" /> : null}
           {waiting ? <Count n={waiting}>{isDirect(row.kind) ? " unread" : waiting === 1 ? " mention" : " mentions"}</Count> : null}

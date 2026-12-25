@@ -78,7 +78,7 @@ test.describe("notifications", () => {
     await openDirect(sam, "Dana Okafor");
     await send(sam, `are you in ${s}`);
     await isTold(page, `Sam Reyes: are you in ${s}`);
-    await expect(inApp(page)).toHaveAccessibleName("Messages, 1 waiting for you");
+    await expect(inApp(page)).toHaveAccessibleName(/^Messages\s*, 1 waiting for you$/);
     await askNow(page);
     await page.waitForTimeout(500);
     expect(await told(page)).toEqual([`Sam Reyes: are you in ${s}`]);
@@ -123,7 +123,7 @@ test.describe("notifications", () => {
     await elsewhere(page);
     await send(sam, `no hurry ${s}`);
     await askNow(page);
-    await expect(inApp(page)).toHaveAccessibleName("Messages, 1 waiting for you");
+    await expect(inApp(page)).toHaveAccessibleName(/^Messages\s*, 1 waiting for you$/);
     expect(await told(page)).toEqual([]);
     // Back on, what came meanwhile isn't told of afterwards. What comes next is.
     await goTo(page, CHANNELS.general);
