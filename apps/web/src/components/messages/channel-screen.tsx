@@ -16,6 +16,7 @@ import { ChannelHeader } from "./channel-header";
 import { FilesPanel, PinsPanel } from "./channel-panels";
 import type { ComposerHandle } from "./composer";
 import { Conversation } from "./conversation";
+import { HoldBanner } from "./legal-hold";
 import { MessagesProvider } from "./messages-provider";
 import { Thread } from "./thread";
 
@@ -117,7 +118,7 @@ function Screen({ channel, initial, composer, opened, me, canModerate, timeZone,
       canModerate={canModerate}
       timeZone={timeZone}
       now={now}
-      places={[channel]}
+      places={[{ ...channel, onHold: channel.hold !== null }]}
       channels={composer.channels}
       messages={messages}
       authors={authors}
@@ -129,6 +130,7 @@ function Screen({ channel, initial, composer, opened, me, canModerate, timeZone,
       <div className="@container flex min-h-0 flex-1">
         <div ref={conversation} className={cn("flex min-w-0 flex-1 flex-col", thread && "@max-[46rem]:hidden")}>
           <ChannelHeader channel={channel} />
+          {channel.hold && channel.record ? <HoldBanner hold={channel.hold} matterId={channel.record.id} manage={canModerate} /> : null}
           <Tabs<Tab>
             aria-label="Conversation views"
             value={tab}

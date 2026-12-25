@@ -143,6 +143,7 @@ describe("Threads", () => {
     kind: "matter",
     memberCount: 3,
     canPost: true,
+    onHold: false,
     lastReplyAt,
     hasOlder: false,
     following: true,

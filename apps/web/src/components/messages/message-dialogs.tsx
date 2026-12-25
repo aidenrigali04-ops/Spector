@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { Button, Dialog, Field, Input } from "@/components/ui";
 import { TaskDialog } from "./task-dialog";
 import { useMessages, type Asking } from "./use-messages";
+import { VersionsDialog } from "./versions-dialog";
 
 /** The dialog for what's being asked about a message. The keyboard goes back to the message, or on when it's gone. */
 export function MessageDialogs({ asking, onClose }: { asking: Asking; onClose: () => void }) {
@@ -22,6 +23,7 @@ export function MessageDialogs({ asking, onClose }: { asking: Asking; onClose: (
     },
   };
   if (asking.about === "task") return <TaskDialog {...props} />;
+  if (asking.about === "versions") return <VersionsDialog {...props} />;
   if (asking.about === "remind")
     return <RemindDialog current={message.saved?.remindAt ?? null} timeZone={timeZone} onSet={(at) => remind(message, at)} onClose={onClose} onCloseAutoFocus={props.onCloseAutoFocus} />;
   return <DeleteDialog {...props} onDeleted={() => (after.current = asking.onward)} />;

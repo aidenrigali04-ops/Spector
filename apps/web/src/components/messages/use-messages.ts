@@ -17,6 +17,8 @@ export interface Place {
   kind: ChannelKind;
   title: string;
   canPost: boolean;
+  /** Its matter is on legal hold: nothing in it can be deleted. */
+  onHold?: boolean;
 }
 
 export const isDirectPlace = (p: Pick<Place, "kind"> | undefined): boolean => p?.kind === "dm" || p?.kind === "group_dm";
@@ -25,7 +27,7 @@ export const offline = (what: string) => (): { ok: false; error: string } => ({ 
 
 /** Something to ask about a message in a dialog, and where the keyboard goes when it's answered. */
 export interface Asking {
-  about: "delete" | "remind" | "task";
+  about: "delete" | "remind" | "task" | "versions";
   message: MessageRow;
   /** Back to the message. */
   back: () => void;

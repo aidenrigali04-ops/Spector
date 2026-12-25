@@ -15,19 +15,19 @@ import {
   type MessageTask,
   type Typed,
 } from "@spector/core/messages";
-import { Bookmark, CircleDot, Clock, Link2, ListTodo, MessageSquareText, MoreHorizontal, Pencil, Pin, PinOff, SmilePlus, Trash2, type LucideIcon } from "lucide-react";
+import { Bookmark, Pin, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Avatar, Button, Checkbox, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tip } from "@/components/ui";
+import { Avatar, Button, Checkbox, Tip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { scrollWithin } from "@/lib/scroll-within";
 import type { Outgoing } from "./composer";
-import { EmojiPicker } from "./emoji-picker";
+import { MessageSheet, MessageTools, useHeld, type ActionsProps } from "./message-actions";
 import { MessageBody } from "./message-body";
 import { MessageFiles } from "./message-files";
 import { PersonCard } from "./person-card";
 import { RecordCard, recordHrefs } from "./record-previews";
-import { isDirectPlace, useMessages } from "./use-messages";
+import { isDirectPlace, useMessages, type Asking } from "./use-messages";
 
 /** What a message needs of its list. */
 export interface Item {
@@ -156,7 +156,7 @@ export function Message({
   highlighted?: boolean;
   inThread?: boolean;
 }) {
-  const { me, names, timeZone, now, channels, previews, errors, place, toggleReaction, edit, ask, openThread } = useMessages();
+  const { me, canModerate, names, timeZone, now, channels, previews, errors, place, toggleReaction, edit, ask, openThread } = useMessages();
   const author = m.authorId ? (names.get(m.authorId) ?? "Former member") : "Spector";
   const time = messageTime(m.createdAt, timeZone);
   const day = dividerLabel(m.createdAt, now, timeZone);
@@ -170,9 +170,13 @@ export function Message({
   // focus style: it's off for the moment focus takes to go from the message to a tool, and a hidden tool can't take it.
   const [busy, setBusy] = useState(false);
   const [keys, setKeys] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const self = useRef<HTMLDivElement>(null);
   /** Back to the message, which is there whether its tools are or not. */
   const back = () => self.current?.focus({ preventScroll: true });
+  const deleted = Boolean(m.deletedAt);
+  const acts = !deleted && !m.pending && !item.editing;
+  const held = useHeld(() => acts && setSheet(true));
   useEffect(() => {
     if (m.pending !== "sending") return;
     const t = setTimeout(() => setSlow(true), 2000);
@@ -190,9 +194,9 @@ export function Message({
     );
   }
 
-  const deleted = Boolean(m.deletedAt);
-  const asking = (about: "delete" | "remind" | "task") => ask({ about, message: m, back, onward: item.onward });
+  const asking = (about: Asking["about"]) => ask({ about, message: m, back, onward: item.onward });
   const nameOf = (id: string) => (id === me.id ? "You" : (names.get(id) ?? "Former member"));
+  const actions: ActionsProps = { message: m, item, inThread, back, onAsk: asking };
   return (
     <div
       ref={self}
@@ -205,12 +209,14 @@ export function Message({
         setKeys(e.target.matches(":focus-visible"));
       }}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setKeys(false)}
+      {...held}
       onClick={(e) => {
         if (!e.altKey || !item.onUnread || m.pending) return;
         e.preventDefault();
         item.onUnread();
       }}
-      className={cn("group relative flex gap-2 px-5 outline-none hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", keys && "bg-surface", startsGroup ? "mt-2 pt-1" : "", m.pending === "failed" && "bg-danger-soft/40", highlighted && "bg-warn-soft")}
+      // Held with a finger, a message opens its actions, so its text isn't selected there: they copy it.
+      className={cn("group relative flex gap-2 px-5 outline-none hover:bg-surface pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", keys && "bg-surface", startsGroup ? "mt-2 pt-1" : "", m.pending === "failed" && "bg-danger-soft/40", highlighted && "bg-warn-soft")}
       data-highlighted={highlighted || undefined}
     >
       <div className="w-9 shrink-0">
@@ -261,7 +267,22 @@ export function Message({
               </button>
             )}
             <MessageBody body={m.body} me={me.id} channels={channels} />
-            {m.editedAt ? <span className="text-xs text-muted"> (edited)</span> : null}
+            {m.editedAt ? (
+              m.authorId === me.id || canModerate ? (
+                <button
+                  type="button"
+                  tabIndex={keys ? 0 : -1}
+                  aria-label="(edited), see earlier versions"
+                  title={`Edited ${messageFullTime(m.editedAt, now, timeZone)}`}
+                  onClick={() => asking("versions")}
+                  className="rounded-sm text-xs text-muted outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  (edited)
+                </button>
+              ) : (
+                <span className="text-xs text-muted">(edited)</span>
+              )
+            ) : null}
             {recordHrefs(m.bodyText).map((h) => {
               const p = previews.get(h);
               return p ? <RecordCard key={h} preview={p} /> : null;
@@ -318,7 +339,8 @@ export function Message({
           </p>
         ) : null}
       </div>
-      {!deleted && !m.pending && !item.editing ? <Tools message={m} item={item} inThread={inThread} open={busy || keys} onBusy={setBusy} back={back} onAsk={asking} /> : null}
+      {acts ? <MessageTools {...actions} open={busy || keys} onBusy={setBusy} /> : null}
+      {acts && sheet ? <MessageSheet {...actions} author={author} onClose={() => setSheet(false)} /> : null}
     </div>
   );
 }
@@ -329,118 +351,6 @@ function Note({ Icon, children }: { Icon?: LucideIcon; children: React.ReactNode
       {Icon ? <Icon aria-hidden className="size-3 shrink-0" /> : null}
       <span>{children}</span>
     </p>
-  );
-}
-
-const TOOL = "inline-flex size-7 items-center justify-center rounded-md text-icon outline-none hover:bg-surface hover:text-ink focus-visible:ring-2 focus-visible:ring-ring";
-
-/** What can be done to a message, over its corner while it's pointed at or the keyboard is in it. */
-function Tools({
-  message: m,
-  item,
-  inThread,
-  open,
-  onBusy,
-  back,
-  onAsk,
-}: {
-  message: MessageRow;
-  item: Item;
-  inThread: boolean;
-  open: boolean;
-  onBusy: (busy: boolean) => void;
-  back: () => void;
-  onAsk: (about: "delete" | "remind" | "task") => void;
-}) {
-  const { me, canModerate, place, quick, toggleReaction, togglePin, toggleSaved, openThread } = useMessages();
-  const where = place(m.channelId);
-  // Reacting, replying and pinning need a conversation that's open to posts.
-  const canAct = Boolean(where?.canPost);
-  const mine = m.authorId === me.id;
-  /** A menu closes: the keyboard goes back to the message, unless what was chosen took it (an edit, a dialog). */
-  const closed = (e: Event) => {
-    e.preventDefault();
-    if (document.activeElement === document.body) back();
-  };
-  const copyLink = () => void navigator.clipboard?.writeText(`${location.origin}/messages/${m.channelId}?m=${m.id}`).catch(() => undefined);
-  return (
-    <div role="toolbar" aria-label="Message actions" className={cn("absolute -top-3 right-4 z-10 gap-0.5 rounded-md border border-line bg-card p-0.5 shadow-float group-hover:flex", open ? "flex" : "hidden")}>
-      {canAct ? (
-        <>
-          {quick.map((e) => (
-            <IconButton key={e} label={`React with ${e}`} size="sm" side="top" onClick={() => toggleReaction(m, e)}>
-              <span aria-hidden>{e}</span>
-            </IconButton>
-          ))}
-          <EmojiPicker
-            onPick={(e) => toggleReaction(m, e)}
-            onOpenChange={onBusy}
-            onCloseAutoFocus={closed}
-            trigger={
-              <button type="button" aria-label="Add reaction" className={TOOL}>
-                <SmilePlus aria-hidden className="size-4" />
-              </button>
-            }
-          />
-          {inThread ? null : (
-            <IconButton label="Reply in thread" size="sm" side="top" onClick={() => openThread(m.threadParentId ?? m.id)}>
-              <MessageSquareText />
-            </IconButton>
-          )}
-        </>
-      ) : null}
-      <IconButton label={m.saved ? "Remove from Later" : "Save for later"} size="sm" side="top" onClick={() => toggleSaved(m)}>
-        <Bookmark className={cn(m.saved && "fill-current text-cta-ink")} />
-      </IconButton>
-      <Menu onOpenChange={onBusy}>
-        <MenuTrigger asChild>
-          <button type="button" aria-label="More actions" className={TOOL}>
-            <MoreHorizontal aria-hidden className="size-4" />
-          </button>
-        </MenuTrigger>
-        <MenuContent align="end" onCloseAutoFocus={closed}>
-          {item.onUnread ? (
-            <MenuItem onSelect={item.onUnread}>
-              <CircleDot aria-hidden />
-              Mark unread
-            </MenuItem>
-          ) : null}
-          <MenuItem onSelect={() => onAsk("remind")}>
-            <Clock aria-hidden />
-            Remind me
-          </MenuItem>
-          <MenuItem onSelect={copyLink}>
-            <Link2 aria-hidden />
-            Copy link
-          </MenuItem>
-          {canAct ? (
-            <MenuItem onSelect={() => togglePin(m)}>
-              {m.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
-              {m.pinned ? "Unpin" : "Pin to this conversation"}
-            </MenuItem>
-          ) : null}
-          {where && !isDirectPlace(where) ? (
-            <MenuItem onSelect={() => onAsk("task")}>
-              <ListTodo aria-hidden />
-              Create or link a task
-            </MenuItem>
-          ) : null}
-          {mine || canModerate ? <MenuSeparator /> : null}
-          {mine ? (
-            <MenuItem onSelect={item.onEdit}>
-              <Pencil aria-hidden />
-              Edit message
-            </MenuItem>
-          ) : null}
-          {mine || canModerate ? (
-            <MenuItem destructive onSelect={() => onAsk("delete")}>
-              <Trash2 aria-hidden />
-              Delete message
-            </MenuItem>
-          ) : null}
-        </MenuContent>
-      </Menu>
-    </div>
   );
 }
 

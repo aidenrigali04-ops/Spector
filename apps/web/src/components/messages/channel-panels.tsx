@@ -2,38 +2,11 @@
 
 import { messageDay, messageTime } from "@spector/core/messages";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Avatar, Button } from "@/components/ui";
-import { channelFiles, channelPins, type Result } from "@/server/messages/actions";
+import { Avatar } from "@/components/ui";
+import { channelFiles, channelPins } from "@/server/messages/actions";
 import { FileRow, fileSize, MessageFiles } from "./message-files";
 import { MessageBody } from "./message-body";
-
-function useLoad<T>(load: (id: string) => Promise<Result<T>>, channelId: string) {
-  const [state, setState] = useState<Result<T> | null>(null);
-  const [tries, setTries] = useState(0);
-  useEffect(() => {
-    let live = true;
-    void load(channelId)
-      .catch((): Result<T> => ({ ok: false, error: "You're offline." }))
-      .then((r) => live && setState(r));
-    return () => {
-      live = false;
-    };
-  }, [load, channelId, tries]);
-  return { state, again: () => setTries((n) => n + 1) };
-}
-
-function Wait({ state, again }: { state: Result<unknown> | null; again: () => void }) {
-  if (!state) return <p className="px-5 py-6 text-sm text-muted">Loading…</p>;
-  return state.ok ? null : (
-    <p role="alert" className="flex items-center gap-2 px-5 py-6 text-sm text-danger">
-      {state.error}
-      <Button variant="link" size="sm" onClick={again}>
-        Try again
-      </Button>
-    </p>
-  );
-}
+import { useLoad, Wait } from "./use-load";
 
 interface PanelProps {
   channelId: string;

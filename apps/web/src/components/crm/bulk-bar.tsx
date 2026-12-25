@@ -6,7 +6,7 @@ import { ChevronDown, Download, ListMinus, ListPlus, Trash2 } from "lucide-react
 import { useRouter } from "next/navigation";
 import { AlertDialog, DropdownMenu } from "radix-ui";
 import { useEffect, useId, useState } from "react";
-import { bulkDelete, bulkRestore, bulkRevert, bulkUpdate, type BulkTarget } from "@/app/(paper)/(app)/clients/bulk-actions";
+import { bulkDelete, bulkRestore, bulkRevert, bulkUpdate, type BulkTarget, type KeptFor } from "@/app/(paper)/(app)/clients/bulk-actions";
 import { addToSegment, removeFromSegment, undoSegmentChange } from "@/app/(paper)/(app)/clients/segment-actions";
 import { useShell } from "../shell/shell-context";
 import { Button, Checkbox, Dialog, DialogClose, Field, floating, Input, menuItem, menuLabel, menuSeparator, Select, Spinner } from "../ui";
@@ -449,7 +449,7 @@ function NewSegmentDialog({
 }
 
 /** "Deleted 23 clients. 2 weren't: they have matters". */
-function deletedText(object: EditableObject, noun: [string, string], deleted: number, refused: ("has_matters" | "is_party")[]): string {
+function deletedText(object: EditableObject, noun: [string, string], deleted: number, refused: KeptFor[]): string {
   const word = (n: number) => (n === 1 ? noun[0] : noun[1]);
   const done = `Deleted ${deleted.toLocaleString("en-US")} ${word(deleted)}`;
   const kept = refused.length;
@@ -458,15 +458,19 @@ function deletedText(object: EditableObject, noun: [string, string], deleted: nu
   const it = object === "person" ? "they" : "it";
   const matters = refused.every((r) => r === "has_matters");
   const parties = refused.every((r) => r === "is_party");
-  const why = matters
-    ? one
-      ? `${it} has matters`
-      : "they have matters"
-    : parties
+  // Only a matter can be, and nothing else keeps one.
+  const held = refused.every((r) => r === "on_hold");
+  const why = held
+    ? `${one ? "it's" : "they're"} on legal hold`
+    : matters
       ? one
-        ? `${it === "it" ? "it's" : "they're"} a party on a matter`
-        : "they're parties on matters"
-      : "they have matters or are parties on matters";
+        ? `${it} has matters`
+        : "they have matters"
+      : parties
+        ? one
+          ? `${it === "it" ? "it's" : "they're"} a party on a matter`
+          : "they're parties on matters"
+        : "they have matters or are parties on matters";
   if (!deleted) return one ? `This ${noun[0]} wasn't deleted: ${why}` : `None of the ${kept.toLocaleString("en-US")} ${noun[1]} were deleted: ${why}`;
   return `${done}. ${kept.toLocaleString("en-US")} ${one ? "wasn't" : "weren't"}: ${why}`;
 }
@@ -474,7 +478,7 @@ function deletedText(object: EditableObject, noun: [string, string], deleted: nu
 const KEPT: Record<EditableObject, string> = {
   client: "Clients that have had a matter, and anyone who's a party on one, stay for conflict checks. The rest can be restored from Recently deleted for 90 days.",
   person: "Anyone who's a party on a matter stays for conflict checks. The rest can be restored from Recently deleted for 90 days.",
-  matter: "They can be restored from Recently deleted for 90 days. Their parties stay in conflict searches.",
+  matter: "They can be restored from Recently deleted for 90 days. Their parties stay in conflict searches. Any on legal hold are kept.",
 };
 
 function ConfirmDelete({

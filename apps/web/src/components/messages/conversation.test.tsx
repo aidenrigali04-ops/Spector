@@ -42,6 +42,8 @@ vi.mock("@/server/messages/thread-actions", () => threads);
 vi.mock("@/server/messages/people-actions", () => ({ person: vi.fn(async () => ({ ok: false, error: "Not now." })), openDirect: vi.fn() }));
 const tasks = { loadTaskOptions: vi.fn(), makeTask: vi.fn(), linkTask: vi.fn(), shareTask: vi.fn() };
 vi.mock("@/server/messages/task-actions", () => tasks);
+const records = { loadVersions: vi.fn(), loadMatterRecords: vi.fn(), placeHold: vi.fn(), releaseHold: vi.fn() };
+vi.mock("@/server/messages/records-actions", () => records);
 const setTaskDone = vi.fn();
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 const router = { refresh: vi.fn(), push: vi.fn(), bfcacheId: "1" };
@@ -103,17 +105,17 @@ const people = [
   { id: "sam", name: "Sam Reyes" },
 ];
 let root: Root;
-const show = (messages: MessageRow[], target: string | null = null, thread: ThreadPage | null = null) =>
+const show = (messages: MessageRow[], target: string | null = null, thread: ThreadPage | null = null, { canModerate = false, ...channel }: Partial<ChannelView> & { canModerate?: boolean } = {}) =>
   act(async () =>
     root.render(
       <TooltipProvider>
         <ChannelScreen
-          channel={{ id: "c", kind: "matter", title: "#bell-dispute", members: [], memberCount: 2, canPost: true, record: null, topic: null, lastReadMessageId: messages.at(-1)!.id, createdAt: "2026-12-01T12:00:00Z" } as unknown as ChannelView}
+          channel={{ id: "c", kind: "matter", title: "#bell-dispute", members: [], memberCount: 2, canPost: true, record: null, topic: null, lastReadMessageId: messages.at(-1)!.id, createdAt: "2026-12-01T12:00:00Z", hold: null, limit: null, ...channel } as unknown as ChannelView}
           initial={{ messages, authors: people, asOf: "2026-12-22T16:00:00.000Z", hasOlder: false }}
           composer={{ people: [], channels: [], draft: null }}
           opened={{ message: target ? { id: target, at: target } : null, thread }}
           me={people[0]!}
-          canModerate={false}
+          canModerate={canModerate}
           timeZone="America/New_York"
           now="2026-12-22T16:00:00.000Z"
         />
@@ -124,9 +126,10 @@ const message = (id: string) => document.querySelector<HTMLElement>(`[data-messa
 const button = (name: string, within: ParentNode = document) =>
   [...within.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
 const click = (el: HTMLElement) => act(async () => el.click());
+const menu = (id: string) => act(async () => void button("More actions", message(id)).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
 /** Opens a message's menu and chooses from it. */
 const choose = async (item: string, id: string) => {
-  await act(async () => void button("More actions", message(id)).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await menu(id);
   await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === item)!);
 };
 const tab = (name: string) =>
@@ -293,6 +296,84 @@ describe("deleting", () => {
     await choose("Delete message", "m1");
     await click(button("Delete", document.querySelector('[role="dialog"]')!));
     expect(message("m1").textContent).toContain("You're offline. The message wasn't deleted.");
+  });
+
+  it("isn't offered while the matter is on legal hold, which the channel says at its top", async () => {
+    const hold = { reason: "Litigation expected with the landlord", placedAt: "2026-12-20T15:00:00.000Z", placedBy: "Dana Okafor" };
+    const record = { kind: "matter" as const, id: "matter-1", label: "Bell dispute" };
+    await show([row("m1", "mine", { authorId: "dana" })], null, null, { hold, record });
+    expect(document.body.textContent).toContain("On legal hold: nothing here can be deleted. Litigation expected with the landlord");
+    expect(button("Manage")).toBeUndefined();
+    await menu("m1");
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.startsWith("Delete message"))!;
+    expect(item.textContent).toBe("Delete messageOn legal hold");
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+describe("what an edited message said before", () => {
+  const edited = { editedAt: "2026-12-22T15:20:00.000Z" };
+  const said = (text: string) => row("m1", text).body;
+
+  it("is there for its author, owners and admins, the first one last", async () => {
+    records.loadVersions.mockResolvedValue({
+      ok: true,
+      data: [
+        { body: said("Closing is on the 15th"), at: "2026-12-22T15:10:00.000Z" },
+        { body: said("Closing is on the 14th"), at: "2026-12-22T15:01:00.000Z" },
+      ],
+    });
+    await show([row("m1", "Closing is on the 16th", edited)], null, null, { canModerate: true });
+    await click(button("(edited), see earlier versions"));
+    const versions = [...document.querySelectorAll('[role="dialog"] ol > li')].map((li) => li.textContent);
+    expect(records.loadVersions).toHaveBeenCalledWith("m1");
+    expect(versions).toHaveLength(3);
+    expect(versions[0]).toMatch(/^Now, .*10:20:00 AMClosing is on the 16th$/);
+    expect(versions[1]).toMatch(/10:10:00 AMClosing is on the 15th$/);
+    expect(versions[2]).toMatch(/^First sent, .*10:01:00 AMClosing is on the 14th$/);
+  });
+
+  it("isn't for anyone else, who only sees that it was edited", async () => {
+    await show([row("m1", "Closing is on the 16th", edited)]);
+    expect(message("m1").textContent).toContain("(edited)");
+    expect(button("(edited), see earlier versions")).toBeUndefined();
+    await menu("m1");
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent)).not.toContain("See earlier versions");
+  });
+});
+
+describe("holding a message on a phone", () => {
+  const touch = (type: string, init: PointerEventInit = {}) =>
+    act(async () => void message("m1").dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, clientX: 100, clientY: 100, ...init })));
+  const held = () => act(() => new Promise<void>((r) => setTimeout(r, 500)));
+  const sheet = () => document.querySelector<HTMLElement>('[role="dialog"]');
+
+  it("opens what can be done with it, and lifting the finger doesn't tap what's under it", async () => {
+    server.react.mockResolvedValue(done);
+    await show([row("m1", "the terms", { authorId: "dana" })]);
+    await touch("pointerdown");
+    expect(sheet()).toBeNull();
+    await held();
+    expect([...sheet()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Reply in thread", "Save for later", "Copy text", "Mark unread", "Remind me", "Copy link", "Pin to this conversation", "Create or link a task", "Edit message", "Delete message"]);
+    await touch("pointerup");
+    const tapped = new MouseEvent("click", { bubbles: true, cancelable: true });
+    message("m1").dispatchEvent(tapped);
+    expect(tapped.defaultPrevented).toBe(true);
+
+    await click(sheet()!.querySelector<HTMLElement>('[aria-label^="React with"]')!);
+    expect(sheet()).toBeNull();
+    expect(server.react).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't when the finger scrolls, or it's a mouse", async () => {
+    await show([row("m1", "the terms")]);
+    await touch("pointerdown");
+    await touch("pointermove", { clientY: 130 });
+    await held();
+    expect(sheet()).toBeNull();
+    await touch("pointerdown", { pointerType: "mouse" });
+    await held();
+    expect(sheet()).toBeNull();
   });
 });
 

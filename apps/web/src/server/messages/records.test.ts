@@ -56,6 +56,8 @@ const { messageLimits } = await import("./retention");
 const { exportPath } = await import("./export");
 const { tidy } = await import("./upkeep");
 const { POST } = await import("@/app/api/messages/export/[matter]/route");
+const { deleteRecord } = await import("@/app/(paper)/(app)/clients/record-actions");
+const { bulkDelete } = await import("@/app/(paper)/(app)/clients/bulk-actions");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
 const { contractDispute: dispute, ridgewayAcquisition: ridgeway } = SEED.matters;
@@ -136,6 +138,14 @@ describe("a legal hold", () => {
     expect((await activeHolds()).map((h) => h.matterId)).toEqual([ridgeway]);
     // Priya is walled off from it.
     expect(await as(PRIYA, activeHolds)).toEqual([]);
+    got(await releaseHold(ridgeway));
+  }, 60_000);
+
+  it("keeps the matter itself, deleted from its record or in bulk", async () => {
+    got(await placeHold(ridgeway, "Merger review"));
+    expect(await deleteRecord({ object: "matter", id: ridgeway })).toEqual({ ok: false, reason: "on_hold" });
+    const all = await bulkDelete({ object: "matter", target: { ids: [ridgeway] } });
+    expect(all).toMatchObject({ ok: true, deleted: { ids: [] }, refused: [{ id: ridgeway, reason: "on_hold" }] });
     got(await releaseHold(ridgeway));
   }, 60_000);
 });

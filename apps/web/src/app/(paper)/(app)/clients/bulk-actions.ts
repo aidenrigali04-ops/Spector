@@ -33,8 +33,10 @@ export type BulkUpdateResult =
       undo: BulkUndo;
     }
   | { ok: false; message: string };
+/** Why a record is kept: a client's matters, a party on one, or a matter's legal hold. */
+export type KeptFor = "has_matters" | "is_party" | "on_hold";
 export type BulkDeleteResult =
-  | { ok: true; deleted: BulkDeleted; refused: { id: string; name: string; reason: "has_matters" | "is_party" }[] }
+  | { ok: true; deleted: BulkDeleted; refused: { id: string; name: string; reason: KeptFor }[] }
   | { ok: false; message: string };
 /** Undone or restored: how many came back, and how many didn't (someone changed them since, or 90 days passed). */
 export type BulkUndone = { ok: true; count: number; skipped: number } | { ok: false; message: string };
@@ -200,7 +202,7 @@ export async function bulkRevert(input: { object: EditableObject; property: stri
 
 /**
  * Deletes the target's records, except what the firm keeps for conflict checks: a client that has had
- * a matter, and anyone who is a party on one. Those come back named, with the reason. Everything
+ * a matter, and anyone who is a party on one; and a matter on legal hold. Those come back named, with the reason. Everything
  * the person selected must still be what matches: if the list grew or shrank, nothing is deleted.
  */
 export async function bulkDelete(input: { object: EditableObject; target: BulkTarget }): Promise<BulkDeleteResult> {
@@ -212,7 +214,7 @@ export async function bulkDelete(input: { object: EditableObject; target: BulkTa
     const records = await resolve(object.data, target.data);
     if (!records.ok) return records;
 
-    type Answer = { deleted: string[]; refused: { id: string; name: string; reason: "has_matters" | "is_party" }[] };
+    type Answer = { deleted: string[]; refused: { id: string; name: string; reason: KeptFor }[] };
     // People's rows and their individual clients go in one transaction: all of them, or none.
     const { data, error } = await tryAsViewer(async (q) => {
       const run = async (kind: EditableObject, ids: string[]): Promise<Answer> =>
