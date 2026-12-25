@@ -17,6 +17,9 @@ import { firmContext, tryLoad } from "@/lib/firm";
 import { matterChecks } from "@/lib/matter-checks";
 import { getViewer } from "@/server/viewer";
 import { CheckRows } from "@/components/history/history-list";
+import { AskForAccessHere } from "../access/ask-here";
+import { MatterAccess } from "../access/matter-access";
+import { Suspense } from "react";
 import { AccessForm } from "./access-form";
 import { AccessLabel } from "./access-label";
 import { ActivityList } from "./activity-list";
@@ -123,6 +126,9 @@ export async function MatterScreen({ id }: { id: string }) {
             canManage={matter.canManage}
           />
           {matter.canManage ? <AccessForm matterId={matter.id} access={matter.access} /> : null}
+          <Suspense fallback={null}>
+            <MatterAccess matterId={matter.id} />
+          </Suspense>
         </section>
         <section aria-labelledby="matter-activity" className="flex flex-col gap-3">
           <SectionHeading id="matter-activity">Activity</SectionHeading>
@@ -160,9 +166,12 @@ export function MatterNotFound() {
       line="Find it in Matters."
       nav={nav()}
       actions={
-        <Button asChild variant="primary" size="lg" className="px-4 text-sm">
-          <Link href="/matters">Matters</Link>
-        </Button>
+        <div className="flex flex-col items-center gap-4">
+          <AskForAccessHere />
+          <Button asChild variant="primary" size="lg" className="px-4 text-sm">
+            <Link href="/matters">Matters</Link>
+          </Button>
+        </div>
       }
     />
   );

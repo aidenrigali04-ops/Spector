@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { renderToString } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { ConflictRecheck, MatterConflictHit, MatterDetail } from "@/server/crm/matter-record";
 import { ConflictsPanel } from "./conflicts-panel";
+
+// Hidden hits offer "Ask for access" (access-ui.tsx), which reads the router and the shell.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/matters" }));
+vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify: vi.fn(), openRecord: vi.fn() }) }));
 
 // The panel follows the walls the database holds: a reader who can't see every party neither searches nor
 // clears, and one who can't see every hit doesn't clear. Hidden hits still count, as the board's card does.
@@ -71,6 +75,7 @@ describe("the conflicts panel", () => {
     expect(buttons).toEqual(["Mark cleared", "Mark conflict", "Search again"]);
     expect(text).toContain("1 possible conflict");
     expect(text).not.toContain("behind a wall");
+    expect(text).not.toContain("Ask for access");
   });
 
   it("counts the hits behind a wall, and leaves searching again and clearing to someone who can see them", () => {
@@ -79,6 +84,8 @@ describe("the conflicts panel", () => {
     expect(buttons).toEqual(["Mark conflict"]);
     expect(text).toContain("3 possible conflicts");
     expect(text).toContain("2 more are on records behind a wall you're not on. Someone who can see them searches again and clears conflicts.");
+    // ... and they can ask those matters' leads to let them in.
+    expect(text).toContain("Ask for access");
   });
 
   it("asks someone who can see the hidden hits to search again when parties changed", () => {
