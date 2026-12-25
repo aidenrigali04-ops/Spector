@@ -1,6 +1,7 @@
 import type { MessageRow } from "./types";
 
-const stamp = (r: MessageRow) => Math.max(Date.parse(r.deletedAt ?? "") || 0, Date.parse(r.editedAt ?? "") || 0);
+/** Which version of a message a row is. */
+const stamp = (r: MessageRow) => Date.parse(r.changedAt ?? "") || Math.max(Date.parse(r.deletedAt ?? "") || 0, Date.parse(r.editedAt ?? "") || 0);
 
 /** Order by when it was sent, then by id, as the database does. */
 export function compareMessages(a: MessageRow, b: MessageRow): number {
@@ -12,8 +13,8 @@ export function compareMessages(a: MessageRow, b: MessageRow): number {
 /**
  * Merges what's held with what arrived (a fetched page, the sender's own optimistic row, a live insert or update)
  * so every message shows once and in order. Rows are the same message when they share an id, or an author and a
- * `clientMsgId` (an optimistic row and the stored one). The stored row replaces the optimistic one; a later edit or
- * delete replaces an earlier version; an older version never replaces a newer one.
+ * `clientMsgId` (an optimistic row and the stored one). The stored row replaces the optimistic one; a later version
+ * (an edit, a delete, a reaction) replaces an earlier one, never the other way round.
  */
 export function mergeMessages(held: readonly MessageRow[], incoming: readonly MessageRow[]): MessageRow[] {
   const byId = new Map<string, MessageRow>();

@@ -7,10 +7,10 @@ const { recordHrefs } = await import("./record-previews");
 describe("completing", () => {
   const at = (s: string) => completing(s, s.length);
   it("offers people, channels and emoji for the word at the caret", () => {
-    expect(at("hi @pri")).toEqual({ sign: "@", query: "pri", from: 3 });
-    expect(at("@")).toEqual({ sign: "@", query: "", from: 0 });
-    expect(at("see #bell-h")).toEqual({ sign: "#", query: "bell-h", from: 4 });
-    expect(at("ok :ta")).toEqual({ sign: ":", query: "ta", from: 3 });
+    expect(at("hi @pri")).toEqual({ sign: "@", query: "pri", from: 3, to: 7 });
+    expect(at("@")).toEqual({ sign: "@", query: "", from: 0, to: 1 });
+    expect(at("see #bell-h")).toEqual({ sign: "#", query: "bell-h", from: 4, to: 11 });
+    expect(at("ok :ta")).toEqual({ sign: ":", query: "ta", from: 3, to: 6 });
   });
   it("stays out of emails, times, one-letter emoji and finished words", () => {
     expect(at("dana@marrow")).toBeNull();

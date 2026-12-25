@@ -25,6 +25,8 @@ export interface MessageRow {
   createdAt: string;
   editedAt: string | null;
   deletedAt: string | null;
+  /** When anything about it last changed, a reaction or a pin too. */
+  changedAt?: string;
   /** Only on the sender's own row before the database has it: still sending, or failed. */
   pending?: "sending" | "failed";
   /** With `pending`: what was typed, to send it again. */

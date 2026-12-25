@@ -23,6 +23,13 @@ export function ChannelScreen(props: ConversationProps) {
 /** Its header, and Messages, Files and Pins. The messages stay in place under the other tabs. */
 function Screen(props: ConversationProps) {
   const [tab, setTab] = useState<Tab>("messages");
+  const [again, setAgain] = useState(0);
+  // A link to the message this page is already at changes nothing in the address, so it's shown again from here.
+  const onGo = (id: string) => {
+    if (id !== props.target) return;
+    setTab("messages");
+    setAgain((n) => n + 1);
+  };
   const now = useMemo(() => new Date(props.now), [props.now]);
   const panel = { channelId: props.channel.id, me: props.me.id, timeZone: props.timeZone, now };
   return (
@@ -40,9 +47,9 @@ function Screen(props: ConversationProps) {
         ]}
       />
       <div className={tab === "messages" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-        <Conversation {...props} />
+        <Conversation {...props} again={again} shown={tab === "messages"} onShow={() => setTab("messages")} />
       </div>
-      {tab === "files" ? <FilesPanel {...panel} /> : tab === "pins" ? <PinsPanel {...panel} /> : null}
+      {tab === "files" ? <FilesPanel {...panel} /> : tab === "pins" ? <PinsPanel {...panel} onGo={onGo} /> : null}
     </>
   );
 }

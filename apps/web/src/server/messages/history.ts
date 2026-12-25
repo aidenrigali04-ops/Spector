@@ -6,7 +6,7 @@ import { messageColumns, peopleOf } from "./rows";
 
 /*
  * A channel's messages, read as the signed-in member: row-level security (private.can_read_channel) decides. Pages
- * are 50 messages, oldest first. `after` fills a gap after a reconnect.
+ * are 50 messages, oldest first.
  */
 
 export const PAGE = 50;
@@ -55,23 +55,6 @@ export async function messagesBefore(channelId: string, beforeId: string | null,
     const hasOlder = found.length > limit;
     const messages = found.slice(0, limit).reverse();
     return { messages, authors: await authorsOf(q, messages), asOf, hasOlder };
-  });
-}
-
-/** Everything after a message: what a reconnect missed. At most 500; past that the list reloads. */
-export async function messagesAfter(channelId: string, afterId: string): Promise<HistoryPage> {
-  return asViewer(async (q, viewer) => {
-    const asOf = await clock(q);
-    const messages = await rows<MessageRow>(
-      q,
-      `select ${await messageColumns(q)} from public.channel_messages m
-       where m.channel_id = $1 and m.workspace_id = $3
-         and (m.created_at, m.id) > (select a.created_at, a.id from public.channel_messages a where a.id = $2::uuid)
-       order by m.created_at, m.id
-       limit 501`,
-      [channelId, afterId, viewer.firm.id],
-    );
-    return { messages: messages.slice(0, 500), authors: await authorsOf(q, messages), asOf, hasOlder: messages.length > 500 };
   });
 }
 

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Button, Tabs } from "@/components/ui";
 import { saveDraft, unscheduleMessage } from "@/server/messages/actions";
 import type { Outgoing } from "@/server/messages/panels";
-import { forgetDraft } from "./composer";
+import { holdDraft } from "./drafts";
 
 type View = "drafts" | "scheduled" | "sent";
 const EMPTY: Record<View, string> = {
@@ -25,9 +25,10 @@ export function DraftsScreen({ timeZone, now, ...lists }: Record<View, Outgoing[
   const drop = async (o: Outgoing) => {
     setError(null);
     try {
-      if (view === "drafts") {
-        forgetDraft(o.channelId);
-        await saveDraft(o.channelId, "", []);
+      if (view === "drafts" && o.channelId) {
+        const nothing = { text: "", mentions: [] };
+        await saveDraft(o.channelId, nothing);
+        holdDraft(o.channelId, nothing);
       } else {
         const r = await unscheduleMessage(o.id);
         if (!r.ok) setError(r.error);
@@ -62,14 +63,18 @@ export function DraftsScreen({ timeZone, now, ...lists }: Record<View, Outgoing[
       <ul className="min-h-0 flex-1 overflow-y-auto">
         {lists[view].map((o) => (
           <li key={o.id} className="flex items-center gap-3 border-b border-line px-4 py-3 hover:bg-surface">
-            <Link
-              href={`/messages/${o.channelId}${view === "sent" ? `?m=${o.id}` : ""}`}
-              className="min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="block truncate text-sm font-semibold text-ink">{o.where}</span>
-              <span className="block truncate text-sm text-ink-2">{o.text || "A file"}</span>
-              {o.failure ? <span className="block text-xs text-danger">Not sent: {o.failure}</span> : null}
-            </Link>
+            {o.channelId ? (
+              <Link
+                href={`/messages/${o.channelId}${view === "sent" ? `?m=${o.id}` : ""}`}
+                className="min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <What of={o} />
+              </Link>
+            ) : (
+              <div className="min-w-0 flex-1">
+                <What of={o} />
+              </div>
+            )}
             <span className="shrink-0 text-xs text-muted">
               {dividerLabel(o.at, clock, timeZone)} at {messageTime(o.at, timeZone)}
             </span>
@@ -82,5 +87,15 @@ export function DraftsScreen({ timeZone, now, ...lists }: Record<View, Outgoing[
         ))}
       </ul>
     </section>
+  );
+}
+
+function What({ of: o }: { of: Outgoing }) {
+  return (
+    <>
+      <span className="block truncate text-sm font-semibold text-ink">{o.where}</span>
+      <span className="block truncate text-sm text-ink-2">{o.text || "A file"}</span>
+      {o.failure ? <span className="block text-xs text-danger">Not sent: {o.failure}</span> : null}
+    </>
   );
 }

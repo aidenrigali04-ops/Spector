@@ -43,7 +43,7 @@ interface PanelProps {
 }
 
 /** A conversation's pinned messages, newest pin first; each opens where it was said. */
-export function PinsPanel({ channelId, me, timeZone, now }: PanelProps) {
+export function PinsPanel({ channelId, me, timeZone, now, onGo }: PanelProps & { onGo: (messageId: string) => void }) {
   const { state, again } = useLoad(channelPins, channelId);
   if (!state?.ok) return <Wait state={state} again={again} />;
   const names = new Map(state.data.authors.map((a) => [a.id, a.name]));
@@ -61,7 +61,7 @@ export function PinsPanel({ channelId, me, timeZone, now }: PanelProps) {
                 <span className="text-xs text-muted">
                   {messageDay(m.createdAt, now, timeZone)} at {messageTime(m.createdAt, timeZone)}
                 </span>
-                <Link href={`/messages/${channelId}?m=${m.id}`} className="ml-auto text-sm text-cta-ink hover:underline">
+                <Link href={`/messages/${channelId}?m=${m.id}`} onClick={() => onGo(m.id)} className="ml-auto text-sm text-cta-ink hover:underline">
                   Go to message
                 </Link>
               </p>

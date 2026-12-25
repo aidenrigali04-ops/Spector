@@ -1,29 +1,41 @@
 "use client";
 
-import { MESSAGE_LIMIT, MESSAGE_TOO_LONG, prefixLines, scheduleChoices, searchEmoji, withTone, wrapSelection, type Mark, type MentionPick, type MessageFile } from "@spector/core/messages";
-import { zonedTime } from "@spector/core";
+import { fold, zonedTime } from "@spector/core";
+import {
+  composeMessage,
+  emojiByCode,
+  MESSAGE_LIMIT,
+  MESSAGE_TOO_LONG,
+  prefixLines,
+  scheduleChoices,
+  searchEmoji,
+  wideMention,
+  withTone,
+  wrapSelection,
+  type Mark,
+  type MentionPick,
+  type MessageFile,
+  type Typed,
+} from "@spector/core/messages";
 import { Bold, ChevronDown, Code, Italic, List, ListOrdered, Paperclip, Smile, SquareCode, Strikethrough, TextQuote, X } from "lucide-react";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
+import { useFileDrop } from "@/components/composer/composer-parts";
 import { Button, Dialog, Field, IconButton, Input, Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { saveDraft, setTyping } from "@/server/messages/actions";
 import type { ChannelView } from "@/server/messages/channel";
-import type { ComposerData, Draft } from "@/server/messages/panels";
+import type { ComposerData } from "@/server/messages/panels";
+import { heldDraft, holdDraft, useDraft } from "./drafts";
 import { EmojiPicker } from "./emoji-picker";
 import { usedEmoji, useEmojiPrefs } from "./emoji-prefs";
 import { fileSize } from "./message-files";
 import { useAttachments } from "./uploads";
 
 export interface Outgoing {
-  text: string;
-  mentions: MentionPick[];
+  typed: Typed;
   files: MessageFile[];
 }
 
-/** What's typed in each conversation, for this page's life; the server keeps it past that (message_drafts). */
-const drafts = new Map<string, Draft>();
-/** Drops a draft deleted from Drafts & sent, so the composer doesn't bring it back. */
-export const forgetDraft = (channelId: string) => void drafts.set(channelId, { text: "", mentions: [] });
 const SAVE_AFTER_MS = 800;
 /** @here and @channel ask first when they'd reach more people than this. */
 const ASK_ABOVE = 10;
@@ -47,11 +59,19 @@ interface Suggestion {
   emoji?: string;
 }
 
-/** The word being completed at the caret: @ a person, # a channel, : an emoji (after two letters). */
-export function completing(text: string, caret: number): { sign: "@" | "#" | ":"; query: string; from: number } | null {
-  const m = /(?:^|[\s([])([@#:])([\p{L}\p{N}_+'’-]*)$/u.exec(text.slice(0, caret));
+/** The word the caret is in, to complete by what comes before the caret: @ a person, # a channel, : an emoji (after two letters). */
+export function completing(text: string, caret: number): { sign: "@" | "#" | ":"; query: string; from: number; to: number } | null {
+  const m = /(?:^|[\s([])([@#:])([\p{L}\p{M}\p{N}_+'’-]*)$/u.exec(text.slice(0, caret));
   if (!m || (m[1] === ":" && m[2]!.length < 2)) return null;
-  return { sign: m[1] as "@" | "#" | ":", query: m[2]!, from: caret - m[2]!.length - 1 };
+  const rest = /^[\p{L}\p{M}\p{N}_+'’-]*/u.exec(text.slice(caret))![0];
+  return { sign: m[1] as "@" | "#" | ":", query: m[2]!, from: caret - m[2]!.length - 1, to: caret + rest.length };
+}
+
+/** The files a paste is for. Office copies a picture of a selection beside its text; Finder, a file's name beside the file. */
+function pastedFiles(data: DataTransfer): File[] {
+  const files = [...data.files];
+  const text = data.getData("text/plain").normalize().trim();
+  return !text || files.every((f) => text.includes(f.name.normalize())) ? files : [];
 }
 
 const MARK_TOOLS = [
@@ -76,29 +96,36 @@ export function Composer({
   onSend,
   onSchedule,
   onEditLast,
+  onDrop,
 }: {
   ref: Ref<{ focus: () => void }>;
   channel: ChannelView;
   data: ComposerData;
   timeZone: string;
   onSend: (m: Outgoing) => void;
+  /** Resolves to why it was refused, or null. */
   onSchedule: (m: Outgoing, at: string) => Promise<string | null>;
   onEditLast: () => void;
+  /** A file was dropped somewhere in the window. */
+  onDrop?: () => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus() }), []);
-  const [text, setText] = useState(() => (drafts.get(channel.id) ?? data.draft)?.text ?? "");
-  const [picks, setPicks] = useState<MentionPick[]>(() => (drafts.get(channel.id) ?? data.draft)?.mentions ?? []);
+  const { text, mentions: picks } = useDraft(channel.id, data.draft);
   const [caret, setCaret] = useState(0);
   const [at, setAt] = useState(0);
   const [shut, setShut] = useState(false);
-  const [asking, setAsking] = useState<string | null>(null);
+  /** Whom the message reaches, asked about before it goes now, or at a time. */
+  const [asking, setAsking] = useState<{ wide: "here" | "channel"; at: string | null } | null>(null);
   const [custom, setCustom] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
   const { tone } = useEmojiPrefs();
   const up = useAttachments(channel.id);
+  const dragging = useFileDrop((files) => {
+    onDrop?.();
+    void up.add(files);
+  });
   const listId = useId();
   const noteId = useId();
   const saving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -116,8 +143,7 @@ export function Composer({
       if (!saving.current) return;
       clearTimeout(saving.current);
       saving.current = undefined;
-      const d = drafts.get(id);
-      void saveDraft(id, d?.text ?? "", d?.mentions ?? []).catch(() => undefined);
+      void saveDraft(id, heldDraft(id)).catch(() => undefined);
     };
   }, [channel.id]);
 
@@ -129,18 +155,17 @@ export function Composer({
   }, [text]);
 
   const update = (next: string, mentions = picks) => {
-    setText(next);
-    setPicks(mentions);
+    const typed = { text: next, mentions };
+    holdDraft(channel.id, typed);
     setShut(false);
     setAt(0);
     setNotice(null);
     announceTyping(channel.id, Boolean(next));
-    drafts.set(channel.id, { text: next, mentions });
     clearTimeout(saving.current);
     saving.current = setTimeout(
       () => {
         saving.current = undefined;
-        void saveDraft(channel.id, next, mentions).catch(() => undefined);
+        void saveDraft(channel.id, typed).catch(() => undefined);
       },
       next ? SAVE_AFTER_MS : 0,
     );
@@ -157,10 +182,12 @@ export function Composer({
   const active = suggestions[Math.min(at, suggestions.length - 1)];
   const choose = (s: Suggestion) => {
     if (!word) return;
-    const next = `${text.slice(0, word.from)}${s.insert} ${text.slice(caret).replace(/^ /, "")}`;
+    const next = `${text.slice(0, word.from)}${s.insert} ${text.slice(word.to).replace(/^ /, "")}`;
     if (s.emoji) usedEmoji(s.emoji);
     const end = word.from + s.insert.length + 1;
-    put(next, end, end, s.pick && !picks.some((p) => p.id === s.pick!.id) ? [...picks, s.pick] : picks);
+    const { pick } = s;
+    // Last, because of two people by one name the last one picked is the one meant.
+    put(next, end, end, pick ? [...picks.filter((p) => p.id !== pick.id), pick] : picks);
   };
 
   const mark = (m: Mark) => {
@@ -181,31 +208,32 @@ export function Composer({
     put(text.slice(0, start) + s + text.slice(el?.selectionEnd ?? start), start + s.length);
   };
 
-  const outgoing = (): Outgoing => ({ text, mentions: picks, files: up.files.map(({ id, name, mime, size, width, height }) => ({ id, name, mime, size, width, height })) });
-  const done = () => {
+  /** Sends what's typed, now or at a time. It leaves the field at once, so it can't go twice. */
+  const submit = async (when: string | null = null, confirmed = false) => {
+    if (when === null ? !ready : !text.trim() || tooLong) return;
+    if (when !== null && up.files.length) return setNotice("A message with files can't be scheduled yet. Send it now, or take the files off.");
+    const typed: Typed = { text, mentions: picks };
+    const wide = confirmed || direct || channel.memberCount <= ASK_ABOVE ? null : wideMention(composeMessage(typed).body);
+    if (wide) return setAsking({ wide, at: when });
+    setAsking(null);
+    const m: Outgoing = { typed, files: up.files.map(({ id, name, mime, size, width, height }) => ({ id, name, mime, size, width, height })) };
+    const scheduled = when === null ? onSend(m) : onSchedule(m, when);
     up.clear();
     update("", []);
-  };
-  const submit = (confirmed = false) => {
-    if (!ready) return;
-    const wide = /(?:^|[\s([])@(here|channel)\b/.exec(text)?.[1];
-    if (wide && !direct && !confirmed && channel.memberCount > ASK_ABOVE) return setAsking(wide);
-    setAsking(null);
-    onSend(outgoing());
-    done();
-  };
-  const schedule = async (when: string) => {
-    if (!text.trim() || tooLong) return;
-    if (up.files.length) return setNotice("A message with files can't be scheduled yet. Send it now, or take the files off.");
-    const error = await onSchedule(outgoing(), when);
-    if (error) return setNotice(error);
-    done();
-    setCustom(false);
-    setNotice("Scheduled. Find it in Drafts & sent.");
+    if (!scheduled) return;
+    setNotice("Scheduling…");
+    const error = await scheduled;
+    if (error) {
+      // Back in the field, ahead of anything typed since.
+      const since = heldDraft(channel.id);
+      update(since.text ? `${typed.text}\n${since.text}` : typed.text, [...typed.mentions, ...since.mentions]);
+    }
+    setNotice(error ?? "Scheduled. Find it in Drafts & sent.");
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return;
+    // Still composing, or the Enter that ends it: Safari reports that one after the composition, as key 229.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (active) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -225,16 +253,20 @@ export function Composer({
     }
     const mod = e.metaKey || e.ctrlKey;
     if (mod) {
-      const code = e.code;
+      // By the letter typed, wherever the layout has it. Shift changes what a digit types, and Alt what a C does.
+      const key = e.key.toLowerCase();
       const act =
-        !e.shiftKey && code === "KeyB" ? () => mark("bold")
-        : !e.shiftKey && code === "KeyI" ? () => mark("italic")
-        : !e.shiftKey && code === "KeyU" ? () => picker.current?.click()
-        : e.shiftKey && code === "KeyX" ? () => mark("strike")
-        : e.shiftKey && code === "KeyC" ? () => (e.altKey ? lines("codeBlock") : mark("code"))
-        : e.shiftKey && code === "Digit7" ? () => lines("number")
-        : e.shiftKey && code === "Digit8" ? () => lines("bullet")
-        : e.shiftKey && code === "Digit9" ? () => lines("quote")
+        e.altKey ? (e.shiftKey && (key === "c" || e.code === "KeyC") ? () => lines("codeBlock") : null)
+        : !e.shiftKey ?
+          key === "b" ? () => mark("bold")
+          : key === "i" ? () => mark("italic")
+          : key === "u" ? () => picker.current?.click()
+          : null
+        : key === "x" ? () => mark("strike")
+        : key === "c" ? () => mark("code")
+        : e.code === "Digit7" ? () => lines("number")
+        : e.code === "Digit8" ? () => lines("bullet")
+        : e.code === "Digit9" ? () => lines("quote")
         : null;
       if (act) {
         e.preventDefault();
@@ -244,7 +276,7 @@ export function Composer({
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      submit();
+      void submit();
     } else if (e.key === "ArrowUp" && !text && !e.altKey && !mod) {
       e.preventDefault();
       onEditLast();
@@ -254,21 +286,12 @@ export function Composer({
   const placeholder = `Message ${channel.title}`;
   const note = tooLong ? MESSAGE_TOO_LONG : (up.problem ?? notice);
   return (
-    <div
-      className="relative shrink-0 px-4 pb-4"
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
-        e.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as globalThis.Node | null) && setDragging(false)}
-      onDrop={(e) => {
-        if (!e.dataTransfer.files.length) return;
-        e.preventDefault();
-        setDragging(false);
-        void up.add([...e.dataTransfer.files]);
-      }}
-    >
+    <div className="relative shrink-0 px-4 pb-4">
+      {dragging ? (
+        <div aria-hidden className="pointer-events-none fixed inset-3 z-[var(--z-toast)] flex items-center justify-center rounded-2xl border-2 border-dashed border-cta bg-paper/90">
+          <p className="text-lg font-medium text-ink">Drop to attach to {channel.title}</p>
+        </div>
+      ) : null}
       {suggestions.length ? (
         <ul id={listId} role="listbox" aria-label="Suggestions" className="surface-menu absolute right-4 bottom-full left-4 z-20 mb-1 max-h-72 overflow-y-auto p-1.5">
           {suggestions.map((s, i) => (
@@ -290,7 +313,7 @@ export function Composer({
           ))}
         </ul>
       ) : null}
-      <div className={cn("rounded-md border bg-card shadow-button focus-within:border-cta-line", tooLong ? "border-danger" : dragging ? "border-cta" : "border-line-strong")}>
+      <div className={cn("rounded-md border bg-card shadow-button focus-within:border-cta-line", tooLong ? "border-danger" : "border-line-strong")}>
         <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-0.5 px-1.5 pt-1">
           {MARK_TOOLS.map(({ label, shortcut, mark: m, Icon }) => (
             <IconButton key={label} label={label} shortcut={shortcut} side="top" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => mark(m)}>
@@ -314,15 +337,26 @@ export function Composer({
           placeholder={placeholder}
           value={text}
           onChange={(e) => {
-            setCaret(e.target.selectionStart);
-            update(e.target.value);
+            const { value, selectionStart: end } = e.target;
+            // ":tada:", typed whole, is the emoji.
+            const whole = /(?:^|[\s([]):([a-z0-9_+-]+):$/.exec(value.slice(0, end));
+            const emoji = whole && emojiByCode(whole[1]!);
+            if (emoji) {
+              const from = end - whole[1]!.length - 2;
+              const char = withTone(emoji.char, tone);
+              usedEmoji(char);
+              return put(value.slice(0, from) + char + value.slice(end), from + char.length);
+            }
+            setCaret(end);
+            update(value);
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
           onPaste={(e) => {
-            if (!e.clipboardData.files.length) return;
+            const files = pastedFiles(e.clipboardData);
+            if (!files.length) return;
             e.preventDefault();
-            void up.add([...e.clipboardData.files]);
+            void up.add(files);
           }}
           rows={Math.min(10, Math.max(1, text.split("\n").length))}
           className="block max-h-60 w-full resize-none bg-transparent px-3 py-1.5 text-[15px] text-ink outline-none placeholder:text-faint"
@@ -335,7 +369,7 @@ export function Composer({
                 <span className="shrink-0 text-xs text-muted" role={f.progress < 1 ? "status" : undefined}>
                   {f.progress < 1 ? `${Math.round(f.progress * 100)}%` : fileSize(f.size)}
                 </span>
-                <IconButton label={`Remove ${f.name}`} size="sm" onClick={() => up.remove(f.key)}>
+                <IconButton label={`Remove ${f.name}`} size="sm" onClick={() => up.remove(f)}>
                   <X />
                 </IconButton>
               </li>
@@ -369,7 +403,7 @@ export function Composer({
           <span id={noteId} role={note ? "status" : undefined} className={cn("px-2 text-xs", tooLong || up.problem ? "text-danger" : "text-muted")}>
             {note ?? (text.length >= 39_000 ? `${text.length.toLocaleString("en-US")} / 40,000` : null)}
           </span>
-          <Button variant="primary" size="sm" className="rounded-r-none" onClick={() => submit()} disabled={!ready}>
+          <Button variant="primary" size="sm" className="rounded-r-none" onClick={() => void submit()} disabled={!ready}>
             Send
           </Button>
           <Menu>
@@ -380,7 +414,7 @@ export function Composer({
             </MenuTrigger>
             <MenuContent align="end" side="top">
               {scheduleChoices(new Date(), timeZone).map((c) => (
-                <MenuItem key={c.label} onSelect={() => void schedule(c.at)}>
+                <MenuItem key={c.label} onSelect={() => void submit(c.at)}>
                   {c.label}
                 </MenuItem>
               ))}
@@ -393,22 +427,22 @@ export function Composer({
         open={asking !== null}
         onOpenChange={(o) => !o && setAsking(null)}
         title={`Notify ${channel.memberCount} people?`}
-        description={`@${asking ?? "channel"} notifies ${asking === "here" ? "everyone active" : "everyone"} in ${channel.title}.`}
+        description={`@${asking?.wide ?? "channel"} notifies ${asking?.wide === "here" ? "everyone active" : "everyone"} in ${channel.title}.`}
         footer={
           <>
             <Button onClick={() => setAsking(null)}>Cancel</Button>
-            <Button variant="primary" onClick={() => submit(true)}>
-              Send
+            <Button variant="primary" onClick={() => void submit(asking?.at, true)}>
+              {asking?.at ? "Schedule" : "Send"}
             </Button>
           </>
         }
       />
-      <CustomTime open={custom} onOpenChange={setCustom} timeZone={timeZone} onPick={schedule} />
+      <CustomTime open={custom} onOpenChange={setCustom} timeZone={timeZone} onPick={(at) => void submit(at)} />
     </div>
   );
 }
 
-function CustomTime({ open, onOpenChange, timeZone, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; timeZone: string; onPick: (at: string) => Promise<void> }) {
+function CustomTime({ open, onOpenChange, timeZone, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; timeZone: string; onPick: (at: string) => void }) {
   const [date, setDate] = useState("");
   const [time, setTime] = useState("09:00");
   return (
@@ -425,7 +459,7 @@ function CustomTime({ open, onOpenChange, timeZone, onPick }: { open: boolean; o
             disabled={!date || !time}
             onClick={() => {
               onOpenChange(false);
-              void onPick(zonedTime(date, time, timeZone));
+              onPick(zonedTime(date, time, timeZone));
             }}
           >
             Schedule
@@ -442,7 +476,7 @@ function CustomTime({ open, onOpenChange, timeZone, onPick }: { open: boolean; o
 }
 
 function suggest(sign: "@" | "#" | ":", query: string, data: ComposerData, direct: boolean, tone: number): Suggestion[] {
-  const q = query.toLowerCase();
+  const q = fold(query);
   if (sign === ":")
     return searchEmoji(q, 8).map((e) => {
       const char = withTone(e.char, tone);
@@ -450,9 +484,13 @@ function suggest(sign: "@" | "#" | ":", query: string, data: ComposerData, direc
     });
   if (sign === "#") return data.channels.filter((c) => c.name.includes(q)).slice(0, 8).map((c) => ({ key: c.id, label: `#${c.name}`, insert: `#${c.name}` }));
   const people = data.people
-    .filter((p) => p.label.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)))
+    .filter((p) => fold(p.label).split(/\s+/).some((w) => w.startsWith(q)))
     .slice(0, 8)
-    .map((p): Suggestion => ({ key: p.id, label: p.label, insert: `@${p.label}`, pick: p }));
+    .map((p): Suggestion => {
+      // Two people by one name are typed with their emails, and shown by their names.
+      const label = p.hint ? `${p.label} (${p.hint})` : p.label;
+      return { key: p.id, label: p.label, hint: p.hint ?? undefined, insert: `@${label}`, pick: { id: p.id, label, name: p.label } };
+    });
   const wide: Suggestion[] = direct
     ? []
     : [

@@ -1,19 +1,20 @@
 "use client";
 
 import {
+  composeMessage,
   groupMessages,
   MESSAGE_LIMIT,
   mergeMessages,
   messageFullTime,
   messageTime,
   newLinePosition,
-  parseMarkup,
   quickReactions,
   reactionShortcut,
   toMarkup,
   unreadCount,
-  type MentionPick,
+  withReaction,
   type MessageRow,
+  type Typed,
 } from "@spector/core/messages";
 import { Link2, MoreHorizontal, Pencil, Pin, PinOff, SmilePlus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -28,7 +29,6 @@ import {
   olderMessages,
   pin,
   postMessage,
-  postWithFiles,
   react,
   rememberChannel,
   scheduleMessage,
@@ -55,6 +55,12 @@ export interface ConversationProps {
   composer: ComposerData;
   /** The message a copied link names, shown highlighted. */
   target?: string | null;
+  /** Goes up by one to show that message again. */
+  again?: number;
+  /** False under another tab: nothing here is on screen. */
+  shown?: boolean;
+  /** Brings the messages back to the front. */
+  onShow?: () => void;
   me: { id: string; name: string };
   /** Owners and admins may delete anyone's message. */
   canModerate: boolean;
@@ -67,7 +73,7 @@ export interface ConversationProps {
  * jumping), the New line above the first unread message, and the composer. Sends show at once and are kept once,
  * however the stored row arrives (mergeMessages).
  */
-export function Conversation({ channel, initial, composer: data, target, me, canModerate, timeZone, now }: ConversationProps) {
+export function Conversation({ channel, initial, composer: data, target, again = 0, shown = true, onShow, me, canModerate, timeZone, now }: ConversationProps) {
   const router = useRouter();
   const [rows, setRows] = useState<MessageRow[]>(initial.messages);
   const [authors, setAuthors] = useState(() => new Map(initial.authors.map((a) => [a.id, a.name])));
@@ -147,10 +153,15 @@ export function Conversation({ channel, initial, composer: data, target, me, can
   );
   const markIfAtBottom = useCallback(() => {
     const el = scroller.current;
-    if (!el || behind || document.visibilityState !== "visible") return;
+    if (!el || !shown || behind || document.visibilityState !== "visible") return;
     if (Math.abs(el.scrollTop) < 8) readUpTo(newest?.id);
-  }, [newest?.id, readUpTo, behind]);
-  useEffect(markIfAtBottom, [markIfAtBottom]);
+  }, [newest?.id, readUpTo, behind, shown]);
+  // As messages arrive, and when the tab they arrived under comes back.
+  useEffect(() => {
+    markIfAtBottom();
+    document.addEventListener("visibilitychange", markIfAtBottom);
+    return () => document.removeEventListener("visibilitychange", markIfAtBottom);
+  }, [markIfAtBottom]);
 
   // Older pages while scrolling up. The list is laid out bottom first, so adding above never moves the view.
   useEffect(() => {
@@ -193,7 +204,7 @@ export function Conversation({ channel, initial, composer: data, target, me, can
   const targetRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (target) scrollWithin(targetRef.current, { block: "center" });
-  }, [target]);
+  }, [target, again]);
 
   // Esc marks the conversation read (when nothing else is using it).
   useEffect(() => {
@@ -217,9 +228,7 @@ export function Conversation({ channel, initial, composer: data, target, me, can
       scroller.current?.scrollTo({ top: 0 });
       let r: Result<MessageRow>;
       try {
-        r = row.files?.length
-          ? await postWithFiles(channel.id, row.body, row.bodyText, clientMsgId, row.files.map((f) => f.id))
-          : await postMessage(channel.id, row.body, row.bodyText, clientMsgId);
+        r = await postMessage(channel.id, row.typed ?? toMarkup(row.body), clientMsgId, row.files?.map((f) => f.id));
       } catch {
         r = { ok: false, error: "You're offline. The message wasn't sent." };
       }
@@ -247,34 +256,33 @@ export function Conversation({ channel, initial, composer: data, target, me, can
   // A message the server has is let go, however its row got here: a dropped connection can lose the answer alone.
   useEffect(() => settleUnsent(me.id, channel.id, rows), [me.id, channel.id, rows]);
 
-  /** Shows a change at once, and puts the message back as it was if it's refused. */
-  const change = async (before: MessageRow, after: MessageRow, write: () => Promise<Result<MessageRow>>) => {
-    setRows((held) => held.map((m) => (m.id === before.id ? after : m)));
+  /**
+   * Shows a change at once. If it's refused, that change alone is undone, on the message as it is by then: it may have
+   * been edited or deleted meanwhile.
+   */
+  const change = async (id: string, set: (on: boolean) => (m: MessageRow) => MessageRow, on: boolean, write: () => Promise<Result<MessageRow>>) => {
+    const apply = (to: (m: MessageRow) => MessageRow) => setRows((held) => held.map((m) => (m.id === id && !m.deletedAt ? to(m) : m)));
+    apply(set(on));
     const r = await write().catch((): Result<MessageRow> => ({ ok: false, error: "You're offline. That wasn't saved." }));
-    setRows((held) => (r.ok ? mergeMessages(held, [r.data]) : held.map((m) => (m.id === before.id ? before : m))));
+    if (r.ok) setRows((held) => mergeMessages(held, [r.data]));
+    else apply(set(!on));
     setErrors((e) => {
       const next = { ...e };
-      if (r.ok) delete next[before.id];
-      else next[before.id] = r.error;
+      if (r.ok) delete next[id];
+      else next[id] = r.error;
       return next;
     });
   };
-  const toggleReaction = (m: MessageRow, emoji: string) => {
-    const on = !m.reactions?.some((x) => x.emoji === emoji && x.users.includes(me.id));
+  const toggleReaction = ({ id, reactions }: MessageRow, emoji: string) => {
+    const on = !reactions?.some((x) => x.emoji === emoji && x.users.includes(me.id));
     if (on) usedEmoji(emoji);
-    const had = m.reactions ?? [];
-    const reactions = on
-      ? had.some((x) => x.emoji === emoji)
-        ? had.map((x) => (x.emoji === emoji ? { ...x, users: [...x.users, me.id] } : x))
-        : [...had, { emoji, users: [me.id] }]
-      : had.map((x) => (x.emoji === emoji ? { ...x, users: x.users.filter((u) => u !== me.id) } : x)).filter((x) => x.users.length);
-    void change(m, { ...m, reactions }, () => react(m.id, emoji, on));
+    void change(id, (to) => (m) => ({ ...m, reactions: withReaction(m.reactions ?? [], emoji, me.id, to) }), on, () => react(id, emoji, on));
   };
-  const togglePin = (m: MessageRow) => void change(m, { ...m, pinned: !m.pinned }, () => pin(m.id, !m.pinned));
+  const togglePin = ({ id, pinned }: MessageRow) => void change(id, (to) => (m) => ({ ...m, pinned: to }), !pinned, () => pin(id, !pinned));
 
-  const send = ({ text, mentions, files }: Outgoing) => {
+  const send = ({ typed, files }: Outgoing) => {
     // "+:eyes:" alone reacts to the last message instead of sending.
-    const reaction = files.length ? null : reactionShortcut(text);
+    const reaction = files.length ? null : reactionShortcut(typed.text);
     const last = [...rows].reverse().find((r) => r.kind === "message" && !r.deletedAt && !r.pending);
     if (reaction && last) {
       if (!last.reactions?.some((x) => x.emoji === reaction.char && x.users.includes(me.id))) toggleReaction(last, reaction.char);
@@ -287,8 +295,8 @@ export function Conversation({ channel, initial, composer: data, target, me, can
       authorId: me.id,
       authorKind: "member",
       kind: "message",
-      body: parseMarkup(text, mentions),
-      bodyText: text,
+      ...composeMessage(typed),
+      typed,
       clientMsgId,
       createdAt: "",
       editedAt: null,
@@ -296,8 +304,8 @@ export function Conversation({ channel, initial, composer: data, target, me, can
       files,
     });
   };
-  const schedule = async ({ text, mentions }: Outgoing, at: string) => {
-    const r = await scheduleMessage(channel.id, parseMarkup(text, mentions), text, at).catch(() => null);
+  const schedule = async ({ typed }: Outgoing, at: string) => {
+    const r = await scheduleMessage(channel.id, typed, at).catch(() => null);
     return r ? (r.ok ? null : r.error) : "You're offline. The message wasn't scheduled.";
   };
 
@@ -321,8 +329,8 @@ export function Conversation({ channel, initial, composer: data, target, me, can
     if (mine) setEditing(mine.id);
   };
 
-  const saveEdit = async (id: string, text: string, mentions: MentionPick[]) => {
-    const r = await editMessage(id, parseMarkup(text, mentions), text).catch((): Result<MessageRow> => ({ ok: false, error: "You're offline. The edit wasn't saved." }));
+  const saveEdit = async (id: string, typed: Typed) => {
+    const r = await editMessage(id, typed).catch((): Result<MessageRow> => ({ ok: false, error: "You're offline. The edit wasn't saved." }));
     if (r.ok) {
       setRows((held) => mergeMessages(held, [r.data]));
       setEditing(null);
@@ -341,15 +349,28 @@ export function Conversation({ channel, initial, composer: data, target, me, can
       setDeleting(null);
       return;
     }
-    const r = await deleteMessage(id);
+    const r = await deleteMessage(id).catch((): Result<null> => ({ ok: false, error: "You're offline. The message wasn't deleted." }));
     setDeleting(null);
     if (r.ok) {
       const at = new Date().toISOString();
-      setRows((held) => held.map((m) => (m.id === id ? { ...m, body: { type: "doc", content: [] }, bodyText: "", deletedAt: at } : m)));
+      setRows((held) => held.map((m) => (m.id === id ? { ...m, body: { type: "doc", content: [] }, bodyText: "", deletedAt: at, changedAt: at } : m)));
     } else {
       setErrors((e) => ({ ...e, [id]: r.error }));
     }
     composer.current?.focus();
+  };
+
+  // The list is one stop for the Tab key: the message visited last, or the newest. The arrow keys go from one to the next.
+  const [visited, setVisited] = useState<string | null>(null);
+  const readable = rows.filter((r) => r.kind === "message");
+  const stop = (readable.find((r) => r.id === visited) ?? readable.at(-1))?.id;
+  const onArrow = (e: KeyboardEvent<HTMLDivElement>) => {
+    if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || !(e.target instanceof HTMLElement) || e.target.role !== "article") return;
+    e.preventDefault();
+    const list = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="article"]')];
+    const next = list[list.indexOf(e.target) + (e.key === "ArrowUp" ? -1 : 1)];
+    next?.focus({ preventScroll: true });
+    scrollWithin(next, { block: "nearest" });
   };
 
   const firstNew = rows.find((r) => r.id === newLine);
@@ -387,7 +408,7 @@ export function Conversation({ channel, initial, composer: data, target, me, can
         </div>
       ) : null}
       <div ref={scroller} onScroll={markIfAtBottom} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto [overflow-anchor:none]">
-        <div role="log" aria-label={`Messages in ${channel.title}`} className="pb-2">
+        <div role="log" aria-label={`Messages in ${channel.title}`} onKeyDown={onArrow} className="pb-2">
           {hasOlder ? <div ref={sentinel} className="h-px" /> : <ChannelIntro channel={channel} timeZone={timeZone} now={clock} />}
           {items.map((item) =>
             item.type === "divider" ? (
@@ -420,10 +441,12 @@ export function Conversation({ channel, initial, composer: data, target, me, can
                     setEditing(null);
                     composer.current?.focus();
                   }}
-                  onSaveEdit={(text, mentions) => saveEdit(item.message.id, text, mentions)}
+                  onSaveEdit={(typed) => saveEdit(item.message.id, typed)}
                   onDelete={() => setDeleting(item.message.id)}
                   onRetry={() => void deliver(item.message)}
                   highlighted={item.message.id === target}
+                  stop={item.message.id === stop}
+                  onVisit={() => setVisited(item.message.id)}
                   people={authors}
                   channels={channels}
                   previews={previews}
@@ -441,7 +464,7 @@ export function Conversation({ channel, initial, composer: data, target, me, can
         {typingLine(typing.channel === channel.id ? typing.people.filter((t) => t.id !== me.id) : [])}
       </p>
       {channel.canPost ? (
-        <Composer key={channel.id} ref={composer} channel={channel} data={data} timeZone={timeZone} onSend={send} onSchedule={schedule} onEditLast={editLast} />
+        <Composer key={channel.id} ref={composer} channel={channel} data={data} timeZone={timeZone} onSend={send} onSchedule={schedule} onEditLast={editLast} onDrop={onShow} />
       ) : (
         <p className="m-4 mt-0 rounded-md border border-line bg-surface px-4 py-3 text-sm text-muted" role="status">
           {channel.archivedAt ? "This channel is archived. Its history stays, and no one can post in it." : "You can't post in this conversation."}
@@ -480,10 +503,13 @@ function Message(props: {
   canDelete: boolean;
   onEdit: () => void;
   onCancelEdit: () => void;
-  onSaveEdit: (text: string, mentions: MentionPick[]) => void;
+  onSaveEdit: (typed: Typed) => void;
   onDelete: () => void;
   onRetry: () => void;
   highlighted: boolean;
+  /** The one the Tab key stops at. */
+  stop: boolean;
+  onVisit: () => void;
   people: ReadonlyMap<string, string>;
   channels: ReadonlyMap<string, string>;
   previews: ReadonlyMap<string, RecordPreview>;
@@ -526,14 +552,16 @@ function Message(props: {
       role="article"
       aria-label={`${author}, ${time}`}
       data-message-id={m.id}
-      className={cn("group relative flex gap-2 px-5 hover:bg-surface focus-within:bg-surface", startsGroup ? "mt-2 pt-1" : "", m.pending === "failed" && "bg-danger-soft/40", props.highlighted && "bg-warn-soft")}
+      tabIndex={props.stop ? 0 : -1}
+      onFocus={props.onVisit}
+      className={cn("group relative flex gap-2 px-5 outline-none hover:bg-surface focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset has-focus-visible:bg-surface", startsGroup ? "mt-2 pt-1" : "", m.pending === "failed" && "bg-danger-soft/40", props.highlighted && "bg-warn-soft")}
       data-highlighted={props.highlighted || undefined}
     >
       <div className="w-9 shrink-0">
         {startsGroup ? (
           <Avatar name={author} size="lg" />
         ) : (
-          <time dateTime={m.createdAt} title={full} className="invisible block pt-0.5 text-right text-[11px] text-muted group-hover:visible group-focus-within:visible">
+          <time dateTime={m.createdAt} title={full} className="invisible block pt-0.5 text-right text-[11px] text-muted group-hover:visible group-focus-visible:visible group-has-focus-visible:visible">
             {time.replace(/ [AP]M$/, "")}
           </time>
         )}
@@ -617,7 +645,7 @@ function Message(props: {
         <div
           role="toolbar"
           aria-label="Message actions"
-          className={cn("absolute -top-3 right-4 z-10 gap-0.5 rounded-md border border-line bg-card p-0.5 shadow-float group-hover:flex group-focus-within:flex", busy ? "flex" : "hidden")}
+          className={cn("absolute -top-3 right-4 z-10 gap-0.5 rounded-md border border-line bg-card p-0.5 shadow-float group-hover:flex group-focus-visible:flex group-has-focus-visible:flex", busy ? "flex" : "hidden")}
         >
           {props.canAct ? (
             <>
@@ -672,7 +700,7 @@ function Message(props: {
   );
 }
 
-function EditBox({ message, onSave, onCancel }: { message: MessageRow; onSave: (text: string, mentions: MentionPick[]) => void; onCancel: () => void }) {
+function EditBox({ message, onSave, onCancel }: { message: MessageRow; onSave: (typed: Typed) => void; onCancel: () => void }) {
   const [{ text: initial, mentions }] = useState(() => toMarkup(message.body));
   const [text, setText] = useState(initial);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -686,9 +714,9 @@ function EditBox({ message, onSave, onCancel }: { message: MessageRow; onSave: (
     if (e.key === "Escape") {
       e.preventDefault();
       onCancel();
-    } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault();
-      if (text.trim() && text.length <= MESSAGE_LIMIT) onSave(text, mentions);
+      if (text.trim() && text.length <= MESSAGE_LIMIT) onSave({ text, mentions });
     }
   };
   return (

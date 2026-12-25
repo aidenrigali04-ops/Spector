@@ -17,7 +17,7 @@ import { messageFileStore } from "@/lib/message-file-storage";
 import { call, pgCode, row, rows, tryAsMember, tryAsViewer } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 import { LAST_CHANNEL_COOKIE } from "./channel";
-import { messagesAfter, messagesBefore, type HistoryPage } from "./history";
+import { messagesBefore, type HistoryPage } from "./history";
 import { filesIn, pinnedIn, type PinnedPage, type SharedFile } from "./panels";
 import { composerReady, messageColumns } from "./rows";
 
@@ -49,7 +49,8 @@ async function readRow(q: Queryable, id: string): Promise<MessageRow> {
 
 /** What's wrong with what was typed, or null. Beside a file, it may be empty. */
 function wrongWith(typed: Typed, besideFiles = false): string | null {
-  if (typeof typed?.text !== "string" || !Array.isArray(typed.mentions)) return "That message can't be sent.";
+  // A page opened before an update to Spector sends messages the way it did then.
+  if (typeof typed?.text !== "string" || !Array.isArray(typed.mentions)) return "Spector has been updated. Reload the page and try again.";
   if (typed.text.length > MESSAGE_LIMIT) return MESSAGE_TOO_LONG;
   if (!besideFiles && !typed.text.trim()) return "A message can't be empty.";
   return null;
@@ -89,26 +90,27 @@ async function postOnce(post: (q: Queryable, viewer: Viewer) => Promise<MessageR
 }
 
 export async function postMessage(channelId: string, typed: Typed, clientMsgId: string, fileIds: string[] = []): Promise<Result<MessageRow>> {
-  if (!UUID.test(channelId) || !UUID.test(clientMsgId)) return { ok: false, error: "That conversation isn't open to you." };
   const wrong = wrongWith(typed, fileIds.length > 0) ?? (await notReady(fileIds));
   if (wrong) return { ok: false, error: wrong };
+  if (!UUID.test(channelId) || !UUID.test(clientMsgId)) return { ok: false, error: "That conversation isn't open to you." };
   return postOnce(async (q, viewer) => {
     const { body, bodyText } = await compose(q, viewer.firm.id, typed);
     const message = [channelId, JSON.stringify(body), bodyText, clientMsgId];
     const id = fileIds.length
       ? await call<string>(q, "(public.message_post_files($1, $2::jsonb, $3, $4, $5::uuid[])).id", [...message, fileIds])
       : await call<string>(q, "(public.message_post($1, $2::jsonb, $3, $4)).id", message);
-    // The draft goes with it. The composer clears it too, but offline that word is lost, and it would be sent twice.
-    if (await composerReady(q)) {
-      await q.query("select public.message_save_draft(d.channel_id, '', '[]') from public.message_drafts d where d.channel_id = $1 and d.user_id = $2 and d.text = $3", [
-        channelId,
-        viewer.id,
-        typed.text,
-      ]);
-    }
+    if (await composerReady(q)) await dropDraft(q, viewer.id, channelId, typed);
     return readRow(q, id);
   });
 }
+
+/** A draft goes with its message. The composer clears it too, but that word can be lost, and it would be sent twice. */
+const dropDraft = (q: Queryable, userId: string, channelId: string, typed: Typed) =>
+  q.query("select public.message_save_draft(d.channel_id, '', '[]') from public.message_drafts d where d.channel_id = $1 and d.user_id = $2 and d.text = $3", [
+    channelId,
+    userId,
+    typed.text,
+  ]);
 
 /** Why these files can't be sent, or null: each is the sender's own, and what was uploaded is what was declared. */
 async function notReady(fileIds: string[]): Promise<string | null> {
@@ -166,15 +168,6 @@ export async function olderMessages(channelId: string, beforeId: string): Promis
     return { ok: true, data: await messagesBefore(channelId, beforeId) };
   } catch {
     return { ok: false, error: "Couldn't load older messages." };
-  }
-}
-
-export async function newerMessages(channelId: string, afterId: string): Promise<Result<HistoryPage>> {
-  if (!UUID.test(channelId) || !UUID.test(afterId)) return { ok: false, error: "Couldn't load new messages." };
-  try {
-    return { ok: true, data: await messagesAfter(channelId, afterId) };
-  } catch {
-    return { ok: false, error: "Couldn't load new messages." };
   }
 }
 
@@ -247,6 +240,7 @@ export async function scheduleMessage(channelId: string, typed: Typed, sendAt: s
   if (wrong) return { ok: false, error: wrong };
   const r = await tryAsViewer(async (q, viewer) => {
     const { body, bodyText } = await compose(q, viewer.firm.id, typed);
+    await dropDraft(q, viewer.id, channelId, typed);
     return row<Scheduled>(
       q,
       `select s.id, s.channel_id as "channelId", s.body_text as "bodyText", s.send_at as "sendAt"

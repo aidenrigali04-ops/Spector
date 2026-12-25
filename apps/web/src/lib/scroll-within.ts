@@ -9,8 +9,10 @@ export function scrollWithin(
 ): void {
   if (!el || !el.isConnected) return;
   let box: HTMLElement | null = el.parentElement;
+  let upward = false;
   while (box) {
-    const y = getComputedStyle(box).overflowY;
+    const { overflowY: y, display, flexDirection } = getComputedStyle(box);
+    upward = display === "flex" && flexDirection === "column-reverse";
     if ((y === "auto" || y === "scroll") && box.scrollHeight > box.clientHeight) break;
     box = box.parentElement;
   }
@@ -25,5 +27,7 @@ export function scrollWithin(
     top = r.top < b.top ? offset : offset - box.clientHeight + r.height;
   }
   const max = box.scrollHeight - box.clientHeight;
-  box.scrollTo?.({ top: Math.max(0, Math.min(top, max)), behavior });
+  // A list laid out from its foot (column-reverse) counts from there: the bottom is 0, and up is negative.
+  const [low, high] = upward ? [-max, 0] : [0, max];
+  box.scrollTo?.({ top: Math.max(low, Math.min(top, high)), behavior });
 }

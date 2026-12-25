@@ -43,4 +43,12 @@ describe("mergeMessages", () => {
     const deleted = row("a", "2026-12-20T12:00:00Z", { bodyText: "", deletedAt: "2026-12-20T12:06:00Z" });
     expect(ids(mergeMessages([edited], [deleted]))).toEqual(["a:"]);
   });
+
+  it("goes by when a message last changed, so a late answer never takes back a newer reaction", () => {
+    const at = "2026-12-20T12:00:00Z";
+    const mine = row("a", at, { changedAt: "2026-12-20T12:01:00.100Z", reactions: [{ emoji: "👍", users: ["me"] }] });
+    const both = row("a", at, { changedAt: "2026-12-20T12:01:00.200Z", reactions: [{ emoji: "👍", users: ["me", "sam"] }] });
+    expect(mergeMessages([both], [mine])[0]!.reactions).toEqual(both.reactions);
+    expect(mergeMessages([mine], [both])[0]!.reactions).toEqual(both.reactions);
+  });
 });

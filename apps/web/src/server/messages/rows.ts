@@ -9,7 +9,7 @@ import { call } from "@/server/sql";
  */
 const COLUMNS = `m.id, m.channel_id as "channelId", m.author_id as "authorId", m.author_kind as "authorKind", m.kind,
   m.body, m.body_text as "bodyText", m.client_msg_id as "clientMsgId", m.created_at as "createdAt",
-  m.edited_at as "editedAt", m.deleted_at as "deletedAt"`;
+  m.edited_at as "editedAt", m.deleted_at as "deletedAt", m.changed_at as "changedAt"`;
 
 const PARTS = `coalesce((select json_agg(json_build_object('emoji', r.emoji, 'users', r.users) order by r.first)
       from (select x.emoji, array_agg(x.user_id order by x.created_at) as users, min(x.created_at) as first

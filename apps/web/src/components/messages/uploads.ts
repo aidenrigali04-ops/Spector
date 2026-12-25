@@ -2,13 +2,12 @@
 
 import type { MessageFile } from "@spector/core/messages";
 import { useCallback, useRef, useState } from "react";
-import { startUploads } from "@/server/messages/actions";
+import { discardUploads, startUploads } from "@/server/messages/actions";
 
 export interface Attachment extends MessageFile {
   key: string;
   /** 0 to 1; 1 is ready to send. */
   progress: number;
-  error?: string;
 }
 
 const MAX_FILES = 10;
@@ -25,61 +24,79 @@ async function pictureSize(file: File): Promise<{ width: number | null; height: 
   }
 }
 
-function put(url: string, file: File, onProgress: (p: number) => void): Promise<void> {
+function put(url: string, file: File, mime: string, stop: AbortSignal, onProgress: (p: number) => void): Promise<void> {
   // XMLHttpRequest, because fetch can't report how much of an upload has gone.
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
-    xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
+    xhr.setRequestHeader("content-type", mime);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.min(0.99, e.loaded / e.total));
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(String(xhr.status))));
     xhr.onerror = () => reject(new Error("network"));
+    xhr.onabort = () => reject(new Error("stopped"));
+    stop.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(file);
   });
 }
+
+/** Files that won't be sent after all are removed from storage. One the server doesn't hear about goes within a week. */
+const giveBack = (fileId: string) => void discardUploads([fileId]).catch(() => undefined);
 
 /** The composer's files: each uploads as soon as it's added, and is sent once all are in. */
 export function useAttachments(channelId: string) {
   const [files, setFiles] = useState<Attachment[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
-  const held = useRef(0);
+  /** The files still attached, each with what stops its upload. */
+  const attached = useRef(new Map<string, AbortController>());
   const change = useCallback((key: string, patch: Partial<Attachment>) => setFiles((l) => l.map((f) => (f.key === key ? { ...f, ...patch } : f))), []);
+  const drop = (keys: string[]) => {
+    for (const k of keys) attached.current.delete(k);
+    setFiles((l) => l.filter((f) => !keys.includes(f.key)));
+  };
 
   const add = async (list: File[]) => {
     if (!list.length) return;
     setProblem(null);
-    if (held.current + list.length > MAX_FILES) return setProblem("A message can have up to ten files.");
+    if (attached.current.size + list.length > MAX_FILES) return setProblem("A message can have up to ten files.");
     if (list.some((f) => f.size === 0)) return setProblem("That file is empty.");
-    held.current += list.length;
-    const fail = (message: string, keys: string[]) => {
-      held.current -= keys.length;
-      setFiles((l) => l.filter((f) => !keys.includes(f.key)));
-      setProblem(message);
-    };
-    const sizes = await Promise.all(list.map(pictureSize));
-    const next = list.map((f, i): Attachment => ({ key: crypto.randomUUID(), id: "", name: f.name || "file", mime: f.type || "application/octet-stream", size: f.size, ...sizes[i]!, progress: 0 }));
+    // On the message at once, so it isn't sent without them while a large picture is measured.
+    const next = list.map((f): Attachment => ({ key: crypto.randomUUID(), id: "", name: f.name || "file", mime: f.type || "application/octet-stream", size: f.size, width: null, height: null, progress: 0 }));
+    for (const f of next) attached.current.set(f.key, new AbortController());
     setFiles((l) => [...l, ...next]);
-    const r = await startUploads(channelId, next.map(({ name, mime, size, width, height }) => ({ name, mime, size, width, height }))).catch(() => null);
-    if (!r?.ok) return fail(r?.error ?? "You're offline. The file wasn't attached.", next.map((f) => f.key));
+    const sizes = await Promise.all(list.map(pictureSize));
+    const r = await startUploads(channelId, next.map(({ name, mime, size }, i) => ({ name, mime, size, ...sizes[i]! }))).catch(() => null);
+    if (!r?.ok) {
+      drop(next.map((f) => f.key));
+      return setProblem(r?.error ?? "You're offline. The file wasn't attached.");
+    }
     await Promise.all(
       next.map(async (f, i) => {
         const slot = r.data[i]!;
-        change(f.key, { id: slot.id });
+        const stop = attached.current.get(f.key)?.signal;
+        // Taken off while it was starting.
+        if (!stop) return giveBack(slot.id);
+        change(f.key, { id: slot.id, ...sizes[i]! });
         try {
-          await put(slot.uploadUrl, list[i]!, (progress) => change(f.key, { progress }));
+          await put(slot.uploadUrl, list[i]!, slot.mime, stop, (progress) => change(f.key, { progress }));
           change(f.key, { progress: 1 });
         } catch {
-          fail(`${f.name} didn't upload. Try again.`, [f.key]);
+          giveBack(slot.id);
+          if (stop.aborted) return;
+          drop([f.key]);
+          setProblem(`${f.name} didn't upload. Try again.`);
         }
       }),
     );
   };
-  const remove = (key: string) => {
-    held.current = Math.max(0, held.current - 1);
-    setFiles((l) => l.filter((f) => f.key !== key));
+  const remove = ({ key, id, progress }: Attachment) => {
+    const upload = attached.current.get(key);
+    drop([key]);
+    // One still uploading is given back when it stops.
+    if (progress < 1) upload?.abort();
+    else giveBack(id);
   };
   const clear = () => {
-    held.current = 0;
+    attached.current.clear();
     setFiles([]);
     setProblem(null);
   };
